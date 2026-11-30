@@ -6,12 +6,12 @@
     "org": "https://github.com/KitionAI",
     "products": [
       { "id": "desktop", "name": "Kition Desktop", "repo": "kition", "line": "The open pro suite for AI: 16 editors and an agent in one desktop app", "links": [["GitHub", "https://github.com/KitionAI/kition"], ["kition.ai", "https://kition.ai"]] },
+      { "id": "showcase", "name": "Kition Showcase", "repo": "kition-showcase", "line": "Sample files for every kit", "links": [["GitHub", "https://github.com/KitionAI/kition-showcase"], ["kition.ai/showcase", "https://kition.ai/showcase"]] },
       { "id": "sdk", "name": "Kition SDK", "repo": "kition-sdk", "line": "Put Kition's editors in your product, and give the same files to your AI agent", "links": [["GitHub", "https://github.com/KitionAI/kition-sdk"], ["developer.kition.ai", "https://developer.kition.ai"]] },
       { "id": "cli", "name": "`kition` command line", "line": "Install kits on demand and run them for your agent: `npx @kition/cli`", "links": [["developer.kition.ai", "https://developer.kition.ai"], ["Guide", "https://github.com/KitionAI/kition-sdk/blob/main/docs/sdk/cli.md"]] },
       { "id": "one", "name": "Kition One", "line": "A self-hosted team workspace built on Kition's kits, with real-time co-editing", "links": [["one.kition.ai", "https://one.kition.ai"]] },
       { "id": "khp", "name": "Kit Harness Protocol (KHP)", "line": "The open protocol between a kit and its host", "links": [["GitHub", "https://github.com/kitharness/kitharness"], ["kitharness.org", "https://kitharness.org"]] },
       { "id": "tessera", "name": "Kition Tessera", "repo": "kition-tessera", "line": "The design system for kits", "links": [["GitHub", "https://github.com/KitionAI/kition-tessera"], ["tessera.kition.ai", "https://tessera.kition.ai"]] },
-      { "id": "showcase", "name": "Kition Showcase", "repo": "kition-showcase", "line": "Sample files for every kit", "links": [["GitHub", "https://github.com/KitionAI/kition-showcase"]] },
       { "id": "universe", "name": "Kition Universe", "repo": "kition-universe", "line": "A 3D map of the kits and what they make", "links": [["GitHub", "https://github.com/KitionAI/kition-universe"], ["universe.kition.ai", "https://universe.kition.ai"]] },
       { "id": "fonts", "name": "Kition Fonts", "repo": "kition-fonts", "line": "The open fonts the editors use", "links": [["GitHub", "https://github.com/KitionAI/kition-fonts"]] }
     ],

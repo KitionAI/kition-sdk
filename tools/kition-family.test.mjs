@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const data = readData()
 const family = readFamily(data)
 const ORDER = ['note', 'table', 'board', 'doc', 'sheet', 'slide', 'pdf', 'html', 'photo', 'vector', 'layout', 'design', 'film', 'motion', 'cad', 'scene']
-const PRODUCTS = ['Kition Desktop', 'Kition SDK', '`kition` command line', 'Kition One', 'Kit Harness Protocol (KHP)', 'Kition Tessera', 'Kition Showcase', 'Kition Universe', 'Kition Fonts']
+const PRODUCTS = ['Kition Desktop', 'Kition Showcase', 'Kition SDK', '`kition` command line', 'Kition One', 'Kit Harness Protocol (KHP)', 'Kition Tessera', 'Kition Universe', 'Kition Fonts']
 /** Names that are private or frozen, and never in the family. */
 const PRIVATE = [/\bkiv\b/i, /khp-bench/i, /Kition Cloud/i, /sponsor/i, /Kition Kits/]
 
