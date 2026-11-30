@@ -1,0 +1,53 @@
+{
+  "$comment": "The layout every kit repository shares, read by tools/sync-kit.mjs. top: the tracked top-level entries every kit has; optional: entries a kit may have; docs: the files and folders every kit has under docs/; docsForbidden: names under docs/ that no kit uses (the kit's design is in docs/architecture.md); kits: per kit, `extra` (more top-level entries, each with the reason) and `absent` (standard entries the kit does not have yet, each with the reason). The toolchain versions are in templates/community/repositories.json (toolchain).",
+  "top": [
+    ".cargo",
+    ".claude",
+    ".clippy.toml",
+    ".github",
+    ".gitignore",
+    ".nvmrc",
+    ".rustfmt.toml",
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "Cargo.toml",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "agent",
+    "assets",
+    "bindings",
+    "cases",
+    "conformance",
+    "crates",
+    "docs",
+    "features.yaml",
+    "kit.json",
+    "tools",
+    "web"
+  ],
+  "optional": ["examples", "vendor", ".gitattributes"],
+  "docs": ["architecture.md", "attribution.md", "development.md", "gaps.md", "parity", "quality.md", "roadmap.md", "writing-format.md"],
+  "docsForbidden": ["design.md"],
+  "kits": {
+    "kition-design": { "extra": { ".config": "cargo-nextest's minimum version (.config/nextest.toml)" } },
+    "kition-html": {
+      "extra": {
+        "apps": "the native executable; it moves to bindings/ with a CI run",
+        "package.json": "the root's JavaScript checks (tools/*.mjs)",
+        "pnpm-lock.yaml": "the lockfile of the root's package.json"
+      },
+      "absent": {
+        "bindings": "the native executable is still in apps/",
+        ".cargo": "no xtask and no build settings: tools/*.sh and the pnpm scripts run the checks"
+      }
+    },
+    "kition-pdf": { "extra": { "deny.toml": "cargo-deny's license and advisory policy" } },
+    "kition-table": {
+      "extra": {
+        "apps": "the native executable; it moves to bindings/ with a CI run",
+        "model": "the table model's JSON Schema"
+      }
+    }
+  }
+}

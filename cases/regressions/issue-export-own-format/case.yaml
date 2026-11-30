@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-export-own-format
+feature: sdk.agent.manifest-exports
+intent: >-
+  An export to the format the file already is succeeds (plan 2026-11-29 "DSH plugin fits DSH", P5):
+  asked for "a pptx" of a .pptx, the agent got "cannot export `pptx`: the formats are pdf, png, or
+  jpg" (third turn of the comparison run of 2026-11-29). Now, without `to` or with `to` naming the
+  file, the answer says the file already is one (`already: true`) and nothing is written; another
+  `to` gets a copy of the file as it is on disk under the next free name; a document whose edits
+  are not saved yet is refused and nothing is written; another format goes to the kit's export as
+  before.
+layer: gate
+source:
+  kind: issue
+  from: DeepSeek Harness comparison run, 2026-11-29
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, export_own_format]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-29"
+timeout_s: 600

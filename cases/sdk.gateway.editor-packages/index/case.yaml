@@ -1,0 +1,27 @@
+format: 1
+id: sdk.gateway.editor-packages/index
+feature: sdk.gateway.editor-packages
+intent: >-
+  The kit index gatherer lists each version's editor package as `ui {package, size, integrity}`: the
+  npm package @kition/<kit> at the version, its tarball's size and npm's integrity from the
+  registry's metadata, its kition field agreeing with the version's headless packages (else the run
+  stops); a version whose editor package is not on the registry is listed without `ui`; an editor
+  package without a headless one is left out and named; the field is in the schema and in its place
+  in the written index.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/kits-index.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/kits-index.test.mjs]
+  - cargo-test: { package: kition-cli, filter: "index::" }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-19"
+timeout_s: 300

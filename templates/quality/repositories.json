@@ -1,0 +1,27 @@
+{
+  "$comment": "Each repository that tools/sync-quality.mjs writes the quality rules into, by its directory name (read by tools/quality-repositories.mjs for sync-quality and sync-community). owner: the CODEOWNERS owner of every repository (--owner overrides it). Per repository: check, the local pre-finish check the Stop hook runs (default `cargo xtask ci`; sync-quality refuses a --command that disagrees, so a sync never puts back an old command: change it here); fullChecks, where the full checks and tests run: kit-ci (on GitHub, in the kit's CI run, Kition's kit-ci.yml, its docs/kits.md section 4c; a kit runs only the fmt check locally), ci (on GitHub, in the repository's .github/workflows/ci.yml, on every push to main and every pull request) or check (the default: the check is the full check, run locally); xtask, false for a repository without `tools/xtask` (no `cargo xtask` command; default true), so its text names what runs instead of `cargo xtask ci`, `gate`, `features` and `eval`; cases, what its cases are: kit (the default: the kit case format, with inputs, expected results, references, tolerances and the conformance fixtures), tests (each case names an existing test through a cargo-test or exec step and an exit expectation) or none (no features.yaml and no cases/); layers, the case layers it uses (default: unit, gate, corpus and eval for kit, unit and gate for tests), so that docs/quality.md describes only those; name, the title of docs/quality.md, only for a repository that templates/community/repositories.json does not name (otherwise its entry's title, or the name of the family product whose repo it is; --name overrides it).",
+  "owner": "@KitionAI/owners",
+  "repositories": {
+    "khp": { "check": "! grep -rIlE '/(Users|home)/[a-z]' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist . && cd tools/conformance && pnpm -s typecheck && pnpm -s test", "xtask": false, "cases": "tests", "layers": ["gate"] },
+    "kition": { "check": "pnpm -s typecheck && pnpm -s lint", "fullChecks": "ci", "xtask": false, "cases": "tests", "layers": ["unit", "gate", "corpus"] },
+    "kition-board": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-cad": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-design": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-doc": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-film": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-html": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci", "xtask": false },
+    "kition-layout": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-motion": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-note": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-pdf": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-photo": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-scene": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-sdk": { "check": "pnpm -s typecheck && pnpm -s test && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings", "fullChecks": "ci", "xtask": false, "cases": "tests" },
+    "kition-sheet": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-slide": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-table": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci", "xtask": false },
+    "kition-tessera": { "check": "pnpm check", "fullChecks": "ci", "xtask": false, "cases": "none" },
+    "kition-universe": { "check": "pnpm check:data && pnpm build", "xtask": false, "cases": "none" },
+    "kition-vector": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" }
+  }
+}

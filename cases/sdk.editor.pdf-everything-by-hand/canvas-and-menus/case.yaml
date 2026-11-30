@@ -1,0 +1,26 @@
+format: 1
+id: sdk.editor.pdf-everything-by-hand/canvas-and-menus
+feature: sdk.editor.pdf-everything-by-hand
+intent: >-
+  With scrollAtOnce a scroll past every painted pixel moves the view at once and paints the kit's
+  placeholder (drawn under the document's pixels, in each pane) where no frame reaches, then the
+  render over it; without it the old view stays until the new one is painted. A command's run can
+  name what it changed after it ran (damageAfter: the answer's own damage, or the kit's reading of
+  the answer), repainting only that area, nothing for the empty area, and what was given before
+  when the answer names none. A SubMenu of a context menu may hold a ColorGrid: a click on a swatch
+  picks it and closes the menu, and the keyboard opening the submenu reaches the first swatch.
+layer: gate
+source:
+  kind: synthetic
+  from: SDK editor tests (stage S2 of PDF everything by hand)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/rasterViewport.scroll.test.ts, packages/kit-editor/src/engine/useKitDocument.damage.test.tsx, packages/kit-editor/src/SubMenu.test.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-11-28"

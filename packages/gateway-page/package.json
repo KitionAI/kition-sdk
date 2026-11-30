@@ -1,0 +1,49 @@
+{
+  "name": "@kition/gateway-page",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The editor page kition gateway serves: one workspace file in its kit's own editor over the Kit UI protocol, the Kit AI bridge's window for it, and the review of the agent's drafts; and the postMessage protocol a host that frames it speaks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kition/kit-host": "workspace:*",
+    "@kition/kit-ui-protocol": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KitionAI/kition-sdk.git",
+    "directory": "packages/gateway-page"
+  },
+  "homepage": "https://github.com/KitionAI/kition-sdk/tree/main/packages/gateway-page#readme",
+  "bugs": {
+    "url": "https://github.com/KitionAI/kition-sdk/issues"
+  },
+  "keywords": [
+    "kition",
+    "kit",
+    "khp",
+    "gateway",
+    "editor",
+    "postmessage"
+  ],
+  "types": "./dist/types/src/index.d.ts",
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/types/src/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "node ../../tools/build-package.mjs && node ./build-page.mjs",
+    "prepack": "pnpm run build"
+  }
+}

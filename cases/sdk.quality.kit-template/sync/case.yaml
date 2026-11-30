@@ -1,0 +1,24 @@
+format: 1
+id: sdk.quality.kit-template/sync
+feature: sdk.quality.kit-template
+intent: >-
+  The kits' rustfmt, clippy, .nvmrc and .gitignore settings come from one template:
+  tools/sync-kit.mjs writes the whole files and the generated blocks, keeps a kit's own lines below
+  a block, changes nothing on a second run, and with --check lists each file that differs and each
+  layout finding (a top-level entry outside the standard, a missing docs/ file, docs/design.md, a
+  missing xtask alias) and exits 1; toolchain drift is a warning only.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/sync-kit.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/sync-kit.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-30"
+timeout_s: 60

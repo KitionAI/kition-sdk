@@ -1,0 +1,29 @@
+format: 1
+id: sdk.agent.dsh-plugin/release
+feature: sdk.agent.dsh-plugin
+intent: >-
+  The release publishes the plugin with kition's packages, after <scope>/cli (owner, 2026-11-29: the
+  plugin is no longer frozen until after the launch). release.yml packs it, makes its copy with
+  tools/stage-package.mjs and installs that copy by name, from the release's copies alone, with each
+  macOS and Linux platform's kition (tools/check-dsh-plugin-package.mjs). A rehearsal's copy is
+  <scope>/dsh-kits depending on exactly <scope>/cli at the version, every file naming that scope's
+  plugin and launcher (its patch and its browser module's id, by which DeepSeek Harness loads it,
+  and the launcher it finds its kition in), and it starts that kition with KITION_NPM_SCOPE set to
+  its scope unless the person set it, so it installs that scope's kits as the rehearsal's launcher
+  has its kition do; the real plugin's environment is left as it is. The check accepts such a copy
+  with a kition that says the SDK's version, and refuses one whose launcher is another scope's.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/dsh-plugin.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/dsh-plugin.test.mjs, tools/dsh-plugin-host.test.mjs, tools/stage-package.test.mjs, -t, "rehearsal|release|scope of the kits"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-29"
+timeout_s: 300

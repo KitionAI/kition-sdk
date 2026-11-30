@@ -1,0 +1,31 @@
+format: 1
+id: sdk.distribution.kits-index/gather
+feature: sdk.distribution.kits-index
+intent: >-
+  The aggregator reads, for every kit Kition's modules.json names, the npm registry's metadata of
+  the kit's packages (@kition/<kit>-<platform>, @kition/<kit>) and writes one index valid
+  against its schema: each version that has a headless package, every platform's package and its
+  editor with the tarball's size (a HEAD, or the previous index's for the same integrity) and npm's
+  integrity, byte for byte the same whatever order the registry lists versions in; a kit's name,
+  extensions and views come from its newest version's kition field, each version keeps its own
+  protocol. An editor without a headless package, or a kit with no package, is left out and named. A
+  package whose kition field disagrees with its name or its version's other packages, or that has no
+  sha512 integrity, stops the run, as does a registry error or a tarball without a size. An index
+  with no kit is not written and has its own exit status; --package with --version writes the npm
+  package the workflow publishes, --dry-run writes nothing, --previous names what enters and leaves.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/kits-index.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/kits-index.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-18"
+timeout_s: 60

@@ -1,0 +1,2626 @@
+format: 1
+kit: sdk
+updated: "2026-11-30"
+gate_budget_s: 600
+features:
+  - id: sdk.agent.close-completion
+    title: Closing commands complete without querying the closed document
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-headless/src/lib.rs, crates/kition-kits/src/manager.rs, crates/kition-kits/src/tools.rs, crates/kition-kits/src/tools/guard.rs, crates/kition-kits/tests/support/nested_list_regressions.rs, packages/kit-editor/src/engine/kitEngine.worker.ts]
+    cases: [regressions/issue-close-completion, regressions/issue-editor-close-completion, regressions/issue-29-terminal-plan]
+    since: "2026-11-16"
+  - id: sdk.model.typed-maps
+    title: Owning maps optionally constrain their values to an object type
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/batch.rs, packages/kdm/src/schema.ts, packages/kdm/src/batch.ts]
+    cases: [regressions/issue-typed-owning-maps]
+    since: "2026-11-16"
+  - id: sdk.agent.literal-paths
+    title: Literal JSON pointer premises address selector-shaped keys
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools/selector.rs, crates/kition-kits/src/tools/guard.rs]
+    cases: [regressions/issue-literal-paths]
+    since: "2026-11-16"
+  - id: sdk.agent.resource-reasons
+    title: JSON resource addresses report identity-aware conflict reasons
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools/selector.rs, crates/kition-kits/src/tools/guard.rs]
+    cases: [regressions/issue-json-resource-reasons, regressions/issue-32-indexed-priority]
+    since: "2026-11-16"
+  - id: sdk.agent.reread-session
+    title: Outside rereads retain editor state and reconcile undo history
+    dimension: [collab, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-headless/src/**, crates/kition-kit/src/lib.rs, crates/kition-kit-mock/src/**]
+    cases: [regressions/issue-reread-session, regressions/issue-reread-active-mode]
+    since: "2026-11-16"
+  - id: sdk.distribution.published-kits
+    title: Public kit artifacts come only from the explicit publication allowlist
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths: [published-kits.json, tools/published-kits.mjs, tools/published-kits.test.mjs, tools/agent-plugin-skills.mjs, tools/sync-kit-fixtures.mjs, packages/script/kits/**, packages/script/scripts/sync-kits.mjs, packages/embed/src/schemas.ts, sdk.json]
+    cases: [regressions/issue-published-kit-boundary]
+    since: "2026-11-16"
+  - id: sdk.packages.public
+    title: Public npm packages ship built modules and declarations with portable dependencies
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths: [packages/*/package.json, packages/kdm/src/schema.ts, packages/script/vite.config.ts, packages/extensions/src/runtime/document.ts, tools/build-package.mjs, tools/bundled-notices.mjs, tools/bundled-notices.test.mjs, tools/pack-public-packages.mjs, tools/public-packages.test.mjs, tools/check-public-package-imports.mjs, tools/package-imports.test.mjs, package.json]
+    cases: [regressions/issue-npm-package-output, regressions/issue-consumer-schema-spread, regressions/issue-public-package-imports, regressions/issue-bundled-notices, regressions/issue-bundled-notice-files]
+    since: "2026-11-16"
+  - id: sdk.packages.one-package
+    title: "@kition/sdk is the SDK's twelve TypeScript library packages as one npm package, each a subpath that mirrors one of their exports (embed, embed/server for Node only, sync, script with its kits, extensions, kdm, editor, engine, host, dev-host, protocol, convergence) and no root module; built from their sources with their cross-imports as shared chunks, embed and the standalone object model (script/standalone) sharing one inlined Loro while script, extensions, kdm and sync share loro-crdt and one KDM, the editor's worker with Loro's WebAssembly as a .wasm file beside it that a kit's bundler emits as an asset, loro-crdt its one dependency and React and Tessera (the one package @kition/tessera) optional peers, with one set of declarations for bundler and node16; checked packed outside the workspace; the library packages are private workspace packages, published only inside @kition/sdk"
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths: [packages/sdk/package.json, packages/sdk/README.md, tools/sdk-package.mjs, tools/build-sdk.mjs, tools/sdk-consumer.mjs, tools/smoke-sdk-package.mjs, tools/smoke-sdk-worker.mjs, tools/sdk-package.test.mjs, packages/script/src/standalone.ts]
+    cases: [sdk.packages.one-package/mapping, sdk.packages.one-package/consumer, sdk.packages.one-package/worker-wasm, regressions/issue-sdk-old-names-in-package, regressions/issue-sdk-worker-inlined-wasm, regressions/issue-sdk-undeclared-dist-import, regressions/issue-sdk-script-second-loro]
+    since: "2026-11-21"
+  - id: sdk.packages.stage
+    title: "A publishing rehearsal of @kition/sdk on another npm scope through the release's own path: release.yml, started by hand with a stage scope (its default), builds @kition/sdk, runs its pack, smoke and Chromium worker checks against a published rehearsal Tessera installed as @kition/tessera, publishes a copy renamed <scope>/sdk at a prerelease version with its Tessera peer at that rehearsal's exact version, waits until npm serves it, and prints the two npm-alias lines a kit uses"
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths: [.github/workflows/release.yml, tools/stage-package.mjs, tools/stage-package.test.mjs]
+    cases: [sdk.packages.stage/rehearsal]
+    since: "2026-11-21"
+  - id: sdk.packages.stage-cli
+    title: "A publishing rehearsal of the command line on another npm scope through the release's own path: release.yml, started by hand with a stage scope (its default), builds kition for the platforms asked (darwin-arm64 by default), renames copies of @kition/cli-<platform> and the launcher @kition/cli to <scope>/cli-<platform> and <scope>/cli at a prerelease version (the launcher depending on exactly the platforms built), checks each on its platform, publishes the platform packages before the launcher and waits until npm serves them; the launcher's installers install the platform package of its scope (their one scope line); the launcher starts the platform package of its own name and, published elsewhere than @kition, gives kition its scope as KITION_NPM_SCOPE when that is not set"
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths: [.github/workflows/release.yml, tools/stage-package.mjs, tools/stage-package.test.mjs, install/install.sh, install/install.ps1, packages/kition/src/resolve.ts, packages/kition/src/machine.ts, packages/kition/src/cli.ts]
+    cases: [sdk.packages.stage-cli/rehearsal]
+    since: "2026-11-21"
+  - id: sdk.packages.release-path
+    title: "One release path for a rehearsal and the real release: release.yml's scope input (default @kitionstage; only @kition reaches the real packages and NPM_TOKEN) selects the scope; its target (tools/stage-package.mjs target) refuses a real release whose version sources (sdk.json, kition-cli's Cargo.toml, packages/kition and packages/sdk package.json, the DeepSeek Harness plugin's package.json and its @kition/cli) disagree or differ from the version given, that leaves out a platform, or whose Tessera is not @kition/tessera in ^0.1.0, the range the real @kition/sdk names as its peer; it publishes <scope>/cli-<platform>, <scope>/cli, <scope>/sdk and <scope>/dsh-kits (the DeepSeek Harness plugin, a rehearsal's renamed in every file and depending on exactly <scope>/cli) only, in that order, after building and checking all of them and asking npm about each (same bytes: done; other bytes: nothing is published), waits until npm serves each, and makes the GitHub Release (draft, then published) and its notes only for @kition; the twelve library packages are not published"
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths: [.github/workflows/release.yml, tools/stage-package.mjs, tools/stage-package.test.mjs, tools/sdk-release.mjs, tools/sdk-release.test.mjs, install/install.sh, install/install.ps1, tools/install-script.test.mjs, docs/sdk/distribution.md]
+    cases: [sdk.packages.release-path/target]
+    since: "2026-11-21"
+  - id: sdk.model.projected-containment
+    title: Projected objects nest through lists trees and owning refs
+    dimension: [function, collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/projection.rs]
+    cases: [regressions/issue-c8-fix-22-projected-containment]
+    since: "2026-11-16"
+  - id: sdk.agent.raw-contract
+    title: Raw batches declare command-equivalent premises and plan every prefix
+    dimension: [function, collab]
+    priority: P0
+    status: has
+    paths: [crates/kition-kits/src/tools/**, crates/kition-kdm/src/schema.rs, packages/kdm/src/schema.ts, crates/kition-kdm/src/comment.rs, packages/kdm/src/comment.ts, crates/kition-kit-mock/src/comments.rs]
+    cases: [regressions/issue-c8-fix-22-raw-contract, regressions/issue-c8-fix-22-raw-readonly, regressions/issue-c8-fix-22-editor-batch-receipts, regressions/issue-c8-fix-22-command-ref-contract, regressions/issue-c8-fix-22-batch-planning-cost, regressions/issue-c8-fix-22-native-plan-ops, regressions/issue-comment-batch-contract, regressions/issue-32-raw-move, regressions/issue-32-move-replay]
+    since: "2026-11-16"
+  - id: sdk.model.undo-footprint
+    title: Each scoped undo and redo step exposes its original objects and fields for command premises
+    dimension: [function, collab]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, packages/kdm/src/replica.ts, crates/kition-kit/src/session/mod.rs]
+    cases: [regressions/issue-c8-fix-22-undo, regressions/issue-c8-fix-22-undo-repair, regressions/issue-c8-fix-22-undo-prefix, regressions/issue-kition-table-100k-rows, regressions/issue-kition-table-100k-rows-open, regressions/issue-kition-table-bulk-write]
+    since: "2026-11-16"
+  - id: sdk.model.changed-map-writes
+    title: A replica reports the map keys written in changed objects with their values, so a projection reads nothing back
+    dimension: [performance, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/changes.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs]
+    cases: [regressions/issue-kition-table-bulk-write-changes]
+    since: "2026-11-18"
+  - id: sdk.model.register-undo
+    title: Undo and redo of a transaction that only writes registers write back the values it replaced, without the document's history
+    dimension: [performance, collab, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs]
+    cases: [sdk.model.register-undo/as-engine-steps, regressions/issue-kdm-bulk-undo-memory, regressions/issue-kdm-mixed-undo-memory, regressions/issue-kdm-undo-step-that-changed-nothing]
+    since: "2026-11-18"
+  - id: sdk.model.projected-objects
+    title: Kit-computed objects participate in the object model without replica storage
+    dimension: [function, collab, ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/**, packages/kdm/src/**, crates/kition-kit/src/session/model.rs, packages/script/src/sources.ts, crates/kition-kits/src/tools/**, crates/kition-kit-mock/src/projected.rs, crates/kition-env/src/**]
+    cases: [regressions/issue-c8-fix-21-projections, regressions/issue-c8-fix-21-projection-adapters, regressions/issue-c8-fix-21-projected-model, regressions/issue-c8-fix-21-projected-receipts, regressions/issue-c8-fix-21-projected-storage, regressions/issue-c8-fix-21-projected-env, regressions/issue-c8-fix-21-projected-human, regressions/issue-c8-fix-21-projected-placement, regressions/issue-script-engine-projections]
+    since: "2026-11-16"
+  - id: sdk.model.new-document
+    title: A replica copies as a new document with its own docId, the source's objects and no history
+    dimension: [function, collab, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/replica.rs, packages/kdm/src/replica.ts]
+    cases: [sdk.model.new-document/copy]
+    since: "2026-11-19"
+  - id: sdk.model.content-snapshot
+    title: A person's file holds the document's content with no history; a file taken into the replica a host stored is written over it by object id
+    dimension: [data-safety, collab, conversion]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/tx.rs, packages/kdm/src/replica.ts, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/session/state.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/kitEngine.worker.ts, crates/kition-kit/src/testing.rs]
+    cases: [regressions/issue-content-reexport-after-read, regressions/issue-take-file-dead-tree-node, regressions/issue-write-state-required-refs]
+    since: "2026-11-22"
+  - id: sdk.model.plain-store
+    title: The Kit Data Model keeps a document in a plain object store with an ordered, invertible change log; versions are a line and a count, and imports take changes in order or refuse them as stale
+    dimension: [data-safety, function, performance]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs]
+    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path]
+    since: "2026-11-24"
+  - id: sdk.model.undo-outcome
+    title: An undo or a redo answers which steps it took off its stack, the steps passed over and the one taken back, each by its footprint
+    dimension: [function, collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/tests/undo_nothing.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/tests/session.rs, docs/platform/data-model.md]
+    cases: [sdk.model.undo-outcome/steps-taken, sdk.model.undo-outcome/session-steps]
+    since: "2026-11-24"
+  - id: sdk.model.draft-merge
+    title: "A draft merges into a document that changed since it was made by field kind (data model 6.6, D1 to D9): registers and map keys by value, texts strictly, lists and trees by item with the draft's positions carried over the document's; a refusal names each collision (Replica::merge_conflicts)"
+    dimension: [function, collab, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/merge.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kdm/tests/merge_rules.rs, crates/kition-kdm/tests/marks.rs, crates/kition-kdm/tests/draft.rs, crates/kition-kdm/tests/merge_no_change.rs, crates/kition-kdm/tests/merge_tree_undo.rs, crates/kition-kdm/tests/undo_scopes.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/session/web.rs, crates/kition-kit/tests/session.rs, crates/kition-kit/tests/model.rs, packages/kit-editor/src/engine/kitDraft.ts, packages/kit-editor/src/engine/kitDraft.test.ts, docs/platform/data-model.md, docs/platform/kits/engine.md]
+    cases: [sdk.model.draft-merge/per-kind, sdk.model.draft-merge/disjoint-edits, sdk.model.draft-merge/kit-shapes, sdk.model.draft-merge/undo-scope, sdk.model.draft-merge/session-lists, sdk.model.draft-merge/repair-in-step, sdk.model.draft-merge/tree-undo, regressions/issue-kdm-compare-costs, regressions/issue-merge-repair-reads-text, regressions/issue-draft-preview-repaired, regressions/issue-draft-picture-repaired, regressions/issue-sheet-same-new-rows, regressions/issue-merge-changing-nothing, regressions/issue-merge-follow-up-in-step]
+    since: "2026-11-25"
+  - id: sdk.model.change-list-reader
+    title: "@kition/kdm reads a change list (readChangeList): each change's number, actor, origin and operations"
+    dimension: [function]
+    priority: P2
+    status: has
+    paths: [packages/kdm/src/change.ts, packages/kdm/src/index.ts, packages/kdm/test/change-list.test.ts]
+    cases: [sdk.model.change-list-reader/origins]
+    since: "2026-11-24"
+  - id: sdk.platform.engine-session-members
+    title: The manifest check refuses a contract 2 engine without the drafts, restore, receipt and object-model members export_kit_session! writes (platform K3a)
+    dimension: [platform, data-safety]
+    priority: P0
+    status: has
+    paths: [tools/check-manifest.mjs, tools/check-manifest.test.mjs, schemas/kit.schema.json, docs/platform/kits/manifest.md, docs/platform/kits/engine.md]
+    cases: [sdk.platform.engine-session-members/check-manifest, regressions/issue-manifest-merge-optional]
+    since: "2026-11-24"
+  - id: sdk.model.content-encoding
+    title: A person's file holds the document's content as one deterministic JSON encoding (content.json), the same bytes for the same state
+    dimension: [data-safety, conversion]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/content.rs, crates/kition-kdm/tests/content.rs, crates/kition-kdm/tests/load_from.rs, crates/kition-kdm/tests/fixtures/content/**, docs/platform/data-model.md]
+    cases: [sdk.model.content-encoding/canonical-bytes, sdk.model.content-encoding/load-from]
+    since: "2026-11-24"
+  - id: sdk.host.document-fork
+    title: A host reads the docId a file carries and forks a file into a new document through the kit (Kit Process Protocol file.identity, file.fork)
+    dimension: [function, collab, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kit-server/src/identity.rs
+      - crates/kition-kit-server/src/server.rs
+      - crates/kition-kit-host/src/headless.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-process-protocol/src/types.rs
+      - schemas/kit-process-protocol.schema.json
+    cases: [sdk.host.document-fork/identity-and-fork]
+    since: "2026-11-20"
+  - id: sdk.agent.editor-premises
+    title: Live editor kit callbacks participate in per-call premises
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/guard.rs
+      - crates/kition-kit/src/premise.rs
+      - packages/kit-editor/src/engine/**
+      - packages/kit-host/src/**
+      - packages/kit-ui-protocol/src/index.ts
+    cases: [regressions/issue-c8-fix-21-editor-premises, regressions/issue-c8-fix-21-editor-unavailable, regressions/issue-c8-fix-21-editor-inspect, regressions/issue-c8-fix-21-editor-history, regressions/issue-c8-fix-21-editor-carries, regressions/issue-c8-fix-22-editor-receipts]
+    since: "2026-11-16"
+  - id: sdk.env.single-object
+    title: Root field tasks and bounded context-located edits inside long text
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths: [crates/kition-env/src/**, crates/kition-env/tests/single_object.rs]
+    cases: [regressions/issue-c8-fix-20-single-object]
+    since: "2026-11-16"
+  - id: sdk.agent.located-receipts
+    title: Bounded long-text edit locations and exact map-member shift footprints
+    dimension: [collab, function]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/footprint.rs, packages/kdm/src/diff.ts, crates/kition-kits/src/tools/receipts.rs]
+    cases: [regressions/issue-c8-fix-20-located-receipts]
+    since: "2026-11-16"
+  - id: sdk.agent.replica-reread
+    title: Rereads enumerate detached replica objects and let kits carry their identities across file reloads
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/batch.rs, packages/kdm/src/batch.ts, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, crates/kition-kits/src/tools/guard.rs]
+    cases: [regressions/issue-c8-fix-20-reread-carry]
+    since: "2026-11-16"
+  - id: sdk.env.move-consequences
+    title: Group moves and declared consequential address fields form one replayed task
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths: [crates/kition-env/src/**, crates/kition-kdm/src/schema.rs, packages/kdm/src/schema.ts]
+    cases: [regressions/issue-c8-fix-18-move-task]
+    since: "2026-11-16"
+  - id: sdk.agent.scoped-address
+    title: Kits resolve scoped positional strings through per-call windows
+    dimension: [collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kit-mock/src/matrix.rs, crates/kition-kits/src/tools/guard.rs]
+    cases: [regressions/issue-c8-fix-18-address]
+    since: "2026-11-16"
+  - id: sdk.agent.on-demand-derived
+    title: Private derived facts can compare only pending holds against bounded basis snapshots
+    dimension: [collab, performance]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools/derived.rs, crates/kition-kdm/src/schema.rs, packages/kdm/src/schema.ts]
+    cases: [regressions/issue-c8-fix-18-derived, regressions/issue-c8-fix-19-editor-facts, regressions/issue-c8-fix-20-content-demand]
+    since: "2026-11-16"
+  - id: sdk.agent.text-history
+    title: Guard callbacks receive bounded full basis text and formatting independently of public excerpts
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/diff.rs, packages/kdm/src/diff.ts, crates/kition-kits/src/tools/guard.rs]
+    cases: [regressions/issue-c8-fix-18-text-history, regressions/issue-c8-fix-20-content-basis, regressions/issue-c8-fix-20-content-marks]
+    since: "2026-11-16"
+  - id: sdk.agent.covered-content
+    title: Covered places can compare content independently of occupancy
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths: [crates/kition-kit/src/lib.rs, crates/kition-kits/src/tools/guard.rs]
+    cases: [regressions/issue-c8-fix-18-covered, regressions/issue-c8-fix-21-covered-gone, regressions/issue-historical-matches]
+    since: "2026-11-16"
+  - id: sdk.agent.relative-order
+    title: Structural commands can hold order among explicit objects and anchors independently of exact indexes
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kits/src/tools/guard.rs
+    cases:
+      - regressions/issue-c8-fix-18-order
+    since: "2026-11-16"
+  - id: sdk.agent.batch-independence
+    title: Types can declare raw field writes independent of placement
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kits/src/tools/guard.rs
+      - packages/kdm/src/schema.ts
+    cases:
+      - regressions/issue-c8-fix-17-independence
+    since: "2026-11-16"
+  - id: sdk.agent.text-members
+    title: Declared JSON text members drive environment tasks and identical assignments compact losslessly
+    dimension: [function, ai]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-env/src/generate.rs
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/src/footprint.rs
+      - packages/kdm/src/schema.ts
+    cases:
+      - regressions/issue-c8-fix-17-env
+    since: "2026-11-16"
+  - id: sdk.agent.external-inputs
+    title: Guarded writes compare observed fingerprints of external byte sources
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kits/src/tools/inputs.rs
+      - crates/kition-headless/src/lib.rs
+    cases:
+      - regressions/issue-c8-fix-17-inputs
+    since: "2026-11-16"
+  - id: sdk.agent.identity-confidence
+    title: Kits may refuse unprovable identity continuity after outside rereads
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kits/src/tools/guard.rs
+    cases:
+      - regressions/issue-c8-fix-17-identity
+    since: "2026-11-16"
+  - id: sdk.agent.private-derived
+    title: Premise-only derived facts guard writes without public changes
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kits/src/tools/derived.rs
+      - packages/kdm/src/schema.ts
+    cases:
+      - regressions/issue-c8-fix-17-private
+    since: "2026-11-16"
+  - id: sdk.agent.conditional-limits
+    title: Per-object numeric limits validate live metadata and drive environment sampling
+    dimension: [function, ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/src/batch.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kit/src/session/model.rs
+      - crates/kition-env/src/generate.rs
+      - packages/kdm/src/schema.ts
+    cases:
+      - regressions/issue-c8-fix-16-integer-limits
+    since: "2026-11-16"
+  - id: sdk.agent.region-content
+    title: Kit-defined content regions compare independently of whole blob replacements
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/guard.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kit-mock/src/raster.rs
+    cases:
+      - regressions/issue-null-content-region
+      - regressions/issue-c8-fix-15-region
+    since: "2026-11-16"
+  - id: sdk.agent.historical-blobs
+    title: Guard callbacks can read verified basis blob bytes across reloads within bounded byte and journal retention
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/history.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kit-process-protocol/src/types.rs
+      - crates/kition-kit-mock/src/raster.rs
+    cases:
+      - regressions/issue-c8-fix-15-history
+      - regressions/issue-c8-fix-16-history
+      - regressions/issue-c8-fix-20-content-blobs
+    since: "2026-11-16"
+  - id: sdk.agent.tree-cascade
+    title: Trees may opt into atomic descendant-first batch deletion
+    dimension: [function, ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/src/batch.rs
+      - packages/kdm/src/schema.ts
+      - packages/kdm/src/batch.ts
+      - crates/kition-env/src/generate.rs
+    cases:
+      - regressions/issue-c8-fix-15-cascade
+    since: "2026-11-16"
+  - id: sdk.agent.number-members
+    title: Numeric bounds for JSON members and command parameters are enforced and sampled
+    dimension: [function, ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/src/batch.rs
+      - crates/kition-kit/src/schema.rs
+      - crates/kition-env/src/generate.rs
+      - crates/kition-kits/src/tools/model.rs
+      - packages/kdm/src/schema.ts
+      - packages/kdm/src/batch.ts
+    cases:
+      - regressions/issue-c8-fix-12-number-members
+      - regressions/issue-c8-fix-15-members
+      - regressions/issue-c8-fix-16-members
+      - regressions/issue-c8-fix-12-number-schema
+    since: "2026-11-16"
+  - id: sdk.agent.draft-objects
+    title: Bounded draft review for every declared object model uses the generic receipt vocabulary, ids and before/after values
+    dimension: [ai, collab, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kits/src/tools/receipts.rs
+      - crates/kition-kits/tests/draft_compare.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-mock/src/main.rs
+      - packages/script/src/drafts.ts
+      - packages/script/src/node.ts
+      - packages/script/test/draft-objects.test.ts
+      - docs/sdk/agent.md
+      - docs/platform/sets/agent.md
+      - docs/platform/kits/implementations.md
+    cases:
+      - sdk.agent.draft-objects/review
+      - regressions/issue-mock-replica-save
+      - regressions/issue-embed-agent-principal
+    since: "2026-11-16"
+  - id: sdk.host.call-deadline
+    title: Every managed kit request has a bounded deadline and a typed timeout
+    dimension: [robustness, platform]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/control.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/tools/errors.rs
+      - crates/kition-kits/src/serve.rs
+      - crates/kition-kit-host/src/client.rs
+      - crates/kition-kits/tests/process_control.rs
+      - crates/kition-kits/src/bin/kition-kits-mcp.rs
+      - crates/kition-kits/src/bin/kition-kits.rs
+      - crates/kition-kits/src/definitions.rs
+      - schemas/kits-service.schema.json
+      - docs/sdk/process-control.md
+    cases:
+      - sdk.host.call-deadline/policy
+    since: "2026-11-16"
+  - id: sdk.host.idle-reclaim
+    title: Idle document workers save file and draft state before stopping and restart on use
+    dimension: [robustness, data-safety, platform]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/control.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kits/tests/process_control.rs
+    cases:
+      - sdk.host.idle-reclaim/save-before-stop
+    since: "2026-11-16"
+  - id: sdk.host.document-concurrency
+    title: Complete calls are FIFO per document and documents have independent process workers
+    dimension: [robustness, platform]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/control.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/serve.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits/tests/process_control.rs
+    cases:
+      - sdk.host.document-concurrency/fifo
+    since: "2026-11-16"
+  - id: sdk.host.memory-ceiling
+    title: Optional process memory ceilings are enforced on Linux and macOS and refused elsewhere
+    dimension: [robustness, security, platform]
+    priority: P0
+    status: partial
+    gap: Windows has no resident reader here; Linux address-space allocation failures can still be ordinary kit failures when the resident monitor did not stop the process
+    paths:
+      - crates/kition-kit-host/src/memory.rs
+      - crates/kition-kit-host/src/process.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/control.rs
+      - crates/kition-kits/tests/process_control.rs
+    cases:
+      - sdk.host.memory-ceiling/enforcement
+    since: "2026-11-16"
+  - id: sdk.host.mcp-call-control
+    title: MCP stdio forwards correlated kit progress and accepts cancellation while calls run
+    dimension: [ai, robustness, platform]
+    priority: P0
+    status: partial
+    gap: KitBackend cannot cooperatively interrupt an executing call; the host cancels and stops the worker. Live editor bridge and external HTTP adapters need their own control integration
+    paths:
+      - crates/kition-kit-host/src/client.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/tools/errors.rs
+    cases:
+      - regressions/issue-framed-json-tests
+      - sdk.host.mcp-call-control/progress-and-cancel
+    since: "2026-11-16"
+  - id: sdk.distribution.container
+    title: One non-root container serves all kits over stdio MCP from one workspace volume, with a private ephemeral runtime folder
+    dimension: [platform, ai, security]
+    priority: P1
+    status: partial
+    paths:
+      - tools/container/**
+      - docs/platform/index.md
+    cases:
+      - sdk.distribution.container/context
+    since: "2026-11-16"
+  - id: sdk.distribution.npm
+    title: "npm install -g @kition/cli gives the kition command and npx -y @kition/cli <command> runs it: the npm package @kition/cli is a Node launcher that starts kition from its optional platform package @kition/cli-<platform> (no kit inside), passing arguments, stdio, exit status and signals through, says why and names install.sh when there is no kition for the platform, and tells kition how it was started (KITION_LAUNCHER) so that agent add registers npx -y @kition/cli or npm's kition command and doctor checks that command's folder on the PATH; the release smoke-tests it installed from the packed packages on every platform; the DeepSeek Harness plugin, which depends on it at its own version, is published after it by the same release, once its copy installs by name from the release's copies with each macOS and Linux platform's kition (tools/check-dsh-plugin-package.mjs)"
+    dimension: [platform, ai]
+    priority: P1
+    status: has
+    paths:
+      - packages/kition/**
+      - crates/kition-cli/src/launcher.rs
+      - crates/kition-cli/src/commands/agent.rs
+      - crates/kition-cli/src/commands/doctor.rs
+      - .github/workflows/release.yml
+      - plugins/claude-code/kition-kits/scripts/kits-mcp.sh
+      - tools/check-dsh-plugin-package.mjs
+      - docs/sdk/cli.md
+      - docs/sdk/agent.md
+      - docs/sdk/distribution.md
+    cases:
+      - sdk.distribution.npm/agent-registration
+      - sdk.distribution.npm/doctor-path
+      - sdk.distribution.npm/launcher
+      - regressions/issue-launcher-sigterm
+    since: "2026-11-19"
+  - id: sdk.distribution.release
+    title: "Each SDK version is a GitHub Release with a bundle per platform holding every executable (each kit's built from the commit its npm editor package was built from, which the bundle takes from npm by the integrity Kition's lock pins), a manifest naming each file's SHA-256 and the kit version each kit executable answers, the schemas, a snapshot of the gathered kit index (kits-index.json, schema checked, a record), and SHA-256 sums"
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - .github/workflows/release.yml
+      - tools/sdk-release.mjs
+      - tools/sdk-release.test.mjs
+      - tools/kit-handshake.mjs
+      - tools/sdk-bundle.mjs
+      - tools/kit-lock.mjs
+      - tools/kit-lock.test.mjs
+      - tools/kits-index.mjs
+      - docs/sdk/distribution.md
+    cases:
+      - sdk.distribution.release/manifest
+      - sdk.distribution.release/index-snapshot
+      - regressions/issue-kit-lock-npm-pin
+    since: "2026-11-17"
+  - id: sdk.distribution.glibc-floor
+    title: The Linux executables a release ships (kition, kition-kits, kition-kits-mcp, each kit's) run on glibc 2.17 and later; the release fails a Linux build that needs a newer GLIBC symbol version
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/glibc-floor.mjs
+      - tools/glibc-floor.test.mjs
+      - .github/workflows/release.yml
+      - docs/sdk/distribution.md
+    cases:
+      - sdk.distribution.glibc-floor/needs
+    since: "2026-11-18"
+  - id: sdk.distribution.kition
+    title: "Each SDK release carries kition for every platform, and no kit package (the kit repositories publish those on npm); install.sh and install.ps1, which ride in @kition/cli, install kition from npm without Node.js: @kition/cli-<platform> from the first registry of kition's list that serves it, checked against the integrity its metadata gives"
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths:
+      - tools/release-archives.mjs
+      - tools/release-archives.test.mjs
+      - tools/install-script.test.mjs
+      - install/**
+      - tools/build-package.mjs
+      - tools/pack-public-packages.mjs
+      - packages/kition/src/resolve.ts
+      - .github/workflows/release.yml
+      - docs/sdk/distribution.md
+      - docs/sdk/cli.md
+    cases:
+      - sdk.distribution.kition/index
+      - sdk.distribution.kition/install
+    since: "2026-11-17"
+  - id: sdk.distribution.kits-index
+    title: "The kit index kition reads by default is the npm package @kition/kits, gathered from the npm registry's metadata of every kit's packages (@kition/<kit>-<platform>, @kition/<kit>, each with a kition field): each version with a headless package, except a withdrawn one (the repository's kits-withdrawn.json names versions published by mistake that npm keeps: skipped unread, named in the report; a malformed list, or one naming a kit modules.json does not have, stops the run) and one still being published (it lacks a platform or editor package the kit's highest listed lower version has: held back and named in the report; a package whose tarball npm does not serve yet, a 404, counts as not published in that run), every package's size and integrity, a kit's name, extensions and views from its newest version; a package whose kition field disagrees, or a registry that cannot be read, stops the run, and an empty index is never published; the workflow publishes a new version (0.1.<n>, latest) only when the index changed and waits (at most 40 minutes) until npm shows it with its bytes; npm's placeholder 0.0.0-stage of a first publish is never read: kition says the index package is being published and to try again in a few minutes"
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths:
+      - tools/kits-index.mjs
+      - tools/kits-index.test.mjs
+      - kits-withdrawn.json
+      - tools/kit-npm.mjs
+      - tools/kit-npm-package.mjs
+      - .github/workflows/kits-index.yml
+      - crates/kition-cli/src/index.rs
+      - crates/kition-cli/src/registry.rs
+      - schemas/kits-index.schema.json
+      - sdk.json
+      - docs/sdk/distribution.md
+      - docs/sdk/cli.md
+    cases:
+      - sdk.distribution.kits-index/gather
+      - sdk.distribution.kits-index/withdrawn
+      - regressions/issue-kits-index-npm-placeholder
+      - regressions/issue-kits-index-unfinished-version
+      - regressions/issue-kits-index-tarball-not-ready
+      - regressions/issue-kits-index-being-published
+      - regressions/issue-kits-index-publish-visible
+    since: "2026-11-18"
+  - id: sdk.distribution.npm-scope
+    title: "KITION_NPM_SCOPE (default @kition) names the npm scope the kit packages and the kit index are published to and read from, by the tools, the kits-index workflow and kition, every scope naming them the same way (<scope>/<kit>-<platform>, <scope>/<kit>, <scope>/kits); a malformed scope is refused naming the variable, kition accepts only its scope's names, and no kit may be named like another package of the scope (cli, sdk, kits, tessera, ...), so the gatherer never takes one for a kit"
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths:
+      - tools/kit-npm.mjs
+      - tools/kit-npm-package.mjs
+      - tools/kits-index.mjs
+      - tools/kit-npm.test.mjs
+      - tools/kits-index.test.mjs
+      - crates/kition-cli/src/registry.rs
+      - crates/kition-cli/src/index.rs
+      - crates/kition-cli/tests/cli.rs
+      - schemas/kits-index.schema.json
+      - .github/workflows/kits-index.yml
+      - docs/sdk/cli.md
+      - docs/sdk/distribution.md
+    cases:
+      - sdk.distribution.npm-scope/layouts
+      - sdk.distribution.npm-scope/cli
+    since: "2026-11-21"
+  - id: sdk.distribution.npm-registries
+    title: "Kits, their editors, the kit index and kition itself come from npm, never from GitHub: each kit version is published as @kition/<kit>-<platform> and @kition/<kit> (the same files, a kition field in package.json, published once), and kition, its installers and the SDK bundle take them from KITION_NPM_REGISTRY, npm's own .npmrc setting, registry.npmjs.org, then registry.npmmirror.com: a registry that does not answer or serves other bytes passes to the next, a cut download resumes or passes on, the integrity is always checked, and an error names every registry tried"
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/registry.rs
+      - crates/kition-cli/src/store.rs
+      - crates/kition-cli/src/editors.rs
+      - crates/kition-cli/src/index.rs
+      - crates/kition-cli/tests/registry.rs
+      - tools/kit-npm.mjs
+      - tools/kit-npm-package.mjs
+      - tools/kit-npm.test.mjs
+      - tools/sdk-bundle.mjs
+      - install/**
+      - docs/sdk/cli.md
+      - docs/sdk/distribution.md
+    cases:
+      - sdk.distribution.npm-registries/fallback
+      - sdk.distribution.npm-registries/packages
+    since: "2026-11-20"
+  - id: sdk.docs.integration
+    title: Deterministic agent integration reference from every kit command catalogue, with read-only stale-output checking
+    dimension: [ai, platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/docs-gen/build.mjs
+      - tools/docs-gen/docs-gen.test.mjs
+      - tools/docs-gen/README.md
+      - docs/sdk/integration-reference.md
+      - packages/script/kits/*.ts
+    cases:
+      - sdk.docs.integration/catalogues
+      - regressions/issue-docs-inline-comments
+    since: "2026-11-16"
+  - id: sdk.env.readable-tasks
+    title: Environment generation skips unreadable inputs and words ordinal and boolean references in the kit's terms
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-env/src/generate.rs
+      - crates/kition-env/src/instruction.rs
+      - crates/kition-env/src/snapshot.rs
+    cases:
+      - regressions/issue-c8-fix-11-env-robustness
+    since: "2026-11-16"
+  - id: sdk.agent.batch-values
+    title: Batch values obey numeric limits and settle to file precision in their transaction
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kit/src/session/model.rs
+      - crates/kition-env/src/generate.rs
+      - packages/kdm/src/schema.ts
+    cases:
+      - regressions/issue-c8-fix-11-number-values
+      - regressions/issue-c8-fix-12-batch-cache
+      - regressions/issue-c8-fix-16-no-session
+    since: "2026-11-16"
+  - id: sdk.editor.pan-bounds
+    title: Document editors constrain scrolling to their page bounds
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/rasterViewport.ts
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/rasterViewport.bounds.test.ts
+    cases:
+      - regressions/issue-document-pan-bounds
+      - regressions/issue-resize-keeps-page-top
+    since: "2026-11-16"
+  - id: sdk.editor.engine-backdrop
+    title: "An engine that paints its own pasteboard follows the theme's --kit-canvas: useEngineBackdrop gives it the colour as #rrggbb at open and on every theme change, and the canvas repaints"
+    dimension: [platform, function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/backdrop.ts
+      - packages/kit-editor/src/engine/backdrop.test.tsx
+      - packages/kit-editor/README.md
+    gap: "Kition Slide, PDF, Layout and Doc still carry their own copy (web/src/backdrop.ts) until they move to the SDK version that has this one."
+    cases:
+      - sdk.editor.engine-backdrop/follows-theme
+    since: "2026-11-19"
+  - id: sdk.editor.frame-overflow
+    title: The editor frame's tabs show whole or move under More tabs; the Menus bar scrolls to cut menus with a fade and a button
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/frame/EditorFrame.tsx
+      - packages/kit-editor/src/styles.css
+      - packages/kit-editor/src/frame/EditorFrame.test.tsx
+    cases:
+      - regressions/issue-menus-bar-overflow
+      - regressions/issue-menu-label-truncation
+      - regressions/issue-tab-strip-observer-churn
+    since: "2026-11-16"
+  - id: sdk.editor.display-modes
+    title: The editor frame's display modes (Menus, Single line, Classic, Focus); Focus names its way out and Escape cancels in the kit first; Classic's ribbon gives way before the frame steps down; Single line is never one button
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/frame/FocusBar.tsx
+      - packages/kit-editor/src/frame/EditorFrame.tsx
+      - packages/kit-editor/src/frame/MenuRibbon.tsx
+      - packages/kit-editor/src/frame/ModeButton.tsx
+      - packages/kit-editor/src/frame/useFrameLayout.ts
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/styles.css
+      - packages/kit-editor/src/frame/EditorFrame.test.tsx
+      - packages/kit-dev-host/src/modeSmoke.mjs
+      - packages/kit-dev-host/src/lineRow.mjs
+      - packages/kit-editor/src/engine/engineTools.ts
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+    cases:
+      - regressions/issue-classic-steps-down
+      - regressions/issue-collapsed-group-no-icon
+      - regressions/issue-escape-keeps-held-gesture
+      - regressions/issue-focus-escape-kit-first
+      - regressions/issue-focus-exit-hidden
+      - regressions/issue-line-command-grid
+      - regressions/issue-line-row-one-button
+      - regressions/issue-no-tabs-mode-button
+      - regressions/issue-ribbon-repeats-undo
+      - regressions/issue-text-tool-takes-every-escape
+    since: "2026-11-16"
+  - id: sdk.editor.typing-focus
+    title: While a tool takes text, typed keys reach the document; pressing a toolbar button does not take keyboard focus
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/TextSink.tsx
+      - packages/kit-editor/src/TextSink.test.tsx
+      - packages/kit-editor/browser
+      - packages/kit-editor/src/host.ts
+      - packages/kit-editor/src/keys.test.ts
+      - packages/kit-editor/src/editor.test.tsx
+    cases:
+      - regressions/issue-toolbar-focus-space
+      - regressions/issue-keys-under-host-calls
+      - regressions/issue-composition-keys-take-no-command
+    since: "2026-11-16"
+  - id: sdk.editor.held-keys
+    title: A key pressed while the engine answers a gesture waits for that answer and then acts on what the gesture left (Delete right after a marquee deletes the selection)
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/engineTools.ts
+      - packages/kit-editor/src/engine/engineTools.gesture.test.tsx
+      - packages/kit-editor/src/engine/commandOrder.test.tsx
+      - packages/kit-editor/src/engine/engineTools.giveBack.test.tsx
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/editor.tsx
+    cases:
+      - regressions/issue-held-delete-after-marquee
+      - regressions/issue-table-cell-backspace
+      - regressions/issue-engine-answer-after-close
+      - regressions/issue-shortcut-decided-in-order
+      - regressions/issue-held-key-given-back
+    since: "2026-11-16"
+  - id: sdk.editor.merged-repaints
+    title: The canvas repaints what every refresh and every repaint tick React takes in one render owe together, never only the last one's area
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/owedDamage.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/engine/rasterViewport.ts
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/useKitDocument.damage.test.tsx
+      - packages/kit-editor/src/engine/useKitDocument.repaint.test.tsx
+    cases:
+      - regressions/issue-kit-editor-merged-damage
+      - regressions/issue-kit-editor-merged-repaint
+    since: "2026-11-22"
+  - id: sdk.editor.read-only
+    title: A read-only (viewer or commenter) session runs what only reads or shows (views, selection, the file's reads and outputs) and refuses edits, the history and the file commands that write, by the same rules in the engine worker and the editor
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/readOnly.ts
+      - packages/kit-editor/src/engine/kitModel.ts
+      - packages/kit-editor/src/engine/kitEngine.readOnly.test.ts
+    cases:
+      - regressions/issue-read-only-renamed-reads
+    since: "2026-11-25"
+  - id: sdk.editor.file-follow
+    title: An editor follows its file changed on disk without losing edits still being sent to the engine
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/useKitDocument.test.tsx
+    cases:
+      - regressions/issue-checkfile-inflight
+    since: "2026-11-16"
+  - id: sdk.agent.step-premises
+    title: Run premises use the isolated state produced by preceding steps
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/guard.rs
+      - crates/kition-headless/src/lib.rs
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+    cases:
+      - regressions/issue-c8-fix-22-step-state
+      - regressions/issue-c8-fix-22-plan-advance
+      - regressions/issue-replica-replacement
+      - regressions/issue-replacement-plan-ids
+      - regressions/issue-premise-plan-earlier-steps
+    since: "2026-11-16"
+  - id: sdk.agent.editing-guides
+    title: Agent plugin editing skills match their kit's current guide
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths:
+      - plugins/claude-code/kition-kits/skills/*-editing/SKILL.md
+      - plugins/deepseek-harness/kition-kits/skills/*-editing/SKILL.md
+      - tools/agent-plugin-skills.mjs
+      - tools/agent-plugin.test.mjs
+    cases:
+      - regressions/issue-agent-cube-guide
+    since: "2026-11-16"
+  - id: sdk.agent.dsh-plugin
+    title: "The DeepSeek Harness plugin @kition/dsh-kits installs with dsh plugin add (DeepSeek Harness 0.2.2-rc.5 web and headless, Desktop 0.2.2-rc.2 through the app's CLI or its Plugins page) and brings its own kition: it depends on @kition/cli at its own version, whose platform package's kition it runs (KITION_BIN first; a system kition only with the gateway command; why there is none, when a platform has no package, optional dependencies were left out or the plugin was added from a folder); it uses no gateway of another kition version: a kit file opens in its kit's editor (kition gateway's editor page) in the right sidebar, as a tab type for Kition-only extensions and under Open with (or first, as the person sets) for those DeepSeek Harness previews, a kit's view-only formats read-only (the kit index naming the kit before it is installed), behind DeepSeek Harness's own login on a same-origin /kition/ proxy that serves only its sessions' workspaces; the tab (Kition's and DeepSeek Harness's preview alike) shows unsaved edits and the agent's drafts and asks before closing unsaved (in a dialog of the page; leaving the web UI asks once, at the top, and no page keeps Desktop from closing), follows the theme and language, and hands DeepSeek Harness its shortcuts; the host module runs one gateway per workspace and registers the kits' tools and resources so each session's calls reach its own folder's gateway, live in an open editor, a setup tool while kition is missing, the tools listed again when kition appears or changes; each turn's kit edits are projected from the session log into review cards at the turn's tail (Open, Review in the sidebar's tab, the person's Merge, Discard and Merge and overwrite, recorded with the workspace so every browser shows them), the host announces an agent's edit of a file not open and waits, bounded, for a live window to open its editor, so the first edit runs live too (the live window: small and floating at the top right, the conversation keeping its width, its editor in Focus without the ribbon, an Open in editor button for the full editor in the sidebar; it opens once the turn wrote into a file, not for a file only created), and the person's settings live on the plugin's page; plus an editing skill per published kit and the person's draft review"
+    dimension: [ai, platform, security, collab]
+    priority: P1
+    status: partial
+    gap: "Quitting DeepSeek Harness Desktop with unsaved edits in a Kition tab does not ask (Electron shows no page's question, and Desktop 0.2.2-rc.2 offers plugins no quit question); of the view-only formats only Sheet's .csv and Vector's .svg are tested, the kit repositories having no samples of the others (Vector .ai and .eps, Design .fig and .sketch, Layout .idml, Sheet .ods, .xls, .xlsb, .et and templates); a draft merged or discarded outside DeepSeek Harness shows only that it is gone; @kition/cli with the gateway command and the plugin are not on npm until a release publishes them, and a plugin added from a folder brings no kition of its own (pnpm links a folder without its dependencies). Untested, and documented as limits: Windows and Linux hosts, a browser on another machine"
+    paths:
+      - plugins/deepseek-harness/kition-kits/**
+      - tools/dsh-plugin.test.mjs
+      - tools/dsh-plugin-host.test.mjs
+      - tools/dsh-plugin-client.test.ts
+      - tools/check-dsh-plugin-package.mjs
+    cases:
+      - sdk.agent.dsh-plugin/bundle
+      - sdk.agent.dsh-plugin/host
+      - sdk.agent.dsh-plugin/review
+      - sdk.agent.dsh-plugin/web-e2e
+      - sdk.agent.dsh-plugin/desktop-smoke
+      - sdk.agent.dsh-plugin/release
+      - regressions/issue-dsh-session-workspace
+      - regressions/issue-dsh-tools-ready
+      - regressions/issue-dsh-registry-leak
+    since: "2026-11-19"
+  - id: sdk.agent.headless-drafts
+    title: An agent's headless drafts through kition-kits-mcp, which only the person reviews, merges or discards
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/tests/drafts.rs
+      - packages/script/src/drafts.ts
+    cases:
+      - regressions/issue-draft-replica-error
+      - regressions/issue-c8-fix-18-drafts
+      - regressions/issue-drafts-undeclared-kit
+      - regressions/issue-mcp-draft-instructions
+      - regressions/issue-draft-merged-elsewhere
+    since: "2026-11-16"
+  - id: sdk.agent.object-model
+    title: The object-model tools say how each field is written and refuse what a batch cannot set
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/model.rs
+      - crates/kition-kits/tests/object_model.rs
+      - crates/kition-kdm/src/batch.rs
+      - packages/kdm/src/batch.ts
+      - crates/kition-kdm/tests/fixtures/refs.json
+      - docs/platform/sets/object-model.md
+      - packages/embed/src/agent.ts
+    cases:
+      - regressions/issue-29-nested-text
+      - regressions/issue-batch-command-atomic
+      - regressions/issue-describe-field-kinds
+      - regressions/issue-describe-marks-schema
+    since: "2026-11-16"
+  - id: sdk.agent.tool-ids
+    title: A kit's KDM schema names the field holding each type's tool id, and the object model answers and takes that id (one id space)
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/tool_ids.rs
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/src/batch.rs
+      - crates/kition-kdm/src/diff.rs
+      - crates/kition-kdm/tests/tool_ids.rs
+      - crates/kition-kdm/tests/fixtures/tool-ids.json
+      - packages/kdm/src/schema.ts
+      - packages/kdm/src/batch.ts
+      - packages/kdm/src/diff.ts
+      - crates/kition-kits/src/tools/model.rs
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kits/tests/object_model.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kdm/src/testing.rs
+      - docs/platform/sets/object-model.md
+      - docs/platform/data-model.md
+    cases:
+      - regressions/issue-one-id-space
+      - regressions/issue-one-id-space-tools
+      - regressions/issue-c8-fix-19-reference-replies
+      - regressions/issue-reply-chosen-ids
+    since: "2026-11-16"
+  - id: sdk.agent.previews
+    title: An inspect preview is drawn at the call's target, scale and size, by the kit's declared render command or its screenshot; what neither can draw fails the preview instead of a silent whole-document image
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/tests/previews.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-process-protocol/src/types.rs
+      - crates/kition-kit-server/src/server.rs
+      - docs/platform/kits/manifest.md
+    cases:
+      - regressions/issue-inspect-preview-params
+      - regressions/issue-render-fallback-silent
+    since: "2026-11-16"
+  - id: sdk.agent.preview-view
+    title: A preview is a function of the document and the view the call gives (a time, a range of frames, a part); the kit's render command gets the whole view, refuses a member it does not declare, and its answer says what the picture shows
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/schemas.rs
+      - crates/kition-kits/tests/preview_view.rs
+      - crates/kition-kits/tests/preview_view_unified.rs
+      - crates/kition-kits/tests/live_editor.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-mock/kit.json
+      - schemas/mcp-tools.schema.json
+      - docs/platform/kits/manifest.md
+      - docs/sdk/agent.md
+    cases:
+      - regressions/issue-inspect-view-dropped
+      - regressions/issue-live-render-view-schema
+      - sdk.agent.preview-view/leaves-the-editor
+      - sdk.agent.preview-view/passes-the-view
+      - sdk.agent.preview-view/run-after-picture
+      - sdk.agent.preview-view/undeclared-member
+      - sdk.agent.preview-view/unified
+      - sdk.agent.preview-view/without-render
+    since: "2026-11-16"
+  - id: sdk.agent.headless-runs
+    title: A headless run is atomic, acts on its target part whatever part was current, and is refused once after the file changed outside the agent's calls
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/outside.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/tests/headless_runs.rs
+      - crates/kition-kit-mock/src/kit.rs
+    cases:
+      - regressions/issue-outside-change-stale-document
+      - sdk.agent.headless-runs/atomic-run
+      - sdk.agent.headless-runs/changed-outside
+      - sdk.agent.headless-runs/run-target
+    since: "2026-11-16"
+  - id: sdk.agent.call-context
+    title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/context.rs
+      - crates/kition-kits/src/tools/given.rs
+      - crates/kition-kits/tests/placeholder_arguments.rs
+      - crates/kition-kits/src/tools/derived.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/tests/call_context.rs
+      - crates/kition-kits/src/definitions.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-server/src/server.rs
+      - crates/kition-kit-server/src/backend.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kit/src/schema.rs
+      - crates/kition-kit/src/testing.rs
+      - docs/platform/reference/kit-process-protocol.md
+      - docs/platform/reference/contract.md
+    cases:
+      - regressions/issue-check-context-editor-state
+      - regressions/issue-declared-part-noun
+      - regressions/issue-placeholder-arguments
+      - regressions/issue-inspect-part-id
+      - regressions/issue-run-saves-navigation
+      - regressions/issue-targets-either-id
+      - sdk.agent.call-context/declared-parts
+      - sdk.agent.call-context/leaves-no-state
+      - sdk.agent.call-context/live-editor
+      - sdk.agent.call-context/on-rule
+      - sdk.agent.call-context/on-targets
+      - sdk.agent.call-context/step-part
+      - sdk.agent.call-context/unset-state
+      - sdk.agent.call-context/without-hooks
+    since: "2026-11-16"
+  - id: sdk.agent.receipts
+    title: Every accepted write (`<prefix>_run`, `<prefix>_batch`) answers with a change set the SDK computes from the document's model (created, changed with before and after, moved, deleted; tool ids), a revision, and the diagnostics it introduced and resolved; drafts compare uses the same change set
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/diff.rs
+      - crates/kition-kdm/src/replica.rs
+      - crates/kition-kdm/tests/changes.rs
+      - crates/kition-kdm/tests/fixtures/changes.json
+      - crates/kition-kdm/tests/fixtures/attribution.json
+      - crates/kition-kdm/tests/fixtures/map-ownership.json
+      - crates/kition-kdm/tests/fixtures/usable-ids.json
+      - crates/kition-kdm/tests/fixtures/footprint.json
+      - crates/kition-kdm/tests/fixtures/batch-paths.json
+      - crates/kition-kdm/tests/fixtures/words-schema.json
+      - crates/kition-kdm/tests/fixtures/leaf-edits.json
+      - crates/kition-kdm/tests/fixtures/path-names.json
+      - crates/kition-kdm/src/footprint.rs
+      - crates/kition-kdm/src/schema.rs
+      - packages/kdm/src/schema.ts
+      - crates/kition-kdm/src/tool_ids.rs
+      - packages/kdm/src/diff.ts
+      - packages/kdm/src/replica.ts
+      - crates/kition-kit/src/session/model.rs
+      - crates/kition-headless/src/lib.rs
+      - docs/platform/reference/kit-process-protocol.md
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/receipts.rs
+      - crates/kition-kits/src/tools/carried.rs
+      - crates/kition-kits/src/tools/model.rs
+      - crates/kition-kits/src/tools/schemas.rs
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kits/tests/receipts.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - schemas/mcp-tools.schema.json
+      - docs/sdk/agent.md
+      - docs/platform/sets/agent.md
+    cases:
+      - regressions/issue-receipt-omitted-values
+      - regressions/issue-public-derived-receipts
+      - regressions/issue-c8-fix-11-carried-fields
+      - regressions/issue-c8-fix-11-blob-basis
+      - regressions/issue-c8-fix-11-delete-owned
+      - regressions/issue-change-attribution
+      - regressions/issue-held-replaced-in-place
+      - regressions/issue-map-ownership
+      - regressions/issue-receipts-scattered-shifts
+      - sdk.agent.receipts/carries
+      - sdk.agent.receipts/batch-paths
+      - sdk.agent.receipts/batch
+      - sdk.agent.receipts/change-sets
+      - sdk.agent.receipts/derived-shifts
+      - sdk.agent.receipts/diagnostics
+      - sdk.agent.receipts/drafts-compare
+      - sdk.agent.receipts/footprint
+      - sdk.agent.receipts/leaf-edits
+      - sdk.agent.receipts/path-names
+      - sdk.agent.receipts/held-objects
+      - sdk.agent.receipts/kit-requests
+      - sdk.agent.receipts/run
+      - sdk.agent.receipts/unavailable
+    since: "2026-11-16"
+  - id: sdk.agent.structural-consequences
+    title: Structural environment tasks declare dependent fields scoped to their container instance
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-env/**
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/src/batch.rs
+      - packages/kdm/src/schema.ts
+      - packages/kdm/src/batch.ts
+      - crates/kition-kit-mock/src/structure.rs
+    cases:
+      - regressions/issue-c8-fix-19-structural
+    since: "2026-11-16"
+  - id: sdk.agent.kit-env
+    title: Any kit with an object model is a training and evaluation environment with no code of its own (kition-env, `kit-env`), giving seeded editing tasks with the receipt as ground truth and instructions that name objects as a person would, rewards that check nothing else changed from the states however the attempt was made, oracle traces kept only at reward 1, and reset, step and score
+    dimension: [ai, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-env/**
+      - crates/kition-kdm/src/reread.rs
+      - crates/kition-kit-mock/src/deck.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - docs/sdk/env.md
+    cases:
+      - regressions/issue-c8-fix-11-tree-edits
+      - regressions/issue-c8-fix-11-env-robustness
+      - regressions/issue-kit-env-ids-in-json
+      - regressions/issue-kit-env-integer-ids
+      - regressions/issue-kit-env-owned-refs
+      - regressions/issue-kit-env-quoting
+      - regressions/issue-kit-env-tool-ids
+      - sdk.agent.kit-env/cli
+      - sdk.agent.kit-env/environment
+      - sdk.agent.kit-env/generate
+      - regressions/issue-c8-fix-16-replay
+      - regressions/issue-c8-fix-12-env-correctness
+      - regressions/issue-c8-fix-13-create-json
+      - regressions/issue-c8-fix-14-readonly-create
+      - regressions/issue-c8-fix-22-creation
+      - regressions/issue-c8-fix-14-created-ids
+      - regressions/issue-c8-fix-15-maps
+      - regressions/issue-c8-fix-19-owning-maps
+      - regressions/issue-c8-fix-19-fresh-ids
+      - sdk.agent.kit-env/mock-deck
+      - sdk.agent.kit-env/score
+      - sdk.agent.kit-env/traces
+      - sdk.agent.kit-env/held-fields
+      - regressions/issue-env-public-receipts
+    since: "2026-11-16"
+  - id: sdk.agent.named-json
+    title: Selector premises with declared stable member identities distinguish named JSON resources being renamed, deleted, reassigned or changed
+    dimension: [ai, collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/guard.rs
+      - crates/kition-kits/src/tools/selector.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kit-mock/src/stack.rs
+      - crates/kition-kits/tests/tree_guard.rs
+      - docs/platform/kits/call-context.md
+      - docs/sdk/agent.md
+      - docs/sdk/env.md
+    cases:
+      - regressions/issue-c8-fix-13-json-names
+    since: "2026-11-16"
+  - id: sdk.agent.premise-guard
+    title: Every answer on a document names its revision; a call with `basis` is told what others (agents, edits to the file) changed since, and a write whose targets, part or replaced fields they deleted, relocated or changed is refused as `conflict`, while changes to other objects never refuse
+    dimension: [ai, collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/journal.rs
+      - crates/kition-kits/src/tools/guard.rs
+      - crates/kition-kits/src/tools/selector.rs
+      - crates/kition-kit-mock/src/reels.rs
+      - crates/kition-kits/src/tools/outside.rs
+      - crates/kition-kits/src/tools/receipts.rs
+      - crates/kition-kits/src/tools/model.rs
+      - crates/kition-kits/src/tools/errors.rs
+      - crates/kition-kits/src/tools/schemas.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/bin/kition-kits-mcp.rs
+      - crates/kition-kits/tests/premise_guard.rs
+      - crates/kition-kits/tests/place_guard.rs
+      - crates/kition-kit-mock/src/tracks.rs
+      - crates/kition-kit-mock/src/space.rs
+      - crates/kition-kits/tests/space_guard.rs
+      - crates/kition-kits/src/tools/context.rs
+      - crates/kition-kdm/src/batch.rs
+      - packages/kdm/src/batch.ts
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kit-server/src/backend.rs
+      - crates/kition-kit-server/src/server.rs
+      - docs/platform/reference/kit-process-protocol.md
+      - docs/platform/kits/call-context.md
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kit-mock/src/deck.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kdm/src/diff.rs
+      - crates/kition-kdm/src/reread.rs
+      - crates/kition-kdm/tests/reread.rs
+      - packages/kdm/src/diff.ts
+      - schemas/mcp-tools.schema.json
+      - docs/sdk/agent.md
+      - docs/platform/sets/agent.md
+      - docs/platform/data-model.md
+      - crates/kition-kits/src/tools/derived.rs
+      - crates/kition-kits/tests/support/guard_regressions.rs
+      - crates/kition-kit-mock/src/matrix.rs
+      - crates/kition-kit-mock/src/order.rs
+      - crates/kition-kit-mock/src/paragraphs.rs
+    cases:
+      - regressions/issue-30
+      - regressions/issue-32-owned-register
+      - regressions/issue-32-nested-text-gap
+      - regressions/issue-31-stable-member
+      - regressions/issue-31-selector-siblings
+      - regressions/issue-31-content-basis
+      - regressions/issue-31-typescript-history
+      - regressions/issue-29-nested-windows
+      - regressions/issue-private-coverage
+      - regressions/issue-c8-fix-22-reread-identity
+      - regressions/issue-c8-fix-22-text-marks
+      - regressions/issue-c8-fix-20-reread-objects
+      - regressions/issue-c8-fix-20-declared-values
+      - regressions/issue-c8-fix-20-messages
+      - regressions/issue-c8-fix-17-join
+      - regressions/issue-c8-fix-18-root-window
+      - regressions/issue-c8-fix-19-empty-places
+      - regressions/issue-c8-fix-19-cell-window
+      - regressions/issue-c8-fix-17-derived
+      - regressions/issue-c8-fix-17-local
+      - regressions/issue-c8-fix-17-time
+      - regressions/issue-c8-fix-14-order
+      - regressions/issue-c8-fix-15-premises
+      - regressions/issue-c8-fix-15-names
+      - regressions/issue-c8-fix-15-selectors
+      - regressions/issue-c8-fix-15-space
+      - regressions/issue-c8-fix-15-state
+      - regressions/issue-c8-fix-15-state-unknown
+      - regressions/issue-c8-fix-15-modes
+      - regressions/issue-c8-fix-11-name-params
+      - regressions/issue-guard-agent-origin
+      - regressions/issue-guard-batch-command-targets
+      - regressions/issue-guard-invalid-params-first
+      - regressions/issue-reread-ripple-renumbered
+      - regressions/issue-load-id-field
+      - regressions/issue-guard-part-own-changes
+      - regressions/issue-query-id-form
+      - regressions/issue-guard-param-types
+      - regressions/issue-guard-held-changes
+      - regressions/issue-guard-large-document
+      - regressions/issue-guard-named-params
+      - regressions/issue-guard-part-type
+      - regressions/issue-guard-place-content
+      - regressions/issue-guard-place-neighbours
+      - regressions/issue-guard-integer-mentions
+      - regressions/issue-guard-position-leaf
+      - regressions/issue-guard-now-fields
+      - regressions/issue-guard-targets-one-or-many
+      - regressions/issue-guard-integer-params
+      - regressions/issue-guard-id-forms
+      - regressions/issue-guard-by-id-at-a-time
+      - regressions/issue-guard-held-path
+      - regressions/issue-guard-typed-numbers
+      - regressions/issue-guard-numeric-string-ids
+      - regressions/issue-guard-target-names
+      - regressions/issue-reread-name-swap
+      - regressions/issue-guard-words-map-key
+      - regressions/issue-guard-covers-carrier
+      - regressions/issue-guard-covered-cap
+      - regressions/issue-reread-text-run-ids
+      - regressions/issue-others-parts-first
+      - regressions/issue-outside-reread-ids
+      - regressions/issue-reread-constant-root
+      - regressions/issue-reread-ids-in-json
+      - regressions/issue-receipt-usable-ids
+      - regressions/issue-reread-renumbered
+      - sdk.agent.premise-guard/call-premises
+      - regressions/issue-declared-hold-scope
+      - regressions/issue-c8-fix-16-batch-places
+      - regressions/issue-c8-fix-16-windows
+      - regressions/issue-guard-window-membership
+      - regressions/issue-guard-held-batch-target
+      - regressions/issue-c8-fix-12-gap
+      - regressions/issue-c8-fix-12-name-union
+      - regressions/issue-c8-fix-13-position
+      - regressions/issue-c8-fix-13-child-first
+      - sdk.agent.premise-guard/conflicts
+      - sdk.agent.premise-guard/covers
+      - sdk.agent.premise-guard/derived
+      - sdk.agent.premise-guard/index-places
+      - sdk.agent.premise-guard/options
+      - sdk.agent.premise-guard/outside
+      - sdk.agent.premise-guard/places
+      - sdk.agent.premise-guard/position
+      - sdk.agent.premise-guard/precision
+      - sdk.agent.premise-guard/principals
+      - sdk.agent.premise-guard/real-kit
+      - sdk.agent.premise-guard/selectors
+      - regressions/issue-raw-id-checkpoint
+      - regressions/issue-private-created-receipts
+      - regressions/issue-invalid-step-on-first
+      - regressions/issue-invalid-raw-value-first
+    since: "2026-11-16"
+  - id: sdk.agent.live-editor
+    title: A document open in its editor gets the headless path's agent guarantees through the Kit AI bridge, without moving the person's selection, part or playhead
+    dimension: [ai, collab, data-safety]
+    priority: P1
+    status: partial
+    gap: "The gateway's editor page forwards every bridge member (capabilities, version, changes, premise; tested with the real Note editor through a relayed kition mcp); Kition's desktop host (kitBridge.ts) still answers kit/documents without capabilities and kit/call without version, changes and premise until it takes the same change"
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/bridge.rs
+      - crates/kition-kits/tests/live_editor.rs
+      - crates/kition-kits/tests/fixtures/live-runs.json
+      - packages/kit-editor/src/useKitSession.ts
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - crates/kition-kits/tests/fixtures/live-context.json
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kit/tests/editor_state_web.rs
+      - packages/kit-editor/src/engine/kitModule.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-ui-protocol/src/index.ts
+      - docs/platform/reference/ui-protocol.md
+      - docs/platform/reference/contract.md
+      - docs/platform/kits/call-context.md
+      - docs/platform/sets/agent.md
+      - crates/kition-kits/src/tools/receipts.rs
+      - crates/kition-kits/src/tools/model.rs
+      - crates/kition-kits/tests/fixtures/live-receipts.json
+      - packages/kit-host/src/index.ts
+      - docs/sdk/agent.md
+      - crates/kition-kits/src/tools/journal.rs
+      - crates/kition-kits/src/tools/guard.rs
+      - packages/gateway-page/src/page/bridge.ts
+    cases:
+      - sdk.agent.live-editor/atomic-run
+      - sdk.agent.live-editor/call-context
+      - sdk.agent.live-editor/premise-guard
+      - sdk.agent.live-editor/receipts
+      - regressions/issue-editor-takes-over-basis
+      - regressions/issue-editor-state-after-own-run
+      - sdk.gateway.page/unit
+      - sdk.gateway.page/e2e
+    since: "2026-11-16"
+  - id: sdk.agent.required-params
+    title: A kit that opts in publishes as required the parameters its notation leaves without a default and not optional; the gate refuses a call missing one with invalid-params naming it and where a value comes from; testing proves the opt-in both ways
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/schema.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kit/src/testing.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-headless/src/tests.rs
+      - crates/kition-kit/src/failure.rs
+      - packages/kit-editor/src/engine/refusal.ts
+      - docs/platform/kits/engine.md
+    cases:
+      - regressions/issue-headless-error-code
+      - sdk.agent.required-params/check-required
+      - sdk.agent.required-params/gate
+      - sdk.agent.required-params/opt-in
+    since: "2026-11-16"
+  - id: sdk.agent.manifest-exports
+    title: An export entry needs no command (agent.export.command writes every format); the manifest check warns when an exports[].command disagrees or an export command is not agent-facing
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths:
+      - tools/check-manifest.mjs
+      - tools/check-manifest.test.mjs
+      - schemas/kit.schema.json
+      - docs/platform/kits/manifest.md
+      - crates/kition-kits/src/tools/export.rs
+      - crates/kition-kits/tests/export_own_format.rs
+    cases:
+      - regressions/issue-export-command-optional
+      - regressions/issue-export-command-sources
+      - regressions/issue-export-own-format
+    since: "2026-11-16"
+  - id: sdk.platform.editor-state-declared
+    title: kit.json declares the engine's editor state (engine.editorState, platform K23); the manifest check checks its shape, kition-headless refuses a manifest whose list is not the engine's, and hosts read inspect() without it
+    dimension: [ai, platform]
+    priority: P1
+    status: has
+    paths:
+      - schemas/kit.schema.json
+      - tools/check-manifest.mjs
+      - tools/check-manifest.test.mjs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-headless/src/tests.rs
+      - examples/grid-kit/kit.json
+      - docs/platform/kits/manifest.md
+      - docs/platform/kits/call-context.md
+      - docs/platform/reference/contract.md
+      - docs/platform/reference/ui-protocol.md
+    cases:
+      - sdk.platform.editor-state-declared/manifest-matches-engine
+    since: "2026-11-19"
+  - id: sdk.agent.manifest-links
+    title: The manifest check accepts agent.links as a boolean only and, when it is true, needs the links-outside conformance fixture beside kit.json (KHP K21)
+    dimension: [ai, security]
+    priority: P1
+    status: has
+    paths:
+      - tools/check-manifest.mjs
+      - tools/check-manifest.test.mjs
+      - schemas/kit.schema.json
+      - docs/platform/kits/manifest.md
+    cases:
+      - sdk.agent.manifest-links/links-outside-fixture
+    since: "2026-11-16"
+  - id: sdk.object-model.published
+    title: Published object models are registered for scripts and agent tools
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - packages/script/kits/note.ts
+      - packages/script/kits/index.ts
+      - packages/script/scripts/sync-kits.mjs
+      - packages/script/test/kits.test.ts
+    cases:
+      - regressions/issue-agent-design-schema
+    since: "2026-11-16"
+  - id: sdk.kdm.encoding
+    title: The Kit Data Model encodes the same changes as the same bytes
+    dimension: [data-safety, collab]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/value.rs
+      - crates/kition-kdm/tests/deterministic.rs
+      - crates/kition-kdm/src/ids.rs
+      - crates/kition-kdm/tests/reproducible_ids.rs
+    cases:
+      - regressions/issue-kition-table-7
+      - regressions/issue-reproducible-ids
+    since: "2026-11-16"
+  - id: sdk.kdm.values
+    title: The Kit Data Model refuses a value it cannot hold and says which values it takes
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kdm/src/schema.rs
+      - crates/kition-kdm/tests/schema.rs
+      - packages/kdm/src/schema.ts
+      - packages/kdm/test/schema.test.ts
+    cases:
+      - regressions/issue-enum-values-message
+    since: "2026-11-16"
+  - id: sdk.collab.open-tokens
+    title: Host-signed open tokens grant one person one file version, verified offline
+    dimension: [collab, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-open-token/**
+      - packages/sync/src/openToken.ts
+      - packages/sync/test/openToken.test.ts
+    cases:
+      - sdk.collab.open-tokens/shared-vectors
+    since: "2026-11-16"
+  - id: sdk.collab.file-rooms
+    title: Managed co-editing keeps one room per file generation, seeded once, per-file connections
+    dimension: [collab, security]
+    priority: P1
+    status: has
+    paths:
+      - packages/sync/src/client.ts
+      - packages/sync/src/protocol.ts
+      - packages/sync/test/helpers.ts
+      - packages/sync/test/openRooms.test.ts
+      - packages/embed/src/mount.ts
+      - packages/embed/tsconfig.build.json
+      - crates/kition-sync-protocol/src/messages.rs
+    cases:
+      - regressions/issue-embed-types-open-token
+      - sdk.collab.file-rooms/reference-server
+    since: "2026-11-16"
+  - id: sdk.collab.saves
+    title: Co-edited rooms save through one state machine, one version per save with its authors
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - packages/sync/src/saveMachine.ts
+      - packages/sync/src/saveRun.ts
+      - packages/embed/src/handlers.ts
+      - crates/kition-sync-protocol/src/save.rs
+      - crates/kition-sync-protocol/tests/save-transitions.json
+      - crates/kition-open-token/src/receipt.rs
+      - packages/embed/src/mount.ts
+    cases:
+      - regressions/issue-coeditor-save-banner
+      - sdk.collab.saves/state-machine
+    since: "2026-11-16"
+  - id: sdk.ui.host-services
+    title: Kits ask the host for files, people, sharing and comment anchors (Kit UI host services)
+    dimension: [function, security]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-editor/src/host.ts
+    cases:
+      - sdk.ui.host-services/handshake-origin
+      - sdk.ui.host-services/permissions
+    since: "2026-11-16"
+  - id: sdk.ui.fetch-image
+    title: Kits keep a pasted picture given by its web address through the host, which downloads public addresses only (Kit UI protocol section 7l)
+    dimension: [function, security]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/index.ts
+    cases:
+      - sdk.ui.fetch-image/checked
+    since: "2026-11-16"
+  - id: sdk.ui.checkpoints
+    title: Kits list, name and read the host's checkpoints of a document, recorded with the replica write of a save at the version that write carries (taken with the saved bytes, UI-R6), and change only their own (Kit UI protocol section 7m)
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-editor/src/engine/kitHost.ts
+      - packages/kit-editor/src/engine/replica.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/browser/session.mjs
+    cases:
+      - sdk.ui.checkpoints/host-rules
+      - sdk.ui.checkpoints/editor-fallbacks
+      - sdk.ui.checkpoints/browser-session
+      - regressions/issue-checkpoint-version-at-save
+    since: "2026-11-23"
+  - id: sdk.ui.view-state
+    title: Kits keep a person's view state of a document with the host, outside the workspace, the replica and the file (Kit UI protocol section 7n)
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-editor/src/engine/replica.ts
+      - packages/embed/src/handlers.ts
+      - packages/gateway-page/src/page/host.ts
+      - crates/kition-kits-http/src/lib.rs
+    cases:
+      - sdk.ui.view-state/host-rules
+      - sdk.ui.view-state/gateway-store
+      - regressions/issue-view-state-outside-content
+    since: "2026-11-23"
+  - id: sdk.embed.url
+    title: Single-user URL embedding through the embed server
+    dimension: [function, security]
+    priority: P1
+    status: has
+    paths:
+      - packages/embed-server/**
+      - examples/url-embed/**
+      - packages/embed/src/mount.ts
+    cases:
+      - sdk.embed.url/service
+    since: "2026-11-16"
+  - id: sdk.testing.unknown-params
+    title: Kits can test that commands refuse unknown parameters
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/testing.rs
+      - crates/kition-kit/src/schema.rs
+    cases:
+      - regressions/issue-unknown-params
+      - regressions/issue-unreadable-param-notes
+    since: "2026-11-16"
+  - id: sdk.testing.ai-cases
+    title: Kits check their eval cases with a dry run that calls no model; only a maintainer starts a real run
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - tools/eval-cases.mjs
+      - tools/eval/**
+      - tools/eval-cases.test.mjs
+    cases:
+      - regressions/issue-ai-dry-run-entry
+    since: "2026-11-16"
+  - id: sdk.testing.agent-ready
+    title: Kits run the KHP Agent-ready phases in-process (kition_headless::agent_ready::check), which list every failure and ask what KHP asks
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-headless/src/agent_ready.rs
+      - crates/kition-headless/src/agent_ready/tests.rs
+    cases:
+      - regressions/issue-agent-ready-all-failures
+      - regressions/issue-agent-ready-spec-checks
+      - regressions/issue-agent-ready-export-command
+      - regressions/issue-ci-binary-layout
+      - regressions/issue-expected-folder-rename
+    since: "2026-11-16"
+  - id: sdk.quality.sync
+    title: The quality reference, CODEOWNERS block and Stop hook are generated into every repository from templates, with each repository's pre-finish check, where its full checks run, its owner and (where the community data does not give it) its name kept in one table, so the sync needs no flag, names an AGENTS.md or CLAUDE.md left behind, and warns about the repository's own text that contradicts the rules
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/sync-quality.mjs
+      - tools/sync-quality.test.mjs
+      - tools/quality-repositories.mjs
+      - tools/check-expected.mjs
+      - tools/check-expected.test.mjs
+      - templates/quality/**
+    cases:
+      - regressions/issue-quality-gate-command
+      - sdk.quality.sync/old-locations
+      - sdk.quality.sync/agent-files-removed
+      - regressions/issue-expected-folder-rename-guard
+      - regressions/issue-quality-full-checks
+      - regressions/issue-quality-sync-defaults
+      - regressions/issue-quality-contradiction-warnings
+      - regressions/issue-quality-no-xtask
+      - regressions/issue-quality-worktree-rule
+      - regressions/issue-quality-contradiction-narrow
+      - regressions/issue-unprotected-expected-names
+    since: "2026-11-16"
+  - id: sdk.quality.steps
+    title: Every case step names a test that exists (package, test target, filter, script, segment, flow scenario), and every features.yaml path and case resolves, checked without running anything
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/check-steps.mjs
+      - tools/check-steps.test.mjs
+    cases:
+      - sdk.quality.steps/references
+    since: "2026-11-30"
+  - id: sdk.quality.kit-template
+    title: The kits' shared configuration files (rustfmt, clippy, .nvmrc, the .gitignore blocks) are generated from one template, and each kit's layout, docs names and xtask alias are checked against it
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/sync-kit.mjs
+      - tools/sync-kit.test.mjs
+      - templates/kit/**
+    cases:
+      - sdk.quality.kit-template/sync
+    since: "2026-11-30"
+  - id: sdk.quality.kit-matrix
+    title: The kit matrix settles every kit against the kit requirements table, reading each kit's files where the layout standard puts them
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/kit-matrix.mjs
+      - tools/kit-matrix.test.mjs
+    cases:
+      - regressions/issue-kit-matrix-layout
+    since: "2026-11-16"
+  - id: sdk.community.sync
+    title: The community files (contributing guide, code of conduct, security and support policies, issue and pull request templates) are generated into every repository from templates and per-repository data, and each README is checked against its rules (a kit's README is a product page with pictures)
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/sync-community.mjs
+      - tools/sync-community.test.mjs
+      - tools/quality-repositories.mjs
+      - templates/community/**
+    cases:
+      - sdk.community.sync/generate-and-check
+      - regressions/issue-community-sdk-names
+    since: "2026-11-16"
+  - id: sdk.community.family
+    title: "The Kition family (every public product, and the 16 kits by product line with their Preview labels) has one source, the family of templates/community/repositories.json, and is rendered from it everywhere a visitor lands: the \"## The Kition family\" section of each repository's README (written and checked by sync-community between kition-family markers before \"## License\", the README's own kit or product in bold), the npm READMEs of the kit packages and of the SDK's packages (with absolute links), and the organization profile; each kit package carries its kit's description, GitHub repository, homepage, bugs and keywords, from that data, and a kit not in it is refused"
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/kition-family.mjs
+      - tools/kition-family.test.mjs
+      - tools/sync-community.mjs
+      - tools/sync-community.test.mjs
+      - tools/kit-npm.mjs
+      - tools/kit-npm-package.mjs
+      - tools/kit-npm.test.mjs
+      - tools/public-packages.test.mjs
+      - templates/community/**
+      - packages/*/README.md
+      - packages/*/package.json
+    cases:
+      - sdk.community.family/render-and-check
+      - sdk.community.family/sdk-packages
+      - sdk.community.family/kit-packages
+    since: "2026-11-21"
+  - id: sdk.readme.shots
+    title: Kits take their README pictures with one shared runner that opens a sample in the kit's development host, writes assets/readme/<name>.png at device scale 2, retakes only the named shots, and flags pictures over 400 KB
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/readme-shots/**
+    cases:
+      - sdk.readme.shots/select-and-size
+    since: "2026-11-16"
+  - id: sdk.testing.kit-fixtures
+    title: kition-kits tests read the kits' committed manifests, copied byte for byte and checked for drift
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - tools/sync-kit-fixtures.mjs
+      - tools/sync-kit-fixtures.test.mjs
+      - crates/kition-kits/tests/fixtures/kits/**
+    cases:
+      - regressions/issue-kit-fixtures-stale
+    since: "2026-11-16"
+  - id: sdk.docs.protocol-names
+    title: KHP names only the Kit Harness Protocol; the Kit Process Protocol is always written in full, and platform rules are cited as the platform's
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/protocol-names.test.mjs
+      - docs/platform/reference/kit-process-protocol.md
+    cases:
+      - regressions/issue-khp-host-protocol-name
+      - regressions/issue-khp-platform-citations
+    since: "2026-11-16"
+  - id: sdk.testing.malformed-files
+    title: Kits can test that damaged files are refused without a panic or a hang
+    dimension: [robustness, security]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kit/src/testing.rs
+    cases:
+      - sdk.testing.malformed-files/catches-panics-and-hangs
+    since: "2026-11-16"
+  - id: sdk.bundle.kits
+    title: The SDK bundle holds the kits a host embeds, Table and Note included, by their current names
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - sdk.json
+      - tools/sdk-bundle.mjs
+      - tools/sdk-json.test.mjs
+      - tools/bundle-docs.mjs
+      - tools/bundle-docs.test.mjs
+    cases:
+      - regressions/issue-sdk-json-retired-kit
+      - sdk.bundle.kits/surface
+      - regressions/issue-1
+    since: "2026-11-16"
+  - id: sdk.agent.kit-discovery
+    title: kition-kits-mcp and kition-kits serve know which kit each executable given is, or refuse to start
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/definitions.rs
+      - crates/kition-kits/src/bin/kition-kits-mcp.rs
+      - crates/kition-kits/src/bin/kition-kits.rs
+      - crates/kition-kits/tests/kit_identity.rs
+    cases:
+      - regressions/issue-kit-binary-identity
+    since: "2026-11-16"
+  - id: sdk.agent.version-lock-step
+    title: A kit executable of another version than its manifest is refused at start, with what to do
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/tests/version_lock.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - docs/platform/kits/host.md
+    cases:
+      - regressions/issue-kit-version-lock-step
+    since: "2026-11-16"
+  - id: sdk.embed.open
+    title: An embedded editor opens linked files and web addresses through the page (KitEmbed EM25)
+    dimension: [function, security]
+    priority: P1
+    status: partial
+    paths:
+      - packages/embed/src/handlers.ts
+      - packages/embed/src/types.ts
+      - packages/embed/test/opening.test.ts
+    cases:
+      - sdk.embed.open/links-and-addresses
+    since: "2026-11-16"
+  - id: sdk.embed.shortcuts
+    title: An embedded editor forwards the page's shortcuts to it (KitEmbed EM28)
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/embed/src/mount.ts
+      - packages/embed/src/types.ts
+      - packages/embed/test/opening.test.ts
+    cases:
+      - sdk.embed.shortcuts/forwarded
+    since: "2026-11-16"
+  - id: sdk.embed.page-comments
+    title: An embedded editor serves the page's services and marks the comment threads the page keeps (KitEmbed EM29, EM30)
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/embed/src/mount.ts
+      - packages/embed/src/types.ts
+      - packages/embed/test/opening.test.ts
+    cases:
+      - sdk.embed.page-comments/services-and-threads
+    since: "2026-11-16"
+  - id: sdk.embed.host-writes
+    title: A page writes through the person's open editor as itself (origin system), no undo step, and the editor says the app made the change (KitEmbed EM31, Kit UI protocol)
+    dimension: [function, security]
+    priority: P1
+    status: has
+    paths:
+      - packages/embed/src/mount.ts
+      - packages/embed/src/types.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-editor/src/useKitSession.ts
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/refusal.ts
+    cases:
+      - regressions/issue-7
+    since: "2026-11-16"
+  - id: sdk.host.document-text
+    title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)
+    dimension: [function, ai]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/text.rs
+      - crates/kition-kit/src/testing.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kit-server/src/server.rs
+      - crates/kition-kit-process-protocol/src/types.rs
+      - schemas/kit.schema.json
+      - schemas/kit-process-protocol.schema.json
+      - docs/platform/sets/text.md
+    cases:
+      - sdk.host.document-text/pages-within-a-limit
+    since: "2026-11-16"
+  - id: sdk.host.kits-service
+    title: A host in any language uses the kits through `kition-kits serve`, by workspace path, with JSON lines on standard input and output
+    dimension: [function, robustness, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/serve.rs
+      - crates/kition-kits/src/bin/kition-kits.rs
+      - crates/kition-kits/src/bin/kition-kits-mcp.rs
+      - crates/kition-kits/src/lib.rs
+      - crates/kition-kits/tests/serve.rs
+      - crates/kition-kits/tests/mcp_stdio.rs
+      - crates/kition-kits/tests/hosts.rs
+      - crates/kition-kits/tests/bundle_launch.rs
+      - crates/kition-kits/src/definitions.rs
+      - schemas/kits-service.schema.json
+      - docs/sdk/hosts.md
+      - examples/hosts/**
+      - packages/script/src/headless.ts
+      - packages/script/test/headless.test.ts
+    cases:
+      - sdk.host.kits-service/mock-kit
+      - sdk.host.kits-service/languages
+      - sdk.host.kits-service/node-client
+      - regressions/issue-4
+      - regressions/issue-serve-default-stack
+      - regressions/issue-mcp-default-stack
+    since: "2026-11-16"
+  - id: sdk.host.lent-files
+    title: Engines read the files a document refers to through the host, and tell a missing file (file_not_found) from a refused one
+    dimension: [function, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/host.rs
+      - crates/kition-kit-host/src/files.rs
+      - crates/kition-kit-host/src/kit_files.rs
+      - crates/kition-kit-process-protocol/src/error.rs
+      - crates/kition-headless/src/lib.rs
+      - packages/kit-editor/src/engine/lentFiles.ts
+      - docs/platform/sets/files.md
+    cases:
+      - regressions/issue-file-not-found
+      - sdk.host.lent-files/engine-exists
+    since: "2026-11-16"
+  - id: sdk.host.unknown-params
+    title: A headless kit refuses a top-level parameter its command's schema does not name, unless the command says its top level is open
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-headless/src/tests.rs
+      - crates/kition-kit/src/schema.rs
+      - crates/kition-kit/src/lib.rs
+      - docs/platform/kits/engine.md
+    cases:
+      - regressions/issue-unknown-params-generic
+    since: "2026-11-16"
+  - id: sdk.security.agent-command-gate
+    title: Every way an agent runs a command passes the gate command.execute applies, and a kit's own dispatchers ask it before each step
+    dimension: [ai, security]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kit/src/dispatch.rs
+      - crates/kition-kit/src/session/model.rs
+      - crates/kition-kit/src/testing/nested.rs
+      - crates/kition-kit/tests/nested_dispatch.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-headless/src/gate_tests.rs
+      - crates/kition-kit-server/src/server.rs
+      - crates/kition-kit-server/src/backend.rs
+      - examples/grid-kit-headless/tests/protocol.rs
+      - docs/platform/kits/engine.md
+    cases:
+      - regressions/issue-agent-command-gate
+    since: "2026-11-16"
+  - id: sdk.security.file-parameters
+    title: A lint fails on agent-facing commands that take a path in a plain string, until the kit types it file or reviews it
+    dimension: [ai, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/schema/paths.rs
+      - crates/kition-kit/src/schema.rs
+      - crates/kition-kit/src/testing.rs
+      - crates/kition-kit/examples/file-params-report.rs
+      - crates/kition-headless/src/lib.rs
+      - docs/platform/kits/engine.md
+    cases:
+      - regressions/issue-path-in-plain-string
+    since: "2026-11-16"
+  - id: sdk.security.kit-launch-environment
+    title: A kit process starts in a private folder with an allowlisted environment, and a one-line check finds any file it leaves there
+    dimension: [platform, security]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kit-host/src/kit_home.rs
+      - crates/kition-kit-host/src/process.rs
+      - crates/kition-kit-host/tests/launch_environment.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-headless/src/agent_ready/workspace_only.rs
+      - docs/platform/reference/kit-process-protocol.md
+      - docs/platform/kits/host.md
+      - crates/kition-kits/src/manager.rs
+    cases:
+      - regressions/issue-kit-launch-environment
+      - regressions/issue-kit-runtime-folder
+    since: "2026-11-16"
+  - id: sdk.security.kit-sandbox
+    title: With --sandbox a kit process runs under the platform's sandbox, reaching its package, its private folder and no network
+    dimension: [platform, security]
+    priority: P1
+    status: partial
+    paths:
+      - crates/kition-kit-host/src/sandbox.rs
+      - crates/kition-kit-host/src/process.rs
+      - crates/kition-kit-host/Cargo.toml
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/definitions.rs
+      - crates/kition-kits/src/bin/kition-kits-mcp.rs
+      - crates/kition-kits/src/bin/kition-kits.rs
+      - docs/platform/reference/kit-process-protocol.md
+      - docs/platform/kits/host.md
+    gap: Opt-in and macOS and Linux only (Windows refuses); the profiles are checked as rule sets, not yet by running a kit under them
+    cases:
+      - sdk.security.kit-sandbox/profiles
+    since: "2026-11-16"
+  - id: sdk.security.host-files-only
+    title: Every document a headless host serves is told the host owns every file, so its engine reaches nothing by path
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/host.rs
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-headless/src/hosting_tests.rs
+      - docs/platform/kits/engine.md
+    cases:
+      - regressions/issue-host-files-only
+    since: "2026-11-16"
+  - id: sdk.host.headless-kit
+    title: One host crate launches a kit headless, initializes it as the host in one call, and serves it a workspace's files by handle (Kit Process Protocol)
+    dimension: [function, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit-host/src/**
+      - crates/kition-kit-server/src/**
+      - crates/kition-kit-process-protocol/src/**
+      - crates/kition-headless/src/**
+      - examples/grid-kit-headless/tests/client.rs
+      - examples/grid-kit-headless/tests/protocol.rs
+      - crates/kition-kit/src/lib.rs
+      - schemas/kit-process-protocol.schema.json
+    cases:
+      - sdk.host.headless-kit/grid
+      - regressions/issue-2
+      - regressions/issue-3
+      - regressions/issue-5
+      - regressions/issue-6
+      - regressions/issue-8
+      - regressions/issue-kit-home-race
+      - regressions/issue-screenshot-scale
+      - regressions/issue-headless-lent-turns
+      - regressions/issue-session-keys-any-depth
+    since: "2026-11-16"
+  - id: sdk.quality.kit-vocabulary
+    title: A read-only report measures how consistently the kits name and describe their commands (parameters, target and time spellings, id types, verb families), read from the SDK's generated catalogues
+    dimension: [ai, platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/kit-vocabulary.mjs
+      - tools/kit-vocabulary.test.mjs
+    cases:
+      - sdk.quality.kit-vocabulary/catalogues
+    since: "2026-11-16"
+  - id: sdk.cli.kit-store
+    title: "kition installs kits from a kit index into a store under ~/.kition (each kit's npm package, its size, integrity, package.json and kit.json checked, atomic, no links, safe when two processes install at once), lists them offline, upgrades and removes them, and kition mcp installs a kit when the agent first names a file of it"
+    dimension: [platform, ai, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/**
+      - crates/kition-kits/src/cli/**
+      - crates/kition-kits/src/supply.rs
+      - crates/kition-kits/src/mcp.rs
+      - schemas/kits-index.schema.json
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.kit-store/store
+      - sdk.cli.kit-store/on-demand
+    since: "2026-11-17"
+  - id: sdk.cli.kit-commands
+    title: "kition kit install and remove take several kits (install --all every kit the index has for here), one failure not stopping the others, with download progress only on a terminal; kit info states a kit's versions, folder, protocol and agent tools; kit add puts a kit archive, folder or executable into the store with an install's checks and kit pack writes the archive that moves it to a machine without a network"
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/commands/kit.rs
+      - crates/kition-cli/src/commands/progress.rs
+      - crates/kition-cli/src/store.rs
+      - crates/kition-cli/src/fetch.rs
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-cli/tests/kits.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.kit-commands/several
+      - sdk.cli.kit-commands/info
+      - sdk.cli.kit-commands/pack-add
+      - regressions/issue-kit-newer-than-index
+    since: "2026-11-18"
+  - id: sdk.cli.agents
+    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
+    dimension: [ai, platform]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/commands/agent.rs
+      - crates/kition-cli/tests/agent.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.agents/register
+    since: "2026-11-18"
+  - id: sdk.cli.doctor
+    title: "kition doctor checks the home, the PATH, the kit index (or its kept copy's age), each installed kit started and asked kit.initialize, and the agents' registrations, ends each failed check with the command that fixes it, and exits 1 when any failed"
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/commands/doctor.rs
+      - crates/kition-cli/src/index.rs
+      - crates/kition-cli/tests/doctor.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.doctor/checks
+    since: "2026-11-18"
+  - id: sdk.host.kits-http
+    title: "The kits' HTTP API is an SDK crate (kition-kits-http) behind a transport guard of its own (kition-http-guard): kit status, in-page editor saves, file grants through offered choices, the Kit AI bridge, the person's draft review and the kits' MCP server over stateless Streamable HTTP, with Kition runtime's route paths, envelope and error codes"
+    dimension: [platform, ai]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-http-guard/**
+      - crates/kition-kits-http/**
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kit-host/src/files.rs
+    cases:
+      - sdk.host.kits-http/routes
+      - regressions/issue-mcp-http-connections
+    since: "2026-11-19"
+  - id: sdk.cli.gateway
+    title: "kition gateway --workspace serves one workspace's kits on 127.0.0.1 as the one process that holds them: a JSON ready line on stdout without the token, a 0600 lockfile under KITION_HOME/run/ with the token, one gateway per canonical workspace (exit 3 for a second, a stale lockfile replaced), and a clean stop on SIGINT, SIGTERM, SIGHUP, stdin closing (--stdin-lifetime) or idleness (--idle-timeout); kition doctor names the running gateways"
+    dimension: [platform, ai]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/gateway.rs
+      - crates/kition-cli/src/commands/gateway.rs
+      - crates/kition-cli/src/commands/doctor.rs
+      - crates/kition-cli/src/commands/help.rs
+      - crates/kition-cli/src/main.rs
+      - crates/kition-cli/tests/gateway.rs
+      - crates/kition-kits-http/src/gateway.rs
+      - crates/kition-kits/src/cli/mcp.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.gateway/lifecycle
+    since: "2026-11-19"
+  - id: sdk.agent.gateway-relay
+    title: "kition mcp relays every message to a live gateway for the same canonical workspace, so an agent's call on a file open in an editor attached to the gateway runs in that editor; with no gateway it serves in its own process, takes over when the gateway stops and hands over when one starts; each relaying process is its own MCP connection and agent; a gateway of another kition version or gateway protocol is passed over, saying so; --no-relay turns it off"
+    dimension: [ai, collab]
+    priority: P1
+    status: partial
+    gap: Progress notifications and notifications/tools/list_changed do not come through the relay (the gateway's endpoint answers JSON only); the call options travel per message, the kits, sandbox and limits are the gateway's
+    paths:
+      - crates/kition-cli/src/relay.rs
+      - crates/kition-cli/src/main.rs
+      - crates/kition-kits-http/src/mcp.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits-http/tests/live_path.rs
+      - crates/kition-cli/tests/gateway.rs
+      - docs/sdk/agent.md
+    cases:
+      - sdk.agent.gateway-relay/live-and-fallback
+      - sdk.agent.gateway-relay/other-version
+    since: "2026-11-19"
+  - id: sdk.gateway.security
+    title: "The gateway refuses non-loopback Hosts and foreign or null Origins before routing, needs the token in Kition-Token on every route but /health (constant-time, no cookie, no wildcard CORS), keeps files, grants and drafts inside the canonical workspace (no .., absolute, hidden or linked-out path), serves workspace files with nosniff and a sandboxing CSP, signs GET URLs per path until they expire, draws bridge session ids at random, takes no path from a grant's caller, and reads a file only if it is the one it checked"
+    dimension: [security, data-safety]
+    priority: P0
+    status: partial
+    gap: "A swap timed into the re-check's own gap (between resolving the path and reading the file there) and hard links to files outside the workspace are not caught; writes still rename onto a path checked before; a person's pick is still the token holder's word"
+    paths:
+      - crates/kition-http-guard/src/**
+      - crates/kition-kits-http/src/**
+      - crates/kition-kits-http/tests/security.rs
+      - crates/kition-kits-http/tests/grant_routes.rs
+      - crates/kition-kits/src/bridge.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kit-host/src/files.rs
+    cases:
+      - sdk.gateway.security/transport
+      - sdk.gateway.security/workspace-paths
+      - sdk.gateway.security/kit-files
+      - sdk.gateway.security/signed-urls
+      - regressions/issue-bridge-session-ids
+      - regressions/issue-grant-caller-path
+      - regressions/issue-link-swap-read
+      - regressions/issue-hidden-link-write
+    since: "2026-11-19"
+  - id: sdk.gateway.editor-packages
+    title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, no compression, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"
+    dimension: [platform, security]
+    priority: P1
+    status: has
+    paths:
+      - tools/kits-index.mjs
+      - tools/kits-index.test.mjs
+      - schemas/kits-index.schema.json
+      - crates/kition-cli/src/index.rs
+      - crates/kition-cli/src/editors.rs
+      - crates/kition-cli/src/commands/kit.rs
+      - crates/kition-cli/src/commands/doctor.rs
+      - crates/kition-cli/src/commands/gateway.rs
+      - crates/kition-cli/tests/editors.rs
+      - crates/kition-kits-http/src/editors.rs
+      - crates/kition-kits-http/tests/page_routes.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.gateway.editor-packages/index
+      - sdk.gateway.editor-packages/install
+      - sdk.gateway.editor-packages/serve
+    since: "2026-11-19"
+  - id: sdk.gateway.page
+    title: "kition gateway serves an editor page (/page/?path=<file>) that opens one workspace file in its kit's own editor over the Kit UI protocol (host read, stamp, version-checked atomic write, replicas, KitFiles, theme, locale, shortcuts, Focus mode when narrow) and is the Kit AI bridge's window for it (kit/documents with the kit's capabilities; kit/call including version, changes and premise; reconnecting), under any proxy prefix with the proxy's token or opened directly through a one-time signed bootstrap traded for a page session; it shows why it cannot open a file, installs a missing editor with its progress, asks before unsaved edits are lost unless a framing host asks itself (closing=host), and speaks a postMessage protocol with a framing host"
+    dimension: [platform, ai, security]
+    priority: P1
+    status: partial
+    gap: "No host/pick, print, links/pick, open-file, generate or co-editing (leases, presence); the KitFiles picker is a plain list of the gateway's choices; the person's own undo (Cmd+Z) leaves an agent's live edit, which the agent's undo scope takes back (KitModel M12a)"
+    paths:
+      - packages/gateway-page/**
+      - crates/kition-kits-http/src/page.rs
+      - crates/kition-kits-http/src/gateway.rs
+      - crates/kition-kits-http/src/lib.rs
+      - crates/kition-kits-http/src/kit_files.rs
+      - crates/kition-kits-http/page/**
+      - crates/kition-http-guard/src/gate.rs
+      - crates/kition-kits-http/tests/page_routes.rs
+      - examples/gateway-page/**
+      - docs/sdk/gateway-page.md
+    cases:
+      - sdk.gateway.page/routes
+      - sdk.gateway.page/unit
+      - sdk.gateway.page/e2e
+    since: "2026-11-19"
+  - id: sdk.gateway.draft-review
+    title: "An agent's draft is always a headless draft on a server that keeps them, even when the file is open in an editor attached to the gateway (decision R9); the editor page shows a banner while one exists, followed live (kit/draftsChanged), and a review (also at /page/review?path=<file>) with the structured comparison (created, changed field by field, moved, deleted, texts, what was left out, or why a kit cannot be compared), the pictures before and after, and the person's Merge and Discard; a stale draft needs Merge and overwrite; after a merge the open editor takes the file"
+    dimension: [ai, collab, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/export.rs
+      - crates/kition-kits/src/drafts.rs
+      - crates/kition-kits-http/tests/draft_routing.rs
+      - packages/gateway-page/src/page/review.ts
+      - packages/gateway-page/src/page/editor.ts
+      - examples/gateway-page/e2e/gateway.e2e.ts
+    cases:
+      - regressions/issue-agent-draft-in-editor
+      - sdk.gateway.draft-review/e2e
+    since: "2026-11-19"
+  - id: sdk.cli.usage
+    title: "kition's usage is grouped and short, each command and kit command prints its own --help, a mistyped command names the closest known one instead of the whole usage, and kition mcp without --workspace serves the folder it starts in and says so"
+    dimension: [platform, ai]
+    priority: P2
+    status: has
+    paths:
+      - crates/kition-cli/src/main.rs
+      - crates/kition-cli/src/commands/help.rs
+      - crates/kition-cli/src/commands/mod.rs
+      - crates/kition-kits/src/cli/mcp.rs
+      - crates/kition-cli/tests/usage.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.usage/help-and-mistakes
+      - sdk.cli.usage/mcp-workspace
+    since: "2026-11-18"
+  - id: sdk.editor.lazy-fonts
+    title: An embedded editor gives the engine its primary font before the document opens and its other fonts (lazyFonts) only once the engine wants a face it lacks, in order, and the page draws again after each
+    dimension: [function, performance]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/lazyFonts.ts
+      - packages/kit-editor/src/engine/kitModule.ts
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - docs/platform/kits/engine.md
+      - docs/platform/reference/contract.md
+    cases:
+      - sdk.editor.lazy-fonts/loader
+    since: "2026-11-18"
+  - id: sdk.editor.canvas-by-hand
+    title: "The canvas keeps up with a hand: a pan past the painted frame shows at once and renders only the strip it uncovered; a whole render with a frame on screen paints the view first and its margin once the canvas is still; frames lie on whole device pixels at every zoom; a drag's steps ask no state query or disabled commands (and, with quietGestures, no inspect) until the release; useEngineTools' result is stable; pointers carry the real Control key, a press's click count, every sample of a tool that keeps them, and the pointer leaving the canvas"
+    dimension: [function, performance]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/rasterViewport.ts
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/engine/kitTools.ts
+      - packages/kit-editor/src/engine/engineTools.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/rasterViewport.pan.test.ts
+      - packages/kit-editor/src/engine/rasterViewport.reported.test.ts
+      - packages/kit-editor/src/engine/engineTools.quiet.test.tsx
+      - packages/kit-editor/src/engine/useKitDocument.gesture.test.tsx
+      - packages/kit-editor/src/engine/kitEngine.quietGestures.test.ts
+      - packages/kit-editor/src/engine/KitCanvas.pointer.test.tsx
+      - packages/kit-editor/src/editor.gesture.test.tsx
+      - packages/kit-editor/README.md
+      - docs/platform/kits/engine.md
+      - docs/platform/kits/ui.md
+      - docs/platform/reference/contract.md
+    cases:
+      - sdk.editor.canvas-by-hand/pan-and-margin
+      - sdk.editor.canvas-by-hand/quiet-gestures
+      - sdk.editor.canvas-by-hand/pointer-fields
+      - regressions/issue-reported-view-is-drawn-view
+    since: "2026-11-26"
+  - id: sdk.editor.pages-by-hand
+    title: "The editor keeps up with a hand on pages: an agent's read that changes nothing leaves the change counter (and the person's selection) alone; a Cmd shortcut the list calls disabled asks the engine while the list may be behind it; a primary RibbonMenu's menu draws in Single line; a tool's hover can answer its cursor; a wheel over HTML on the canvas scrolls the document; a key the page's body holds reaches the keyboard's home; the kit can say what Fit fits; the tool types are exported"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/useKitSession.ts
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/engine/kitTools.ts
+      - packages/kit-editor/src/index.ts
+      - packages/kit-editor/src/engine/useKitDocument.test.tsx
+      - packages/kit-editor/src/useKitSession.test.tsx
+      - packages/kit-editor/src/editor.test.tsx
+      - packages/kit-editor/src/editor.gesture.test.tsx
+      - packages/kit-editor/src/ribbon.test.tsx
+      - packages/kit-editor/src/engine/KitCanvas.hover.test.tsx
+      - packages/kit-editor/README.md
+    cases:
+      - regressions/issue-agent-read-keeps-change
+      - regressions/issue-cmd-shortcut-behind-list
+      - regressions/issue-line-primary-menu-rows
+      - sdk.editor.pages-by-hand/tools-wheel-keyboard
+    since: "2026-11-27"
+  - id: sdk.editor.sheet-by-hand
+    title: "A grid editor keeps up with a hand: a kit can give Cmd+0, Cmd+= and Cmd+- to its commands, and press its Ctrl+ shortcuts with Ctrl off a Mac; a held gesture scrolls the view past the canvas's edge and is told; a kit can snap the wheel's pan; engine overlays have marching ants (animated only while shown) and labels on a box; the parameters dialog takes the kit's names and gives lists and objects fields of their own"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/kitShortcuts.ts
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/engine/rasterViewport.ts
+      - packages/kit-editor/src/engine/engineOverlays.ts
+      - packages/kit-editor/src/engine/engineTools.ts
+      - packages/kit-editor/src/CommandDialog.tsx
+      - packages/kit-editor/src/styles.css
+      - packages/kit-editor/src/index.ts
+      - crates/kition-kit/src/tools.rs
+      - packages/kit-editor/src/editor.test.tsx
+      - packages/kit-editor/src/engine/kitShortcuts.test.ts
+      - packages/kit-editor/src/engine/KitCanvas.edge.test.tsx
+      - packages/kit-editor/src/engine/engineOverlays.ants.test.tsx
+      - packages/kit-editor/src/CommandDialog.test.tsx
+      - packages/kit-editor/README.md
+      - docs/platform/sets/pointer.md
+      - docs/platform/kits/ui.md
+    cases:
+      - sdk.editor.sheet-by-hand/keys-and-dialog
+      - sdk.editor.sheet-by-hand/canvas-edge-wheel-ants
+      - sdk.editor.sheet-by-hand/ants-overlay-json
+    since: "2026-11-28"
+  - id: sdk.editor.slides-by-hand
+    title: "The editor and its engine tools reach what a hand does on slides: a wheel notch zooms a step (or the kit's own); a right-click reaches the tool in document pixels and the engine as a secondary press; a triple click's count; the editing keys reach a tool that takes them with nothing selected, Cmd and Ctrl apart; an input method's composition reaches the tool and the hidden text field sits on its caret; a tool chosen locked; an answer that changed no pixel repaints nothing; quietGestures from useKitSession; a bare Home and End bind, and a command runs from several keys; quietAnswers keeps the tool's answers out of the caller's state; a query asked before the document opened waits for it"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/tools.rs
+      - docs/platform/reference/contract.md
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/engine/engineTools.ts
+      - packages/kit-editor/src/engine/kitTools.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/TextSink.tsx
+      - packages/kit-editor/src/useKitSession.ts
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/index.ts
+      - packages/kit-editor/src/engine/slidesByHand.test.tsx
+      - packages/kit-editor/src/engine/kitShortcuts.ts
+      - packages/kit-editor/src/engine/kitModule.ts
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-kit/tests/more_shortcuts.rs
+      - packages/kit-editor/README.md
+    cases:
+      - sdk.editor.slides-by-hand/engine-tool-answers
+      - sdk.editor.slides-by-hand/canvas-and-tools
+      - sdk.editor.slides-by-hand/shortcuts
+      - sdk.editor.slides-by-hand/quiet-answers
+      - sdk.editor.slides-by-hand/query-before-open
+    since: "2026-11-28"
+  - id: sdk.editor.files-by-hand
+    title: "Files go in and out of a kit editor through the host, in the development host too: choose files and get their names and bytes, save bytes as a file or several into a folder, open bytes as a new document in a new tab (files/openDocument, capability files-open, KitFiles 1.2 FA19); a command whose parameters are typed file asks the picker, lends what it reads to the engine and writes what it made"
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/files.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-host/src/files.test.ts
+      - packages/kit-editor/src/files.ts
+      - packages/kit-editor/src/files.test.ts
+      - packages/kit-editor/src/fileParams.ts
+      - packages/kit-editor/src/fileParams.test.tsx
+      - packages/kit-editor/src/CommandDialog.tsx
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/index.ts
+      - packages/kit-editor/README.md
+      - packages/kit-dev-host/src/devFiles.ts
+      - packages/kit-dev-host/src/devFiles.test.ts
+      - packages/kit-dev-host/src/index.ts
+      - packages/kit-dev-host/src/workspace.ts
+      - packages/kit-dev-host/README.md
+      - docs/platform/sets/files.md
+      - docs/platform/reference/ui-protocol.md
+      - docs/platform/kits/engine.md
+    gap: Kition Desktop does not serve files/openDocument yet (its own lane); a folder parameter a command reads is not lent to a web engine (only files are).
+    cases:
+      - sdk.editor.files-by-hand/bytes-through-host
+    since: "2026-11-28"
+  - id: sdk.editor.pdf-everything-by-hand
+    title: "The editor keeps up with a hand on long paged documents: a click count goes on to a quadruple and a quintuple click and takes the system's own count; a scroll into pages not drawn yet moves at once over a placeholder; a command names what it changed after it ran; a context menu's submenu holds a colour grid"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/tools.rs
+      - packages/kit-editor/src/engine/KitCanvas.tsx
+      - packages/kit-editor/src/engine/KitCanvas.pointer.test.tsx
+      - packages/kit-editor/src/engine/kitTools.ts
+      - packages/kit-editor/src/engine/rasterViewport.ts
+      - packages/kit-editor/src/engine/rasterViewport.scroll.test.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/useKitDocument.damage.test.tsx
+      - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/SubMenu.test.tsx
+      - packages/kit-editor/src/index.ts
+      - packages/kit-editor/README.md
+      - docs/platform/sets/pointer.md
+    gap: "RibbonButton's browser title is Kition Tessera's (it sets title to the label), not this repository's; Chromium gives a press no system click count, so there the editor counts presses within 500 ms itself."
+    cases:
+      - regressions/issue-click-count-past-three
+      - sdk.editor.pdf-everything-by-hand/canvas-and-menus
+    since: "2026-11-28"
+  - id: sdk.ui.kition-host-actions
+    title: "Kits reach Kition Desktop's host actions through typed helpers that check the capability and say when one is not available, so the kit falls back: printing to a chosen printer from the kit's own dialog, a command before the document closes, signing a digest with the system's identities, mail, scanning, PDFs of other kits' files, an administrator's defaults (KitHostActions 1.0); the development host offers the policy as a browser can and the rest scripted for tests"
+    dimension: [function, platform, security]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-editor/src/hostActions.ts
+      - packages/kit-editor/src/hostActions.test.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-editor/src/host.test.ts
+      - packages/kit-editor/src/index.ts
+      - packages/kit-editor/README.md
+      - packages/kit-dev-host/src/devActions.ts
+      - packages/kit-dev-host/src/devActions.test.ts
+      - packages/kit-dev-host/src/index.ts
+      - packages/kit-dev-host/src/index.test.ts
+      - packages/kit-dev-host/README.md
+      - docs/platform/sets/host-actions.md
+      - docs/platform/sets/files.md
+      - docs/platform/reference/ui-protocol.md
+    gap: "Kition Desktop pins an SDK without these helpers until the next stage release; the actions work through peer.request('host/action', ...) meanwhile. The development host's printer, mail and before-close are recorded, not real."
+    cases:
+      - sdk.ui.kition-host-actions/helpers-and-fallbacks
+    since: "2026-11-28"
+  - id: sdk.dev-host.watch-page
+    title: watchPage (@kition/sdk/dev-host/watch-page) prints the step a Playwright test was running when its page crashed, or was closed when the test did not close it; runModeSmoke watches every page it opens
+    dimension: [robustness]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-dev-host/src/watchPage.mjs
+      - packages/kit-dev-host/src/watchPage.test.mjs
+      - packages/kit-dev-host/src/modeSmoke.mjs
+    cases:
+      - sdk.dev-host.watch-page/close-and-crash
+    since: "2026-11-22"
+  - id: sdk.dev-host.workspace
+    title: The dev host's workspace for a person at dev.html, without a kit-side server — lent to the engine (lend true, served by devHostWorkspace() from @kition/sdk/dev-host/vite with ranged reads), a real chooser for picks with "Choose from computer…" (an automated browser or ?pick=first still answers at once), and a Workspace panel that lists, downloads and adds files
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-dev-host/src/workspace.ts
+      - packages/kit-dev-host/src/workspace.test.ts
+      - packages/kit-dev-host/src/workspaceServer.mjs
+      - packages/kit-dev-host/src/workspaceServer.test.mjs
+      - packages/kit-dev-host/src/index.ts
+      - packages/kit-dev-host/README.md
+    gap: No browser test drives a real kit's engine through the lent workspace here; each kit's own flow tests do (motion's footage tests, once it moves to lend true).
+    cases:
+      - sdk.dev-host.workspace/lend-pick-panel
+      - sdk.dev-host.workspace/served-ranges
+    since: "2026-11-23"
+  - id: sdk.dev-host.history
+    title: "The dev host keeps each document's replica, its checkpoints and the person's view state (replica, checkpoints and viewState options, or ?replica=1, ?checkpoints=1, ?view-state=1), in memory per page load and workspace path behind kit-host's checks, so a kit's browser test saves a version, reloads (devHost.reload) and reads it back, or changes the file outside the editor and reopens it with the stored replica handed over (devHost.reopenChanged; replicaMergesFile or ?replica-merges-file=1 for a kit whose engine merges the file keeps the lineage and its checkpoints, UI-R1); a labelled save at the newest checkpoint's version makes it the kit's"
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-dev-host/src/history.ts
+      - packages/kit-dev-host/src/history.test.ts
+      - packages/kit-dev-host/src/index.ts
+      - packages/kit-dev-host/src/index.test.ts
+      - packages/kit-dev-host/README.md
+    cases:
+      - sdk.dev-host.history/store
+      - sdk.dev-host.history/page
+    since: "2026-11-23"
+  - id: sdk.kits.outline
+    title: A kit names the engine command that answers a document's outline (the parts of a file a host lists under it and opens the file at) in its manifest; a host reads it from the open editor or the headless kit without knowing the kit
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/outline.rs
+      - crates/kition-kits/src/definitions.rs
+      - crates/kition-kits/tests/outline.rs
+      - crates/kition-kits-http/src/lib.rs
+      - crates/kition-kit-mock/src/kit.rs
+      - schemas/kit.schema.json
+      - docs/platform/kits/manifest.md
+    gap: The route GET /kits/outline has no test of its own (the function it calls has); no kit's real engine is tested here, each kit tests its own outline command.
+    cases:
+      - sdk.kits.outline/headless
+      - sdk.kits.outline/live
+      - sdk.kits.outline/refusals
+    since: "2026-11-22"
+  - id: sdk.kits.guidance
+    title: A kit says in its manifest what an agent makes its files for, and a host's model instructions say it from the manifest instead of naming kits themselves
+    dimension: [ai, platform]
+    priority: P2
+    status: has
+    paths:
+      - crates/kition-kits/src/definitions.rs
+      - schemas/kit.schema.json
+      - docs/platform/kits/manifest.md
+    gap: No kit's manifest names a use yet, and no host's instructions are tested with a real model here.
+    cases:
+      - sdk.kits.guidance/use
+    since: "2026-11-22"

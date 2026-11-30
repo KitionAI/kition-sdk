@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-draft-picture-repaired
+feature: sdk.model.draft-merge
+intent: >-
+  The editor's draft comparison (draft/compare) draws its "after" picture from the merge with the
+  kit's repair, as accepting gives it: the draft's changes merged on a scratch engine opened on the
+  document now (the engine's mergeChanges), rendered, and the scratch engine disposed. Before, the
+  summary was repaired (compareChanges) but the picture was the draft's own engine: a draft that
+  parents an object to one the person deleted meanwhile compared as no change, yet its picture
+  still showed the draft's world.
+layer: gate
+source: { kind: issue, from: kit drafts review 2026-11-29, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, -s, vitest, run, packages/kit-editor/src/engine/kitDraft.test.ts, -t, "regressions/issue-draft-picture-repaired"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-11-29"
+timeout_s: 60

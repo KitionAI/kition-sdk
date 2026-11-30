@@ -1,0 +1,33 @@
+format: 1
+id: regressions/issue-placeholder-arguments
+feature: sdk.agent.call-context
+intent: >-
+  A model that fills in every optional parameter of the kit tools is read as the call it means
+  (crates/kition-kits/src/tools/given.rs). In a DeepSeek Harness session of 2026-11-29 an OpenAI
+  Responses model sent `basis: ""`, a `target` with every member the unified schema lists (`slide:
+  1` beside `slideId: 0`, `page: 1`, `pageId: 0`, a timeline's `time`, a spreadsheet's `sheet`),
+  `cursor: ""` and `fields: []`, and every Kition call failed: `basis` "" was invalid-params, and in
+  the open editor inspect handed the kit's context.set the whole target ("this kit's parts are
+  slides"). Now an empty argument or member is not given, a member at its schema's least value
+  beside a real one goes, `slide` and `page` with the same number become the kit's noun, and inspect
+  sets one part member in the editor; a basis that is not empty and no revision is still a
+  conflict on a write, and a target naming two parts by two numbers is still invalid-params (an id
+  beside a number names the part when a part has it; an id no part has, a model's guess such as
+  `slideId: 256` on a new deck in the session of 04:31, gives way to the number).
+layer: gate
+source:
+  kind: issue
+  from: DeepSeek Harness session of 2026-11-29 (a PPT about Kition)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --lib, given]
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, placeholder_arguments]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-29"
+timeout_s: 600

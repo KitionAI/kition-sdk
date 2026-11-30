@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-editor-state-after-own-run
+feature: sdk.agent.live-editor
+intent: >-
+  In the file's open editor, the editor state an agent's own run left (Slide makes the slide it
+  adds current) is the agent's: the next call does not record it as the person's change, so the
+  agent's next write on the `revision` that run answered, of a command that reads the editor
+  state, applies. Before, every such write was refused ("Editor state unavailable"), three times
+  in one real-model run on the main build of 2026-11-29, until the model left `basis` out. Also: a
+  preview in the editor whose render command's schema the editor does not list leaves out each
+  member of other kits' views the render command refuses by name, keeping the part.
+layer: gate
+source:
+  kind: issue
+  from: DeepSeek Harness real-model run on the main build, 2026-11-29
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, placeholder_arguments]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-29"
+timeout_s: 600

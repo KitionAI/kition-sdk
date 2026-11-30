@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-click-count-past-three
+feature: sdk.editor.pdf-everything-by-hand
+intent: >-
+  A press's click count goes on past three: four quick presses are a quadruple click (4, a PDF's
+  whole page), five a quintuple (5), and the sixth starts at 1 again. A press that carries the
+  system's own count (WebKit's pointerdown.detail) takes it, so a double click then a triple click
+  within 500 ms count 1, 2 and 1, 2, 3 as the system says. Before, the count went 1, 2, 3 and back
+  to 1, so there was no quadruple click and a double click then a triple click ended at 2.
+layer: gate
+source:
+  kind: issue
+  from: Kition PDF stage 8 (PDF usable by hand), fixed in stage S2 (PDF everything by hand)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/KitCanvas.pointer.test.tsx, -t, clickCounter]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-11-28"

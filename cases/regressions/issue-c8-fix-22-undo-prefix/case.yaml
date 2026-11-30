@@ -1,0 +1,12 @@
+format: 1
+id: regressions/issue-c8-fix-22-undo-prefix
+feature: sdk.model.undo-footprint
+intent: Undo footprints follow each list operation's preceding edits and allow newly created list owners in the same transaction.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: undo_scopes, filter: list_footprints }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-11-16"

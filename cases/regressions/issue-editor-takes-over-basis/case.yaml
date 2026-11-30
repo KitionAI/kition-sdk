@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-editor-takes-over-basis
+feature: sdk.agent.live-editor
+intent: >-
+  The file's editor opens between the headless kit's answer and the agent's write on its
+  `revision` (DeepSeek Harness's live window opens the file for the agent's first edit): the
+  basis stands for the beginning of the editor's journal while nothing changed in between (the
+  headless journal is at that revision, the headless kit and the editor hold no unsaved edit, the
+  file is as the headless kit left it, and the editor journal has seen no change), so the write
+  applies in the editor. Before, every first edit after a headless read was a conflict ("`basis`
+  kms0 is no revision of this document as this server knows it"), the editor's journal being kept
+  apart (C3b). A basis the headless kit no longer stands at is still unknown, and refused.
+layer: gate
+source:
+  kind: issue
+  from: DeepSeek Harness session of 2026-11-29 (a PPT about Kition)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, placeholder_arguments, a_basis_from_before_the_editor_opened_stands_for_its_beginning]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-29"
+timeout_s: 600

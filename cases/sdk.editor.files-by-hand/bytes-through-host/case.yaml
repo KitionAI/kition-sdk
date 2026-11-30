@@ -1,0 +1,27 @@
+format: 1
+id: sdk.editor.files-by-hand/bytes-through-host
+feature: sdk.editor.files-by-hand
+intent: >-
+  A kit editor gets files' names and bytes from the host's picker, saves bytes as a file the person
+  names or several into a folder they choose, and opens bytes (or a handle's file) as a new document
+  (files/openDocument, capability files-open, refused for a type the manifest cannot create). A
+  command whose parameters are typed file asks the picker (at once when files are all it needs, from
+  a Choose button in its dialog otherwise), lends the files it reads to the engine for the run and
+  writes its outputs to the handles it was given. The development host asks a person for the name
+  to save, downloads what the kit writes, and opens a new document in a new tab of the page, which
+  takes the bytes from the tab that made them.
+layer: gate
+source:
+  kind: synthetic
+  from: SDK host, editor and development host tests (stage S2 of PDF everything by hand)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/files.test.ts, packages/kit-editor/src/files.test.ts, packages/kit-editor/src/fileParams.test.tsx, packages/kit-dev-host/src/devFiles.test.ts, packages/kit-dev-host/src/workspace.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-11-28"

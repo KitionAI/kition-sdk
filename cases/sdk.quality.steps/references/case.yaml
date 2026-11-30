@@ -1,0 +1,25 @@
+format: 1
+id: sdk.quality.steps/references
+feature: sdk.quality.steps
+intent: >-
+  A case whose step names a test that does not exist passes without testing what it says.
+  tools/check-steps.mjs resolves every reference statically: features.yaml cases and paths, case ids
+  and features, cargo-test packages, test targets and filters (through modules, #[path] and
+  test-making macros; a filter that matches only ignored tests is a finding), package scripts,
+  vitest, node --test and playwright files and name patterns, hand-test segments and flow
+  scenarios; it reports each one that does not resolve and exits 1.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/check-steps.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-steps.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-30"
+timeout_s: 60

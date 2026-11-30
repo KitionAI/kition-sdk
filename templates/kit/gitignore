@@ -1,0 +1,11 @@
+/target/
+/target-*/
+/dist/
+/corpus/
+node_modules/
+web/dist/
+web/public/engine/
+.DS_Store
+*~
+.claude/settings.local.json
+.claude/worktrees/

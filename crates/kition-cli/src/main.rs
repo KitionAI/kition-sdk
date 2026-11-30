@@ -1,0 +1,150 @@
+//! `kition`: the Kition command line. See `kition --help` and `docs/sdk/cli.md`. Each command is
+//! a module of `commands/`.
+
+mod commands;
+
+use std::process::ExitCode;
+
+use commands::{agent, doctor, gateway, help, kit};
+use kition_cli::index::{self, Source};
+use kition_cli::{VERSION, relay, supply};
+
+const MCP_STORE_USAGE: &str = "
+the kit store (kition mcp only):
+  with no --workspace, the workspace is the folder kition mcp starts in; it is named on stderr
+  with no --kit and no --kits-dir, the kits are those installed in the store (KITION_HOME, default
+  ~/.kition: kits/<kit>/<version>/), and a kit the index lists that is not installed is installed
+  when the agent first names a file of it (through kit_inspect, or any kit_* tool with --unified);
+  the server then announces its new tools (notifications/tools/list_changed)
+  --no-install           install nothing: a file of a kit not installed answers how to install it
+  --index <address or file>  the kit index (default KITION_INDEX, else the SDK's kit index)
+
+the gateway (kition mcp only):
+  when a kition gateway serves the same workspace (its lockfile under KITION_HOME/run/ names a
+  live one), every message goes to it and its kits answer: a file open in a kit editor attached to
+  it is edited live; the kit options above are then the gateway's. Without one, or when it stops,
+  the kits run in this process, which hands over to a gateway that starts later
+  --no-relay             never relay: always serve in this process
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let rest = args.get(1..).unwrap_or_default();
+    match args.first().map(String::as_str) {
+        None | Some("--help" | "-h" | "help") => help::print(&[]),
+        Some("--version" | "-V" | "version") => {
+            println!("kition {VERSION} (kit protocol {}, index format {})", kition_cli::protocol(), index::SCHEMA_VERSION);
+            ExitCode::SUCCESS
+        }
+        Some("kit") => kit::run(rest),
+        Some("agent") => agent::run(rest),
+        Some("doctor") => doctor::run(rest),
+        Some("mcp") => mcp(rest.to_vec()),
+        Some("gateway") => gateway_command(rest.to_vec()),
+        Some("serve") => serve(args),
+        Some(other) if other.starts_with('-') => {
+            eprintln!("kition: unknown option {other}\nrun `kition --help` for the commands");
+            ExitCode::from(2)
+        }
+        Some(other) => help::unknown(&[], other),
+    }
+}
+
+/// `--index <value>` taken out of `kition mcp`'s arguments, and whether `--no-install` was given;
+/// the rest are `kition-kits-mcp`'s.
+fn take_store_flags(args: Vec<String>) -> Result<(Vec<String>, Option<String>, bool), String> {
+    let mut rest = Vec::new();
+    let mut index = None;
+    let mut installs = true;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg == "--index" {
+            index = Some(args.next().filter(|value| !value.is_empty()).ok_or("--index needs an address or a file")?);
+        } else if let Some(value) = arg.strip_prefix("--index=") {
+            index = Some(value.to_owned());
+        } else if arg == "--no-install" {
+            installs = false;
+        } else {
+            rest.push(arg);
+        }
+    }
+    Ok((rest, index, installs))
+}
+
+/// The kit store `kition mcp` and `kition gateway` serve from, with the index and install flags.
+fn store_for(command: &'static str, index: Option<String>, installs: bool) -> kition_kits::cli::mcp::Store {
+    let source = Source::choose(index.as_deref());
+    let kits: Box<dyn FnOnce() -> _ + Send> = Box::new(move || match kit::store() {
+        Ok(store) => supply::for_mcp(store, source, installs),
+        Err(message) => {
+            eprintln!("kition {command}: {message}");
+            (Vec::new(), None)
+        }
+    });
+    kition_kits::cli::mcp::Store { usage: MCP_STORE_USAGE, kits }
+}
+
+fn mcp(args: Vec<String>) -> ExitCode {
+    let (rest, index, installs) = match take_store_flags(args) {
+        Ok(taken) => taken,
+        Err(message) => return help::mistake(&["mcp"], message),
+    };
+    let relays = !rest.iter().any(|arg| arg == "--no-relay");
+    let rest: Vec<String> = rest.into_iter().filter(|arg| arg != "--no-relay").collect();
+    let mut own: Vec<&str> = Vec::new();
+    if index.is_some() {
+        own.push("--index");
+    }
+    if !installs {
+        own.push("--no-install");
+    }
+    let store = store_for("mcp", index, installs);
+    if relays && let Some(plan) = relay::Plan::read(&rest, &own) {
+        return relay::run(plan, rest, store);
+    }
+    kition_kits::cli::mcp::main("kition mcp", rest.into_iter(), Some(store))
+}
+
+fn gateway_command(args: Vec<String>) -> ExitCode {
+    let (rest, index, installs) = match take_store_flags(args) {
+        Ok(taken) => taken,
+        Err(message) => return help::mistake(&["gateway"], message),
+    };
+    let source = Source::choose(index.as_deref());
+    gateway::run(rest, store_for("gateway", index, installs), source)
+}
+
+fn serve(args: Vec<String>) -> ExitCode {
+    let kits: Box<dyn FnOnce() -> _> = Box::new(|| kit::store().map(|store| supply::installed(&store)).unwrap_or_default());
+    kition_kits::cli::serve::main("kition", args.into_iter(), Some(kits))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kition_cli::home::HOME_VARIABLE;
+    use kition_cli::index::{DEFAULT_INDEX, INDEX_VARIABLE};
+    use serde_json::Value;
+
+    /// sdk.json registers the program, its variables and the default index; they are this
+    /// program's.
+    #[test]
+    fn sdk_json_names_this_programs_variables() {
+        let sdk: Value = serde_json::from_str(include_str!("../../../sdk.json")).unwrap();
+        let cli = &sdk["binaries"]["cli"];
+        assert_eq!(cli["name"], "kition");
+        assert_eq!(cli["launcher"], kition_cli::launcher::LAUNCHER_VARIABLE);
+        assert_eq!(cli["home"], HOME_VARIABLE);
+        assert_eq!(cli["index"], INDEX_VARIABLE);
+        assert_eq!(cli["defaultIndex"], DEFAULT_INDEX);
+        assert_eq!(cli["registry"], kition_cli::registry::REGISTRY_VARIABLE);
+        assert_eq!(cli["registries"], serde_json::json!(kition_cli::registry::DEFAULT_REGISTRIES));
+    }
+
+    /// `kition --version` is the SDK version: bump this crate's version with sdk.json's.
+    #[test]
+    fn the_version_is_the_sdks() {
+        let sdk: Value = serde_json::from_str(include_str!("../../../sdk.json")).unwrap();
+        assert_eq!(sdk["version"], VERSION, "set crates/kition-cli/Cargo.toml version to sdk.json's");
+    }
+}

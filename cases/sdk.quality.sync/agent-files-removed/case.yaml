@@ -1,0 +1,23 @@
+format: 1
+id: sdk.quality.sync/agent-files-removed
+feature: sdk.quality.sync
+intent: >-
+  No repository keeps an AGENTS.md, .claude/CLAUDE.md or CLAUDE.md: the rules live in
+  docs/quality.md, docs/development.md and .github/CONTRIBUTING.md. tools/sync-quality.mjs never
+  writes those files, and a repository that still has one is a finding that names the git rm to
+  run: --verify exits 1, and a write run writes nothing and exits 1 until they are removed.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/sync-quality.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/sync-quality.test.mjs, -t, as old files]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-30"
+timeout_s: 60

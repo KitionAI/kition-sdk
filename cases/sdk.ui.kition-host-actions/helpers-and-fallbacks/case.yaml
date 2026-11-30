@@ -1,0 +1,26 @@
+format: 1
+id: sdk.ui.kition-host-actions/helpers-and-fallbacks
+feature: sdk.ui.kition-host-actions
+intent: >-
+  A kit editor reaches Kition Desktop's host actions through connectHost().hostActions: printers and
+  their options, a print job with the PDF transferred, a command before close and its withdrawal,
+  signing identities and a signed digest (null when the person declined), mail, scanners and scanned
+  pages, PDFs of other kits' files, and the administrator's policy, with malformed answers checked.
+  For an action the host does not list, a helper asks nothing and says it is not available, so the
+  kit falls back (the policy answers empty); a host's refusal keeps its reason. The development host
+  offers only the policy by default and the rest scripted or as a desktop with one printer.
+layer: gate
+source:
+  kind: synthetic
+  from: SDK editor and development host tests (stage S2 of PDF everything by hand, Kition Desktop host actions)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/hostActions.test.ts, packages/kit-editor/src/host.test.ts, packages/kit-dev-host/src/devActions.test.ts, packages/kit-dev-host/src/index.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-11-28"

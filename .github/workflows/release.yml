@@ -1,0 +1,796 @@
+name: release
+# The one path that publishes the Kition SDK, for a rehearsal on another npm scope and for the real
+# release on @kition alike, so what is rehearsed is what ships. Run it by hand from the Actions tab.
+#
+#   Rehearsal (the default scope; darwin-arm64 only unless `platforms` names more; macOS runners:
+#   at most 5 at once in the organization):
+#     gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kitionstage \
+#       -f tessera=@kitionstage/tessera@<version>
+#   The real release (every platform; sdk.json's version, which every version source must name):
+#     gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=<sdk.json version> \
+#       -f tessera=@kition/tessera@<version in ^0.1.0> -f kition_commit=<KitionAI/kition commit>
+#
+# Inputs: scope (default @kitionstage: only `-f scope=@kition` publishes the real packages, with the
+# secret NPM_TOKEN; any other scope publishes with NPM_TOKEN_STAGE); version (a rehearsal:
+# <sdk.json version>-stage.<run number> unless given; the real release: sdk.json's, and sdk.json,
+# crates/kition-cli/Cargo.toml, packages/kition/package.json and packages/sdk/package.json must all
+# name it, else nothing starts: moving them is the owner's step); platforms (a rehearsal:
+# darwin-arm64 unless given; the real release: every platform); tessera (the published
+# <scope>/tessera@<version> @kition/sdk is checked with; the real @kition/sdk names its peer
+# @kition/tessera at ^0.1.0, a rehearsal's at exactly the rehearsal Tessera's version, which a
+# consumer installs as "@kition/tessera": "npm:<tessera>"); kition_commit (the KitionAI/kition
+# commit whose kits/kits.lock.json pins on npm, in this scope, the kits built for the SDK bundles: needed
+# by the real release; a rehearsal given one builds the bundles and release files too, one without
+# builds kition and the packages only); kit (a kit each platform's copy of kition installs from the
+# scope before anything is published; empty: none). tools/stage-package.mjs `target` checks them.
+#
+# It builds, from one commit:
+# - kition for each platform (and kition-kits, kition-kits-mcp and every published kit's headless
+#   executable, built from the commit Kition's lock pins for its package, which must answer
+#   kit.initialize with that package's version), the platform packages <scope>/cli-<platform>, the
+#   launcher <scope>/cli (the `kition` command, a Node launcher depending on exactly those
+#   platform packages and carrying install.sh and install.ps1, which install <scope>/cli-<platform>),
+#   <scope>/sdk (the SDK's TypeScript libraries in one package, packages/sdk) and <scope>/dsh-kits
+#   (the DeepSeek Harness plugin, plugins/deepseek-harness/kition-kits, depending on exactly
+#   <scope>/cli at the version and running its kition);
+# - the GitHub Release files: the SDK bundle of each platform (tools/sdk-bundle.mjs),
+#   kition-<version>-<platform>.tar.gz (tools/release-archives.mjs), kits-index.json (a snapshot of
+#   the scope's kit index, tools/kits-index.mjs), install.sh and install.ps1, the release manifest,
+#   every schema and SHA256SUMS (tools/sdk-release.mjs).
+# The packages are copies of the packed ones made by tools/stage-package.mjs: a rehearsal renames
+# them to its scope and version (the plugin's files name that scope's plugin and launcher too); the
+# real release keeps their names and versions. Each copy is checked where it runs (kition's on its
+# platform, the launcher with it, the plugin installed by name with them on each macOS and Linux
+# platform, tools/check-dsh-plugin-package.mjs; @kition/sdk's pack check, smoke check and Chromium
+# worker check against the Tessera given) before anything is published.
+#
+# Order: everything is built and checked first, and npm is asked about every package (a version npm
+# has with the same bytes is done; with other bytes the run stops, naming it, before publishing
+# anything). The real release then makes the GitHub Release as a draft (no tag yet; it can still be
+# deleted), publishes on npm <scope>/cli-<platform> for each platform, then <scope>/cli, which
+# depends on them, then <scope>/sdk, then <scope>/dsh-kits, which depends on <scope>/cli (a version
+# published on npm can never be published again: the least reversible step), waits until npm
+# serves each with its bytes, and publishes the draft. A
+# rehearsal makes no tag, no GitHub Release and no release notes, and asks npmmirror for nothing: its
+# release files are an artifact of the run. A run that stops is run again from the same commit
+# ("Re-run failed jobs"): what npm has with the same bytes counts as done. A real version whose
+# release is published already is not released again: a run from its tag (sdk-v<version>) publishes
+# only the npm packages still missing, with the released kition executables (docs/sdk/distribution.md,
+# "When a release stops half-way").
+#
+# Not published: the SDK's libraries under packages/ (kdm, kit-editor, ...), private workspace
+# packages that @kition/sdk carries as its subpaths; the kit packages (each kit repository publishes its own) and the kit index
+# (.github/workflows/kits-index.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "npm scope: @kitionstage (or another) rehearses; only @kition publishes the real packages"
+        type: string
+        default: '@kitionstage'
+      version:
+        description: "Version (empty: <sdk.json version>-stage.<run number> for a rehearsal, sdk.json's for @kition, which it must equal)"
+        type: string
+        default: ''
+      platforms:
+        description: "Platforms, comma-separated (empty: darwin-arm64 for a rehearsal, every platform for @kition)"
+        type: string
+        default: ''
+      tessera:
+        description: "The published Tessera @kition/sdk is checked with, <scope>/tessera@<version> (@kition: @kition/tessera at a version in ^0.1.0)"
+        type: string
+        required: true
+      kition_commit:
+        description: "The KitionAI/kition commit (full SHA) whose kits/kits.lock.json pins the kits built (empty for a rehearsal: its main)"
+        type: string
+        default: ''
+      kit:
+        description: "A kit each platform's kition installs from the scope before anything is published (empty for none)"
+        type: string
+        default: 'note'
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.scope }}
+  cancel-in-progress: false
+env:
+  SCOPE: ${{ inputs.scope }}
+  REGISTRY: https://registry.npmjs.org
+jobs:
+  # The inputs checked against this commit's version sources, the build matrix, the version's
+  # release (the real scope only), and Kition's kit lock.
+  target:
+    runs-on: ubuntu-24.04
+    outputs:
+      target: ${{ steps.target.outputs.target }}
+      real: ${{ steps.target.outputs.real }}
+      version: ${{ steps.target.outputs.version }}
+      matrix: ${{ steps.target.outputs.matrix }}
+      released: ${{ steps.release.outputs.released }}
+      bundle: ${{ steps.target.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - name: Scope, version, platforms and Tessera
+        id: target
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          PLATFORMS_INPUT: ${{ inputs.platforms }}
+          TESSERA: ${{ inputs.tessera }}
+          KITION_COMMIT: ${{ inputs.kition_commit }}
+        run: |
+          set -euo pipefail
+          node tools/stage-package.mjs target --scope "$SCOPE" --version "$VERSION_INPUT" --platforms "$PLATFORMS_INPUT" \
+            --tessera "$TESSERA" --run-number "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/target.json"
+          node -e 'console.log(JSON.stringify(require(process.argv[1]), null, 2))' "$RUNNER_TEMP/target.json"
+          # Each platform's runner, and its glibc floor on Linux (docs/sdk/distribution.md); the
+          # Rust target is platforms.json's.
+          matrix=$(node -e '
+            const runners = {
+              "darwin-arm64": { runner: "macos-15" },
+              "darwin-x64": { runner: "macos-15-intel" },
+              "linux-arm64": { runner: "ubuntu-24.04-arm", glibc: "2.17" },
+              "linux-x64": { runner: "ubuntu-24.04", glibc: "2.17" },
+              "win32-x64": { runner: "windows-2025" },
+            }
+            const known = require("./packages/kition/src/platforms.json")
+            const include = require(process.argv[1]).platforms.map((platform) => ({ platform, target: known[platform].rustTarget, glibc: "", ...runners[platform] }))
+            console.log(JSON.stringify({ include }))' "$RUNNER_TEMP/target.json")
+          {
+            echo "target=$(node -p 'JSON.stringify(require(process.argv[1]))' "$RUNNER_TEMP/target.json")"
+            echo "real=$(node -p 'require(process.argv[1]).real' "$RUNNER_TEMP/target.json")"
+            echo "version=$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/target.json")"
+            echo "matrix=$matrix"
+            # The kits and the SDK bundles: the real release always (it needs kition_commit), a
+            # rehearsal when given a kition_commit.
+            if [ "$(node -p 'require(process.argv[1]).real' "$RUNNER_TEMP/target.json")" = true ] || [ -n "$KITION_COMMIT" ]; then echo "bundle=true"; else echo "bundle=false"; fi
+          } >> "$GITHUB_OUTPUT"
+      # The real scope: not released yet (no release, or a draft left by a run that stopped, which
+      # the publish job checks): the whole release. Released already: only the npm packages still
+      # missing, from the released commit. A rehearsal makes no release.
+      - name: The version's release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REAL: ${{ steps.target.outputs.real }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$REAL" != true ] || ! state=$(gh release view "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft 2>/dev/null); then
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$(node -p 'JSON.parse(process.argv[1]).isDraft' "$state")" = true ]; then
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tagged=$(git ls-remote origin "refs/tags/sdk-v$VERSION^{}" | cut -f1)
+          [ -n "$tagged" ] || tagged=$(git ls-remote origin "refs/tags/sdk-v$VERSION" | cut -f1)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::sdk-v$VERSION is released from $tagged; move every version source to publish a change, or run this workflow from the tag sdk-v$VERSION to publish its npm packages still missing"
+            exit 1
+          fi
+          echo "::notice::sdk-v$VERSION is released: this run publishes only its npm packages still missing"
+          echo "released=true" >> "$GITHUB_OUTPUT"
+      - name: Kition's kit lock at the commit given
+        if: steps.target.outputs.bundle == 'true'
+        env:
+          KITION_COMMIT: ${{ inputs.kition_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$KITION_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kition_commit must be a full commit SHA (the real release names it)" >&2; exit 1; }
+          mkdir -p target/lock
+          # Kition's lock pins each kit on npm in a scope (its packages named from the kit and the
+          # scope), with the commit it was built from (tools/kit-lock.mjs); every published kit must
+          # be pinned in this release's scope. Its modules.json names the kit's repository.
+          curl -fsSL "https://raw.githubusercontent.com/KitionAI/kition/$KITION_COMMIT/kits/kits.lock.json" -o target/lock/kits.lock.json
+          curl -fsSL "https://raw.githubusercontent.com/KitionAI/kition/$KITION_COMMIT/kits/modules.json" -o target/lock/modules.json
+          node tools/kit-lock.mjs target/lock/kits.lock.json --scope "$SCOPE"
+          node -e '
+            const modules = require("./target/lock/modules.json")
+            for (const kit of require("./published-kits.json")) {
+              if (!modules[kit]?.repository) { console.error(`modules.json names no repository of ${kit}`); process.exit(1) }
+            }'
+      - uses: actions/upload-artifact@v4
+        if: steps.target.outputs.bundle == 'true'
+        with:
+          name: kits-lock
+          path: |
+            target/lock/kits.lock.json
+            target/lock/modules.json
+          if-no-files-found: error
+
+  # The launcher packages/kition, packed once: every platform installs this archive in its smoke
+  # test; and its copy the release publishes, <scope>/cli, depending on exactly the platform
+  # packages, its installers naming the scope. The DeepSeek Harness plugin too: its copy,
+  # <scope>/dsh-kits, depending on exactly <scope>/cli, which each platform installs by name.
+  launcher:
+    needs: target
+    runs-on: ubuntu-24.04
+    env:
+      TARGET_JSON: ${{ needs.target.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - name: Check out Kition Tessera beside the SDK
+        run: |
+          git clone --depth 1 https://github.com/KitionAI/kition-tessera "$GITHUB_WORKSPACE/../kition-tessera"
+          cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      - run: node tools/pack-public-packages.mjs kition
+      - name: The launcher's copy
+        run: |
+          set -euo pipefail
+          # Work folders beside the checkout, by relative paths (as on the Windows runner).
+          mkdir -p ../release-work target/release
+          printf '%s' "$TARGET_JSON" > ../release-work/target.json
+          node tools/stage-package.mjs release --target ../release-work/target.json --from target/npm-pack/kition.tgz --out ../release-work/cli
+          cp ../release-work/cli/*.tgz target/release/cli.tgz
+          tar -xzOf target/release/cli.tgz package/package.json
+          # The plugin: its host module, launcher, patch, skills and its browser module, built and
+          # committed (lib/client.js), so the pack builds nothing.
+          npm pack ./plugins/deepseek-harness/kition-kits --ignore-scripts --pack-destination target/npm-pack
+          mv target/npm-pack/kition-dsh-kits-*.tgz target/npm-pack/dsh-kits.tgz
+          node tools/stage-package.mjs release --target ../release-work/target.json --from target/npm-pack/dsh-kits.tgz --out ../release-work/dsh-kits
+          cp ../release-work/dsh-kits/*.tgz target/release/dsh-kits.tgz
+          tar -xzOf target/release/dsh-kits.tgz package/package.json
+          if ! git diff --quiet; then
+            echo "::error::tracked files changed: $(git diff --name-only | head -n 5 | tr '\n' ' ')"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kition-launcher
+          path: target/npm-pack/kition.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-launcher
+          path: target/release/cli.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dsh-kits
+          path: target/release/dsh-kits.tgz
+          if-no-files-found: error
+
+  # @kition/sdk built and checked (its pack check, its smoke check and its editor worker in
+  # Chromium) against the published Tessera given, installed as @kition/tessera; and its copy the
+  # release publishes, <scope>/sdk.
+  sdk:
+    needs: target
+    runs-on: ubuntu-24.04  # Playwright supports 24.04, not 26.04 yet
+    env:
+      TARGET_JSON: ${{ needs.target.outputs.target }}
+      TESSERA: ${{ inputs.tessera }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      # The build compiles the twelve library packages' sources, which import Tessera's old
+      # packages, linked from a kition-tessera checkout beside this one as in ci.yml.
+      - name: Check out Kition Tessera beside the SDK
+        run: |
+          git clone --depth 1 https://github.com/KitionAI/kition-tessera "$GITHUB_WORKSPACE/../kition-tessera"
+          cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      # The checks of @kition/sdk use the published Tessera, in a folder of its own, never in the
+      # workspace.
+      - name: The published Tessera, as @kition/tessera
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/tessera"
+          mkdir -p "$dir"
+          cd "$dir"
+          echo '{ "name": "release-tessera", "private": true }' > package.json
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock "@kition/tessera@npm:$TESSERA"
+          installed=$(node -p 'const p = require("./node_modules/@kition/tessera/package.json"); p.name + "@" + p.version')
+          if [ "$installed" != "$TESSERA" ]; then
+            echo "::error::npm installed $installed for npm:$TESSERA"
+            exit 1
+          fi
+          echo "TESSERA_DIR=$dir/node_modules/@kition/tessera" >> "$GITHUB_ENV"
+      - run: node tools/build-sdk.mjs
+      - run: node tools/pack-public-packages.mjs sdk
+      - run: node tools/smoke-sdk-package.mjs --tessera "$TESSERA_DIR"
+      - run: pnpm exec playwright install --with-deps chromium
+      # The production build only: its development server is not checked against an npm-installed
+      # Tessera (tools/smoke-sdk-worker.mjs, --build-only). Chromium runs kit-editor's typing kit on
+      # the packed editor worker through kit-dev-host: open, type, save, reopen with the stored
+      # snapshot, a draft merged and a checkpoint restored.
+      - run: node tools/smoke-sdk-worker.mjs --tessera "$TESSERA_DIR" --build-only
+      - name: The SDK's copy
+        run: |
+          set -euo pipefail
+          mkdir -p ../release-work target/release
+          printf '%s' "$TARGET_JSON" > ../release-work/target.json
+          node tools/stage-package.mjs release --target ../release-work/target.json --from target/npm-pack/sdk.tgz --out ../release-work/sdk
+          cp ../release-work/sdk/*.tgz target/release/sdk.tgz
+          tar -xzOf target/release/sdk.tgz package/package.json | node -e 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(p.name, p.version, JSON.stringify(p.peerDependencies))'
+          if ! git diff --quiet; then
+            echo "::error::tracked files changed: $(git diff --name-only | head -n 5 | tr '\n' ' ')"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-sdk
+          path: target/release/sdk.tgz
+          if-no-files-found: error
+
+  # Every executable, built and checked on its own platform (packages/kition/src/platforms.json).
+  executables:
+    needs: [target, launcher]
+    strategy:
+      # Every platform runs to its end, so one run shows every platform's failure.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.target.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      # Linux: the glibc floor, the oldest glibc the executables run on (docs/sdk/distribution.md).
+      # They are linked against it with cargo-zigbuild (<target>.<glibc>), not against the runner's.
+      GLIBC: ${{ matrix.glibc }}
+      BUILD_TARGET: ${{ matrix.glibc && format('{0}.{1}', matrix.target, matrix.glibc) || matrix.target }}
+      CARGO_BUILD: ${{ matrix.glibc && 'zigbuild' || 'build' }}
+      TARGET_JSON: ${{ needs.target.outputs.target }}
+      KIT: ${{ inputs.kit }}
+      BUNDLE: ${{ needs.target.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: matrix.glibc
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - if: matrix.glibc
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: actions/download-artifact@v4
+        if: needs.target.outputs.bundle == 'true'
+        with:
+          name: kits-lock
+          path: target/lock
+      # The commit the lock pins (the one its npm package was built from), and its kit.json the
+      # version the lock pins. A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without
+      # it embeds none.
+      - name: Check out each published kit at its package's commit, with its fonts
+        if: needs.target.outputs.bundle == 'true'
+        run: |
+          set -euo pipefail
+          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+            read -r repository commit version < <(node -p "const p = require('./target/lock/kits.lock.json')['$kit']; [require('./target/lock/modules.json')['$kit'].repository, p.commit, p.version].join(' ')")
+            git init --quiet "../kition-$kit"
+            git -C "../kition-$kit" fetch --quiet --depth 1 "https://github.com/$repository" "$commit"
+            git -C "../kition-$kit" checkout --quiet FETCH_HEAD
+            actual=$(git -C "../kition-$kit" rev-parse HEAD)
+            [ "$actual" = "$commit" ] || { echo "$repository is $actual; the lock pins $commit" >&2; exit 1; }
+            declared=$(node -p "require('../kition-$kit/kit.json').version")
+            [ "$declared" = "$version" ] || { echo "$repository $commit kit.json is $declared; the lock pins $version" >&2; exit 1; }
+            # A relative path: Git Bash's sha256sum escapes a Windows path's backslashes.
+            if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then bash "../kition-$kit/tools/scripts/fetch-fonts.sh" "../fonts-$kit"; fi
+          done
+      # The dist profile (Cargo.toml): the shipped executables with LTO, stripped.
+      - run: cargo "$CARGO_BUILD" --locked --profile dist -p kition-kits --bins -p kition-cli --target "$BUILD_TARGET"
+      - name: Build each published kit's headless executable
+        if: needs.target.outputs.bundle == 'true'
+        run: |
+          set -euo pipefail
+          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+            (
+              if [ -d "../fonts-$kit" ]; then
+                # The fonts folder as the compiler reads paths (D:/a/... on Windows).
+                if [ "$RUNNER_OS" = Windows ]; then fonts=$(cd "../fonts-$kit" && pwd -W); else fonts=$(cd "../fonts-$kit" && pwd); fi
+                export KITION_FONTS_DIR="$fonts" KITION_FONTS_REQUIRED=1
+              fi
+              cd "../kition-$kit" && cargo "$CARGO_BUILD" --locked --release -p "kition-$kit" --target "$BUILD_TARGET"
+            )
+          done
+      # The executables, each kit's kit.json (kits/<kit>/kit.json), and what each kit answered to
+      # kit.initialize here (handshakes.json); without the bundles, kition and the two servers.
+      - name: Collect and check the executables
+        run: |
+          set -euo pipefail
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          out="target/release-bin/$PLATFORM"
+          mkdir -p "$out"
+          cp "target/$TARGET/dist/kition-kits$exe" "target/$TARGET/dist/kition-kits-mcp$exe" "target/$TARGET/dist/kition$exe" "$out/"
+          kits=""
+          if [ "$BUNDLE" = true ]; then
+            for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+              cp "../kition-$kit/target/$TARGET/release/kition-$kit$exe" "$out/"
+              mkdir -p "$out/kits/$kit"
+              cp "../kition-$kit/kit.json" "$out/kits/$kit/kit.json"
+            done
+            kits=$(node -p 'require("./published-kits.json").map((kit) => "kition-" + kit).join(" ")')
+          fi
+          if [ -n "$GLIBC" ]; then
+            (cd "$out" && node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits)
+          fi
+          if [ "$BUNDLE" = true ]; then node tools/kit-handshake.mjs --record "$out"; fi
+          version=$(node -p 'require("./sdk.json").version')
+          "$out/kition$exe" --version | grep -F "kition $version "
+      # A version released already: npm gets the kition the release's archive holds, checked
+      # against its SHA256SUMS, rather than this run's build of it.
+      - name: The released kition
+        if: needs.target.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          version=$(node -p 'require("./sdk.json").version')
+          archive="kition-$version-$PLATFORM.tar.gz"
+          mkdir -p target/released
+          gh release download "sdk-v$version" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern SHA256SUMS --dir target/released
+          (cd target/released && node -e '
+            const fs = require("fs"), crypto = require("crypto")
+            const [archive] = process.argv.slice(1)
+            const listed = fs.readFileSync("SHA256SUMS", "utf8").split("\n").find((line) => line.endsWith(` ${archive}`) || line.endsWith(` *${archive}`))
+            const actual = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex")
+            if (!listed || listed.split(/\s+/)[0] !== actual) { console.error(`${archive}: not the SHA-256 SHA256SUMS lists`); process.exit(1) }' "$archive" && tar -xzf "$archive" "kition$exe")
+          cp "target/released/kition$exe" "target/release-bin/$PLATFORM/kition$exe"
+          "target/release-bin/$PLATFORM/kition$exe" --version | grep -F "kition $version "
+      - name: Write and pack @kition/cli-${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          node packages/kition/scripts/platform-package.mjs platform --platform "$PLATFORM" \
+            --kition "target/release-bin/$PLATFORM/kition$exe" --out target/kition/npm
+          mkdir -p target/kition/packed && npm pack "./target/kition/npm/$PLATFORM" --pack-destination target/kition/packed
+      - uses: actions/download-artifact@v4
+        with:
+          name: kition-launcher
+          path: target/kition/launcher
+      # The packed launcher, depending on the packed platform package by its file (as the
+      # published one depends on it by version), installed with npm install -g into a prefix of
+      # its own; its `kition` command, on the PATH, then shows its version, adds every published
+      # kit built here (its kit.json and executable, in a folder of their own) into a Kition home
+      # of its own, with the checks of an install, and lists them, each in use with its executable.
+      - name: Smoke test kition installed from the packed packages, with the published kits
+        run: |
+          set -euo pipefail
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          version=$(node -p 'require("./sdk.json").version')
+          smoke="$(pwd)/target/smoke"
+          mkdir -p "$smoke"
+          cp target/kition/launcher/kition.tgz "$smoke/kition.tgz"
+          node packages/kition/scripts/platform-package.mjs link --local --launcher "$smoke/kition.tgz" --out target/kition/packed
+          npm install -g --prefix "$smoke/npm" "$smoke/kition.tgz"
+          # npm puts global commands in <prefix>/bin, and on Windows in <prefix> itself.
+          if [ "$RUNNER_OS" = Windows ]; then bin="$smoke/npm"; else bin="$smoke/npm/bin"; fi
+          export PATH="$bin:$PATH" KITION_HOME="$smoke/home" KITION_INDEX="$smoke/no-index.json"
+          [ "$(command -v kition)" = "$bin/kition" ] || { echo "kition on the PATH is $(command -v kition), not npm's $bin/kition" >&2; exit 1; }
+          kition --version | grep -F "kition $version "
+          kition gateway --help | grep -F "kition gateway"
+          [ "$BUNDLE" = true ] || exit 0
+          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+            mkdir -p "$smoke/kits/$kit"
+            cp "target/release-bin/$PLATFORM/kits/$kit/kit.json" "target/release-bin/$PLATFORM/kition-$kit$exe" "$smoke/kits/$kit/"
+            kition kit add "$smoke/kits/$kit"
+          done
+          kition kit list
+          kition kit list --json | node -e '
+            const kits = JSON.parse(require("fs").readFileSync(0, "utf8")).kits
+            const published = require("./published-kits.json")
+            const missing = published.filter((kit) => !kits.some((found) => found.name === kit && found.inUse && found.executable))
+            if (missing.length) { console.error(`not installed: ${missing.join(", ")}`, kits); process.exit(1) }
+            console.log(kits.map((kit) => `${kit.id} ${kit.inUse} ${kit.executable}`).join("\n"))'
+      - name: The platform package's copy
+        run: |
+          set -euo pipefail
+          # Work folders beside the checkout, by relative paths: Git Bash on Windows globs a
+          # backslashed $RUNNER_TEMP wrongly, and its tar reads D:\... as a remote host.
+          mkdir -p ../release-work target/release
+          printf '%s' "$TARGET_JSON" > ../release-work/target.json
+          node tools/stage-package.mjs release --target ../release-work/target.json --from "$(ls target/kition/packed/kition-cli-"$PLATFORM"-*.tgz)" --out "../release-work/$PLATFORM"
+          cp "../release-work/$PLATFORM"/*.tgz "target/release/cli-$PLATFORM.tgz"
+          if ! git diff --quiet; then
+            echo "::error::tracked files changed: $(git diff --name-only | head -n 5 | tr '\n' ' ')"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-launcher
+          path: target/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dsh-kits
+          path: target/release
+      # The copies the release publishes, laid out as npm installs them (<scope>/cli and
+      # <scope>/cli-<platform> in one node_modules), the launcher run by Node: it must start this
+      # kition, by its own scope, and with no KITION_NPM_SCOPE set install the kit from the scope.
+      - name: Smoke test the launcher's copy with this platform's copy
+        run: |
+          set -euo pipefail
+          smoke="target/release-smoke"
+          modules="$smoke/node_modules/$SCOPE"
+          mkdir -p "$modules/cli" "$modules/cli-$PLATFORM" "$smoke/home"
+          # Relative paths: Git for Windows' GNU tar reads D:\... as a remote host.
+          tar -xzf target/release/cli.tgz -C "$modules/cli" --strip-components=1
+          tar -xzf "target/release/cli-$PLATFORM.tgz" -C "$modules/cli-$PLATFORM" --strip-components=1
+          cli="$modules/cli/dist/cli.js"
+          unset KITION_NPM_SCOPE KITION_BINARY KITION_INDEX
+          node "$cli" --version | tee "$smoke/version.txt"
+          grep -F "kition $(node -p 'require("./sdk.json").version') " "$smoke/version.txt"
+          if [ -n "$KIT" ]; then
+            export KITION_HOME="$(pwd)/$smoke/home"
+            node "$cli" kit install "$KIT"
+            node "$cli" kit list --json | node -e '
+              const kits = JSON.parse(require("fs").readFileSync(0, "utf8")).kits
+              const kit = process.argv[1]
+              if (!kits.some((found) => found.name === kit && found.inUse)) { console.error(`${kit} is not installed`, kits); process.exit(1) }
+              console.log(kits.map((found) => `${found.id} ${found.inUse} ${found.executable ?? ""}`).join("\n"))' "$KIT"
+          fi
+      # The plugin's copy installed by name, as DeepSeek Harness installs it, from these copies only
+      # (a local registry): it brings this platform's kition, byte for byte, which says this
+      # version and has the gateway command, and a rehearsal's plugin has it install its scope's
+      # kits. Not on Windows, where the check has never run.
+      - name: The DeepSeek Harness plugin's copy installs with this platform's kition
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          node tools/check-dsh-plugin-package.mjs --plugin target/release/dsh-kits.tgz --launcher target/release/cli.tgz \
+            --platforms target/release --kition-version "$(node -p 'require("./sdk.json").version')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-cli-${{ matrix.platform }}
+          path: target/release/cli-${{ matrix.platform }}.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.platform }}
+          path: target/release-bin/${{ matrix.platform }}
+          if-no-files-found: error
+
+  publish:
+    needs: [target, launcher, sdk, executables]
+    runs-on: ubuntu-24.04
+    # The release files, then publishing and up to 40 minutes for npm to serve new names.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TARGET_JSON: ${{ needs.target.outputs.target }}
+      REAL: ${{ needs.target.outputs.real }}
+      VERSION: ${{ needs.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          registry-url: https://registry.npmjs.org
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      # The workspace links Kition Tessera from a checkout beside this repository; the bundle
+      # carries the Kit Harness Protocol from its public repository.
+      - name: Check out Kition Tessera and the KHP beside the SDK
+        run: |
+          git clone --depth 1 https://github.com/KitionAI/kition-tessera "$GITHUB_WORKSPACE/../kition-tessera"
+          cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm install --frozen-lockfile
+          git clone --depth 1 https://github.com/kitharness/kitharness "$GITHUB_WORKSPACE/../khp"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        if: needs.target.outputs.bundle == 'true'
+        with:
+          name: kits-lock
+          path: target/lock
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: target/release-bin
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: target/release
+          merge-multiple: true
+      # Exactly the copies the release publishes, each what its name says, in publishing order:
+      # each platform package, the launcher that depends on them, the SDK, the plugin; one line each,
+      # "<archive> <name> <version> <integrity>".
+      - name: The packages to publish, in order
+        run: |
+          set -euo pipefail
+          printf '%s' "$TARGET_JSON" > "$RUNNER_TEMP/target.json"
+          node tools/stage-package.mjs order --target "$RUNNER_TEMP/target.json" --dir target/release > "$RUNNER_TEMP/order.txt"
+          cat "$RUNNER_TEMP/order.txt"
+      # Asked at each version's own address (tools/kit-npm-package.mjs state), never at the
+      # package's metadata, which npm install reads: npm's CDN keeps a 404 of a new name's metadata
+      # for minutes, so asking there before publishing delays the install after it. A version npm
+      # has with the same bytes is done; with other bytes, nothing is published.
+      - name: What npm has of them
+        run: |
+          set -euo pipefail
+          while read -r archive name version integrity; do
+            echo "$name@$version: $(node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY")"
+          done < "$RUNNER_TEMP/order.txt"
+      # The kit index snapshot: gathered here by the aggregator itself from the scope's kit
+      # packages' registry metadata, for the kits Kition's modules.json names at the commit given
+      # (the target job's artifact). kition reads the published index package, not this file. A
+      # failure, or an index with no kit (exit 3), stops the run: no release goes without it.
+      - name: The kit index snapshot
+        if: needs.target.outputs.bundle == 'true' && needs.target.outputs.released != 'true'
+        run: |
+          set -euo pipefail
+          status=0
+          node tools/kits-index.mjs --scope "$SCOPE" --modules target/lock/modules.json --out target/sdk-release/kits-index.json || status=$?
+          if [ "$status" -eq 3 ]; then echo "::error::the gathered kit index holds no kit; a release does not go without kits-index.json"; fi
+          exit "$status"
+      - name: The SDK bundle of each platform, and the release files
+        if: needs.target.outputs.bundle == 'true' && needs.target.outputs.released != 'true'
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./sdk.json").version')
+          mkdir -p target/sdk-release
+          build=()
+          for dir in target/release-bin/bin-*; do
+            platform="${dir#target/release-bin/bin-}"
+            node tools/sdk-bundle.mjs "${build[@]}" --lock target/lock/kits.lock.json --standard ../khp \
+              --bin "$dir" --platform "$platform" --out "target/bundles/kition-sdk-$version-$platform" --archive
+            mv "target/bundles/kition-sdk-$version-$platform.tar.gz" target/sdk-release/
+            build=(--no-build)
+          done
+          node tools/release-archives.mjs --bin target/release-bin --out target/sdk-release
+          node tools/sdk-release.mjs --dir target/sdk-release
+          (cd target/sdk-release && sha256sum -c SHA256SUMS)
+          node tools/sdk-release.mjs --notes "target/sdk-release/kition-sdk-$version.json" --scope "$SCOPE" > target/release-notes.md
+          cat target/release-notes.md
+      # A rehearsal's release files are this run's artifact: no tag, no release, no attestation.
+      - uses: actions/upload-artifact@v4
+        if: needs.target.outputs.real != 'true' && needs.target.outputs.bundle == 'true'
+        with:
+          name: sdk-release-files
+          path: |
+            target/sdk-release
+            target/release-notes.md
+          if-no-files-found: error
+      - uses: actions/attest-build-provenance@v2
+        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'
+        with:
+          subject-path: |
+            target/sdk-release/*.tar.gz
+            target/sdk-release/*.json
+            target/sdk-release/install.sh
+            target/sdk-release/install.ps1
+      # A draft first: it can still be deleted, and it has no tag until it is published. A draft
+      # left by a run that stopped is replaced when it is this commit's; one from another commit
+      # stops the run, since npm may hold packages that run published from its commit. gh uploads
+      # every asset to the draft, so the release never shows without its files.
+      - name: The GitHub Release, as a draft
+        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if state=$(gh release view "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish 2>/dev/null); then
+            target=$(node -p 'JSON.parse(process.argv[1]).targetCommitish' "$state")
+            if [ "$(node -p 'JSON.parse(process.argv[1]).isDraft' "$state")" != true ]; then
+              echo "::error::sdk-v$VERSION was published while this run was going"
+              exit 1
+            fi
+            if [ "$target" != "$GITHUB_SHA" ]; then
+              echo "::error::a run from $target stopped after drafting sdk-v$VERSION, and npm may hold packages it published from that commit; run again from $target, or delete the draft if npm has no package of $VERSION"
+              exit 1
+            fi
+            gh release delete "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release create "sdk-v$VERSION" target/sdk-release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Kition SDK $VERSION" --notes-file target/release-notes.md --draft
+      # A version on npm can never be published again: this is the step that cannot be undone, so
+      # it comes after every check (and, for the real release, after the draft). Each package is
+      # asked again: one npm has with the same bytes is done, so a run again publishes only what
+      # is missing; other bytes stop it. latest is set explicitly: a rehearsal's prerelease needs a
+      # tag, and the real version may be lower than one npm has.
+      - name: Publish
+        env:
+          # NPM_TOKEN for @kition only, NPM_TOKEN_STAGE for any other scope; never one for the other.
+          NODE_AUTH_TOKEN: ${{ inputs.scope == '@kition' && secrets.NPM_TOKEN || (inputs.scope != '@kition' && secrets.NPM_TOKEN_STAGE || '') }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::The npm token for $SCOPE (NPM_TOKEN for @kition, NPM_TOKEN_STAGE for another scope) is not available to this repository."
+            exit 1
+          fi
+          npm whoami --registry "$REGISTRY"
+          while read -r archive name version integrity; do
+            case "$name" in "$SCOPE"/*) ;; *) echo "::error::$name is not in $SCOPE" >&2; exit 1 ;; esac
+            if [ "$(node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY")" = published ]; then
+              echo "$name@$version is on npm with these bytes already"
+              continue
+            fi
+            npm publish "$archive" --access public --tag latest --provenance --ignore-scripts
+          done < "$RUNNER_TEMP/order.txt"
+          echo "PUBLISHED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Wait until npm serves them
+        run: |
+          set -euo pipefail
+          # Each one's metadata, latest pointing at it (not npm's placeholder 0.0.0-stage of a first
+          # publish), and its tarball with the metadata's integrity; then the package's metadata as
+          # npm reads it to install (npm view, which a new name's CDN copy lags behind) listing the
+          # version with the published archive's integrity. Every 30 s, 40 minutes in all.
+          deadline=$(( PUBLISHED_AT + 40 * 60 ))
+          while read -r archive name version integrity; do
+            left=$(( (deadline - $(date +%s) + 59) / 60 ))
+            [ "$left" -gt 0 ] || left=1
+            node tools/kit-npm-package.mjs visible --name "$name" --version "$version" --registry "$REGISTRY" --tag latest --minutes "$left"
+            until listed=$(npm view "$name@$version" dist.integrity --registry "$REGISTRY" --prefer-online 2>/dev/null) && [ -n "$listed" ]; do
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "::error::npm's install metadata of $name does not list $version 40 minutes after publishing"
+                exit 1
+              fi
+              echo "$(( $(date +%s) - PUBLISHED_AT ))s: npm's install metadata of $name does not list $version yet"
+              sleep 30
+            done
+            if [ "$listed" != "$integrity" ]; then
+              echo "::error::npm lists $name@$version with integrity $listed, not the published $integrity"
+              exit 1
+            fi
+            echo "$name@$version: npm installs it, $(( $(date +%s) - PUBLISHED_AT ))s after publishing"
+          done < "$RUNNER_TEMP/order.txt"
+      # npmmirror copies npmjs.org on its own schedule, which can lag a day for a new package;
+      # asking it to copy the packages people install now makes them reachable from mainland China
+      # sooner. A refusal is only a warning. Not for a rehearsal.
+      - name: Ask npmmirror to copy the packages
+        if: needs.target.outputs.real == 'true'
+        continue-on-error: true
+        run: |
+          while read -r archive name version integrity; do
+            curl -fsS -X PUT "https://registry-direct.npmmirror.com/-/package/$name/syncs" || echo "::warning::npmmirror did not take the copy request for $name"
+            echo
+          done < "$RUNNER_TEMP/order.txt"
+      # Last: the draft becomes the release, and the latest one, once npm has every package it
+      # tells people to install.
+      - name: Publish the GitHub Release
+        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release edit "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: How to use it
+        env:
+          TESSERA: ${{ inputs.tessera }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### $SCOPE $VERSION is on npm"
+            echo
+            cut -d ' ' -f 2,3 "$RUNNER_TEMP/order.txt" | sed 's/ /@/; s/^/- `/; s/$/`/'
+            echo
+            echo '```sh'
+            echo "npx -y $SCOPE/cli@$VERSION --version"
+            echo "KITION_HOME=\$(mktemp -d) npx -y $SCOPE/cli@$VERSION kit install note"
+            echo "dsh plugin --profile web add $SCOPE/dsh-kits@$VERSION"
+            echo '```'
+            if [ "$REAL" != true ]; then
+              echo
+              echo "The rehearsal's launcher sets KITION_NPM_SCOPE=$SCOPE for kition when it is not set. In a kit's \`web/package.json\` \`dependencies\`:"
+              echo
+              echo '```json'
+              echo "\"@kition/sdk\": \"npm:$SCOPE/sdk@$VERSION\","
+              echo "\"@kition/tessera\": \"npm:$TESSERA\""
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
