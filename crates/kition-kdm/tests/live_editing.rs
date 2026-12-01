@@ -47,10 +47,18 @@ fn count(bytes: &[u8]) -> usize {
     serde_json::from_slice::<Value>(bytes).unwrap()["changes"].as_array().unwrap().len()
 }
 
-fn submit(author: &mut Replica, peer: &mut Replica, seq: u64) {
+fn submit(author: &mut Replica, peer: &mut Replica, seq: u64) -> Vec<u8> {
     let bytes = pending(author);
     author.accept_live(seq, &bytes).unwrap();
     peer.receive_live(seq, &bytes).unwrap();
+    bytes
+}
+
+fn submit_and_check_replay(author: &mut Replica, peer: &mut Replica, seq: u64, replay: &mut Replica) {
+    replay.import_changes(&submit(author, peer, seq)).unwrap();
+    let expected = replay.snapshot().unwrap();
+    assert_eq!(author.snapshot().unwrap(), expected);
+    assert_eq!(peer.snapshot().unwrap(), expected);
 }
 
 #[test]
@@ -114,7 +122,7 @@ fn range_properties_follow_survivors_and_local_writes_win_overlap() {
 #[test]
 fn deletion_wins_and_a_pending_register_shadows_the_agreed_write() {
     for local_delete in [true, false] {
-        let Document { line, shape, page, .. } = document();
+        let Document { mut line, shape, page, .. } = document();
         let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
         for (r, delete, title) in [(&mut a, !local_delete, "remote"), (&mut b, local_delete, "local")] {
             r.transact(&person(), |tx| {
@@ -123,14 +131,92 @@ fn deletion_wins_and_a_pending_register_shadows_the_agreed_write() {
             })
             .unwrap();
         }
-        submit(&mut a, &mut b, 1);
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
         assert!(!b.exists(&shape));
         assert_eq!(b.get(&page, "title").unwrap(), json!("local"));
-        submit(&mut b, &mut a, 2);
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
         assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
         b.undo().unwrap();
-        assert_eq!(b.get(&page, "title").unwrap(), json!("remote"));
+        assert_eq!(b.get(&page, "title").unwrap(), json!("old"));
+        submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+        assert!(b.redo().unwrap().is_done());
+        assert_eq!(b.get(&page, "title").unwrap(), json!("local"));
+        submit_and_check_replay(&mut b, &mut a, 4, &mut line);
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!(a.get(&page, "title").unwrap(), json!("old"));
+        submit_and_check_replay(&mut a, &mut b, 5, &mut line);
     }
+}
+
+#[test]
+fn either_map_writer_can_restore_the_key_it_saw() {
+    for old in [Some(json!("old")), None] {
+        let Document { mut line, sheet, .. } = document();
+        if let Some(value) = &old {
+            line.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k", value.clone())).unwrap();
+        }
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        for (editor, value) in [(&mut a, "remote"), (&mut b, "local")] {
+            editor.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k", json!(value))).unwrap();
+        }
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        // The key stays pending through another receive.
+        a.transact(&person(), |tx| tx.map_set(&sheet, "cells", "other", json!(1))).unwrap();
+        line.import_changes(&submit(&mut a, &mut b, 2)).unwrap();
+        submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+        let old = old.unwrap_or(Value::Null);
+        assert!(b.undo().unwrap().is_done());
+        assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), old);
+        assert_eq!(b.map_get(&sheet, "cells", "other").unwrap(), json!(1));
+        submit_and_check_replay(&mut b, &mut a, 4, &mut line);
+        assert!(b.redo().unwrap().is_done());
+        assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), json!("local"));
+        submit_and_check_replay(&mut b, &mut a, 5, &mut line);
+        // Take back the two submissions by the first writer in their own order.
+        assert!(a.undo().unwrap().is_done());
+        submit_and_check_replay(&mut a, &mut b, 6, &mut line);
+        assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), json!("local"));
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), old);
+        submit_and_check_replay(&mut a, &mut b, 7, &mut line);
+    }
+}
+
+#[test]
+fn either_mark_writer_can_restore_the_values_on_its_surviving_range() {
+    let Document { mut line, shape, .. } = document();
+    line.transact(&person(), |tx| {
+        tx.text_mark(&shape, "label", 0, 2, "color", json!("old"))?;
+        tx.text_mark(&shape, "label", 2, 3, "color", json!("green"))
+    })
+    .unwrap();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    b.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 4, "color", json!("local"))).unwrap();
+    a.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 2, "X")?;
+        tx.text_mark(&shape, "label", 2, 3, "color", json!("inserted"))?;
+        tx.text_delete(&shape, "label", 0, 1)
+    })
+    .unwrap();
+    line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+    a.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 4, "color", json!("remote"))).unwrap();
+    line.import_changes(&submit(&mut a, &mut b, 2)).unwrap();
+    let runs = |r: &Replica| {
+        r.text_delta(&shape, "label").unwrap().into_iter().map(|run| (run.insert, run.attributes.get("color").cloned())).collect::<Vec<_>>()
+    };
+    let run = |s: &str, color: &str| (s.to_owned(), Some(json!(color)));
+    let local = vec![run("b", "local"), run("X", "remote"), run("cd", "local")];
+    assert_eq!(runs(&b), local);
+    submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+    assert!(b.undo().unwrap().is_done());
+    assert_eq!(runs(&b), vec![run("b", "old"), run("X", "remote"), run("c", "green"), ("d".into(), None)]);
+    submit_and_check_replay(&mut b, &mut a, 4, &mut line);
+    assert!(b.redo().unwrap().is_done());
+    assert_eq!(runs(&b), local);
+    submit_and_check_replay(&mut b, &mut a, 5, &mut line);
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(runs(&a), vec![run("b", "old"), run("X", "inserted"), run("c", "green"), ("d".into(), None)]);
+    submit_and_check_replay(&mut a, &mut b, 6, &mut line);
 }
 
 #[test]
