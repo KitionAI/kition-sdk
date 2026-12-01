@@ -22,3 +22,26 @@ export function personColor(principal: string, assigned?: ReadonlyMap<string, st
   }
   return PERSON_COLORS[start]!
 }
+
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** An opaque CSS color as sRGB hex, for drawing and contrast measurements. */
+export function opaqueColor(value: string): string | null {
+  if (HEX.test(value)) return value.toLowerCase()
+  if (/^#[0-9a-f]{3}$/i.test(value)) return '#' + [...value.slice(1)].map(channel => channel + channel).join('').toLowerCase()
+  if (!value || typeof document === 'undefined' || typeof CSS === 'undefined' || !CSS.supports('color', value)) return null
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return null
+  context.fillStyle = '#010203'
+  context.fillStyle = value
+  const resolved = String(context.fillStyle)
+  // Invalid or unresolved CSS leaves the previous fillStyle intact.
+  context.fillStyle = '#040506'
+  context.fillStyle = value
+  return context.fillStyle === resolved && HEX.test(resolved) ? resolved.toLowerCase() : null
+}
+
+/** Display color for an author, lease holder or people-list entry. */
+export function colourOf(principal: string, sent?: string): string {
+  return opaqueColor(sent?.trim() ?? '') ?? personColor(principal)
+}

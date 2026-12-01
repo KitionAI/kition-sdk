@@ -412,7 +412,9 @@ answers `{ "path", "version" }`.
 ### `host/notify` (notification)
 
 `{ "level": "info" | "success" | "warning" | "error", "title", "description"?, "color"? }`.
-A lease refusal can include the holder's display color for a swatch beside the message.
+A host with a notification handler advertises `notice-color`. A lease refusal can include
+the holder's resolved display color for a swatch. Older lease-only hosts receive their
+plain notice when they supplied no holder color.
 A kit SHOULD show its own notices; this is for the ones the host shows best
 (the window is behind, the tab is closing).
 
@@ -670,8 +672,8 @@ A lease, as the kit sees it, is `{ scope, holder: { principalId, name, self, col
 strings (a KDM object id, `layer:<objectId>`, `*` for the whole document);
 two collide when equal or when either is `*`.
 The host uses the holder's document color from section 7e for the list,
-notifications, grants and held refusals. When an older host omits it,
-`parseLease` derives it from `principalId`. The editor outlines each visible
+notifications, grants and held refusals. `parseLease` preserves a supplied string,
+including an empty one, and leaves an omitted color out of the holder. The editor outlines each visible
 foreign lease in that color. Hovering it or attempting the edit shows the holder's name.
 
 | Method | Direction | Params | Result |
@@ -820,8 +822,12 @@ its selection lists `presence` in its answer.
   length of `PERSON_COLORS`. A collision advances to the next free entry,
   wrapping at the end. A full palette reuses the principal's base entry.
   Existing people keep their assignments as others arrive or leave.
-  The host sends the result to every kit. If a color is absent, the kit
-  uses the principal's base color. Only the host resolves collisions.
+  The host sends the result to every kit. For a people-list swatch, caret,
+  outline or notice, use `colourOf(principal, sent?)` from the same package.
+  It returns an opaque host color as sRGB hex, falling back to the principal's
+  base color for a missing, empty or invalid value. `parsePeers` passes a sent
+  string through and represents an omitted color with its existing empty string.
+  Only the host resolves collisions.
 - **UI-P1** A kit sends `presence/set` when its selection, text range, caret, or
   viewport changes, at most about ten times a second while the person drags
   or types, and never for an object id it does not have. A read-only session

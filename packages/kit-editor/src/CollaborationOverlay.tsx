@@ -1,10 +1,9 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
-import { personColor, type KitLease, type KitPeerPresence, type KitPresenceCaret, type KitPresenceRange } from '@kition/kit-ui-protocol'
+import { colourOf, type KitLease, type KitPeerPresence, type KitPresenceCaret, type KitPresenceRange } from '@kition/kit-ui-protocol'
 import { textOn } from './brand'
 import { useKitEditor } from './editor'
 import { useLeases } from './lease'
 import { usePresence, type PresenceRect } from './presence'
-import { opaqueColor } from './engine/backdrop'
 
 /** Object id (also a kit's lease scope), text position, or both ends of a text selection.
  * Return each visible fragment in local canvas CSS pixels. */
@@ -29,7 +28,7 @@ function place({ peers, leases, locate }: Props) {
     rects.forEach((rect, i) => marks.push({ kind, key: JSON.stringify([principal, kind, id, i]), rect, color, label }))
   }
   for (const peer of peers) {
-    const color = opaqueColor(peer.color) ?? personColor(peer.principal)
+    const color = colourOf(peer.principal, peer.color)
     for (const id of new Set(peer.selection)) add(id, 'selection', peer.principal, color)
     if (peer.textRange) {
       const { anchor, focus } = peer.textRange
@@ -39,7 +38,7 @@ function place({ peers, leases, locate }: Props) {
     if (caret) add(caret, 'caret', peer.principal, color, peer.name)
   }
   for (const { scope, holder } of leases) {
-    if (!holder.self) add(scope, 'lease', holder.principalId, opaqueColor(holder.color ?? '') ?? personColor(holder.principalId), `${holder.name} is editing`)
+    if (!holder.self) add(scope, 'lease', holder.principalId, colourOf(holder.principalId, holder.color), `${holder.name} is editing`)
   }
   return marks
 }

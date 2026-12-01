@@ -9,10 +9,9 @@
  * With a host that does not serve `presence` (no co-editing), nothing is sent and nobody is there.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { parsePeers, parsePresence, type KitPeerPresence, type KitPresence, type KitPresenceCaret } from '@kition/kit-ui-protocol'
+import { colourOf, parsePeers, parsePresence, type KitPeerPresence, type KitPresence, type KitPresenceCaret } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
 import { textOn } from './brand'
-import { opaqueColor } from './engine/backdrop'
 
 export type { KitPeerPresence, KitPresence, KitPresenceCaret }
 
@@ -130,7 +129,7 @@ export function remoteSelections(peers: readonly KitPeerPresence[], locate: (obj
     for (const objectId of peer.selection) {
       const rect = locate(objectId)
       if (!rect) continue
-      out.push({ principal: peer.principal, name: peer.name, color: peer.color, objectId, rect, label: !labelled })
+      out.push({ principal: peer.principal, name: peer.name, color: colourOf(peer.principal, peer.color), objectId, rect, label: !labelled })
       labelled = true
     }
   }
@@ -143,7 +142,7 @@ export function remoteCarets(peers: readonly KitPeerPresence[], locate: (caret: 
   for (const peer of peers) {
     if (!peer.caret) continue
     const rect = locate(peer.caret)
-    if (rect) out.push({ principal: peer.principal, name: peer.name, color: peer.color, caret: peer.caret, rect })
+    if (rect) out.push({ principal: peer.principal, name: peer.name, color: colourOf(peer.principal, peer.color), caret: peer.caret, rect })
   }
   return out
 }
@@ -176,11 +175,11 @@ export function drawPresence(context: CanvasRenderingContext2D, items: { selecti
     context.beginPath()
     context.roundRect(x, y - 16, width, 16, 4)
     context.fill()
-    context.fillStyle = textOn(opaqueColor(color) ?? '#6b7280')
+    context.fillStyle = textOn(color)
     context.fillText(name, x + 5, y - 8)
   }
   for (const item of items.selections ?? []) {
-    const color = peerColor(item.color)
+    const color = colourOf(item.principal, item.color)
     const a = toScreen(item.rect.x, item.rect.y)
     const b = toScreen(item.rect.x + item.rect.width, item.rect.y + item.rect.height)
     context.strokeStyle = color
@@ -189,7 +188,7 @@ export function drawPresence(context: CanvasRenderingContext2D, items: { selecti
     if (item.label) tag(item.name, color, a.x - 2, a.y - 3)
   }
   for (const item of items.carets ?? []) {
-    const color = peerColor(item.color)
+    const color = colourOf(item.principal, item.color)
     const a = toScreen(item.rect.x, item.rect.y)
     const b = toScreen(item.rect.x + item.rect.width, item.rect.y + item.rect.height)
     context.fillStyle = color

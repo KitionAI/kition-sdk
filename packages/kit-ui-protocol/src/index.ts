@@ -4,8 +4,7 @@
  * their end of the channel. Framework-free; no dependencies.
  */
 
-import { personColor } from './personColor'
-export { PERSON_COLORS, personColor } from './personColor'
+export { colourOf, opaqueColor, PERSON_COLORS, personColor } from './personColor'
 
 export const KIT_UI_PROTOCOL = 'kition-kit-ui/1'
 
@@ -364,16 +363,12 @@ export const PRESENCE_SELECTION_LIMIT = 256
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function sharedColor(value: unknown, principal: string) {
-  return typeof value === 'string' && value.trim() ? value : personColor(principal)
-}
-
 /** Checks list entries, grants and held refusals alike, including leases from older hosts. */
 export function parseLease(value: unknown): KitLease | null {
   if (!isRecord(value) || typeof value.scope !== 'string' || !isRecord(value.holder)) return null
   const { principalId, name, self, color } = value.holder
   if (typeof principalId !== 'string' || typeof name !== 'string' || typeof self !== 'boolean') return null
-  return { scope: value.scope, holder: { principalId, name, self, color: sharedColor(color, principalId) } }
+  return { scope: value.scope, holder: { principalId, name, self, ...(typeof color === 'string' && { color }) } }
 }
 
 function parseCaret(value: unknown): KitPresenceCaret | null {
@@ -404,7 +399,7 @@ export function parsePeers(value: unknown): KitPeerPresence[] {
   return value.flatMap((peer) => {
     const presence = parsePresence(peer)
     if (!presence || !isRecord(peer) || typeof peer.principal !== 'string' || typeof peer.name !== 'string') return []
-    return [{ principal: peer.principal, name: peer.name, color: sharedColor(peer.color, peer.principal), ...presence }]
+    return [{ principal: peer.principal, name: peer.name, color: typeof peer.color === 'string' ? peer.color : '', ...presence }]
   })
 }
 

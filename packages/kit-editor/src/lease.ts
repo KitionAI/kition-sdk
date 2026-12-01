@@ -10,7 +10,7 @@
  * there is nobody to coordinate with.
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { KitRpcError, LEASE_HELD_REASON, parseLease, type KitLease } from '@kition/kit-ui-protocol'
+import { colourOf, KitRpcError, LEASE_HELD_REASON, parseLease, type KitLease } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
 import { useKitEditor } from './editor'
 
@@ -147,7 +147,7 @@ export async function withObjectLease(host: HostConnection, scope: string | null
   if (!outcome.granted) {
     if (outcome.reason === 'held') {
       const { holder } = outcome
-      host.notify({ level: 'info', title: holder ? `${holder.name} is editing this object` : 'This object is being edited', ...(holder && { color: holder.color }) })
+      host.notify({ level: 'info', title: holder ? `${holder.name} is editing this object` : 'This object is being edited', ...(holder && (holder.color || host.init.capabilities.includes('notice-color')) && { color: colourOf(holder.principalId, holder.color) }) })
     }
     return outcome
   }

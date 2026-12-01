@@ -79,7 +79,7 @@ export type { FilesMethod, KitFileCommitMode, KitFileEntry, KitFileGrant, KitFil
 export type { KitFileErrorReason, KitFileRight, KitFileStat, KitFilesOpenDocumentParams, KitFilesPickParams } from '@kition/kit-ui-protocol'
 export type { KitActionErrorReason, KitActionParams, KitActionResult, KitionHostActionId, KitionHostActions, KitDigestHash, KitDigestSignature, KitDuplex, KitPrinter, KitPrinterOptions, KitPrintSubmitParams, KitScanner, KitScanParams, KitSigningIdentity, KitDefinedGeneratePurpose, KitGenerateErrorReason, KitGenerateMessage, KitGenerateParams, KitGeneratePart, KitGeneratePurpose, KitGenerateResult } from '@kition/kit-ui-protocol'
 export type { KitView } from '@kition/kit-ui-protocol'
-export { personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
+export { colourOf, personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
 export type { KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
@@ -458,6 +458,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   const served = { agent: handlers.openAgent, 'pick-file': handlers.pick, replica: replicas, checkpoints, 'view-state': handlers.viewState, customize: handlers.customize, lease: handlers.leases, presence: handlers.presence }
   const capabilities = Object.entries(served).filter(([, handler]) => handler).map(([name]) => name)
   if (replicas && options.liveEditing) capabilities.push('live-editing')
+  if (handlers.notify) capabilities.push('notice-color')
   if (handlers.generate) capabilities.push('generate')
   if (handlers.open) capabilities.push('open-file')
   if (handlers.openUrl) capabilities.push('open-url')
