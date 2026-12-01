@@ -205,7 +205,8 @@ function copyDocs(bundle, standardDir) {
     const from = path.join(spec, file)
     if (fs.statSync(from).isFile()) copy(from, path.join(bundle, 'docs', 'khp', 'spec', file))
   }
-  for (const file of ['CHANGES.md', 'LICENSE']) {
+  // The conformance tool's README (spec/conformance.md links to it) and its licence, at KHP's paths.
+  for (const file of ['CHANGES.md', 'LICENSE', 'tools/conformance/README.md', 'tools/conformance/LICENSE']) {
     if (fs.existsSync(path.join(standardDir, file))) copy(path.join(standardDir, file), path.join(bundle, 'docs', 'khp', file))
   }
   return copied
