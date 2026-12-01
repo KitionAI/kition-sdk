@@ -129,13 +129,14 @@ pub(crate) fn merge_undo_touches(into: &mut Vec<UndoTouch>, more: &[UndoTouch]) 
 /// What one [`Replica::undo_in`] or [`Replica::redo_in`] (and [`Replica::undo`], [`Replica::redo`])
 /// took off its stack, top first, each step by its write footprint ([`Replica::undo_touches_in`]).
 ///
-/// A step with nothing left to change (its objects gone since, or its own changes cancelling
+/// In ordinary editing, a step with nothing left to change (its objects gone since, or its own changes cancelling
 /// out) is **passed over**: it leaves the stack and changes nothing, and the call goes on to the
 /// step below it. When one is taken back (`taken`), the steps passed over on the way join it: the
 /// one redo (or undo) step the call leaves brings back all of them together. When none is (the
 /// stack was empty, or held only steps to pass over), `taken` is `None`, the steps passed over
 /// are gone from the stack all the same, and nothing changed: so [`Replica::can_undo_in`] is
 /// true before such a call and false after it, and the call answers that it did nothing.
+/// In live editing the call consumes a single step, even when that step has no surviving effect.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UndoOutcome {
     /// The steps passed over, top first.
@@ -1016,6 +1017,9 @@ impl Replica {
                 || applied.get(start..).is_some_and(|ops| ops.iter().any(|op| touches_outside(op, &step.touches)));
             if !changed {
                 outcome.passed.push(step.touches.clone());
+                if self.live.is_some() {
+                    break;
+                }
             }
             if changed {
                 done = true;

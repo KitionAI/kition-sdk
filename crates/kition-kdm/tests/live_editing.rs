@@ -179,6 +179,30 @@ fn a_later_removal_cancels_the_only_inverse() {
 }
 
 #[test]
+fn undo_consumes_one_submission_even_if_a_peer_removed_its_entire_effect() {
+    let Document { line, shape, page, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| tx.set(&page, "title", json!("first"))).unwrap();
+    submit(&mut a, &mut b, 1);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "X")).unwrap();
+    submit(&mut a, &mut b, 2);
+    b.transact(&person(), |tx| tx.text_delete(&shape, "label", 1, 1)).unwrap();
+    submit(&mut b, &mut a, 3);
+
+    let version = a.version();
+    let undo = a.undo().unwrap();
+    assert!(!undo.is_done());
+    assert_eq!(undo.passed.len(), 1);
+    assert_eq!(a.version(), version);
+    assert_eq!(count(&pending(&a)), 0);
+    assert_eq!(a.get(&page, "title").unwrap(), json!("first"));
+    assert!(a.undo().unwrap().is_done());
+    submit(&mut a, &mut b, 4);
+    assert_eq!(b.get(&page, "title").unwrap(), json!("old"));
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+}
+
+#[test]
 fn an_acknowledgement_covers_only_the_bytes_submitted() {
     let Document { line, shape, .. } = document();
     let mut a = editor(&line, 2);
