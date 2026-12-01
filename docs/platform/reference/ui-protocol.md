@@ -850,12 +850,31 @@ its selection lists `presence` in its answer.
 leases and draws both on the canvas. The kit supplies its geometry as
 described in the [editor guide](../kits/ui.md#co-editing-on-the-canvas).
 
-Version-history object attribution requires an engine operation that
-returns the KDM object IDs touched by an unapplied batch. Today
-`replica/import` applies the batch and returns repaint damage (none, full
-or rectangles). `changes_since` compares an already-held version with the
-current state and combines intervening writes. Version previews therefore
-have no author-outline request in this protocol.
+### Read-only history by author (capability `history-authors`)
+
+Open the version to display with `document.readOnly: true`. A host offers
+`history-authors` on that connection. A kit that draws author outlines lists
+the capability in its initialize result. The host can then send these requests.
+
+| Host-to-kit request | Params | Result |
+| --- | --- | --- |
+| `history/showAuthors` | `[{ author: { principal, name, color? }, objects: string[] }]` | `{}` |
+| `history/clearAuthors` | `{}` | `{}` |
+
+Each show replaces the entire set for that open version. The kit outlines visible
+KDM object IDs using `colourOf(author.principal, author.color)`. Authors who touched
+the same object have separate outlines. Clearing removes just the history outlines.
+Closing the document drops the set. These requests draw through the same overlay
+and canvas coordinates as presence. A malformed show returns `-32602` and keeps
+the prior set. A writable session or a kit without the capability omits these methods.
+
+To build the groups, start a replica at the version **before** the first log batch.
+A kit that supports the read advertises `touched-objects` on a replica connection.
+Send `replica/touchedObjects` with `{ batches: ArrayBuffer[] }`. It returns
+`{ objects: string[][] }`, one sorted set of durable KDM IDs per input batch,
+in order. An empty change list yields an empty set. A bad batch rejects the whole
+request. The replica keeps its version and undo history. Pair the sets with the
+authors in the host's log, then show them on the read-only version being viewed.
 
 ## 7f. Schema reports (`document/schema`)
 

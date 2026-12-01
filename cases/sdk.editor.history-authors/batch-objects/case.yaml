@@ -1,0 +1,17 @@
+format: 1
+id: sdk.editor.history-authors/batch-objects
+feature: sdk.editor.history-authors
+intent: >-
+  Each ordered batch identifies its changed objects and placements, including owned children. The open replica, kit session and headless document keep their version and state.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: co-editing color rules, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: touched_objects }
+  - cargo-test: { package: kition-kit, test: model, filter: touched_objects_leaves_the_open_session }
+  - cargo-test: { package: kition-headless, filter: touched_objects_reads_ordered_batches }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.draft.test.ts, packages/kit-host/src/index.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

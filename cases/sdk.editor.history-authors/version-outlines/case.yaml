@@ -1,0 +1,14 @@
+format: 1
+id: sdk.editor.history-authors/version-outlines
+feature: sdk.editor.history-authors
+intent: >-
+  A read-only preview displays the visible objects of each author, replaces the set on request and clears the overlay. The host and editor agree on both the geometry and display colors.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: co-editing color rules, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/host.test.ts, packages/kit-editor/src/CollaborationOverlay.test.tsx, packages/kit-dev-host/src/collaboration.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

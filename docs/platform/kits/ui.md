@@ -51,6 +51,11 @@ scalar offset. For `{ anchor, focus }`, return the visible text rectangles
 in the range, including each wrapped line. Use local CSS pixels in the
 canvas's current view, and return `null` for a deleted or off-screen target.
 
+To offer version previews, include `history-authors` in the capabilities passed
+to `connectHost`. The overlay uses the same `locate(objectId)` for author outlines.
+The SDK handles replace and clear requests for the lifetime of the read-only preview.
+For a custom people list, use `colourOf(peer.principal, peer.color)` for the swatch.
+
 ## Engine tools
 
 - **U8b** *Engine tools.* A kit whose engine owns its tools' state machines

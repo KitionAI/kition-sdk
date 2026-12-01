@@ -2668,3 +2668,12 @@ features:
     paths: [packages/kit-ui-protocol/src/personColor.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/presence.ts, packages/kit-editor/src/lease.ts, packages/kit-editor/src/styles.css, packages/kit-dev-host/src/devCollaboration.ts, packages/kit-dev-host/src/index.ts]
     cases: [sdk.editor.co-editing-colours/protocol, sdk.editor.co-editing-colours/canvas, sdk.editor.co-editing-colours/dev-host]
     since: "2026-12-01"
+
+  - id: sdk.editor.history-authors
+    title: Object attribution and author outlines in read-only version history
+    dimension: [collab, fidelity]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/replica/touched.rs, crates/kition-kdm/src/replica/live.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/store/op.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/historyAuthors.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts]
+    cases: [sdk.editor.history-authors/batch-objects, sdk.editor.history-authors/version-outlines]
+    since: "2026-12-01"
