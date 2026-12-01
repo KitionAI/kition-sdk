@@ -30,9 +30,9 @@ export const COMMON_COMMANDS = {
   'file.print': { rule: 'CM-F15', params: ['pages', 'copies'] },
   'file.properties': { rule: 'CM-S10', params: ['set'] },
   'file.import': { rule: '§3', params: ['path'] },
-  'comment.add': { rule: 'CM-C2', params: ['body', 'anchor'] },
-  'comment.reply': { rule: 'CM-C2', params: ['id', 'body'] },
-  'comment.edit': { rule: 'CM-C2', params: ['id', 'comment', 'body'] },
+  'comment.add': { rule: 'CM-C2', params: ['body', 'anchor', 'author', 'name'] },
+  'comment.reply': { rule: 'CM-C2', params: ['id', 'body', 'author', 'name'] },
+  'comment.edit': { rule: 'CM-C2', params: ['id', 'comment', 'body', 'author', 'name'] },
   'comment.resolve': { rule: 'CM-C2', params: ['id', 'resolved'] },
   'comment.delete': { rule: 'CM-C2', params: ['id', 'comment'] },
   'comment.move': { rule: 'CM-C2', params: ['id', 'anchor'] },
@@ -46,7 +46,7 @@ export const COMMON_COMMANDS = {
   'view.zoomToFit': { rule: 'CM-S2', params: [] },
   'view.zoomToActual': { rule: 'CM-S2', params: [] },
   'view.zoom': { rule: 'CM-S2', params: ['percent'] },
-  'edit.find': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all'] },
+  'edit.find': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all', 'backward'] },
   'edit.replace': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all'] },
 }
 
@@ -54,7 +54,8 @@ export const COMMON_COMMANDS = {
 export const COMMAND_GROUPS = [
   { rule: 'CM-C2', when: 'comment.add', ids: ['comment.add', 'comment.reply', 'comment.edit', 'comment.resolve', 'comment.delete', 'comment.move', 'comment.list', 'comment.goto', 'comment.next', 'comment.previous', 'view.comments'] },
   { rule: 'CM-S2', when: /^view\.zoom/, ids: ['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual', 'view.zoom'] },
-  { rule: 'CM-S7', when: /^edit\.(find|replace)$/, ids: ['edit.find', 'edit.replace'] },
+  // Replace is there when the kit has `edit.replace`; a kit that only finds conforms (CM-S7).
+  { rule: 'CM-S7', when: /^edit\.(find|replace)$/, ids: ['edit.find'] },
 ]
 
 /** Commands every kit has (section 3, "All"). */
@@ -107,6 +108,10 @@ export const SHARED_KEYS = [
   { label: 'Find…', shortcut: 'Cmd+F', commands: ['edit.find'] },
   { label: 'Replace…', shortcut: 'Cmd+Alt+F', commands: ['edit.replace', 'edit.find'] },
   { label: 'Replace…', shortcut: 'Cmd+H', commands: ['edit.replace', 'edit.find'], offMac: true },
+  { label: 'Find Next', shortcut: 'Cmd+G', commands: ['edit.find'] },
+  { label: 'Find Next', shortcut: 'F3', commands: ['edit.find'] },
+  { label: 'Find Previous', shortcut: 'Cmd+Shift+G', commands: ['edit.find'] },
+  { label: 'Find Previous', shortcut: 'Shift+F3', commands: ['edit.find'] },
   { label: 'Fit', shortcut: 'Cmd+0', commands: ['view.zoomToFit'] },
   { label: 'Zoom In', shortcut: 'Cmd+=', commands: ['view.zoomIn'] },
   { label: 'Zoom Out', shortcut: 'Cmd+-', commands: ['view.zoomOut'] },
@@ -230,6 +235,39 @@ function replacedInSources(repo) {
   return found
 }
 
+/** The shared strings of KitCommon (CM-T1), as kit-editor's SHARED_STRING_KEYS: a kit's catalog never defines them. */
+const SHARED_STRING = /^(common[A-Z]\w*|exported|exportedMany|exportShow|exportDocumentFolder|commandPalette|commandPaletteHint|commandPaletteNone|commandUnavailable|keyboardShortcuts|keyboardShortcutsTitle|keyboardShortcutsFrame|keyCeded|findNext|findPrevious|printRun|printFailed|propertiesFailed|commentNeedsPlace)$/
+
+/** Kit catalog entries under `web/src` that would shadow a shared string (CM-T1). */
+function sharedStrings(repo) {
+  const found = []
+  walk(path.join(repo, 'web', 'src'), (file, relative) => {
+    const keys = [...fs.readFileSync(file, 'utf8').matchAll(/(?:^|[\s{,])['"]?([A-Za-z]\w*)['"]?\s*:\s*['"`]/gm)].map((match) => match[1]).filter((key) => SHARED_STRING.test(key))
+    if (keys.length) found.push(`web/src/${relative} (${[...new Set(keys)].join(', ')})`)
+  })
+  return found
+}
+
+/** Context menus under `web/src` that draw clipboard rows of their own, not through `clipboardItems` (CM-S4). */
+function ownClipboardRows(repo) {
+  const found = []
+  walk(path.join(repo, 'web', 'src'), (file, relative) => {
+    const text = fs.readFileSync(file, 'utf8')
+    if (!/<ContextMenu\b/.test(text) || /\bclipboardItems\(/.test(text)) return
+    if (/['"`](edit\.(cut|copy|paste))['"`]|label=\{?['"`](Cut|Copy|Paste)['"`]/.test(text)) found.push(`web/src/${relative}`)
+  })
+  return found
+}
+
+/** Whether the kit's editor draws the frame's zoom control (an `EditorFrame` or `ShellFrame` given `zoom`). */
+function frameZoom(repo) {
+  let found = false
+  walk(path.join(repo, 'web', 'src'), (file) => {
+    if (!found && /<(EditorFrame|ShellFrame)\b[^>]*?\bzoom=\{/s.test(fs.readFileSync(file, 'utf8'))) found = true
+  })
+  return found
+}
+
 /** Places under `web/src` that turn the frame's status bar off for good (CM-S3): `statusBar={false}`. */
 function statusBarOff(repo) {
   const found = []
@@ -317,7 +355,9 @@ export async function checkCommon(repo, options = {}) {
     for (const group of COMMAND_GROUPS) {
       const present = commands.some((command) => (typeof group.when === 'string' ? command.id === group.when : group.when.test(command.id)))
       if (!present) {
-        note(group.rule, 'n/a')
+        // A kit without zoom commands that draws the frame's zoom control has CM-S2 through it.
+        if (group.rule === 'CM-S2' && frameZoom(repo)) note('CM-S2', 'pass', "the frame's zoom control (no view.zoom* commands)")
+        else note(group.rule, 'n/a')
         continue
       }
       const missing = group.ids.filter((id) => !has(id))
@@ -399,6 +439,14 @@ export async function checkCommon(repo, options = {}) {
   // CM3: no kit-local copy of a shared component (each under the rule of its action).
   for (const copy of localCopies(repo)) note(copy.rule, 'fail', `${copy.file} defines ${copy.names.join(', ')}: use ${copy.shared} (CM3)`)
   for (const rule of ['CM-F7', 'CM-C10', 'CM-S2', 'CM-S7', 'CM-S10']) if (!results.has(rule)) note(rule, 'pass')
+
+  // CM-T1: the shared strings are the SDK's; a kit catalog that defines one fails.
+  const shadowing = sharedStrings(repo)
+  note('CM-T1', shadowing.length ? 'fail' : 'pass', shadowing.length ? `kit strings define shared ones (createKitStrings leaves them out): ${shadowing.join('; ')}` : undefined)
+
+  // CM-S4: a context menu starts with clipboardItems' rows; one that draws its own is a warning.
+  const ownRows = ownClipboardRows(repo)
+  note('CM-S4', ownRows.length ? 'warn' : 'pass', ownRows.length ? `${ownRows.join(', ')} draw clipboard rows of their own: start the menu with clipboardItems()` : undefined)
 
   // CM-S3: every editor has the frame's status bar (a person may hide it; the kit does not).
   const off = statusBarOff(repo)

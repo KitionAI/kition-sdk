@@ -2,7 +2,7 @@
 import { act, createRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ContextMenu, MenuItem } from '@kition/tessera/ui'
+import { ContextMenu, MenuItem, useConfirm } from '@kition/tessera/ui'
 import { KIT_UI_CATALOGS, KitEditorProvider, type KitEditor } from './editor'
 import { EditorFrame } from './frame/EditorFrame'
 import { createStrings } from './strings'
@@ -146,9 +146,11 @@ describe('find and replace (CM-S7)', () => {
     key({ key: 'f', code: 'KeyF', ctrlKey: true })
     const field = byTestId('k-find-bar-input') as HTMLInputElement
     expect(field).not.toBeNull()
+    type(field, 'pl')
     type(field, 'plan')
-    await flush()
-    expect(fake.run).toHaveBeenCalledWith('edit.find', { text: 'plan', matchCase: false, wholeWord: false })
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)))
+    // One find per pause in typing.
+    expect(fake.run.mock.calls.filter((call) => call[0] === 'edit.find')).toEqual([['edit.find', { text: 'plan', matchCase: false, wholeWord: false }]])
     expect(byTestId('k-find-bar-count')?.textContent).toContain('3')
     click(byTestId('k-find-bar-previous'))
     await flush()
@@ -270,5 +272,103 @@ describe('a kit command keeps its key (CM-T4)', () => {
     expect([...cededKeys(kit, { mac: false, ctrl: 'primary' }).keys()]).toEqual(['palette'])
     expect([...cededKeys([command('history.show', { shortcut: 'Cmd+H' })], { mac: false }).keys()]).toEqual(['replaceH'])
     expect([...cededKeys([command('history.show', { shortcut: 'Cmd+H' })], { mac: true }).keys()]).toEqual([])
+  })
+})
+
+describe('round of the pilot kits', () => {
+  const FIND = [command('edit.find', { schema: { text: { type: 'string' }, backward: { type: 'boolean' } } })]
+  const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)))
+
+  it('find: seeds from the selection, goes on with Mod+G and F3 after closing, Escape closes from the content, keeps a history', async () => {
+    localStorage.clear()
+    const fake = fakeEditor(FIND, () => ({ count: 2, current: 1, page: 4 }))
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} findOptions={{ selectionText: () => 'river' }}>
+          <input data-testid="kit-field" />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    // Mod+F from a text field of the editor reaches the frame.
+    act(() => void byTestId('kit-field')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true, cancelable: true })))
+    expect((byTestId('k-find-bar-input') as HTMLInputElement).value).toBe('river')
+    await wait(20)
+    expect(fake.run).toHaveBeenCalledWith('edit.find', { text: 'river', matchCase: false, wholeWord: false })
+    key({ key: 'Escape' })
+    expect(byTestId('k-find-bar')).toBeNull()
+    key({ key: 'g', code: 'KeyG', ctrlKey: true })
+    key({ key: 'F3', code: 'F3', shiftKey: true })
+    await wait(20)
+    expect(fake.run.mock.calls.slice(-2)).toEqual([
+      ['edit.find', { text: 'river', matchCase: false, wholeWord: false }],
+      ['edit.find', { text: 'river', matchCase: false, wholeWord: false, backward: true }],
+    ])
+    expect(Object.values(localStorage).some((value) => value.includes('river'))).toBe(true)
+  })
+
+  it('find: a kit with edit.find alone has no Replace row', () => {
+    const fake = fakeEditor(FIND)
+    render(frame(fake.editor))
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    expect(byTestId('k-find-bar')).not.toBeNull()
+    expect(byTestId('k-find-bar-replace-input')).toBeNull()
+    expect(byTestId('k-find-bar-toggle')).toBeNull()
+  })
+
+  it('zoom: a zoom command the engine has reaches the engine; one it lacks is the frame canvas', () => {
+    const canvas = createRef<KitCanvasHandle | null>() as React.MutableRefObject<KitCanvasHandle | null>
+    canvas.current = { fit: vi.fn(), zoomTo: vi.fn(), zoomBy: vi.fn() } as unknown as KitCanvasHandle
+    const fake = fakeEditor([command('view.zoomToFit', { title: 'Zoom Extents' })])
+    render(frame(fake.editor, canvas))
+    const registered = (fake.editor.opens as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0])
+    expect(registered).not.toContain('view.zoomToFit')
+    expect(registered).toEqual(expect.arrayContaining(['view.zoomIn', 'view.zoomOut', 'view.zoomToActual']))
+  })
+
+  it('clipboard rows run the kit own clipboard when given', () => {
+    const copy = vi.fn()
+    const { editor } = fakeEditor([command('edit.delete')])
+    render(
+      <KitEditorProvider editor={editor}>
+        <ContextMenu at={{ x: 1, y: 1 }} onClose={() => undefined} testId="menu">
+          {clipboardItems({ cut: false, copy: { onSelect: copy }, paste: { onSelect: () => undefined, disabled: true } })}
+        </ContextMenu>
+      </KitEditorProvider>,
+    )
+    expect([...document.querySelectorAll('[data-testid="menu"] [role="menuitem"]')].map((row) => row.textContent)).toEqual(['CopyCmd+C', 'PasteCmd+V', 'DeleteDelete'])
+    click(byTestId('k-clipboard-copy'))
+    expect(copy).toHaveBeenCalled()
+  })
+
+  it('the palette and the shortcut list name shared actions with the shared strings, and take the kit rows', () => {
+    const fake = fakeEditor([command('file.export', { title: 'Export As', menu: ['File'], shortcut: 'Cmd+Alt+E' })])
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} shortcuts={[{ group: 'Tools', label: 'Pen', keys: ['P'] }]}>
+          <div />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    click(byTestId('k-more'))
+    click(byTestId('k-shortcuts-open'))
+    const rows = [...document.querySelectorAll('[data-testid="k-shortcut"]')].map((row) => row.textContent)
+    expect(rows).toContain('Export…Cmd+Alt+E')
+    expect(rows).toContain('PenP')
+  })
+
+  it('the frame provides the confirm dialog: useConfirm works inside it, which throws outside a provider', () => {
+    let confirm: unknown = null
+    function Asks() {
+      confirm = useConfirm()
+      return null
+    }
+    render(
+      <KitEditorProvider editor={fakeEditor([]).editor}>
+        <EditorFrame tabs={[]}>
+          <Asks />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    expect(typeof confirm).toBe('function')
   })
 })

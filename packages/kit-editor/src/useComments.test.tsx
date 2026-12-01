@@ -202,3 +202,24 @@ describe('comments in the editor frame (CM-C)', () => {
     expect(fake.activateComment).toHaveBeenCalledWith('h1')
   })
 })
+
+describe('comment options of the kit', () => {
+  it('passes the kit policy through, and disables New Comment with a reason when comment.add needs a place nobody gives', async () => {
+    const needsPlace = COMMENT_COMMANDS.map((item) => (item.id === 'comment.add' ? command('comment.add', { body: { type: 'string' }, anchor: { type: 'json', required: true } }) : item))
+    const fake = fakeEditor({ commands: needsPlace })
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} commentOptions={{ canDelete: () => false, threadActions: () => <span data-testid="kit-thread-action" /> }}>
+          <Markers />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    click(byTestId('k-comments'))
+    expect(document.querySelector('[data-testid="kit-thread-action"]')).not.toBeNull()
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true, bubbles: true })))
+    expect(document.querySelector('[data-testid="k-comments-panel"] textarea')).toBeNull()
+    expect(document.body.textContent).toContain('Select where the comment goes first')
+    expect(fake.run).not.toHaveBeenCalledWith('comment.add', expect.anything())
+  })
+})

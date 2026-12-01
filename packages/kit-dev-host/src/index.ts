@@ -287,9 +287,13 @@ export function accepts(accept: readonly string[] | undefined, name: string) {
   return !accept?.length || accept.some((item) => item.replace(/^\./, '').toLowerCase() === extension)
 }
 
-/** The document's `readOnly` and `comments` for a `?role=` of `viewer` or `commenter`; nothing for another. */
-export function roleInit(role: string | null) {
-  if (role !== 'viewer' && role !== 'commenter') return {}
+/** The person of the development host by default: `?me=<id>` and `?name=<name>` give another. */
+export const DEV_PERSON = { id: 'user:local', name: 'Local User' }
+
+/** The document's `readOnly` and `comments` for a `?role=` of `viewer` or `commenter`, and the person's identity for another. */
+export function roleInit(role: string | null, me: { id: string; name: string } = DEV_PERSON) {
+  // The person writing: their own comments are theirs (KitCommon CM-C5), a viewer and a commenter read only.
+  if (role !== 'viewer' && role !== 'commenter') return { comments: { me: me.id, name: me.name, canComment: true, othersReadOnly: false } }
   return { readOnly: true, comments: { me: `dev-${role}`, name: role === 'viewer' ? 'Viewer' : 'Commenter', canComment: role === 'commenter', othersReadOnly: false } }
 }
 
@@ -494,7 +498,8 @@ export function startDevHost(options: DevHostOptions = {}) {
     // The kit announces itself when it loads (protocol section 1); mountKit waits for that.
     frame.src = `${entry}?${Date.now()}`
     const file = files.get(path)!
-    const access = roleInit(new URLSearchParams(location.search).get('role'))
+    const search = new URLSearchParams(location.search)
+    const access = roleInit(search.get('role'), { id: search.get('me') || DEV_PERSON.id, name: search.get('name') || DEV_PERSON.name })
     leaseSession = servesLeases ? collaboration.session(access.readOnly === true, list => connection?.leasesChanged(list)) : undefined
     const kept = history.handlers()
     try {

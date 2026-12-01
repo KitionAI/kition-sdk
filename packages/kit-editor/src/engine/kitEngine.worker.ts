@@ -430,7 +430,9 @@ function inAgentState<T>(open: KitModuleDocument, agent: { state: string | null;
 
 
 /** Whether `command` edits by the read-only rules; a command the catalog does not list runs under the backstop. */
-function commandEdits(open: KitModuleDocument, command: string) {
+function commandEdits(open: KitModuleDocument, command: string, params?: Record<string, unknown> | null) {
+  // A command that edits only with some parameters is decided per call (`editingParameters`).
+  if (READ_ONLY_RULES.editingParameters[command]) return editsDocument({ id: command }, params ?? {})
   if (!editing) editing = new Map(kitModuleCommands(open.commands()).map((item) => [item.id, editsDocument(item)]))
   return editing.get(command) ?? editsDocument({ id: command })
 }
@@ -607,7 +609,7 @@ function opened() {
 /** Runs an engine command (`execute`), as `request.origin` when given. */
 async function executeCommand(request: Extract<KitEngineRequest, { method: 'execute' }>): Promise<{ value: unknown }> {
   const open = opened()
-  if (readOnly && commandEdits(open, request.command)) {
+  if (readOnly && commandEdits(open, request.command, request.params as Record<string, unknown> | undefined)) {
     const history = commenterHistory(request.command, comments)
     if (history) return { value: { result: await commenterStep(open, request.command, request.params, history), info: sent(info(open)) } }
     if (!comments.has(request.command)) throw new ReadOnlyError(`\`${request.command}\``)

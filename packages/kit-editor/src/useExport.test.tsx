@@ -36,7 +36,11 @@ describe('exportFields', () => {
       ['background', 'color', ['png', 'pdf']],
       ['embedFonts', 'boolean', ['pdf']],
       ['marks', 'choice', undefined],
+      ['note', 'text', undefined],
     ])
+    // The schema's limits; a boolean without a default may stay unset.
+    expect(fields[0]).toMatchObject({ min: 0.1, max: 8 })
+    expect(fields[2]).toMatchObject({ optional: true })
     expect(fields.find((field) => field.name === 'embedFonts')?.label).toBe('Embed fonts')
   })
 
@@ -321,14 +325,76 @@ describe('openers (CM-F7)', () => {
     const open = vi.fn()
     const remove = editor.opens('file.export', open)
     await act(async () => void (await editor.run('file.export')))
-    await act(async () => void (await editor.run('file.export', {})))
     editor.ask('file.export')
-    expect(open).toHaveBeenCalledTimes(3)
+    expect(open).toHaveBeenCalledTimes(2)
     expect(run).not.toHaveBeenCalled()
+    // Parameters, even none in an object, are the engine's call.
+    await act(async () => void (await editor.run('file.export', {})))
+    expect(run).toHaveBeenCalledWith('file.export', {})
     await act(async () => void (await editor.run('file.export', { format: 'png' })))
     expect(run).toHaveBeenCalledWith('file.export', { format: 'png' })
     remove()
     await act(async () => void (await editor.run('file.export')))
-    expect(open).toHaveBeenCalledTimes(3)
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('round of the pilot kits (export, print, File menu, strings)', () => {
+  it('sends the default a field shows, not an unset optional one, and lets an override add any parameter', () => {
+    const schema = command('file.export', { format: { type: 'string', required: true }, scale: { type: 'number', default: 2 }, paper: { type: 'string' }, plotStyleTable: { type: 'json' }, crop: { type: 'boolean' } })
+    const fields = exportFields(schema, { formats: ['pdf'], overrides: { plotStyleTable: { kind: 'text', label: 'Plot style table' } } })
+    expect(fields.map((field) => [field.name, field.kind])).toEqual([
+      ['scale', 'scale'],
+      ['paper', 'text'],
+      ['plotStyleTable', 'text'],
+      ['crop', 'boolean'],
+    ])
+    expect(exportParams({ format: 'pdf' }, { fields })).toEqual({ format: 'pdf', scale: 2 })
+    expect(exportParams({ format: 'pdf', crop: false, paper: 'A3' }, { fields })).toEqual({ format: 'pdf', scale: 2, crop: false, paper: 'A3' })
+  })
+
+  it('offers a scope only for its formats, and takes the fields as a function of the values', async () => {
+    const fake = fakeEditor()
+    const fields = vi.fn((value: { format: string }, _scope: string | undefined, made: readonly unknown[]) => (value.format === 'pdf' ? [] : made))
+    render(frame(fake.editor, { scopes: [{ id: 'page', label: 'This page' }, { id: 'all', label: 'All pages', formats: ['pdf'] }], fields: fields as never }))
+    click(byTestId('k-export'))
+    expect(document.querySelector('[data-testid="k-export-dialog-scope"]')).toBeNull()
+    click([...document.querySelectorAll('[data-testid="k-export-dialog-format"] button')].find((button) => button.textContent === 'PDF')!)
+    expect([...document.querySelectorAll('[data-testid="k-export-dialog-scope"] button')].map((button) => button.textContent)).toEqual(['This page', 'All pages'])
+    expect(fields).toHaveBeenCalled()
+  })
+
+  it('asks for the print options first when file.print has parameters', async () => {
+    const PRINT = command('file.print', { copies: { type: 'integer' }, path: { type: 'string' }, pages: { type: 'string' }, fit: { type: 'boolean' } })
+    const fake = fakeEditor({ capabilities: ['print'], commands: [EXPORT, PRINT], answer: async () => JSON.stringify({ data: btoa('%PDF') }) })
+    render(frame(fake.editor))
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ctrlKey: true, bubbles: true })))
+    expect(fake.run).not.toHaveBeenCalled()
+    const dialog = document.querySelector('.kui-dialog') as HTMLElement
+    expect(dialog.textContent).toContain('Print…')
+    const labels = [...dialog.querySelectorAll('label')].map((label) => label.textContent ?? '')
+    expect(labels.findIndex((text) => text.includes('pages'))).toBeLessThan(labels.findIndex((text) => text.includes('fit')))
+    expect(labels.some((text) => text.includes('path'))).toBe(false)
+  })
+
+  it('names the File menu File in every locale, and keeps the kit submenus', async () => {
+    const { fileTab } = await import('./fileMenu')
+    const { editor } = fakeEditor({ commands: [command('file.properties')] })
+    const tab = fileTab({ ...editor, t: createStrings(KIT_UI_CATALOGS, 'zh-CN') } as KitEditor, { own: [{ label: 'Package', rows: [{ label: 'Fonts', command: 'package.fonts' }] }] })
+    expect([tab.id, tab.label]).toEqual(['File', '文件'])
+    expect(tab.menu!.rows.map((row) => [row.path.join('/'), row.label])).toEqual([
+      ['File/Package', 'Fonts'],
+      ['File', '---'],
+      ['File', '属性…'],
+    ])
+  })
+
+  it('leaves out a kit string that would shadow a shared one', async () => {
+    const { createKitStrings } = await import('./editor')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const t = createKitStrings({ 'en-US': { commonExport: 'Download', title: 'Plan' } }, 'en-US')
+    expect([t('commonExport'), t('title')]).toEqual(['Export…', 'Plan'])
+    expect(error.mock.calls[0][0]).toContain('commonExport')
+    error.mockRestore()
   })
 })

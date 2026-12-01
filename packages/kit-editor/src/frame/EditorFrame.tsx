@@ -18,7 +18,8 @@ import { ExportButton, useExport, type ExportOptions } from '../useExport'
 import { usePrint } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
-import { CommandPalette, ShortcutsDialog, useFind, useProperties, type FrameKey } from '../shellHabits'
+import { CommandPalette, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey } from '../shellHabits'
+import { ConfirmProvider } from '@kition/tessera/ui'
 import { cededKeys, sharedShortcutLabel, SHARED_KEYS } from '../sharedKeys'
 import { shortcutMatches } from '../engine/kitShortcuts'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
@@ -87,8 +88,20 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
    * same threads for its markers.
    */
   commentOptions?: CommentsOptions
+  /** Find (CM-S7): the selected text Mod+F puts in the field, and a listener for the bar opening and closing. */
+  findOptions?: FindOptionsOfKit
+  /**
+   * More rows for the list of keyboard shortcuts (CM-S8): the kit's tool letters and gestures, by
+   * group, so the one list holds every key.
+   */
+  shortcuts?: readonly KitShortcutRow[]
   children: ReactNode
 }
+
+/** A row the kit adds to the list of keyboard shortcuts. */
+export type KitShortcutRow = { group: string; label: string; keys: readonly string[] }
+const NO_FIND_OPTIONS: FindOptionsOfKit = {}
+const NO_SHORTCUTS: readonly KitShortcutRow[] = []
 
 const NO_EXPORT_OPTIONS: ExportOptions = {}
 const NO_COMMENT_OPTIONS: CommentsOptions = {}
@@ -346,7 +359,7 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
@@ -358,8 +371,8 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const openExport = exporter.open
   useEffect(() => (exportAvailable ? opens?.('file.export', openExport) : undefined), [exportAvailable, openExport, opens])
   const printAvailable = printer.available
-  const print = printer.print
-  useEffect(() => (printAvailable ? opens?.('file.print', () => void print()) : undefined), [opens, print, printAvailable])
+  const print = printer.open
+  useEffect(() => (printAvailable ? opens?.('file.print', print) : undefined), [opens, print, printAvailable])
   // Comments (CM-C7, CM-C10): New Comment and `comment.add` without parameters start a thread on
   // the selection; `view.comments` without parameters toggles the panel.
   const comments = useComments(commentOptions)
@@ -369,7 +382,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   useEffect(() => (commentsAvailable ? opens?.('view.comments', toggleComments) : undefined), [commentsAvailable, opens, toggleComments])
   useEffect(() => (startsComments ? opens?.('comment.add', startNew) : undefined), [opens, startNew, startsComments])
   // Find (CM-S7), Properties (CM-S10), the command palette and the list of shortcuts (CM-S8).
-  const finder = useFind()
+  const finder = useFind(findOptions)
   const properties = useProperties()
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
@@ -395,6 +408,10 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     find: findAvailable,
     replace: findAvailable && finder.replaces,
     replaceH: findAvailable && finder.replaces,
+    findNext: findAvailable && finder.query !== '',
+    findNextF3: findAvailable && finder.query !== '',
+    findPrevious: findAvailable && finder.query !== '',
+    findPreviousF3: findAvailable && finder.query !== '',
     fit: Boolean(shell.canvas) && zoomKeys !== 'none',
     zoomIn: Boolean(shell.canvas) && zoomKeys !== 'none',
     zoomOut: Boolean(shell.canvas) && zoomKeys !== 'none',
@@ -403,7 +420,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const cededHere = (id: string) => ceded.has(id) && !(zoomKeys === 'frame' && (id === 'fit' || id === 'zoomIn' || id === 'zoomOut'))
   const frameKeys = useMemo<FrameKey[]>(
     () =>
-      SHARED_KEYS.filter((key) => has[key.id] && !(key.offMac && mac)).map((key) => {
+      SHARED_KEYS.filter((key) => (has[key.id] || (findAvailable && key.id.startsWith('find'))) && !(key.offMac && mac)).map((key) => {
         const holder = cededHere(key.id) ? ceded.get(key.id) : undefined
         return { label: t(key.label), shortcut: sharedShortcutLabel(key, mac), ...(holder ? { ceded: editor.phrase(holder.title || holder.id) } : {}) }
       }),
@@ -418,13 +435,32 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const sharedActions: Record<string, () => void> = {
     palette: () => setPalette(true),
     export: openExport,
-    print: () => void print(),
+    print,
     newComment: startNew,
     find: () => showFind(false),
     replace: () => showFind(true),
     replaceH: () => showFind(true),
+    findNext: finder.next,
+    findNextF3: finder.next,
+    findPrevious: finder.previous,
+    findPreviousF3: finder.previous,
+  }
+  /** The shared keys that reach the frame from a field of the editor: find's (CM-S7). */
+  const fieldKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    for (const id of ['find', 'replace', 'replaceH']) {
+      const key = SHARED_KEYS.find((item) => item.id === id)!
+      if (!has[id] || cededHere(id) || (key.offMac && mac) || !shortcutMatches(key.shortcut, event, mac)) continue
+      sharedActions[id]()
+      return true
+    }
+    return false
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Escape from the content closes the find bar while it is open (CM-S7).
+    if (finder.open && event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      finder.close()
+      return true
+    }
     for (const key of SHARED_KEYS) {
       const act = sharedActions[key.id]
       if (!act || !has[key.id] || cededHere(key.id) || (key.offMac && mac)) continue
@@ -508,7 +544,8 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     <FrameModeContext.Provider value={mode}>
       <FrameDisplayContext.Provider value={display}>
       <FrameCommentsContext.Provider value={comments}>
-      <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
+      <ConfirmProvider>
+      <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} fieldKeys={fieldKeys} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
           {sidebar}
@@ -521,9 +558,11 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
         </div>
         {exporter.dialog}
         {properties.dialog}
+        {printer.dialog}
         {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
-        {shortcuts ? <ShortcutsDialog frame={frameKeys} onClose={() => setShortcuts(false)} /> : null}
+        {shortcuts ? <ShortcutsDialog frame={frameKeys} kit={kitShortcuts} onClose={() => setShortcuts(false)} /> : null}
       </ShellFrame>
+      </ConfirmProvider>
       </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>
     </FrameModeContext.Provider>

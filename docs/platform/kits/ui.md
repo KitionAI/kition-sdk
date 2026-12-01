@@ -214,6 +214,18 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   {comments?.selected ? <CommentThread {...comments.threadProps(comments.selected)!} /> : null}
   ```
 
+  ```tsx
+  // The selection's anchor: needed when the engine's comment.add requires `anchor` (else New
+  // Comment is disabled with a reason), and by a host that keeps threads itself.
+  <EditorFrame tabs={tabs} commentOptions={{
+    selectionAnchor: () => (selection.length ? { ids: selection, page: String(page), label: `Page ${page + 1}` } : null),
+    markerVariant: (anchor) => (anchor.range ? 'range' : 'pin'),
+    canDelete: (comment) => comment.author === me,          // the kit's policy, also canEdit
+    threadActions: (thread) => <ReviewState thread={thread} />, // also threadMenu
+    defaultFilter: 'open',
+  }}>
+  ```
+
   `commentOptions` on the frame gives the selection's anchor (for the new thread's label and for
   a host that keeps threads itself) and the markers' variant by anchor (`pin`, `range`, `cell`). A
   host that keeps threads (`comment-anchors`) has its threads in `hostThreads`, marked the same
@@ -258,6 +270,69 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   Shortcuts… lists such an action with "No key: {command} has it"; the frame's root (`.kui-app`)
   names them in `data-ceded-keys`; and `tools/check-common.mjs` reports them under CM-T4 as
   information. `fileMenu` leaves the key off a row whose key is ceded.
+
+- **U15** *Find, zoom, print and strings in detail.*
+  - `findOptions={{ selectionText, onOpenChange }}` on the frame: Mod+F puts the selected text
+    in the field. `useFind()` (inside the frame) answers `{ available, replaces, open, show(replace?,
+    seed?), close(), next(), previous(), query, setQuery, count, current, match, bar }`; `match` is
+    `edit.find`'s last answer whole (the kit's own keys, such as a page, too). Typing finds once it
+    pauses (250 ms), not while an input method composes.
+  - `zoomControl={{ presets, min, max, step, onActualSize, testIds, commands }}` on the frame (with
+    `onFit`, `onFitWidth`): the status bar's control; a typed zoom gives the keyboard back to the
+    document. **Which zoom calls the frame answers:** a command run without parameters (a menu
+    row, the palette, a key) whose id is `view.zoomIn`, `view.zoomOut`, `view.zoomToFit` or
+    `view.zoomToActual` drives the frame's canvas only when the engine does not have that command,
+    or the kit passes `zoomControl.commands: 'frame'`. A call with parameters (even `{}`, from the
+    kit's own code or `session.run`) always reaches the engine. The same holds for every command
+    the frame opens a dialog for (`file.export`, `file.print`, `file.properties`, `comment.add`,
+    `view.comments`, `edit.find`, `edit.replace`): `editor.run(id)` opens it, `editor.run(id,
+    params)` runs the engine.
+  - Print (CM-F15): a `file.print` with parameters besides `path` asks for them first (`pages` and
+    `copies` first), then prints.
+  - `fileTab(editor, { own })` is the File menu tab: id `File` (Kit UI id `menu:File` in every
+    locale), the shared label; `own` rows may be submenus (`{ label, rows }`).
+  - `shortcuts` on the frame adds the kit's tool letters and gestures to the list of shortcuts
+    (`[{ group, label, keys }]`); the palette and the list name shared actions with the shared
+    strings.
+  - The shared strings (CM-T1) are `SHARED_STRING_KEYS` of `@kition/sdk/editor`: every key that
+    starts with `common`, and `exported`, `exportedMany`, `exportShow`, `exportDocumentFolder`,
+    `commandPalette`, `commandPaletteHint`, `commandPaletteNone`, `commandUnavailable`,
+    `keyboardShortcuts`, `keyboardShortcutsTitle`, `keyboardShortcutsFrame`, `keyCeded`,
+    `findNext`, `findPrevious`, `printRun`, `printFailed`, `propertiesFailed`,
+    `commentNeedsPlace`. A kit's catalog does not define them: `createKitStrings` leaves them out
+    and says so on the console, and `check-common` fails the kit (CM-T1).
+  - The frame provides Tessera's `ConfirmProvider` (`useConfirm` works inside it), and marks its
+    root `data-ready` once the document is open and the engine's commands have arrived; the shared
+    editor test waits for it.
+  - The development host gives the person an identity (`user:local`, "Local User"; `?me=` and
+    `?name=` give another) so a kit's tests can edit and delete their own comments.
+
+## Upgrading from 0.5.2-stage.41
+
+What changed for a kit editor between `@kitionstage/sdk@0.5.2-stage.41` and the 0.1.1 stage
+builds, as the first kits met it. Move the JavaScript (`@kition/sdk`) and Rust (`kition-kit`,
+`kition-kdm`) pins to the same SDK commit together: the editor's worker and the kit's session
+speak one version of the replica and draft exchange.
+
+- **File parameters are KitFiles handles.** `editor.run` lends a `file`-typed parameter to the
+  engine through the host's file handles (`host.kitFiles`, [`KitFiles`](../sets/files.md)). In a
+  host that serves KitFiles, a workspace path from `host.pick` is no handle: choose files with
+  `host.kitFiles.pick` (or run the command without the parameter, and the editor asks); the
+  failure says so. In a host without KitFiles the value goes to the engine as it is, read from
+  the document's folder as before.
+- **Two display modes.** Single line and Focus are gone (`FrameChrome`, the Focus bar, Cmd+\,
+  `focusTool`, `LINE_MIN_WIDTH`, now `CLASSIC_MIN_WIDTH`); `ui.display` is `menus` or `classic`. A
+  kit that used Focus for full screen shows its full-screen view itself (a command of its own and
+  the browser's `requestFullscreen` on its own element, Escape to leave).
+- **The zoom percentage is a field** with a menu (KitCommon CM-S2): tests that read the
+  percentage read the input's value; its test ids are Tessera's (`kit-zoom` for the value,
+  `kit-zoom-menu` for its arrow, `zoomControl.testIds` to name them); Mod+1 no longer zooms, and
+  the zoom keys go to a command of the kit that binds them (CM-T4).
+- **Command ids** follow the naming standard of 2026-11-25, and KitCommon replaces the export,
+  comment and print ids it lists (`tools/check-common.mjs` names those a kit still has).
+- **Comments.** kit-editor's own `CommentsPanel` is gone: the frame draws Tessera's from
+  `comment.list`, and the anchor is one structure (`{ ids?, field?, range?, point?, page?, quote?,
+  label? }`, `page` a string; no `object`).
 
 ## Unused requirement IDs
 

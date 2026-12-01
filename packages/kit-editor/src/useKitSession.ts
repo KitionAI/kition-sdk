@@ -237,9 +237,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
    * that is not one of a commenter's comment commands.
    */
   const edits = useCallback(
-    (command: string) => {
+    (command: string, params?: Record<string, unknown>) => {
       const known = menus.current.commands?.get(command)
-      return refusedReadOnly(known ?? { id: command }, comments)
+      return refusedReadOnly(known ?? { id: command }, comments, params ?? {})
     },
     [comments],
   )
@@ -263,7 +263,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // rejects: a command whose menus are unknown is not run (fail closed).
       const map = held.doc === open && held.map ? held.map : await menusFor(open)
       if (uiState(host.ui.get(), `command:${command}`, map.get(command) ?? []).denied) throw notAllowed(command)
-      if (readOnly && edits(command)) throw readOnlyRefusal(command)
+      if (readOnly && edits(command, params)) throw readOnlyRefusal(command)
       try {
         return await session.run(command, params, damage, options)
       } catch (error) {
@@ -430,7 +430,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const map = await menusFor(open)
       const refused = refusedStep(host.ui.get(), steps, (id) => map.get(id) ?? [])
       if (refused >= 0) throw notAllowed(steps[refused].command, refused)
-      const editing = readOnly ? steps.findIndex((step) => edits(step.command)) : -1
+      const editing = readOnly ? steps.findIndex((step) => edits(step.command, step.params)) : -1
       if (editing >= 0) throw readOnlyRefusal(steps[editing].command, editing)
       // On the draft: the live document, its undo history, and its file are left alone.
       if (onDraft === true) return runOnDraft(await draftEngine(true), steps)

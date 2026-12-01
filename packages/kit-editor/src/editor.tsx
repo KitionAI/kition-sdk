@@ -7,7 +7,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsLeftIcon as ChevronsLeft, ChevronsRightIcon as ChevronsRight, EllipsisIcon as MoreHorizontal, Redo2Icon as Redo2, SaveIcon as Save, SparklesIcon as Sparkles, Undo2Icon as Undo2, type IconComponent } from '@kition/tessera/icons/react'
 import { matchesShortcut, type KitUiElement } from '@kition/kit-ui-protocol'
-import { Button, ICON_STROKE, IconButton, MenuButton, MenuItem, MenuSeparator, menuKeyDown, OverflowStrip, RibbonButton, RibbonFitContext, FULL_RIBBON_FIT, RibbonGroup, StatusBar, lineSize, StatusSpacer, Toaster, ZoomControl, toast, StringsProvider, type RibbonButtonProps } from '@kition/tessera/ui'
+import { Button, ICON_STROKE, IconButton, MenuButton, MenuItem, MenuSeparator, menuKeyDown, OverflowStrip, RibbonButton, RibbonFitContext, FULL_RIBBON_FIT, RibbonGroup, StatusBar, lineSize, StatusSpacer, Toaster, ZoomControl, toast, StringsProvider, type RibbonButtonProps, type ZoomControlProps } from '@kition/tessera/ui'
 import { commandIcon, toolIcon } from './toolIcons'
 import { CommandDialog, needsParams, type CommandDialogOptions } from './CommandDialog'
 import { fileParams, pickFileParam, runWithFiles, type KitFileParam } from './fileParams'
@@ -312,6 +312,11 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     close: 'Close',
     propertiesFailed: 'Could not read the file’s properties',
     keyCeded: 'No key: {command} has it',
+    findNext: 'Find Next',
+    printRun: 'Print',
+    findPrevious: 'Find Previous',
+    commonFile: 'File',
+    commentNeedsPlace: 'Select where the comment goes first',
   },
   'zh-CN': {
     undo: '撤销',
@@ -585,11 +590,30 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     close: '关闭',
     propertiesFailed: '无法读取文件属性',
     keyCeded: '无快捷键：{command} 在用',
+    findNext: '查找下一个',
+    printRun: '打印',
+    findPrevious: '查找上一个',
+    commonFile: '文件',
+    commentNeedsPlace: '请先选择批注的位置',
   },
 }
 
-/** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`). */
+/**
+ * The shared strings of KitCommon (CM-T1): one label per action in every kit, so a kit's catalog
+ * never defines them (`createKitStrings` says so on the console, and `tools/check-common.mjs`
+ * fails the kit).
+ */
+export const SHARED_STRING_KEYS: readonly string[] = Object.keys(KIT_UI_CATALOGS['en-US']).filter(
+  (key) => key.startsWith('common') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace'].includes(key),
+)
+
+/** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`); a kit key that would shadow a shared one is left out. */
 export function createKitStrings(catalogs: Record<string, Catalog>, locale: string): Strings {
+  const shadowing = Object.values(catalogs).flatMap((catalog) => Object.keys(catalog).filter((key) => SHARED_STRING_KEYS.includes(key)))
+  if (shadowing.length) {
+    console.error(`createKitStrings: the kit's catalogs define shared strings of KitCommon (CM-T1), which are left out: ${[...new Set(shadowing)].join(', ')}`)
+    catalogs = Object.fromEntries(Object.entries(catalogs).map(([tag, catalog]) => [tag, Object.fromEntries(Object.entries(catalog).filter(([key]) => !SHARED_STRING_KEYS.includes(key)))]))
+  }
   const merged: Record<string, Catalog> = { ...KIT_UI_CATALOGS }
   for (const [tag, catalog] of Object.entries(catalogs)) merged[tag] = { ...merged[tag], ...catalog }
   return createStrings(merged, locale)
@@ -794,8 +818,9 @@ export function useKitEditorState<T>(
   const run = useCallback(
     /** `options.inOrder`: run from inside `session.inOrder`'s work (`runWhenEnabled`). */
     async (id: string, params?: Record<string, unknown>, options?: KitRunOptions) => {
-      const opener = openers.current.get(id)
-      if (opener && (!params || Object.keys(params).length === 0)) {
+      // Run without parameters (a menu row, the palette, a key): the editor's own dialog, if any.
+      const opener = params === undefined ? openers.current.get(id) : undefined
+      if (opener) {
         opener()
         return null
       }
@@ -850,7 +875,9 @@ export function useKitEditorState<T>(
       const engine = latest.current.doc
       try {
         // Files it reads are lent to the engine for the run; files it made are written (E15, E16).
-        if (engine && params && files.some((file) => params![file.name] !== undefined)) return await runWithFiles(engine, host.kitFiles, files, params, execute)
+        // Files are lent through KitFiles handles; a host without KitFiles lends the document's
+        // folder instead, where a workspace path (from `host.pick`) reads as before.
+        if (engine && params && (host.kitFiles?.served || host.kitFiles?.canPick) && files.some((file) => params![file.name] !== undefined)) return await runWithFiles(engine, host.kitFiles, files, params, execute)
         return await execute()
       } catch (error) {
         if (readOnly && isRefusedAsReadOnly(error)) toast('info', t(comments.size ? 'commentOnlyRefused' : 'viewOnlyRefused'))
@@ -922,15 +949,17 @@ export function useKitEditorState<T>(
   /** Opens a command's parameters dialog even when none are required (a link's address), with `values` set; a denied command is refused instead. */
   const ask = useCallback(
     (id: string, values?: Record<string, unknown>) => {
-      const opener = openers.current.get(id)
-      if (opener && (!values || Object.keys(values).length === 0)) opener()
+      const opener = values === undefined ? openers.current.get(id) : undefined
+      if (opener) opener()
       else if (uiState(host.ui.get(), `command:${id}`, byId.get(id)?.menu).denied) void run(id, values ?? {})
       else setDialog(byId.get(id) ?? null, values)
     },
     [byId, host, run, setDialog],
   )
 
-  return { session, host, t, phrase, testId, commands, byId, enabled, enabledByEngine, listBehind, runWhenEnabled, run, ask, query, save, report, dialog, setDialog, comments, canUndo, canRedo, opens }
+  /** Whether `id` run without parameters opens the editor's own dialog (`opens`). */
+  const opensFor = useCallback((id: string) => openers.current.has(id), [])
+  return { session, host, t, phrase, testId, commands, byId, enabled, enabledByEngine, listBehind, runWhenEnabled, run, ask, query, save, report, dialog, setDialog, comments, canUndo, canRedo, opens, opensFor }
 }
 
 export type KitEditor = ReturnType<typeof useKitEditorState<unknown>>
@@ -1378,6 +1407,23 @@ export function KitDocumentCanvas({
 }
 
 const ZOOM_STEP = 1.25
+
+/**
+ * The status bar's zoom control (CM-S2), over Tessera's `ZoomControl`: `presets` of its menu, `min`
+ * and `max`, `step`, Actual Size (`onActualSize`, zoom 1 by default), and single test ids.
+ * `commands: 'frame'` lets the frame answer the zoom commands (`view.zoomIn`, `view.zoomOut`,
+ * `view.zoomToFit`, `view.zoomToActual`) run without parameters from its menus, palette and keys
+ * even where the engine has them; by default it answers only those the engine does not have.
+ */
+export type ZoomControlOptions = {
+  presets?: readonly number[]
+  min?: number
+  max?: number
+  step?: ZoomControlProps['step']
+  onActualSize?: () => void
+  testIds?: ZoomControlProps['testIds']
+  commands?: 'engine' | 'frame'
+}
 /** The status bar's zoom (CM-S2): zoom out, the slider, zoom in, and the percentage with its menu (Fit is in the menu). */
 const FRAME_ZOOM_PARTS = ['out', 'slider', 'in', 'value'] as const
 
@@ -1429,6 +1475,8 @@ export type ShellProps = {
   onFit?: () => void
   /** Fit Width in the zoom menu (a document with pages: CM-S2); none without it. */
   onFitWidth?: () => void
+  /** The status bar's zoom control (CM-S2): its presets, limits, step, Actual Size, and test ids. */
+  zoomControl?: ZoomControlOptions
   /**
    * The element that holds the keyboard when nothing does (a pager's pages); the frame by default.
    * A key pressed while the page's body has the keyboard (a control that let go of it, a dialog
@@ -1571,24 +1619,34 @@ export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: str
  * shortcuts (except `hiddenCommands`'), and tool letters; none of them fire while typing in a field.
  * @internal
  */
-export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, onFitWidth, keyboardHome, zoomKeys = 'commands', ctrlShortcuts = 'control', commandDialog, frame, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState }) {
+export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, onFitWidth, zoomControl, keyboardHome, zoomKeys = 'commands', ctrlShortcuts = 'control', commandDialog, frame, fieldKeys, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState; /** The frame's keys taken from a field too. */ fieldKeys?: (event: KeyboardEvent<HTMLDivElement>) => boolean }) {
   const editor = useKitEditor()
   // The zoom commands run without parameters drive the frame's canvas when it holds one (CM-S2).
   const fitRef = useRef(onFit)
   fitRef.current = onFit
   const { opens } = editor
   const hasCanvas = canvas !== undefined
+  // The frame answers a zoom command only where the engine has none, or the kit asks it to
+  // (`zoomControl.commands: 'frame'`); a call with parameters always reaches the engine.
+  const frameZoom = zoomControl?.commands === 'frame'
+  const engineZoom = ['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual'].filter((id) => editor.byId.has(id) && !frameZoom).join(',')
+  const actualRef = useRef(zoomControl?.onActualSize)
+  actualRef.current = zoomControl?.onActualSize
   useEffect(() => {
     if (!hasCanvas || !opens) return undefined
     const zoomBy = (factor: number) => canvas?.current?.zoomBy(factor)
-    const removals = [
-      opens('view.zoomIn', () => zoomBy(ZOOM_STEP)),
-      opens('view.zoomOut', () => zoomBy(1 / ZOOM_STEP)),
-      opens('view.zoomToFit', () => (fitRef.current ? fitRef.current() : canvas?.current?.fit())),
-      opens('view.zoomToActual', () => canvas?.current?.zoomTo(1)),
-    ]
+    const answers: Record<string, () => void> = {
+      'view.zoomIn': () => zoomBy(ZOOM_STEP),
+      'view.zoomOut': () => zoomBy(1 / ZOOM_STEP),
+      'view.zoomToFit': () => (fitRef.current ? fitRef.current() : canvas?.current?.fit()),
+      'view.zoomToActual': () => (actualRef.current ? actualRef.current() : canvas?.current?.zoomTo(1)),
+    }
+    const engine = new Set(engineZoom.split(','))
+    const removals = Object.entries(answers)
+      .filter(([id]) => !engine.has(id))
+      .map(([id, answer]) => opens(id, answer))
     return () => removals.forEach((remove) => remove())
-  }, [canvas, hasCanvas, opens])
+  }, [canvas, engineZoom, hasCanvas, opens])
   const rootRef = useRef<HTMLDivElement | null>(null)
   const frameRoot = useRef(frame?.ref)
   frameRoot.current = frame?.ref
@@ -1670,6 +1728,11 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
     // The text sink gives editing keys to the tool itself; its shortcuts still come here.
     const target = event.target
     const field = isField(target)
+    // The frame's keys that reach it from a field too (Mod+F from a text field of the editor).
+    if (field && !event.defaultPrevented && fieldKeys?.(event)) {
+      event.preventDefault()
+      return
+    }
     // A field keeps its keys, but Save is no editing key: Cmd+S saves from a field too.
     if (field && !((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 's')) return
     const fromSink = target instanceof HTMLTextAreaElement
@@ -1714,7 +1777,8 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
     }
     if (shortcut && editor.enabled(shortcut.id)) {
       event.preventDefault()
-      void editor.run(shortcut.id, {})
+      // A key is a run without parameters: a command with an editor dialog opens it.
+      void editor.run(shortcut.id, editor.opensFor?.(shortcut.id) ? undefined : {})
       return
     }
     // A key with Cmd or Ctrl whose command the list calls disabled while that list may be behind
@@ -1755,6 +1819,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         data-density={frame?.touch ? 'touch' : undefined}
         data-view-only={frame?.viewOnly || undefined}
         data-ceded-keys={frame?.ceded || undefined}
+        data-ready={session.doc && editor.commands.length ? 'true' : undefined}
         onKeyDown={keyDown}
         tabIndex={-1}
       >
@@ -1794,7 +1859,14 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
                 onZoom={(value) => canvas.current?.zoomTo(value)}
                 onFit={() => (onFit ? onFit() : canvas.current?.fit())}
                 {...(onFitWidth ? { onFitWidth } : {})}
-                onActualSize={() => canvas.current?.zoomTo(1)}
+                onActualSize={() => (zoomControl?.onActualSize ? zoomControl.onActualSize() : canvas.current?.zoomTo(1))}
+                {...(zoomControl?.presets ? { presets: zoomControl.presets } : {})}
+                {...(zoomControl?.min !== undefined ? { min: zoomControl.min } : {})}
+                {...(zoomControl?.max !== undefined ? { max: zoomControl.max } : {})}
+                {...(zoomControl?.step ? { step: zoomControl.step } : {})}
+                {...(zoomControl?.testIds ? { testIds: zoomControl.testIds } : {})}
+                // A typed zoom gives the keyboard back to the document (its home, or the frame).
+                returnFocus={() => (keyboardHome?.() ?? rootRef.current)?.focus({ preventScroll: true })}
                 menu
                 parts={FRAME_ZOOM_PARTS}
                 labels={{ out: t('zoomOut'), in: t('zoomIn'), fit: t('fit') }}

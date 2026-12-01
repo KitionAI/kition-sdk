@@ -149,16 +149,30 @@ export const READ_ONLY_RULES = Object.freeze({
     'file.pdfInfo',
     'file.pdfSettings',
     'file.dxfInfo',
+    'file.properties',
   ]),
+  /**
+   * `file` commands that read by default and edit only when a call gives one of these parameters
+   * (KitCommon §3.1: `file.properties` reads the file's facts and metadata, and with `set` changes
+   * the metadata). A call without them runs in a read-only document whatever the command's flag;
+   * a call with one is an edit.
+   */
+  editingParameters: Object.freeze({ 'file.properties': Object.freeze(['set']) } as Readonly<Record<string, readonly string[]>>),
   /** Engine tool calls that edit (U8a gestures, keys, typed text); `tools`, `toolState`, `selectTool`, `tool` run. */
   refusedTools: Object.freeze(['pointer', 'toolKey', 'toolText']),
   /** Document methods `invoke` refuses: they edit around the contract's checks. */
   refusedMethods: Object.freeze(['executeAs', 'undo', 'redo', 'importChanges', 'addBlobs']),
 })
 
-/** Whether running `command` is an edit a read-only document refuses (before the backstop). */
-export function editsDocument(command: { id: string; mutates?: boolean | null }) {
+/**
+ * Whether running `command` is an edit a read-only document refuses (before the backstop). With
+ * `params`, a command of `editingParameters` is an edit only when the call gives one of its
+ * editing parameters; without them (the catalog, a menu) it counts as the read it is by default.
+ */
+export function editsDocument(command: { id: string; mutates?: boolean | null }, params?: Record<string, unknown> | null) {
   const { id } = command
+  const editingParameters = READ_ONLY_RULES.editingParameters[id]
+  if (editingParameters) return params ? editingParameters.some((name) => params[name] !== undefined) : false
   const group = id.split('.')[0] ?? ''
   if (READ_ONLY_RULES.editingCommands.includes(id) || READ_ONLY_RULES.documentSettings.includes(id)) return true
   if (READ_ONLY_RULES.editingGroups.includes(group)) {
@@ -199,8 +213,8 @@ export function commenterHistory(id: string, comments: ReadonlySet<string>): 'un
  * (`commenterHistory`). A comment command runs under the comment backstop instead: what it
  * changes besides `CommentThread` and `Comment` objects is undone and the command refused.
  */
-export function refusedReadOnly(command: { id: string; mutates?: boolean | null }, comments: ReadonlySet<string>) {
-  return editsDocument(command) && !comments.has(command.id) && commenterHistory(command.id, comments) === null
+export function refusedReadOnly(command: { id: string; mutates?: boolean | null }, comments: ReadonlySet<string>, params?: Record<string, unknown> | null) {
+  return editsDocument(command, params) && !comments.has(command.id) && commenterHistory(command.id, comments) === null
 }
 
 /**

@@ -648,3 +648,13 @@ describe('the engine worker, schema versions (KitModel rule M5a)', () => {
     expect((lazy.value as { schema: unknown }).schema).toBeNull()
   })
 })
+
+describe('a command that edits only with some parameters (KitCommon §3.1)', () => {
+  it('reads file.properties without set, and edits with it', async () => {
+    const { editsDocument, refusedReadOnly } = await import('./readOnly')
+    expect(editsDocument({ id: 'file.properties', mutates: true })).toBe(false)
+    expect(editsDocument({ id: 'file.properties', mutates: true }, {})).toBe(false)
+    expect(editsDocument({ id: 'file.properties', mutates: true }, { set: { title: 'x' } })).toBe(true)
+    expect(refusedReadOnly({ id: 'file.properties', mutates: true }, new Set(), { set: {} })).toBe(true)
+  })
+})

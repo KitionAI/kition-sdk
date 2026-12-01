@@ -131,12 +131,12 @@ export { CurveEditor, RGB_IDENTITY, addCurvePoint, hitCurvePoint, moveCurvePoint
 export { ColorWheel, lightnessAt, wheelRadius, wheelValueAt, type ColorWheelProps } from '@kition/tessera/ui'
 export { GradientSlider, SLIDER_GRADIENTS, sliderFraction, sliderValueAt, type GradientSliderProps } from '@kition/tessera/ui'
 export type { DragPhase } from '@kition/tessera/ui'
-export { EditorFrame, useFrameDisplay, useFrameMode, type EditorFrameProps } from './frame/EditorFrame'
+export { EditorFrame, useFrameDisplay, useFrameMode, type EditorFrameProps, type KitShortcutRow } from './frame/EditorFrame'
 // KitCommon 1.0 (docs/platform/sets/common.md): the shared actions, connected to the kit's commands and the host.
 export { ExportButton, exportFields, exportParams, exportedFiles, parameterFormats, useExport, type ExportController, type ExportJobReport, type ExportOptions, type ExportProgress, type ExportRun, type ExportScopeOption, type ExportedFile } from './useExport'
 export { SHARED_KEYS, cededKeys, keyEventOf, sharedShortcutLabel, type SharedKey } from './sharedKeys'
-export { fileMenu, usePrint, type FileMenuOptions, type FileMenuRow } from './fileMenu'
-export { CommandPalette, ShortcutsDialog, clipboardItems, paletteMatches, propertiesOf, shortcutGroups, useFind, useProperties, type ClipboardRows, type FindController, type FrameKey, type PropertiesController } from './shellHabits'
+export { fileMenu, fileTab, usePrint, type FileMenuOptions, type FileMenuRow } from './fileMenu'
+export { CommandPalette, SHARED_LABELS, ShortcutsDialog, clipboardItems, paletteMatches, propertiesOf, shortcutGroups, useFind, useProperties, type ClipboardRow, type ClipboardRows, type FindAnswer, type FindController, type FindOptionsOfKit, type FrameKey, type PropertiesController } from './shellHabits'
 export { ExportDialog, FindBar, PropertiesDialog, parseZoomPercent, formatBytes, type ExportDialogLabels, type ExportDialogProps, type ExportField, type ExportFormat, type ExportPreview, type ExportScope, type ExportState, type ExportValue, type FindBarLabels, type FindBarProps, type FindOptions, type PropertiesDialogLabels, type PropertiesDialogProps, type PropertiesFact, type PropertiesField, type ZoomControlProps } from '@kition/tessera/ui'
 export type { DisplayModeState } from './frame/useFrameLayout'
 export { catalogTabs, commandMenuTabs, tabUiId, type FrameTab, type MenuAction, type MenuTabOptions, type MenuTree } from './frame/menus'
@@ -202,6 +202,7 @@ export {
 export { READ_ONLY_REASON, READ_ONLY_RULES, ReadOnlyError, editsDocument, isReadOnlyError } from './engine/readOnly'
 export {
   KIT_UI_CATALOGS,
+  SHARED_STRING_KEYS,
   createKitStrings,
   useKitEditorState,
   KitEditorProvider,
@@ -225,6 +226,7 @@ export {
   type RailTool,
   type KitReport,
   type KitEditorOptions,
+  type ZoomControlOptions,
   type KitHistory,
   base64,
   PICTURE_TYPES,

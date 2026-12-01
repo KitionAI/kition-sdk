@@ -115,7 +115,11 @@ shared editor without reading its source:
   the editor hands them to the host's print (CM-F15).
 - **`file.properties` without parameters** answers `{ facts, metadata }`: `facts` a list of
   `{ label, value }` (or an object of them), `metadata` an object of strings a person may change;
-  with `set` (an object of the changed metadata) it changes them.
+  with `set` (an object of the changed metadata) it changes them. It is a read unless a call
+  gives `set`: whether a call edits is decided per call from its parameters (the read-only rules'
+  `editingParameters`, in the editor and its engine worker), so it runs in a read-only document
+  without `set`, and the command's `mutates` flag says only that it can edit. A headless host
+  decides the same way.
 - **`comment.list`** answers the threads, `[{ id, anchor, resolved, orphaned?, comments: [{ id,
   author, name?, body, created, edited? }] }]` (or `{ threads: [...] }`); `orphaned: true` marks
   a thread whose place is gone (CM-C4).
@@ -138,7 +142,7 @@ shared editor without reading its source:
 | --- | --- | --- |
 | `format` | string, required unless `path` decides | An extension listed in the manifest's `exports`. When `path` is given and its extension names one of the kit's formats, `format` MAY be left out and the extension decides; the parameter's description then says "Without it the path's extension decides." |
 | `path` | string | Where to write. Absent: the bytes are returned to the caller (the editor passes them to the host; a headless caller receives them) |
-| `pages` | string | A range such as `1-3,5` over the kit's pages, slides, sheets or artboards. Absent: all |
+| `pages` | string | A range such as `1-3,5` over the kit's pages, slides, sheets or artboards. Absent: all, for a format that holds several pages; a single-picture format writes the current page |
 | `ids` | string[] | Only these objects |
 | `perObject` | boolean | One file per object of `ids` |
 | `scale` | number | Raster scale; `1` is the document's own size |
@@ -172,7 +176,8 @@ shared editor without reading its source:
   formats, or one-press button with fixed values.
 - **CM-F8** The dialog's rows are, from the top: format; scope (the whole
   file, the current page, the selection, a range: those the kit has, named
-  with the kit's own nouns); the chosen format's options; destination. A
+  with the kit's own nouns; a scope MAY apply to some formats only, such as
+  the whole file only for a format that holds several pages); the chosen format's options; destination. A
   preview with the result's pixel size and byte size is on the left when the
   kit supplies one. The buttons are Cancel, then Export.
 - **CM-F9** There are two entries, both opening the same dialog: the row
@@ -284,6 +289,9 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-S3** Every editor has the status bar of the editor frame.
 - **CM-S4** A context menu starts with Cut, Copy, Paste and Delete, in this
   order, before any other row, when the clicked thing can be cut or copied.
+  A row runs the common command (`edit.cut`, ...) or the editor's own
+  clipboard (a canvas that copies by itself, a page's selected text); either
+  way it is the same row in the same place.
 - **CM-S5** Dialogs are the `Dialog` of `@kition/tessera/ui`. Buttons are
   right-aligned, Cancel before the primary button, which is last. A row that
   opens a dialog ends in "…".
@@ -291,9 +299,16 @@ author, a time, a text, replies, and whether it is resolved.
   undo cannot restore is confirmed with `useConfirm`; the confirming button
   names the action ("Apply Redactions"), not "OK".
 - **CM-S7** Find is `FindBar`: a bar at the top right of the content, with a
-  row for Replace that opens on demand. Mod+F finds; Mod+Alt+F replaces
-  (Ctrl+H also, off macOS); Enter goes to the next match, Shift+Enter to the
-  previous.
+  row for Replace that opens on demand. The Replace row is present when the
+  kit has `edit.replace`; a kit that only finds conforms without it. Mod+F
+  finds, also from a text field of the editor, with the selected text as the
+  query when there is one, and the query selected; Mod+Alt+F replaces
+  (Ctrl+H also, off macOS); Enter, Mod+G and F3 go to the next match,
+  Shift+Enter, Shift+Mod+G and Shift+F3 to the previous (the last two also
+  while the bar is closed and a query is kept); ArrowUp and ArrowDown in the
+  field go through the past queries, kept per kit; Escape closes the bar,
+  from the bar and from the content, and the query is kept for the next
+  time. The keys follow CM-T4.
 - **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Preferences,
   when a kit has them, are Mod+comma. The list of keyboard shortcuts is in
   the frame's More menu and is generated from the kit's commands.

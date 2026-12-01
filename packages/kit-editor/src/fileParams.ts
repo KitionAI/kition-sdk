@@ -101,7 +101,12 @@ export async function runWithFiles(
     for (const param of params) {
       if (param.access !== 'read' || param.folder) continue
       for (const handle of handlesOf(values[param.name])) {
-        const { bytes } = await files.readAll(handle)
+        const { bytes } = await files.readAll(handle).catch((error: unknown) => {
+          throw new Error(
+            `the file parameter \`${param.name}\` names "${handle}", which this host does not grant as a file handle (${error instanceof Error ? error.message : String(error)}): ` +
+              'choose files through host.kitFiles.pick (or let the editor ask: run the command without the parameter), not a workspace path from host.pick',
+          )
+        })
         await engine.lendHandle(handle, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
         lent.push(handle)
       }

@@ -100,6 +100,9 @@ export async function checkCommonEditor(frame, expect = {}) {
   const step = (name, ok, detail = '') => results.push({ step: name, ok, detail })
   const mod = await modifier(frame)
   await frame.locator('.kui-app').first().waitFor({ state: 'attached', timeout: 10000 })
+  // The document is open and the engine's commands have arrived (the frame's `data-ready`): the
+  // tabs, the comments button and the shared keys follow from them.
+  await frame.locator('.kui-app[data-ready]').first().waitFor({ state: 'attached', timeout: 30000 }).catch(() => undefined)
   const ceded = await cededKeys(frame)
   /** A step whose key a command of the kit holds passes as ceded, without pressing it. */
   const cededStep = (name, shortcut, rule) => {
@@ -139,17 +142,21 @@ export async function checkCommonEditor(frame, expect = {}) {
     step('export-button', (await exportButton.count()) === 0, 'CM-F9: no export button without exports')
   }
 
-  const fileMenu = frame.locator('[data-kit-ui-id="menu:File"]').first()
+  // The File menu by its Kit UI id (`menu:File` in every locale): a menu in Menus, the tab's
+  // command grid in Classic.
+  const fileMenu = frame.locator('.kui-frame-top [data-kit-ui-id="menu:File"]').first()
   if ((await fileMenu.count()) > 0) {
     await fileMenu.click()
-    const labels = await frame.locator('.kui-popover [role="menuitem"]').evaluateAll((rows) => rows.map((row) => (row.querySelector('.kui-menu-label')?.textContent ?? row.textContent ?? '').trim()))
+    const menuRows = frame.locator('.kui-popover [role="menuitem"]')
+    const rows = (await menuRows.count()) > 0 ? menuRows : frame.locator('.kui-ribbon-panel [data-kit-ui-id^="command:file."]')
+    const labels = await rows.evaluateAll((items) => items.map((row) => (row.getAttribute('aria-label') ?? row.querySelector('.kui-menu-label')?.textContent ?? row.textContent ?? '').trim()))
     const wrong = fileMenuOutOfOrder(labels.map((label) => label.replace(/(Cmd|Ctrl|⌘|⇧|⌥).*$/, '').trim()))
     step('file-menu', wrong === null, wrong ? `CM-S1: "${wrong[1]}" comes after "${wrong[0]}"` : 'CM-S1: the shared rows are in order')
     await frame.locator('.kui-app').first().press('Escape')
   }
 
   if (expect.comments) {
-    step('comments-button', (await frame.locator('.kui-frame-top [data-kit-ui-id="command:view.comments"]').count()) === 1, 'CM-C10: the comments button in the top bar')
+    step('comments-button', await shows(frame, '.kui-frame-top [data-kit-ui-id="command:view.comments"]', 5000), 'CM-C10: the comments button in the top bar')
     if (!cededStep('comments-key', 'Cmd+Alt+M', 'CM-C7')) {
       await press(frame, `${mod}+Alt+KeyM`)
       step('comments-key', await shows(frame, '[data-testid$="-comments-panel"] textarea'), 'CM-C7: Mod+Alt+M opens the panel with a new thread')

@@ -124,6 +124,21 @@ describe('check-common', () => {
     expect((await checkCommon(open, { commands: path.join(open, 'commands.json') })).rules.find((rule) => rule.rule === 'CM-F2').messages).toEqual([`file.export's "format" is neither required nor described with "Without it the path's extension decides."`])
   })
 
+  it('passes a kit that finds and does not replace, and checks the frame zoom control without zoom commands (CM-S7, CM-S2)', async () => {
+    const dir = kit({ commands: [...BASE, EXPORT, command('edit.find', { text: { type: 'string' }, backward: { type: 'boolean' } }), command('comment.reply', {})], files: { 'web/src/App.tsx': '<EditorFrame tabs={tabs} canvas={canvas} zoom={view.zoom}>' } })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(status(report, 'CM-S7')).toBe('pass')
+    expect(report.rules.find((rule) => rule.rule === 'CM-S2')).toEqual({ rule: 'CM-S2', status: 'pass', messages: ["the frame's zoom control (no view.zoom* commands)"] })
+  })
+
+  it('fails kit strings that shadow shared ones, and warns about clipboard rows of a context menu of its own (CM-T1, CM-S4)', async () => {
+    const files = { 'web/src/strings.ts': "export const EN = { commonExport: 'Download', title: 'Plan' }", 'web/src/Menu.tsx': "<ContextMenu at={at}><MenuItem label={'Copy'} /></ContextMenu>" }
+    const dir = kit({ files })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-T1')).toMatchObject({ status: 'fail', messages: ['kit strings define shared ones (createKitStrings leaves them out): web/src/strings.ts (commonExport)'] })
+    expect(report.rules.find((rule) => rule.rule === 'CM-S4')).toMatchObject({ status: 'warn', messages: ['web/src/Menu.tsx draw clipboard rows of their own: start the menu with clipboardItems()'] })
+  })
+
   it('fails a kit that turns the frame status bar off (CM-S3)', async () => {
     const dir = kit({ files: { 'web/src/App.tsx': '<EditorFrame tabs={tabs} statusBar={false}>' } })
     const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })

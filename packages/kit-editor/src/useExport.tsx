@@ -45,6 +45,8 @@ export type ExportRun = (params: Record<string, unknown>, context: { signal: Abo
 
 /** A scope of the kit (the whole file, the current page, the selection, a range: CM-F8), and the parameters it adds. */
 export type ExportScopeOption = ExportScope & {
+  /** The formats this scope is offered for (the whole document only for a format that holds several pages); absent: every format. */
+  formats?: readonly string[]
   /** The parameters this scope adds to `file.export` when Export is pressed (`{ pages: '3' }`, `{ ids: [...] }`). A `range` scope adds `pages` itself. */
   params?: () => Record<string, unknown>
 }
@@ -58,9 +60,11 @@ export type ExportOptions = {
   preview?: (value: ExportValue, scope: string | undefined) => ExportPreview | undefined
   /**
    * Overrides of the fields made from `file.export`'s schema, by parameter name: a partial field
-   * merged over the one made (a label, a unit, `ppi`), or `null` to leave the parameter out.
+   * merged over the one made (a label, a unit, `ppi`), a whole field (with `kind`) for a parameter
+   * the schema alone does not draw, or `null` to leave the parameter out. Or a function of the
+   * values, the scope and the fields made, answering the fields to show.
    */
-  fields?: Readonly<Record<string, Partial<ExportField> | null>>
+  fields?: Readonly<Record<string, Partial<ExportField> | null>> | ((value: ExportValue, scope: string | undefined, made: readonly ExportField[]) => readonly ExportField[])
   /** The document's resolution at `1×`, in ppi, for a kit whose documents have a physical size: the scale row shows the resolution too (CM-F14). */
   ppi?: number
   /** What the person reads for a format (`{ png: 'PNG image' }`); its extension in capitals by default. */
@@ -96,7 +100,7 @@ const humanize = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').r
  * dialog can draw, in the schema's order, limited to the formats of `exports`. `dpi` without
  * `scale` shows as the scale row (with `ppi`), and `scale` written as `dpi` on export.
  */
-export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, options: { formats: readonly string[]; overrides?: ExportOptions['fields']; ppi?: number; phrase?: (english: string) => string }): ExportField[] {
+export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, options: { formats: readonly string[]; overrides?: Readonly<Record<string, Partial<ExportField> | null>>; ppi?: number; phrase?: (english: string) => string }): ExportField[] {
   const schema = (command?.schema ?? {}) as Record<string, SchemaNode>
   const phrase = options.phrase ?? ((english: string) => english)
   const fields: ExportField[] = []
@@ -107,18 +111,22 @@ export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, op
     const formats = named ? named.filter((format) => options.formats.includes(format)) : undefined
     if (formats && !formats.length) continue
     const base = { name: name === 'dpi' ? 'scale' : name, label: phrase(node.title ?? humanize(name === 'dpi' ? 'scale' : name)), ...(formats ? { formats } : {}), ...(node.default !== undefined ? { default: node.default } : {}) }
+    const limits = { ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}) }
     let field: ExportField | null = null
-    if ((name === 'scale' || name === 'dpi') && (node.type === 'number' || node.type === 'integer')) field = { ...base, kind: 'scale', ...(options.ppi ? { ppi: options.ppi } : {}) }
+    if ((name === 'scale' || name === 'dpi') && (node.type === 'number' || node.type === 'integer')) field = { ...base, kind: 'scale', ...(options.ppi ? { ppi: options.ppi } : {}), ...(name === 'scale' ? limits : {}) }
     else if (name === 'quality' && (node.type === 'integer' || node.type === 'number')) field = { ...base, kind: 'slider' }
     // A boolean `background` (a white page or none) is a check box, not a colour.
     else if (name === 'background' && node.type !== 'boolean') field = { ...base, kind: 'color' }
-    else if (node.type === 'boolean') field = { ...base, kind: 'boolean' }
+    // A boolean without a default may be left unset: the engine's own default then holds.
+    else if (node.type === 'boolean') field = { ...base, kind: 'boolean', ...(node.default === undefined ? { optional: true } : {}) }
     else if (Array.isArray(node.enum) && node.enum.every((value) => typeof value === 'string')) field = { ...base, kind: 'choice', options: (node.enum as string[]).map((value) => ({ value, label: phrase(humanize(value)) })) }
-    else if (node.type === 'number' || node.type === 'integer') field = { ...base, kind: 'number', ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}), ...(node.type === 'integer' ? { step: 1 } : {}) }
-    if (!field) continue
-    const override = options.overrides?.[field.name]
+    else if (node.type === 'number' || node.type === 'integer') field = { ...base, kind: 'number', ...limits, ...(node.type === 'integer' ? { step: 1 } : {}) }
+    else if (node.type === 'string') field = { ...base, kind: 'text' }
+    const override = options.overrides?.[base.name]
     if (override === null) continue
-    fields.push(override ? ({ ...field, ...override } as ExportField) : field)
+    // An override with a `kind` adds a field for any parameter, one the schema alone does not draw too.
+    if (!field && !(override && 'kind' in override)) continue
+    fields.push(override ? ({ ...(field ?? base), ...override } as ExportField) : field!)
   }
   return fields
 }
@@ -132,10 +140,13 @@ export function exportParams(value: ExportValue, options: { fields: readonly Exp
   const params: Record<string, unknown> = { format: value.format }
   if (options.scope?.range && typeof value.pages === 'string' && value.pages.trim()) params.pages = value.pages.trim()
   Object.assign(params, options.scope?.params?.() ?? {})
+  // What the dialog shows is what it sends: a field's value, or the default it shows (CM-F7),
+  // but nothing for an optional field left unset.
   for (const field of options.fields) {
     if (field.formats && !field.formats.includes(value.format)) continue
     const given = value[field.name]
     if (given !== undefined && given !== null && given !== '') params[field.name] = given
+    else if (field.default !== undefined && !(field.kind === 'boolean' && field.optional)) params[field.name] = field.default
   }
   const schema = (options.command?.schema ?? {}) as Record<string, unknown>
   if ('scale' in params && !('scale' in schema) && 'dpi' in schema) {
@@ -259,13 +270,20 @@ export function useExport(options: ExportOptions = {}): ExportController {
       return { id: extension, label: labels[extension] ?? extension.toUpperCase(), extension }
     })
   }, [exports, options.formatLabels])
-  const fields = useMemo(() => exportFields(command, { formats: formats.map((format) => format.id), overrides: options.fields, ppi: options.ppi, phrase }), [command, formats, options.fields, options.ppi, phrase])
+  const overrides = typeof options.fields === 'function' ? undefined : options.fields
+  const made = useMemo(() => exportFields(command, { formats: formats.map((format) => format.id), overrides, ppi: options.ppi, phrase }), [command, formats, overrides, options.ppi, phrase])
+  const fieldsOf = options.fields
+  /** The fields for these values and this scope: the kit's function of them, or the fields made. */
+  const fieldsFor = useCallback((value: ExportValue, scope: string | undefined) => (typeof fieldsOf === 'function' ? fieldsOf(value, scope, made) : made), [fieldsOf, made])
 
-  const scopes = options.scopes ?? []
+  const allScopes = options.scopes ?? []
   const [isOpen, setOpen] = useState(false)
   const [value, setValue] = useState<ExportValue>({ format: '' })
   const [scope, setScope] = useState<string | undefined>(undefined)
   const [status, setStatus] = useState<ExportState>({ status: 'idle' })
+  /** The scopes offered for a format: those without `formats`, and those that name it. */
+  const scopesFor = (format: string) => allScopes.filter((item) => !item.formats || item.formats.includes(format))
+  const scopes = scopesFor(value.format)
   const [destination, setDestination] = useState<Destination>(null)
   const [stoppable, setStoppable] = useState(false)
   const running = useRef<AbortController | null>(null)
@@ -277,7 +295,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
     const stored = readStored(kit)
     const format = stored && formats.some((item) => item.id === stored.value.format) ? stored.value.format : formats[0].id
     setValue({ ...(stored?.value ?? {}), format })
-    const scopes = latest.current.scopes ?? []
+    const scopes = (latest.current.scopes ?? []).filter((item) => !item.formats || item.formats.includes(format))
     const wanted = stored?.scope ?? latest.current.defaultScope
     setScope(scopes.find((item) => item.id === wanted && !item.disabled)?.id ?? scopes.find((item) => !item.disabled)?.id)
     setStatus({ status: 'idle' })
@@ -330,7 +348,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
     const controller = new AbortController()
     running.current = controller
     const chosen = scopes.find((item) => item.id === scope)
-    const params = exportParams(value, { fields, scope: chosen, command, ppi: latest.current.ppi })
+    const params = exportParams(value, { fields: fieldsFor(value, scope), scope: chosen, command, ppi: latest.current.ppi })
     const own = latest.current.run
     setStoppable(own !== undefined)
     setStatus({ status: 'running', progress: null })
@@ -369,10 +387,13 @@ export function useExport(options: ExportOptions = {}): ExportController {
         scopes={scopes}
         scope={scope}
         onScopeChange={setScope}
-        fields={fields}
+        fields={fieldsOf && typeof fieldsOf === 'function' ? (now: ExportValue, at: string | undefined) => fieldsOf(now, at, made) : made}
         value={value}
         onChange={(next) => {
           setValue(next)
+          // A scope the new format does not offer gives way to the first it does.
+          const offered = scopesFor(next.format)
+          if (scope !== undefined && !offered.some((item) => item.id === scope)) setScope(offered.find((item) => !item.disabled)?.id)
           if (status.status === 'error') setStatus({ status: 'idle' })
         }}
         preview={options.preview?.(value, scope)}

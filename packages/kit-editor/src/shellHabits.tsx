@@ -4,8 +4,9 @@
  * command palette and the list of keyboard shortcuts (CM-S8). Each is a Tessera component
  * connected to the kit's common commands; the editor frame places them and binds their keys.
  */
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Dialog, FindBar, MenuSeparator, PropertiesDialog, SuggestionList, TextInput, type FindOptions, type PropertiesFact, type PropertiesField } from '@kition/tessera/ui'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Button, Dialog, FindBar, MenuItem, MenuSeparator, PropertiesDialog, SuggestionList, TextInput, readKitStore, writeKitStore, type FindBarHandle, type FindOptions, type PropertiesFact, type PropertiesField } from '@kition/tessera/ui'
+import { isMac } from './host'
 import { CommandItem, useKitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
 import { useUi } from './uiContext'
@@ -18,18 +19,35 @@ const CLIPBOARD_ROWS = [
   { id: 'edit.delete', label: 'commonDelete', shortcut: 'Delete', when: 'delete' },
 ] as const
 
-/** Which clipboard rows the clicked thing has; all by default. */
-export type ClipboardRows = { cut?: boolean; copy?: boolean; paste?: boolean; delete?: boolean }
+/**
+ * One clipboard row (CM-S4): `false` leaves it out; `true` or absent runs the engine's command
+ * (`edit.cut`, ...) when the engine has it; an object runs the editor's own clipboard (a canvas
+ * that copies by itself, a page's selected text, a paste through a prompt).
+ */
+export type ClipboardRow = boolean | { onSelect: () => void; disabled?: boolean; shortcut?: string }
+
+/** Which clipboard rows the clicked thing has, and how each runs. */
+export type ClipboardRows = { cut?: ClipboardRow; copy?: ClipboardRow; paste?: ClipboardRow; delete?: ClipboardRow }
 
 function ClipboardRowsOf({ rows }: { rows: ClipboardRows }) {
-  const { byId, t } = useKitEditor()
-  const shown = CLIPBOARD_ROWS.filter((row) => rows[row.when] !== false && byId.has(row.id))
+  const { byId, t, testId } = useKitEditor()
+  type Shown = { row: (typeof CLIPBOARD_ROWS)[number]; own: Exclude<ClipboardRow, boolean> | null }
+  const shown = CLIPBOARD_ROWS.flatMap((row): Shown[] => {
+    const given = rows[row.when]
+    if (given === false) return []
+    if (given && typeof given === 'object') return [{ row, own: given }]
+    return byId.has(row.id) ? [{ row, own: null }] : []
+  })
   if (!shown.length) return null
   return (
     <>
-      {shown.map((row) => (
-        <CommandItem key={row.id} command={row.id} label={t(row.label)} shortcut={row.shortcut} />
-      ))}
+      {shown.map(({ row, own }) =>
+        own ? (
+          <MenuItem key={row.id} label={t(row.label)} shortcut={own.shortcut ?? row.shortcut} disabled={own.disabled} onSelect={own.onSelect} testId={`${testId}-clipboard-${row.when}`} uiId={`command:${row.id}`} />
+        ) : (
+          <CommandItem key={row.id} command={row.id} label={t(row.label)} shortcut={row.shortcut} />
+        ),
+      )}
       <MenuSeparator />
     </>
   )
@@ -37,17 +55,17 @@ function ClipboardRowsOf({ rows }: { rows: ClipboardRows }) {
 
 /**
  * The rows a context menu starts with (CM-S4): Cut, Copy, Paste and Delete, in this order, then a
- * separator, before the kit's own rows; each runs its common command (`edit.cut`, ...) and is there
- * when the engine has it. `rows` leaves out what the clicked thing cannot do; a thing that can
- * be neither cut nor copied (`{ cut: false, copy: false }`) gets no clipboard rows at all.
+ * separator, before the kit's own rows. Each runs its common command (`edit.cut`, ...) when the
+ * engine has it, or the kit's own clipboard when `rows` gives `{ onSelect }`; `false` leaves a row
+ * out, and a thing that can be neither cut nor copied (`{ cut: false, copy: false }`) gets none.
  */
 export function clipboardItems(rows: ClipboardRows = {}): ReactNode {
   if (rows.cut === false && rows.copy === false) return null
   return <ClipboardRowsOf rows={rows} />
 }
 
-/** What `edit.find` and `edit.replace` answer: how many matches, and the one shown now (from 1). */
-type FindAnswer = { count?: number; current?: number; replaced?: number }
+/** What `edit.find` and `edit.replace` answer: how many matches, and the one shown now (from 1); a kit may add more. */
+export type FindAnswer = { count?: number; current?: number; replaced?: number; [key: string]: unknown }
 
 const parseAnswer = (text: string | null): FindAnswer => {
   try {
@@ -58,49 +76,102 @@ const parseAnswer = (text: string | null): FindAnswer => {
   }
 }
 
+export type FindOptionsOfKit = {
+  /** The selected text, which Mod+F puts in the find field; none, the last query stays. */
+  selectionText?: () => string | undefined | null
+  /** The bar opened or closed. */
+  onOpenChange?: (open: boolean) => void
+}
+
 export type FindController = {
   /** The engine finds text (`edit.find`). */
   available: boolean
-  /** Replace too (`edit.replace`). */
+  /** Replace too (`edit.replace`): the Replace row is there only then. */
   replaces: boolean
   open: boolean
-  /** Opens the bar (Mod+F), with the Replace row (Mod+Alt+F, Ctrl+H off a Mac) when `replace`. */
-  show: (replace?: boolean) => void
+  /**
+   * Opens the bar (Mod+F) with its text selected, with the Replace row (Mod+Alt+F, Ctrl+H off a
+   * Mac) when `replace`; `seed` (else the kit's `selectionText`) becomes the query. Open already, it
+   * puts the keyboard back in the field.
+   */
+  show: (replace?: boolean, seed?: string) => void
+  /** Closes the bar; the query is kept for the next time. */
   close: () => void
+  /** The next match (Enter, Mod+G, F3); the previous (Shift+Enter, Shift+Mod+G, Shift+F3). Nothing without a query. */
+  next: () => void
+  previous: () => void
+  query: string
+  setQuery: (query: string) => void
+  /** How many matches, and the one shown now (from 1); null before an answer. */
+  count: number | null
+  current: number | null
+  /** `edit.find`'s last answer, whole (the kit's own keys too); null before one. */
+  match: FindAnswer | null
   /** The bar while it is open: the frame draws it at the top right of the content. */
   bar: ReactNode
 }
 
+/** How long typing pauses before the query is found, ms. */
+const FIND_PAUSE_MS = 250
+/** How many past queries the find field offers (ArrowUp, ArrowDown). */
+const FIND_HISTORY = 20
+
 /**
  * Find and replace (CM-S7): Tessera's `FindBar` over `edit.find` and `edit.replace` with `text`,
- * `replacement`, `matchCase`, `wholeWord` and `all`. Typing finds from the caret, Enter goes to the
- * next match and Shift+Enter to the previous (`backward: true`, for a command whose schema takes
- * it); Replace replaces the match shown and goes on, Replace All passes `all: true`. Each command
- * answers `{ count, current }` (the matches, and the one shown, from 1).
+ * `replacement`, `matchCase`, `wholeWord` and `all`. Typing finds from the caret once it pauses
+ * (not while an input method composes); Enter, Mod+G and F3 go to the next match and Shift with
+ * them to the previous (`backward: true`, for a command whose schema takes it); Replace replaces
+ * the match shown and goes on, Replace All passes `all: true`. Each command answers `{ count,
+ * current }`. The queries are kept per kit, offered with ArrowUp and ArrowDown.
  */
-export function useFind(): FindController {
+export function useFind(kit: FindOptionsOfKit = {}): FindController {
   const editor = useKitEditor()
   const ui = useUi()
   const { byId, session, t } = editor
   const available = byId.has('edit.find') && !ui.state('command:edit.find').hidden
   const replaces = byId.has('edit.replace') && !ui.state('command:edit.replace').hidden && editor.host.readOnly !== true
-  const [open, setOpen] = useState(false)
+  const kitId = editor.host.kit?.id ?? 'kit'
+  const latest = useRef(kit)
+  latest.current = kit
+  const [open, setOpenState] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const [query, setQueryState] = useState('')
   const [replacement, setReplacement] = useState('')
   const [options, setOptions] = useState<FindOptions>({ matchCase: false, wholeWord: false })
-  const [found, setFound] = useState<{ count: number | null; current: number | null }>({ count: null, current: null })
+  const [match, setMatch] = useState<FindAnswer | null>(null)
+  const [history, setHistory] = useState<readonly string[]>(() => readKitStore(kitId, 'find-history', (raw) => (Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : undefined)) ?? [])
+  const handle = useRef<FindBarHandle | null>(null)
+  const composing = useRef(false)
+  const pause = useRef<ReturnType<typeof setTimeout> | null>(null)
   const backward = 'backward' in ((byId.get('edit.find')?.schema ?? {}) as Record<string, unknown>)
+  const latestQuery = useRef(query)
+  latestQuery.current = query
+
+  const setOpen = useCallback((next: boolean) => {
+    setOpenState(next)
+    latest.current.onOpenChange?.(next)
+  }, [])
+
+  const remember = useCallback(
+    (text: string) => {
+      if (!text) return
+      setHistory((past) => {
+        const next = [text, ...past.filter((item) => item !== text)].slice(0, FIND_HISTORY)
+        writeKitStore(kitId, 'find-history', next)
+        return next
+      })
+    },
+    [kitId],
+  )
 
   const find = useCallback(
     async (id: 'edit.find' | 'edit.replace', text: string, extra: Record<string, unknown> = {}, now: FindOptions = options) => {
       if (!text) {
-        setFound({ count: null, current: null })
+        setMatch(null)
         return
       }
       try {
-        const answer = parseAnswer(await session.run(id, { text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra }))
-        setFound({ count: typeof answer.count === 'number' ? answer.count : null, current: typeof answer.current === 'number' ? answer.current : null })
+        setMatch(parseAnswer(await session.run(id, { text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra })))
       } catch (error) {
         editor.report(t('commandFailed'), error)
       }
@@ -108,31 +179,94 @@ export function useFind(): FindController {
     [editor, options, session, t],
   )
 
-  const show = useCallback(
-    (replace = false) => {
-      if (!available) return
-      setOpen(true)
-      setReplaceOpen(replace && replaces)
+  /** Finds `text` once typing pauses, and not while an input method composes it. */
+  const findSoon = useCallback(
+    (text: string) => {
+      if (pause.current) clearTimeout(pause.current)
+      pause.current = setTimeout(() => {
+        pause.current = null
+        if (!composing.current) void find('edit.find', text)
+      }, FIND_PAUSE_MS)
     },
-    [available, replaces],
+    [find],
   )
-  const close = useCallback(() => setOpen(false), [])
+  useEffect(() => () => void (pause.current && clearTimeout(pause.current)), [])
+
+  const setQuery = useCallback(
+    (next: string) => {
+      setQueryState(next)
+      findSoon(next)
+    },
+    [findSoon],
+  )
+
+  const show = useCallback(
+    (replace = false, seed?: string) => {
+      if (!available) return
+      const given = seed ?? latest.current.selectionText?.() ?? undefined
+      if (given) {
+        setQueryState(given)
+        void find('edit.find', given)
+      }
+      setReplaceOpen(replace && replaces)
+      setOpen(true)
+      // Open already: the keyboard goes back to the field, its text selected.
+      handle.current?.focus(true)
+      if (replace && replaces) setTimeout(() => handle.current?.focusReplace(), 0)
+    },
+    [available, find, replaces, setOpen],
+  )
+  const close = useCallback(() => setOpen(false), [setOpen])
+  const next = useCallback(() => {
+    const text = latestQuery.current
+    if (!text) return
+    remember(text)
+    void find('edit.find', text)
+  }, [find, remember])
+  const previous = useCallback(() => {
+    const text = latestQuery.current
+    if (!text) return
+    remember(text)
+    void find('edit.find', text, backward ? { backward: true } : {})
+  }, [backward, find, remember])
+
+  /** The find field's input method composes: no find until it commits. */
+  const fieldRef = useCallback(
+    (input: HTMLInputElement | null) => {
+      if (!input) return
+      input.addEventListener('compositionstart', () => (composing.current = true))
+      input.addEventListener('compositionend', () => {
+        composing.current = false
+        findSoon(input.value)
+      })
+    },
+    [findSoon],
+  )
 
   const bar = open ? (
     <FindBar
       query={query}
-      onQueryChange={(next) => {
-        setQuery(next)
-        void find('edit.find', next)
-      }}
-      count={found.count}
-      current={found.current}
-      onNext={() => void find('edit.find', query)}
-      onPrevious={() => void find('edit.find', query, backward ? { backward: true } : {})}
+      onQueryChange={setQuery}
+      count={typeof match?.count === 'number' ? match.count : null}
+      current={typeof match?.current === 'number' ? match.current : null}
+      onNext={next}
+      onPrevious={previous}
       options={options}
-      onOptionsChange={(next) => {
-        setOptions(next)
-        void find('edit.find', query, {}, next)
+      onOptionsChange={(changed) => {
+        setOptions(changed)
+        void find('edit.find', query, {}, changed)
+      }}
+      history={history}
+      inputRef={fieldRef}
+      handleRef={handle}
+      onKeyDown={(event) => {
+        const mod = isMac() ? event.metaKey : event.ctrlKey
+        // Mod+G and F3 go on from the field as from the document.
+        if ((mod && event.code === 'KeyG') || event.key === 'F3') {
+          event.preventDefault()
+          if (event.shiftKey) previous()
+          else next()
+        }
       }}
       {...(replaces
         ? {
@@ -148,7 +282,9 @@ export function useFind(): FindController {
       testId={`${editor.testId}-find-bar`}
     />
   ) : null
-  return { available, replaces, open, show, close, bar }
+  const count = typeof match?.count === 'number' ? match.count : null
+  const current = typeof match?.current === 'number' ? match.current : null
+  return { available, replaces, open, show, close, next, previous, query, setQuery, count, current, match, bar }
 }
 
 /** What `file.properties` answers without parameters (CM-S10): the facts, and the metadata a person may change. */
@@ -250,6 +386,31 @@ export function paletteMatches<T extends { id: string; title: string; label: str
   return commands.filter((command) => words.every((word) => `${command.label} ${command.title} ${command.id}`.toLowerCase().includes(word)))
 }
 
+/** The shared actions' labels by command id (CM-T1): the palette and the shortcut list show them for those commands. */
+export const SHARED_LABELS: Readonly<Record<string, string>> = {
+  'file.newFromTemplate': 'commonNewFromTemplate',
+  'file.import': 'commonImport',
+  'file.place': 'commonPlace',
+  'file.saveCopy': 'commonSaveCopy',
+  'file.export': 'commonExport',
+  'file.print': 'commonPrint',
+  'file.properties': 'commonProperties',
+  'comment.add': 'commonNewComment',
+  'view.comments': 'commonComments',
+  'edit.find': 'commonFind',
+  'edit.replace': 'commonReplace',
+  'edit.cut': 'commonCut',
+  'edit.copy': 'commonCopy',
+  'edit.paste': 'commonPaste',
+  'edit.delete': 'commonDelete',
+}
+
+/** A command's label: the shared string for a shared action, else the kit's title in its phrases. */
+function sharedLabel(command: Pick<KitCommand, 'id' | 'title'>, phrase: (english: string) => string, t?: (key: string) => string) {
+  const key = SHARED_LABELS[command.id]
+  return key && t ? t(key) : phrase(command.title)
+}
+
 /** How many commands the palette shows at once (typing narrows it). */
 const PALETTE_ROWS = 60
 
@@ -264,7 +425,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t, phrase, enabled, commands, testId } = editor
   const [typed, setTyped] = useState('')
   const field = useRef<HTMLInputElement>(null)
-  const named = useMemo(() => commands.filter((command) => command.menu?.length && command.title && !ui.state(`command:${command.id}`).hidden).map((command) => ({ id: command.id, title: command.title, label: phrase(command.title), shortcut: command.shortcut })), [commands, phrase, ui])
+  const named = useMemo(() => commands.filter((command) => command.menu?.length && command.title && !ui.state(`command:${command.id}`).hidden).map((command) => ({ id: command.id, title: command.title, label: sharedLabel(command, phrase, t), shortcut: command.shortcut })), [commands, phrase, t, ui])
   const found = paletteMatches(named, typed).slice(0, PALETTE_ROWS)
   const run = (id: string) => {
     if (!enabled(id)) return
@@ -296,15 +457,20 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 export type FrameKey = { label: string; shortcut: string; /** The kit's command that holds the key (CM-T4): the action has no key here. */ ceded?: string }
 
 /** The kit's commands with keys, by menu, then the frame's own keys (CM-S8): the list of shortcuts. */
-export function shortcutGroups(commands: readonly KitCommand[], phrase: (english: string) => string, frame: readonly FrameKey[], frameTitle: string) {
+export function shortcutGroups(commands: readonly KitCommand[], phrase: (english: string) => string, frame: readonly FrameKey[], frameTitle: string, kit: readonly { group: string; label: string; keys: readonly string[] }[] = [], t?: (key: string) => string) {
   const groups = new Map<string, Array<{ label: string; shortcuts: string[]; ceded?: string }>>()
   for (const command of commands) {
     const keys = [command.shortcut, ...(command.moreShortcuts ?? [])].filter((key): key is string => typeof key === 'string' && key.length > 0)
     if (!keys.length || !command.title) continue
     const menu = phrase(command.menu?.[0] ?? command.group ?? '')
     const rows = groups.get(menu) ?? []
-    rows.push({ label: phrase(command.title), shortcuts: keys })
+    rows.push({ label: sharedLabel(command, phrase, t), shortcuts: keys })
     groups.set(menu, rows)
+  }
+  for (const row of kit) {
+    const rows = groups.get(row.group) ?? []
+    rows.push({ label: row.label, shortcuts: [...row.keys] })
+    groups.set(row.group, rows)
   }
   const out = [...groups].map(([title, rows]) => ({ title, rows }))
   if (frame.length) out.push({ title: frameTitle, rows: frame.map((key) => ({ label: key.label, shortcuts: key.ceded ? [] : [key.shortcut], ...(key.ceded ? { ceded: key.ceded } : {}) })) })
@@ -312,9 +478,9 @@ export function shortcutGroups(commands: readonly KitCommand[], phrase: (english
 }
 
 /** The keyboard shortcuts of the kit (CM-S8), from its commands and the frame's own keys; opened from the frame's More menu. */
-export function ShortcutsDialog({ frame, onClose }: { frame: readonly FrameKey[]; onClose: () => void }) {
+export function ShortcutsDialog({ frame, kit = [], onClose }: { frame: readonly FrameKey[]; kit?: readonly { group: string; label: string; keys: readonly string[] }[]; onClose: () => void }) {
   const { commands, phrase, t, testId } = useKitEditor()
-  const groups = useMemo(() => shortcutGroups(commands, phrase, frame, t('keyboardShortcutsFrame')), [commands, frame, phrase, t])
+  const groups = useMemo(() => shortcutGroups(commands, phrase, frame, t('keyboardShortcutsFrame'), kit, t), [commands, frame, kit, phrase, t])
   return (
     <Dialog title={t('keyboardShortcutsTitle')} onClose={onClose} testId={`${testId}-shortcuts`} actions={<Button variant="primary" onClick={onClose}>{t('close')}</Button>}>
       <div className="kui-shortcuts">
