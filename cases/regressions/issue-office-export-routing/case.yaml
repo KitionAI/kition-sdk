@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-office-export-routing
+feature: sdk.agent.dsh-plugin
+intent: >-
+  Both plugins advertise the supported exports in each Office kit's skill listing.
+  DeepSeek Harness routes standalone conversion by source extension through the kit,
+  including in its general Office router and each format router. The agent presents
+  the requested exported file. Ordinary editing still produces the native file.
+layer: gate
+source: { kind: issue, from: a DeepSeek Harness real-model run (2026-11-30), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/agent-plugin.test.mjs, -t, office-export-routing] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-01"
+timeout_s: 60

@@ -929,6 +929,7 @@ features:
       - tools/check-dsh-plugin-package.mjs
     cases:
       - sdk.agent.dsh-plugin/bundle
+      - regressions/issue-office-export-routing
       - sdk.agent.dsh-plugin/host
       - sdk.agent.dsh-plugin/review
       - sdk.agent.dsh-plugin/web-e2e
@@ -2137,6 +2138,7 @@ features:
     cases:
       - sdk.cli.kit-store/store
       - sdk.cli.kit-store/on-demand
+      - regressions/issue-skill-kit-missing
     since: "2026-11-17"
   - id: sdk.cli.kit-commands
     title: "kition kit install and remove take several kits (install --all every kit the index has for here), one failure not stopping the others, with download progress only on a terminal; kit info states a kit's versions, folder, protocol and agent tools; kit add puts a kit archive, folder or executable into the store with an install's checks and kit pack writes the archive that moves it to a machine without a network"

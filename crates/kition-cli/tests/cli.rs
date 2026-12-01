@@ -256,6 +256,39 @@ fn mcp_installs_a_kit_when_the_agent_first_names_its_file() {
 }
 
 #[test]
+fn missing_skill_kit() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let index = IndexBuilder::new().write(dir.path());
+    for source in [index, dir.path().join("offline.json")] {
+        let home = tempfile::tempdir().unwrap();
+        // An installed Slide kit offers kit_create, as in the workspace where Doc was missing.
+        let staged = home.path().join("kits/slide/1.0.0");
+        std::fs::create_dir_all(&staged).unwrap();
+        let mut manifest: Value = serde_json::from_str(include_str!("../../kition-kits/tests/fixtures/kits/slide.json")).unwrap();
+        manifest["version"] = json!("1.0.0");
+        std::fs::write(staged.join("kit.json"), manifest.to_string()).unwrap();
+        std::fs::write(staged.join(format!("kition-slide{}", std::env::consts::EXE_SUFFIX)), b"x").unwrap();
+        let mut command = kition(home.path());
+        command.args(["mcp", "--unified", "--workspace"]).arg(&workspace).arg("--index").arg(source);
+        let mut client = Client::start(command);
+        initialize(&mut client);
+        for (extension, kit) in [("DOCX", "doc"), ("xlsx", "sheet"), ("svg", "vector"), ("html", "html")] {
+            let refused = client.call("kit_create", json!({ "path": format!("report.{extension}") }));
+            assert_eq!(refused["isError"], true, "{refused}");
+            let message = refused["content"][0]["text"].as_str().unwrap();
+            assert!(message.contains(&format!("kition kit add /path/to/kition-{kit}")), "{message}");
+            assert!(message.contains("kit.json") && message.contains("executable"), "{message}");
+        }
+        let unknown = client.call("kit_inspect", json!({ "path": "report.unknownext" }));
+        assert_eq!(unknown["isError"], true);
+        assert!(!unknown["content"][0]["text"].as_str().unwrap().contains("kition kit add"), "{unknown}");
+        client.close();
+    }
+}
+
+#[test]
 fn mcp_says_how_to_install_when_it_may_not_and_when_offline() {
     let Some(mock) = workspace_binary("kition-kit-mock") else {
         eprintln!("kition-kit-mock is not built: skipped");

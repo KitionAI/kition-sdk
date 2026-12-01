@@ -1,6 +1,6 @@
 ---
 name: sheet-editing
-description: "Create, inspect, edit and check a spreadsheet (.xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb)) with the Kition Sheet kit's tools: cells, formulas, formatting, sorting, filtering, tables, charts, pivot tables, and more; `cell.set` enters a value or formula. Use when the user asks to make, read, change, review or fix .xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb) files in this project."
+description: "Create, inspect, edit and check a spreadsheet (.xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb)) with the Kition Sheet kit's tools: cells, formulas, formatting, sorting, filtering, tables, charts, pivot tables, and more; `cell.set` enters a value or formula. Use when the user asks to make, read, change, review or fix .xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb) files in this project. Export or convert .xlsx to PDF, CSV, HTML, PNG, or XLTX. Use kit_export and present the exported file."
 ---
 
 <!-- Generated from kition-sheet agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -11,18 +11,14 @@ extension (`sheet_run` is `mcp__kition__kit_run`, `sheet_check` is `mcp__kition_
 With KITION_KITS_UNIFIED=false they are `mcp__kition__sheet_<action>`. Paths are relative to the
 workspace folder.
 
-The kit's file is the result: it is written in its own format, so it needs no conversion, Python
-script or `office_render` / `office_convert` step. Look at it with
-`mcp__kition__kit_inspect` (`preview: true` returns pictures) and check it with
-`mcp__kition__kit_check`. Do not call `present` for it: the card at the end of the turn shows the
-person the file, its pictures and its state.
+For a native Office file, inspect and check the saved file. The turn's card shows it. For a requested conversion, use `mcp__kition__kit_export` on the source file. After it succeeds, call `present` with the exported destination path.
 
 # Sheet kit
 
 The Sheet kit opens, edits and checks Excel workbooks (`.xlsx`) with a spreadsheet's commands and its own formula
 engine. An agent can read and write cells and formulas, format, sort and filter ranges, work with
 tables, charts and pivot tables, check the workbook for formula errors and broken names, and export
-it to PDF, CSV or HTML.
+it to PDF, PNG, CSV or HTML.
 
 ## Tools
 
@@ -37,7 +33,7 @@ The kit's prefix is `sheet`. Its tools are:
 | `sheet_batch` | Runs one batch of object-model operations |
 | `sheet_check` | What is wrong with the workbook, as diagnostics |
 | `sheet_create` | Makes a new `.xlsx` workbook |
-| `sheet_export` | Writes the workbook to a new PDF, CSV or HTML file |
+| `sheet_export` | Writes the workbook to a new PDF, PNG, CSV or HTML file |
 | `sheet_draft_ready`, `sheet_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the workbook's path in the workspace. With `draft: true` your edits go to
@@ -48,6 +44,10 @@ path (`file.open`, `file.save`, `data.getData`, `image.insert`, …) are not off
 with `range.setValues`, or CSV text with `data.fromTextCsv {text}`, and write files with
 `sheet_export`. A stored script (`script.run`) runs only steps you could run yourself; one
 that names a file is refused before any step runs. Spelling (`spelling.check`) is not available.
+
+## Export and handoff
+
+For a request to convert `Forecast.xlsx` to PDF in DeepSeek Harness, call the unified `mcp__kition__kit_export` with `{"path":"Forecast.xlsx","to":"Forecast.pdf","format":"pdf"}`. After it succeeds, hand the exported file to the person with `present {"files":[{"path":"Forecast.pdf","description":"Forecast PDF"}]}`. To export a PNG, use `"format":"png"`, a `.png` destination and that destination in `present`.
 
 ## Addressing, ids and coordinates
 

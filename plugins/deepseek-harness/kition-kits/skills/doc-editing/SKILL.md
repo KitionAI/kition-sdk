@@ -1,6 +1,6 @@
 ---
 name: doc-editing
-description: "Create, inspect, edit and check a doc (.docx) with the Kition Doc kit's tools: typing, styles, fonts, paragraphs, lists, tables, pictures, headers and footers, references, review, and more. Use when the user asks to make, read, change, review or fix .docx files in this project."
+description: "Create, inspect, edit and check a doc (.docx) with the Kition Doc kit's tools: typing, styles, fonts, paragraphs, lists, tables, pictures, headers and footers, references, review, and more. Use when the user asks to make, read, change, review or fix .docx files in this project. Export or convert .docx to PDF or PNG. Use kit_export and present the exported file."
 ---
 
 <!-- Generated from kition-doc agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -11,11 +11,7 @@ extension (`doc_run` is `mcp__kition__kit_run`, `doc_check` is `mcp__kition__kit
 With KITION_KITS_UNIFIED=false they are `mcp__kition__doc_<action>`. Paths are relative to the
 workspace folder.
 
-The kit's file is the result: it is written in its own format, so it needs no conversion, Python
-script or `office_render` / `office_convert` step. Look at it with
-`mcp__kition__kit_inspect` (`preview: true` returns pictures) and check it with
-`mcp__kition__kit_check`. Do not call `present` for it: the card at the end of the turn shows the
-person the file, its pictures and its state.
+For a native Office file, inspect and check the saved file. The turn's card shows it. For a requested conversion, use `mcp__kition__kit_export` on the source file. After it succeeds, call `present` with the exported destination path.
 
 # Doc kit
 
@@ -42,6 +38,23 @@ The kit's prefix is `doc`. Its tools are:
 
 Every tool takes `path`, the document's path in the workspace. With `draft: true` your edits go to
 your draft of the document and leave the file as it is; only the person merges or discards a draft.
+
+## Export a DOCX to PDF or PNG in DeepSeek Harness
+
+When someone asks for a PDF of a saved Word document, call the Doc kit through the unified
+`kit_export` tool. Give it the source DOCX and the workspace path for the new PDF.
+
+```text
+mcp__kition__kit_export {"path":"Report.docx","to":"Report.pdf","format":"pdf","draft":false}
+```
+
+After the export succeeds, use the path in the result’s `files` list to hand over the PDF.
+
+```text
+present {"files":[{"path":"Report.pdf","description":"Report as PDF"}]}
+```
+
+For a page image, use `"format":"png"` and a `.png` destination, then present the exported PNG.
 
 ## Addressing and coordinates
 

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-skill-kit-missing
+feature: sdk.cli.kit-store
+intent: >-
+  When the supply index lacks a kit for an extension advertised by a bundled skill,
+  the MCP refusal names the published kit and gives the person a local kit add path.
+  The same recovery works offline. An unknown extension gets no invented kit.
+layer: gate
+source: { kind: issue, from: a DeepSeek Harness real-model run (2026-11-30), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: cli, filter: missing_skill_kit }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-01"
+timeout_s: 120

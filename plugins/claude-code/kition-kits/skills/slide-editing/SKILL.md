@@ -1,6 +1,6 @@
 ---
 name: slide-editing
-description: "Create, inspect, edit and check a slide file (.kslide and .pptx) with the Kition Slide kit's tools: slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more. Use when the user asks to make, read, change, review or fix .kslide and .pptx files in this project."
+description: "Create, inspect, edit and check a slide file (.kslide and .pptx) with the Kition Slide kit's tools: slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more. Use when the user asks to make, read, change, review or fix .kslide and .pptx files in this project. Export or convert .pptx to PDF, PNG, or JPG."
 ---
 
 <!-- Generated from kition-slide agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -37,7 +37,13 @@ Every tool takes `path`, the presentation's path in the workspace. With `draft: 
 to your draft of the presentation and leave the file as it is; only the person merges or discards a
 draft.
 
+## Export and handoff
+
+For a request to convert `Review.pptx` to PDF in DeepSeek Harness, call the unified `mcp__kition__kit_export` with `{"path":"Review.pptx","to":"Review.pdf","format":"pdf"}`. After it succeeds, hand the exported file to the person with `present {"files":[{"path":"Review.pdf","description":"Review PDF"}]}`. To export a PNG, use `"format":"png"`, a `.png` destination and that destination in `present`.
+
 ## New presentations
+
+If the subject or audience is genuinely ambiguous (for example, a product and a place share a name), ask one structured question covering the subject, audience and desired length before drafting. Otherwise start drafting directly.
 
 A presentation the person asks for (a deck, slides, a PPT, a PowerPoint) is a `.pptx` file: make it
 with `slide_create {"path": "Deck.pptx"}` and edit it with the other tools, which save it as
@@ -56,11 +62,11 @@ Build each page in **one** `slide_run` with the latest `basis`. The kit measures
 | `section` | A short section headline and optional supporting sentence. |
 | `cards` | Two to four parallel `items`. Four form a two-by-two grid. |
 | `flow` | Two to four ordered `items` linked by editable connectors. |
-| `comparison` | Two `items` on opposite sides of a divider. |
+| `comparison` | Two editable cards in `items` on opposite sides of a divider. |
 | `table` | `rows` is a rectangular array of strings, with a header then one to six data rows and two to five columns. |
 | `kpi` | A sourced number in `value`, its meaning in `title` and context in `body`. |
 | `quote` | The quotation in `title` and its source in `attribution`. |
-| `closing` | The closing message in `title` and a concrete next step in `action`. |
+| `closing` | The closing message in `title` and a concrete next step in `action`. Supply one optional entry in `items` for an action card on the right. |
 
 An item is `{"title":"…","body":"…","label":"…"}`. Body and label are optional. Without a label the kit numbers the items. Choose the component that expresses the message. Use tables for comparable facts and flows for sequences.
 

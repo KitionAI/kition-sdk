@@ -55,6 +55,44 @@ describe('kit skills', () => {
   })
 })
 
+describe('office-export-routing', () => {
+  const dsh = path.join(root, TARGETS['deepseek-harness'].plugin)
+  const router = (name) => fs.readFileSync(path.join(dsh, 'office-skills', name, 'SKILL.md'), 'utf8')
+  it.each([
+    ['doc', 'docx', ['pdf', 'png']],
+    ['slide', 'pptx', ['pdf', 'png', 'jpg']],
+    ['sheet', 'xlsx', ['pdf', 'csv', 'html', 'png', 'xltx']],
+  ])('routes conversion of %s files to their kit', (kit, extension, formats) => {
+    const office = router('office')
+    const perFormat = router('office-' + extension)
+    for (const { plugin: folder } of Object.values(TARGETS)) {
+      const file = fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
+      const description = JSON.parse(frontmatter(file.split('---')[1]).description)
+      for (const listing of [description, JSON.parse(frontmatter(perFormat.split('---')[1]).description)]) {
+        expect(listing).toMatch(/export or convert/i)
+        expect(listing).toContain('.' + extension)
+        for (const format of formats) expect(listing.toLowerCase()).toContain(format)
+      }
+      if (folder === TARGETS['deepseek-harness'].plugin) {
+        expect(description).toContain('present the exported file')
+        const example = file.match(/mcp__kition__kit_export`? (?:with `)?(\{[^\n`]+?\})/)
+        const args = JSON.parse(example[1])
+        expect(args).toMatchObject({ format: 'pdf' })
+        expect(args.path.endsWith('.' + extension)).toBe(true)
+        expect(args.to.endsWith('.pdf')).toBe(true)
+        const handoff = file.match(/present (\{"files":\[.*?\]\})/)
+        expect(JSON.parse(handoff[1]).files[0].path).toBe(args.to)
+        for (const prompt of [file, perFormat, office]) {
+          expect(prompt).toContain('mcp__kition__kit_export')
+          expect(prompt).toMatch(/present[^\n]*exported|exported[^\n]*`present`/i)
+          expect(prompt).not.toMatch(/Do not call `present`|no export step|no `present` call/i)
+        }
+      }
+    }
+    expect(office).toContain(kit + '-editing')
+  })
+})
+
 describe('draft skills', () => {
   it('leave merging and discarding to the person (KHP A14)', () => {
     for (const name of ['drafts-merge', 'drafts-discard']) {

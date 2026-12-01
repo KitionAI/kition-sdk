@@ -86,6 +86,15 @@ fn kinds(index: &Index) -> String {
     if kinds.is_empty() { "no kit".to_owned() } else { kinds.join("; ") }
 }
 
+/// The bundled skills can advertise a published format even when the active index omits its kit.
+fn local_kit_hint(extension: &str) -> Option<String> {
+    const OWNERS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/skill_extensions.rs"));
+    let (_, kit) = OWNERS.iter().find(|(ext, _)| *ext == extension)?;
+    Some(format!(
+        "The Kition {kit} kit for .{extension} files is not installed. Ask the person to run `kition kit add /path/to/kition-{kit}` with the folder containing its kit.json and built headless executable, then restart this server."
+    ))
+}
+
 impl KitSupply for StoreSupply {
     fn available(&self) -> Vec<&'static KitDefinition> {
         self.available.clone()
@@ -105,12 +114,18 @@ impl KitSupply for StoreSupply {
 
     fn install(&self, extension: &str) -> Result<Found, SupplyError> {
         let loaded = self.index().map_err(|error| {
+            if let Some(hint) = local_kit_hint(extension) {
+                return SupplyError::new("unavailable", format!("{hint} The kit index could not be read: {error}"));
+            }
             SupplyError::new(
                 "unavailable",
                 format!("The kit for .{extension} files is not installed, and the kit index cannot be read to install it: {error}. Try again later, or ask the person to run `kition kit install <kit>` when online."),
             )
         })?;
         let Some((name, kit)) = loaded.index.for_extension(extension) else {
+            if let Some(hint) = local_kit_hint(extension) {
+                return Err(SupplyError::new("failed", format!("{hint} The current index lists no kit for this extension.")));
+            }
             return Err(SupplyError::new(
                 "unknown-type",
                 format!("No Kition kit opens .{extension} files. The kits there are: {}.", kinds(&loaded.index)),
