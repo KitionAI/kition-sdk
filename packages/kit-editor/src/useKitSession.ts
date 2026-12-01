@@ -18,7 +18,7 @@ import { KitModelError, type ModelErrorData } from './engine/kitModel'
 import { KitEngineRefusal, KitParamsError, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
-import { kitLeases, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
+import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
 
@@ -593,7 +593,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const comment = declaredComments.has(command) || commenterHistory(command, comments) !== null
       return withAgentLease(leases, scope, mutates, comment ? { permission: 'comment', ttl } : ttl, step, (held, holder) => {
         // The person hears of the agent's edit not made; a host's own change is the host's to report.
-        if (by.by === 'agent') host.notify({ level: 'warning', title: strings('agentLeaseHeld', { name: holder?.name || strings('someone') }) })
+        if (by.by === 'agent') notifyLeaseRefusal(host, holder, 'warning', strings('agentLeaseHeld', { name: holder?.name || strings('someone') }))
         return leaseHeldRefusal(command, index, held, holder)
       })
     }

@@ -9,7 +9,7 @@
  * With a host that does not serve `lease`, permitted edits proceed without a lease.
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { colourOf, KitRpcError, LEASE_HELD_REASON, leaseAllowed, parseLease, type KitLease, type LeaseOptions, type LeasePermission } from '@kition/kit-ui-protocol'
+import { colourOf, KitRpcError, LEASE_HELD_REASON, leaseAllowed, parseLease, type KitLease, type KitNotifications, type LeaseOptions, type LeasePermission } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
 import { useKitEditor } from './editor'
 
@@ -142,6 +142,15 @@ export function useLease(scope: string | null, permission: LeasePermission = 'ed
   return { heldBy, mine, acquire: take, release: drop }
 }
 
+/** Include the holder's display color when the host supplies one or supports notice swatches. */
+export function notifyLeaseRefusal(host: HostConnection, holder: KitLease['holder'] | null, level: 'info' | 'warning', title: string) {
+  const notice: KitNotifications['host/notify'] = { level, title }
+  if (holder && (holder.color || host.init.capabilities.includes('notice-color'))) {
+    notice.color = colourOf(holder.principalId, holder.color)
+  }
+  host.notify(notice)
+}
+
 /** Runs one object edit while the session holds its lease. A refusal tells the person who has it.
  * A null scope is plain text input and uses no lease. */
 export async function withObjectLease(host: HostConnection, scope: string | null, edit: () => void | Promise<void>, options?: LeaseOptions): Promise<LeaseOutcome> {
@@ -156,7 +165,7 @@ export async function withObjectLease(host: HostConnection, scope: string | null
   if (!outcome.granted) {
     if (outcome.reason === 'held') {
       const { holder } = outcome
-      host.notify({ level: 'info', title: holder ? `${holder.name} is editing this object` : 'This object is being edited', ...(holder && (holder.color || host.init.capabilities.includes('notice-color')) && { color: colourOf(holder.principalId, holder.color) }) })
+      notifyLeaseRefusal(host, holder, 'info', holder ? `${holder.name} is editing this object` : 'This object is being edited')
     }
     return outcome
   }
