@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Package | `@kition/sdk/embed` 0.1.0, in the Kition SDK 0.1.0 ([getting the SDK](../getting-the-sdk.md)) |
+| Package | `@kition/sdk/embed` 0.1.1, in the Kition SDK 0.1.1 ([getting the SDK](../getting-the-sdk.md)) |
 | Capability set | [`KitEmbed 1.3`](../sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), and EM31 (1.8); every member a minor version added is optional, so an older page works unchanged |
 | Protocols | [Kit UI protocol](ui-protocol.md) `kition-kit-ui/1` to the kit |
 | License | Apache-2.0 |
@@ -295,7 +295,7 @@ as `error` events after.
 | --- | --- |
 | `FRAME_SANDBOX` | `allow-scripts allow-same-origin allow-forms allow-downloads allow-popups` |
 | `FRAME_ALLOW` | `clipboard-read; clipboard-write; fullscreen` |
-| `EMBED_VERSION` | `0.1.0`, as hosts are told it |
+| `EMBED_VERSION` | `0.1.1`, as hosts are told it |
 | `EMBED_CAPABILITY_SETS` | `['KitModel 1.0', 'KitObjectModel 1.0', 'KitEmbed 1.3']`, sent to the kit as `capabilitySets` (what the kit relies on from its host) |
 
 ### Drafts and agents (`KitEmbed 1.3`)

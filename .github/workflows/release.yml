@@ -193,6 +193,19 @@ jobs:
             for (const kit of require("./published-kits.json")) {
               if (!modules[kit]?.repository) { console.error(`modules.json names no repository of ${kit}`); process.exit(1) }
             }'
+      # The SDK's kit registry (packages/script/kits, bundled in @kition/sdk) registers the schemas of
+      # the kit packages this release targets: the lock's pins, downloaded with their integrity.
+      # Without a lock (a rehearsal without kition_commit), the packages its modules name.
+      - name: The kit registry matches the kit packages
+        env:
+          BUNDLE: ${{ steps.target.outputs.bundle }}
+        run: |
+          set -euo pipefail
+          if [ "$BUNDLE" = true ]; then
+            node tools/check-kit-registry.mjs --lock target/lock/kits.lock.json
+          else
+            node tools/check-kit-registry.mjs
+          fi
       - uses: actions/upload-artifact@v4
         if: steps.target.outputs.bundle == 'true'
         with:

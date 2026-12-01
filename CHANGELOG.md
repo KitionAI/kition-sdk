@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.1.1
+
+- The kit registry matches the kits' 0.1.0 schemas. `@kition/sdk/script/kits/<kit>` registered
+  older schemas than the kit packages `@kition/<kit>@0.1.0` (schema version 2 to 8 where the kits
+  declare 1); each module now registers its package's `model/schema.json` and names that package
+  on its third line, and `tools/check-kit-registry.mjs` (CI and the release) fails when they differ.
 - `@kition/sdk/editor/styles.css`: the ribbon gallery's classes are `.kui-ribbon-gallery` and
   `.kui-ribbon-gallery-item` (were `.kui-gallery` and `.kui-gallery-item`, the class names of
   Tessera's Gallery, which they clipped to 60 px high and 92 px wide). A kit that undid those rules

@@ -86,7 +86,7 @@ try {
     writeFileSync(schemaFile, schema.text)
     const out = join(sdkRoot, 'packages/script/kits', `${kit}.ts`)
     const generated = join(scratch, `${kit}.ts`)
-    execFileSync(process.execPath, [join(here, 'generate-kit.mjs'), '--schema', schemaFile, '--package', packageDir, '--name', name, '--out', generated], {
+    execFileSync(process.execPath, [join(here, 'generate-kit.mjs'), '--schema', schemaFile, '--package', packageDir, '--name', name, '--out', generated, '--from', `${pinned.scope ?? '@kition'}/${kit}@${pinned.version} ${pinned.commit}`], {
       stdio: 'inherit',
     })
     const text = readFileSync(generated, 'utf8')
