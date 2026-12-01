@@ -678,13 +678,17 @@ foreign lease in that color. Hovering it or attempting the edit shows the holder
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
-| `host/leaseAcquire` | kit to host | `{ scope, ttl? }` | `{ lease }` |
+| `host/leaseAcquire` | kit to host | `{ scope, ttl?, permission? }` | `{ lease }` |
 | `host/leaseRelease` | kit to host | `{ scope }` | `{}` |
 | `host/leases` | kit to host | `{}` | `{ leases }` |
 | `lease/changed` | host to kit (notification) | `{ leases }` | |
 
 - `host/leaseAcquire` takes or renews the lease; `ttl` (milliseconds) is a
-  hint for how long one renewal lasts. `lease` is `null` when there is
+  hint for how long one renewal lasts. `permission` names the right required by
+  the guarded command. It defaults to `edit`. For `comment`, an editor or a read-only
+  session with `document.comments.canComment` may acquire the lease. The host
+  can refuse acquisition, and the kit applies its command permissions when running the edit.
+  `lease` is `null` when there is
   nobody to coordinate with (the document is not co-edited, or the host is
   offline): the kit goes ahead. A refusal is
   an error whose `data.reason` is `held` (another session holds a colliding
@@ -706,8 +710,8 @@ foreign lease in that color. Hovering it or attempting the edit shows the holder
   takes no leases: only its merge reaches the document.
 
 `@kition/sdk/editor`'s `kitLeases(host)`, `useLeases()`, and `useLease(scope)` do
-the kit's side; with a host that does not serve `lease`, every acquire is
-granted with no lease. For agent steps, `useKitSession`'s `agentLeaseScope`
+the kit's side. With a host that does not serve `lease`, permitted edits proceed
+without acquiring one. For agent steps, `useKitSession`'s `agentLeaseScope`
 option names each step's scope (a kit asks its engine, for example a
 `leaseScope` extra declared in `kit.json`), and the session takes and
 releases it, refuses held ones, and refuses a step that edits without a lease
@@ -715,7 +719,16 @@ of its own while another session holds the whole document (`*`).
 
 For a person's object edit, `withObjectLease(host, scope, edit)` starts the callback after
 acquisition, shows the holder through the host on refusal, and releases the acquired lease when
-the callback settles. A null scope runs text input without acquiring a lease.
+the callback settles. A null scope still checks permission and runs text input without a lease.
+
+For a command declared in `kit.json` under `collaboration.comments.commands`, pass
+the comment permission when guarding its thread. For example, a reply can run as
+`withObjectLease(host, scope, reply, { permission: 'comment' })`, where
+`scope` is `thread:${objectId}`. The store returned by `kitLeases(host)` or
+`useLeases()` accepts `acquire(scope, { permission: 'comment', ttl: 5000 })`.
+`useLease(scope, 'comment')` binds the permission for its `acquire(ttl?)` callback.
+`useKitSession` selects the permission for an agent step from the declared comment
+commands and uses comment permission for a commenter's Undo and Redo.
 
 ## 7d. Drafts (capability `draft`)
 

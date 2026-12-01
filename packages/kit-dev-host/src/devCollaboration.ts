@@ -1,4 +1,5 @@
 import { KitRpcError, personColor, type KitLease, type KitPeerPresenceInput } from '@kition/kit-host'
+import { leaseAllowed, type KitDocumentInit, type LeaseOptions } from '@kition/kit-ui-protocol'
 
 const SELF = 'dev-person'
 
@@ -19,13 +20,13 @@ export class DevCollaboration {
   }
 
   /** Leases taken through this editor end when its connection does. */
-  session(readOnly: boolean, changed: (list: KitLease[]) => void) {
+  session(access: Pick<KitDocumentInit, 'readOnly' | 'comments'>, changed: (list: KitLease[]) => void) {
     const mine = new Map<string, KitLease>()
     const list = () => [...this.leases, ...mine.values()]
     return {
       list,
-      acquire: ({ scope }: { scope: string }) => {
-        if (readOnly) throw new KitRpcError(-32000, 'The document is read-only', { reason: 'read-only' })
+      acquire: ({ scope, permission }: { scope: string } & LeaseOptions) => {
+        if (!leaseAllowed(access, permission)) throw new KitRpcError(-32000, 'The document is read-only', { reason: 'read-only' })
         const held = this.leases.find(l => !l.holder.self && (scope === l.scope || scope === '*' || l.scope === '*'))
         if (held) throw new KitRpcError(-32000, 'The scope is held', { reason: 'held', lease: held })
         const lease = { scope, holder: { principalId: SELF, name: 'Developer', self: true, color: personColor(SELF, this.colors) } }

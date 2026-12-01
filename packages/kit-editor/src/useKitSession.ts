@@ -13,12 +13,12 @@ import type { KitCommand, KitModuleManifest } from './engine/kitModule'
 import { useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
 import { agentCommands, notAllowed, refusedStep, uiState } from './uiConfig'
-import { READ_ONLY_REASON, commentCommands, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
+import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
 import { KitModelError, type ModelErrorData } from './engine/kitModel'
 import { KitEngineRefusal, KitParamsError, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
-import { kitLeases, type KitLeases, type LeaseOutcome } from './lease'
+import { kitLeases, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
 
@@ -169,18 +169,17 @@ export function leaseHeldRefusal(command: string, step: number, scope: string, h
  * lease is released when it ends, however it ends. Without a scope, a step that edits is refused
  * while another session holds the whole document.
  */
-export async function withAgentLease<T>(leases: KitLeases, scope: string, mutates: boolean, ttl: number | undefined, step: () => Promise<T>, refuse: (scope: string, holder: KitLease['holder'] | null) => Error): Promise<T> {
+export async function withAgentLease<T>(leases: KitLeases, scope: string, mutates: boolean, options: LeaseOptions | number | undefined, step: () => Promise<T>, refuse: (scope: string, holder: KitLease['holder'] | null) => Error): Promise<T> {
   if (!scope) {
     const whole = mutates ? leases.list().find((lease) => !lease.holder.self && lease.scope === '*') : undefined
     if (whole) throw refuse('*', whole.holder)
     return step()
   }
-  const outcome = await leases.acquire(scope, ttl)
+  const outcome = await leases.acquire(scope, options)
   if (!outcome.granted) {
     // Narrowed by hand: kits may build this source with strict mode off, where `granted` does not narrow.
     const refused = outcome as Extract<LeaseOutcome, { granted: false }>
-    // A read-only session's step runs into the session's own refusal, which says why.
-    if (refused.reason === 'read-only') return step()
+    if (refused.reason === 'read-only') throw new KitRpcError(-32000, 'The host refused the lease as read-only', { reason: READ_ONLY_REASON })
     throw refuse(scope, refused.holder)
   }
   try {
@@ -197,7 +196,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   // A commenter (`document.comments.canComment` on a read-only document) runs the kit's comment commands.
   const canComment = readOnly && host.init.document.comments?.canComment === true
   const commentList = manifest.commentCommands
-  const comments = useMemo(() => commentCommands(commentList, canComment), [canComment, commentList])
+  const declaredComments = useMemo(() => commentCommands(commentList, true), [commentList])
+  const comments = useMemo(() => canComment ? declaredComments : new Set<string>(), [canComment, declaredComments])
   const session = useKitDocument(host.files, manifest, path, true, describe, { readOnly, canComment, followFile: options.followFile, viewState: options.viewState, quietGestures: options.quietGestures })
   const { doc, failure } = session
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
@@ -589,7 +589,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         scope = ''
       }
       const mutates = menus.current.commands?.get(command)?.mutates ?? true
-      return withAgentLease(leases, scope, mutates, latestOptions.current.agentLeaseTtl, step, (held, holder) => {
+      const ttl = latestOptions.current.agentLeaseTtl
+      const comment = declaredComments.has(command) || commenterHistory(command, comments) !== null
+      return withAgentLease(leases, scope, mutates, comment ? { permission: 'comment', ttl } : ttl, step, (held, holder) => {
         // The person hears of the agent's edit not made; a host's own change is the host's to report.
         if (by.by === 'agent') host.notify({ level: 'warning', title: strings('agentLeaseHeld', { name: holder?.name || strings('someone') }) })
         return leaseHeldRefusal(command, index, held, holder)
@@ -727,7 +729,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       stopFileChanged()
       stopHeld()
     }
-  }, [comments, edited, edits, host, manifest.kitId, menusFor, path, readOnly, run, skipUnchanged, strings])
+  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, path, readOnly, run, skipUnchanged, strings])
 
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
   return { ...session, run, editedBy, comments }

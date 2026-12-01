@@ -336,6 +336,14 @@ export type ModelErrorData = { code: 'invalid-op' | 'not-found' | 'invalid-value
  */
 export type KitLease = { scope: string; holder: { principalId: string; name: string; self: boolean; color?: string } }
 
+/** The permission required by the command taking the lease. Omission means an ordinary edit. */
+export type LeasePermission = 'edit' | 'comment'
+export type LeaseOptions = { permission?: LeasePermission; ttl?: number }
+
+export function leaseAllowed(document: { readOnly?: boolean; comments?: { canComment?: boolean } | null }, permission: LeasePermission = 'edit') {
+  return document.readOnly !== true || (permission === 'comment' && document.comments?.canComment === true)
+}
+
 /** `error.data.reason` of a refused `host/leaseAcquire`: another session holds the scope (its lease in `data.lease`). */
 export const LEASE_HELD_REASON = 'held'
 
@@ -1079,7 +1087,7 @@ export type KitToHost = {
    * closes (capability `lease`, section 7b). `lease` is `null` when there is nobody to coordinate
    * with (the document is not co-edited, or the host is offline): the kit goes ahead.
    */
-  'host/leaseAcquire': [{ scope: string; ttl?: number }, { lease: KitLease | null }]
+  'host/leaseAcquire': [{ scope: string } & LeaseOptions, { lease: KitLease | null }]
   'host/leaseRelease': [{ scope: string }, Record<string, never>]
   /** The document's leases now (capability `lease`). */
   'host/leases': [Record<string, never>, { leases: KitLease[] }]

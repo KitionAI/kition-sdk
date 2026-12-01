@@ -500,7 +500,7 @@ export function startDevHost(options: DevHostOptions = {}) {
     const file = files.get(path)!
     const search = new URLSearchParams(location.search)
     const access = roleInit(search.get('role'), { id: search.get('me') || DEV_PERSON.id, name: search.get('name') || DEV_PERSON.name })
-    leaseSession = servesLeases ? collaboration.session(access.readOnly === true, list => connection?.leasesChanged(list)) : undefined
+    leaseSession = servesLeases ? collaboration.session(access, list => connection?.leasesChanged(list)) : undefined
     const kept = history.handlers()
     try {
       connection = await mountKit(frame, {

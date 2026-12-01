@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The default document and session Wasm macros now forward live exports and
+  touched-object queries to the kit's replica. Thread lease helpers accept
+  `{ permission: 'comment' }` for editors and people with comment access.
+
 - The editor browser gate exercises guarded plans with the built SDK worker and
   Slide WASM. It can also verify the worker and engine in a packaged Slide editor.
 

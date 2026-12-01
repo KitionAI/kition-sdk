@@ -6,15 +6,14 @@
  * hears every lease of the document, so it can show what someone else is editing and refuse to
  * edit it, before anyone has to wait for a refusal.
  *
- * With a host that does not serve `lease` (no co-editing), every acquire is granted with no lease:
- * there is nobody to coordinate with.
+ * With a host that does not serve `lease`, permitted edits proceed without a lease.
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { colourOf, KitRpcError, LEASE_HELD_REASON, parseLease, type KitLease } from '@kition/kit-ui-protocol'
+import { colourOf, KitRpcError, LEASE_HELD_REASON, leaseAllowed, parseLease, type KitLease, type LeaseOptions, type LeasePermission } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
 import { useKitEditor } from './editor'
 
-export type { KitLease }
+export type { KitLease, LeaseOptions, LeasePermission }
 
 /**
  * What `acquire` answers: granted (`lease` null when nobody is there to coordinate with, which
@@ -32,7 +31,8 @@ export type KitLeases = {
   subscribe: (listener: () => void) => () => void
   /** The lease another session holds on a scope colliding with `scope`, if any. */
   heldByOther: (scope: string) => KitLease | null
-  acquire: (scope: string, ttl?: number) => Promise<LeaseOutcome>
+  /** Defaults to an edit lease. A number sets the renewal TTL in milliseconds. */
+  acquire: (scope: string | null, options?: number | LeaseOptions) => Promise<LeaseOutcome>
   release: (scope: string) => Promise<void>
 }
 
@@ -52,6 +52,11 @@ const stores = new WeakMap<HostConnection, KitLeases>()
 function validLeases(value: unknown): KitLease[] {
   if (!Array.isArray(value)) return EMPTY
   return value.map(parseLease).filter((lease): lease is KitLease => lease !== null)
+}
+
+function mayAcquire(host: HostConnection, permission?: LeasePermission) {
+  const document = host.init.document
+  return leaseAllowed({ readOnly: host.readOnly || document.readOnly, comments: document.comments }, permission)
 }
 
 function make(host: HostConnection): KitLeases {
@@ -84,11 +89,15 @@ function make(host: HostConnection): KitLeases {
       return () => listeners.delete(listener)
     },
     heldByOther: (scope) => leaseHeldByOther(leases, scope),
-    acquire: async (scope, ttl) => {
-      if (host.readOnly) return { granted: false, reason: 'read-only', holder: null }
-      if (!available) return { granted: true, lease: null }
+    acquire: async (scope, options) => {
+      const request = typeof options === 'number' ? { ttl: options } : options
+      if (!mayAcquire(host, request?.permission)) return { granted: false, reason: 'read-only', holder: null }
+      if (scope === null || !available) return { granted: true, lease: null }
       try {
-        const { lease } = await host.peer.request('host/leaseAcquire', ttl === undefined ? { scope } : { scope, ttl })
+        const params: { scope: string } & LeaseOptions = { scope }
+        if (request?.ttl !== undefined) params.ttl = request.ttl
+        if (request?.permission === 'comment') params.permission = 'comment'
+        const { lease } = await host.peer.request('host/leaseAcquire', params)
         return { granted: true, lease: parseLease(lease) }
       } catch (error) {
         const data = error instanceof KitRpcError ? (error.data as { reason?: unknown; lease?: KitLease } | undefined) : undefined
@@ -124,26 +133,26 @@ export function useLeases(): KitLeases & { leases: KitLease[] } {
  * scope), `mine` whether this session does; `acquire` and `release` act on it. `scope` null
  * (nothing to coordinate) is never held.
  */
-export function useLease(scope: string | null) {
+export function useLease(scope: string | null, permission: LeasePermission = 'edit') {
   const { leases, acquire, release } = useLeases()
   const heldBy = scope ? (leaseHeldByOther(leases, scope)?.holder ?? null) : null
   const mine = scope ? leases.some((lease) => lease.holder.self && lease.scope === scope) : false
-  const take = useCallback((ttl?: number) => (scope ? acquire(scope, ttl) : Promise.resolve<LeaseOutcome>({ granted: true, lease: null })), [acquire, scope])
+  const take = useCallback((ttl?: number) => acquire(scope || null, { permission, ttl }), [acquire, scope, permission])
   const drop = useCallback(() => (scope ? release(scope) : Promise.resolve()), [release, scope])
   return { heldBy, mine, acquire: take, release: drop }
 }
 
 /** Runs one object edit while the session holds its lease. A refusal tells the person who has it.
  * A null scope is plain text input and uses no lease. */
-export async function withObjectLease(host: HostConnection, scope: string | null, edit: () => void | Promise<void>): Promise<LeaseOutcome> {
-  if (host.readOnly) return { granted: false, reason: 'read-only', holder: null }
+export async function withObjectLease(host: HostConnection, scope: string | null, edit: () => void | Promise<void>, options?: LeaseOptions): Promise<LeaseOutcome> {
+  if (!mayAcquire(host, options?.permission)) return { granted: false, reason: 'read-only', holder: null }
   if (scope === null) {
     await edit()
     return { granted: true, lease: null }
   }
   const leases = kitLeases(host)
   const known = leases.heldByOther(scope)
-  const outcome: LeaseOutcome = known ? { granted: false, reason: 'held', holder: known.holder } : await leases.acquire(scope)
+  const outcome: LeaseOutcome = known ? { granted: false, reason: 'held', holder: known.holder } : await leases.acquire(scope, options)
   if (!outcome.granted) {
     if (outcome.reason === 'held') {
       const { holder } = outcome
