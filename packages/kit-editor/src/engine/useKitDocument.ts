@@ -569,6 +569,13 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       return docRef.current
     }
     return {
+      liveExport: () => ordered(() => opened().liveExport(), true),
+      liveUpdate: (request: Parameters<KitEngine['liveUpdate']>[0]) => ordered(async () => {
+        const open = opened()
+        const damage = await open.liveUpdate(request)
+        if (docRef.current === open) refresh()
+        return damage
+      }, true),
       version: () => opened().replicaVersion(),
       exportChanges: (since: ArrayBuffer) => opened().replicaExport(since),
       importChanges: async (changes: ArrayBuffer, blobs: ArrayBuffer) => {

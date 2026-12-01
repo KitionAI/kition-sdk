@@ -178,3 +178,32 @@ describe('opening with the stored replica (UI-R1)', () => {
     fake.unreadable = false
   })
 })
+
+describe('ordered live editing', () => {
+  it('passes the submitted prefix and media, and restores the selection with the kit after a remote change', async () => {
+    const events: unknown[] = []
+    const { doc, calls } = engine({
+      exportChanges: () => new Uint8Array(), importChanges: () => 'null',
+      startLive: (seq) => { events.push(seq) },
+      exportLive: () => new Uint8Array([7, 8]),
+      blobs: () => new Uint8Array([4]),
+      receiveLive: (seq, bytes) => { events.push([seq, ...bytes]); return '{"kind":"full"}' },
+      acceptLive: (seq, bytes) => { events.push([seq, ...bytes]) },
+      editorState: () => '{"anchor":2,"focus":4}',
+      restoreEditorState: (saved) => { events.push(saved) },
+    })
+    await open()
+    await handle({ method: 'liveStart', seq: 8 })
+    const answer = (await handle({ method: 'liveExport' })).value as { changes: ArrayBuffer; blobs: ArrayBuffer }
+    expect([...new Uint8Array(answer.changes)]).toEqual([7, 8])
+    expect([...new Uint8Array(answer.blobs)]).toEqual([4])
+    await handle({ method: 'liveAccept', seq: 9, changes: answer.changes })
+    const change = await handle({ method: 'liveReceive', seq: 10, changes: changes(), blobs: answer.blobs })
+    expect(change.value).toMatchObject({ damage: { kind: 'full' }, info: { liveEditing: true } })
+    expect(calls).toContainEqual(['addBlobs', [4]])
+    expect(events).toEqual([8n, [9n, 7, 8], [10n, 7, 8], '{"anchor":2,"focus":4}'])
+    await expect(handle({ method: 'liveStart', seq: -1 })).rejects.toThrow('invalid live sequence')
+    delete doc.startLive
+    await expect(handle({ method: 'liveStart', seq: 0 })).rejects.toThrow('no live replica')
+  })
+})

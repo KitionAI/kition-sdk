@@ -154,6 +154,11 @@ export interface KitModuleDocument {
    */
   modelDescribe?(): string
   modelBatch?(request: string): string
+  /** Ordered edits on the active replica. An empty export has zero bytes. */
+  startLive?(seq: bigint): void
+  exportLive?(): Uint8Array
+  receiveLive?(seq: bigint, changes: Uint8Array): string
+  acceptLive?(seq: bigint, changes: Uint8Array): void
   /**
    * A draft's changes taken in as one undo step of the person, recorded with `origin`
    * (`[kind, principal, label]`; the editor passes the draft's agent origin, kind `agent`):

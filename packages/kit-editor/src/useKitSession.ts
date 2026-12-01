@@ -331,7 +331,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // `check`: `document/check` answers the engine's diagnostics (none from an engine without them).
       // `context`: agent steps run in an editor state of the agent's own, with their call context.
       // `changes`: the replica's version and what changed since one (`ai/version`, `ai/changes`).
-      host.opened([...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']), ...(doc.info.context ? ['context'] : []), ...(doc.info.changes ? ['changes'] : []), ...(doc.info.premises ? ['premises'] : [])])
+      host.opened([...(host.replica && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []), ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']), ...(doc.info.context ? ['context'] : []), ...(doc.info.changes ? ['changes'] : []), ...(doc.info.premises ? ['premises'] : [])])
     } else if (failure) {
       answered.current = true
       host.failed(new Error(failure))
@@ -363,6 +363,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     host.peer.notify('document/schema', { reads: schemaReads, newestAuthor })
   }, [host, newestAuthor, schemaReads])
 
+  const screenVersion = doc?.info.replica?.join(',')
+
   // The replica's version after every edit that moved it (capability `replica`); a document just
   // opened starts from the version it opened with.
   useEffect(() => {
@@ -373,7 +375,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     heardVersion.current = { doc, version }
     if (heard.doc !== doc || !bytes || version === heard.version) return
     host.peer.notify('replica/changed', { version: bytes.slice().buffer })
-  }, [doc, host, revision])
+  }, [doc, host, revision, screenVersion])
 
   useEffect(() => {
     const { peer } = host
@@ -692,6 +694,18 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       if (typeof params?.version === 'string') void latest.current.holdFile(params.version)
     })
     if (host.replica) {
+      if (host.init.capabilities.includes('live-editing')) {
+        peer.handle('replica/liveStart', async ({ seq }) => {
+          await latest.current.replica.liveUpdate({ method: 'liveStart', seq })
+          return {}
+        })
+        peer.handle('replica/liveExport', () => latest.current.replica.liveExport())
+        peer.handle('replica/liveReceive', async (params) => ({ damage: await latest.current.replica.liveUpdate({ ...params, method: 'liveReceive' }) }))
+        peer.handle('replica/liveAccept', async ({ seq, changes }) => {
+          await latest.current.replica.liveUpdate({ method: 'liveAccept', seq, changes })
+          return {}
+        })
+      }
       peer.handle('replica/version', async () => ({ version: await latest.current.replica.version() }))
       peer.handle('replica/export', ({ since }) => latest.current.replica.exportChanges(since))
       peer.handle('replica/import', async ({ changes, blobs }) => ({ damage: await latest.current.replica.importChanges(changes, blobs) }))

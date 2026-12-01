@@ -180,7 +180,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput'])
+const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'startLive', 'exportLive', 'receiveLive', 'acceptLive'])
 
 /** The replica's version when followed and made: asking an engine without one would make it. */
 function replicaVersion(open: KitModuleDocument) {
@@ -190,6 +190,11 @@ function replicaVersion(open: KitModuleDocument) {
   } catch {
     return null
   }
+}
+
+function supportsLive(doc: KitModuleDocument): doc is KitModuleDocument & Required<Pick<KitModuleDocument, 'startLive' | 'exportLive' | 'receiveLive' | 'acceptLive'>> {
+  return typeof doc.importChanges === 'function' && typeof doc.exportChanges === 'function' &&
+    typeof doc.startLive === 'function' && typeof doc.exportLive === 'function' && typeof doc.receiveLive === 'function' && typeof doc.acceptLive === 'function'
 }
 
 /** The SDK's replica member `name`, or an error naming it. */
@@ -293,6 +298,7 @@ function info(open: KitModuleDocument, refresh = false): KitEngineInfo {
 function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
   const inspected = JSON.parse(open.inspect()) as Record<string, unknown>
   return {
+    ...(supportsLive(open) ? { liveEditing: true } : {}),
     replica: replicaVersion(open),
     width: open.width,
     height: open.height,
@@ -833,6 +839,37 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // Another replica's changes may be a newer kit's (M5a).
       schema = readSchema(open) ?? schema
       return { value: { damage, info: sent(info(open)) } }
+    }
+    case 'liveExport':
+    case 'liveStart':
+    case 'liveReceive':
+    case 'liveAccept': {
+      const open = opened()
+      if (!supportsLive(open)) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the engine has no live replica')
+      if (request.method === 'liveExport') {
+        const changes = open.exportLive()
+        const blobs = changes.length && (open.blobsSince || open.blobs) ? replicaBlobsSince(open, new Uint8Array()) : new Uint8Array()
+        return { value: { changes: changes.buffer, blobs: blobs.buffer }, transfer: [changes.buffer, blobs.buffer] }
+      }
+      if (!Number.isSafeInteger(request.seq) || request.seq < 0) throw new KitParamsError('invalid live sequence', [{ path: 'seq', message: 'expected a nonnegative safe integer' }])
+      const seq = BigInt(request.seq)
+      let damage: unknown = null
+      if (request.method === 'liveStart') open.startLive(seq)
+      else if (request.method === 'liveAccept') open.acceptLive(seq, new Uint8Array(request.changes))
+      else {
+        if (request.blobs.byteLength) member(open, 'addBlobs')(new Uint8Array(request.blobs))
+        let saved: string | undefined
+        try {
+          if (open.restoreEditorState) saved = open.editorState?.()
+        } catch { /* The kit can still follow the change in its own import. */ }
+        damage = JSON.parse(open.receiveLive(seq, new Uint8Array(request.changes)))
+        // The kit understands the positions in its saved selection and how its content moved.
+        if (saved && saved !== 'null') {
+          try { open.restoreEditorState?.(saved) } catch { /* Its selected object may have been deleted. */ }
+        }
+        schema = readSchema(open) ?? schema
+      }
+      return { value: { damage, info: sent(info(open, true)) } }
     }
     case 'replicaDocId':
       return { value: replicaDocId(opened()) }

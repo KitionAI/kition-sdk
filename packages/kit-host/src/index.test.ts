@@ -1143,3 +1143,31 @@ describe('mountKit with files', () => {
     connection.close()
   })
 })
+
+it('negotiates live-editing on both sides and carries the exact export through acknowledgement', async () => {
+  for (const [offer, support] of [[false, true], [true, false], [true, true]]) {
+    const calls: unknown[] = []
+    const frame = fakeFrame((port) => {
+      const kit: KitSidePeer = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', ({ capabilities }) => {
+        expect(capabilities.includes('live-editing')).toBe(offer)
+        return { kit: { id: 'kit.test', version: '1' }, capabilities: support ? ['replica', 'live-editing'] : ['replica'] }
+      })
+      kit.handle('replica/liveStart', ({ seq }) => { calls.push(seq); return {} })
+      kit.handle('replica/liveExport', () => ({ changes: new Uint8Array([5, 9]).buffer, blobs: new ArrayBuffer(0) }))
+      kit.handle('replica/liveAccept', ({ seq, changes }) => { calls.push([seq, ...new Uint8Array(changes)]); return {} })
+      kit.handle('replica/liveReceive', ({ seq }) => ({ damage: seq }))
+    })
+    const connection = await mountKit(frame, { origin: '*', host: { name: 'host', version: '1' }, document: { path: 'a', name: 'a' },
+      theme, locale: 'en-US', shortcuts: [], liveEditing: offer, handlers: handlers({ replicaRead: () => null, replicaWrite: () => {} }) })
+    if (offer && support) {
+      const live = connection.live!
+      await live.start(40)
+      const { changes, blobs } = await live.export()
+      await live.accept(41, changes)
+      expect(await live.receive(42, changes, blobs)).toEqual({ damage: 42 })
+      expect(calls).toEqual([40, [41, 5, 9]])
+    } else expect(connection.live).toBeUndefined()
+    connection.close()
+  }
+})

@@ -42,6 +42,7 @@ export type KitEngineInfo = {
   changes?: boolean
   /** The engine answers kit-defined premise reads for the live editor. */
   premises?: boolean
+  liveEditing?: boolean
   /**
    * The schema version the engine's replica reads and the newest one its changes were written
    * under (KitModel rule M5a), read when the document opens and after imports; absent or
@@ -97,6 +98,10 @@ export type KitEngineRequest =
   | { method: 'replicaVersion' }
   | { method: 'replicaExport'; since: ArrayBuffer }
   | { method: 'replicaImport'; changes: ArrayBuffer; blobs: ArrayBuffer }
+  | { method: 'liveExport' }
+  | { method: 'liveStart'; seq: number }
+  | { method: 'liveReceive'; seq: number; changes: ArrayBuffer; blobs: ArrayBuffer }
+  | { method: 'liveAccept'; seq: number; changes: ArrayBuffer }
   | { method: 'replicaDocId' }
   | { method: 'replicaMerge'; changes: ArrayBuffer; blobs: ArrayBuffer; origin: Origin }
   | { method: 'replicaCompare'; changes: ArrayBuffer }
@@ -330,6 +335,16 @@ export class KitEngine {
   /** Imports another replica's changes (and their blobs) into the document; answers the damage. */
   async replicaImport(changes: ArrayBuffer, blobs: ArrayBuffer) {
     const { damage, info } = (await this.call({ method: 'replicaImport', changes, blobs })) as { damage: unknown; info: KitEngineInfo }
+    this.info = info
+    return damage
+  }
+
+  async liveExport() {
+    return (await this.call({ method: 'liveExport' })) as { changes: ArrayBuffer; blobs: ArrayBuffer }
+  }
+
+  async liveUpdate(request: Extract<KitEngineRequest, { method: 'liveStart' | 'liveReceive' | 'liveAccept' }>) {
+    const { damage, info } = (await this.call(request)) as { damage: unknown; info: KitEngineInfo }
     this.info = info
     return damage
   }

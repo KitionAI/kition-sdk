@@ -287,6 +287,8 @@ export type MountOptions = {
   ui?: KitUiConfig
   /** The capability sets the host serves (`ui/initialize` `capabilitySets`), such as `KitCollab 1.0`. */
   capabilitySets?: string[]
+  /** Offer ordered co-editing for a document with a stored replica. */
+  liveEditing?: boolean
   handlers: KitHostHandlers
   /**
    * Serves KitFiles 1.2 (`files/*`, protocol section 7g): the host's storage, the kit manifest's
@@ -376,6 +378,13 @@ export type KitConnection = {
     merge: (origin: DraftOrigin, schema?: object) => Promise<{ merged: boolean; summary: DraftSummary }>
     discard: () => Promise<DraftInfo>
   }
+  /** Available when both parties negotiated live-editing. */
+  live?: {
+    start(seq: number): Promise<void>
+    export(): Promise<{ changes: ArrayBuffer; blobs: ArrayBuffer }>
+    receive(seq: number, changes: ArrayBuffer, blobs: ArrayBuffer): Promise<{ damage: unknown }>
+    accept(seq: number, changes: ArrayBuffer): Promise<void>
+  }
   /** The document's KDM replica, when the kit declares the `replica` capability. */
   replica: {
     version: () => Promise<ArrayBuffer>
@@ -446,6 +455,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   const checkpoints = replicas ? handlers.checkpoints : undefined
   const served = { agent: handlers.openAgent, 'pick-file': handlers.pick, replica: replicas, checkpoints, 'view-state': handlers.viewState, customize: handlers.customize, lease: handlers.leases, presence: handlers.presence }
   const capabilities = Object.entries(served).filter(([, handler]) => handler).map(([name]) => name)
+  if (replicas && options.liveEditing) capabilities.push('live-editing')
   if (handlers.generate) capabilities.push('generate')
   if (handlers.open) capabilities.push('open-file')
   if (handlers.openUrl) capabilities.push('open-url')
@@ -691,7 +701,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
         (info) => {
           if (current?.peer !== peer) return
           finish()
-          resolve(connection(peer, info, files))
+          resolve(connection(peer, info, files, capabilities.includes('live-editing')))
         },
         (error: unknown) => {
           if (current?.peer !== peer) return
@@ -707,7 +717,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   })
 }
 
-function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilities: string[] }, files: KitFileSession | null): KitConnection {
+function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilities: string[] }, files: KitFileSession | null, liveOffered: boolean): KitConnection {
   return {
     kit: info.kit,
     capabilities: info.capabilities,
@@ -765,6 +775,12 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
       merge: (origin, schema) => peer.request('draft/merge', schema ? { origin, schema } : { origin }),
       discard: () => peer.request('draft/discard', {}),
     },
+    ...(liveOffered && info.capabilities.includes('live-editing') ? { live: {
+      start: async (seq: number) => { await peer.request('replica/liveStart', { seq }) },
+      export: () => peer.request('replica/liveExport', {}),
+      receive: (seq: number, changes: ArrayBuffer, blobs: ArrayBuffer) => peer.request('replica/liveReceive', { seq, changes, blobs }),
+      accept: async (seq: number, changes: ArrayBuffer) => { await peer.request('replica/liveAccept', { seq, changes }) },
+    } } : {}),
     replica: {
       version: async () => (await peer.request('replica/version', {})).version,
       exportChanges: (since) => peer.request('replica/export', { since }),

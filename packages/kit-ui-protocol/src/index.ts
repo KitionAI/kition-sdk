@@ -977,6 +977,10 @@ export type HostToKit = {
   'draft/discard': [Record<string, never>, DraftInfo]
   /** The editor's elements and their state (section 9). */
   'ui/elements': [Record<string, never>, KitUiElement[]]
+  'replica/liveStart': [{ seq: number }, Record<string, never>]
+  'replica/liveExport': [Record<string, never>, { changes: ArrayBuffer; blobs: ArrayBuffer }]
+  'replica/liveReceive': [{ seq: number; changes: ArrayBuffer; blobs: ArrayBuffer }, { damage: unknown }]
+  'replica/liveAccept': [{ seq: number; changes: ArrayBuffer }, Record<string, never>]
   'replica/version': [Record<string, never>, { version: ArrayBuffer }]
   'replica/export': [{ since: ArrayBuffer }, { changes: ArrayBuffer; blobs: ArrayBuffer }]
   /** `damage` is what went stale on screen, as the kit's engine reports it. */
