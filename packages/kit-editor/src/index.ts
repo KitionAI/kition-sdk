@@ -175,7 +175,7 @@ export type { KitCheckpointErrorReason, KitViewStateErrorReason } from '@kition/
 export type { KitChange, KitDocumentOptions, KitRefresh, KitRepaint, KitRepaints, KitRunOptions } from './engine/useKitDocument'
 export { RESERVED_SHORTCUTS, bindableShortcut, commandForShortcut, commandShortcuts, shortcutMatches, type CtrlShortcuts } from './engine/kitShortcuts'
 export { oneInFlight } from './oneInFlight'
-export { kitLeases, leaseHeldByOther, scopesCollide, useLease, useLeases, type KitLease, type KitLeases, type LeaseOutcome } from './lease'
+export { kitLeases, leaseHeldByOther, scopesCollide, useLease, useLeases, withObjectLease, type KitLease, type KitLeases, type LeaseOutcome } from './lease'
 export { drawPresence, kitPresence, peerColor, remoteCarets, remoteSelections, usePresence, useRemoteCarets, useRemoteSelections, PRESENCE_INTERVAL_MS, type KitPeerPresence, type KitPresence, type KitPresenceCaret, type KitPresenceStore, type PresenceRect, type RemoteCaret, type RemoteSelection } from './presence'
 export { commentMarkers, useCommentAnchors, type CommentAnchorsOptions, type CommentMarkerPlace, type CommentMarkerRect } from './useCommentAnchors'
 export { CommentsButton, orphansOf, threadsOf, useComments, useFrameComments, type CommentAnchor, type CommentsController, type CommentsOptions } from './useComments'

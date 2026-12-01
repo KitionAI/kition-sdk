@@ -2,7 +2,7 @@
 import { KitPeer, KitRpcError, LEASE_HELD_REASON, type HostPeer, type KitLease, type KitSidePeer } from '@kition/kit-ui-protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { HostConnection } from './host'
-import { kitLeases, leaseHeldByOther, scopesCollide } from './lease'
+import { kitLeases, leaseHeldByOther, scopesCollide, withObjectLease } from './lease'
 
 const alice: KitLease = { scope: 'layer-1', holder: { principalId: 'p1', name: 'Alice', self: false } }
 const mine: KitLease = { scope: 'layer-2', holder: { principalId: 'p2', name: 'Bob', self: true } }
@@ -73,4 +73,26 @@ describe('kitLeases', () => {
     host.notify('lease/changed', { leases: [] })
     await vi.waitFor(() => expect(leases.list()).toEqual([]))
   })
+})
+
+it('guards the object edit, shows the holder, releases on failure, and lets typing through without a lease', async () => {
+  const { kit, host } = connection(['lease'])
+  kit.notify = vi.fn()
+  const calls: string[] = []
+  host.handle('host/leases', () => ({ leases: [] }))
+  host.handle('host/leaseAcquire', ({ scope }) => {
+    calls.push('take ' + scope)
+    if (scope === alice.scope) throw new KitRpcError(-32000, 'held', { reason: LEASE_HELD_REASON, lease: alice })
+    return { lease: mine }
+  })
+  host.handle('host/leaseRelease', ({ scope }) => { calls.push('release ' + scope); return {} })
+  const edit = () => { calls.push('edit') }
+  expect(await withObjectLease(kit, alice.scope, edit)).toEqual({ granted: false, reason: 'held', holder: alice.holder })
+  expect(kit.notify).toHaveBeenCalledWith({ level: 'info', title: 'Alice is editing this object' })
+  await expect(withObjectLease(kit, mine.scope, () => { throw new Error('edit failed') })).rejects.toThrow('edit failed')
+  await withObjectLease(kit, mine.scope, edit)
+  await withObjectLease(kit, null, () => { calls.push('type') })
+  expect(calls).toEqual(['take layer-1', 'take layer-2', 'release layer-2', 'take layer-2', 'edit', 'release layer-2', 'type'])
+  kit.peer.close()
+  host.close()
 })

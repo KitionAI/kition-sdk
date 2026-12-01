@@ -132,3 +132,26 @@ export function useLease(scope: string | null) {
   const drop = useCallback(() => (scope ? release(scope) : Promise.resolve()), [release, scope])
   return { heldBy, mine, acquire: take, release: drop }
 }
+
+/** Runs one object edit while the session holds its lease. A refusal tells the person who has it.
+ * A null scope is plain text input and uses no lease. */
+export async function withObjectLease(host: HostConnection, scope: string | null, edit: () => void | Promise<void>): Promise<LeaseOutcome> {
+  if (host.readOnly) return { granted: false, reason: 'read-only', holder: null }
+  if (scope === null) {
+    await edit()
+    return { granted: true, lease: null }
+  }
+  const leases = kitLeases(host)
+  const known = leases.heldByOther(scope)
+  const outcome: LeaseOutcome = known ? { granted: false, reason: 'held', holder: known.holder } : await leases.acquire(scope)
+  if (!outcome.granted) {
+    if (outcome.reason === 'held') host.notify({ level: 'info', title: outcome.holder ? `${outcome.holder.name} is editing this object` : 'This object is being edited' })
+    return outcome
+  }
+  try {
+    await edit()
+    return outcome
+  } finally {
+    if (outcome.lease) await leases.release(scope)
+  }
+}
