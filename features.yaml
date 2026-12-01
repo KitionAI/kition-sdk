@@ -1417,6 +1417,7 @@ features:
       - regressions/issue-editor-takes-over-basis
       - regressions/issue-editor-state-after-own-run
       - regressions/issue-live-plan-state
+      - regressions/issue-live-plan-reopen
       - sdk.gateway.page/unit
       - sdk.gateway.page/e2e
     since: "2026-11-16"

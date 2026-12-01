@@ -86,3 +86,21 @@ the family, the license) after the package's own text; `--check` compares withou
 `tools/public-packages.test.mjs` fails when they are out of date. npm shows these READMEs away from
 GitHub, so their links are absolute. The kit packages' READMEs are written by
 `tools/kit-npm-package.mjs` from the same data ([distribution](sdk/distribution.md#kit-packages-and-the-kit-index)).
+
+## Verifying guarded plans in a linked Slide editor
+
+The linked SDK exports compiled files from `packages/sdk/dist`. Build that package
+from the intended checkout before building the Slide editor. With the existing
+Slide WASM in place, the web bundle can be rebuilt on its own.
+
+```sh
+# From the SDK checkout, with Kition and Slide in sibling directories.
+pnpm --filter @kition/sdk build
+KITION_LINK=1 KITION_SDK="$PWD" KITION_SDK_REPO="$PWD" ../kition/scripts/build-kit-ui.sh slide --ui-only
+pnpm test:editor:plan ../kition/public/kits/slide-ui
+```
+
+Run the last command on the installed editor directory to check the assets that
+will serve agent calls. It launches Chromium and exercises the worker with that
+package’s Slide WASM. With no directory argument it checks the built SDK worker
+against the engine from `@kition/slide@0.1.0`.

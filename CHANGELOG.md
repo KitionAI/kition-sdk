@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The editor browser gate exercises guarded plans with the built SDK worker and
+  Slide WASM. It can also verify the worker and engine in a packaged Slide editor.
+
 - Hosts and kit editors share a 20-color collaborator palette. Presence
   carries text ranges, and leases carry the holder's color. A kit can draw
   remote carets, name flags, selections and held objects by supplying its
