@@ -18,9 +18,9 @@ import { ExportButton, useExport, type ExportOptions } from '../useExport'
 import { usePrint } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
-import { CommandPalette, FrameFindContext, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey, type PropertiesOptions } from '../shellHabits'
+import { CommandPalette, FrameFindContext, FrameShortcutsContext, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey, type PropertiesOptions } from '../shellHabits'
 import { ConfirmProvider } from '@kition/tessera/ui'
-import { cededKeys, sharedShortcutLabel, SHARED_KEYS } from '../sharedKeys'
+import { cededKeys, sharedShortcutLabel, SHARED_KEYS, type KitOwnKey } from '../sharedKeys'
 import { shortcutMatches } from '../engine/kitShortcuts'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
 import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
@@ -97,6 +97,11 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
    */
   frameKeys?: readonly KitFrameKey[]
   /**
+   * Keys the kit's own editor code handles (not its engine commands): the frame cedes the shared
+   * keys among them (CM-T4). Declared in kit.json `ui.keys`, where `check-common` reads them.
+   */
+  ownKeys?: readonly KitOwnKey[]
+  /**
    * More rows for the list of keyboard shortcuts (CM-S8): the kit's tool letters and gestures, by
    * group, so the one list holds every key.
    */
@@ -109,6 +114,7 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
 /** A key the kit binds at the frame (`frameKeys`). */
 export type KitFrameKey = { key: string; run: () => void; inFields?: boolean }
 const NO_FRAME_KEYS: readonly KitFrameKey[] = []
+const NO_OWN_KEYS: readonly KitOwnKey[] = []
 
 /** A row the kit adds to the list of keyboard shortcuts. */
 export type KitShortcutRow = { group: string; label: string; keys: readonly string[] }
@@ -371,13 +377,13 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, ownKeys = NO_OWN_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
   // open the export dialog and print through the host; the keys are the frame's.
   const exporter = useExport(exportOptions)
-  const printer = usePrint()
+  const printer = usePrint(shell.hiddenCommands)
   const { opens } = editor
   const exportAvailable = exporter.available
   const openExport = exporter.open
@@ -395,7 +401,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   useEffect(() => (startsComments ? opens?.('comment.add', startNew) : undefined), [opens, startNew, startsComments])
   // Find (CM-S7), Properties (CM-S10), the command palette and the list of shortcuts (CM-S8).
   const finder = useFind(findOptions)
-  const properties = useProperties(propertiesOptions)
+  const properties = useProperties(propertiesOptions, shell.hiddenCommands)
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const findAvailable = finder.available
@@ -410,7 +416,10 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   // kit's, and that action has no key here (its row, its button and the list of shortcuts reach it).
   const mac = isMac()
   const { hiddenCommands, ctrlShortcuts, zoomKeys = 'commands' } = shell
-  const ceded = useMemo(() => cededKeys(editor.commands, { mac, ctrl: ctrlShortcuts, hidden: hiddenCommands }), [ctrlShortcuts, editor.commands, hiddenCommands, mac])
+  // The kit's keys: its commands', its `kit:` menu rows', its frame keys' and those its own code handles.
+  const kitRowKeys = useMemo(() => tabs.flatMap((item) => item.menu?.rows ?? []).filter((row) => row.command.startsWith('kit:') && row.shortcut).map((row) => ({ key: row.shortcut as string, label: row.label })), [tabs])
+  const allOwn = useMemo(() => [...ownKeys, ...kitRowKeys, ...kitFrameKeys.map((item) => item.key)], [kitFrameKeys, kitRowKeys, ownKeys])
+  const ceded = useMemo(() => cededKeys(editor.commands, { mac, ctrl: ctrlShortcuts, hidden: hiddenCommands, own: allOwn }), [allOwn, ctrlShortcuts, editor.commands, hiddenCommands, mac])
   /** Which shared actions this kit has, by the shared key's id. */
   const has: Record<string, boolean> = {
     palette: true,
@@ -441,6 +450,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   )
   /** The shared keys this kit's commands hold, for the shared editor test (`data-ceded-keys`). */
   const cededList = SHARED_KEYS.filter((key) => has[key.id] && cededHere(key.id) && !(key.offMac && mac)).map((key) => key.shortcut).join(' ')
+  const shortcutsControl = useMemo(() => ({ show: () => setShortcuts(true) }), [])
   // The list of shortcuts is in More once the kit's commands have keys (CM-S8).
   const keyed = editor.commands.some((command) => Boolean(command.shortcut))
   const kitKeys = shell.onKeyDown
@@ -579,6 +589,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
       <FrameDisplayContext.Provider value={display}>
       <FrameCommentsContext.Provider value={comments}>
       <FrameFindContext.Provider value={finder}>
+      <FrameShortcutsContext.Provider value={shortcutsControl}>
       <ConfirmProvider>
       <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} fieldKeys={fieldKeys} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
         <div className="kui-frame-body">
@@ -595,9 +606,10 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
         {properties.dialog}
         {printer.dialog}
         {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
-        {shortcuts ? <ShortcutsDialog frame={frameKeys} kit={kitShortcuts} onClose={() => setShortcuts(false)} /> : null}
+        {shortcuts ? <ShortcutsDialog frame={frameKeys} kit={kitShortcuts} {...(shell.hiddenCommands ? { hidden: shell.hiddenCommands } : {})} onClose={() => setShortcuts(false)} /> : null}
       </ShellFrame>
       </ConfirmProvider>
+      </FrameShortcutsContext.Provider>
       </FrameFindContext.Provider>
       </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>

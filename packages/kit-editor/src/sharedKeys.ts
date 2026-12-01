@@ -50,14 +50,32 @@ export function sharedShortcutLabel(key: SharedKey, mac: boolean) {
 }
 
 /**
- * The shared keys a kit command holds on this platform (CM-T4), by the shared key's id, each with
- * the command that keeps it. `hidden` commands (a browser cannot run them) hold no key.
+ * A key the kit's own editor code handles, not one of its engine commands (CM-T4): the frame cedes
+ * it like a command's. A string is a key on every platform; `platform` limits it to the Mac or to
+ * the others. A kit declares them in kit.json `ui.keys` and passes them to the frame (`ownKeys`).
  */
-export function cededKeys(commands: readonly KitCommand[], options: { mac: boolean; ctrl?: CtrlShortcuts; hidden?: (id: string) => boolean }): Map<string, KitCommand> {
+export type KitOwnKey = string | { key: string; platform?: 'mac' | 'other'; label?: string }
+
+/** The own keys that hold on this platform, as commands the shortcut matcher reads. */
+export function ownKeyCommands(keys: readonly KitOwnKey[], mac: boolean): KitCommand[] {
+  return keys.flatMap((entry) => {
+    const { key, platform, label } = typeof entry === 'string' ? { key: entry, platform: undefined, label: undefined } : entry
+    if ((platform === 'mac' && !mac) || (platform === 'other' && mac)) return []
+    return [{ id: `kit:${key}`, title: label ?? key, description: null, group: 'kit', mutates: false, enabled: true, menu: [], shortcut: key }]
+  })
+}
+
+/**
+ * The shared keys a kit holds on this platform (CM-T4), by the shared key's id, each with the
+ * command that keeps it: its engine commands, its `kit:` menu rows' keys and the keys its own
+ * editor code handles (`own`). `hidden` commands (a browser cannot run them) hold no key.
+ */
+export function cededKeys(commands: readonly KitCommand[], options: { mac: boolean; ctrl?: CtrlShortcuts; hidden?: (id: string) => boolean; own?: readonly KitOwnKey[] }): Map<string, KitCommand> {
   const ceded = new Map<string, KitCommand>()
+  const all = [...commands, ...ownKeyCommands(options.own ?? [], options.mac)]
   for (const key of SHARED_KEYS) {
     if (key.offMac && options.mac) continue
-    const others = commands.filter((command) => !key.commands.includes(command.id) && !options.hidden?.(command.id))
+    const others = all.filter((command) => !key.commands.includes(command.id) && !options.hidden?.(command.id))
     const holder = commandForShortcut(others, keyEventOf(key.shortcut, options.mac), options.mac, options.ctrl ?? 'control')
     if (holder) ceded.set(key.id, holder)
   }

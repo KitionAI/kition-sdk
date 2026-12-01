@@ -399,8 +399,15 @@ Requirements:
 
   ```json
   "common": "1.0",
-  "commonExempt": [{ "rule": "CM-S7", "reason": "No text content to search" }]
+  "commonExempt": [{ "rule": "CM-S7", "reason": "No text content to search" }],
+  "commonOwn": [{ "command": "file.exportFrame", "reason": "Puts the current frame into the project as a still" }]
   ```
+
+  `commonOwn` lists commands that make a product of the kit's own rather than
+  copy a common command (CM-F1), each with its reason; `ui.keys` lists the keys
+  the kit's editor code handles itself, as kits write keys (`"Cmd+L"`) or
+  `{ "key", "platform": "mac" | "other", "reason" }`, which the editor frame
+  cedes (CM-T4) when the kit passes them as `ownKeys`.
 
 ## Manifest for engine contract 2
 

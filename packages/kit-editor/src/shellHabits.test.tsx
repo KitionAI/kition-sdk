@@ -474,3 +474,53 @@ describe('properties in the frame (CM-S10, round 6)', () => {
     expect(text).toContain('Model space extents')
   })
 })
+
+describe('round 7: keys the kit keeps, the live shortcut list, hidden commands', () => {
+  it('cedes the keys the kit code handles (ownKeys, per platform) and its kit: rows, and lists live bindings only', async () => {
+    const { catalogTabs } = await import('./frame/menus')
+    const fake = fakeEditor([command('file.save', { title: 'Save', menu: ['File'], shortcut: 'Cmd+S' }), command('file.print', { title: 'Print', menu: ['File'] }), command('file.properties', { menu: ['File'] })])
+    ;(fake.editor.host as { kitFiles: { canPrint: boolean } }).kitFiles.canPrint = true
+    const tabs = catalogTabs([{ path: ['View'], label: 'Outline', command: 'kit:outline', shortcut: 'Cmd+Shift+P' }])
+    const hidden = (id: string) => id === 'file.save' || id === 'file.print' || id === 'file.properties'
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={tabs} ownKeys={['Cmd+Shift+E', { key: 'Cmd+F', platform: 'mac' }]} hiddenCommands={hidden}>
+          <div />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    // Off a Mac (jsdom), the Mac-only own key holds nothing; the kit: row keeps the palette key.
+    expect(document.querySelector('.kui-app')?.getAttribute('data-ceded-keys')).toBe('Cmd+Shift+P')
+    expect(fake.editor.opens).not.toHaveBeenCalledWith('file.print', expect.any(Function))
+    expect(fake.editor.opens).not.toHaveBeenCalledWith('file.properties', expect.any(Function))
+    const { shortcutGroups } = await import('./shellHabits')
+    expect(shortcutGroups(fake.editor.commands, (english) => english, [], 'Editor', [], undefined, (item) => !hidden(item.id))).toEqual([])
+  })
+
+  it('opens the list of shortcuts from the kit (useFrameShortcuts)', async () => {
+    const { useFrameShortcuts } = await import('./shellHabits')
+    let control: { show: () => void } | null = null
+    function Help() {
+      control = useFrameShortcuts()
+      return null
+    }
+    render(
+      <KitEditorProvider editor={fakeEditor([command('format.bold', { title: 'Bold', menu: ['Format'], shortcut: 'Cmd+B' })]).editor}>
+        <EditorFrame tabs={[]}>
+          <Help />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    act(() => control!.show())
+    expect(byTestId('k-shortcuts')).not.toBeNull()
+  })
+})
+
+describe('own keys per platform (CM-T4)', () => {
+  it('cedes a Mac-only key on a Mac and an off-Mac key elsewhere', async () => {
+    const { cededKeys } = await import('./sharedKeys')
+    const own = [{ key: 'Cmd+F', platform: 'mac' as const }, { key: 'Cmd+G', platform: 'other' as const }]
+    expect([...cededKeys([], { mac: true, own }).keys()]).toEqual(['find'])
+    expect([...cededKeys([], { mac: false, own }).keys()]).toEqual(['findNext'])
+  })
+})

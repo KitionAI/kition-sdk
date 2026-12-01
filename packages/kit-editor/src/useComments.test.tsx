@@ -171,7 +171,8 @@ describe('comments in the editor frame (CM-C)', () => {
       set.call(field, 'Shorter, please')
       field.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    // Enter breaks the line in a comment; Mod+Enter sends it (CM-C9).
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, metaKey: true, bubbles: true })))
     await flush()
     expect(fake.run).toHaveBeenCalledWith('comment.add', { body: 'Shorter, please', author: 'user:me', name: 'Robin' })
   })
@@ -221,5 +222,61 @@ describe('comment options of the kit', () => {
     expect(document.querySelector('[data-testid="k-comments-panel"] textarea')).toBeNull()
     expect(document.body.textContent).toContain('Select where the comment goes first')
     expect(fake.run).not.toHaveBeenCalledWith('comment.add', expect.anything())
+  })
+})
+
+describe('comments, round 7', () => {
+  it('does not read the threads during a drag, and reads them once after a pause', async () => {
+    const fake = fakeEditor()
+    const session = fake.editor.session as unknown as { change: { revision: number; gesture?: boolean } }
+    function Frame({ revision, gesture }: { revision: number; gesture: boolean }) {
+      session.change = { revision, gesture }
+      return (
+        <KitEditorProvider editor={fake.editor}>
+          <EditorFrame tabs={[]}>
+            <Markers />
+          </EditorFrame>
+        </KitEditorProvider>
+      )
+    }
+    const div = document.createElement('div')
+    document.body.append(div)
+    const root = createRoot(div)
+    act(() => root.render(<Frame revision={1} gesture={false} />))
+    await flush()
+    const reads = () => fake.query.mock.calls.filter((call) => call[0] === 'comment.list').length
+    const first = reads()
+    for (let step = 2; step < 6; step += 1) act(() => root.render(<Frame revision={step} gesture={true} />))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)))
+    expect(reads()).toBe(first)
+    act(() => root.render(<Frame revision={6} gesture={false} />))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)))
+    expect(reads()).toBe(first + 1)
+    act(() => root.unmount())
+    div.remove()
+  })
+
+  it("lets the kit's marker show the thread itself, without opening the panel", async () => {
+    const fake = fakeEditor()
+    let comments: ReturnType<typeof useFrameComments> = null
+    function Reader() {
+      comments = useFrameComments()
+      return null
+    }
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} commentOptions={{ markers: 'kit', filters: ['open', 'mine'] }}>
+          <Reader />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    const props = comments!.markerProps('t1', { rects: [{ x: 1, y: 2, width: 3, height: 4 }] })!
+    expect(typeof props.renderThread).toBe('function')
+    expect(props.rects).toEqual([{ x: 1, y: 2, width: 3, height: 4 }])
+    act(() => props.onPress!({} as never))
+    expect(byTestId('k-comments-panel')).toBeNull()
+    expect(fake.run).toHaveBeenCalledWith('comment.goto', { id: 't1' })
+    expect(comments!.panelProps.filters).toEqual(['open', 'mine'])
   })
 })

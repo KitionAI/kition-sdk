@@ -27,6 +27,8 @@ export type FileMenuOptions = {
   menu?: string
   /** The kit's own rows, between Out and About the file. */
   own?: readonly FileMenuRow[]
+  /** Commands the kit never shows (the frame's `hiddenCommands`): their rows are not there. */
+  hidden?: (command: string) => boolean
 }
 
 /** The groups of the File menu in order (CM-S1): each row's id, its label's key, and its shortcut. */
@@ -53,10 +55,10 @@ const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?
  * The labels are the shared strings in the host's locale (CM-T1); a row shows its shared key unless
  * a command of the kit holds it on this platform (CM-T4).
  */
-export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu = 'File', own = [] }: FileMenuOptions = {}): MenuRow[] {
+export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu = 'File', own = [], hidden }: FileMenuOptions = {}): MenuRow[] {
   const ceded = cededKeys([...editor.byId.values()], { mac: isMac() })
   const has = (id: string) => {
-    if (!editor.byId.has(id)) return false
+    if (!editor.byId.has(id) || hidden?.(id)) return false
     if (id === 'file.export') return (editor.host.exports?.length ?? 0) > 0 && editor.host.permissions?.export !== false
     if (id === 'file.print') return editor.host.kitFiles?.canPrint === true
     return true
@@ -80,7 +82,7 @@ export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu 
  */
 export function fileTab(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, options: Omit<FileMenuOptions, 'menu'> & Omit<MenuTree, 'rows'> = {}): FrameTab {
   const { own, ...tree } = options
-  return { id: 'File', label: editor.t('commonFile'), menu: { ...tree, rows: fileMenu(editor, { menu: 'File', ...(own ? { own } : {}) }) } }
+  return { id: 'File', label: editor.t('commonFile'), menu: { ...tree, rows: fileMenu(editor, { menu: 'File', ...(own ? { own } : {}), ...(tree.hidden ? { hidden: (command: string) => tree.hidden!({ path: ['File'], label: command, command }) } : {}) }) } }
 }
 
 /**
@@ -90,11 +92,11 @@ export function fileTab(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, options:
  * `copies` first, then the kit's own); one without prints at once. `available` is false when the
  * engine has no `file.print` or the host does not print.
  */
-export function usePrint() {
+export function usePrint(hidden?: (command: string) => boolean) {
   const editor = useKitEditor()
   const { host } = editor
   const command = editor.byId.get('file.print')
-  const available = command !== undefined && host.kitFiles?.canPrint === true
+  const available = command !== undefined && host.kitFiles?.canPrint === true && !hidden?.('file.print')
   const [asking, setAsking] = useState(false)
   const print = useCallback(
     async (params: Record<string, unknown> = {}) => {

@@ -29,7 +29,8 @@ export const COMMON_COMMANDS = {
   'file.saveCopy': { rule: 'CM-F6', params: ['path'] },
   'file.print': { rule: 'CM-F15', params: ['pages', 'copies'] },
   'file.properties': { rule: 'CM-S10', params: ['set'] },
-  'file.import': { rule: '§3', params: ['path'] },
+  // A format's own parameters (`format`, `base64` for bytes given inline) are allowed (§3).
+  'file.import': { rule: '§3', params: ['path'], open: true },
   'comment.add': { rule: 'CM-C2', params: ['body', 'anchor', 'author', 'name'] },
   'comment.reply': { rule: 'CM-C2', params: ['id', 'body', 'author', 'name'] },
   'comment.edit': { rule: 'CM-C2', params: ['id', 'comment', 'body', 'author', 'name'] },
@@ -132,11 +133,16 @@ const normalKey = (shortcut) => {
  * The shared keys a command of the kit holds (CM-T4): there the kit's command keeps the key and the
  * shared action has none. Answers `{ shortcut, label, command, platforms }` for each.
  */
-export function cededSharedKeys(commands) {
+export function cededSharedKeys(commands, own = []) {
   const found = []
+  // The keys the kit's editor code handles (kit.json `ui.keys`) hold like commands' keys.
+  const keyed = [
+    ...commands,
+    ...own.map((entry) => (typeof entry === 'string' ? { id: `kit:${entry}`, shortcut: entry } : { id: `kit:${entry.key}`, shortcut: entry.key, platform: entry.platform })),
+  ]
   for (const key of SHARED_KEYS) {
-    const holder = commands.find((command) => !key.commands.includes(command.id) && [command.shortcut, ...(command.moreShortcuts ?? [])].some((bound) => bound && !RESERVED.has(normalKey(bound)) && normalKey(bound) === normalKey(key.shortcut)))
-    if (holder) found.push({ shortcut: key.offMac ? 'Ctrl+H' : key.shortcut, label: key.label, command: holder.id, platforms: key.offMac ? 'off a Mac' : 'every platform' })
+    const holder = keyed.find((command) => !key.commands.includes(command.id) && [command.shortcut, ...(command.moreShortcuts ?? [])].some((bound) => bound && !RESERVED.has(normalKey(bound)) && normalKey(bound) === normalKey(key.shortcut)))
+    if (holder) found.push({ shortcut: key.offMac ? 'Ctrl+H' : key.shortcut, label: key.label, command: holder.id, platforms: key.offMac ? 'off a Mac' : holder.platform === 'mac' ? 'on a Mac' : holder.platform === 'other' ? 'off a Mac' : 'every platform' })
   }
   return found
 }
@@ -177,6 +183,9 @@ export function parameterFormats(node) {
   const match = text.match(/(?:^|[.;]\s+)Formats:\s*([A-Za-z0-9]+(?:\s*,\s*[A-Za-z0-9]+)*)/)
   return match ? match[1].split(',').map((item) => item.trim().toLowerCase()) : null
 }
+
+/** Ids that only fix the format or the scope of `file.export`: copies, whatever `commonOwn` says (CM-F1). */
+const FIXED_COPY = /^file\.export(Pdf|Png|Svg|Csv|Html|Epub|Image|Bytes|Jpg|Jpeg|Gif|Mp4|Video|Audio|Media|Movie|Lottie|FramesPdf)$/
 
 /** The sentence of a `format` that is not required because the path's extension decides (CM-F2). */
 export const PATH_DECIDES = "Without it the path's extension decides."
@@ -263,6 +272,17 @@ function sharedStrings(repo) {
     if (keys.length) found.push(`web/src/${relative} (${[...new Set(keys)].join(', ')})`)
   })
   return found
+}
+
+/** Default author names in the kit's sources (`author: 'Kition Doc User'`): CM-C5 gives none (a warning). */
+function defaultAuthors(repo) {
+  const found = []
+  for (const root of ['crates', 'web/src']) {
+    walk(path.join(repo, root), (file, relative) => {
+      for (const match of fs.readFileSync(file, 'utf8').matchAll(/\b(?:author|name)\b[^\n]{0,60}?["'`]([A-Z][A-Za-z ]* (?:User|Author)|Presenter|You)["'`]/g)) found.push(`${root}/${relative} ("${match[1]}")`)
+    })
+  }
+  return [...new Set(found)].slice(0, 5)
 }
 
 /** Context menus under `web/src` that draw clipboard rows of their own, not through `clipboardItems` (CM-S4). */
@@ -396,14 +416,19 @@ export async function checkCommon(repo, options = {}) {
     if (!results.has('§3')) note('§3', 'pass')
   }
 
-  // Replaced ids (CM-F1, CM-F6, CM-C2): in the engine's list, and in the sources.
+  // Replaced ids (CM-F1, CM-F6, CM-C2): in the engine's list, and in the sources. A command the
+  // kit lists in `commonOwn` is a product of its own, unless it only fixes a format or a scope.
+  const own = new Set((Array.isArray(manifest.commonOwn) ? manifest.commonOwn : []).filter((entry) => typeof entry?.command === 'string' && typeof entry?.reason === 'string' && entry.reason.trim()).map((entry) => entry.command))
+  const ownProduct = (id) => own.has(id) && !FIXED_COPY.test(id)
+  for (const id of own) if (FIXED_COPY.test(id)) note('CM-F1', 'fail', `commonOwn lists ${id}, which only fixes the format or the scope of file.export: it is a copy, not a product of its own`)
   for (const command of commands ?? []) {
-    const replaced = isReplaced(command.id)
+    const replaced = ownProduct(command.id) ? null : isReplaced(command.id)
     if (replaced) note(replaced.rule, 'fail', `the engine answers ${command.id}: use ${replaced.by}`)
     // A note.* command that writes comment threads (CM-C2, CM-T3).
     if (/^note\./.test(command.id) && /\bcomment/i.test(`${command.title ?? ''} ${command.description ?? ''}`)) note('CM-C2', 'fail', `${command.id} works on comments: comment threads use the comment namespace`)
   }
   for (const [id, files] of replacedInSources(repo)) {
+    if (ownProduct(id)) continue
     const replaced = isReplaced(id)
     note(replaced.rule, 'fail', `${id} is named in ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}: use ${replaced.by}`)
   }
@@ -435,6 +460,8 @@ export async function checkCommon(repo, options = {}) {
         if (notAccepted.length) note('CM-F4', 'fail', `exports lists ${notAccepted.join(', ')}, which file.export's format does not accept`)
         if (notListed.length) note('CM-F4', 'fail', `file.export accepts ${notListed.join(', ')}, which exports does not list`)
       } else note('CM-F4', 'fail', 'file.export\'s "format" lists no enum, so the accepted formats cannot be compared with exports')
+      // `quality` is 1 to 100 in every kit (CM-F2).
+      if (schema.quality && (schema.quality.minimum !== undefined || schema.quality.maximum !== undefined) && !(schema.quality.minimum === 1 && schema.quality.maximum === 100)) note('CM-F2', 'warn', `file.export's "quality" runs ${schema.quality.minimum ?? '?'} to ${schema.quality.maximum ?? '?'}: it is 1 to 100 in every kit`)
       for (const [name, node] of Object.entries(schema)) {
         if (name === 'format') continue
         const formats = parameterFormats(node)
@@ -448,7 +475,7 @@ export async function checkCommon(repo, options = {}) {
 
   // CM-T4: shared keys the kit's commands hold stay theirs; reported as information, never a failure.
   if (commands) {
-    const ceded = cededSharedKeys(commands)
+    const ceded = cededSharedKeys(commands, Array.isArray(manifest.ui?.keys) ? manifest.ui.keys : [])
     note('CM-T4', ceded.length ? 'info' : 'pass')
     for (const key of ceded) note('CM-T4', 'info', `${key.shortcut} is the kit's ${key.command} (${key.platforms}): ${key.label} has no key in this kit`)
     for (const label of unreachableActions(commands, ceded)) note('CM-T4', 'info', `${label} has no key and no other entry in this kit: a person cannot reach it`)
@@ -457,6 +484,10 @@ export async function checkCommon(repo, options = {}) {
   // CM3: no kit-local copy of a shared component (each under the rule of its action).
   for (const copy of localCopies(repo)) note(copy.rule, 'fail', `${copy.file} defines ${copy.names.join(', ')}: use ${copy.shared} (CM3)`)
   for (const rule of ['CM-F7', 'CM-C10', 'CM-S2', 'CM-S7', 'CM-S10']) if (!results.has(rule)) note(rule, 'pass')
+
+  // CM-C5: a comment's author is the host's, and without one the empty name: no kit default.
+  const defaults = defaultAuthors(repo)
+  if (defaults.length) note('CM-C5', 'warn', `a default author name: ${defaults.join('; ')}`)
 
   // CM-T1: the shared strings are the SDK's; a kit catalog that defines one fails.
   const shadowing = sharedStrings(repo)

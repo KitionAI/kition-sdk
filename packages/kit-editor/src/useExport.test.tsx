@@ -10,7 +10,7 @@ import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import type { HostConnection } from './host'
 import type { KitCommand } from './engine/kitModule'
-import { exportFields, exportParams, exportedFiles, parameterFormats, type ExportOptions } from './useExport'
+import { exportFields, exportParams, exportedFiles, parameterFormats, useExport as useExportHook, type ExportOptions } from './useExport'
 import { fileMenu } from './fileMenu'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -396,5 +396,52 @@ describe('round of the pilot kits (export, print, File menu, strings)', () => {
     expect([t('commonExport'), t('title')]).toEqual(['Export…', 'Plan'])
     expect(error.mock.calls[0][0]).toContain('commonExport')
     error.mockRestore()
+  })
+})
+
+describe('export, round 7', () => {
+  it('draws width and height as one size field, numbers as a choice, clearable numbers, and sends them back as numbers', () => {
+    const schema = command('file.export', { format: { type: 'string', required: true }, width: { type: 'integer', default: 1920 }, height: { type: 'integer', default: 1080 }, fps: { type: 'number', enum: [24, 30, 60], default: 30 }, bitrate: { type: 'integer' } })
+    const fields = exportFields(schema, { formats: ['mp4'] })
+    expect(fields.map((field) => [field.name, field.kind])).toEqual([
+      ['size', 'size'],
+      ['fps', 'choice'],
+      ['bitrate', 'number'],
+    ])
+    expect(fields[2]).toMatchObject({ clearable: true })
+    expect(exportParams({ format: 'mp4', fps: '60' }, { fields, command: schema })).toEqual({ format: 'mp4', width: 1920, height: 1080, fps: 60 })
+    expect(exportParams({ format: 'mp4', width: 640, height: 360 }, { fields, command: schema })).toEqual({ format: 'mp4', width: 640, height: 360, fps: 30 })
+  })
+
+  it('opens at a given format, scope and values, with the default scope a function of the moment', () => {
+    const fake = fakeEditor()
+    let controller: ReturnType<typeof import('./useExport').useExport> | null = null
+    function Probe() {
+      controller = useExportHook({ scopes: [{ id: 'page', label: 'Page' }, { id: 'selection', label: 'Selection' }], defaultScope: () => 'selection' })
+      return <>{controller.dialog}</>
+    }
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <Probe />
+      </KitEditorProvider>,
+    )
+    act(() => controller!.open())
+    expect(document.querySelector('[data-testid="k-export-dialog-scope"] [aria-pressed="true"], [data-testid="k-export-dialog-scope"] [aria-checked="true"]')?.textContent).toBe('Selection')
+    act(() => controller!.close())
+    act(() => controller!.open({ format: 'pdf', scope: 'page' }))
+    expect(document.querySelector('[data-testid="k-export-dialog-format"] [aria-pressed="true"], [data-testid="k-export-dialog-format"] [aria-checked="true"]')?.textContent).toBe('PDF')
+  })
+
+  it('stops a running export and writes nothing when the host denies file.export meanwhile', async () => {
+    const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 1 }) })
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    act(() => (fake.editor.host as unknown as { ui: { replace: (config: unknown) => void } }).ui.replace({ ...EMPTY_UI_CONFIG, disable: ['command:file.export'] }))
+    await flush()
+    await flush()
+    expect(fake.invoke).toHaveBeenCalledWith('exportCancel', 1)
+    expect(fake.exportFile).not.toHaveBeenCalled()
   })
 })

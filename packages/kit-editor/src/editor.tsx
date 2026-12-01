@@ -1455,6 +1455,10 @@ export type ZoomControlOptions = {
   onActualSize?: () => void
   testIds?: ZoomControlProps['testIds']
   commands?: 'engine' | 'frame'
+  /** The slider's own range (narrower than `min` and `max`, which typing reaches) and its width. */
+  sliderMin?: number
+  sliderMax?: number
+  sliderWidth?: number | string
 }
 /** The status bar's zoom (CM-S2): zoom out, the slider, zoom in, and the percentage with its menu (Fit is in the menu). */
 const FRAME_ZOOM_PARTS = ['out', 'slider', 'in', 'value'] as const
@@ -1897,6 +1901,9 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
                 {...(zoomControl?.max !== undefined ? { max: zoomControl.max } : {})}
                 {...(zoomControl?.step ? { step: zoomControl.step } : {})}
                 {...(zoomControl?.testIds ? { testIds: zoomControl.testIds } : {})}
+                {...(zoomControl?.sliderMin !== undefined ? { sliderMin: zoomControl.sliderMin } : {})}
+                {...(zoomControl?.sliderMax !== undefined ? { sliderMax: zoomControl.sliderMax } : {})}
+                {...(zoomControl?.sliderWidth !== undefined ? { sliderWidth: zoomControl.sliderWidth } : {})}
                 // A typed zoom gives the keyboard back to the document (its home, or the frame).
                 returnFocus={() => (keyboardHome?.() ?? rootRef.current)?.focus({ preventScroll: true })}
                 menu

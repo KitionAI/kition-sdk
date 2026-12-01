@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileOutputIcon } from '@kition/tessera/icons/react'
-import { ExportDialog, IconButton, readKitStore, toast, writeKitStore, type ExportField, type ExportFormat, type ExportPreview, type ExportScope, type ExportState, type ExportValue } from '@kition/tessera/ui'
+import { ExportDialog, IconButton, readKitStore, toast, writeKitStore, type ExportDialogProps, type ExportField, type ExportFormat, type ExportPreview, type ExportScope, type ExportState, type ExportValue } from '@kition/tessera/ui'
 import type { KitFileStat } from '@kition/kit-ui-protocol'
 import { useKitEditor, type KitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
@@ -55,7 +55,15 @@ export type ExportOptions = {
   /** The kit's scopes, in order, named with its own nouns; none: no scope row. */
   scopes?: readonly ExportScopeOption[]
   /** The scope chosen the first time; the first scope by default. */
-  defaultScope?: string
+  /** The scope chosen the first time (before the person chose one): an id, or a function of the moment (the selection). */
+  defaultScope?: string | (() => string | undefined)
+  /** Buttons beside Export (a render queue's "Add to Queue"), given the format, the scope and the values. */
+  extraActions?: ExportDialogProps['extraActions']
+  /**
+   * Values per format, applied when the person picks that format for the parameters it has no
+   * value for; and a choice value the new format's field does not offer goes back to its default.
+   */
+  formatDefaults?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   /** A picture of the result for the values (with its pixel and byte size), beside the rows. */
   preview?: (value: ExportValue, scope: string | undefined) => ExportPreview | undefined
   /**
@@ -104,9 +112,21 @@ export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, op
   const schema = (command?.schema ?? {}) as Record<string, SchemaNode>
   const phrase = options.phrase ?? ((english: string) => english)
   const fields: ExportField[] = []
+  const numeric = (node: SchemaNode | undefined) => node?.type === 'number' || node?.type === 'integer'
+  // `width` and `height` together are one size field, its two values linked (Tessera's `size`).
+  const sized = numeric(schema.width) && numeric(schema.height)
   for (const [name, node] of Object.entries(schema)) {
     if (ROW_PARAMETERS.has(name) || !node || typeof node !== 'object') continue
     if (name === 'dpi' && 'scale' in schema) continue
+    if (sized && name === 'height') continue
+    if (sized && name === 'width') {
+      const both = { width: schema.width!.default, height: schema.height!.default }
+      const override = options.overrides?.size
+      if (override === null) continue
+      const made = { name: 'size', label: phrase('Size'), kind: 'size', widthName: 'width', heightName: 'height', ...(both.width !== undefined && both.height !== undefined ? { default: both } : {}), ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}) } as ExportField
+      fields.push(override ? ({ ...made, ...override } as ExportField) : made)
+      continue
+    }
     const named = parameterFormats(node.description)
     const formats = named ? named.filter((format) => options.formats.includes(format)) : undefined
     if (formats && !formats.length) continue
@@ -119,8 +139,10 @@ export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, op
     else if (name === 'background' && node.type !== 'boolean') field = { ...base, kind: 'color' }
     // A boolean without a default may be left unset: the engine's own default then holds.
     else if (node.type === 'boolean') field = { ...base, kind: 'boolean', ...(node.default === undefined ? { optional: true } : {}) }
-    else if (Array.isArray(node.enum) && node.enum.every((value) => typeof value === 'string')) field = { ...base, kind: 'choice', options: (node.enum as string[]).map((value) => ({ value, label: phrase(humanize(value)) })) }
-    else if (node.type === 'number' || node.type === 'integer') field = { ...base, kind: 'number', ...limits, ...(node.type === 'integer' ? { step: 1 } : {}) }
+    // A choice of strings or numbers (a frame rate): the dialog holds them as text, `exportParams` gives numbers back.
+    else if (Array.isArray(node.enum) && node.enum.every((value) => typeof value === 'string' || typeof value === 'number')) field = { ...base, ...(node.default !== undefined ? { default: String(node.default) } : {}), kind: 'choice', options: node.enum.map((value) => ({ value: String(value), label: typeof value === 'number' ? String(value) : phrase(humanize(value as string)) })) }
+    // A number with no default and not required may be emptied: the engine's own default holds.
+    else if (numeric(node)) field = { ...base, kind: 'number', ...limits, ...(node.type === 'integer' ? { step: 1 } : {}), ...(node.default === undefined && node.required !== true ? { clearable: true } : {}) }
     else if (node.type === 'string') field = { ...base, kind: 'text' }
     const override = options.overrides?.[base.name]
     if (override === null) continue
@@ -142,13 +164,25 @@ export function exportParams(value: ExportValue, options: { fields: readonly Exp
   Object.assign(params, options.scope?.params?.() ?? {})
   // What the dialog shows is what it sends: a field's value, or the default it shows (CM-F7),
   // but nothing for an optional field left unset.
+  const schema = (options.command?.schema ?? {}) as Record<string, SchemaNode>
   for (const field of options.fields) {
     if (field.formats && !field.formats.includes(value.format)) continue
+    if (field.kind === 'size') {
+      const names = [field.widthName ?? 'width', field.heightName ?? 'height'] as const
+      const shown = (field.default ?? {}) as { width?: unknown; height?: unknown }
+      names.forEach((name, index) => {
+        const given = value[name] ?? (index === 0 ? shown.width : shown.height)
+        if (given !== undefined && given !== null && given !== '') params[name] = given
+      })
+      continue
+    }
     const given = value[field.name]
     if (given !== undefined && given !== null && given !== '') params[field.name] = given
     else if (field.default !== undefined && !(field.kind === 'boolean' && field.optional)) params[field.name] = field.default
+    // A choice of numbers goes back as the number it is.
+    const values = schema[field.name]?.enum
+    if (field.kind === 'choice' && field.name in params && Array.isArray(values)) params[field.name] = values.find((item) => String(item) === String(params[field.name])) ?? params[field.name]
   }
-  const schema = (options.command?.schema ?? {}) as Record<string, unknown>
   if ('scale' in params && !('scale' in schema) && 'dpi' in schema) {
     params.dpi = Number(params.scale) * (options.ppi ?? 72)
     delete params.scale
@@ -238,8 +272,12 @@ function readStored(kit: string): { value: ExportValue; scope?: string } | undef
 export type ExportController = {
   /** Whether the kit exports here: the manifest has `exports`, the engine `file.export`, and the host neither hides nor forbids it. */
   available: boolean
-  /** Opens the export dialog (`file.export` without parameters, Mod+Shift+E, the entries of CM-F9). */
-  open: () => void
+  /**
+   * Opens the export dialog (`file.export` without parameters, Mod+Shift+E, the entries of CM-F9),
+   * with the last values; `format`, `scope` and `values` start it elsewhere (a menu row "Export as
+   * GIF…").
+   */
+  open: (start?: { format?: string; scope?: string; values?: Record<string, unknown> }) => void
   close: () => void
   isOpen: boolean
   /** The dialog, while it is open: render it once, anywhere in the editor. */
@@ -288,15 +326,22 @@ export function useExport(options: ExportOptions = {}): ExportController {
   const [stoppable, setStoppable] = useState(false)
   const running = useRef<AbortController | null>(null)
   useEffect(() => () => running.current?.abort(), [])
+  // The host hides or denies file.export while an export runs: it stops, and nothing is written.
+  const refused = state.hidden || state.denied
+  useEffect(() => {
+    if (refused) running.current?.abort()
+  }, [refused])
 
   const denied = state.denied
-  const open = useCallback(() => {
+  const open = useCallback((start: { format?: string; scope?: string; values?: Record<string, unknown> } = {}) => {
     if (!formats.length || denied) return
     const stored = readStored(kit)
-    const format = stored && formats.some((item) => item.id === stored.value.format) ? stored.value.format : formats[0].id
-    setValue({ ...(stored?.value ?? {}), format })
+    const known = (id: string | undefined) => (id && formats.some((item) => item.id === id) ? id : undefined)
+    const format = known(start.format) ?? known(stored?.value.format) ?? formats[0].id
+    setValue({ ...(stored?.value ?? {}), ...(latest.current.formatDefaults?.[format] ?? {}), ...(start.values ?? {}), format })
     const scopes = (latest.current.scopes ?? []).filter((item) => !item.formats || item.formats.includes(format))
-    const wanted = stored?.scope ?? latest.current.defaultScope
+    const kitDefault = latest.current.defaultScope
+    const wanted = start.scope ?? stored?.scope ?? (typeof kitDefault === 'function' ? kitDefault() : kitDefault)
     setScope(scopes.find((item) => item.id === wanted && !item.disabled)?.id ?? scopes.find((item) => !item.disabled)?.id)
     setStatus({ status: 'idle' })
     setDestination(null)
@@ -389,7 +434,17 @@ export function useExport(options: ExportOptions = {}): ExportController {
         onScopeChange={setScope}
         fields={fieldsOf && typeof fieldsOf === 'function' ? (now: ExportValue, at: string | undefined) => fieldsOf(now, at, made) : made}
         value={value}
-        onChange={(next) => {
+        onChange={(changed) => {
+          let next = changed
+          if (changed.format !== value.format) {
+            // A new format: its own values for what is unset, and a choice it does not offer reset.
+            const adjusted: ExportValue = { ...(latest.current.formatDefaults?.[changed.format] ?? {}), ...changed }
+            const now = fieldsFor(adjusted, scope)
+            for (const field of now) {
+              if (field.kind === 'choice' && adjusted[field.name] !== undefined && !field.options.some((option) => option.value === String(adjusted[field.name]))) delete adjusted[field.name]
+            }
+            next = adjusted
+          }
           setValue(next)
           // A scope the new format does not offer gives way to the first it does.
           const offered = scopesFor(next.format)
@@ -402,6 +457,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
         onExport={() => void exportNow()}
         {...(status.status === 'running' && stoppable ? { onStop: stop } : {})}
         onClose={close}
+        {...(options.extraActions ? { extraActions: options.extraActions } : {})}
         uiId="command:file.export"
         testId={`${editor.testId}-export-dialog`}
       />

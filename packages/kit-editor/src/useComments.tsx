@@ -15,7 +15,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { MessageSquareIcon } from '@kition/tessera/icons/react'
-import { Button, ICON_STROKE, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
+import { Button, CommentThread, ICON_STROKE, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
 import type { KitCommentAnchor, KitShownThread } from '@kition/kit-ui-protocol'
 import { useKitEditor } from './editor'
 import { useUi } from './uiContext'
@@ -42,6 +42,23 @@ export type CommentsOptions = {
   threadMenu?: CommentsPanelProps['threadMenu']
   /** The panel's first filter: `all` by default. */
   defaultFilter?: CommentsPanelProps['defaultFilter']
+  /** The panel's filters (open, resolved, all, mine, unread), the unread threads, its sort and its search. */
+  filters?: CommentsPanelProps['filters']
+  unreadIds?: CommentsPanelProps['unreadIds']
+  sort?: CommentsPanelProps['sort']
+  searchable?: CommentsPanelProps['searchable']
+  /** The document's people, with the reactions and mentions they make possible (CM-C11). */
+  people?: CommentsPanelProps['people']
+  renderReactions?: CommentsPanelProps['renderReactions']
+  renderMentions?: CommentsPanelProps['renderMentions']
+  /** A thread's (or comment's) row double-clicked in the panel or a thread: the kit goes to it. */
+  onActivate?: CommentsPanelProps['onActivate']
+  /**
+   * Who shows a thread when its marker is pressed: `panel` (the default) selects it and opens the
+   * panel; `kit` keeps the panel as it is, and the marker shows the thread beside itself
+   * (`markerProps` gives it `renderThread`).
+   */
+  markers?: 'panel' | 'kit'
 }
 
 /** What `useComments` answers: the threads, the person, the actions, and the props of Tessera's comment components. */
@@ -82,11 +99,16 @@ export type CommentsController = {
   panelProps: CommentsPanelProps
   /** `<CommentThread {...threadProps(id)} />` beside its marker (CM-C9); null for a thread not listed. */
   threadProps: (thread: string) => CommentThreadProps | null
-  /** `<CommentMarker {...markerProps(id)} />` at the thread's anchor (CM-C8), for the kit's threads and the host's. */
-  markerProps: (thread: string) => CommentMarkerProps | null
+  /**
+   * `<CommentMarker {...markerProps(id)} />` at the thread's anchor (CM-C8), for the kit's threads
+   * and the host's; `extra` adds the kit's own props (`rects`, `style`).
+   */
+  markerProps: (thread: string, extra?: Partial<CommentMarkerProps>) => CommentMarkerProps | null
 }
 
 const NO_THREADS: readonly CommentThreadData[] = []
+/** How long the document's changes pause before the threads are read again, ms. */
+const COMMENTS_PAUSE_MS = 120
 const NO_HOST_THREADS: readonly KitShownThread[] = []
 
 const listOf = (answer: unknown): unknown[] => (Array.isArray(answer) ? answer : Array.isArray((answer as { threads?: unknown } | null)?.threads) ? (answer as { threads: unknown[] }).threads : [])
@@ -146,20 +168,29 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const [threads, setThreads] = useState<readonly CommentThreadData[]>(NO_THREADS)
   const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
+  /** The tick the threads were last read for: a new one (an action of the panel) reads at once. */
+  const lastTick = useRef(-1)
   const revision = session.change?.revision
+  // A drag's steps (`change.gesture`) never re-read the threads; its release does, once.
+  const gesture = session.change?.gesture === true
   const query = editor.query
   useEffect(() => {
-    if (!listed || !session.doc) return undefined
+    if (!listed || !session.doc || gesture) return undefined
     let stale = false
-    void query<unknown>('comment.list', {}).then((answer) => {
-      if (stale) return
-      setThreads(answer === null ? NO_THREADS : threadsOf(answer))
-      setOrphans(orphansOf(answer))
-    })
+    // Changes in a quick row (typing) read the threads once they pause.
+    const timer = setTimeout(() => {
+      void query<unknown>('comment.list', {}).then((answer) => {
+        if (stale) return
+        setThreads(answer === null ? NO_THREADS : threadsOf(answer))
+        setOrphans(orphansOf(answer))
+      })
+    }, tick === lastTick.current ? COMMENTS_PAUSE_MS : 0)
+    lastTick.current = tick
     return () => {
       stale = true
+      clearTimeout(timer)
     }
-  }, [listed, query, revision, session.doc, tick])
+  }, [gesture, listed, query, revision, session.doc, tick])
   const refresh = useCallback(() => setTick((value) => value + 1), [])
 
   // A host that keeps threads itself: its threads to mark, the whole list each time.
@@ -252,6 +283,14 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(options.threadActions ? { threadActions: options.threadActions } : {}),
       ...(options.threadMenu ? { threadMenu: options.threadMenu } : {}),
       ...(options.defaultFilter ? { defaultFilter: options.defaultFilter } : {}),
+      ...(options.filters ? { filters: options.filters } : {}),
+      ...(options.unreadIds ? { unreadIds: options.unreadIds } : {}),
+      ...(options.sort ? { sort: options.sort } : {}),
+      ...(options.searchable ? { searchable: options.searchable } : {}),
+      ...(options.people ? { people: options.people } : {}),
+      ...(options.renderReactions ? { renderReactions: options.renderReactions } : {}),
+      ...(options.renderMentions ? { renderMentions: options.renderMentions } : {}),
+      ...(options.onActivate ? { onActivate: options.onActivate } : {}),
       newThread,
       onAdd: (anchor, body) => {
         const { ids, ...rest } = anchor
@@ -266,7 +305,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, options.renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -289,15 +328,19 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...(options.canDelete ? { canDelete: options.canDelete } : {}),
         ...(options.threadActions ? { threadActions: options.threadActions } : {}),
         ...(options.threadMenu ? { threadMenu: options.threadMenu } : {}),
+        ...(options.people ? { people: options.people } : {}),
+        ...(options.renderReactions ? { renderReactions: (comment: CommentData) => options.renderReactions!(thread, comment) } : {}),
+        ...(options.renderMentions ? { renderMentions: options.renderMentions } : {}),
+        ...(options.onActivate ? { onActivate: options.onActivate } : {}),
         ...(formatTime ? { formatTime } : {}),
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, orphaned, remove, reply, resolve, selected, threads],
+    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, options.renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
   )
 
   const markerProps = useCallback(
-    (id: string): CommentMarkerProps | null => {
+    (id: string, extra: Partial<CommentMarkerProps> = {}): CommentMarkerProps | null => {
       const own = threads.find((item) => item.id === id)
       const kept = own ? null : hostThreads.find((item) => item.id === id)
       if (!own && !kept) return null
@@ -310,13 +353,23 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         resolved: own ? own.resolved : kept!.resolved,
         selected: selected === id,
         onPress: () => {
-          setShown(true)
+          // With `markers: 'kit'` the marker shows the thread itself; the panel stays as it is.
+          if (latest.current.markers !== 'kit') setShown(true)
           select(id)
         },
+        ...(latest.current.markers === 'kit' && own
+          ? {
+              renderThread: (close: () => void) => {
+                const props = threadProps(id)
+                return props ? <CommentThread {...props} onClose={close} /> : null
+              },
+            }
+          : {}),
         testId: `${editor.testId}-comment-marker-${id}`,
+        ...extra,
       }
     },
-    [editor.testId, hostThreads, select, selected, threads],
+    [editor.testId, hostThreads, select, selected, threadProps, threads],
   )
 
   const openCount = threads.filter((thread) => !thread.resolved).length

@@ -327,6 +327,29 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   - The development host gives the person an identity (`user:local`, "Local User"; `?me=` and
     `?name=` give another) so a kit's tests can edit and delete their own comments.
 
+- **U16** *More of the frame's options* (stage.14).
+  - Keys: `ownKeys` (from kit.json `ui.keys`) are the keys the kit's own editor code handles;
+    the frame cedes the shared ones among them, for the running platform, as it does for the
+    kit's commands and its `kit:` menu rows' keys. `useFrameShortcuts().show()` opens the list of
+    shortcuts from the kit's own Help row; the list shows the bindings that hold now (no command in
+    `hiddenCommands`, none the host hides or denies). Print… and Properties… follow
+    `hiddenCommands` too; `fileMenu({ hidden })` leaves their rows out.
+  - Comments: `comment.list` is read again once the document's changes pause, never during a
+    drag. `commentOptions` passes `filters`, `unreadIds`, `sort`, `searchable`, `people`,
+    `renderReactions`, `renderMentions` and `onActivate` to Tessera's components, and `markers:
+    'kit'` keeps the panel as it is when a marker is pressed: `markerProps(id, { rects })` then
+    carries `renderThread`, the thread beside the marker. The comment box sends on Mod+Enter.
+  - Export: `exportOptions.defaultScope` may be a function (of the selection),
+    `extraActions` draws buttons beside Export, `formatDefaults` gives each format's own values (a
+    choice the new format does not offer returns to its default); `useExport().open({ format,
+    scope, values })` starts the dialog there. A schema's `width` and `height` are one `size`
+    field; a numeric `enum` is a choice whose value goes back as a number; a number with no default
+    may be cleared. A running export stops, and writes nothing, when the host hides or denies
+    `file.export`. Tessera's `size` field has no presets: a kit offers named sizes through
+    `extraActions` or `formatDefaults`.
+  - Zoom: the frame draws the status bar's zoom control only when it is given `zoom` (with
+    `canvas`); `zoomControl` passes `sliderMin`, `sliderMax` and `sliderWidth`.
+
 ## Upgrading from 0.5.2-stage.41
 
 What changed for a kit editor between `@kitionstage/sdk@0.5.2-stage.41` and the 0.1.1 stage

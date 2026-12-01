@@ -79,7 +79,7 @@ the function.
 | `file.saveCopy` | Writes a copy in the kit's own format; the open document stays where it is | `path` | Kits that offer it |
 | `file.print` | Prints | `pages`, `copies` | Kits with pages |
 | `file.properties` | Reads the file's facts (size, pages, counts) and reads or sets its metadata | `set` | All |
-| `file.import` | Brings another file's content into this one | `path` | Kits that offer it |
+| `file.import` | Brings another file's content into this one | `path`; MAY take the format's own parameters (`format`, `base64` for bytes given inline) | Kits that offer it |
 | `comment.add` | Starts a thread | `body`, `anchor` (default: the selection); MAY take `author` and `name` (CM-C5) | Kits with comments |
 | `comment.reply` | Adds a comment to a thread | `id`, `body`; MAY take `author` and `name` | Kits with comments |
 | `comment.edit` | Changes a comment's text | `id`, `comment`, `body`; MAY take `author` and `name` | Kits with comments |
@@ -138,7 +138,13 @@ shared editor without reading its source:
   one export command, `file.export`. It MUST NOT have `file.exportPdf`,
   `file.exportImage`, `file.exportBytes`, or any other command whose function
   is `file.export` with a fixed format, scope or destination. What such a
-  command did becomes a parameter.
+  command did becomes a parameter. A command that makes a different product
+  of the kit, with its own meaning and settings, is not such a copy: a render
+  queue, a frame exported into the project, a slice or assets export with
+  settings of its own, a package with links and fonts. It keeps its own id
+  and dialog, and the manifest lists it under `commonOwn` with its reason
+  (`{ "command": "file.exportFrame", "reason": "..." }`); an id that only
+  fixes a format or a scope of `file.export` is a copy even when listed.
 - **CM-F2** `file.export` takes these parameters. A kit adds the parameters
   its formats need; a parameter shared by two kits has one name in both.
 
@@ -151,7 +157,7 @@ shared editor without reading its source:
 | `perObject` | boolean | One file per object of `ids` |
 | `scale` | number | Raster scale; `1` is the document's own size |
 | `dpi` | number | Raster resolution, for kits whose documents have a physical size; a kit takes `scale` or `dpi`, and the two describe the same value |
-| `quality` | integer 0–100 | Lossy formats |
+| `quality` | integer 1–100 | Lossy formats; the same range in every kit |
 | `background` | color, or `"transparent"` | Raster and vector pictures |
 
 - **CM-F3** Each parameter's description names the formats it applies to,
@@ -238,7 +244,10 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-C4** A thread whose anchor no longer exists is kept and listed with
   its `quote` and `label`; it is not deleted with the content.
 - **CM-C5** The author of a comment is the identity the host gives (CM-H3).
-  A kit has no author name of its own and no preference for one.
+  A kit has no author name of its own and no preference for one: a comment
+  written by a call that names no author (an agent's, a script's) takes the
+  host's identity when the call carries one, and otherwise an empty name,
+  never a default of the kit's ("<Kit> User").
 - **CM-C6** A kit that writes a file format with threaded comments writes
   replies as replies.
 
@@ -257,8 +266,9 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-C9** Pressing a marker opens the thread (`CommentThread`) beside it
   and scrolls the panel to it. A thread shows each comment's author and time,
   its text, the replies and an input; its actions are reply, edit and delete
-  (the person's own comments), resolve and reopen. Enter sends, Shift+Enter
-  breaks the line, Escape closes.
+  (the person's own comments), resolve and reopen. In the comment box Enter
+  breaks the line and Mod+Enter sends, as does its Send button; Escape
+  closes.
 - **CM-C10** The list of threads is `CommentsPanel`, on the right, with the
   title "Comments" and the count; a filter (open, resolved, all); previous
   and next; and, when empty, one sentence and a "New Comment" button. The
@@ -315,9 +325,11 @@ author, a time, a text, replies, and whether it is resolved.
   shows, by the kit's choice, the last query selected (the default) or an
   empty field (the last query then first in the history). The keys follow
   CM-T4.
-- **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Preferences,
-  when a kit has them, are Mod+comma. The list of keyboard shortcuts is in
-  the frame's More menu and is generated from the kit's commands.
+- **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Mod+comma
+  is the host's (its own preferences); a kit's preferences have no shared
+  key. The list of keyboard shortcuts is in the frame's More menu (a kit's
+  own Help row may open it too) and is generated from the bindings that hold
+  in the kit now: no command the kit or the host hides or denies.
 - **CM-S9** Panels a person navigates with (pages, outline, layers, project)
   are on the left; properties and comments are on the right.
 - **CM-S10** "Properties…" opens `PropertiesDialog`: the facts of the file
@@ -340,10 +352,12 @@ author, a time, a text, replies, and whether it is resolved.
 | `edit.find` | Find… | `search` | Mod+F |
 | `edit.replace` | Replace… | `replace` | Mod+Alt+F |
 
-- **CM-T4** The keys of CM-T1, CM-S2, CM-S7 and CM-S8 are defaults. When a
-  command of the kit binds the same key on the platform the editor runs on
-  (Mod is Cmd on a Mac and Ctrl elsewhere), the kit's command keeps the key
-  and the shared action has no key in that kit; its menu row, its button and
+- **CM-T4** The keys of CM-T1, CM-S2, CM-S7 and CM-S8 are defaults. When the
+  kit binds the same key on the platform the editor runs on (Mod is Cmd on a
+  Mac and Ctrl elsewhere), through a command, a menu row of its own, or its
+  editor's own code (declared in the manifest's `ui.keys`, with `platform`
+  for a key of one platform only), the kit keeps the key and the shared
+  action has no key in that kit; its menu row, its button and
   the list of shortcuts still reach it, and the list shows it without a key.
   The editor decides this from the kit's command list at run time; no
   `commonExempt` entry is needed. A command whose id is the shared action

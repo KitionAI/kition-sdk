@@ -124,6 +124,22 @@ describe('check-common', () => {
     expect(messages).toContain('Find… has no key and no other entry in this kit: a person cannot reach it')
   })
 
+  it('leaves a product of its own alone, still flags a fixed copy, reads ui.keys, warns on quality and default authors (round 7)', async () => {
+    const dir = kit({
+      manifest: { commonOwn: [{ command: 'file.exportFrame', reason: 'Puts a frame into the project' }, { command: 'file.exportPng', reason: 'Quick' }], ui: { keys: [{ key: 'Cmd+Shift+P', platform: 'mac' }] } },
+      commands: [...BASE, command('file.export', { format: { type: 'string', enum: ['png', 'pdf'], required: true }, quality: { type: 'integer', minimum: 0, maximum: 100 } }), command('file.exportFrame'), command('file.exportPng'), command('file.import', { path: { type: 'string' }, base64: { type: 'string' }, format: { type: 'string' } })],
+      files: { 'crates/engine/src/comment.rs': 'let author = "Kition Board User";' },
+    })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    const f1 = report.rules.find((rule) => rule.rule === 'CM-F1').messages
+    expect(f1.some((message) => message.includes('file.exportFrame'))).toBe(false)
+    expect(f1).toContain('commonOwn lists file.exportPng, which only fixes the format or the scope of file.export: it is a copy, not a product of its own')
+    expect(report.rules.find((rule) => rule.rule === 'CM-F2').messages).toContain('file.export\'s "quality" runs 0 to 100: it is 1 to 100 in every kit')
+    expect(report.rules.find((rule) => rule.rule === 'CM-T4').messages).toContain("Cmd+Shift+P is the kit's kit:Cmd+Shift+P (on a Mac): the command palette has no key in this kit")
+    expect(report.rules.find((rule) => rule.rule === 'CM-C5')).toMatchObject({ status: 'warn', messages: ['a default author name: crates/engine/src/comment.rs ("Kition Board User")'] })
+    expect(status(report, '§3')).toBe('pass')
+  })
+
   it('accepts a format the path decides when the description says so (CM-F2)', async () => {
     const free = (description) => [...BASE, command('file.export', { format: { type: 'string', enum: ['png', 'pdf'], description }, path: { type: 'string' } })]
     const decided = kit({ commands: free("png or pdf. Without it the path's extension decides.") })

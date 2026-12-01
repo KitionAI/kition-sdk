@@ -129,6 +129,14 @@ export type FindState = {
 
 export const FrameFindContext = createContext<FindController | null>(null)
 
+/** The editor frame's list of keyboard shortcuts (CM-S8), for a kit's own menu row or Help: `show()` opens it. */
+export const FrameShortcutsContext = createContext<{ show: () => void } | null>(null)
+
+/** The frame's list of keyboard shortcuts: `show()` opens it; `null` outside an `EditorFrame`. */
+export function useFrameShortcuts(): { show: () => void } | null {
+  return useContext(FrameShortcutsContext)
+}
+
 /**
  * The editor frame's find (its `useFind`), for any part of the kit inside the frame: the match
  * (`match`, `count`, `current`), and `show`, `close`, `next`, `previous`, `setQuery` (`''`
@@ -395,11 +403,11 @@ export type PropertiesController = {
  * parameters the command answers `{ facts, metadata }`; Save runs it with `set`, the changed
  * metadata. A read-only document shows the facts and the metadata, and changes nothing.
  */
-export function useProperties(options: PropertiesOptions = {}): PropertiesController {
+export function useProperties(options: PropertiesOptions = {}, hidden?: (command: string) => boolean): PropertiesController {
   const editor = useKitEditor()
   const ui = useUi()
   const { byId, session, t, phrase } = editor
-  const available = byId.has('file.properties') && !ui.state('command:file.properties').hidden
+  const available = byId.has('file.properties') && !ui.state('command:file.properties').hidden && !hidden?.('file.properties')
   const [read, setRead] = useState<ReturnType<typeof propertiesOf> | null>(null)
   const latest = useRef(options)
   latest.current = options
@@ -536,11 +544,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 export type FrameKey = { label: string; shortcut: string; /** The kit's command that holds the key (CM-T4): the action has no key here. */ ceded?: string }
 
 /** The kit's commands with keys, by menu, then the frame's own keys (CM-S8): the list of shortcuts. */
-export function shortcutGroups(commands: readonly KitCommand[], phrase: (english: string) => string, frame: readonly FrameKey[], frameTitle: string, kit: readonly { group: string; label: string; keys: readonly string[] }[] = [], t?: (key: string) => string) {
+export function shortcutGroups(commands: readonly KitCommand[], phrase: (english: string) => string, frame: readonly FrameKey[], frameTitle: string, kit: readonly { group: string; label: string; keys: readonly string[] }[] = [], t?: (key: string) => string, shown: (command: KitCommand) => boolean = () => true) {
   const groups = new Map<string, Array<{ label: string; shortcuts: string[]; ceded?: string }>>()
   for (const command of commands) {
     const keys = [command.shortcut, ...(command.moreShortcuts ?? [])].filter((key): key is string => typeof key === 'string' && key.length > 0)
-    if (!keys.length || !command.title) continue
+    if (!keys.length || !command.title || !shown(command)) continue
     const menu = phrase(command.menu?.[0] ?? command.group ?? '')
     const rows = groups.get(menu) ?? []
     rows.push({ label: sharedLabel(command, phrase, t), shortcuts: keys })
@@ -557,9 +565,12 @@ export function shortcutGroups(commands: readonly KitCommand[], phrase: (english
 }
 
 /** The keyboard shortcuts of the kit (CM-S8), from its commands and the frame's own keys; opened from the frame's More menu. */
-export function ShortcutsDialog({ frame, kit = [], onClose }: { frame: readonly FrameKey[]; kit?: readonly { group: string; label: string; keys: readonly string[] }[]; onClose: () => void }) {
+export function ShortcutsDialog({ frame, kit = [], hidden, onClose }: { frame: readonly FrameKey[]; kit?: readonly { group: string; label: string; keys: readonly string[] }[]; hidden?: (command: string) => boolean; onClose: () => void }) {
   const { commands, phrase, t, testId } = useKitEditor()
-  const groups = useMemo(() => shortcutGroups(commands, phrase, frame, t('keyboardShortcutsFrame'), kit, t), [commands, frame, kit, phrase, t])
+  const ui = useUi()
+  // The live bindings: no command the kit hides (`hiddenCommands`) or the host hides or denies.
+  const shown = useCallback((command: KitCommand) => !hidden?.(command.id) && !ui.state(`command:${command.id}`, command.menu).hidden && !ui.state(`command:${command.id}`, command.menu).denied, [hidden, ui])
+  const groups = useMemo(() => shortcutGroups(commands, phrase, frame, t('keyboardShortcutsFrame'), kit, t, shown), [commands, frame, kit, phrase, shown, t])
   return (
     <Dialog title={t('keyboardShortcutsTitle')} onClose={onClose} testId={`${testId}-shortcuts`} actions={<Button variant="primary" onClick={onClose}>{t('close')}</Button>}>
       <div className="kui-shortcuts">
