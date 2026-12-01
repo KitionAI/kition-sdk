@@ -104,7 +104,7 @@ function matching(commands: readonly KitCommand[], query: string) {
       description: command.description,
       enabled: command.enabled,
       mutates: command.mutates,
-      schema: command.schema ?? null,
+      schema: command.paramsSchema ?? command.schema ?? null,
     }))
 }
 

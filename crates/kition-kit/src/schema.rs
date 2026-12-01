@@ -17,6 +17,9 @@
 
 use serde_json::{Map, Value, json};
 
+mod protocol;
+pub use protocol::{params_schema, value_schema};
+
 mod paths;
 pub use paths::{PATH_DESCRIPTION_PHRASES, PATH_NAME_WORDS, PathLike, path_like_parameters};
 

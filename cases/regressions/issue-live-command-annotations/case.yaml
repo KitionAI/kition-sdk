@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-live-command-annotations
+feature: sdk.agent.live-editor
+intent: >-
+  The open editor's ai/commands response gives the premise guard the same annotated
+  parameter schema as the headless command list, including explicit part and target ids.
+layer: gate
+source: { kind: issue, from: T8 DeepSeek Harness live Slide run K, license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -q, -p, kition-headless, --lib, live_command_annotations] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, live_command_annotations] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-01"

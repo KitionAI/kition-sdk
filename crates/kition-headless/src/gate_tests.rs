@@ -305,5 +305,8 @@ fn manifest_command_patterns_match_whole_ids() {
 #[test]
 fn a_reviewed_string_is_published_as_a_plain_string() {
     let spec = json!({ "source": { "type": "string", "notFile": true, "description": "The HTML source." } });
-    assert_eq!(json_schema(Some(&spec), None)["properties"]["source"], json!({ "type": "string", "description": "The HTML source." }));
+    assert_eq!(
+        params_schema(&KitCommand { schema: Some(spec), ..Default::default() })["properties"]["source"],
+        json!({ "type": "string", "description": "The HTML source." })
+    );
 }

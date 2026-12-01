@@ -947,8 +947,17 @@ pub fn __serde_json_string(ids: &[String]) -> String {
     serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned())
 }
 
+/// The editor uses the engine's parameter spec for dialogs and the protocol JSON Schema for `ai/commands`.
 pub fn commands_json(commands: &[KitCommand]) -> String {
-    serde_json::to_string(commands).unwrap_or_else(|_| "[]".to_owned())
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EditorCommand<'a> {
+        #[serde(flatten)]
+        command: &'a KitCommand,
+        params_schema: Value,
+    }
+    let list: Vec<_> = commands.iter().map(|command| EditorCommand { command, params_schema: schema::params_schema(command) }).collect();
+    serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
 }
 
 #[doc(hidden)]

@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, LEASE_HELD_REASON, type HostPeer, type KitLease, type KitUiConfig } from '@kition/kit-ui-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectHost, type HostConnection } from './host'
-import type { KitCommand, KitModuleManifest } from './engine/kitModule'
+import { kitModuleCommands, type KitCommand, type KitModuleManifest } from './engine/kitModule'
 import { useKitSession, type KitSessionOptions } from './useKitSession'
 import { KitParamsError } from './engine/refusal'
 
@@ -201,6 +201,16 @@ describe('useKitSession', () => {
     expect((failure as KitRpcError).code).toBe(-32000)
     expect((failure as KitRpcError).data).toMatchObject({ reason: 'not-allowed', command: 'filter.blur', step: 1 })
     expect(session.run).not.toHaveBeenCalled()
+  })
+
+  it('live_command_annotations reach the guard in the ai/commands schema', async () => {
+    const wire = JSON.parse(readFileSync(join(__dirname, '../../../cases/regressions/issue-live-command-annotations/command.json'), 'utf8'))
+    const { doc, hostPeer } = await mount()
+    const commands = kitModuleCommands(JSON.stringify([wire]))
+    doc.commands.mockResolvedValue(commands)
+    const [command] = await hostPeer.request('ai/commands', { query: '' })
+    expect(command.schema).toEqual(wire.paramsSchema)
+    expect(commands[0].schema).toEqual(wire.schema)
   })
 
   it('omits host-hidden commands from ai/commands and lists host-disabled ones as not enabled', async () => {

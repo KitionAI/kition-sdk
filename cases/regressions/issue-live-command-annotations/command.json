@@ -1,0 +1,44 @@
+{
+  "id": "shape.move",
+  "title": "Move",
+  "menu": null,
+  "shortcut": null,
+  "params": null,
+  "enabled": true,
+  "mutates": true,
+  "targets": "ids",
+  "reads": ["selection", "part"],
+  "places": ["track"],
+  "objects": ["parent"],
+  "index": "#",
+  "indexReversed": true,
+  "indexNumbers": true,
+  "objectTypes": [["parent", ["Group"]]],
+  "nameParams": [["parent", "name"]],
+  "nameField": "label",
+  "positionIndependent": true,
+  "partParams": ["onSlide"],
+  "targetsNamePart": true,
+  "schema": {
+    "ids": { "type": "array", "items": { "type": "string" } },
+    "track": { "type": "integer" },
+    "parent": { "type": "string" },
+    "onSlide": { "type": "integer" }
+  },
+  "paramsSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "x-khp-reads": ["selection", "part"],
+    "x-khp-position": "independent",
+    "properties": {
+      "ids": {
+        "type": "array", "items": { "type": "string" },
+        "x-khp-role": "targets", "x-khp-index": "#", "x-khp-index-order": "reversed",
+        "x-khp-index-numbers": true, "x-khp-part": "ids", "x-khp-name": "label"
+      },
+      "track": { "type": "integer", "x-khp-role": "place" },
+      "parent": { "type": "string", "x-khp-role": "object", "x-khp-types": ["Group"], "x-khp-name": "name" },
+      "onSlide": { "type": "integer", "x-khp-part": "value" }
+    }
+  }
+}

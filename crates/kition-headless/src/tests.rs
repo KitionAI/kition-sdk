@@ -8,6 +8,37 @@ use kition_kit_host::HostService as _;
 mod terminal_plan;
 
 #[test]
+fn live_command_annotations_match_the_headless_schema() {
+    use kition_kit::EditorState::{Part, Selection};
+
+    let wire: Value = serde_json::from_str(include_str!("../../../cases/regressions/issue-live-command-annotations/command.json")).unwrap();
+    let command = KitCommand {
+        id: "shape.move".into(),
+        title: "Move".into(),
+        schema: Some(wire["schema"].clone()),
+        enabled: true,
+        mutates: true,
+        targets: Some("ids"),
+        reads: &[Selection, Part],
+        places: &["track"],
+        objects: &["parent"],
+        index: Some("#"),
+        index_reversed: true,
+        index_numbers: true,
+        object_types: &[("parent", &["Group"])],
+        name_params: &[("parent", "name")],
+        name_field: Some("label"),
+        position_independent: true,
+        part_params: &["onSlide"],
+        targets_name_part: true,
+        ..Default::default()
+    };
+    assert_eq!(params_schema(&command), wire["paramsSchema"]);
+    let commands: Value = serde_json::from_str(&kition_kit::commands_json(&[command])).unwrap();
+    assert_eq!(commands[0], wire);
+}
+
+#[test]
 fn numeric_command_limits_reach_the_mcp_schema() {
     let command = KitCommand {
         id: "opacity".into(),
@@ -384,7 +415,7 @@ fn file_parameters_become_khp_file_strings() {
         "picture": { "type": "file", "access": "create", "accept": ["png"], "required": true, "description": "The image to write." },
         "pages": { "type": "array", "items": { "type": "file", "access": "read", "accept": ["pdf"] } },
     });
-    let schema = json_schema(Some(&spec), None);
+    let schema = params_schema(&KitCommand { schema: Some(spec), ..Default::default() });
     assert_eq!(
         schema["properties"]["picture"],
         json!({ "type": "string", "x-khp-file": { "access": "create", "accept": ["png"] }, "description": "The image to write." })
@@ -632,7 +663,7 @@ fn turns_harness_schemas_into_json_schema() {
         "ids": { "type": "array", "items": { "type": "json" } },
         "name": { "type": "string", "required": true },
     });
-    let schema = json_schema(Some(&spec), Some("{name, anything?}"));
+    let schema = params_schema(&KitCommand { schema: Some(spec), params: Some("{name, anything?}".into()), ..Default::default() });
     assert_eq!(schema["properties"]["anything"], json!({ "description": "free" }));
     assert_eq!(schema["properties"]["point"]["required"], json!(["x"]));
     assert_eq!(schema["properties"]["ids"]["items"], json!({}));
