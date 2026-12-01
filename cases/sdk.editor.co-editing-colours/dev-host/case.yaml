@@ -1,0 +1,14 @@
+format: 1
+id: sdk.editor.co-editing-colours/dev-host
+feature: sdk.editor.co-editing-colours
+intent: >-
+  Two simulated people whose identities collide get distinct colors. A mock kit shows their selections and the holder's color on a lease refusal over the UI protocol.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: co-editing color rules, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/collaboration.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

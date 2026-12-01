@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Hosts and kit editors share a 20-color collaborator palette. Presence
+  carries text ranges, and leases carry the holder's color. A kit can draw
+  remote carets, name flags, selections and held objects by supplying its
+  canvas geometry to `CollaborationOverlay`.
+
 - Live co-editors can receive ordered changes while typing, submit the rebased local changes
   and undo or redo their own submissions. Undo of a register, map key or range mark restores
   the values the writer saw when editing, even after another editor overwrites them.

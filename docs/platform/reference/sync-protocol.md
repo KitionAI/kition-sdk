@@ -644,7 +644,7 @@ with none until the client sets it again.
 `state` is a kit's own shape (a cursor position, a selection, a viewport) —
 opaque to this protocol. Every member of the room sets it, a `viewer` too.
 A host relaying a kit's presence (Kit UI protocol section 7e) puts it there
-as `{ kit, selection, caret?, viewport? }`.
+as `{ kit, selection, caret?, textRange?, viewport? }`.
 
 ### `presence/update` (notification, server to client)
 

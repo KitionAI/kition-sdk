@@ -411,7 +411,8 @@ answers `{ "path", "version" }`.
 
 ### `host/notify` (notification)
 
-`{ "level": "info" | "success" | "warning" | "error", "title", "description"? }`.
+`{ "level": "info" | "success" | "warning" | "error", "title", "description"?, "color"? }`.
+A lease refusal can include the holder's display color for a swatch beside the message.
 A kit SHOULD show its own notices; this is for the ones the host shows best
 (the window is behind, the tab is closing).
 
@@ -664,10 +665,14 @@ host that co-edits the document takes it from its sync server (sync protocol
 section 8) and keeps it renewed until the kit releases it or closes. A host
 that serves leases lists `lease` in `ui/initialize`'s `capabilities`.
 
-A lease, as the kit sees it, is `{ scope, holder: { principalId, name, self } }`:
+A lease, as the kit sees it, is `{ scope, holder: { principalId, name, self, color? } }`.
 `self` is true for this session's own leases. Scopes are the kit's own
 strings (a KDM object id, `layer:<objectId>`, `*` for the whole document);
 two collide when equal or when either is `*`.
+The host uses the holder's document color from section 7e for the list,
+notifications, grants and held refusals. When an older host omits it,
+`parseLease` derives it from `principalId`. The editor outlines each visible
+foreign lease in that color. Hovering it or attempting the edit shows the holder's name.
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
@@ -789,8 +794,8 @@ its selection lists `presence` in its answer.
 
 | Method | Direction | Params |
 | --- | --- | --- |
-| `presence/set` | kit to host (notification) | `{ selection, caret?, viewport? }` |
-| `presence/peers` | host to kit (notification) | `{ peers: [{ principal, name, color, selection, caret?, viewport? }] }` |
+| `presence/set` | kit to host (notification) | `{ selection, caret?, textRange?, viewport? }` |
+| `presence/peers` | host to kit (notification) | `{ peers: [{ principal, name, color?, selection, caret?, textRange?, viewport? }] }` |
 
 - `selection` is the KDM object ids (`KitModel 1.0` M8) of what the person has
   selected, at most 256 (`[]` for nothing); `caret`, when the person types in
@@ -799,27 +804,52 @@ its selection lists `presence` in its answer.
   they look at, in the kit's own shape (a page, a slide id, a rectangle).
   Only object ids travel, never engine-local ones, so every replica of the
   document reads the same selection.
+- `textRange` has `anchor` and `focus`, each a complete caret position.
+  They can belong to different objects or fields and run in either direction.
+  Both endpoints must be valid. Equal endpoints place a caret with no tint.
+  With no separate caret the focus places the caret.
 - `presence/peers` replaces the kit's whole list: the other people in the
   document (not this person), each with their display name and a color the
   host picked for them (the sync server's), and the last presence they
   shared. A peer that shares nothing yet has `selection: []`.
-- **UI-P1** A kit sends `presence/set` when its selection, caret, or
+- **UI-P4** The host assigns one opaque sRGB color per principal across
+  the document's sessions, people list, presence and leases. On arrival it
+  calls `personColor(principal, assigned)` from `@kition/sdk/protocol` with
+  its map of existing assignments and records the result. The base index
+  is unsigned 32-bit FNV-1a of the principal's UTF-8 bytes modulo the
+  length of `PERSON_COLORS`. A collision advances to the next free entry,
+  wrapping at the end. A full palette reuses the principal's base entry.
+  Existing people keep their assignments as others arrive or leave.
+  The host sends the result to every kit. If a color is absent, the kit
+  uses the principal's base color. Only the host resolves collisions.
+- **UI-P1** A kit sends `presence/set` when its selection, text range, caret, or
   viewport changes, at most about ten times a second while the person drags
   or types, and never for an object id it does not have. A read-only session
   (a viewer) shares its presence too: where it looks, never an edit.
 - **UI-P2** A kit draws each peer's selection and caret in the peer's color
   with their name, over its own canvas, never into the document, and drops
   ids it does not find (an object the person deleted meanwhile).
+  A name flag uses whichever of black and white gives higher contrast.
+  It hides after a pause and reappears on hover or caret movement.
+  Selected text gets a tint over its visible line fragments and selected
+  objects and cells get outlines.
 - **UI-P3** Both sides check what they receive: a host takes at most 256
-  string ids, a well-formed caret, and an object viewport, and leaves anything
+  string ids, a well-formed caret and text range, and an object viewport, and leaves anything
   else out (`parsePresence` and `parsePeers` in `@kition/sdk/protocol`).
 - The host's object model (`@kition/sdk/script`) fires `selection` (`{ ids }`) from
   `presence/set`, so a script hears what the person selects.
 
-`@kition/sdk/editor`'s `kitPresence(host)`, `usePresence(local)`,
-`useRemoteSelections(locate)`, and `useRemoteCarets(locate)` do the kit's side;
-with a host that does not serve `presence`, nothing is sent and the peer list
-stays empty.
+`kitPresence(host)` and `usePresence(host, local)` serve the kit's side.
+`CollaborationOverlay` in `@kition/sdk/editor` subscribes to presence and
+leases and draws both on the canvas. The kit supplies its geometry as
+described in the [editor guide](../kits/ui.md#co-editing-on-the-canvas).
+
+Version-history object attribution requires an engine operation that
+returns the KDM object IDs touched by an unapplied batch. Today
+`replica/import` applies the batch and returns repaint damage (none, full
+or rectangles). `changes_since` compares an already-held version with the
+current state and combines intervening writes. Version previews therefore
+have no author-outline request in this protocol.
 
 ## 7f. Schema reports (`document/schema`)
 

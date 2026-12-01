@@ -41,6 +41,16 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   document opens in `menus`. `useFrameMode()` returns the mode the frame shows, for anything a
   kit draws differently by mode.
 
+## Co-editing on the canvas
+
+Mount `<CollaborationOverlay locate={locate} />` beside the canvas in its
+positioned container under `KitEditorProvider`. Supply one geometry function.
+For an object ID or lease scope, return its visible bounds. For
+`{ object, field, offset }`, return the caret rectangle at that Unicode
+scalar offset. For `{ anchor, focus }`, return the visible text rectangles
+in the range, including each wrapped line. Use local CSS pixels in the
+canvas's current view, and return `null` for a deleted or off-screen target.
+
 ## Engine tools
 
 - **U8b** *Engine tools.* A kit whose engine owns its tools' state machines
