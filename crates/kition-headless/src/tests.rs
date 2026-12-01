@@ -1368,6 +1368,18 @@ impl KitDocument for Deck {
             },
             KitCommand { id: "deck.sneak".into(), title: "Sneak".into(), schema: Some(json!({})), enabled: true, ..Default::default() },
             KitCommand {
+                id: "shape.tint".into(),
+                title: "Tint".into(),
+                schema: Some(json!({ "ids": { "type": "array", "items": { "type": "string" } }, "onSlide": { "type": "integer" } })),
+                mutates: true,
+                enabled: true,
+                targets: Some("ids"),
+                reads: &[kition_kit::EditorState::Selection, kition_kit::EditorState::Part],
+                part_params: &["onSlide"],
+                targets_name_part: true,
+                ..Default::default()
+            },
+            KitCommand {
                 id: "shape.raise".into(),
                 title: "Raise a shape counted from the top".into(),
                 schema: Some(json!({ "id": { "type": "string", "required": true } })),
@@ -1612,6 +1624,11 @@ fn serves_the_editor_context_and_marks_what_commands_act_on() {
     assert!(fill.params["properties"]["color"].get("x-khp-role").is_none());
     assert_eq!(fill.params["properties"]["like"]["x-khp-role"], "object", "a parameter naming objects by id");
     assert_eq!(fill.params["x-khp-position"], "independent");
+    // Case regressions/issue-part-named-by-params: what names the part besides `at.part`.
+    let tint = commands.iter().find(|command| command.id == "shape.tint").unwrap();
+    assert_eq!(tint.params["properties"]["onSlide"]["x-khp-part"], "value");
+    assert_eq!(tint.params["properties"]["ids"]["x-khp-part"], "ids");
+    assert!(text.params["properties"]["id"].get("x-khp-part").is_none(), "only where the kit says so");
 }
 
 /// `context.under`: the step's part is set for the question and put back after it, and

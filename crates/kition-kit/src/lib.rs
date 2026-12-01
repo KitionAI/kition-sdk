@@ -201,6 +201,19 @@ pub struct KitCommand {
     /// `"x-khp-position": "independent"` at the top of the command's JSON Schema.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub position_independent: bool,
+    /// The parameters that name the part the command acts on (`["onSlide"]`): a step that gives
+    /// one does not read the current part ([`EditorState::Part`]), so for an agent's write with
+    /// `basis` a change of the person's editor state is not a premise of it. Such a parameter may
+    /// also be a place ([`KitCommand::places`]). Hosts mark each `"x-khp-part": "value"` in its
+    /// JSON Schema (Kit Process Protocol section 6).
+    #[serde(skip_serializing_if = "<[&str]>::is_empty")]
+    pub part_params: &'static [&'static str],
+    /// A string id given in the target parameter ([`KitCommand::targets`], or a step's `on`) names
+    /// the part its object is on (Slide's `shape:<guid>` finds its slide), so a step whose targets
+    /// are all such ids does not read the current part; a whole number names no part. Hosts mark
+    /// the target parameter `"x-khp-part": "ids"` (Kit Process Protocol section 6).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub targets_name_part: bool,
     /// Publish as required the parameters `params`' notation leaves without a default and does
     /// not mark optional ([`schema::Conversion::required`]), when [`KitCommand::with_kit_schema`]
     /// converts it. Off by default: many notations are imprecise (a key without `?` that the

@@ -653,7 +653,9 @@ fn json_schema(spec: Option<&Value>, notes: Option<&str>) -> Value {
 /// parameter with an index spelling (`KitCommand::index`) has `"x-khp-index"` (and `"x-khp-index-order":
 /// "reversed"` when it counts from the other end, `KitCommand::index_reversed`), and one that reads
 /// a number naming no object as a place (`KitCommand::index_numbers`) `"x-khp-index-numbers":
-/// true` (Kit Process Protocol section 6).
+/// true`; its part parameters (`KitCommand::part_params`) are marked `"x-khp-part": "value"`, and a
+/// target parameter whose string ids name their part (`KitCommand::targets_name_part`) has
+/// `"x-khp-part": "ids"` (Kit Process Protocol section 6).
 fn params_schema(command: &KitCommand) -> Value {
     let mut schema = json_schema(command.schema.as_ref(), command.params.as_deref());
     if command.schema.as_ref().is_some_and(Value::is_object) {
@@ -672,6 +674,9 @@ fn params_schema(command: &KitCommand) -> Value {
         if command.index_numbers {
             property.insert(kition_kit::schema::INDEX_NUMBERS_KEYWORD.into(), json!(true));
         }
+        if command.targets_name_part {
+            property.insert(kition_kit::schema::PART_KEYWORD.into(), json!("ids"));
+        }
     }
     if !command.reads.is_empty() {
         schema[kition_kit::schema::READS_KEYWORD] = json!(command.reads.iter().map(|read| read.as_str()).collect::<Vec<_>>());
@@ -681,6 +686,11 @@ fn params_schema(command: &KitCommand) -> Value {
             if let Some(property) = nested_property(&mut schema, name) {
                 property.insert(kition_kit::schema::ROLE_KEYWORD.into(), json!(role));
             }
+        }
+    }
+    for name in command.part_params {
+        if let Some(property) = nested_property(&mut schema, name) {
+            property.insert(kition_kit::schema::PART_KEYWORD.into(), json!("value"));
         }
     }
     for (name, types) in command.object_types {

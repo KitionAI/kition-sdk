@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-part-named-by-params
+feature: sdk.agent.editor-premises
+intent: >-
+  A step names its part by `at.part` or the run's `target`, and also by a parameter whose value
+  names the part (`"x-khp-part": "value"`, Slide's `onSlide`) or by target ids that name their
+  own part (`"x-khp-part": "ids"`, Slide's `shape:<guid>`; a whole number names none). Such a
+  step does not read the current part, so for an agent's write with `basis` a change of the
+  person's editor state is not a premise of it. Before, in the file's open editor (where `at` and
+  `target` are refused, so `onSlide` and tool ids are the only ways to name a slide), every
+  write with `basis` of a command reading the part was refused "Editor state unavailable" after
+  any change of the editor state: twice in one real-model DeepSeek Harness run of Slide 0.1.0 on
+  2026-11-30. Hosts mark the parameters from `KitCommand::part_params` and
+  `KitCommand::targets_name_part`.
+layer: gate
+source:
+  kind: issue
+  from: DeepSeek Harness real-model run of Kition Slide 0.1.0 (kition-sdk 324ce08), 2026-11-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_part_parameter_or_ids_naming_their_part_name_the_part }
+  - cargo-test: { package: kition-headless, filter: serves_the_editor_context_and_marks_what_commands_act_on }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

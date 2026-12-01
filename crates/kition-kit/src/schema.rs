@@ -699,6 +699,11 @@ pub const PLACE_ROLE: &str = "place";
 /// The role hosts give a parameter besides the targets that names objects by id
 /// ([`crate::KitCommand::objects`]): `"x-khp-role": "object"`.
 pub const OBJECT_ROLE: &str = "object";
+/// The keyword on a parameter that says how it names the part the command acts on: its value
+/// names it (`"x-khp-part": "value"`, [`crate::KitCommand::part_params`]), or, on the target
+/// parameter, a string id given there names the part its object is on (`"x-khp-part": "ids"`,
+/// [`crate::KitCommand::targets_name_part`]).
+pub const PART_KEYWORD: &str = "x-khp-part";
 /// The keyword at the top of a command's parameters that says its effect does not depend on where
 /// its target is ([`crate::KitCommand::position_independent`]): `"x-khp-position": "independent"`.
 pub const POSITION_KEYWORD: &str = "x-khp-position";

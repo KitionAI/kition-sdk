@@ -519,10 +519,22 @@ impl Premises {
             let given_targets =
                 declared.and_then(|acts| acts.targets.as_ref()).and_then(|(param, _)| step.get("params")?.get(param)).filter(|ids| !ids.is_null());
             if let Some(acts) = declared {
+                // The part is named by the step's `at.part` or the run's `target`, by a parameter
+                // that names it (`"x-khp-part": "value"`, Slide's `onSlide`), or by target ids
+                // that name their own part (`"x-khp-part": "ids"`, Slide's `shape:<guid>`).
+                let part_param = acts.parts.iter().any(|name| params.get(name).is_some_and(|value| !value.is_null()));
+                let part_ids = acts.targets_name_part && {
+                    let ids: Vec<&Value> = match given_targets.or_else(|| step.get("on")) {
+                        Some(Value::Array(items)) => items.iter().collect(),
+                        Some(other) => vec![other],
+                        None => Vec::new(),
+                    };
+                    !ids.is_empty() && ids.iter().all(|id| id.as_str().is_some_and(|text| !text.is_empty() && text.parse::<i64>().is_err()))
+                };
                 for read in &acts.reads {
                     let explicit = match read.as_str() {
                         "selection" => step.get("on").is_some() || given_targets.is_some(),
-                        "part" => part.is_some(),
+                        "part" => part.is_some() || part_param || part_ids,
                         "time" => step.get("at").and_then(|at| at.get("time")).is_some(),
                         _ => false,
                     };
@@ -4962,6 +4974,52 @@ mod tests {
         );
         assert_eq!(batch.targets.keys().collect::<Vec<_>>(), ["shape:1", "slide:2"]);
         assert_eq!(batch.targets["shape:1"], Need::fields(BTreeSet::from(["text".to_owned()])));
+    }
+
+    /// Case `regressions/issue-part-named-by-params`: in the file's open editor a step can name
+    /// its slide only by a parameter (`onSlide`) or by ids that name their slide (`at` and
+    /// `target` are refused there), and such a step does not read the current part: a change of
+    /// the person's editor state is not a premise of it.
+    #[test]
+    fn a_part_parameter_or_ids_naming_their_part_name_the_part() {
+        let acts = HashMap::from([(
+            "format.color".to_owned(),
+            Acts::of(&json!({
+                "properties": {
+                    "ids": { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] }, "x-khp-role": "targets", "x-khp-part": "ids" },
+                    "onSlide": { "type": "integer", "x-khp-role": "place", "x-khp-part": "value" },
+                    "color": { "type": "string" }
+                },
+                "x-khp-reads": ["selection", "part"]
+            })),
+        )]);
+        let reads_part = |step: Value| Premises::of_run(&[step], None, &acts, None).state.contains("part");
+        assert!(
+            !reads_part(json!({ "command": "format.color", "params": { "ids": [272, 273], "onSlide": 1, "color": "#fff" } })),
+            "onSlide names it"
+        );
+        assert!(
+            !reads_part(json!({ "command": "format.color", "params": { "ids": ["shape:01a2307ae0cc728cba4a560795b02e2c"], "color": "#fff" } })),
+            "tool ids name it"
+        );
+        assert!(
+            !reads_part(json!({ "command": "format.color", "on": ["shape:01a2307ae0cc728cba4a560795b02e2c"], "params": { "color": "#fff" } })),
+            "so in `on`"
+        );
+        assert!(reads_part(json!({ "command": "format.color", "params": { "ids": [272], "color": "#fff" } })), "a number is on the current slide");
+        assert!(reads_part(json!({ "command": "format.color", "params": { "ids": ["272"], "color": "#fff" } })), "so is a numeric string");
+        assert!(reads_part(json!({ "command": "format.color", "params": { "ids": [272, "shape:1"], "color": "#fff" } })), "one number among them");
+        assert!(
+            reads_part(json!({ "command": "format.color", "params": { "ids": [272], "onSlide": null, "color": "#fff" } })),
+            "a null onSlide names none"
+        );
+        assert!(reads_part(json!({ "command": "format.color", "params": { "color": "#fff" } })), "the selection on the current slide");
+        let plain = HashMap::from([(
+            "format.color".to_owned(),
+            Acts::of(&json!({ "properties": { "ids": { "type": "array", "x-khp-role": "targets" } }, "x-khp-reads": ["part"] })),
+        )]);
+        let step = json!({ "command": "format.color", "params": { "ids": ["shape:1"] } });
+        assert!(Premises::of_run(&[step], None, &plain, None).state.contains("part"), "without `x-khp-part` ids say nothing of the part");
     }
 
     #[test]
