@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-slide-insert-inherits-run
+feature: sdk.agent.object-model
+intent: >-
+  Replacing a title by inserting at its start and deleting its old text keeps its formatting.
+  Mixed runs respect mark expansion, and explicit insertion attributes set exactly the validated marks.
+layer: gate
+source: { kind: synthetic, from: "A DeepSeek Harness real-model run (2026-12-01)", license: owned }
+input: [repo:crates/kition-kdm/tests/fixtures/marks-schema.json]
+steps:
+  - cargo-test: { package: kition-kdm, test: batch, filter: batch_insert_ }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

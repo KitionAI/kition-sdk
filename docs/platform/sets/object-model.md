@@ -84,7 +84,7 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   own, past a list's end, through a tree, or to no field; the shared fixture
   `batch-paths.json`), `delete {
   target }` (the object also leaves every list holding it), `text.insert {
-  target, field, index, text }`, `text.delete { …, index, count }`, `text.set
+  target, field, index, text, attributes? }`, `text.delete { …, index, count }`, `text.set
   { …, text }`, `text.mark { …, start, end, key, value }`, `text.unmark { …,
   start, end, key }`, `list.insert { target, field, index | "end", item }`,
   `list.move { …, from, to }` (`to` is a gap counted before the item leaves,
@@ -97,6 +97,9 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   named `id` or `type` too: a tool id's field may be named `id`): registers as values, text as a string (as runs
   `{ insert, attributes? }` when the field declares marks), lists as ids, maps
   as objects, trees as `{ object, parent }` in pre-order.
+  With `text.insert`, omitted attributes follow the field's mark expansion rules.
+  At index zero the insertion also inherits marks declared `after` from the first character.
+  Supplying `attributes` sets the exact declared marks for the inserted text. Use `{}` for plain text.
 - **OM2a** A tree node is named by the object it names; `parent` is an
   object in the same tree (absent or `null`: a root). A node created or moved
   becomes the last child of its parent. `tree.insert` adds an object that is

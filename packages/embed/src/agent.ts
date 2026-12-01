@@ -200,7 +200,14 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
           'Edit objects',
           `Edit the document through its object model: one model/batch of \`ops\` as one undoable step, then \`load\` reads objects back. Failures answer \`error.code\` and the op's \`index\`.`,
           {
-            ops: { type: 'array', maxItems: 200, items: { type: 'object', properties: { op: { type: 'string', enum: OPS } }, required: ['op'] } },
+            ops: { type: 'array', maxItems: 200, items: {
+              type: 'object',
+              properties: {
+                op: { type: 'string', enum: OPS },
+                attributes: { type: 'object', description: 'text.insert: exact marks for the inserted text. Use {} for plain text. Omit to inherit formatting at the insertion point.' },
+              },
+              required: ['op'],
+            } },
             load: { type: 'array', items: { type: 'object', properties: { target: { type: 'string' }, fields: { type: 'array', items: { type: 'string' } } }, required: ['target'] } },
             save: { type: 'boolean', description: 'Save the file after the batch. Defaults to true; a draft is never saved.' },
             draft: draftProperty,

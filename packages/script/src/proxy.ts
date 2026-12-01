@@ -79,7 +79,8 @@ export interface ModelTree<T extends ModelObject = ModelObject, F = Record<strin
 
 /** A text field. Positions count Unicode scalar values. */
 export interface ModelText {
-  insert(index: number, text: string): void
+  /** Omit attributes to inherit formatting. An object sets the exact marks, including {} for plain text. */
+  insert(index: number, text: string, attributes?: Record<string, unknown>): void
   delete(index: number, count: number): void
   set(text: string): void
   mark(start: number, end: number, key: string, value: unknown): void
@@ -369,8 +370,8 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
     }
     if (def.kind === 'text') {
       const text: ModelText = {
-        insert(index, value) {
-          context.push({ op: 'text.insert', target: target(), field, index, text: value })
+        insert(index, value, attributes) {
+          context.push({ op: 'text.insert', target: target(), field, index, text: value, ...(attributes === undefined ? {} : { attributes: wire(attributes) }) })
         },
         delete(index, count) {
           context.push({ op: 'text.delete', target: target(), field, index, count })
