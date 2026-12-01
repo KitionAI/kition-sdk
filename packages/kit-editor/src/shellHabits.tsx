@@ -4,7 +4,7 @@
  * command palette and the list of keyboard shortcuts (CM-S8). Each is a Tessera component
  * connected to the kit's common commands; the editor frame places them and binds their keys.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, FindBar, MenuItem, MenuSeparator, PropertiesDialog, SuggestionList, TextInput, readKitStore, writeKitStore, type FindBarHandle, type FindOptions, type PropertiesFact, type PropertiesField } from '@kition/tessera/ui'
 import { isMac } from './host'
 import { CommandItem, useKitEditor } from './editor'
@@ -77,13 +77,31 @@ const parseAnswer = (text: string | null): FindAnswer => {
 }
 
 export type FindOptionsOfKit = {
-  /** The selected text, which Mod+F puts in the find field; none, the last query stays. */
+  /** The selected text, which Mod+F puts in the find field; none, `reopen` decides. */
   selectionText?: () => string | undefined | null
+  /**
+   * The field when the bar opens with no selected text to put in it (CM-S7, the kit's choice):
+   * `keep` (the default) the last query, selected; `empty` an empty field (the last query is
+   * still the first of ArrowUp's history).
+   */
+  reopen?: 'keep' | 'empty'
+  /**
+   * Hears every answer of `edit.find` and `edit.replace` (`match`, with `count` and `current`), and
+   * `null` when the bar closes: for a kit that shows the match itself (a native text box, whose
+   * selection the browser does not draw while the find field has the keyboard).
+   */
+  onMatch?: (match: FindAnswer | null, at: { count: number | null; current: number | null }) => void
   /** The bar opened or closed. */
   onOpenChange?: (open: boolean) => void
 }
 
-export type FindController = {
+export type FindController = FindState & {
+  /** The bar while it is open: the frame draws it at the top right of the content. */
+  bar: ReactNode
+}
+
+/** Find's state and actions, as `useFrameFind()` gives them to the kit. */
+export type FindState = {
   /** The engine finds text (`edit.find`). */
   available: boolean
   /** Replace too (`edit.replace`): the Replace row is there only then. */
@@ -107,8 +125,17 @@ export type FindController = {
   current: number | null
   /** `edit.find`'s last answer, whole (the kit's own keys too); null before one. */
   match: FindAnswer | null
-  /** The bar while it is open: the frame draws it at the top right of the content. */
-  bar: ReactNode
+}
+
+export const FrameFindContext = createContext<FindController | null>(null)
+
+/**
+ * The editor frame's find (its `useFind`), for any part of the kit inside the frame: the match
+ * (`match`, `count`, `current`), and `show`, `close`, `next`, `previous`, `setQuery` (`''`
+ * clears it); `null` outside an `EditorFrame`.
+ */
+export function useFrameFind(): FindState | null {
+  return useContext(FrameFindContext)
 }
 
 /** How long typing pauses before the query is found, ms. */
@@ -147,7 +174,9 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
   const latestQuery = useRef(query)
   latestQuery.current = query
 
+  const openRef = useRef(false)
   const setOpen = useCallback((next: boolean) => {
+    openRef.current = next
     setOpenState(next)
     latest.current.onOpenChange?.(next)
   }, [])
@@ -171,7 +200,9 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
         return
       }
       try {
-        setMatch(parseAnswer(await session.run(id, { text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra })))
+        const answer = parseAnswer(await session.run(id, { text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra }))
+        setMatch(answer)
+        latest.current.onMatch?.(answer, { count: typeof answer.count === 'number' ? answer.count : null, current: typeof answer.current === 'number' ? answer.current : null })
       } catch (error) {
         editor.report(t('commandFailed'), error)
       }
@@ -207,6 +238,11 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       if (given) {
         setQueryState(given)
         void find('edit.find', given)
+      } else if (latest.current.reopen === 'empty' && !openRef.current) {
+        // Opening (not open already) with nothing to seed: an empty field; the last query is in the history.
+        if (latestQuery.current) remember(latestQuery.current)
+        setQueryState('')
+        setMatch(null)
       }
       setReplaceOpen(replace && replaces)
       setOpen(true)
@@ -214,9 +250,12 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       handle.current?.focus(true)
       if (replace && replaces) setTimeout(() => handle.current?.focusReplace(), 0)
     },
-    [available, find, replaces, setOpen],
+    [available, find, remember, replaces, setOpen],
   )
-  const close = useCallback(() => setOpen(false), [setOpen])
+  const close = useCallback(() => {
+    setOpen(false)
+    latest.current.onMatch?.(null, { count: null, current: null })
+  }, [setOpen])
   const next = useCallback(() => {
     const text = latestQuery.current
     if (!text) return
@@ -287,6 +326,33 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
   return { available, replaces, open, show, close, next, previous, query, setQuery, count, current, match, bar }
 }
 
+/** The shared labels of the facts a file has (CM-S10): a fact's `key`, or its engine's English label, names one. */
+export const FACT_LABELS: Readonly<Record<string, string>> = {
+  name: 'factName',
+  title: 'factTitle',
+  pages: 'factPages',
+  words: 'factWords',
+  characters: 'factCharacters',
+  lines: 'factLines',
+  paragraphs: 'factParagraphs',
+  bytes: 'factSize',
+  size: 'factSize',
+  created: 'factCreated',
+  modified: 'factModified',
+  objects: 'factObjects',
+  elements: 'factObjects',
+  layers: 'factLayers',
+  slides: 'factSlides',
+  sheets: 'factSheets',
+  author: 'factAuthor',
+  units: 'factUnits',
+}
+
+export type PropertiesOptions = {
+  /** The kit's label of a fact, by its `key` (or the engine's label without one); undefined: the shared label, else the engine's. */
+  factLabels?: (key: string) => string | undefined
+}
+
 /** What `file.properties` answers without parameters (CM-S10): the facts, and the metadata a person may change. */
 type PropertiesAnswer = { facts?: unknown; metadata?: unknown }
 
@@ -295,13 +361,18 @@ const MULTILINE = new Set(['description', 'comments', 'notes', 'abstract', 'subj
 const humanize = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (first) => first.toUpperCase())
 
 /** The facts and metadata of a `file.properties` answer: `facts` a list of `{ label, value }` or an object, `metadata` an object of strings. */
-export function propertiesOf(answer: unknown, phrase: (english: string) => string = (english) => english): { facts: PropertiesFact[]; fields: PropertiesField[]; value: Record<string, string> } {
+export function propertiesOf(answer: unknown, phrase: (english: string) => string = (english) => english, label: (key: string, english: string) => string = (_, english) => phrase(english)): { facts: PropertiesFact[]; fields: PropertiesField[]; value: Record<string, string> } {
   const record = (answer && typeof answer === 'object' ? answer : {}) as PropertiesAnswer
   const shown = (value: unknown) => (typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value))
   const facts: PropertiesFact[] = Array.isArray(record.facts)
-    ? record.facts.flatMap((fact) => (fact && typeof fact === 'object' && typeof (fact as { label?: unknown }).label === 'string' ? [{ label: phrase((fact as { label: string }).label), value: shown((fact as { value?: unknown }).value) }] : []))
+    ? record.facts.flatMap((fact) => {
+        const item = fact as { key?: unknown; label?: unknown; value?: unknown } | null
+        if (!item || typeof item !== 'object' || (typeof item.label !== 'string' && typeof item.key !== 'string')) return []
+        const english = typeof item.label === 'string' ? item.label : humanize(String(item.key))
+        return [{ label: label(typeof item.key === 'string' ? item.key : english, english), value: shown(item.value) }]
+      })
     : record.facts && typeof record.facts === 'object'
-      ? Object.entries(record.facts).map(([label, value]) => ({ label: phrase(humanize(label)), value: shown(value) }))
+      ? Object.entries(record.facts).map(([key, value]) => ({ label: label(key, humanize(key)), value: shown(value) }))
       : []
   const metadata = record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata) ? (record.metadata as Record<string, unknown>) : {}
   const fields: PropertiesField[] = Object.keys(metadata).map((name) => ({ name, label: phrase(humanize(name)), ...(MULTILINE.has(name) ? { kind: 'multiline' as const } : {}) }))
@@ -324,12 +395,14 @@ export type PropertiesController = {
  * parameters the command answers `{ facts, metadata }`; Save runs it with `set`, the changed
  * metadata. A read-only document shows the facts and the metadata, and changes nothing.
  */
-export function useProperties(): PropertiesController {
+export function useProperties(options: PropertiesOptions = {}): PropertiesController {
   const editor = useKitEditor()
   const ui = useUi()
   const { byId, session, t, phrase } = editor
   const available = byId.has('file.properties') && !ui.state('command:file.properties').hidden
   const [read, setRead] = useState<ReturnType<typeof propertiesOf> | null>(null)
+  const latest = useRef(options)
+  latest.current = options
   const [value, setValue] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | undefined>(undefined)
   const readOnly = editor.host.readOnly === true
@@ -338,7 +411,13 @@ export function useProperties(): PropertiesController {
     if (!available) return
     try {
       const text = await session.run('file.properties', {})
-      const next = propertiesOf(text ? JSON.parse(text) : {}, phrase)
+      const next = propertiesOf(text ? JSON.parse(text) : {}, phrase, (key, english) => {
+        // The kit's own label, then the shared one for a known fact, then the engine's in the kit's phrases.
+        const own = latest.current.factLabels?.(key)
+        if (own) return own
+        const shared = FACT_LABELS[key.toLowerCase()] ?? FACT_LABELS[english.toLowerCase()]
+        return shared ? t(shared) : phrase(english)
+      })
       setRead(next)
       setValue(next.value)
       setError(undefined)

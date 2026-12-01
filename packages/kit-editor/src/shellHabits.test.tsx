@@ -372,3 +372,105 @@ describe('round of the pilot kits', () => {
     expect(typeof confirm).toBe('function')
   })
 })
+
+describe('round 6: find context, keys in fields, menus-only frames, fact labels', () => {
+  const FIND = [command('edit.find', { schema: { text: { type: 'string' } } })]
+  const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)))
+
+  it('gives the kit the frame find, opens empty with reopen empty, and tells the kit each match', async () => {
+    localStorage.clear()
+    const onMatch = vi.fn()
+    const fake = fakeEditor(FIND, () => ({ count: 3, current: 2, page: 7 }))
+    let found: ReturnType<typeof import('./shellHabits').useFrameFind> = null
+    const { useFrameFind } = await import('./shellHabits')
+    function Reader() {
+      found = useFrameFind()
+      return null
+    }
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} findOptions={{ reopen: 'empty', onMatch }}>
+          <Reader />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    act(() => found!.show(false, 'delta'))
+    await wait(20)
+    expect(found!.match).toEqual({ count: 3, current: 2, page: 7 })
+    expect(onMatch).toHaveBeenLastCalledWith({ count: 3, current: 2, page: 7 }, { count: 3, current: 2 })
+    act(() => found!.close())
+    expect(onMatch).toHaveBeenLastCalledWith(null, { count: null, current: null })
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    expect((byTestId('k-find-bar-input') as HTMLInputElement).value).toBe('')
+    expect(found!.query).toBe('')
+  })
+
+  it("runs the kit's frame keys, in fields only when it asks, and the shared keys from the frame's own fields", () => {
+    const fake = fakeEditor(FIND)
+    const location = vi.fn()
+    const outline = vi.fn()
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} frameKeys={[{ key: 'Cmd+L', run: location, inFields: true }, { key: 'Cmd+Shift+O', run: outline }]}>
+          <input data-testid="kit-field" />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    const press = (target: Element, init: KeyboardEventInit) => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+    press(byTestId('kit-field')!, { key: 'l', code: 'KeyL', ctrlKey: true })
+    press(byTestId('kit-field')!, { key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true })
+    expect(location).toHaveBeenCalledTimes(1)
+    expect(outline).not.toHaveBeenCalled()
+    key({ key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true })
+    expect(outline).toHaveBeenCalledTimes(1)
+    // In the find field (the frame's own), the palette key reaches the frame.
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    press(byTestId('k-find-bar-input')!, { key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    expect(byTestId('k-palette')).not.toBeNull()
+  })
+
+  it('opens a kit whose tabs are all menus in Menus, with no command area and no mode button, unless it declares a mode', async () => {
+    const { catalogTabs } = await import('./frame/menus')
+    const fake = fakeEditor([command('file.properties', { menu: ['File'] })])
+    ;(fake.editor.host as { display: unknown }).display = null
+    const tabs = catalogTabs([{ path: ['File'], label: 'Properties…', command: 'file.properties' }])
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={tabs}>
+          <div />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    expect(document.querySelector('.kui-app')?.getAttribute('data-mode')).toBe('menus')
+    expect(byTestId('k-mode')).toBeNull()
+    expect(document.querySelector('.kui-ribbon-body')).toBeNull()
+    expect(document.querySelector('[data-kit-ui-id="menu:File"]')).not.toBeNull()
+  })
+
+  it('labels known facts with the shared strings, the kit labels first, the engine label last', () => {
+    const shared = createStrings(KIT_UI_CATALOGS, 'zh-CN')
+    const label = (key: string, english: string) => (key === 'Units' ? '图形单位' : ({ objects: 'factObjects', layers: 'factLayers' } as Record<string, string>)[key.toLowerCase()] ? shared(({ objects: 'factObjects', layers: 'factLayers' } as Record<string, string>)[key.toLowerCase()]) : english)
+    expect(propertiesOf({ facts: [{ label: 'Objects', value: 12 }, { label: 'Units', value: 'mm' }, { key: 'layers', label: 'Layers', value: 3 }, { label: 'Current layer', value: '0' }] }, (english) => english, label).facts.map((fact) => fact.label)).toEqual(['对象数', '图形单位', '图层数', 'Current layer'])
+  })
+})
+
+describe('properties in the frame (CM-S10, round 6)', () => {
+  it("translates the engine's English fact labels it knows, takes the kit's first, and keeps the rest", async () => {
+    const fake = fakeEditor([command('file.properties')], () => ({ facts: [{ label: 'Objects', value: '12' }, { label: 'Units', value: 'mm' }, { label: 'Model space extents', value: 'None' }], metadata: {} }))
+    ;(fake.editor as { t: unknown }).t = createStrings(KIT_UI_CATALOGS, 'zh-CN')
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} propertiesOptions={{ factLabels: (key) => (key === 'Units' ? '图形单位' : undefined) }}>
+          <div />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    const open = (fake.editor.opens as ReturnType<typeof vi.fn>).mock.calls.find((call) => call[0] === 'file.properties')![1] as () => void
+    await act(async () => open())
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+    const text = byTestId('k-properties')?.textContent ?? ''
+    expect(text).toContain('对象数')
+    expect(text).toContain('图形单位')
+    expect(text).toContain('Model space extents')
+  })
+})

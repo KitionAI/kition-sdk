@@ -114,7 +114,11 @@ shared editor without reading its source:
 - **`file.print` without `path`** answers the pages as PDF bytes, as `file.export` answers a file;
   the editor hands them to the host's print (CM-F15).
 - **`file.properties` without parameters** answers `{ facts, metadata }`: `facts` a list of
-  `{ label, value }` (or an object of them), `metadata` an object of strings a person may change;
+  `{ key?, label, value }` (or an object of them by key). The editor labels a fact it knows by
+  its `key`, else by its English `label` (`name`, `title`, `pages`, `words`, `characters`,
+  `lines`, `paragraphs`, `size` or `bytes`, `created`, `modified`, `objects` or `elements`,
+  `layers`, `slides`, `sheets`, `author`, `units`) with the shared strings, in the person's
+  language; another fact shows the kit's label, else the engine's; `metadata` an object of strings a person may change;
   with `set` (an object of the changed metadata) it changes them. It is a read unless a call
   gives `set`: whether a call edits is decided per call from its parameters (the read-only rules'
   `editingParameters`, in the editor and its engine worker), so it runs in a read-only document
@@ -307,8 +311,10 @@ author, a time, a text, replies, and whether it is resolved.
   Shift+Enter, Shift+Mod+G and Shift+F3 to the previous (the last two also
   while the bar is closed and a query is kept); ArrowUp and ArrowDown in the
   field go through the past queries, kept per kit; Escape closes the bar,
-  from the bar and from the content, and the query is kept for the next
-  time. The keys follow CM-T4.
+  from the bar and from the content. Opening it again with no selected text
+  shows, by the kit's choice, the last query selected (the default) or an
+  empty field (the last query then first in the history). The keys follow
+  CM-T4.
 - **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Preferences,
   when a kit has them, are Mod+comma. The list of keyboard shortcuts is in
   the frame's More menu and is generated from the kit's commands.

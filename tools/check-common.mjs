@@ -141,6 +141,23 @@ export function cededSharedKeys(commands) {
   return found
 }
 
+/**
+ * The shared actions a kit leaves with no entry at all (CM-T4): every default key ceded and no
+ * other way in. The frame gives Export… its button, New Comment the panel's button, Find Next and
+ * Find Previous Enter and Shift+Enter in the bar, and zoom the status bar's control; the palette
+ * has only its key; Find… and Replace… have a menu row when the command has a menu path.
+ */
+export function unreachableActions(commands, ceded) {
+  const keysOf = (label) => SHARED_KEYS.filter((key) => key.label === label)
+  const allCeded = (label) => keysOf(label).every((key) => ceded.some((item) => item.shortcut === (key.offMac ? 'Ctrl+H' : key.shortcut)))
+  const hasRow = (id) => commands.some((command) => command.id === id && Array.isArray(command.menu) && command.menu.length > 0)
+  const out = []
+  if (allCeded('the command palette')) out.push('The command palette')
+  if (commands.some((command) => command.id === 'edit.find') && allCeded('Find…') && !hasRow('edit.find')) out.push('Find…')
+  if (commands.some((command) => command.id === 'edit.replace') && allCeded('Replace…') && !hasRow('edit.replace')) out.push('Replace…')
+  return out
+}
+
 /** Files and components of a kit's own that stand for a shared one (CM3), with the rule of the action. */
 export const LOCAL_COPIES = [
   { pattern: /^(ExportDialog|ExportGroup|ExportPanel)$/, rule: 'CM-F7', shared: 'ExportDialog (useExport)' },
@@ -236,7 +253,7 @@ function replacedInSources(repo) {
 }
 
 /** The shared strings of KitCommon (CM-T1), as kit-editor's SHARED_STRING_KEYS: a kit's catalog never defines them. */
-const SHARED_STRING = /^(common[A-Z]\w*|exported|exportedMany|exportShow|exportDocumentFolder|commandPalette|commandPaletteHint|commandPaletteNone|commandUnavailable|keyboardShortcuts|keyboardShortcutsTitle|keyboardShortcutsFrame|keyCeded|findNext|findPrevious|printRun|printFailed|propertiesFailed|commentNeedsPlace)$/
+const SHARED_STRING = /^(common[A-Z]\w*|fact[A-Z]\w*|exported|exportedMany|exportShow|exportDocumentFolder|commandPalette|commandPaletteHint|commandPaletteNone|commandUnavailable|keyboardShortcuts|keyboardShortcutsTitle|keyboardShortcutsFrame|keyCeded|findNext|findPrevious|printRun|printFailed|propertiesFailed|commentNeedsPlace)$/
 
 /** Kit catalog entries under `web/src` that would shadow a shared string (CM-T1). */
 function sharedStrings(repo) {
@@ -434,6 +451,7 @@ export async function checkCommon(repo, options = {}) {
     const ceded = cededSharedKeys(commands)
     note('CM-T4', ceded.length ? 'info' : 'pass')
     for (const key of ceded) note('CM-T4', 'info', `${key.shortcut} is the kit's ${key.command} (${key.platforms}): ${key.label} has no key in this kit`)
+    for (const label of unreachableActions(commands, ceded)) note('CM-T4', 'info', `${label} has no key and no other entry in this kit: a person cannot reach it`)
   }
 
   // CM3: no kit-local copy of a shared component (each under the rule of its action).

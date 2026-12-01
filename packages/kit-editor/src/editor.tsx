@@ -317,6 +317,22 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     findPrevious: 'Find Previous',
     commonFile: 'File',
     commentNeedsPlace: 'Select where the comment goes first',
+    factName: 'Name',
+    factTitle: 'Title',
+    factPages: 'Pages',
+    factWords: 'Words',
+    factCharacters: 'Characters',
+    factLines: 'Lines',
+    factParagraphs: 'Paragraphs',
+    factSize: 'Size',
+    factCreated: 'Created',
+    factModified: 'Modified',
+    factObjects: 'Objects',
+    factLayers: 'Layers',
+    factSlides: 'Slides',
+    factSheets: 'Sheets',
+    factAuthor: 'Author',
+    factUnits: 'Units',
   },
   'zh-CN': {
     undo: '撤销',
@@ -595,6 +611,22 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     findPrevious: '查找上一个',
     commonFile: '文件',
     commentNeedsPlace: '请先选择批注的位置',
+    factName: '名称',
+    factTitle: '标题',
+    factPages: '页数',
+    factWords: '字数',
+    factCharacters: '字符数',
+    factLines: '行数',
+    factParagraphs: '段落数',
+    factSize: '大小',
+    factCreated: '创建时间',
+    factModified: '修改时间',
+    factObjects: '对象数',
+    factLayers: '图层数',
+    factSlides: '幻灯片数',
+    factSheets: '工作表数',
+    factAuthor: '作者',
+    factUnits: '单位',
   },
 }
 
@@ -604,7 +636,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
  * fails the kit).
  */
 export const SHARED_STRING_KEYS: readonly string[] = Object.keys(KIT_UI_CATALOGS['en-US']).filter(
-  (key) => key.startsWith('common') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace'].includes(key),
+  (key) => key.startsWith('common') || key.startsWith('fact') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace'].includes(key),
 )
 
 /** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`); a kit key that would shadow a shared one is left out. */

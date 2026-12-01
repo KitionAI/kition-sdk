@@ -272,8 +272,25 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   information. `fileMenu` leaves the key off a row whose key is ceded.
 
 - **U15** *Find, zoom, print and strings in detail.*
-  - `findOptions={{ selectionText, onOpenChange }}` on the frame: Mod+F puts the selected text
-    in the field. `useFind()` (inside the frame) answers `{ available, replaces, open, show(replace?,
+  - `findOptions={{ selectionText, reopen, onMatch, onOpenChange }}` on the frame: Mod+F puts the
+    selected text in the field; with nothing selected the field shows the last query (`reopen:
+    'keep'`, the default) or is empty (`'empty'`). `onMatch(match, { count, current })` hears every
+    answer, and `null` when the bar closes. `useFrameFind()` gives any part of the kit inside the
+    frame the same find: `match`, `count`, `current`, `show`, `close`, `next`, `previous`,
+    `setQuery` (`''` clears it).
+  - **A match in a native text box** (`<textarea>`, `<input>`): while the find field has the
+    keyboard the browser does not draw the selection of another text box, so a kit whose content
+    is one draws the match itself from `onMatch`. Recommended: a mirror overlay, a `<div>` behind
+    or over the box with the same font, padding, wrapping and scroll position, holding the text up
+    to the match, the match in a `<mark>`, and the rest (`color: transparent`, pointer events
+    off); set the box's own selection too (`setSelectionRange`), for when the keyboard returns.
+    For content in DOM text nodes, the CSS Custom Highlight API (`CSS.highlights.set('kit-find',
+    new Highlight(range))` and a `::highlight(kit-find)` rule) draws it without changing the DOM,
+    where the browser has it. No editor of its own is needed.
+  - `frameKeys={[{ key: 'Cmd+L', run, inFields: true }]}` on the frame: the kit's own keys at the
+    frame, before the shared ones; `inFields` lets one fire while a text field has the keyboard.
+    The shared keys fire from the frame's own fields (the find field, the zoom percentage).
+  - `propertiesOptions={{ factLabels: (key) => label }}`: the kit's labels of its facts. `useFind()` (inside the frame) answers `{ available, replaces, open, show(replace?,
     seed?), close(), next(), previous(), query, setQuery, count, current, match, bar }`; `match` is
     `edit.find`'s last answer whole (the kit's own keys, such as a page, too). Typing finds once it
     pauses (250 ms), not while an input method composes.
@@ -289,6 +306,9 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     params)` runs the engine.
   - Print (CM-F15): a `file.print` with parameters besides `path` asks for them first (`pages` and
     `copies` first), then prints.
+  - A kit whose tabs are all menus (a File menu alone, Table's) and that declares no
+    `ui.display` opens in Menus with no command area and no mode button: pass
+    `tabs={[fileTab(editor)]}` and nothing sits between the top bar and the body.
   - `fileTab(editor, { own })` is the File menu tab: id `File` (Kit UI id `menu:File` in every
     locale), the shared label; `own` rows may be submenus (`{ label, rows }`).
   - `shortcuts` on the frame adds the kit's tool letters and gestures to the list of shortcuts
@@ -330,6 +350,12 @@ speak one version of the replica and draft exchange.
   the zoom keys go to a command of the kit that binds them (CM-T4).
 - **Command ids** follow the naming standard of 2026-11-25, and KitCommon replaces the export,
   comment and print ids it lists (`tools/check-common.mjs` names those a kit still has).
+- **Keys.** The shared keys are defaults that a command of the kit keeps (CM-T4); the palette is
+  Mod+Shift+P. A kit that listened for a key itself while a field of the frame had the keyboard
+  binds it as a `frameKeys` entry with `inFields`. A kit that read the find match by wrapping
+  `session.run` uses `useFrameFind()` or `findOptions.onMatch`.
+- **A File menu alone.** A kit whose only tab was its own File drop-down passes `fileTab(editor)`
+  and declares no `ui.display`.
 - **Comments.** kit-editor's own `CommentsPanel` is gone: the frame draws Tessera's from
   `comment.list`, and the anchor is one structure (`{ ids?, field?, range?, point?, page?, quote?,
   label? }`, `page` a string; no `object`).

@@ -18,7 +18,7 @@ import { ExportButton, useExport, type ExportOptions } from '../useExport'
 import { usePrint } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
-import { CommandPalette, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey } from '../shellHabits'
+import { CommandPalette, FrameFindContext, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey, type PropertiesOptions } from '../shellHabits'
 import { ConfirmProvider } from '@kition/tessera/ui'
 import { cededKeys, sharedShortcutLabel, SHARED_KEYS } from '../sharedKeys'
 import { shortcutMatches } from '../engine/kitShortcuts'
@@ -88,15 +88,27 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
    * same threads for its markers.
    */
   commentOptions?: CommentsOptions
-  /** Find (CM-S7): the selected text Mod+F puts in the field, and a listener for the bar opening and closing. */
+  /** Find (CM-S7): the selected text Mod+F puts in the field, the field on reopening, the match for a kit that paints it, and a listener for the bar. */
   findOptions?: FindOptionsOfKit
+  /**
+   * The kit's own frame-level keys, as kits write keys (`Cmd+L`): run before the frame's shared
+   * keys; with `inFields`, also while a text field has the keyboard (the frame's own, such as the
+   * find field, or one of the kit's).
+   */
+  frameKeys?: readonly KitFrameKey[]
   /**
    * More rows for the list of keyboard shortcuts (CM-S8): the kit's tool letters and gestures, by
    * group, so the one list holds every key.
    */
   shortcuts?: readonly KitShortcutRow[]
+  /** Properties (CM-S10): the kit's labels of its facts, by key or by the engine's label. */
+  propertiesOptions?: PropertiesOptions
   children: ReactNode
 }
+
+/** A key the kit binds at the frame (`frameKeys`). */
+export type KitFrameKey = { key: string; run: () => void; inFields?: boolean }
+const NO_FRAME_KEYS: readonly KitFrameKey[] = []
 
 /** A row the kit adds to the list of keyboard shortcuts. */
 export type KitShortcutRow = { group: string; label: string; keys: readonly string[] }
@@ -359,7 +371,7 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
@@ -383,7 +395,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   useEffect(() => (startsComments ? opens?.('comment.add', startNew) : undefined), [opens, startNew, startsComments])
   // Find (CM-S7), Properties (CM-S10), the command palette and the list of shortcuts (CM-S8).
   const finder = useFind(findOptions)
-  const properties = useProperties()
+  const properties = useProperties(propertiesOptions)
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const findAvailable = finder.available
@@ -445,17 +457,36 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     findPrevious: finder.previous,
     findPreviousF3: finder.previous,
   }
-  /** The shared keys that reach the frame from a field of the editor: find's (CM-S7). */
+  /** The kit's frame keys that match `event`, of those that fire in a field when `inField`. */
+  const kitKey = (event: KeyboardEvent<HTMLDivElement>, inField: boolean) => kitFrameKeys.find((item) => (!inField || item.inFields) && shortcutMatches(item.key, event, mac))
+  /**
+   * The keys that reach the frame from a text field: the kit's `inFields` keys; find's (CM-S7)
+   * from any field of the editor; and every shared key from the frame's own fields (the find
+   * field, the zoom percentage).
+   */
   const fieldKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    for (const id of ['find', 'replace', 'replaceH']) {
+    const own = kitKey(event, true)
+    if (own) {
+      own.run()
+      return true
+    }
+    const inFrameUi = event.target instanceof Element && event.target.closest('.kui-find-host, .kui-status-bar') !== null
+    for (const id of inFrameUi ? SHARED_KEYS.map((key) => key.id) : ['find', 'replace', 'replaceH']) {
       const key = SHARED_KEYS.find((item) => item.id === id)!
       if (!has[id] || cededHere(id) || (key.offMac && mac) || !shortcutMatches(key.shortcut, event, mac)) continue
-      sharedActions[id]()
+      const act = sharedActions[id]
+      if (!act) continue
+      act()
       return true
     }
     return false
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const own = kitKey(event, false)
+    if (own) {
+      own.run()
+      return true
+    }
     // Escape from the content closes the find bar while it is open (CM-S7).
     if (finder.open && event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
       finder.close()
@@ -494,8 +525,11 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     return (menus.get(item.id)?.length ?? 0) > 0 || (item.menu.before?.length ?? 0) > 0 || ui.buttons(`menu:${item.id}`).length > 0
   })
 
-  // Without tabs, Menus and Classic draw the same: there is no mode to choose.
-  const display = useDisplayMode(host, shown.length > 0)
+  // Without tabs, Menus and Classic draw the same: there is no mode to choose. Nor with tabs that
+  // are all menus (a File menu alone) in a kit that declares no `ui.display`: they open as menus,
+  // with no command area and no mode button.
+  const onlyMenus = shown.length > 0 && host.display == null && shown.every((item) => item.menu && !item.ribbon)
+  const display = useDisplayMode(host, shown.length > 0 && !onlyMenus)
 
   const [own, setOwn] = useState<string | null>(defaultTab ?? null)
   const wanted = tab ?? own
@@ -544,6 +578,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     <FrameModeContext.Provider value={mode}>
       <FrameDisplayContext.Provider value={display}>
       <FrameCommentsContext.Provider value={comments}>
+      <FrameFindContext.Provider value={finder}>
       <ConfirmProvider>
       <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} fieldKeys={fieldKeys} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
         <div className="kui-frame-body">
@@ -563,6 +598,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
         {shortcuts ? <ShortcutsDialog frame={frameKeys} kit={kitShortcuts} onClose={() => setShortcuts(false)} /> : null}
       </ShellFrame>
       </ConfirmProvider>
+      </FrameFindContext.Provider>
       </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>
     </FrameModeContext.Provider>

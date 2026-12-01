@@ -116,6 +116,14 @@ describe('check-common', () => {
     expect(report.failed).toBe(0)
   })
 
+  it('names a shared action a kit leaves with no entry at all (CM-T4)', async () => {
+    const dir = kit({ commands: [...BASE, EXPORT, { ...command('link.insert'), shortcut: 'Cmd+Shift+P' }, { ...command('edit.find'), shortcut: null, menu: [] }, { ...command('format.flip'), shortcut: 'Cmd+F' }] })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    const messages = report.rules.find((rule) => rule.rule === 'CM-T4').messages
+    expect(messages).toContain('The command palette has no key and no other entry in this kit: a person cannot reach it')
+    expect(messages).toContain('Find… has no key and no other entry in this kit: a person cannot reach it')
+  })
+
   it('accepts a format the path decides when the description says so (CM-F2)', async () => {
     const free = (description) => [...BASE, command('file.export', { format: { type: 'string', enum: ['png', 'pdf'], description }, path: { type: 'string' } })]
     const decided = kit({ commands: free("png or pdf. Without it the path's extension decides.") })
