@@ -93,6 +93,23 @@ describe('the replica version and change set of the live document (C3b)', () => 
     expect((await open()).changes).toBeUndefined()
   })
 
+  it('establishes the first live journal version on a newly opened document with a lazy replica', async () => {
+    engine()
+    const doc = fake.doc as KitModuleDocument
+    let initialized = false
+    Object.defineProperty(doc, 'hasReplica', { get: () => initialized })
+    const version = doc.version!.bind(doc)
+    doc.version = () => {
+      initialized = true
+      return version()
+    }
+    expect((await open()).changes).toBe(true)
+    expect(initialized).toBe(false)
+    const before = (await handle({ method: 'modelVersion' })).value as string
+    expect(initialized).toBe(true)
+    expect((await handle({ method: 'modelChanges', since: before })).value).toEqual({ changes: NOTHING, version: before })
+  })
+
   it('answers the version, and the change set since it of an edit (live-receipts.json)', async () => {
     const state = engine()
     await open()

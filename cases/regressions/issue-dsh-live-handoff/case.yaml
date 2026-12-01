@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-dsh-live-handoff
+feature: sdk.agent.live-editor
+intent: >-
+  An editor that advertises changes initializes its lazy replica on the gateway's first explicit
+  version request. Opening a clean file can then hand off its headless basis at the beginning
+  of the live journal, without fabricating an intervening unknown change.
+layer: gate
+source: { kind: issue, from: DeepSeek Harness live Slide run K on 2026-12-01, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.changes.test.ts] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, placeholder_arguments, a_basis_from_before_the_editor_opened_stands_for_its_beginning] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-01"

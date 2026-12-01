@@ -868,9 +868,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       return { value: { damage, info: sent(info(open)) } }
     }
     case 'modelVersion': {
-      const bytes = currentVersionBytes(opened())
-      if (!bytes) throw new Error("the kit's engine keeps no replica, so it cannot say what changed")
-      return { value: base64(bytes) }
+      // The gateway explicitly requests a baseline here. version() also initializes a lazy replica.
+      return { value: base64(member(opened(), 'version')()) }
     }
     case 'modelChanges': {
       const open = opened()
