@@ -6,7 +6,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 ## Unreleased
 
 - Live co-editors can receive ordered changes while typing, submit the rebased local changes
-  and undo or redo their own submissions. The `live-editing` Kit UI capability exposes the
+  and undo or redo their own submissions. Undo of a register, map key or range mark restores
+  the values the writer saw when editing, even after another editor overwrites them.
+  The `live-editing` Kit UI capability exposes the
   session through the existing kit bindings. Editors can guard an object edit with
   `withObjectLease` and show who holds it.
 

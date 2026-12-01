@@ -915,8 +915,11 @@ impl Store {
                 let end = index.saturating_add(count).min(held.len());
                 (index < end).then(|| Op::TextDelete { id, field, index, count: end - index, was })
             }
-            Op::TextMark { id, field, start, end, key, value, was } => {
+            Op::TextMark { id, field, start, end, key, value, mut was } => {
                 let Some(Field::Text(held)) = self.object(&id)?.get(&field) else { return None };
+                if end > held.len() {
+                    transform::map_mark_segments(&mut was, |at| at.min(held.len()));
+                }
                 let end = end.min(held.len());
                 (start < end).then_some(Op::TextMark { id, field, start, end, key, value, was })
             }

@@ -137,11 +137,22 @@ impl Replica {
         next.import_change_list(&batch)?;
         let mut remote: Vec<_> = next.log.after(live.agreed).flat_map(|e| e.ops.forward_placed()).collect();
         next.set_agreed(live, seq, end);
+        // A pending step may already have crossed an agreed write. Its property values before
+        // the edit live in the author's history, while the log holds the values for rewind.
+        let personal: BTreeMap<_, _> = [&self.undo.person, &self.undo.agent]
+            .into_iter()
+            .flat_map(|history| history.undo.iter().chain(&history.redo))
+            .flat_map(|step| &step.parts)
+            .filter(|part| part.seq > live.agreed)
+            .map(|part| (part.seq, &part.ops))
+            .collect();
         let mut rewritten = BTreeMap::new();
         for entry in pending {
-            let (ops, shifted) = live_pair(entry.ops.forward_placed(), remote);
+            let authored = personal.get(&entry.seq).copied();
+            let (ops, shifted) = live_pair(authored.unwrap_or(&entry.ops).forward_placed(), remote);
             remote = shifted;
             let mut applied = Vec::new();
+            let mut personal_writes = Vec::new();
             for op in ops {
                 next.promote_live_children(&op, &mut applied)?;
                 if let Op::ListInsert { item, .. } = &op
@@ -150,7 +161,15 @@ impl Replica {
                     continue;
                 }
                 if let Some(op) = next.store.fit(op) {
-                    applied.push(next.store.apply_checked(op, &next.schema)?);
+                    let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
+                    let personal_write = property.then(|| op.clone());
+                    let logged = next.store.apply_checked(op, &next.schema)?;
+                    if let Some(write) = personal_write
+                        && write != logged
+                    {
+                        personal_writes.push((applied.len(), write));
+                    }
+                    applied.push(logged);
                 }
             }
             if applied.is_empty() {
@@ -163,11 +182,16 @@ impl Replica {
             remote.extend(more.iter().cloned());
             applied.extend(more);
             next.changed.extend(changes_of(&applied));
-            let ops = Ops::plain(applied);
+            let mut ops = Ops::plain(applied);
             let cancels = entry.cancels.iter().filter_map(|s| new_seq(*s, live.agreed, &rewritten)).collect();
             let at = next.commit(&entry.origin, ops.clone(), entry.schema_version, cancels);
             if let Some(rebased) = next.log.entries.back_mut() {
                 rebased.actor = entry.actor;
+            }
+            for (index, write) in personal_writes {
+                if let Some(slot) = Arc::make_mut(&mut ops.ops).get_mut(index) {
+                    *slot = write;
+                }
             }
             rewritten.insert(entry.seq, Part { seq: at, ops });
         }

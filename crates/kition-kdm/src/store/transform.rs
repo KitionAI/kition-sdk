@@ -22,6 +22,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use super::op::{Name, Op, TreePlace, inverse};
+use super::text::MarkSegment;
 use crate::{ObjectId, TextRun};
 
 /// The text, list or tree fields an operation edits the positions of: its own field for a text,
@@ -217,6 +218,15 @@ fn chars(text: &str) -> usize {
     text.chars().count()
 }
 
+/// Carry the prior values of a mark along with the characters that held them.
+pub(super) fn map_mark_segments(segments: &mut Vec<MarkSegment>, position: impl Fn(usize) -> usize) {
+    segments.retain_mut(|(start, end, _)| {
+        *start = position(*start);
+        *end = position(*end);
+        *start < *end
+    });
+}
+
 /// Two operations made on one state, transformed against each other: `a` to apply after `b`, `b`
 /// to apply after `a`. At one position, `b`'s text comes first, and `a`'s list item does
 /// ([`Tie::Undo`]) or `b`'s ([`Tie::Merge`]). Answers none for an operation left with nothing to do.
@@ -306,26 +316,31 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
                 nonempty(vec![Op::TextDelete { id: bid, field: bfield, index: j - before_b, count: m - overlap, was: bwas }]),
             )
         }
-        (Op::TextMark { id, field, start, end, key, value, was }, b @ Op::TextInsert { .. }) => {
+        (Op::TextMark { id, field, start, end, key, value, mut was }, b @ Op::TextInsert { .. }) => {
             let Op::TextInsert { index: j, ref text, .. } = b else { return (Vec::new(), vec![b]) };
             let m = chars(text);
             let marks = if j <= start {
+                map_mark_segments(&mut was, |at| at + m);
                 vec![Op::TextMark { id, field, start: start + m, end: end + m, key, value, was }]
             } else if j >= end {
                 vec![Op::TextMark { id, field, start, end, key, value, was }]
             } else {
                 // Not spread over the other text inserted inside the range.
+                let mut right = was.clone();
+                map_mark_segments(&mut was, |at| at.min(j));
+                map_mark_segments(&mut right, |at| at.max(j) + m);
                 vec![
-                    Op::TextMark { id: id.clone(), field: field.clone(), start, end: j, key: key.clone(), value: value.clone(), was: Vec::new() },
-                    Op::TextMark { id, field, start: j + m, end: end + m, key, value, was: Vec::new() },
+                    Op::TextMark { id: id.clone(), field: field.clone(), start, end: j, key: key.clone(), value: value.clone(), was },
+                    Op::TextMark { id, field, start: j + m, end: end + m, key, value, was: right },
                 ]
             };
             (marks, vec![b])
         }
-        (Op::TextMark { id, field, start, end, key, value, was }, b @ Op::TextDelete { .. }) => {
+        (Op::TextMark { id, field, start, end, key, value, mut was }, b @ Op::TextDelete { .. }) => {
             let Op::TextDelete { index: j, count: m, .. } = b else { return (Vec::new(), vec![b]) };
             let map = |at: usize| if at > j { at - (at - j).min(m) } else { at };
             let (start, end) = (map(start), map(end));
+            map_mark_segments(&mut was, map);
             let marks = if start < end { vec![Op::TextMark { id, field, start, end, key, value, was }] } else { Vec::new() };
             (marks, vec![b])
         }

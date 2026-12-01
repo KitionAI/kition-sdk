@@ -164,8 +164,9 @@ fn either_map_writer_can_restore_the_key_it_saw() {
         a.transact(&person(), |tx| tx.map_set(&sheet, "cells", "other", json!(1))).unwrap();
         line.import_changes(&submit(&mut a, &mut b, 2)).unwrap();
         submit_and_check_replay(&mut b, &mut a, 3, &mut line);
-        let old = old.unwrap_or(Value::Null);
         assert!(b.undo().unwrap().is_done());
+        assert_eq!(b.map_entries(&sheet, "cells").unwrap().iter().any(|(key, _)| key == "k"), old.is_some());
+        let old = old.unwrap_or(Value::Null);
         assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), old);
         assert_eq!(b.map_get(&sheet, "cells", "other").unwrap(), json!(1));
         submit_and_check_replay(&mut b, &mut a, 4, &mut line);
@@ -180,6 +181,37 @@ fn either_map_writer_can_restore_the_key_it_saw() {
         assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), old);
         submit_and_check_replay(&mut a, &mut b, 7, &mut line);
     }
+}
+
+#[test]
+fn the_first_writer_can_undo_as_soon_as_the_overwrite_is_agreed() {
+    let Document { mut line, shape, page, sheet } = document();
+    let write = |r: &mut Replica, value: &str| {
+        r.transact(&person(), |tx| {
+            tx.set(&page, "title", json!(value))?;
+            tx.map_set(&sheet, "cells", "k", json!(value))?;
+            tx.text_mark(&shape, "label", 1, 3, "color", json!(value))
+        })
+        .unwrap();
+    };
+    write(&mut line, "old");
+    let old = line.content_snapshot().unwrap();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    write(&mut a, "remote");
+    write(&mut b, "local");
+    line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+    let remote = line.snapshot().unwrap();
+    let version = line.version();
+    submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+    // Rewinding the ordered log can still recover the first write from the second writer.
+    assert_eq!(b.fork_at(&version, actor(4)).unwrap().snapshot().unwrap(), remote);
+    let local = line.content_snapshot().unwrap();
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(a.content_snapshot().unwrap(), old);
+    submit_and_check_replay(&mut a, &mut b, 3, &mut line);
+    assert!(a.redo().unwrap().is_done());
+    assert_eq!(a.content_snapshot().unwrap(), local);
+    submit_and_check_replay(&mut a, &mut b, 4, &mut line);
 }
 
 #[test]

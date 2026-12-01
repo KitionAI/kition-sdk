@@ -2,8 +2,8 @@ format: 1
 id: sdk.model.live-co-editing/ordered-log
 feature: sdk.model.live-co-editing
 intent: >-
-  Two and three live editors converge byte for byte to a save point plus ordered batches.
-  Each editor sees the agreed prefix plus its pending edits. Either writer can undo a register, map key or range mark to the values it saw when writing, even after an overwrite. Undo and redo append new batches that both editors and linear replay apply alike.
+  Each of two or three editors sees the agreed prefix plus its pending edits and converges byte for byte to a save point plus the ordered batches.
+  Either writer can undo a register, map key or range mark to the values it saw when writing, even after an overwrite, and redo by appending the inverse of that undo.
 layer: gate
 dimension: collab
 source: { kind: synthetic, from: ordered editing rules, license: owned }
