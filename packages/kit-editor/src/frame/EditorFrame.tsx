@@ -18,6 +18,7 @@ import { ExportButton, useExport, type ExportOptions } from '../useExport'
 import { usePrint } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
+import { CommandPalette, ShortcutsDialog, useFind, useProperties, type FrameKey } from '../shellHabits'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
 import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
@@ -365,10 +366,50 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const startsComments = commentsAvailable && comments.canComment
   useEffect(() => (commentsAvailable ? opens?.('view.comments', toggleComments) : undefined), [commentsAvailable, opens, toggleComments])
   useEffect(() => (startsComments ? opens?.('comment.add', startNew) : undefined), [opens, startNew, startsComments])
+  // Find (CM-S7), Properties (CM-S10), the command palette and the list of shortcuts (CM-S8).
+  const finder = useFind()
+  const properties = useProperties()
+  const [palette, setPalette] = useState(false)
+  const [shortcuts, setShortcuts] = useState(false)
+  const findAvailable = finder.available
+  const showFind = finder.show
+  const propertiesAvailable = properties.available
+  const openProperties = properties.open
+  useEffect(() => (findAvailable ? opens?.('edit.find', () => showFind(false)) : undefined), [findAvailable, opens, showFind])
+  useEffect(() => (findAvailable && finder.replaces ? opens?.('edit.replace', () => showFind(true)) : undefined), [findAvailable, finder.replaces, opens, showFind])
+  useEffect(() => (propertiesAvailable ? opens?.('file.properties', () => void openProperties()) : undefined), [opens, openProperties, propertiesAvailable])
+  const t = editor.t
+  const frameKeys = useMemo<FrameKey[]>(
+    () => [
+      { label: t('commandPalette'), shortcut: 'Cmd+K' },
+      ...(exportAvailable ? [{ label: t('commonExport'), shortcut: 'Cmd+Shift+E' }] : []),
+      ...(printAvailable ? [{ label: t('commonPrint'), shortcut: 'Cmd+P' }] : []),
+      ...(startsComments ? [{ label: t('commonNewComment'), shortcut: 'Cmd+Alt+M' }] : []),
+      ...(findAvailable ? [{ label: t('commonFind'), shortcut: 'Cmd+F' }] : []),
+      ...(findAvailable && finder.replaces ? [{ label: t('commonReplace'), shortcut: 'Cmd+Alt+F' }] : []),
+      ...(shell.canvas ? [{ label: t('fit'), shortcut: 'Cmd+0' }, { label: t('zoomIn'), shortcut: 'Cmd+=' }, { label: t('zoomOut'), shortcut: 'Cmd+-' }] : []),
+    ],
+    [exportAvailable, findAvailable, finder.replaces, printAvailable, shell.canvas, startsComments, t],
+  )
+  // The list of shortcuts is in More once the kit's commands have keys (CM-S8).
+  const keyed = editor.commands.some((command) => Boolean(command.shortcut))
   const kitKeys = shell.onKeyDown
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const mod = isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
     const key = event.key.toLowerCase()
+    if (mod && !event.altKey && !event.shiftKey && key === 'k') {
+      setPalette(true)
+      return true
+    }
+    if (findAvailable && mod && !event.shiftKey && event.code === 'KeyF') {
+      showFind(event.altKey)
+      return true
+    }
+    // Ctrl+H replaces too, off a Mac (CM-S7).
+    if (findAvailable && !isMac() && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key === 'h') {
+      showFind(true)
+      return true
+    }
     // With Alt a Mac types another character (µ for M): the key's place says which it is.
     if (mod && event.altKey && !event.shiftKey && event.code === 'KeyM' && startsComments) {
       startNew()
@@ -446,6 +487,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
               </>
             }
             mode={<ModeButton display={display} shown={mode} />}
+            more={keyed ? <MenuItem label={t('keyboardShortcuts')} onSelect={() => setShortcuts(true)} testId={`${testId}-shortcuts-open`} /> : null}
           />
         </div>
       </div>
@@ -461,11 +503,17 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
           {sidebar}
-          <div className="kui-frame-main">{children}</div>
+          <div className="kui-frame-main">
+            {children}
+            {finder.bar ? <div className="kui-find-host">{finder.bar}</div> : null}
+          </div>
           {panels}
           {commentsAvailable && comments.shown ? <CommentsPanel {...comments.panelProps} /> : null}
         </div>
         {exporter.dialog}
+        {properties.dialog}
+        {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
+        {shortcuts ? <ShortcutsDialog frame={frameKeys} onClose={() => setShortcuts(false)} /> : null}
       </ShellFrame>
       </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>

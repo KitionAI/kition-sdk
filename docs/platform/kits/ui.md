@@ -206,6 +206,35 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   `comments/activated`. A kit without the frame calls `useComments(options)` and renders
   `<CommentsPanel {...comments.panelProps} />` and `CommentsButton` itself.
 
+- **U13** *Shell habits.* The frame draws the rest of `KitCommon`'s shell (CM-S) from the kit's
+  commands:
+  - Zoom (CM-S2): with a `canvas`, Tessera's `ZoomControl` at the right of the status bar (zoom
+    out, the slider, zoom in, and the percentage, which takes a typed value and opens Fit, Fit
+    Width with `onFitWidth`, Actual Size and presets); Mod+0 fits, Mod+1 is actual size, Mod+= and
+    Mod+- zoom; `view.zoomIn`, `view.zoomOut`, `view.zoomToFit` and `view.zoomToActual` run
+    without parameters drive the same canvas. The status bar is always drawn (CM-S3); a person
+    may hide it, a kit does not.
+  - Context menus (CM-S4): `clipboardItems(rows?)` answers Cut, Copy, Paste and Delete
+    (`edit.cut`, `edit.copy`, `edit.paste`, `edit.delete`, those the engine has) and a separator,
+    for the start of a `ContextMenu`; `{ cut: false, copy: false }` gives none.
+  - Find (CM-S7): when the engine has `edit.find`, Mod+F opens Tessera's `FindBar` at the top
+    right of the content, Mod+Alt+F (and Ctrl+H off a Mac) with its Replace row (`edit.replace`);
+    `edit.find` and `edit.replace` run without parameters open it too. Typing runs `edit.find`
+    with `text`, `matchCase` and `wholeWord`; Enter runs it again for the next match, Shift+Enter
+    with `backward: true` (for a command whose schema takes it); Replace runs `edit.replace` with
+    `replacement`, Replace All with `all: true`. Both answer `{ count, current }` (the matches, and
+    the one shown, from 1).
+  - Properties (CM-S10): `file.properties` run without parameters (File ▸ Properties…) answers
+    `{ facts, metadata }` (`facts` a list of `{ label, value }` or an object; `metadata` an object
+    of strings) and opens Tessera's `PropertiesDialog`; Save runs `file.properties` with `set`, the
+    metadata that changed.
+  - The command palette (CM-S8): Mod+K lists the commands of the kit's menus, found by any word of
+    their name or id; Enter runs the chosen one. The frame's More menu has Keyboard Shortcuts…
+    once the kit's commands have keys: the commands with keys by menu, then the frame's own keys.
+  - A kit's browser test runs the shared editor test on its sample document
+    (`@kition/sdk/dev-host/common-smoke`: `checkCommonEditor(frame, { exports, comments, find,
+    zoom })` in its own Playwright test, or `runCommonSmoke` through its development host).
+
 ## Unused requirement IDs
 
 U6 to U9 and U8a are not used: no host draws kit editors, and engine tools

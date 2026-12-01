@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+import { act, createRef, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ContextMenu, MenuItem } from '@kition/tessera/ui'
+import { KIT_UI_CATALOGS, KitEditorProvider, type KitEditor } from './editor'
+import { EditorFrame } from './frame/EditorFrame'
+import { createStrings } from './strings'
+import { EMPTY_UI_CONFIG } from './uiConfig'
+import { createUiStore } from './uiStore'
+import type { KitCommand } from './engine/kitModule'
+import type { KitCanvasHandle } from './engine/KitCanvas'
+import { clipboardItems, paletteMatches, propertiesOf, shortcutGroups } from './shellHabits'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const command = (id: string, extra: Partial<KitCommand> = {}): KitCommand => ({ id, title: id, description: null, group: id.split('.')[0], mutates: false, enabled: true, menu: ['Edit'], shortcut: null, schema: null, ...extra })
+
+let container: HTMLDivElement
+let roots: Root[] = []
+afterEach(() => {
+  for (const root of roots) act(() => root.unmount())
+  roots = []
+  container?.remove()
+})
+function render(node: ReactNode) {
+  container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  act(() => root.render(node))
+}
+const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const click = (element: Element | null) => act(() => void element?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+const key = (init: KeyboardEventInit) => act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+const type = (element: HTMLInputElement | HTMLTextAreaElement, text: string) =>
+  act(() => {
+    const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, text)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+
+function fakeEditor(commands: KitCommand[], answer: (id: string, params: Record<string, unknown>) => unknown = () => ({})) {
+  const run = vi.fn(async (id: string, params: Record<string, unknown>) => JSON.stringify(answer(id, params)))
+  const editorRun = vi.fn(async () => null)
+  const editor = {
+    session: { doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 } }, change: { revision: 1 }, dirty: false, saving: false, editedBy: null, run },
+    host: {
+      ui: createUiStore(EMPTY_UI_CONFIG, null, () => undefined),
+      kit: { id: 'kit.test', version: '1' },
+      display: 'menus',
+      readOnly: false,
+      exports: [],
+      permissions: { download: true, export: true, share: true },
+      init: { locale: 'en-US', capabilities: [], document: { path: 'Plan.kplan' } },
+      declaration: null,
+      peer: { handle() {} },
+      kitFiles: { canPick: false, canPrint: false, canReveal: false },
+      commentAnchors: false,
+      openAgent: vi.fn(),
+    },
+    commands,
+    canUndo: false,
+    canRedo: false,
+    byId: new Map(commands.map((item) => [item.id, item])),
+    enabled: () => true,
+    run: editorRun,
+    ask: vi.fn(),
+    query: vi.fn(async () => null),
+    save: vi.fn(async () => undefined),
+    report: vi.fn(),
+    dialog: null,
+    setDialog: vi.fn(),
+    opens: vi.fn(() => () => undefined),
+    t: createStrings(KIT_UI_CATALOGS, 'en-US'),
+    phrase: (english: string) => english,
+    testId: 'k',
+  } as unknown as KitEditor
+  return { editor, run, editorRun }
+}
+
+describe('clipboardItems (CM-S4)', () => {
+  it('starts a context menu with Cut, Copy, Paste and Delete, in this order, for the commands the engine has', () => {
+    const { editor } = fakeEditor([command('edit.paste'), command('edit.delete'), command('edit.copy'), command('edit.cut')])
+    render(
+      <KitEditorProvider editor={editor}>
+        <ContextMenu at={{ x: 10, y: 10 }} onClose={() => undefined} testId="menu">
+          {clipboardItems()}
+          <MenuItem label="Bring to Front" onSelect={() => undefined} />
+        </ContextMenu>
+      </KitEditorProvider>,
+    )
+    expect([...document.querySelectorAll('[data-testid="menu"] [role="menuitem"]')].map((row) => row.textContent)).toEqual(['CutCmd+X', 'CopyCmd+C', 'PasteCmd+V', 'DeleteDelete', 'Bring to Front'])
+  })
+
+  it('leaves out what the clicked thing cannot do, and everything when it can be neither cut nor copied', () => {
+    expect(clipboardItems({ cut: false, copy: false })).toBeNull()
+    const { editor } = fakeEditor([command('edit.cut'), command('edit.copy'), command('edit.paste')])
+    render(
+      <KitEditorProvider editor={editor}>
+        <ContextMenu at={{ x: 10, y: 10 }} onClose={() => undefined} testId="menu">
+          {clipboardItems({ cut: false })}
+        </ContextMenu>
+      </KitEditorProvider>,
+    )
+    expect(document.querySelectorAll('[data-testid="menu"] [role="menuitem"]')).toHaveLength(2)
+  })
+})
+
+function frame(editor: KitEditor, canvas?: React.RefObject<KitCanvasHandle | null>) {
+  return (
+    <KitEditorProvider editor={editor}>
+      <EditorFrame tabs={[]} {...(canvas ? { canvas, zoom: 1 } : {})}>
+        <div />
+      </EditorFrame>
+    </KitEditorProvider>
+  )
+}
+
+describe('zoom in the frame (CM-S2)', () => {
+  it('fits on Mod+0, shows actual size on Mod+1, zooms on Mod+= and Mod+-, and drives the zoom commands', () => {
+    const canvas = createRef<KitCanvasHandle | null>() as React.MutableRefObject<KitCanvasHandle | null>
+    canvas.current = { fit: vi.fn(), zoomTo: vi.fn(), zoomBy: vi.fn() } as unknown as KitCanvasHandle
+    const { editor } = fakeEditor([])
+    render(frame(editor, canvas))
+    key({ key: '0', ctrlKey: true })
+    key({ key: '1', ctrlKey: true })
+    key({ key: '=', ctrlKey: true })
+    expect(canvas.current.fit).toHaveBeenCalledTimes(1)
+    expect(canvas.current.zoomTo).toHaveBeenCalledWith(1)
+    expect(canvas.current.zoomBy).toHaveBeenCalledWith(1.25)
+    expect((editor.opens as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0])).toEqual(expect.arrayContaining(['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual']))
+    // The percentage opens a menu with Actual Size.
+    expect(document.querySelector('.kui-statusbar input, .kui-zoom input')).not.toBeNull()
+  })
+})
+
+describe('find and replace (CM-S7)', () => {
+  const FIND = [command('edit.find', { schema: { text: { type: 'string' }, matchCase: { type: 'boolean' }, wholeWord: { type: 'boolean' }, backward: { type: 'boolean' } } }), command('edit.replace', { schema: { text: { type: 'string' }, replacement: { type: 'string' }, all: { type: 'boolean' } } })]
+
+  it('opens the bar on Mod+F, finds as the person types, and goes back with backward', async () => {
+    const fake = fakeEditor(FIND, (id) => (id === 'edit.find' ? { count: 3, current: 1 } : {}))
+    render(frame(fake.editor))
+    expect(fake.editor.opens).toHaveBeenCalledWith('edit.find', expect.any(Function))
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    const field = byTestId('k-find-bar-input') as HTMLInputElement
+    expect(field).not.toBeNull()
+    type(field, 'plan')
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('edit.find', { text: 'plan', matchCase: false, wholeWord: false })
+    expect(byTestId('k-find-bar-count')?.textContent).toContain('3')
+    click(byTestId('k-find-bar-previous'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.find', { text: 'plan', matchCase: false, wholeWord: false, backward: true })
+  })
+
+  it('opens with Replace on Mod+Alt+F and on Ctrl+H, and replaces all', async () => {
+    const fake = fakeEditor(FIND, () => ({ count: 0 }))
+    render(frame(fake.editor))
+    key({ key: 'ƒ', code: 'KeyF', ctrlKey: true, altKey: true })
+    expect(byTestId('k-find-bar-replace-input')).not.toBeNull()
+    act(() => byTestId('k-find-bar-close')?.click())
+    expect(byTestId('k-find-bar')).toBeNull()
+    key({ key: 'h', ctrlKey: true })
+    type(byTestId('k-find-bar-input') as HTMLInputElement, 'old')
+    type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'new')
+    click(byTestId('k-find-bar-replace-all'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.replace', { text: 'old', matchCase: false, wholeWord: false, replacement: 'new', all: true })
+  })
+})
+
+describe('properties (CM-S10)', () => {
+  it('reads facts and metadata, and saves only what changed', async () => {
+    const fake = fakeEditor([command('file.properties', { schema: { set: { type: 'json' } } })], (_, params) => (params.set ? {} : { facts: { pages: 4, size: '12 KB' }, metadata: { title: 'Plan', description: '' } }))
+    render(frame(fake.editor))
+    const open = (fake.editor.opens as ReturnType<typeof vi.fn>).mock.calls.find((call) => call[0] === 'file.properties')![1] as () => void
+    await act(async () => open())
+    await flush()
+    expect(byTestId('k-properties')?.textContent).toContain('Pages')
+    expect(byTestId('k-properties')?.textContent).toContain('12 KB')
+    const title = byTestId('k-properties-field-title')?.querySelector('input') ?? (byTestId('k-properties-field-title') as HTMLInputElement)
+    type(title as HTMLInputElement, 'Plan B')
+    click(byTestId('k-properties-save'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('file.properties', { set: { title: 'Plan B' } })
+    expect(byTestId('k-properties')).toBeNull()
+  })
+
+  it('takes facts as a list too', () => {
+    expect(propertiesOf({ facts: [{ label: 'Words', value: 120 }], metadata: { author: 'Kai' } })).toEqual({ facts: [{ label: 'Words', value: '120' }], fields: [{ name: 'author', label: 'Author' }], value: { author: 'Kai' } })
+  })
+})
+
+describe('command palette and shortcuts (CM-S8)', () => {
+  const COMMANDS = [command('format.bold', { title: 'Bold', menu: ['Format'], shortcut: 'Cmd+B' }), command('page.add', { title: 'New Page', menu: ['Page'] }), command('hidden.one', { title: 'Hidden', menu: [] })]
+
+  it('opens on Mod+K, finds commands by name or id, and runs the chosen one', async () => {
+    const fake = fakeEditor(COMMANDS)
+    render(frame(fake.editor))
+    key({ key: 'k', ctrlKey: true })
+    const field = byTestId('k-palette-field') as HTMLInputElement
+    expect(field).not.toBeNull()
+    expect([...document.querySelectorAll('[data-testid="k-palette-item"]')].map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Bold'), expect.stringContaining('New Page')]))
+    type(field, 'page')
+    expect(document.querySelectorAll('[data-testid="k-palette-item"]')).toHaveLength(1)
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    await flush()
+    expect(fake.editorRun).toHaveBeenCalledWith('page.add')
+  })
+
+  it('lists the keyboard shortcuts from the kit commands and the frame keys in More', () => {
+    const fake = fakeEditor(COMMANDS)
+    render(frame(fake.editor))
+    click(byTestId('k-more'))
+    click(byTestId('k-shortcuts-open'))
+    const rows = [...document.querySelectorAll('[data-testid="k-shortcut"]')].map((row) => row.textContent)
+    expect(rows).toContain('BoldCmd+B')
+    expect(rows).toContain('CommandsCmd+K')
+  })
+
+  it('groups shortcuts by menu and finds palette rows by every word', () => {
+    expect(shortcutGroups(COMMANDS, (english) => english, [{ label: 'Commands', shortcut: 'Cmd+K' }], 'Editor')).toEqual([
+      { title: 'Format', rows: [{ label: 'Bold', shortcuts: ['Cmd+B'] }] },
+      { title: 'Editor', rows: [{ label: 'Commands', shortcuts: ['Cmd+K'] }] },
+    ])
+    expect(paletteMatches([{ id: 'page.add', title: 'New Page', label: 'Neue Seite' }], 'neue page').map((row) => row.id)).toEqual(['page.add'])
+  })
+})

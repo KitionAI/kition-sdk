@@ -2643,3 +2643,11 @@ features:
     paths: [packages/kit-editor/src/useComments.tsx, packages/kit-editor/src/useCommentAnchors.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-ui-protocol/src/index.ts, packages/kdm/src/comment.ts, crates/kition-kdm/src/comment.rs]
     cases: [sdk.editor.comments/one-anchor-and-panel]
     since: "2026-12-01"
+  - id: sdk.editor.shell-habits
+    title: "Zoom, context menu clipboard rows, find and replace, properties, command palette, shortcut list and the shared editor test of KitCommon CM-S"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
+    cases: [sdk.editor.shell-habits/frame-habits]
+    since: "2026-12-01"

@@ -298,6 +298,19 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     exportShow: 'Show',
     exportDocumentFolder: 'The document’s folder',
     printFailed: 'Could not print',
+    commonCut: 'Cut',
+    commonCopy: 'Copy',
+    commonPaste: 'Paste',
+    commonDelete: 'Delete',
+    commandPalette: 'Commands',
+    commandPaletteHint: 'Type a command',
+    commandPaletteNone: 'No command has that name.',
+    commandUnavailable: 'Not available now',
+    keyboardShortcuts: 'Keyboard Shortcuts…',
+    keyboardShortcutsTitle: 'Keyboard Shortcuts',
+    keyboardShortcutsFrame: 'Editor',
+    close: 'Close',
+    propertiesFailed: 'Could not read the file’s properties',
   },
   'zh-CN': {
     undo: '撤销',
@@ -557,6 +570,19 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     exportShow: '显示',
     exportDocumentFolder: '文档所在的文件夹',
     printFailed: '无法打印',
+    commonCut: '剪切',
+    commonCopy: '复制',
+    commonPaste: '粘贴',
+    commonDelete: '删除',
+    commandPalette: '命令',
+    commandPaletteHint: '输入命令',
+    commandPaletteNone: '没有这个名字的命令。',
+    commandUnavailable: '现在不可用',
+    keyboardShortcuts: '键盘快捷键…',
+    keyboardShortcutsTitle: '键盘快捷键',
+    keyboardShortcutsFrame: '编辑器',
+    close: '关闭',
+    propertiesFailed: '无法读取文件属性',
   },
 }
 
@@ -1350,6 +1376,8 @@ export function KitDocumentCanvas({
 }
 
 const ZOOM_STEP = 1.25
+/** The status bar's zoom (CM-S2): zoom out, the slider, zoom in, and the percentage with its menu (Fit is in the menu). */
+const FRAME_ZOOM_PARTS = ['out', 'slider', 'in', 'value'] as const
 
 /** A field that keeps its own keys: any input, select, or text area but the text sink. */
 /** Input types that take no typed text: keys pressed on them are the editor's shortcuts. */
@@ -1397,6 +1425,8 @@ export type ShellProps = {
    * the canvas's whole document by default.
    */
   onFit?: () => void
+  /** Fit Width in the zoom menu (a document with pages: CM-S2); none without it. */
+  onFitWidth?: () => void
   /**
    * The element that holds the keyboard when nothing does (a pager's pages); the frame by default.
    * A key pressed while the page's body has the keyboard (a control that let go of it, a dialog
@@ -1456,7 +1486,7 @@ export function useHistoryState() {
 }
 
 /** The host's buttons, Undo, Redo, Ask Agent (when the host has an agent), the mode button, Save, and More (Customize). @internal */
-export function DocumentActions({ before, mode }: { before?: ReactNode; mode?: ReactNode }) {
+export function DocumentActions({ before, mode, more }: { before?: ReactNode; mode?: ReactNode; more?: ReactNode }) {
   const editor = useKitEditor()
   const ui = useUi()
   const { session, host, t, testId } = editor
@@ -1487,9 +1517,10 @@ export function DocumentActions({ before, mode }: { before?: ReactNode; mode?: R
           {t('save')}
         </Button>
       )}
-      {ui.openCustomize && !state('more').hidden ? (
+      {(ui.openCustomize || more) && !state('more').hidden ? (
         <MenuButton align="end" trigger={({ toggle, open }) => <IconButton icon={MoreHorizontal} label={t('more')} pressed={open} disabled={state('more').disabled} onClick={toggle} data-testid={`${testId}-more`} data-kit-ui-id="action:more" />}>
-          <MenuItem label={t('customize')} onSelect={() => ui.openCustomize?.()} testId={`${testId}-customize`} uiId="action:more" />
+          {more}
+          {ui.openCustomize ? <MenuItem label={t('customize')} onSelect={() => ui.openCustomize?.()} testId={`${testId}-customize`} uiId="action:more" /> : null}
         </MenuButton>
       ) : null}
     </>
@@ -1537,8 +1568,24 @@ export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: str
  * shortcuts (except `hiddenCommands`'), and tool letters; none of them fire while typing in a field.
  * @internal
  */
-export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, keyboardHome, zoomKeys = 'frame', ctrlShortcuts = 'control', commandDialog, frame, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState }) {
+export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, onFitWidth, keyboardHome, zoomKeys = 'frame', ctrlShortcuts = 'control', commandDialog, frame, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState }) {
   const editor = useKitEditor()
+  // The zoom commands run without parameters drive the frame's canvas when it holds one (CM-S2).
+  const fitRef = useRef(onFit)
+  fitRef.current = onFit
+  const { opens } = editor
+  const hasCanvas = canvas !== undefined
+  useEffect(() => {
+    if (!hasCanvas || !opens) return undefined
+    const zoomBy = (factor: number) => canvas?.current?.zoomBy(factor)
+    const removals = [
+      opens('view.zoomIn', () => zoomBy(ZOOM_STEP)),
+      opens('view.zoomOut', () => zoomBy(1 / ZOOM_STEP)),
+      opens('view.zoomToFit', () => (fitRef.current ? fitRef.current() : canvas?.current?.fit())),
+      opens('view.zoomToActual', () => canvas?.current?.zoomTo(1)),
+    ]
+    return () => removals.forEach((remove) => remove())
+  }, [canvas, hasCanvas, opens])
   const rootRef = useRef<HTMLDivElement | null>(null)
   const frameRoot = useRef(frame?.ref)
   frameRoot.current = frame?.ref
@@ -1651,14 +1698,15 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
       return
     }
     const shortcut = commandForShortcut(hiddenCommands ? editor.commands.filter((item) => !hiddenCommands(item.id)) : editor.commands, event, isMac(), ctrlShortcuts)
-    // The zoom keys are the frame's, unless the kit gives them to its commands (`zoomKeys`).
-    const zoomKey = command && (key === '0' || key === '=' || key === '+' || key === '-')
+    // The zoom keys are the frame's, unless the kit gives them to its commands (`zoomKeys`):
+    // Mod+0 fits, Mod+1 is actual size, Mod+= and Mod+- zoom (CM-S2).
+    const zoomKey = command && !event.altKey && (key === '0' || key === '1' || key === '=' || key === '+' || key === '-')
     if (canvas?.current && zoomKey && (zoomKeys === 'frame' || (zoomKeys === 'commands' && !shortcut))) {
       event.preventDefault()
       if (key === '0') {
         if (onFit) onFit()
         else canvas.current.fit()
-      }
+      } else if (key === '1') canvas.current.zoomTo(1)
       else canvas.current.zoomBy(key === '-' ? 1 / ZOOM_STEP : ZOOM_STEP)
       return
     }
@@ -1738,7 +1786,16 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
             <StatusSpacer />
             {statusEnd}
             {canvas && zoom != null ? (
-              <ZoomControl zoom={zoom} onZoom={(value) => canvas.current?.zoomTo(value)} onFit={() => (onFit ? onFit() : canvas.current?.fit())} labels={{ out: t('zoomOut'), in: t('zoomIn'), fit: t('fit') }} />
+              <ZoomControl
+                zoom={zoom}
+                onZoom={(value) => canvas.current?.zoomTo(value)}
+                onFit={() => (onFit ? onFit() : canvas.current?.fit())}
+                {...(onFitWidth ? { onFitWidth } : {})}
+                onActualSize={() => canvas.current?.zoomTo(1)}
+                menu
+                parts={FRAME_ZOOM_PARTS}
+                labels={{ out: t('zoomOut'), in: t('zoomIn'), fit: t('fit') }}
+              />
             ) : null}
           </StatusBar>
         ) : null}

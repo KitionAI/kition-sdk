@@ -3,7 +3,8 @@
 // the ids and parameter names of the common commands (section 3) for the functions the kit has,
 // none of the ids the set replaced, `exports` equal to the formats `file.export` accepts (CM-F4),
 // and no export dialog, comments panel, zoom control or find bar of the kit's own in `web/src`
-// (CM3). A rule the kit lists in `commonExempt` (CM2) is reported as exempt.
+// (CM3), and the frame's status bar left on (CM-S3). A rule the kit lists in `commonExempt` (CM2)
+// is reported as exempt.
 //
 //   node tools/check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]
 //
@@ -185,6 +186,15 @@ function replacedInSources(repo) {
   return found
 }
 
+/** Places under `web/src` that turn the frame's status bar off for good (CM-S3): `statusBar={false}`. */
+function statusBarOff(repo) {
+  const found = []
+  walk(path.join(repo, 'web', 'src'), (file, relative) => {
+    if (/\bstatusBar=\{\s*false\s*\}/.test(fs.readFileSync(file, 'utf8'))) found.push(`web/src/${relative}`)
+  })
+  return found
+}
+
 /** Files or components under `web/src` whose names say they are a kit's own copy of a shared component (CM3). */
 function localCopies(repo) {
   const found = []
@@ -335,6 +345,10 @@ export async function checkCommon(repo, options = {}) {
   // CM3: no kit-local copy of a shared component (each under the rule of its action).
   for (const copy of localCopies(repo)) note(copy.rule, 'fail', `${copy.file} defines ${copy.names.join(', ')}: use ${copy.shared} (CM3)`)
   for (const rule of ['CM-F7', 'CM-C10', 'CM-S2', 'CM-S7', 'CM-S10']) if (!results.has(rule)) note(rule, 'pass')
+
+  // CM-S3: every editor has the frame's status bar (a person may hide it; the kit does not).
+  const off = statusBarOff(repo)
+  note('CM-S3', off.length ? 'fail' : 'pass', off.length ? `${off.join(', ')} turn${off.length === 1 ? 's' : ''} the frame's status bar off (statusBar={false})` : undefined)
 
   for (const result of results.values()) {
     if (result.status !== 'fail') continue

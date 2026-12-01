@@ -194,6 +194,10 @@
       "types": "./dist/types/kit-dev-host/src/checkUiIds.d.mts",
       "import": "./dist/lib/kit-dev-host/checkUiIds.mjs"
     },
+    "./dev-host/common-smoke": {
+      "types": "./dist/types/kit-dev-host/src/commonSmoke.d.mts",
+      "import": "./dist/lib/kit-dev-host/commonSmoke.mjs"
+    },
     "./dev-host/mode-smoke": {
       "types": "./dist/types/kit-dev-host/src/modeSmoke.d.mts",
       "import": "./dist/lib/kit-dev-host/modeSmoke.mjs"

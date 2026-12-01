@@ -105,6 +105,13 @@ describe('check-common', () => {
     expect(report.failed).toBe(1)
   })
 
+  it('fails a kit that turns the frame status bar off (CM-S3)', async () => {
+    const dir = kit({ files: { 'web/src/App.tsx': '<EditorFrame tabs={tabs} statusBar={false}>' } })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-S3')).toMatchObject({ status: 'fail', messages: ["web/src/App.tsx turns the frame's status bar off (statusBar={false})"] })
+    expect(status(await checkCommon(kit(), { commands: path.join(dir, 'commands.json') }), 'CM-S3')).toBe('pass')
+  })
+
   it('finds replaced ids in the sources, tests aside', async () => {
     const files = { 'crates/engine/src/cmd.rs': 'spec("file.exportImage", "Export image")', 'crates/engine/tests/old.rs': 'run("file.exportMovie")', 'web/src/menu.ts': "run('kit:print')" }
     const dir = kit({ files })

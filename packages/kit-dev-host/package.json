@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./check-ui-ids": "./src/checkUiIds.mjs",
+    "./common-smoke": "./src/commonSmoke.mjs",
     "./mode-smoke": "./src/modeSmoke.mjs",
     "./watch-page": "./src/watchPage.mjs",
     "./vite": "./src/workspaceServer.mjs"
@@ -46,6 +47,7 @@
         "import": "./dist/index.js"
       },
       "./check-ui-ids": { "types": "./dist/types/src/checkUiIds.d.mts", "import": "./dist/checkUiIds.mjs" },
+      "./common-smoke": { "types": "./dist/types/src/commonSmoke.d.mts", "import": "./dist/commonSmoke.mjs" },
       "./mode-smoke": { "types": "./dist/types/src/modeSmoke.d.mts", "import": "./dist/modeSmoke.mjs" },
       "./watch-page": { "types": "./dist/types/src/watchPage.d.mts", "import": "./dist/watchPage.mjs" },
       "./vite": { "types": "./dist/types/src/workspaceServer.d.mts", "import": "./dist/workspaceServer.mjs" }

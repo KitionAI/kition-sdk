@@ -568,11 +568,52 @@ body {
 }
 
 .kui-frame-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+/* Find and replace at the top right of the content (KitCommon CM-S7). */
+.kui-find-host {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 5;
+}
+
+/* The comments button's number of open threads (CM-C10). */
+.kui-comments-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The list of keyboard shortcuts (CM-S8). */
+.kui-shortcuts {
+  display: grid;
+  gap: 12px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.kui-shortcuts-title {
+  margin: 0 0 4px;
+  font-size: var(--kit-font-size-sm, 12px);
+  color: var(--kit-text-muted);
+}
+.kui-shortcuts-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0;
+}
+.kui-shortcuts-row dt,
+.kui-shortcuts-row dd {
+  margin: 0;
+}
+.kui-shortcuts-row kbd {
+  font-family: inherit;
+  margin-left: 6px;
 }
 
 /* The ribbon inside scrolls itself (with scroll buttons), so the panel does not. */

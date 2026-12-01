@@ -135,6 +135,7 @@ export { EditorFrame, useFrameDisplay, useFrameMode, type EditorFrameProps } fro
 // KitCommon 1.0 (docs/platform/sets/common.md): the shared actions, connected to the kit's commands and the host.
 export { ExportButton, exportFields, exportParams, exportedFiles, parameterFormats, useExport, type ExportController, type ExportJobReport, type ExportOptions, type ExportProgress, type ExportRun, type ExportScopeOption, type ExportedFile } from './useExport'
 export { fileMenu, usePrint, type FileMenuOptions, type FileMenuRow } from './fileMenu'
+export { CommandPalette, ShortcutsDialog, clipboardItems, paletteMatches, propertiesOf, shortcutGroups, useFind, useProperties, type ClipboardRows, type FindController, type FrameKey, type PropertiesController } from './shellHabits'
 export { ExportDialog, FindBar, PropertiesDialog, parseZoomPercent, formatBytes, type ExportDialogLabels, type ExportDialogProps, type ExportField, type ExportFormat, type ExportPreview, type ExportScope, type ExportState, type ExportValue, type FindBarLabels, type FindBarProps, type FindOptions, type PropertiesDialogLabels, type PropertiesDialogProps, type PropertiesFact, type PropertiesField, type ZoomControlProps } from '@kition/tessera/ui'
 export type { DisplayModeState } from './frame/useFrameLayout'
 export { catalogTabs, commandMenuTabs, tabUiId, type FrameTab, type MenuAction, type MenuTabOptions, type MenuTree } from './frame/menus'
