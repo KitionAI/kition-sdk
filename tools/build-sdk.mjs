@@ -156,6 +156,36 @@ const sdkImports = () => ({
     return { code: next, map: null }
   },
 })
+// The lib group's kit modules (@kition/sdk/script/kits/<kit>) register their kit on load, and only
+// their own files are in package.json's sideEffects. Every module that imports one (kits/index,
+// /script/node, /extensions) imports that built file instead, so the kit module is bundled into its
+// entry alone: Rolldown moves a module that several entries reach into a shared chunk
+// (chunks/<kit>-<hash>.js) and leaves the entry a re-export of it, which a consumer's bundler may
+// drop as free of side effects.
+const LIB = 'kition-sdk-lib:'
+const scriptPart = PARTS.find((part) => part.dir === 'script')
+const libKitModules = new Map(list.filter(({ group, part, source }) => group === 'lib' && part === scriptPart && /^\.\/kits\/[^/]+\.ts$/.test(source) && source !== './kits/index.ts').map(({ part, source, js }) => [sourceOf(part, source), `${LIB}${js.slice('./dist/lib/'.length)}`]))
+if (libKitModules.size < 16) throw new Error(`found ${libKitModules.size} kit modules of ${SDK}/script/kits in the lib group; update tools/build-sdk.mjs`)
+const kitModulesOwnFiles = () => ({
+  name: 'kition-sdk-kit-modules',
+  enforce: 'pre',
+  async resolveId(source, importer, options) {
+    if (!importer || options?.isEntry || source.startsWith('\0')) return null
+    const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
+    const target = resolved && !resolved.external ? libKitModules.get(resolved.id.split('?')[0]) : undefined
+    return target ? { id: target, external: true } : null
+  },
+  renderChunk(code, chunk) {
+    if (!code.includes(LIB)) return null
+    const from = path.posix.dirname(chunk.fileName)
+    const next = code.replace(new RegExp(`(["'])${LIB}([^"']+)\\1`, 'g'), (_, quote, file) => {
+      const relative = path.posix.relative(from, file)
+      return `${quote}${relative.startsWith('.') ? relative : `./${relative}`}${quote}`
+    })
+    if (next.includes(LIB)) throw new Error(`${chunk.fileName}: an import of a kit module was not rendered`)
+    return { code: next, map: null }
+  },
+})
 const libEntries = entries('lib', 'lib')
 for (const [, { dir, source }] of Object.entries(BINS)) {
   const part = PARTS.find((candidate) => candidate.dir === dir)
@@ -167,7 +197,7 @@ await build({
   base: './',
   configFile: false,
   logLevel: 'warn',
-  plugins: [sdkImports(), recordBundled(), newNames(), plainWorkerUrl()],
+  plugins: [sdkImports(), kitModulesOwnFiles(), recordBundled(), newNames(), plainWorkerUrl()],
   worker: { format: 'es', plugins: () => [recordBundled(), newNames()], rollupOptions: { output: { codeSplitting: false } } },
   build: {
     outDir: path.join(dist, 'lib'),
