@@ -45,6 +45,14 @@ impl Replica {
         if live.server_seq.checked_add(1) != Some(seq) {
             return Err(KdmError::Stale(format!("batch {seq} does not follow server sequence {}", live.server_seq)));
         }
+        let (batch, end) = self.ordered_batch(bytes, live.lineage, live.agreed)?;
+        if end == live.agreed {
+            return Err(KdmError::Stale("expected a nonempty change list".into()));
+        }
+        Ok((live, batch, end))
+    }
+
+    pub(super) fn ordered_batch(&self, bytes: &[u8], lineage: [u8; 16], after: u64) -> Result<(Value, u64)> {
         let batch = content::parse(bytes, "live changes")?;
         if batch.get("kdm").and_then(Value::as_u64) != Some(u64::from(KDM_VERSION)) {
             return Err(KdmError::Schema("unsupported live change format".into()));
@@ -55,24 +63,20 @@ impl Replica {
                 found: batch.get("docId").and_then(Value::as_str).unwrap_or_default().into(),
             });
         }
-        if batch.get("lineage").and_then(Value::as_str) != Some(Uuid::from_bytes(live.lineage).to_string().as_str())
-            || batch.pointer("/after/seq").and_then(Value::as_u64) != Some(live.agreed)
+        if batch.get("lineage").and_then(Value::as_str) != Some(Uuid::from_bytes(lineage).to_string().as_str())
+            || batch.pointer("/after/seq").and_then(Value::as_u64) != Some(after)
         {
             return Err(KdmError::Stale("batch does not follow the agreed version".into()));
         }
-        let mut end = live.agreed;
-        let changes = batch
-            .get("changes")
-            .and_then(Value::as_array)
-            .filter(|changes| !changes.is_empty())
-            .ok_or_else(|| KdmError::Stale("expected a nonempty change list".into()))?;
+        let mut end = after;
+        let changes = batch.get("changes").and_then(Value::as_array).ok_or_else(|| KdmError::Stale("expected an ordered change list".into()))?;
         for change in changes {
             end = end.checked_add(1).ok_or_else(|| KdmError::Stale("change number overflow".into()))?;
             if change.get("seq").and_then(Value::as_u64) != Some(end) {
                 return Err(KdmError::Stale("live changes are out of order".into()));
             }
         }
-        Ok((live, batch, end))
+        Ok((batch, end))
     }
 
     /// Marks exactly the submitted prefix as agreed. Later local edits stay pending.

@@ -13,6 +13,7 @@ pub type LiveRepair = Box<dyn Fn(&mut Tx<'_>) -> Result<()>>;
 pub enum LiveRequest {
     Start(u64),
     Export,
+    TouchedObjects(Vec<Vec<u8>>),
     Accept(u64, Vec<u8>),
     Receive(u64, Vec<u8>, Option<LiveRepair>),
 }
@@ -33,7 +34,7 @@ impl Drop for Restore {
 }
 
 impl LiveRequest {
-    /// Calls the kit's export (for Export) or import (for every other request) with a one-use
+    /// Routes exports and object inspection through the kit's export, and live writes through import, with a one-use
     /// ticket. The port's own return value includes any damage its view computed.
     pub fn through<T, E>(
         self,
@@ -50,13 +51,10 @@ impl LiveRequest {
         Ok(result)
     }
 
-    pub(crate) fn exporting(version: &Version) -> bool {
+    pub(crate) fn exporting(version: &Version) -> Option<Self> {
         CALL.with_borrow_mut(|call| match call {
-            Some(c) if &c.ticket == version && matches!(c.request, Some(Self::Export)) => {
-                c.request.take();
-                true
-            }
-            _ => false,
+            Some(c) if &c.ticket == version && matches!(c.request, Some(Self::Export | Self::TouchedObjects(_))) => c.request.take(),
+            _ => None,
         })
     }
 
@@ -67,7 +65,11 @@ impl LiveRequest {
         }
         CALL.with_borrow_mut(|call| {
             let call = call.as_mut()?;
-            if call.ticket.encode() == bytes && !matches!(call.request, Some(Self::Export)) { call.request.take() } else { None }
+            if call.ticket.encode() == bytes && !matches!(call.request, Some(Self::Export | Self::TouchedObjects(_))) {
+                call.request.take()
+            } else {
+                None
+            }
         })
     }
 
@@ -79,7 +81,7 @@ impl LiveRequest {
             Self::Accept(seq, bytes) => replica.accept_live(seq, &bytes).map(|()| BTreeSet::new()),
             Self::Receive(seq, bytes, Some(repair)) => replica.receive_live_repaired(seq, &bytes, |tx, _| repair(tx)),
             Self::Receive(seq, bytes, None) => replica.receive_live_repaired(seq, &bytes, validate),
-            Self::Export => Err(KdmError::Encoding("a live export needs the read port".into())),
+            Self::Export | Self::TouchedObjects(_) => Err(KdmError::Encoding("a live export needs the read port".into())),
         }
     }
 }

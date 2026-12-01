@@ -964,6 +964,10 @@ pub fn commands_json(commands: &[KitCommand]) -> String {
 #[cfg(target_arch = "wasm32")]
 pub use wasm_bindgen as __wasm_bindgen;
 
+#[cfg(all(target_arch = "wasm32", feature = "session"))]
+#[doc(hidden)]
+pub use js_sys::Uint8Array as __Uint8Array;
+
 /// The SDK's wasm-bindgen, for a kit's own extras on the exported class, so the kit does not
 /// depend on wasm-bindgen itself:
 ///
@@ -1009,6 +1013,15 @@ macro_rules! __export_live_replica {
                 #[allow(unused_imports)]
                 use $crate::session::NoReplicaPort as _;
                 $crate::kdm::live_port::LiveRequest::Start(seq).through(|key| self.import_changes(key), JsError::new).map(drop)
+            }
+
+            #[wasm_bindgen(js_name = touchedObjects)]
+            pub fn touched_objects(&mut self, batches: Vec<$crate::__Uint8Array>) -> Result<String, JsError> {
+                #[allow(unused_imports)]
+                use $crate::session::NoReplicaPort as _;
+                let batches = batches.into_iter().map(|bytes| bytes.to_vec()).collect();
+                let result = $crate::kdm::live_port::LiveRequest::TouchedObjects(batches).through(|key| self.export_changes(key), JsError::new)?;
+                String::from_utf8(result).map_err(|err| JsError::new(&err.to_string()))
             }
 
             #[wasm_bindgen(js_name = exportLive)]

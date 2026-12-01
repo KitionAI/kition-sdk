@@ -950,6 +950,7 @@ dependencies = [
 name = "kition-kit"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "kition-kdm",
  "kition-kit",
  "serde",

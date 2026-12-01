@@ -1704,6 +1704,17 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     }
                 };
             }
+            "model.touchedObjects" => {
+                let batches = params["batches"].as_array().ok_or_else(|| RpcError::invalid_params("batches must be an array"))?;
+                let bytes = batches
+                    .iter()
+                    .map(|batch| batch.as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("each batch must be base64")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let result =
+                    LiveRequest::TouchedObjects(bytes).through(|key| export(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
+                let objects: Vec<Vec<String>> = serde_json::from_slice(&result).map_err(|e| RpcError::internal(e.to_string()))?;
+                Ok(json!({ "objects": objects }))
+            }
             "model.liveStart" | "model.liveReceive" | "model.liveAccept" => {
                 let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("a live sequence is an unsigned integer"))?;
                 let request = if method == "model.liveStart" {

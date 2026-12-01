@@ -304,6 +304,21 @@ The native `KitSession` methods use snake case and `u64` server sequences. Headl
 nothing pending returns zero bytes. The Rust replica's direct export returns an empty KDM
 change list. See Kit UI protocol section 7 and data model rules L1–L9.
 
+### Object ids touched by ordered batches
+
+`Replica::touched_objects(&self, batches: &[Vec<u8>])` and the same method on
+`KitSession` return `Result<Vec<BTreeSet<ObjectId>>>` in batch order. Begin at
+the version immediately before the first batch. The engine imports each change
+list on a private fork and compares its effects on objects and placements. Field
+edits include text and marks. Moving an item includes the container and the item.
+An object created and removed within one batch contributes no ID.
+
+Re-pinning a replica kit adds `touchedObjects(batches: Uint8Array[]): string` to
+its exported engine class. The string encodes the sets as JSON arrays of durable
+IDs. Headless serves `model.touchedObjects({ documentId, batches: string[] })`,
+where each string is one base64 change list, and returns `{ objects: string[][] }`.
+Neither call needs blob payloads.
+
 ## Performance rules
 
 These rules bound the work performed by kit engines.

@@ -348,6 +348,11 @@ impl<M: KitModel> KitSession<M> {
         self.settle()
     }
 
+    /// Reads the object ids touched by each ordered batch following this session's version.
+    pub fn touched_objects(&self, batches: &[Vec<u8>]) -> Result<Vec<BTreeSet<ObjectId>>> {
+        Ok(self.replica.touched_objects(batches)?)
+    }
+
     pub fn start_live(&mut self, seq: u64) -> Result<()> {
         Ok(self.replica.start_live(seq)?)
     }

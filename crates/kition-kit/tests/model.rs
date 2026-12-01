@@ -961,3 +961,16 @@ fn live_repair_is_in_the_export_and_a_refusal_preserves_the_pending_step() {
     assert_eq!(b.export_live().unwrap(), pending);
     assert_eq!(b.snapshot().unwrap(), before);
 }
+
+#[test]
+fn touched_objects_leaves_the_open_session_at_its_preview_version() {
+    let mut preview = open().0;
+    let note = add_note(&mut preview, &Origin::person("writer"), "");
+    let mut writer = preview.fork(ActorId::random(), Box::new(MemoryBlobs::default())).unwrap();
+    write_body(&mut writer, &Origin::person("writer"), &note, "new text");
+    let snapshot = preview.snapshot().unwrap();
+    let changes = writer.export_changes(&preview.version()).unwrap();
+    let objects = preview.touched_objects(&[changes]).unwrap();
+    assert_eq!(objects, [std::collections::BTreeSet::from([note])]);
+    assert_eq!(preview.snapshot().unwrap(), snapshot);
+}

@@ -18,6 +18,7 @@ use crate::tool_ids::ToolIds;
 use crate::{ActorId, Changes, DocId, KDM_VERSION, KdmError, NodeRef, ObjectId, Origin, OriginKind, Result, Schema, TextRun, Tx, UndoScope};
 
 mod live;
+mod touched;
 use live::Live;
 
 /// The undo steps a scope keeps; the oldest beyond go.
@@ -641,8 +642,17 @@ impl Replica {
     /// on this replica's line and in its log; otherwise a snapshot ([`Replica::snapshot`]). The bytes carry the document's
     /// id; see [`Replica::import_changes`].
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
-        if crate::live_port::LiveRequest::exporting(since) {
-            return if self.live.is_some_and(|live| live.agreed == self.seq) { Ok(Vec::new()) } else { self.export_live() };
+        use crate::live_port::LiveRequest;
+        match LiveRequest::exporting(since) {
+            Some(LiveRequest::Export) => {
+                return if self.live.is_some_and(|live| live.agreed == self.seq) { Ok(Vec::new()) } else { self.export_live() };
+            }
+            Some(LiveRequest::TouchedObjects(batches)) => {
+                let sets = self.touched_objects(&batches)?;
+                let ids: Vec<Vec<&str>> = sets.iter().map(|set| set.iter().map(ObjectId::as_str).collect()).collect();
+                return serde_json::to_vec(&ids).map_err(|e| KdmError::Encoding(e.to_string()));
+            }
+            _ => {}
         }
         match &since.0 {
             Some((lineage, seq)) if *lineage == self.lineage && *seq <= self.seq && self.log.covers(*seq) => self.changes_bytes(*seq),
@@ -1828,13 +1838,7 @@ fn touches_of(ops: &[Op]) -> Vec<UndoTouch> {
                 {
                     fields.insert(field.to_string());
                 }
-                let item = match op {
-                    Op::ListInsert { item, .. } => Some(item),
-                    Op::ListRemove { item: Some(item), .. } | Op::ListMove { item: Some(item), .. } => Some(item),
-                    Op::TreeCreate { node, .. } | Op::TreeMove { node, .. } | Op::TreeDelete { node, .. } => Some(node),
-                    _ => None,
-                };
-                if let Some(item) = item {
+                if let Some((_, _, item)) = op.placement() {
                     touches.entry(item.to_string()).or_insert_with(|| Some(BTreeSet::new()));
                 }
             }

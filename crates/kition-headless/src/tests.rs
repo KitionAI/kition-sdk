@@ -2106,3 +2106,22 @@ fn live_port_rebases_the_open_document_and_its_headless_mirror() {
     let snapshot = kit.model("model.export", json!({"documentId":id})).unwrap();
     assert_eq!(snapshot["changes"], base64::encode(&peer.session().snapshot().unwrap()));
 }
+
+#[test]
+fn touched_objects_reads_ordered_batches_through_the_open_documents_export_port() {
+    use kition_kit::session::KitSessionDocument as _;
+    let _turn = lent_turn();
+    let mut peer = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
+    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let opened = kit.model("model.open", json!({"name":"ideas.notes","snapshot":base64::encode(&peer.session().snapshot().unwrap())})).unwrap();
+    let document = json!({"documentId": opened["documentId"]});
+    let version = peer.session().version();
+    let board = peer.session().replica().root_id().unwrap();
+    peer.session_mut().execute(&kition_kit::kdm::Origin::person("other"), |_, tx| Ok(tx.set(&board, "title", json!("changed"))?)).unwrap();
+    let bytes = peer.session().export_changes(&version).unwrap();
+    let read = |batches: Value| json!({"documentId":opened["documentId"],"batches":batches});
+    let sets = kit.model("model.touchedObjects", read(json!([base64::encode(&bytes)]))).unwrap();
+    assert_eq!(sets, json!({"objects":[[board.to_string()]]}));
+    assert!(kit.model("model.touchedObjects", read(json!([base64::encode(&bytes), "bWFsZm9ybWVk"]))).is_err());
+    assert_eq!(kit.model("model.version", document).unwrap()["version"], base64::encode(&version.encode()));
+}
