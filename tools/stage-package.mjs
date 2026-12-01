@@ -176,7 +176,8 @@ export function inCaretRange(version, range) {
  * `tessera` (the published <scope>/tessera@<version> the SDK is checked with) and the workflow's
  * `runNumber`. Every version source must agree (`sources`, default this checkout's).
  *
- * The real release publishes exactly that version, for every platform, with @kition/tessera at a
+ * The real release publishes exactly that version, for every platform unless `platforms` names
+ * fewer, with @kition/tessera at a
  * version in RELEASE_TESSERA_RANGE, which its @kition/sdk names as its peer range. A rehearsal
  * publishes <version>-stage.<run number> unless given another, for STAGE_PLATFORMS unless given
  * others, with its peer at the rehearsal Tessera's exact version.
@@ -191,9 +192,10 @@ export function releaseTarget({ scope, version = '', platforms = '', tessera, ru
     if (version && version !== base) throw new Error(`the real release publishes ${base}, the version every source names, not ${version}: the owner moves ${Object.keys(VERSION_SOURCES).join(', ')} together first`)
     version = base
     if (/-/.test(version)) throw new Error(`the real release does not publish a prerelease (${version})`)
-    list = platforms ? checkPlatforms(platforms) : [...CLI_PLATFORMS]
-    if ([...list].sort().join() !== [...CLI_PLATFORMS].sort().join()) throw new Error(`the real release publishes kition for every platform (${CLI_PLATFORMS.join(', ')}), not ${list.join(', ')}`)
-    list = [...CLI_PLATFORMS]
+    // Every platform unless `platforms` names fewer (owner, 2026-12-01: the first release ships
+    // darwin-arm64 only); the launcher depends on exactly the platforms published, so a release
+    // that adds platforms later is a new version.
+    list = platforms ? CLI_PLATFORMS.filter((platform) => checkPlatforms(platforms).includes(platform)) : [...CLI_PLATFORMS]
     if (peer.name !== TESSERA || !inCaretRange(peer.version, RELEASE_TESSERA_RANGE)) throw new Error(`the real release is checked with ${TESSERA} at a published version in ${RELEASE_TESSERA_RANGE}, not ${tessera}`)
   } else {
     if (!version) {

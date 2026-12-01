@@ -311,7 +311,12 @@ describe('stage-package: the release target, one path for a rehearsal and the re
     expect(() => releaseTarget({ ...real, version: '0.2.0' })).toThrow('the real release publishes 0.1.0, the version every source names, not 0.2.0')
     expect(() => releaseTarget({ ...real, version: '0.1.0-stage.9' })).toThrow('not 0.1.0-stage.9')
     expect(() => releaseTarget({ ...real, sources: agreeing('0.1.0-rc.1') })).toThrow('does not publish a prerelease')
-    expect(() => releaseTarget({ ...real, platforms: 'darwin-arm64' })).toThrow('the real release publishes kition for every platform')
+    // Fewer platforms when named (the first release ships darwin-arm64 only): the launcher then
+    // depends on exactly those.
+    const mac = releaseTarget({ ...real, platforms: 'darwin-arm64' })
+    expect(mac.platforms).toEqual(['darwin-arm64'])
+    expect(mac.names.platforms).toEqual({ 'darwin-arm64': '@kition/cli-darwin-arm64' })
+    expect(releaseManifest({ name: '@kition/cli', version: '0.1.0', optionalDependencies: {} }, mac).optionalDependencies).toEqual({ '@kition/cli-darwin-arm64': '0.1.0' })
     expect(() => releaseTarget({ ...real, tessera: '@kitionstage/tessera@0.1.0-stage.2' })).toThrow('checked with @kition/tessera at a published version in ^0.1.0')
     expect(() => releaseTarget({ ...real, tessera: '@kition/tessera@0.2.0' })).toThrow('in ^0.1.0')
     const command = spawnSync(process.execPath, [tool, 'target', '--scope', '@kition', '--version', '', '--platforms', '', '--tessera', '@kition/tessera@0.1.0', '--run-number', '3'], { encoding: 'utf8' })
