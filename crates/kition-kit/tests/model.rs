@@ -928,9 +928,55 @@ fn writes_from_the_view_after_a_merge_join_its_undo_step() {
     assert_eq!((document.0.version(), title(&document)), (version, json!("System")));
 }
 
-// Compile the shared document and session bindings together on the browser target.
+// The fixture exports exactly the bindings a session kit gets from the SDK.
 kition_kit::export_kit_document!(NotesDocument as "NotesDocument");
 kition_kit::export_kit_session!(NotesDocument as "NotesDocument");
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_live {
+    use super::*;
+    use kition_kit::wasm_bindgen::prelude::*;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen(module = "/tests/wasm/live.cjs")]
+    extern "C" {
+        #[wasm_bindgen(catch, js_name = editAcrossReplicas)]
+        fn edit_across_replicas(writer: JsValue, reader: JsValue, note: &str) -> Result<(), JsValue>;
+        #[wasm_bindgen(catch, js_name = readThroughPort)]
+        fn read_through_port(doc: JsValue) -> Result<(), JsValue>;
+    }
+
+    #[wasm_bindgen_test]
+    fn default_live_bindings_edit_across_replicas() -> Result<(), JsValue> {
+        let mut writer = open();
+        let note = add_note(&mut writer.0, &Origin::person("writer"), "");
+        let peer = writer.0.fork(ActorId::from_u64(2).unwrap(), Box::new(MemoryBlobs::default())).unwrap();
+        let reader = NotesDocument(peer, Vec::new(), Value::Null);
+        edit_across_replicas(__kition_kit_export::WebDocument(writer).into(), __kition_kit_export::WebDocument(reader).into(), &note.to_string())
+    }
+
+    // A kit may supply its own mutable export to flush buffered edits.
+    mod mutable {
+        use super::*;
+        use kition_kit::session;
+        kition_kit::export_kit_document!(NotesDocument as "MutableNotesDocument");
+
+        impl __kition_kit_export::WebDocument {
+            pub fn export_changes(&mut self, since: &[u8]) -> Result<Vec<u8>, JsError> {
+                session::__export_changes(&self.0, since).map_err(|error| JsError::new(&error))
+            }
+
+            pub fn import_changes(&mut self, changes: &[u8]) -> Result<String, JsError> {
+                session::__import_changes(&mut self.0, changes).map_err(|error| JsError::new(&error))
+            }
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn hand_written_mutable_port_serves_live_reads() -> Result<(), JsValue> {
+        read_through_port(mutable::__kition_kit_export::WebDocument(open()).into())
+    }
+}
 
 #[test]
 fn live_repair_is_in_the_export_and_a_refusal_preserves_the_pending_step() {

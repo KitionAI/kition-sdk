@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-live-wasm-export
+feature: sdk.model.live-co-editing
+intent: The default document and session macros let a JavaScript editor submit a typed change, identify its object, receive it on a peer and acknowledge it.
+layer: gate
+dimension: collab
+source: { kind: probe, from: first kit live editing, license: owned }
+input: []
+steps:
+  - exec: { cmd: [wasm-pack, test, --node, crates/kition-kit, --test, model] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

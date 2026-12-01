@@ -49,6 +49,7 @@ jobs:
       - uses: jetli/wasm-pack-action@v0.4.0
         with:
           version: v0.13.1
+      - run: wasm-pack test --node crates/kition-kit --test model
       - run: wasm-pack build examples/grid-kit --target web --release --no-typescript --out-dir ../../target/grid-kit-pkg
       - run: >-
           node tools/check-sdk.mjs --dir target/grid-kit-pkg --module grid_kit --class GridDocument
