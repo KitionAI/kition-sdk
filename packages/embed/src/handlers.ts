@@ -152,7 +152,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       return { path: created.name ?? name, version: created.version ?? '' }
     },
     changed: (state) => files.onChanged(state),
-    notify: ({ level, title, description }) => files.onNotify?.({ level, message: title, ...(description ? { description } : {}) }),
+    notify: ({ level, title, description, color }) => files.onNotify?.({ level, message: title, ...(description ? { description } : {}), ...(color ? { color } : {}) }),
   }
   // Opening (EM25): offered only for the callbacks the page has, and only from a gesture (OP1, OP6).
   const gesture = files.gesture ?? userActivation

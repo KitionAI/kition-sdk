@@ -47,12 +47,16 @@ export function panel(state: string, title: string, message: string, options: { 
 let toasts: HTMLElement | null = null
 
 /** A short notice in the corner; errors stay until dismissed by time, a little longer. */
-export function toast(message: string, level: 'info' | 'success' | 'warning' | 'error' = 'info', description?: string) {
+export function toast(message: string, level: 'info' | 'success' | 'warning' | 'error' = 'info', description?: string, color?: string) {
   if (!toasts) {
     toasts = h('div', { class: 'toasts', 'aria-live': 'polite', role: 'status' })
     document.body.append(toasts)
   }
   const item = h('div', { class: `toast toast--${level}`, 'data-testid': `toast-${level}` }, h('strong', {}, message), description ? h('span', {}, description) : null)
+  if (color) {
+    item.style.borderInlineStartWidth = '4px'
+    item.style.borderInlineStartColor = color
+  }
   toasts.append(item)
   setTimeout(() => item.remove(), level === 'error' ? 9000 : 4500)
 }

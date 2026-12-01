@@ -300,7 +300,7 @@ export type EmbedDraft = {
   discard: () => Promise<DraftInfo>
 }
 
-export type EmbedNotice = { level: 'info' | 'success' | 'warning' | 'error'; message: string; description?: string }
+export type EmbedNotice = { level: 'info' | 'success' | 'warning' | 'error'; message: string; description?: string; color?: string }
 
 /** The `ModelPort` of `@kition/script`, given by an editor without depending on it. */
 export type EmbedModelPort = {

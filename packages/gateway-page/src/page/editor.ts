@@ -217,7 +217,7 @@ export class EditorView {
           },
           notify: (notice) => {
             const level = notice.level === 'error' || notice.level === 'success' || notice.level === 'warning' ? notice.level : 'info'
-            toast(notice.title, level, notice.description)
+            toast(notice.title, level, notice.description, notice.color)
           },
           shortcut: (key) => {
             post({ type: 'shortcut', key })

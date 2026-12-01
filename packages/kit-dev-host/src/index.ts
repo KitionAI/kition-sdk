@@ -69,7 +69,8 @@
  * own (origin `save`, `agent`, ...); `restoreCheckpoint` restores one as the host's "restore this
  * version" does (`replica/restore`).
  */
-import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitPeerPresence, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
+import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitLease, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
+import { DevCollaboration } from './devCollaboration'
 import { checkNoPaths, type PathLeak } from './checkNoPaths'
 import { base64, DevHistory, type DevCheckpointRecord } from './history'
 import { memoryFilesStorage, type MemoryFile } from './memoryFiles'
@@ -127,6 +128,8 @@ export type DevHostOptions = {
   pick?: 'chooser' | 'first'
   /** Serves presence (capability `presence`, protocol section 7e), as `?presence=1` does. */
   presence?: boolean
+  /** Serve leases from the simulated collaborators (also ?leases=1). */
+  leases?: boolean
   /**
    * The kit manifest's `files` lists (K15): serves KitFiles 1.2 (`files/*`) under them, opening a
    * document the kit made in a new tab of this page (`files/openDocument`, capability `files-open`).
@@ -212,7 +215,7 @@ export type DevHost = {
    * Plays the other people in the document: sends them as `presence/peers` (the whole list) and
    * again to each editor opened after (with presence served).
    */
-  setPeers: (peers: KitPeerPresence[]) => void
+  setPeers: (peers: KitPeerPresenceInput[], leases?: KitLease[]) => void
   /** Every `document/schema` the editor sent: a newer kit edited the document. */
   schemas: KitSchemaReport[]
   /** Empty folders in the workspace (KitFiles), beside the folders the files' paths make. */
@@ -364,7 +367,9 @@ export function startDevHost(options: DevHostOptions = {}) {
   const servesPresence = options.presence === true || new URLSearchParams(location.search).get('presence') === '1'
   const presences: KitPresence[] = []
   const schemas: KitSchemaReport[] = []
-  let peers: KitPeerPresence[] = []
+  const servesLeases = options.leases === true || search.get('leases') === '1'
+  const collaboration = new DevCollaboration()
+  let leaseSession: ReturnType<DevCollaboration['session']> | undefined
   const folders = new Set<string>()
   const picks: ScriptedPick[] = []
   const grants: KitFileGrant[] = []
@@ -489,6 +494,8 @@ export function startDevHost(options: DevHostOptions = {}) {
     // The kit announces itself when it loads (protocol section 1); mountKit waits for that.
     frame.src = `${entry}?${Date.now()}`
     const file = files.get(path)!
+    const access = roleInit(new URLSearchParams(location.search).get('role'))
+    leaseSession = servesLeases ? collaboration.session(access.readOnly === true, list => connection?.leasesChanged(list)) : undefined
     const kept = history.handlers()
     try {
       connection = await mountKit(frame, {
@@ -500,7 +507,7 @@ export function startDevHost(options: DevHostOptions = {}) {
           bytes: file.bytes.slice(0),
           version: String(file.version),
           lend: lendRoot ? { root: lendRoot, folder: folderOf(path) } : undefined,
-          ...roleInit(new URLSearchParams(location.search).get('role')),
+          ...access,
           ...(openOptions.view ? { view: openOptions.view } : {}),
         },
         theme: THEMES[scheme],
@@ -556,6 +563,13 @@ export function startDevHost(options: DevHostOptions = {}) {
           },
           notify: (notice) => {
             status.textContent = `${notice.level}: ${notice.title}`
+            if (notice.color) {
+              const swatch = document.createElement('span')
+              swatch.setAttribute('aria-hidden', 'true')
+              swatch.textContent = '● '
+              swatch.style.color = notice.color
+              status.prepend(swatch)
+            }
           },
           shortcut: (key) => {
             status.textContent = `host shortcut ${key.key}`
@@ -571,6 +585,7 @@ export function startDevHost(options: DevHostOptions = {}) {
             schemas.push(report)
           },
           actions: hostActions.handlers(),
+          ...(leaseSession && { leases: leaseSession }),
           ...(servesPresence ? { presence: (presence: KitPresence) => void presences.push(presence) } : {}),
           ...(servesGenerate ? { generate: (params: KitGenerateParams) => generate(params) } : {}),
           ...(servesOpen ? { open: (params: KitOpenParams) => openLink(params), openUrl: (params: { url: string }) => openUrl(params) } : {}),
@@ -612,7 +627,7 @@ export function startDevHost(options: DevHostOptions = {}) {
             }
           : {}),
       })
-      if (servesPresence && peers.length) connection.peersChanged(peers)
+      if (servesPresence && collaboration.peers.length) connection.peersChanged(collaboration.peers)
       status.textContent = `${path} open in ${connection.kit.id} ${connection.kit.version}`
     } catch (error) {
       status.textContent = `could not open ${path}: ${error instanceof Error ? error.message : String(error)}`
@@ -686,9 +701,10 @@ export function startDevHost(options: DevHostOptions = {}) {
     return { opened: window.devHost.openAnswer }
   }
 
-  function setPeers(next: KitPeerPresence[]) {
-    peers = next
-    if (servesPresence) connection?.peersChanged(next)
+  function setPeers(next: KitPeerPresenceInput[], leases = collaboration.leases) {
+    collaboration.replace(next, leases)
+    if (servesPresence) connection?.peersChanged(collaboration.peers)
+    if (leaseSession) connection?.leasesChanged(leaseSession.list())
   }
 
   window.devHost = {
