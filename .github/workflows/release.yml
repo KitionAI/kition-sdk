@@ -378,6 +378,9 @@ jobs:
         if: needs.target.outputs.bundle == 'true'
         run: |
           set -euo pipefail
+          # The kits' fetch-fonts.sh download from github.com and android.googlesource.com, which
+          # answer GitHub's macOS runners with 503 now and then: every curl retries.
+          printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
           for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
             read -r repository commit version < <(node -p "const p = require('./target/lock/kits.lock.json')['$kit']; [require('./target/lock/modules.json')['$kit'].repository, p.commit, p.version].join(' ')")
             git init --quiet "../kition-$kit"
