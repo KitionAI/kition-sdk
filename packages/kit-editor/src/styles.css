@@ -229,8 +229,9 @@ body {
   border-color: var(--kit-primary);
 }
 
-/* A gallery of choices in the ribbon (styles, themes). */
-.kui-gallery {
+/* A gallery of choices in the ribbon (styles, themes). Its class names are its own: Tessera's
+   Gallery (`.kui-gallery`, `.kui-gallery-item`) is a different component that a kit may also show. */
+.kui-ribbon-gallery {
   display: flex;
   gap: 4px;
   align-items: stretch;
@@ -238,7 +239,7 @@ body {
   overflow: hidden;
 }
 
-.kui-gallery-item {
+.kui-ribbon-gallery-item {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -255,11 +256,11 @@ body {
   text-align: left;
 }
 
-.kui-gallery-item:hover {
+.kui-ribbon-gallery-item:hover {
   border-color: var(--kit-primary);
 }
 
-.kui-gallery-item[aria-pressed='true'] {
+.kui-ribbon-gallery-item[aria-pressed='true'] {
   border-color: var(--kit-primary);
   box-shadow: 0 0 0 1px var(--kit-primary);
 }

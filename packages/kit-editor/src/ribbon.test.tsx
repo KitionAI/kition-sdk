@@ -215,6 +215,14 @@ describe('Ribbon overflow', () => {
       expect(fade.some((rule) => /pointer-events:\s*none/.test(rule.body))).toBe(true)
     }
   })
+
+  it("styles its ribbon gallery under its own class names, never over Tessera's Gallery", () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const selectors = [...css.matchAll(/([^{}]+)\{[^}]*\}/g)].flatMap(([, list]) => list.split(',').map((item) => item.trim()))
+    expect(selectors).toContain('.kui-ribbon-gallery')
+    expect(selectors).toContain('.kui-ribbon-gallery-item')
+    expect(selectors.filter((selector) => /\.kui-gallery(?![\w-])|\.kui-gallery-/.test(selector))).toEqual([])
+  })
 })
 
 describe('Single line groups', () => {
