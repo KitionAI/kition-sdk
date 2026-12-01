@@ -7,6 +7,28 @@ use serde_json::{Value, json};
 use super::{Damage, KitModel, KitSession};
 use crate::KitDocument;
 
+/// The validation a hand-written port provides for changes authored through its replica.
+#[doc(hidden)]
+pub fn __live_receive<D: KitDocument>(doc: &D, seq: u64, bytes: &[u8]) -> kition_kdm::live_port::LiveRequest {
+    let repair = doc
+        .batch_settler()
+        .map(|settle| -> kition_kdm::live_port::LiveRepair { Box::new(move |tx| settle(tx).map_err(kition_kdm::KdmError::Engine)) });
+    kition_kdm::live_port::LiveRequest::Receive(seq, bytes.to_vec(), repair)
+}
+
+/// Contract-one documents can use the same export macro without a replica. In a contract-two
+/// class its inherent import_changes and export_changes methods take precedence.
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+pub trait NoReplicaPort {
+    fn import_changes(&mut self, _: &[u8]) -> Result<String, wasm_bindgen::JsError> {
+        Err(wasm_bindgen::JsError::new("the kit has no replica import"))
+    }
+    fn export_changes(&mut self, _: &[u8]) -> Result<Vec<u8>, wasm_bindgen::JsError> {
+        Err(wasm_bindgen::JsError::new("the kit has no replica export"))
+    }
+}
+
 /// A contract 1 document whose state lives in a [`KitSession`]. Export it with
 /// [`export_kit_session!`](crate::export_kit_session) after
 /// [`export_kit_document!`](crate::export_kit_document); contract 1 members stay as they are.

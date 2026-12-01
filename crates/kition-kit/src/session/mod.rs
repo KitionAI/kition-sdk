@@ -11,6 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
 use std::sync::Arc;
 
+use kition_kdm::live_port::LiveRequest;
 use kition_kdm::{ActorId, KdmError, ObjectId, Origin, Replica, Schema, Tx, UndoOutcome, UndoScope, Version};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,10 +25,14 @@ mod web;
 pub use state::{State, state, take_file, write_state};
 pub use text::{DIFF_BUDGET, TextEdit, TextRun, diff_text, write_marks, write_rich_text, write_text};
 pub use web::KitSessionDocument;
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+pub use web::NoReplicaPort;
 #[doc(hidden)]
 pub use web::{
     __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
-    __merge_changes, __model_batch, __model_describe, __model_reply, __redo, __restore_state, __schema_version, __snapshot, __undo, __version,
+    __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __redo, __restore_state, __schema_version, __snapshot, __undo,
+    __version,
 };
 
 /// A failure of a kit session: the KDM's, or the kit's own message.
@@ -336,8 +341,35 @@ impl<M: KitModel> KitSession<M> {
     /// Imports remote or stored changes, repairs the merged state with [`KitModel::validate`] in
     /// a `system` transaction labelled `repair`, and applies both to the view.
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage> {
+        if let Some(request) = LiveRequest::from_import(bytes) {
+            return self.apply_live(request);
+        }
         self.replica.import_changes(bytes)?;
         self.settle()
+    }
+
+    pub fn start_live(&mut self, seq: u64) -> Result<()> {
+        Ok(self.replica.start_live(seq)?)
+    }
+
+    pub fn export_live(&self) -> Result<Vec<u8>> {
+        Ok(self.replica.export_live()?)
+    }
+
+    pub fn accept_live(&mut self, seq: u64, changes: &[u8]) -> Result<()> {
+        Ok(self.replica.accept_live(seq, changes)?)
+    }
+
+    pub fn receive_live(&mut self, seq: u64, changes: &[u8]) -> Result<Damage> {
+        self.apply_live(LiveRequest::Receive(seq, changes.to_vec(), None))
+    }
+
+    fn apply_live(&mut self, request: LiveRequest) -> Result<Damage> {
+        let mut kit_error = None;
+        let result = request.apply(&mut self.replica, |tx, changed| repair::<M>(&mut kit_error)(tx, changed));
+        kit_result(result, kit_error)?;
+        let changed = self.replica.take_changed();
+        self.refresh(&changed)
     }
 
     /// A draft of the document (standard 2.0 A12): a session on a fork of this one's replica,

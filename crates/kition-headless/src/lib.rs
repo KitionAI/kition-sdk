@@ -36,6 +36,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use kition_kit::dispatch::{self, Gate, Refusal, RefusalCode, Role};
+use kition_kit::kdm::live_port::LiveRequest;
 use kition_kit::schema::{params_schema, value_schema};
 use kition_kit::session::KitSessionDocument;
 use kition_kit::session::model::{self, Exchange, ModelError, ModelErrorCode, ReplicaPort};
@@ -1703,11 +1704,38 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     }
                 };
             }
-            "model.export" => {
+            "model.liveStart" | "model.liveReceive" | "model.liveAccept" => {
+                let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("a live sequence is an unsigned integer"))?;
+                let request = if method == "model.liveStart" {
+                    LiveRequest::Start(seq)
+                } else {
+                    let changes = base64_param(&params, "changes")?.ok_or_else(|| RpcError::invalid_params("missing live changes"))?;
+                    if method == "model.liveReceive" {
+                        if let Some(blobs) = base64_param(&params, "blobs")? {
+                            add_blobs(&mut open.doc, &blobs).map_err(RpcError::invalid_params)?;
+                        }
+                        kition_kit::session::__live_receive(&open.doc, seq, &changes)
+                    } else {
+                        LiveRequest::Accept(seq, changes)
+                    }
+                };
+                request.through(|key| import(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
+                Ok(json!({}))
+            }
+            "model.export" | "model.liveExport" => {
                 let since = base64_param(&params, "since")?.unwrap_or_default();
-                let changes = export(&mut open.doc, &since).map_err(RpcError::internal)?;
+                let changes = if method == "model.liveExport" {
+                    LiveRequest::Export.through(|key| export(&mut open.doc, key), str::to_owned)
+                } else {
+                    export(&mut open.doc, &since)
+                }
+                .map_err(RpcError::internal)?;
                 // The blobs a replica at `since` needs for them, so the changes open elsewhere whole.
-                let blobs = blobs_since(&mut open.doc, &since).map_err(RpcError::internal)?;
+                let blobs = if method == "model.liveExport" && changes.is_empty() {
+                    Vec::new()
+                } else {
+                    blobs_since(&mut open.doc, &since).map_err(RpcError::internal)?
+                };
                 let mut answer = json!({ "changes": base64::encode(&changes) });
                 if !blobs.is_empty() {
                     answer["blobs"] = Value::String(base64::encode(&blobs));

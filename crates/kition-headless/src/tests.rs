@@ -2073,3 +2073,36 @@ fn premise_plan_replacement_preserves_public_tool_ids() {
         .unwrap();
     assert_eq!(next["changes"]["created"][0]["id"], "board:replacement", "{next}");
 }
+
+#[test]
+fn live_port_rebases_the_open_document_and_its_headless_mirror() {
+    use kition_kit::session::KitSessionDocument as _;
+    let _turn = lent_turn();
+    let mut peer = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
+    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let opened = kit.model("model.open", json!({"name":"ideas.notes","snapshot":base64::encode(&peer.session().snapshot().unwrap())})).unwrap();
+    let id = &opened["documentId"];
+    kit.model("model.liveStart", json!({"documentId":id,"seq":11})).unwrap();
+    peer.session_mut().start_live(11).unwrap();
+    let mut local = notes::add_notes();
+    local["documentId"] = id.clone();
+    kit.model("model.batch", local).unwrap();
+    peer.session_mut()
+        .execute(&kition_kit::kdm::Origin::person("other"), |_, tx| {
+            let board = tx.objects_of_type("Board").into_iter().next().ok_or("no board")?;
+            Ok(tx.set(&board, "title", json!("remote"))?)
+        })
+        .unwrap();
+    let remote = peer.session().export_live().unwrap();
+    peer.session_mut().accept_live(12, &remote).unwrap();
+    let receive = |seq| json!({"documentId":id,"seq":seq,"changes":base64::encode(&remote)});
+    assert!(kit.model("model.liveReceive", receive(13)).is_err());
+    kit.model("model.liveReceive", receive(12)).unwrap();
+    let batch = kit.model("model.liveExport", json!({"documentId":id})).unwrap();
+    kit.model("model.liveAccept", json!({"documentId":id,"seq":13,"changes":batch["changes"]})).unwrap();
+    peer.session_mut().receive_live(13, &base64::decode(batch["changes"].as_str().unwrap()).unwrap()).unwrap();
+    let mirror = kit.model("model.version", json!({"documentId":id})).unwrap();
+    assert_eq!(mirror["version"], base64::encode(&peer.session().version().encode()));
+    let snapshot = kit.model("model.export", json!({"documentId":id})).unwrap();
+    assert_eq!(snapshot["changes"], base64::encode(&peer.session().snapshot().unwrap()));
+}

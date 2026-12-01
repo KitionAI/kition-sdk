@@ -988,6 +988,53 @@ pub use wasm_bindgen as __wasm_bindgen;
 #[cfg(target_arch = "wasm32")]
 pub use wasm_bindgen;
 
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(all(target_arch = "wasm32", feature = "session")))]
+macro_rules! __export_live_replica {
+    ($js_name:literal) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(all(target_arch = "wasm32", feature = "session"))]
+macro_rules! __export_live_replica {
+    ($js_name:literal) => {
+        impl $crate::session::NoReplicaPort for WebDocument {}
+
+        #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
+        impl WebDocument {
+            #[wasm_bindgen(js_name = startLive)]
+            pub fn start_live(&mut self, seq: u64) -> Result<(), JsError> {
+                #[allow(unused_imports)]
+                use $crate::session::NoReplicaPort as _;
+                $crate::kdm::live_port::LiveRequest::Start(seq).through(|key| self.import_changes(key), JsError::new).map(drop)
+            }
+
+            #[wasm_bindgen(js_name = exportLive)]
+            pub fn export_live(&mut self) -> Result<Vec<u8>, JsError> {
+                #[allow(unused_imports)]
+                use $crate::session::NoReplicaPort as _;
+                $crate::kdm::live_port::LiveRequest::Export.through(|key| self.export_changes(key), JsError::new)
+            }
+
+            #[wasm_bindgen(js_name = acceptLive)]
+            pub fn accept_live(&mut self, seq: u64, changes: &[u8]) -> Result<(), JsError> {
+                #[allow(unused_imports)]
+                use $crate::session::NoReplicaPort as _;
+                $crate::kdm::live_port::LiveRequest::Accept(seq, changes.to_vec()).through(|key| self.import_changes(key), JsError::new).map(drop)
+            }
+
+            #[wasm_bindgen(js_name = receiveLive)]
+            pub fn receive_live(&mut self, seq: u64, changes: &[u8]) -> Result<String, JsError> {
+                #[allow(unused_imports)]
+                use $crate::session::NoReplicaPort as _;
+                $crate::session::__live_receive(&self.0, seq, changes).through(|key| self.import_changes(key), JsError::new)
+            }
+        }
+    };
+}
+
 /// Exports a [`KitDocument`] to JavaScript as the class Kition loads, with exactly the members of
 /// the kit engine contract: `open`, `create`, `width`, `height`, `revision`, `dirty`, `render`,
 /// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `check`, `takeOutput`, and
@@ -1031,6 +1078,8 @@ macro_rules! __export_kit_document_paste {
 
             #[wasm_bindgen(js_name = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             pub struct WebDocument(pub(crate) $document);
+
+            $crate::__export_live_replica!($js_name);
 
             #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             impl WebDocument {

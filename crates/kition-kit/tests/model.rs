@@ -927,3 +927,37 @@ fn writes_from_the_view_after_a_merge_join_its_undo_step() {
     assert!(document.0.record_in_step(UndoScope::Person, &person, |tx| Ok(tx.set(&root, "title", json!("Joined"))?)).is_err());
     assert_eq!((document.0.version(), title(&document)), (version, json!("System")));
 }
+
+// Compile the shared document and session bindings together on the browser target.
+kition_kit::export_kit_document!(NotesDocument as "NotesDocument");
+kition_kit::export_kit_session!(NotesDocument as "NotesDocument");
+
+#[test]
+fn live_repair_is_in_the_export_and_a_refusal_preserves_the_pending_step() {
+    let mut a = open().0;
+    let note = add_note(&mut a, &Origin::person("user:a"), "");
+    let mut b = a.fork(ActorId::from_u64(2).unwrap(), Box::new(MemoryBlobs::default())).unwrap();
+    a.start_live(30).unwrap();
+    b.start_live(30).unwrap();
+    write_body(&mut a, &Origin::person("a"), &note, "dis");
+    write_body(&mut b, &Origin::person("b"), &note, "card");
+    let batch = a.export_live().unwrap();
+    a.accept_live(31, &batch).unwrap();
+    b.receive_live(31, &batch).unwrap();
+    assert!(!b.replica().exists(&note));
+    let repaired = b.export_live().unwrap();
+    a.receive_live(32, &repaired).unwrap();
+    b.accept_live(32, &repaired).unwrap();
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+    assert!(b.undo().unwrap().0);
+    assert_eq!(b.replica().text(&note, "body").unwrap(), "dis");
+
+    set_title(&mut a, &Origin::person("a"), "remote");
+    set_title(&mut b, &Origin::person("b"), UNREPAIRABLE);
+    let remote = a.export_live().unwrap();
+    let pending = b.export_live().unwrap();
+    let before = b.snapshot().unwrap();
+    assert!(b.receive_live(33, &remote).unwrap_err().to_string().contains("a board cannot be called that"));
+    assert_eq!(b.export_live().unwrap(), pending);
+    assert_eq!(b.snapshot().unwrap(), before);
+}
