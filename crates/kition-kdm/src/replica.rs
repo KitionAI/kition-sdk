@@ -641,7 +641,7 @@ impl Replica {
     /// id; see [`Replica::import_changes`].
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
         if crate::live_port::LiveRequest::exporting(since) {
-            return self.export_live();
+            return if self.live.is_some_and(|live| live.agreed == self.seq) { Ok(Vec::new()) } else { self.export_live() };
         }
         match &since.0 {
             Some((lineage, seq)) if *lineage == self.lineage && *seq <= self.seq && self.log.covers(*seq) => self.changes_bytes(*seq),
@@ -970,7 +970,11 @@ impl Replica {
             for part in step.parts.iter().rev() {
                 let backward = part.ops.backward();
                 let later = self.carried_over(part.seq, &backward, &cancelled);
-                let (ops, moved) = through(backward, &later);
+                let (ops, moved) = if self.live.is_some() {
+                    crate::store::transform::through_with(backward, &later, crate::store::transform::Tie::Live)
+                } else {
+                    through(backward, &later)
+                };
                 exact &= !moved;
                 for op in ops {
                     // An operation with nothing left to act on (its object gone) is skipped.

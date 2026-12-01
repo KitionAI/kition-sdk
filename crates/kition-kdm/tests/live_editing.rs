@@ -288,3 +288,49 @@ fn seeded_schedules_converge_to_save_point_plus_log() {
         }
     }
 }
+
+#[test]
+fn list_positions_distinguish_two_occurrences_of_one_object() {
+    for insert in [true, false] {
+        let Document { mut line, shape, page, .. } = document();
+        line.transact(&person(), |tx| {
+            tx.list_insert(&page, "shapes", 0, &shape)?;
+            tx.list_insert(&page, "shapes", 1, &shape)
+        })
+        .unwrap();
+        let (mut first, mut second) = (editor(&line, 2), editor(&line, 3));
+        for (i, r) in [&mut first, &mut second].into_iter().enumerate() {
+            r.transact(&person(), |tx| if insert { tx.list_insert(&page, "shapes", 1, &shape) } else { tx.list_remove(&page, "shapes", i) }).unwrap();
+        }
+        submit(&mut first, &mut second, 1);
+        assert_eq!(second.list(&page, "shapes").unwrap().len(), if insert { 4 } else { 0 });
+        submit(&mut second, &mut first, 2);
+        assert_eq!(first.snapshot().unwrap(), second.snapshot().unwrap());
+    }
+}
+
+#[test]
+fn deleting_a_tree_parent_keeps_a_concurrently_added_child_as_a_root() {
+    let Document { mut line, page, shape, .. } = document();
+    let parent = line.transact(&person(), |tx| tx.tree_create(&page, "outline", None, &shape)).unwrap();
+    for local_delete in [false, true] {
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        let (placing, deleting) = if local_delete { (&mut a, &mut b) } else { (&mut b, &mut a) };
+        let child = placing
+            .transact(&person(), |tx| {
+                let child = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
+                tx.tree_create(&page, "outline", Some(&parent), &child)?;
+                Ok(child)
+            })
+            .unwrap();
+        deleting.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+        submit(&mut a, &mut b, 1);
+        assert!(!b.exists(&shape));
+        let tree = b.tree(&page, "outline").unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].object, child);
+        assert!(tree[0].parent.is_none());
+        submit(&mut b, &mut a, 2);
+        assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+    }
+}

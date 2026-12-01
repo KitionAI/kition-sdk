@@ -8,6 +8,7 @@ pub(super) struct Live {
     pub(super) lineage: [u8; 16],
     pub(super) agreed: u64,
     server_seq: u64,
+    agreed_schema: Option<u32>,
 }
 
 impl Replica {
@@ -22,7 +23,7 @@ impl Replica {
         }
         self.end_undo_group();
         self.undo = Histories::default();
-        self.live = Some(Live { lineage: self.lineage, agreed: self.seq, server_seq });
+        self.live = Some(Live { lineage: self.lineage, agreed: self.seq, server_seq, agreed_schema: self.author_schema });
         self.log.retain_from = Some(self.seq);
         Ok(())
     }
@@ -45,25 +46,29 @@ impl Replica {
             return Err(KdmError::Stale(format!("batch {seq} does not follow server sequence {}", live.server_seq)));
         }
         let batch = content::parse(bytes, "live changes")?;
-        if batch["kdm"].as_u64() != Some(u64::from(KDM_VERSION)) {
+        if batch.get("kdm").and_then(Value::as_u64) != Some(u64::from(KDM_VERSION)) {
             return Err(KdmError::Schema("unsupported live change format".into()));
         }
-        if batch["docId"].as_str() != Some(self.store.doc_id.to_string().as_str()) {
-            return Err(KdmError::WrongDocument { expected: self.doc_id().to_string(), found: batch["docId"].to_string() });
+        if batch.get("docId").and_then(Value::as_str) != Some(self.store.doc_id.to_string().as_str()) {
+            return Err(KdmError::WrongDocument {
+                expected: self.doc_id().to_string(),
+                found: batch.get("docId").and_then(Value::as_str).unwrap_or_default().into(),
+            });
         }
-        if batch["lineage"].as_str() != Some(Uuid::from_bytes(live.lineage).to_string().as_str())
-            || batch["after"]["seq"].as_u64() != Some(live.agreed)
+        if batch.get("lineage").and_then(Value::as_str) != Some(Uuid::from_bytes(live.lineage).to_string().as_str())
+            || batch.pointer("/after/seq").and_then(Value::as_u64) != Some(live.agreed)
         {
             return Err(KdmError::Stale("batch does not follow the agreed version".into()));
         }
         let mut end = live.agreed;
-        let changes = batch["changes"]
-            .as_array()
+        let changes = batch
+            .get("changes")
+            .and_then(Value::as_array)
             .filter(|changes| !changes.is_empty())
             .ok_or_else(|| KdmError::Stale("expected a nonempty change list".into()))?;
         for change in changes {
             end = end.checked_add(1).ok_or_else(|| KdmError::Stale("change number overflow".into()))?;
-            if change["seq"].as_u64() != Some(end) {
+            if change.get("seq").and_then(Value::as_u64) != Some(end) {
                 return Err(KdmError::Stale("live changes are out of order".into()));
             }
         }
@@ -84,7 +89,8 @@ impl Replica {
     }
 
     fn set_agreed(&mut self, live: Live, server_seq: u64, agreed: u64) {
-        self.live = Some(Live { agreed, server_seq, ..live });
+        let agreed_schema = self.log.after(live.agreed).take_while(|e| e.seq <= agreed).map(|e| e.schema_version).max().max(live.agreed_schema);
+        self.live = Some(Live { agreed, server_seq, agreed_schema, ..live });
         if agreed == self.seq {
             self.lineage = live.lineage;
         }
@@ -117,6 +123,7 @@ impl Replica {
         }
         next.rewind(live.agreed)?;
         next.lineage = live.lineage;
+        next.author_schema = live.agreed_schema;
         next.import_change_list(&batch)?;
         let mut remote: Vec<_> = next.log.after(live.agreed).flat_map(|e| e.ops.forward_placed()).collect();
         next.set_agreed(live, seq, end);
@@ -126,6 +133,7 @@ impl Replica {
             remote = shifted;
             let mut applied = Vec::new();
             for op in ops {
+                next.promote_live_children(&op, &mut applied)?;
                 if let Op::ListInsert { item, .. } = &op
                     && !next.store.contains(item)
                 {
@@ -179,6 +187,24 @@ impl Replica {
         let objects = next.changed.objects().clone();
         *self = next;
         Ok(objects)
+    }
+
+    /// A concurrent placement can give a formerly empty node children. Keep those children
+    /// as roots and record their moves before taking their parent out.
+    fn promote_live_children(&mut self, op: &Op, applied: &mut Vec<Op>) -> Result<()> {
+        let (node, places) = match op {
+            Op::Delete { id, .. } => (id, self.store.holders(id).to_vec()),
+            Op::TreeDelete { id, field, node, .. } => (node, vec![(id.clone(), field.clone())]),
+            _ => return Ok(()),
+        };
+        for (id, field) in places {
+            let Some(Field::Tree(tree)) = self.store.field(&id, &field) else { continue };
+            for child in tree.children(Some(node)).to_vec() {
+                let moved = Op::TreeMove { id: id.clone(), field: field.clone(), node: child, parent: None, index: None, was: None };
+                applied.push(self.store.apply(moved, &self.schema)?);
+            }
+        }
+        Ok(())
     }
 }
 

@@ -114,6 +114,8 @@ pub(crate) enum Tie {
     /// The operations it is carried over come first: a draft's item inserted where the document
     /// inserted one since comes after the document's (data model 6.6, rule D6).
     Merge,
+    /// Agreed items come first. Multiple list positions can hold the same object.
+    Live,
 }
 
 /// [`through`], with `tie` deciding the order of two items inserted at one list or tree position.
@@ -162,7 +164,7 @@ fn split_move(op: Op) -> Vec<Op> {
 /// Carries a transaction over the agreed changes and keeps their positions relative to the
 /// next pending transaction. Both sequences start on the same state.
 pub(crate) fn live_pair(local: Vec<Op>, agreed: Vec<Op>) -> (Vec<Op>, Vec<Op>) {
-    xform(local.into_iter().flat_map(split_move).collect(), agreed.into_iter().flat_map(split_move).collect(), Tie::Merge)
+    xform(local.into_iter().flat_map(split_move).collect(), agreed.into_iter().flat_map(split_move).collect(), Tie::Live)
 }
 
 /// Two sequences of operations made on one state (neither holding a list move), transformed
@@ -219,9 +221,8 @@ fn chars(text: &str) -> usize {
 /// to apply after `a`. At one position, `b`'s text comes first, and `a`'s list item does
 /// ([`Tie::Undo`]) or `b`'s ([`Tie::Merge`]). Answers none for an operation left with nothing to do.
 fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
-    if tie == Tie::Merge
-        && let Some(both) = both_removed(&a, &b)
-    {
+    let merge_identity = tie == Tie::Merge || (tie == Tie::Live && !matches!(a, Op::ListInsert { .. } | Op::ListRemove { .. }));
+    if merge_identity && let Some(both) = both_removed(&a, &b) {
         return both;
     }
     if share_a_tree(&a, &b) {
@@ -356,6 +357,9 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
         (Op::ListRemove { id, field, index: i, item }, b @ Op::ListRemove { .. }) => {
             let Op::ListRemove { index: j, .. } = b else { return (Vec::new(), vec![b]) };
             if i == j {
+                if tie == Tie::Live {
+                    return (Vec::new(), Vec::new());
+                }
                 // The same item: an undo's removal stays, to find the item wherever a move put it
                 // (`Store::fit` skips it when the item is gone).
                 (vec![Op::ListRemove { id, field, index: i, item }], Vec::new())
