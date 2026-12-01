@@ -1,0 +1,15 @@
+format: 1
+id: sdk.model.live-co-editing/ordered-log
+feature: sdk.model.live-co-editing
+intent: >-
+  Two and three live editors converge byte for byte to a save point plus ordered batches.
+  Each editor sees the agreed prefix plus its pending edits, and undo and redo append its own inverses.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: ordered editing rules, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: live_editing }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

@@ -2651,3 +2651,11 @@ features:
     paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
     cases: [sdk.editor.shell-habits/frame-habits]
     since: "2026-12-01"
+  - id: sdk.model.live-co-editing
+    title: Live replicas carry local edits over an ordered log
+    dimension: [collab, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/store/transform.rs]
+    cases: [sdk.model.live-co-editing/ordered-log]
+    since: "2026-12-01"

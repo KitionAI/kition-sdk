@@ -1,0 +1,290 @@
+//! Live editors share a save point and submit opaque batches to one ordered log.
+mod common;
+
+use std::sync::Arc;
+
+use common::{fields, person};
+use kition_kdm::{ActorId, DocId, ObjectId, Replica, Schema};
+use serde_json::{Value, json};
+
+fn actor(id: u64) -> ActorId {
+    ActorId::from_u64(id).unwrap()
+}
+
+struct Document {
+    line: Replica,
+    shape: ObjectId,
+    page: ObjectId,
+    sheet: ObjectId,
+}
+
+fn document() -> Document {
+    let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
+    schema["types"]["Shape"]["fields"]["label"]["marks"] = json!({"color":{"expand":"none"}});
+    let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
+    let (line, (shape, page, sheet)) = Replica::create_with(schema, DocId::new(), actor(1), &person(), |tx| {
+        let page = tx.create("Page", fields(json!({"title":"old"})))?;
+        let shape = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
+        tx.text_insert(&shape, "label", 0, "abcd")?;
+        let sheet = tx.create("Sheet", fields(json!({})))?;
+        Ok((shape, page, sheet))
+    })
+    .unwrap();
+    Document { line, shape, page, sheet }
+}
+
+fn editor(line: &Replica, id: u64) -> Replica {
+    let mut replica = line.fork(actor(id)).unwrap();
+    replica.start_live(0).unwrap();
+    replica
+}
+
+fn pending(r: &Replica) -> Vec<u8> {
+    r.export_live().unwrap()
+}
+
+fn count(bytes: &[u8]) -> usize {
+    serde_json::from_slice::<Value>(bytes).unwrap()["changes"].as_array().unwrap().len()
+}
+
+fn submit(author: &mut Replica, peer: &mut Replica, seq: u64) {
+    let bytes = pending(author);
+    author.accept_live(seq, &bytes).unwrap();
+    peer.receive_live(seq, &bytes).unwrap();
+}
+
+#[test]
+fn all_position_pairs_keep_the_intended_characters() {
+    for remote_insert in [false, true] {
+        for local_insert in [false, true] {
+            for p in 0..4 {
+                for q in 0..4 {
+                    let Document { line, shape, .. } = document();
+                    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+                    for (r, insert, index, value) in [(&mut a, remote_insert, p, "R"), (&mut b, local_insert, q, "L")] {
+                        r.transact(&person(), |tx| {
+                            if insert { tx.text_insert(&shape, "label", index, value) } else { tx.text_delete(&shape, "label", index, 1) }
+                        })
+                        .unwrap();
+                    }
+                    submit(&mut a, &mut b, 1);
+                    let mut expected = String::new();
+                    for (i, c) in "abcd".chars().enumerate() {
+                        if remote_insert && i == p {
+                            expected.push('R');
+                        }
+                        if local_insert && i == q {
+                            expected.push('L');
+                        }
+                        if (remote_insert || i != p) && (local_insert || i != q) {
+                            expected.push(c);
+                        }
+                    }
+                    assert_eq!(b.text(&shape, "label").unwrap(), expected, "{remote_insert} {p}, {local_insert} {q}");
+                    if !remote_insert && !local_insert && p == q {
+                        assert_eq!(count(&pending(&b)), 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn range_properties_follow_survivors_and_local_writes_win_overlap() {
+    let Document { line, shape, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| {
+        tx.text_mark(&shape, "label", 0, 4, "color", json!("red"))?;
+        tx.text_delete(&shape, "label", 0, 1)?;
+        tx.text_insert(&shape, "label", 1, "X")
+    })
+    .unwrap();
+    b.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 3, "color", json!("blue"))).unwrap();
+    submit(&mut a, &mut b, 1);
+    let runs = b.text_delta(&shape, "label").unwrap();
+    assert_eq!(
+        runs.iter().map(|r| (r.insert.as_str(), &r.attributes["color"])).collect::<Vec<_>>(),
+        vec![("b", &json!("blue")), ("X", &json!("red")), ("c", &json!("blue")), ("d", &json!("red"))]
+    );
+    submit(&mut b, &mut a, 2);
+    assert_eq!(a.content_snapshot().unwrap(), b.content_snapshot().unwrap());
+}
+
+#[test]
+fn deletion_wins_and_a_pending_register_shadows_the_agreed_write() {
+    for local_delete in [true, false] {
+        let Document { line, shape, page, .. } = document();
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        for (r, delete, title) in [(&mut a, !local_delete, "remote"), (&mut b, local_delete, "local")] {
+            r.transact(&person(), |tx| {
+                tx.set(&page, "title", json!(title))?;
+                if delete { tx.delete(&shape) } else { tx.text_insert(&shape, "label", 1, "Q") }
+            })
+            .unwrap();
+        }
+        submit(&mut a, &mut b, 1);
+        assert!(!b.exists(&shape));
+        assert_eq!(b.get(&page, "title").unwrap(), json!("local"));
+        submit(&mut b, &mut a, 2);
+        assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+        b.undo().unwrap();
+        assert_eq!(b.get(&page, "title").unwrap(), json!("remote"));
+    }
+}
+
+#[test]
+fn undo_and_redo_append_inverses_across_other_authors() {
+    let Document { line, shape, page, sheet } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 1, "XY")?;
+        tx.map_set(&sheet, "cells", "k", json!(1))?;
+        tx.set(&page, "title", json!("mine"))
+    })
+    .unwrap();
+    submit(&mut a, &mut b, 1);
+    b.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 2, "!")?;
+        tx.text_delete(&shape, "label", 3, 1)?;
+        tx.map_set(&sheet, "cells", "k", json!(2))?;
+        tx.set(&page, "title", json!("later"))
+    })
+    .unwrap();
+    submit(&mut b, &mut a, 2);
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(a.text(&shape, "label").unwrap(), "a!bcd");
+    assert_eq!(a.get(&page, "title").unwrap(), json!("old"));
+    assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), Value::Null);
+    submit(&mut a, &mut b, 3);
+    assert!(a.redo().unwrap().is_done());
+    assert_eq!(a.text(&shape, "label").unwrap(), "aX!bcd");
+    assert_eq!(a.get(&page, "title").unwrap(), json!("later"));
+    assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), json!(2));
+    submit(&mut a, &mut b, 4);
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+}
+
+#[test]
+fn a_later_removal_cancels_the_only_inverse() {
+    let Document { line, shape, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "X")).unwrap();
+    submit(&mut a, &mut b, 1);
+    b.transact(&person(), |tx| tx.text_delete(&shape, "label", 1, 1)).unwrap();
+    submit(&mut b, &mut a, 2);
+    assert!(!a.undo().unwrap().is_done());
+    assert_eq!(count(&pending(&a)), 0);
+    assert_eq!(a.text(&shape, "label").unwrap(), "abcd");
+}
+
+#[test]
+fn an_acknowledgement_covers_only_the_bytes_submitted() {
+    let Document { line, shape, .. } = document();
+    let mut a = editor(&line, 2);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A")).unwrap();
+    let first = pending(&a);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "B")).unwrap();
+    assert!(a.accept_live(2, &first).is_err());
+    assert!(a.receive_live(2, &first).is_err());
+    assert_eq!(count(&pending(&a)), 2);
+    a.accept_live(1, &first).unwrap();
+    assert_eq!(count(&pending(&a)), 1);
+    assert!(a.accept_live(2, &first).is_err());
+    assert_eq!(a.text(&shape, "label").unwrap(), "ABabcd");
+}
+
+struct Random(u64);
+impl Random {
+    fn pick(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+        ((self.0 >> 32) as usize) % limit
+    }
+}
+
+fn schedule(seed: u64, editors: usize) {
+    let Document { mut line, shape, page, sheet } = document();
+    let save = line.fork(actor(10)).unwrap();
+    let mut log: Vec<Vec<u8>> = Vec::new();
+    let mut peers: Vec<_> = (0..editors).map(|i| (editor(&line, 2 + i as u64), 0)).collect();
+    let mut rng = Random(seed);
+    for turn in 0..(80 + editors) {
+        let i = if turn < 80 { rng.pick(editors) } else { turn - 80 };
+        let (r, synced) = &mut peers[i];
+        if turn < 80 && rng.pick(3) != 0 {
+            let len = r.text(&shape, "label").unwrap().chars().count();
+            let list = r.list(&page, "shapes").unwrap();
+            let tree = r.tree(&page, "outline").unwrap();
+            let kind = rng.pick(15);
+            let r_candidates: Vec<_> = r.objects_of_type("Shape").into_iter().filter(|id| r.get(id, "kind").unwrap() == "ellipse").collect();
+            r.transact(&person(), |tx| match kind {
+                0 => tx.set(&page, "title", json!(turn.to_string())),
+                1 => tx.map_set(&sheet, "cells", &rng.pick(3).to_string(), json!(turn)),
+                2 if len > 0 => tx.text_delete(&shape, "label", rng.pick(len), 1),
+                3 if len > 0 => tx.text_mark(&shape, "label", 0, 1 + rng.pick(len), "color", json!(i)),
+                4 if !list.is_empty() => tx.list_remove(&page, "shapes", rng.pick(list.len())),
+                5 if !tree.is_empty() => tx.tree_delete(&page, "outline", &tree[rng.pick(tree.len())].node),
+                8 if list.len() > 1 => tx.list_move(&page, "shapes", rng.pick(list.len()), rng.pick(list.len())),
+                9 => tx.map_delete(&sheet, "cells", &rng.pick(3).to_string()),
+                10 | 11 => {
+                    let objects = &r_candidates;
+                    if objects.is_empty() {
+                        tx.create("Shape", fields(json!({"kind":"ellipse","x":1,"y":1})))?;
+                        Ok(())
+                    } else if kind == 10 {
+                        tx.delete(&objects[rng.pick(objects.len())])
+                    } else {
+                        tx.set(&objects[rng.pick(objects.len())], "y", json!(turn))
+                    }
+                }
+                6 | 7 => {
+                    let made = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
+                    tx.list_insert(&page, "shapes", rng.pick(list.len() + 1), &made)?;
+                    tx.tree_create(&page, "outline", None, &made)?;
+                    Ok(())
+                }
+                _ => tx.text_insert(&shape, "label", rng.pick(len + 1), "\u{1f342}"),
+            })
+            .unwrap();
+        } else {
+            while *synced < log.len() {
+                r.receive_live((*synced + 1) as u64, &log[*synced]).unwrap();
+                *synced += 1;
+                let mut replay = save.fork(actor(20)).unwrap();
+                for batch in &log[..*synced] {
+                    replay.import_changes(batch).unwrap();
+                }
+                replay.import_changes(&pending(r)).unwrap();
+                assert_eq!(replay.content_snapshot().unwrap(), r.content_snapshot().unwrap(), "rebase at turn {turn}");
+            }
+            let batch = pending(r);
+            if count(&batch) > 0 {
+                line.import_changes(&batch).unwrap();
+                log.push(batch);
+                *synced += 1;
+                r.accept_live(*synced as u64, &log[*synced - 1]).unwrap();
+                assert_eq!(r.snapshot().unwrap(), line.snapshot().unwrap());
+            }
+        }
+    }
+    let mut replay = save;
+    for batch in &log {
+        replay.import_changes(batch).unwrap();
+    }
+    for (mut r, synced) in peers {
+        for (n, batch) in log.iter().enumerate().skip(synced) {
+            r.receive_live((n + 1) as u64, batch).unwrap();
+        }
+        assert_eq!(r.snapshot().unwrap(), replay.snapshot().unwrap());
+    }
+}
+
+#[test]
+fn seeded_schedules_converge_to_save_point_plus_log() {
+    for editors in [2, 3] {
+        for seed in 1..=64 {
+            eprintln!("editors={editors} seed={seed}");
+            schedule(seed, editors);
+        }
+    }
+}
