@@ -8,11 +8,14 @@
  * buttons draw small, then buttons draw their icons alone, then groups collapse to one button each
  * from the end (`ribbonFitAt`).
  */
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { CatalogNode } from '../catalogMenus'
 import { DropPanel } from '@kition/tessera/ui'
 import { DocumentActions, ShellFrame, ToolOptionsBar, useKitEditor, type ShellProps } from '../editor'
 import { HostButtons } from '../HostButtons'
+import { isMac } from '../host'
+import { ExportButton, useExport, type ExportOptions } from '../useExport'
+import { usePrint } from '../fileMenu'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
 import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
@@ -63,8 +66,17 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
   sidebar?: ReactNode
   /** Panels right of the body. */
   panels?: ReactNode
+  /**
+   * The kit's export dialog (KitCommon CM-F): its scopes, preview and field overrides. The frame
+   * shows the export button in the top bar when the manifest has `exports` (`connectHost`'s
+   * `exports`), opens the dialog on Mod+Shift+E and on `file.export` run without parameters (the
+   * File menu's Export…), and prints on Mod+P when the host prints.
+   */
+  exportOptions?: ExportOptions
   children: ReactNode
 }
+
+const NO_EXPORT_OPTIONS: ExportOptions = {}
 
 /** The More tabs button's width (`.kui-frame-tabs-more`) and the strip's gap between tabs. */
 const MORE_WIDTH = 32
@@ -319,9 +331,34 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
+  // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
+  // open the export dialog and print through the host; the keys are the frame's.
+  const exporter = useExport(exportOptions)
+  const printer = usePrint()
+  const { opens } = editor
+  const exportAvailable = exporter.available
+  const openExport = exporter.open
+  useEffect(() => (exportAvailable ? opens?.('file.export', openExport) : undefined), [exportAvailable, openExport, opens])
+  const printAvailable = printer.available
+  const print = printer.print
+  useEffect(() => (printAvailable ? opens?.('file.print', () => void print()) : undefined), [opens, print, printAvailable])
+  const kitKeys = shell.onKeyDown
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const mod = isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+    const key = event.key.toLowerCase()
+    if (mod && event.shiftKey && !event.altKey && key === 'e' && exportAvailable) {
+      openExport()
+      return true
+    }
+    if (mod && !event.shiftKey && !event.altKey && key === 'p' && printAvailable) {
+      void print()
+      return true
+    }
+    return kitKeys?.(event) ?? false
+  }
   const ui = useUi()
   const root = useRef<HTMLDivElement>(null)
   const commandPanel = useRef<HTMLDivElement>(null)
@@ -375,7 +412,15 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
         {title ? <div className="kui-frame-title">{title}</div> : null}
         {mode === 'menus' ? <MenusStrip tabs={shown} menus={menus} /> : <TabStrip tabs={shown} active={activeId} onTab={choose} />}
         <div className="kui-ribbon-end">
-          <DocumentActions before={actions} mode={<ModeButton display={display} shown={mode} />} />
+          <DocumentActions
+            before={
+              <>
+                {actions}
+                {exportAvailable ? <ExportButton onClick={openExport} /> : null}
+              </>
+            }
+            mode={<ModeButton display={display} shown={mode} />}
+          />
         </div>
       </div>
       {mode === 'classic' && active ? <CommandArea tab={active} nodes={menus.get(active.id) ?? []} panel={commandPanel} measure={fit.measure} /> : null}
@@ -385,13 +430,14 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   return (
     <FrameModeContext.Provider value={mode}>
       <FrameDisplayContext.Provider value={display}>
-      <ShellFrame {...shell} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly }}>
+      <ShellFrame {...shell} onKeyDown={onKeyDown} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly }}>
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
           {sidebar}
           <div className="kui-frame-main">{children}</div>
           {panels}
         </div>
+        {exporter.dialog}
       </ShellFrame>
       </FrameDisplayContext.Provider>
     </FrameModeContext.Provider>

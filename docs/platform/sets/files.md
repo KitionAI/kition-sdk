@@ -305,8 +305,10 @@ The methods of sections 3 to 5 are Kit UI protocol requests from kit to host
 [Kit UI protocol](../reference/ui-protocol.md) section 7g; `files/dropped`
 (host to kit) is in section 7h. Bytes travel as
 `ArrayBuffer`s. A host that serves them lists the capability `files` in
-`ui/initialize`, and `files-pick`, `files-open`, and `print` when it has a
-picker, opens documents, and prints.
+`ui/initialize`, and `files-pick`, `files-open`, `files-reveal`, and `print` when it has a
+picker, opens documents, shows a file it wrote where the person keeps their files
+(`files/reveal`, `{ path }` as `host/write` answered an export or `{ handle }`, answered
+`{ revealed }`), and prints.
 
 ### 8.2 Kit Process Protocol (headless)
 
@@ -375,6 +377,7 @@ reason.
 | `files` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/stat`, `read`, `list`, `write`, `create`, `release`, and sends `files/revoked` |
 | `files-pick` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/pick` |
 | `files-open` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/openDocument` (FA19) |
+| `files-reveal` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/reveal`: shows a written file in the host's file tree or the system's file manager (`KitCommon` CM-H2) |
 | `print` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/print` |
 | `storage`, `storage.print` | Host, Kit Process Protocol `kit.initialize` param `hostServices` | Serves `storage.*` (always) and `storage.print` |
 | `files` | Kit, manifest `capabilities` (K15) | Uses this set; declares `files` lists |

@@ -2619,3 +2619,19 @@ features:
     cases:
       - sdk.kits.guidance/use
     since: "2026-11-22"
+  - id: sdk.common.checker
+    title: tools/check-common.mjs reports a kit repository's conformance to KitCommon 1.0, rule by rule
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [tools/check-common.mjs, tools/check-common.test.mjs, tools/check-manifest.mjs, schemas/kit.schema.json, docs/platform/sets/common.md]
+    cases: [sdk.common.checker/kits-report]
+    since: "2026-12-01"
+  - id: sdk.editor.export
+    title: "One export dialog, export button, File menu and print for every kit editor (KitCommon CM-F, CM-S1)"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts]
+    cases: [sdk.editor.export/dialog-and-notice]
+    since: "2026-12-01"

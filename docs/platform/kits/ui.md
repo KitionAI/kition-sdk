@@ -118,6 +118,64 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   (`editor.run`, `session.run`), which keeps that order; one that returns false leaves the key
   to the frame, as above.
 
+## Common actions (`KitCommon 1.0`)
+
+The actions every kit shares ([`KitCommon 1.0`](../sets/common.md)) are drawn by Tessera's
+components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog of its own.
+
+- **U11** *File output.* `EditorFrame` shows the export button (`file-output`, "Export…") in the
+  top bar when the manifest has `exports`, opens the export dialog on Mod+Shift+E and when
+  `file.export` runs without parameters (the File menu's row), and prints on Mod+P when the
+  engine has `file.print` and the host prints. The kit passes its manifest's `exports` (and
+  `agent.export.data`) to `connectHost`, and its scopes, preview and field overrides to the frame:
+
+  ```tsx
+  import manifest from '../../kit.json'
+  import { connectHost, EditorFrame, fileMenu, type ExportOptions } from '@kition/sdk/editor'
+
+  const host = await connectHost({ id: manifest.id, version: manifest.version, exports: manifest.exports, exportData: manifest.agent.export.data })
+
+  const exportOptions: ExportOptions = {
+    scopes: [
+      { id: 'all', label: t('allPages') },
+      { id: 'current', label: t('thisPage'), params: () => ({ pages: String(page + 1) }) },
+      { id: 'range', label: t('pages'), range: true },
+    ],
+    ppi: 72,
+  }
+  const tabs = [{ id: 'File', label: t('file'), menu: { rows: fileMenu(editor, { own: [{ label: t('package'), command: 'file.package' }] }) } }, ...kitTabs]
+  return <EditorFrame tabs={tabs} exportOptions={exportOptions}>{canvas}</EditorFrame>
+  ```
+
+  The dialog's formats are `exports`; its fields are `file.export`'s parameters, drawn by their
+  schema (`scale` the 1×, 2×, 3× row, with the resolution when `ppi` is given; `quality` a
+  slider; `background` a colour; a boolean a check box; an `enum` a choice; a number a number
+  field), each shown for the formats its description names (`Formats: png, jpg.`, CM-F3).
+  `format`, `path`, `pages` and `ids` come from the dialog's own rows: a scope adds its
+  `params()`, a `range` scope adds `pages`. A command that takes `dpi` and not `scale` gets
+  `dpi = scale × ppi`. Export calls `file.export` without `path` and reads the answer: the
+  engine's outputs (E16, several files), or one file in base64 under `agent.export.data` (or
+  `data`, `base64`, `dataBase64`), named by `name` or the document's name and `extension`. The
+  files go beside the document (`host.exportFile`), or where the person chose with Choose… (the
+  host's save dialog, or a folder when `perObject` is on; only when the host lists `files-pick`).
+  The notice is "Exported {name}" or "Exported {count} files", with Show when the host lists
+  `files-reveal`; a failure stays in the dialog. The last values are kept per kit. A kit without
+  the frame uses `useExport(options)` (it answers `open` and the `dialog` to render) and
+  `ExportButton`.
+- **U11a** *Long exports.* An export that takes longer than a second answers `{ "job": <id> }`
+  from `file.export` instead of the file, and the engine module exports two methods, listed in
+  `extras` (K6): `exportStep(job, ms)` works for at most `ms` milliseconds and answers
+  `{ "finished": bool, "progress"?: 0..1, "phrase"?: string, "result"?: <the answer a short export
+  gives>, "error"?: string }`; `exportCancel(job)` stops the job and forgets it. The editor asks
+  `exportStep` until `finished`, shows `progress` and `phrase` in the dialog with Stop, and calls
+  `exportCancel` on Stop. A kit whose export runs elsewhere passes `exportOptions.run(params, {
+  signal, progress })`: it reports `progress({ fraction, phrase })`, stops when `signal` aborts, and
+  answers the files (`{ name, bytes, mime? }`); the editor writes them and shows the notice. A
+  headless caller passes `path`, and the engine finishes the job before it answers.
+- **U11b** *File menu.* `fileMenu(editor, { own })` answers the File menu's rows in the order of
+  CM-S1 with the shared labels (CM-T1, in the host's locale): only the rows whose command the
+  engine has; Export… needs `exports`, Print… a host that prints.
+
 ## Unused requirement IDs
 
 U6 to U9 and U8a are not used: no host draws kit editors, and engine tools

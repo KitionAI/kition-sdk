@@ -1,0 +1,135 @@
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { checkCommon, parameterFormats } from './check-common.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const dirs = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+})
+
+const command = (id, schema = {}) => ({ id, title: id, menu: [], shortcut: null, mutates: false, enabled: true, schema })
+const BASE = [command('file.inspect'), command('file.render', { target: { type: 'string' }, scale: { type: 'number' } }), command('file.properties', { set: { type: 'json' } })]
+const EXPORT = command('file.export', {
+  format: { type: 'string', enum: ['png', 'pdf'], required: true },
+  pages: { type: 'string' },
+  scale: { type: 'number', description: 'Pixels per unit. Formats: png.' },
+})
+
+/** A kit repository in a temporary folder: kit.json, the command list, and files under web/src. */
+function kit({ manifest = {}, commands = [...BASE, EXPORT], files = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-common-'))
+  dirs.push(dir)
+  fs.writeFileSync(
+    path.join(dir, 'kit.json'),
+    JSON.stringify({ id: 'kit.sample', exports: [{ extension: 'png', mime: 'image/png' }, { extension: 'pdf', mime: 'application/pdf' }], agent: { export: { command: 'file.export', data: 'data' } }, ...manifest }),
+  )
+  fs.writeFileSync(path.join(dir, 'commands.json'), JSON.stringify(commands))
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+    fs.writeFileSync(path.join(dir, name), text)
+  }
+  return dir
+}
+
+const run = (dir, ...args) => spawnSync(process.execPath, [path.join(root, 'tools/check-common.mjs'), '--repo', dir, '--commands', path.join(dir, 'commands.json'), ...args], { encoding: 'utf8' })
+const status = (report, rule) => report.rules.find((result) => result.rule === rule)?.status
+
+describe('check-common', () => {
+  it('passes a kit that declares the set and meets it', async () => {
+    const dir = kit({ manifest: { common: '1.0' } })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.failed).toBe(0)
+    expect(status(report, 'CM1')).toBe('pass')
+    expect(status(report, 'CM-F4')).toBe('pass')
+    expect(status(report, 'CM-C2')).toBe('n/a')
+    expect(run(dir).status).toBe(0)
+  })
+
+  it('only reports for a kit that does not declare the set', () => {
+    const dir = kit({ commands: [...BASE, command('file.exportPdf'), EXPORT] })
+    const result = run(dir)
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('not declared (report only)')
+    expect(result.stdout).toContain('the engine answers file.exportPdf: use file.export with a parameter')
+  })
+
+  it('fails a declaring kit on a replaced id, and prints JSON for machines', () => {
+    const dir = kit({ manifest: { common: '1.0' }, commands: [...BASE, EXPORT, command('file.saveACopy'), command('comment.new')] })
+    const result = run(dir, '--json')
+    expect(result.status).toBe(1)
+    const report = JSON.parse(result.stdout)
+    expect(report.rules.find((rule) => rule.rule === 'CM-F6')).toMatchObject({ status: 'fail', messages: ['the engine answers file.saveACopy: use file.saveCopy'] })
+    expect(report.rules.find((rule) => rule.rule === 'CM-C2').status).toBe('fail')
+  })
+
+  it('compares exports with the formats file.export accepts (CM-F4)', async () => {
+    const dir = kit({ manifest: { common: '1.0', exports: [{ extension: 'png' }, { extension: 'svg', command: 'file.exportBytes' }] } })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    const messages = report.rules.find((rule) => rule.rule === 'CM-F4').messages
+    expect(messages).toContain('exports.svg.command is "file.exportBytes": every entry names file.export')
+    expect(messages).toContain('exports lists svg, which file.export\'s format does not accept')
+    expect(messages).toContain('file.export accepts pdf, which exports does not list')
+  })
+
+  it('names the common parameter for a kit-specific one (CM-F2, CM-C2)', async () => {
+    const dir = kit({
+      commands: [
+        ...BASE,
+        command('file.export', { format: { type: 'string', enum: ['png', 'pdf'], required: true }, page: { type: 'string' } }),
+        ...['comment.add', 'comment.reply', 'comment.edit', 'comment.resolve', 'comment.delete', 'comment.move', 'comment.list', 'comment.goto', 'comment.next', 'comment.previous', 'view.comments'].map((id) => command(id, id === 'comment.reply' ? { thread: { type: 'string' }, body: { type: 'string' } } : {})),
+      ],
+    })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-F2').messages).toEqual(['file.export takes "page": the common name is "pages"'])
+    expect(report.rules.find((rule) => rule.rule === 'CM-C2').messages).toEqual(['comment.reply takes "thread": the common name is "id"'])
+  })
+
+  it('asks for the whole group of a function the kit has', async () => {
+    const dir = kit({ commands: [...BASE, EXPORT, command('comment.add'), command('view.zoomIn')] })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-C2').messages[0]).toMatch(/^has comment\.add but not comment\.reply, comment\.edit/)
+    expect(report.rules.find((rule) => rule.rule === 'CM-S2').messages[0]).toBe('has the function but not view.zoomOut, view.zoomToFit, view.zoomToActual, view.zoom')
+  })
+
+  it('finds kit-local copies of shared components, unless exempt (CM3)', async () => {
+    const files = { 'web/src/ExportDialog.tsx': 'export function ExportDialog() {}', 'web/src/status/Zoom.tsx': 'export const ZoomBox = () => null', 'web/src/ExportDialog.test.tsx': 'export function ExportDialog() {}' }
+    const dir = kit({ manifest: { common: '1.0', commonExempt: [{ rule: 'CM-S2', reason: 'The monitor zooms on its own' }] }, files })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-F7')).toMatchObject({ status: 'fail', messages: ['web/src/ExportDialog.tsx defines ExportDialog: use ExportDialog (useExport) (CM3)'] })
+    expect(report.rules.find((rule) => rule.rule === 'CM-S2')).toMatchObject({ status: 'exempt', messages: ['web/src/status/Zoom.tsx defines ZoomBox: use ZoomControl (the frame status bar) (CM3)', 'exempt: The monitor zooms on its own'] })
+    expect(report.failed).toBe(1)
+  })
+
+  it('finds replaced ids in the sources, tests aside', async () => {
+    const files = { 'crates/engine/src/cmd.rs': 'spec("file.exportImage", "Export image")', 'crates/engine/tests/old.rs': 'run("file.exportMovie")', 'web/src/menu.ts': "run('kit:print')" }
+    const dir = kit({ files })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-F1').messages).toEqual(['file.exportImage is named in crates/engine/src/cmd.rs: use file.export with a parameter'])
+    expect(report.rules.find((rule) => rule.rule === 'CM-F6').messages).toEqual(['kit:print is named in web/src/menu.ts: use file.print'])
+  })
+
+  it('reports the rules that need the command list as not checked without one', async () => {
+    const dir = kit()
+    const report = await checkCommon(dir, { module: path.join(dir, 'no-engine') })
+    expect(report.source).toBe('none')
+    expect(status(report, '§3')).toBe('unchecked')
+    expect(status(report, 'CM-F4')).toBe('unchecked')
+  })
+
+  it('exempts a group with its rules (CM2)', async () => {
+    const dir = kit({ manifest: { common: '1.0', commonExempt: [{ rule: 'CM-F', reason: 'No export yet' }] }, commands: [...BASE, command('file.exportPng')] })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(status(report, 'CM-F1')).toBe('exempt')
+    expect(report.failed).toBe(0)
+  })
+
+  it('reads the formats a parameter applies to from its description (CM-F3)', () => {
+    expect(parameterFormats({ description: 'Pixels per unit. Formats: png, JPG.' })).toEqual(['png', 'jpg'])
+    expect(parameterFormats({ description: 'A white page behind' })).toBeNull()
+  })
+})

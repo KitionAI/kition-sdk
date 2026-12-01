@@ -483,6 +483,8 @@ export type KitFilesPrintParams = { bytes: ArrayBuffer; mime: 'application/pdf';
  * in a new tab (`tab`, the default) or window. `name` is the title it opens under, untrusted text;
  * its extension picks the kit that opens it.
  */
+/** `files/reveal`: the path `host/write` answered (mode `export`), or a file handle. */
+export type KitFilesRevealParams = { path: string } | { handle: string }
 export type KitFilesOpenDocumentParams = ({ bytes: ArrayBuffer; name: string; mime?: string } | { handle: string }) & { placement?: 'tab' | 'window' }
 
 /** The reasons a `files/*` request is refused (`error.data.reason` of a `-32000`; KitFiles 1.2 section 10). */
@@ -1049,6 +1051,12 @@ export type KitToHost = {
    * `files-open`, FA19); sent from a person's gesture. `opened` is false when the person declined.
    */
   'files/openDocument': [KitFilesOpenDocumentParams, { opened: boolean }]
+  /**
+   * Shows a file the kit wrote where the person keeps their files (a file tree, the system's file
+   * manager), selected (capability `files-reveal`): the path `host/write` answered for an export, or
+   * a handle. Sent from a person's gesture. `revealed` is false when the file is gone.
+   */
+  'files/reveal': [KitFilesRevealParams, { revealed: boolean }]
   /** A model call the host runs for the kit (capability `generate`, section 7j). Image bytes are transferred. */
   'host/generate': [KitGenerateParams, KitGenerateResult]
   /** Runs one of the host's actions (capability `action:<id>`, section 7j); only from a person's gesture. */

@@ -6,7 +6,7 @@
 //   formats, creates, exports, agent, and level; K1, K2, K4, K5, K16, K17, K19, K21 (agent.links).
 // - Platform rules (the Kition kit platform, docs/platform/kits/manifest.md): engine, model, ui,
 //   headless, collaboration, files, and the rest; K3, K6 to K15, K18, K21 (agent.describe, render,
-//   parts, export), K22, M21, M23, U5b. They key off the platform fields themselves
+//   parts, export), K22, K26 (common, commonExempt), M21, M23, U5b. They key off the platform fields themselves
 //   (engine.contract, model, ui), never off the KHP version. KHP K21 and platform K21 are two
 //   rules; the label says which.
 //
@@ -274,6 +274,18 @@ if (Array.isArray(commentCommands)) {
     if (typeof id === 'string' && (/^(edit\.)?(undo|redo)$/.test(id) || id.startsWith('file.'))) {
       fail('collaboration.comments.commands', `"${id}" is not a comment command: the history and file commands stay refused for a commenter ${PLATFORM('M23')}`)
     }
+  }
+}
+
+// KitCommon 1.0 (CM1, CM2): exemptions belong to a declared set, one entry per rule; whether the
+// kit meets the set's rules is tools/check-common.mjs's to say.
+if (Array.isArray(manifest.commonExempt)) {
+  if (manifest.common === undefined) fail('commonExempt', `lists exemptions from KitCommon, but the kit does not declare "common": "1.0" ${PLATFORM('K26, CM2')}`)
+  const rules = manifest.commonExempt.map((entry) => entry?.rule)
+  for (const [index, rule] of rules.entries()) {
+    if (typeof rule !== 'string') continue
+    const group = rule.match(/^CM-[FCST]/)?.[0]
+    if (group && rule !== group && rules.includes(group)) fail(`commonExempt[${index}]`, `"${rule}" is inside the group ${group}, which is exempt already ${PLATFORM('K26, CM2')}`)
   }
 }
 

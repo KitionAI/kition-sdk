@@ -1,0 +1,27 @@
+format: 1
+id: sdk.editor.export/dialog-and-notice
+feature: sdk.editor.export
+intent: >-
+  The editor frame shows the export button when the manifest has exports and opens one dialog from
+  it, from Mod+Shift+E and from file.export run without parameters; the dialog's fields are
+  file.export's parameters for the formats their descriptions name; Export runs file.export once,
+  writes the bytes beside the document, says "Exported {name}" once (with Show only when the host
+  reveals files) and offers the same values next time; a failure stays in the dialog; a long
+  export shows its progress and stops on Stop; fileMenu lists the File rows in one order with the
+  shared labels, and Mod+P prints through the host.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: SDK editor tests (KitCommon 1.0, task kit-interaction-consistency E2)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

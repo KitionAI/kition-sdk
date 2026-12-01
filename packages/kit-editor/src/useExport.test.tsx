@@ -1,0 +1,334 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from '@kition/tessera/ui'
+import { KIT_UI_CATALOGS, KitEditorProvider, useKitEditorState, type KitEditor, type KitSession } from './editor'
+import { EditorFrame } from './frame/EditorFrame'
+import { createStrings } from './strings'
+import { EMPTY_UI_CONFIG } from './uiConfig'
+import { createUiStore } from './uiStore'
+import type { HostConnection } from './host'
+import type { KitCommand } from './engine/kitModule'
+import { exportFields, exportParams, exportedFiles, parameterFormats, type ExportOptions } from './useExport'
+import { fileMenu } from './fileMenu'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const command = (id: string, schema: Record<string, unknown> | null = null): KitCommand => ({ id, title: id, description: null, group: '', mutates: false, enabled: true, menu: ['File'], shortcut: null, schema })
+
+const EXPORT = command('file.export', {
+  format: { type: 'string', enum: ['png', 'pdf'], required: true },
+  pages: { type: 'string', description: 'Pages' },
+  scale: { type: 'number', minimum: 0.1, maximum: 8, description: 'Pixels per unit. Formats: png.' },
+  quality: { type: 'integer', minimum: 0, maximum: 100, description: 'Formats: jpg.' },
+  background: { type: 'string', description: 'A colour or transparent. Formats: png, pdf.' },
+  embedFonts: { type: 'boolean', description: 'Formats: pdf.' },
+  marks: { type: 'string', enum: ['none', 'crop'] },
+  note: { type: 'string' },
+})
+
+describe('exportFields', () => {
+  it('draws each parameter as the control its schema says, for the formats it names', () => {
+    const fields = exportFields(EXPORT, { formats: ['png', 'pdf'] })
+    expect(fields.map((field) => [field.name, field.kind, field.formats])).toEqual([
+      ['scale', 'scale', ['png']],
+      ['background', 'color', ['png', 'pdf']],
+      ['embedFonts', 'boolean', ['pdf']],
+      ['marks', 'choice', undefined],
+    ])
+    expect(fields.find((field) => field.name === 'embedFonts')?.label).toBe('Embed fonts')
+  })
+
+  it('shows dpi as the scale row with ppi, and takes overrides', () => {
+    const dpi = command('file.export', { format: { type: 'string', required: true }, dpi: { type: 'number' }, marks: { type: 'boolean' } })
+    const fields = exportFields(dpi, { formats: ['png'], ppi: 72, overrides: { marks: null, scale: { label: 'Size' } } })
+    expect(fields).toEqual([{ name: 'scale', label: 'Size', kind: 'scale', ppi: 72 }])
+  })
+
+  it('reads the formats of a parameter from its description (CM-F3)', () => {
+    expect(parameterFormats('Pixels per unit. Formats: png, JPG.')).toEqual(['png', 'jpg'])
+    expect(parameterFormats('The output format: one of png, pdf')).toBeNull()
+  })
+})
+
+describe('exportParams', () => {
+  const fields = exportFields(EXPORT, { formats: ['png', 'pdf'] })
+  it('passes the format, the scope and the values that apply to the format', () => {
+    expect(exportParams({ format: 'pdf', scale: 2, embedFonts: true, background: '' }, { fields })).toEqual({ format: 'pdf', embedFonts: true })
+    expect(exportParams({ format: 'png', scale: 2, pages: ' 1-3 ', embedFonts: true }, { fields, scope: { id: 'range', label: 'Pages', range: true } })).toEqual({ format: 'png', pages: '1-3', scale: 2 })
+    expect(exportParams({ format: 'png' }, { fields, scope: { id: 'selection', label: 'Selection', params: () => ({ ids: ['a'] }) } })).toEqual({ format: 'png', ids: ['a'] })
+  })
+
+  it('writes the scale as dpi for a command that takes dpi', () => {
+    const dpi = command('file.export', { format: { type: 'string', required: true }, dpi: { type: 'number' } })
+    expect(exportParams({ format: 'png', scale: 2 }, { fields: exportFields(dpi, { formats: ['png'], ppi: 150 }), command: dpi, ppi: 150 })).toEqual({ format: 'png', dpi: 300 })
+  })
+})
+
+describe('exportedFiles', () => {
+  it('reads one file in base64, or the outputs of the engine', async () => {
+    const [svg] = await exportedFiles({ data: btoa('svg!'), extension: 'svg' }, { format: 'svg', baseName: 'Plan' })
+    expect([svg.name, text(svg.bytes)]).toEqual(['Plan.svg', 'svg!'])
+    const [png] = await exportedFiles({ dataBase64: btoa('x'), mime: 'image/png' }, { format: 'png', baseName: 'A', dataField: 'dataBase64' })
+    expect([png.name, text(png.bytes), png.mime]).toEqual(['A.png', 'x', 'image/png'])
+    const takeOutput = vi.fn(async (id: string) => new TextEncoder().encode(id))
+    expect(await exportedFiles({ outputs: [{ id: 'o1', suggestedName: 'A-1.png' }, { id: 'o2', suggestedName: 'A-2.png' }] }, { format: 'png', baseName: 'A', takeOutput })).toHaveLength(2)
+    await expect(exportedFiles({ ok: true }, { format: 'png', baseName: 'A' })).rejects.toThrow('the export answered no file')
+  })
+})
+
+let container: HTMLDivElement
+let roots: Root[] = []
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  for (const root of roots) act(() => root.unmount())
+  roots = []
+  container?.remove()
+  act(() => toast.dismiss())
+})
+
+function render(node: ReactNode) {
+  container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  act(() => root.render(node))
+}
+
+const t = createStrings(KIT_UI_CATALOGS, 'en-US')
+const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const click = (element: Element | null) => act(() => void element?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+const text = (bytes: unknown) => new TextDecoder().decode(bytes as Uint8Array)
+const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+
+type Fake = { editor: KitEditor; run: ReturnType<typeof vi.fn>; invoke: ReturnType<typeof vi.fn>; exportFile: ReturnType<typeof vi.fn>; opens: ReturnType<typeof vi.fn>; print: ReturnType<typeof vi.fn> }
+
+function fakeEditor({ answer = async () => JSON.stringify({ data: btoa('PNG'), extension: 'png' }), capabilities = [] as string[], exports = [{ extension: 'png' }, { extension: 'pdf' }], commands = [EXPORT] }: { answer?: (id: string, params: Record<string, unknown>) => Promise<string>; capabilities?: string[]; exports?: { extension: string }[]; commands?: KitCommand[] } = {}): Fake {
+  const run = vi.fn(async (id: string, params: Record<string, unknown>) => answer(id, params))
+  // An engine step takes time (a worker's answer): one that answers at once would never let the page go on.
+  const invoke = vi.fn(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    return JSON.stringify({ finished: false, progress: 0.25, phrase: 'Frame 6 of 24' })
+  })
+  const exportFile = vi.fn(async (path: string) => path)
+  const opens = vi.fn(() => () => undefined)
+  const print = vi.fn(async () => true)
+  const ui = createUiStore(EMPTY_UI_CONFIG, null, () => undefined)
+  const editor = {
+    session: { doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 }, invoke, takeOutput: vi.fn() }, dirty: false, saving: false, editedBy: null, run },
+    host: {
+      ui,
+      kit: { id: 'kit.test', version: '1' },
+      display: 'menus',
+      readOnly: false,
+      exports,
+      exportData: null,
+      permissions: { download: true, export: true, share: true },
+      init: { locale: 'en-US', capabilities, document: { path: 'plans/Plan.kboard' } },
+      declaration: null,
+      peer: { handle() {} },
+      exportFile,
+      kitFiles: { canPick: capabilities.includes('files-pick'), canPrint: capabilities.includes('print'), canReveal: capabilities.includes('files-reveal'), reveal: vi.fn(async () => true), print },
+      openAgent: vi.fn(),
+    },
+    commands,
+    canUndo: false,
+    canRedo: false,
+    byId: new Map(commands.map((item) => [item.id, item])),
+    enabled: () => true,
+    run: vi.fn(async () => null),
+    ask: vi.fn(),
+    query: vi.fn(),
+    save: vi.fn(async () => undefined),
+    report: vi.fn(),
+    dialog: null,
+    setDialog: vi.fn(),
+    opens,
+    t,
+    phrase: (english: string) => english,
+    testId: 'k',
+  } as unknown as KitEditor
+  return { editor, run, invoke, exportFile, opens, print }
+}
+
+function frame(editor: KitEditor, exportOptions?: ExportOptions) {
+  return (
+    <KitEditorProvider editor={editor}>
+      <EditorFrame tabs={[]} exportOptions={exportOptions}>
+        <div />
+      </EditorFrame>
+    </KitEditorProvider>
+  )
+}
+
+describe('the export dialog in the editor frame (CM-F)', () => {
+  it('shows the export button when the manifest has exports, and registers file.export to open the dialog', () => {
+    const fake = fakeEditor()
+    render(frame(fake.editor))
+    const button = byTestId('k-export')
+    expect(button?.getAttribute('aria-label')).toBe('Export…')
+    expect(fake.opens).toHaveBeenCalledWith('file.export', expect.any(Function))
+    click(button)
+    expect(byTestId('k-export-dialog')).not.toBeNull()
+  })
+
+  it('has no export button without exports', () => {
+    const fake = fakeEditor({ exports: [] })
+    render(frame(fake.editor))
+    expect(byTestId('k-export')).toBeNull()
+    expect(fake.opens).not.toHaveBeenCalledWith('file.export', expect.any(Function))
+  })
+
+  it('opens on Mod+Shift+E', () => {
+    render(frame(fakeEditor().editor))
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', ctrlKey: true, shiftKey: true, bubbles: true })))
+    expect(byTestId('k-export-dialog')).not.toBeNull()
+  })
+
+  it('exports beside the document, says so once, and offers the values next time (CM-F10, CM-F12)', async () => {
+    const fake = fakeEditor()
+    render(frame(fake.editor, { scopes: [{ id: 'all', label: 'All pages' }, { id: 'current', label: 'This page', params: () => ({ pages: '2' }) }] }))
+    click(byTestId('k-export'))
+    click(document.querySelector('[data-testid="k-export-dialog-scope"] button:nth-child(2)'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('file.export', { format: 'png', pages: '2' })
+    expect(fake.exportFile.mock.calls.map(([path, bytes]) => [path, text(bytes)])).toEqual([['plans/Plan.png', 'PNG']])
+    expect(byTestId('k-export-dialog')).toBeNull()
+    expect(document.body.textContent).toContain('Exported Plan.png')
+    expect(document.body.textContent).not.toContain('Show')
+    expect(JSON.parse(localStorage.getItem('kit:kit.test:export') ?? localStorage.getItem(Object.keys(localStorage).find((key) => key.includes('export')) ?? '') ?? 'null')).toMatchObject({ value: { format: 'png' }, scope: 'current' })
+    click(byTestId('k-export'))
+    expect(document.querySelector('[data-testid="k-export-dialog-scope"] [aria-pressed="true"], [data-testid="k-export-dialog-scope"] [aria-checked="true"]')?.textContent).toBe('This page')
+  })
+
+  it('offers Show when the host can reveal the file', async () => {
+    const fake = fakeEditor({ capabilities: ['files-reveal'] })
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    const show = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Show')
+    expect(show).toBeDefined()
+    click(show!)
+    expect((fake.editor.host.kitFiles as unknown as { reveal: ReturnType<typeof vi.fn> }).reveal).toHaveBeenCalledWith({ path: 'plans/Plan.png' })
+  })
+
+  it('keeps the dialog and its values open on a failure (CM-F12)', async () => {
+    const fake = fakeEditor({
+      answer: async () => {
+        throw new Error('the page is empty')
+      },
+    })
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(byTestId('k-export-dialog')).not.toBeNull()
+    expect(byTestId('k-export-dialog-error')?.textContent).toContain('Export failed: the page is empty')
+    expect(fake.exportFile).not.toHaveBeenCalled()
+  })
+
+  it('shows the progress of a long export and stops it (CM-F5, CM-F13)', async () => {
+    const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 7 }) })
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.invoke).toHaveBeenCalledWith('exportStep', 7, 150)
+    expect(byTestId('k-export-dialog')?.textContent).toContain('Frame 6 of 24')
+    click(byTestId('k-export-dialog-stop'))
+    await flush()
+    await flush()
+    expect(fake.invoke).toHaveBeenCalledWith('exportCancel', 7)
+    expect(fake.exportFile).not.toHaveBeenCalled()
+    expect(byTestId('k-export-dialog-progress')).toBeNull()
+  })
+
+  it('writes a long export once it finishes', async () => {
+    const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 'j' }) })
+    fake.invoke.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return JSON.stringify({ finished: true, progress: 1, result: { data: btoa('MP4'), extension: 'mp4' } })
+    })
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.exportFile.mock.calls.map(([path, bytes]) => [path, text(bytes)])).toEqual([['plans/Plan.mp4', 'MP4']])
+  })
+
+  it("runs a kit's own export with the same progress and stop", async () => {
+    const fake = fakeEditor()
+    const files = [{ name: 'Plan-1.png', bytes: new Uint8Array([1]) }, { name: 'Plan-2.png', bytes: new Uint8Array([2]) }]
+    const run = vi.fn(async (params: Record<string, unknown>, context: { progress: (progress: { fraction: number | null }) => void }) => {
+      context.progress({ fraction: 0.5 })
+      return files
+    })
+    render(frame(fake.editor, { run }))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(run).toHaveBeenCalledWith({ format: 'png' }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(fake.exportFile.mock.calls.map((call) => call[0])).toEqual(['plans/Plan-1.png', 'plans/Plan-2.png'])
+    expect(document.body.textContent).toContain('Exported 2 files')
+  })
+
+  it('prints on Mod+P through the host when it prints (CM-F15)', async () => {
+    const fake = fakeEditor({ capabilities: ['print'], commands: [EXPORT, command('file.print')], answer: async () => JSON.stringify({ data: btoa('%PDF') }) })
+    render(frame(fake.editor))
+    expect(fake.opens).toHaveBeenCalledWith('file.print', expect.any(Function))
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true })))
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('file.print', {})
+    expect(fake.print.mock.calls.map(([job]) => [text(job.bytes), job.title])).toEqual([['%PDF', 'Plan']])
+  })
+})
+
+describe('fileMenu (CM-S1)', () => {
+  it('lists the rows the kit has in the fixed order, the groups apart, with the shared labels', () => {
+    const commands = ['file.properties', 'file.print', 'file.export', 'file.import', 'file.saveCopy', 'file.newFromTemplate'].map((id) => command(id))
+    const { editor } = fakeEditor({ commands, capabilities: ['print'] })
+    expect(fileMenu(editor, { own: [{ label: 'Render Queue', command: 'render.queue' }] }).map((row) => row.label)).toEqual(['New from Template…', '---', 'Import…', '---', 'Save a Copy…', 'Export…', 'Print…', '---', 'Render Queue', '---', 'Properties…'])
+    expect(fileMenu(editor).find((row) => row.command === 'file.export')?.shortcut).toBe('Cmd+Shift+E')
+  })
+
+  it('leaves out Print… when the host cannot print, and Export… without exports', () => {
+    const { editor } = fakeEditor({ commands: [command('file.export'), command('file.print')], exports: [] })
+    expect(fileMenu(editor)).toEqual([])
+  })
+
+  it('labels the rows in Chinese', () => {
+    const { editor } = fakeEditor({ commands: [command('file.export'), command('file.properties')] })
+    const zh = { ...editor, t: createStrings(KIT_UI_CATALOGS, 'zh-CN') } as KitEditor
+    expect(fileMenu(zh).map((row) => row.label)).toEqual(['导出…', '---', '属性…'])
+  })
+})
+
+describe('openers (CM-F7)', () => {
+  it('opens the registered dialog for a command run without parameters, and runs it with them', async () => {
+    const run = vi.fn(async () => '{}')
+    const session = { doc: { commands: async () => [EXPORT], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const host = { ui: createUiStore(EMPTY_UI_CONFIG, null, () => undefined) } as unknown as HostConnection
+    let editor!: KitEditor
+    function Probe() {
+      editor = useKitEditorState(session, host, (key) => key, 'k')
+      return null
+    }
+    render(<Probe />)
+    await act(async () => undefined)
+    const open = vi.fn()
+    const remove = editor.opens('file.export', open)
+    await act(async () => void (await editor.run('file.export')))
+    await act(async () => void (await editor.run('file.export', {})))
+    editor.ask('file.export')
+    expect(open).toHaveBeenCalledTimes(3)
+    expect(run).not.toHaveBeenCalled()
+    await act(async () => void (await editor.run('file.export', { format: 'png' })))
+    expect(run).toHaveBeenCalledWith('file.export', { format: 'png' })
+    remove()
+    await act(async () => void (await editor.run('file.export')))
+    expect(open).toHaveBeenCalledTimes(3)
+  })
+})

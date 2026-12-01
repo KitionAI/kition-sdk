@@ -281,6 +281,23 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     modeStepped: 'Display mode: {mode} (showing {shown} to fit the window)',
     mode_menus: 'Menus',
     mode_classic: 'Classic',
+    // KitCommon 1.0 (CM-T1): one label per action in every kit.
+    commonExport: 'Export…',
+    commonSaveCopy: 'Save a Copy…',
+    commonPrint: 'Print…',
+    commonProperties: 'Properties…',
+    commonNewComment: 'New Comment',
+    commonComments: 'Comments',
+    commonFind: 'Find…',
+    commonReplace: 'Replace…',
+    commonNewFromTemplate: 'New from Template…',
+    commonImport: 'Import…',
+    commonPlace: 'Place…',
+    exported: 'Exported {name}',
+    exportedMany: 'Exported {count} files',
+    exportShow: 'Show',
+    exportDocumentFolder: 'The document’s folder',
+    printFailed: 'Could not print',
   },
   'zh-CN': {
     undo: '撤销',
@@ -524,6 +541,22 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     modeStepped: '显示模式：{mode}（为适应窗口，显示为{shown}）',
     mode_menus: '菜单',
     mode_classic: '经典',
+    commonExport: '导出…',
+    commonSaveCopy: '保存副本…',
+    commonPrint: '打印…',
+    commonProperties: '属性…',
+    commonNewComment: '新建批注',
+    commonComments: '批注',
+    commonFind: '查找…',
+    commonReplace: '替换…',
+    commonNewFromTemplate: '从模板新建…',
+    commonImport: '导入…',
+    commonPlace: '置入…',
+    exported: '已导出 {name}',
+    exportedMany: '已导出 {count} 个文件',
+    exportShow: '显示',
+    exportDocumentFolder: '文档所在的文件夹',
+    printFailed: '无法打印',
   },
 }
 
@@ -716,9 +749,28 @@ export function useKitEditorState<T>(
   const latestById = useRef(byId)
   latestById.current = byId
 
+  /**
+   * The editor's own dialogs for commands (KitCommon CM-F7, CM-S10): a command run without
+   * parameters whose id has an opener (`file.export` opens the export dialog) opens it instead of
+   * running or asking with the generic parameters dialog. `opens(id, open)` registers one and
+   * answers its removal; the frame registers them.
+   */
+  const openers = useRef(new Map<string, () => void>())
+  const opens = useCallback((id: string, open: () => void) => {
+    openers.current.set(id, open)
+    return () => {
+      if (openers.current.get(id) === open) openers.current.delete(id)
+    }
+  }, [])
+
   const run = useCallback(
     /** `options.inOrder`: run from inside `session.inOrder`'s work (`runWhenEnabled`). */
     async (id: string, params?: Record<string, unknown>, options?: KitRunOptions) => {
+      const opener = openers.current.get(id)
+      if (opener && (!params || Object.keys(params).length === 0)) {
+        opener()
+        return null
+      }
       const command = byId.get(id)
       const own = latestHistory.current
       const step = own ? HISTORY_COMMANDS[id] : undefined
@@ -842,13 +894,15 @@ export function useKitEditorState<T>(
   /** Opens a command's parameters dialog even when none are required (a link's address), with `values` set; a denied command is refused instead. */
   const ask = useCallback(
     (id: string, values?: Record<string, unknown>) => {
-      if (uiState(host.ui.get(), `command:${id}`, byId.get(id)?.menu).denied) void run(id, values ?? {})
+      const opener = openers.current.get(id)
+      if (opener && (!values || Object.keys(values).length === 0)) opener()
+      else if (uiState(host.ui.get(), `command:${id}`, byId.get(id)?.menu).denied) void run(id, values ?? {})
       else setDialog(byId.get(id) ?? null, values)
     },
     [byId, host, run, setDialog],
   )
 
-  return { session, host, t, phrase, testId, commands, byId, enabled, enabledByEngine, listBehind, runWhenEnabled, run, ask, query, save, report, dialog, setDialog, comments, canUndo, canRedo }
+  return { session, host, t, phrase, testId, commands, byId, enabled, enabledByEngine, listBehind, runWhenEnabled, run, ask, query, save, report, dialog, setDialog, comments, canUndo, canRedo, opens }
 }
 
 export type KitEditor = ReturnType<typeof useKitEditorState<unknown>>
@@ -906,7 +960,7 @@ export function KitEditorProvider({ editor, tools = null, children }: { editor: 
   }, [host])
   return (
     <KitEditorContext.Provider value={value}>
-      <StringsProvider strings={editor.t}>
+      <StringsProvider strings={editor.t} locale={host.init?.locale}>
         <UiProvider value={ui}>{children}</UiProvider>
       </StringsProvider>
     </KitEditorContext.Provider>

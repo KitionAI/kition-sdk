@@ -40,6 +40,9 @@ import type { KitUiDeclaration } from './uiCatalog'
 
 export type { InitializeParams, KitTheme }
 
+/** A format the kit writes as a new file: an entry of its manifest's `exports` (KitCommon CM-F4). */
+export type KitManifestExport = { extension: string; mime?: string; command?: string }
+
 /** The kit's connection to its host. */
 export type HostConnection = {
   peer: KitSidePeer
@@ -91,6 +94,13 @@ export type HostConnection = {
   kit: { id: string; version: string }
   /** The kit's default display mode, from its kit.json `ui.display` (platform U5c); null when it names none. */
   display: DisplayMode | null
+  /**
+   * The formats the kit exports, from its kit.json `exports` (KitCommon CM-F4): the export dialog
+   * offers them, and the frame shows the export button when there are any. Empty when it names none.
+   */
+  exports: readonly KitManifestExport[]
+  /** The field of `file.export`'s answer that holds the file's bytes, base64 (kit.json `agent.export.data`); null when it names none. */
+  exportData: string | null
   /** The kit's declared elements; null when it does not honor UI configuration. */
   declaration: KitUiDeclaration | null
   /**
@@ -169,11 +179,12 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
 /**
  * Waits for the host's handshake and its `ui/initialize`. The kit then opens the document and
  * calls `opened()` (or `failed()`), which answers the host. Options name the kit; `brand` is its
- * kit.json `ui.brand`, `display` its `ui.display`, and `ui` its declared elements (with it, the kit
- * honors UI configuration).
+ * kit.json `ui.brand`, `display` its `ui.display`, `exports` its `exports` and `exportData` its
+ * `agent.export.data` (KitCommon: the export dialog and button), and `ui` its declared elements
+ * (with it, the kit honors UI configuration).
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
-export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string }): Promise<HostConnection> {
+export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string }): Promise<HostConnection> {
   return new Promise((resolve) => {
     // This document's id: the host answers our `ready` with a handshake naming it.
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -292,6 +303,8 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             brand,
             kit: { id: kit.id, version: kit.version },
             display: validDisplay(kit.display),
+            exports: (kit.exports ?? []).filter((entry) => typeof entry?.extension === 'string' && entry.extension.length > 0),
+            exportData: kit.exportData ?? null,
             declaration: kit.ui ?? null,
             opened: (extra = []) => {
               const declared = [...(kit.capabilities ?? ['ai']), ...(kit.ui ? ['ui-config'] : [])]

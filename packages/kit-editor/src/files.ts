@@ -29,6 +29,8 @@ export type KitFilesClient = {
   canPrint: boolean
   /** The host opens bytes as a new document (`files-open`, FA19). */
   canOpen: boolean
+  /** The host shows a file it wrote where the person keeps their files (`files-reveal`; KitCommon CM-H2). */
+  canReveal: boolean
   /** Shows the host's picker; send it only from a click or key handler (FA6). Empty when the person cancels. */
   pick: (params: KitFilesPickParams) => Promise<KitFileStat[]>
   /** A new file beside the document, or in a folder handle with right `create`; the host picks an unused name (FA7). */
@@ -76,6 +78,11 @@ export type KitFilesClient = {
    * handle names, in a new tab or window (FA19); from a gesture. Answers whether it opened.
    */
   openDocument: (source: { bytes: Uint8Array; name: string; mime?: string } | { handle: string }, options?: { placement?: 'tab' | 'window' }) => Promise<boolean>
+  /**
+   * Shows a written file where the person keeps their files, selected (`files/reveal`): the path
+   * `exportFile` answered, or a handle; from a gesture. Answers whether it showed it.
+   */
+  reveal: (target: { path: string } | { handle: string }) => Promise<boolean>
   /** Hears `files/revoked`: the host revoked handles, or they expired (FA4). Answers an unsubscribe. */
   onRevoked: (listener: (handles: string[]) => void) => () => void
 }
@@ -109,6 +116,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
     canPick: capabilities.includes('files-pick'),
     canPrint: capabilities.includes('print'),
     canOpen: capabilities.includes('files-open'),
+    canReveal: capabilities.includes('files-reveal'),
     pick: async (params) => (await peer.request('files/pick', params)).files,
     create: (suggestedName, options = {}) => peer.request('files/create', { suggestedName, ...options }),
     stat,
@@ -199,6 +207,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
       const params = 'handle' in source ? { handle: source.handle, ...placement } : { bytes: toBuffer(source.bytes), name: source.name, ...(source.mime ? { mime: source.mime } : {}), ...placement }
       return (await peer.request('files/openDocument', params, { transfer: true })).opened === true
     },
+    reveal: async (target) => (await peer.request('files/reveal', target)).revealed === true,
     onRevoked: (listener) => peer.on('files/revoked', (params) => listener(Array.isArray(params?.handles) ? params.handles : [])),
   }
   return client

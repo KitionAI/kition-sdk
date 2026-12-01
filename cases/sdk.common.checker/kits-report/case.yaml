@@ -1,0 +1,25 @@
+format: 1
+id: sdk.common.checker/kits-report
+feature: sdk.common.checker
+intent: >-
+  tools/check-common.mjs reports each KitCommon 1.0 rule for a kit repository: the common commands'
+  ids and parameter names for the functions the kit has, replaced ids in the engine or its sources,
+  exports equal to the formats file.export accepts, and kit-local copies of shared components; it
+  exits 0 for a kit that does not declare common and 1 for one that does and fails a rule it does
+  not list in commonExempt. check-manifest refuses malformed exemptions.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: SDK tool tests (KitCommon 1.0, task kit-interaction-consistency S1)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-common.test.mjs, tools/check-manifest.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

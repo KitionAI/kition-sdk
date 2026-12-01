@@ -117,7 +117,11 @@ the function.
 | `quality` | integer 0–100 | Lossy formats |
 | `background` | color, or `"transparent"` | Raster and vector pictures |
 
-- **CM-F3** Each parameter's description names the formats it applies to. A
+- **CM-F3** Each parameter's description names the formats it applies to,
+  in a sentence of its own: `Formats: png, jpg.` (the word `Formats:` at the
+  start of the description or of a sentence in it, then extensions of
+  `exports`, separated by commas). A parameter without one applies to every
+  format. The editor shows a field only for the formats it names. A
   parameter that does not apply to the chosen `format` is refused, not
   ignored.
 - **CM-F4** The manifest's `exports` is the one list of formats: every entry

@@ -384,6 +384,23 @@ Requirements:
   action has both commands. The file itself is never changed. No `items` is a
   failure the host reports, and it makes no sequence. `open-as-document` and
   `place` are reserved: no host procedure is defined for them yet.
+- **K26** *(Kition platform)* `common` declares that the kit conforms to
+  [`KitCommon 1.0`](../sets/common.md) (CM1): its only value is `"1.0"`.
+  `commonExempt` lists the rules of the set that cannot apply to the kit,
+  each `{ "rule", "reason" }`: a rule (`CM-S7`), a group (`CM-F`, `CM-C`,
+  `CM-S`, `CM-T`), or `CM3` (a component of the kit's own in place of a
+  shared one), with the reason in one sentence (CM2). A rule inside a group
+  that is exempt already is not listed again, and exemptions without
+  `common` are refused. `tools/check-manifest.mjs` checks the shape;
+  `tools/check-common.mjs --repo <kit repository>` checks the rules
+  (`KitCommon` section 9): it reports and exits 0 for a kit that does not
+  declare `common`, and exits 1 on any rule a declaring kit neither meets
+  nor lists.
+
+  ```json
+  "common": "1.0",
+  "commonExempt": [{ "rule": "CM-S7", "reason": "No text content to search" }]
+  ```
 
 ## Manifest for engine contract 2
 

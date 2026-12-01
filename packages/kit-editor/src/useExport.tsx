@@ -1,0 +1,398 @@
+/**
+ * File output for every kit (KitCommon 1.0, CM-F): Tessera's `ExportDialog` connected to the kit's
+ * `file.export`, its manifest's `exports`, the host and the notices. The kit supplies data only:
+ * its scopes, a preview, and overrides of the fields the command's parameter schema gives.
+ *
+ * - The formats are the manifest's `exports` (CM-F4); the fields are `file.export`'s parameters
+ *   (CM-F7): their schema decides the control (`scale` the scale row, `quality` a slider,
+ *   `background` a colour, a boolean a check box, an `enum` a choice, a number a number field),
+ *   and a parameter's description names the formats it applies to (`Formats: png, jpg.`, CM-F3).
+ * - Export calls `file.export` once per file, without `path`, and writes the bytes it answers
+ *   beside the document (`host.exportFile`), or where the person chose through the host's save
+ *   dialog (CM-F11); then one notice, "Exported {name}", with Show when the host can reveal
+ *   files (CM-F12). A failure stays in the dialog with its values.
+ * - Long exports (CM-F5, CM-F13): `file.export` answers `{ "job": <id> }` instead of the file, and
+ *   the editor asks the engine `exportStep(job, ms)` until it answers `finished` (each answer
+ *   `{ finished, progress?, phrase?, result?, error? }`, `progress` from 0 to 1, `result` the
+ *   answer a short export gives); Stop calls `exportCancel(job)`. A kit whose export does not fit
+ *   passes `run`, which gets the same progress callback and an `AbortSignal`.
+ * - The last values are kept per kit and offered next time (CM-F10).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { FileOutputIcon } from '@kition/tessera/icons/react'
+import { ExportDialog, IconButton, readKitStore, toast, writeKitStore, type ExportField, type ExportFormat, type ExportPreview, type ExportScope, type ExportState, type ExportValue } from '@kition/tessera/ui'
+import type { KitFileStat } from '@kition/kit-ui-protocol'
+import { useKitEditor, type KitEditor } from './editor'
+import type { KitCommand } from './engine/kitModule'
+import { outputsOf } from './fileParams'
+import { useUi } from './uiContext'
+
+/** How far a long export is (CM-F5): the fraction done, from 0 to 1 (`null` when unknown), and a phrase for the step. */
+export type ExportProgress = { fraction: number | null; phrase?: string }
+
+/** A file an export made: its name (with the extension), its bytes, and its type. */
+export type ExportedFile = { name: string; bytes: Uint8Array; mime?: string }
+
+/** What one step of a long export answers (`exportStep(job, ms)`, CM-F5). */
+export type ExportJobReport = { finished: boolean; progress?: number | null; phrase?: string; result?: unknown; error?: string | null }
+
+/**
+ * Runs an export in a kit's own way: `params` are `file.export`'s (the dialog's values, by name);
+ * report progress through `progress`, stop when `signal` aborts (throw its reason), and answer
+ * the files. The editor writes them and shows the notice.
+ */
+export type ExportRun = (params: Record<string, unknown>, context: { signal: AbortSignal; progress: (progress: ExportProgress) => void; editor: KitEditor }) => Promise<ExportedFile[]>
+
+/** A scope of the kit (the whole file, the current page, the selection, a range: CM-F8), and the parameters it adds. */
+export type ExportScopeOption = ExportScope & {
+  /** The parameters this scope adds to `file.export` when Export is pressed (`{ pages: '3' }`, `{ ids: [...] }`). A `range` scope adds `pages` itself. */
+  params?: () => Record<string, unknown>
+}
+
+export type ExportOptions = {
+  /** The kit's scopes, in order, named with its own nouns; none: no scope row. */
+  scopes?: readonly ExportScopeOption[]
+  /** The scope chosen the first time; the first scope by default. */
+  defaultScope?: string
+  /** A picture of the result for the values (with its pixel and byte size), beside the rows. */
+  preview?: (value: ExportValue, scope: string | undefined) => ExportPreview | undefined
+  /**
+   * Overrides of the fields made from `file.export`'s schema, by parameter name: a partial field
+   * merged over the one made (a label, a unit, `ppi`), or `null` to leave the parameter out.
+   */
+  fields?: Readonly<Record<string, Partial<ExportField> | null>>
+  /** The document's resolution at `1×`, in ppi, for a kit whose documents have a physical size: the scale row shows the resolution too (CM-F14). */
+  ppi?: number
+  /** What the person reads for a format (`{ png: 'PNG image' }`); its extension in capitals by default. */
+  formatLabels?: Readonly<Record<string, string>>
+  /** The file's name without its extension; the document's by default. */
+  baseName?: (value: ExportValue, scope: string | undefined) => string
+  /** Runs the export in the kit's own way (a kit whose engine is not asked step by step). */
+  run?: ExportRun
+}
+
+/** Parameters the dialog fills from its own rows, never from a field: the format, the scope and the destination. */
+const ROW_PARAMETERS = new Set(['format', 'path', 'pages', 'ids'])
+/** How long one `exportStep` may work before it answers, ms. */
+const EXPORT_STEP_MS = 150
+/** The kit store key of the last values (CM-F10). */
+const STORE_NAME = 'export'
+
+/**
+ * The formats a parameter applies to (CM-F3), from its description: a sentence `Formats: png, jpg.`
+ * at its start or after another sentence; `null` when it names none (every format).
+ */
+export function parameterFormats(description: unknown): string[] | null {
+  const match = typeof description === 'string' ? description.match(/(?:^|[.;]\s+)Formats:\s*([A-Za-z0-9]+(?:\s*,\s*[A-Za-z0-9]+)*)/) : null
+  return match ? match[1].split(',').map((item) => item.trim().toLowerCase()) : null
+}
+
+type SchemaNode = { type?: string; title?: string; description?: string; enum?: unknown[]; minimum?: number; maximum?: number; default?: unknown; required?: boolean }
+
+const humanize = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (first) => first.toUpperCase()).replace(/ ([A-Z])(?=[a-z])/g, (_, letter: string) => ` ${letter.toLowerCase()}`)
+
+/**
+ * The export dialog's fields from `file.export`'s parameter schema (CM-F7): one per parameter the
+ * dialog can draw, in the schema's order, limited to the formats of `exports`. `dpi` without
+ * `scale` shows as the scale row (with `ppi`), and `scale` written as `dpi` on export.
+ */
+export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, options: { formats: readonly string[]; overrides?: ExportOptions['fields']; ppi?: number; phrase?: (english: string) => string }): ExportField[] {
+  const schema = (command?.schema ?? {}) as Record<string, SchemaNode>
+  const phrase = options.phrase ?? ((english: string) => english)
+  const fields: ExportField[] = []
+  for (const [name, node] of Object.entries(schema)) {
+    if (ROW_PARAMETERS.has(name) || !node || typeof node !== 'object') continue
+    if (name === 'dpi' && 'scale' in schema) continue
+    const named = parameterFormats(node.description)
+    const formats = named ? named.filter((format) => options.formats.includes(format)) : undefined
+    if (formats && !formats.length) continue
+    const base = { name: name === 'dpi' ? 'scale' : name, label: phrase(node.title ?? humanize(name === 'dpi' ? 'scale' : name)), ...(formats ? { formats } : {}), ...(node.default !== undefined ? { default: node.default } : {}) }
+    let field: ExportField | null = null
+    if ((name === 'scale' || name === 'dpi') && (node.type === 'number' || node.type === 'integer')) field = { ...base, kind: 'scale', ...(options.ppi ? { ppi: options.ppi } : {}) }
+    else if (name === 'quality' && (node.type === 'integer' || node.type === 'number')) field = { ...base, kind: 'slider' }
+    // A boolean `background` (a white page or none) is a check box, not a colour.
+    else if (name === 'background' && node.type !== 'boolean') field = { ...base, kind: 'color' }
+    else if (node.type === 'boolean') field = { ...base, kind: 'boolean' }
+    else if (Array.isArray(node.enum) && node.enum.every((value) => typeof value === 'string')) field = { ...base, kind: 'choice', options: (node.enum as string[]).map((value) => ({ value, label: phrase(humanize(value)) })) }
+    else if (node.type === 'number' || node.type === 'integer') field = { ...base, kind: 'number', ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}), ...(node.type === 'integer' ? { step: 1 } : {}) }
+    if (!field) continue
+    const override = options.overrides?.[field.name]
+    if (override === null) continue
+    fields.push(override ? ({ ...field, ...override } as ExportField) : field)
+  }
+  return fields
+}
+
+/**
+ * `file.export`'s parameters for the dialog's values (CM-F7): the format, the scope's parameters,
+ * and each field's value that applies to the format; `scale` becomes `dpi` (scale × ppi) for a
+ * command that takes `dpi` and not `scale`.
+ */
+export function exportParams(value: ExportValue, options: { fields: readonly ExportField[]; scope?: ExportScopeOption; command?: Pick<KitCommand, 'schema'>; ppi?: number }): Record<string, unknown> {
+  const params: Record<string, unknown> = { format: value.format }
+  if (options.scope?.range && typeof value.pages === 'string' && value.pages.trim()) params.pages = value.pages.trim()
+  Object.assign(params, options.scope?.params?.() ?? {})
+  for (const field of options.fields) {
+    if (field.formats && !field.formats.includes(value.format)) continue
+    const given = value[field.name]
+    if (given !== undefined && given !== null && given !== '') params[field.name] = given
+  }
+  const schema = (options.command?.schema ?? {}) as Record<string, unknown>
+  if ('scale' in params && !('scale' in schema) && 'dpi' in schema) {
+    params.dpi = Number(params.scale) * (options.ppi ?? 72)
+    delete params.scale
+  }
+  return params
+}
+
+function fromBase64(text: string) {
+  const binary = atob(text)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+const DATA_FIELDS = ['data', 'base64', 'dataBase64', 'bytes']
+
+/**
+ * The files an answer of `file.export` holds: the engine's outputs (E16, taken with `takeOutput`),
+ * or one file's bytes in base64 under `dataField` (the manifest's `agent.export.data`) or a usual name.
+ */
+export async function exportedFiles(answer: unknown, options: { format: string; baseName: string; dataField?: string | null; takeOutput?: (id: string) => Promise<Uint8Array> }): Promise<ExportedFile[]> {
+  const record = (answer && typeof answer === 'object' ? answer : {}) as Record<string, unknown>
+  const outputs = outputsOf(JSON.stringify(record))
+  if (outputs.length) {
+    if (!options.takeOutput) throw new Error('the export answered outputs, and the engine cannot hand them over')
+    const files: ExportedFile[] = []
+    for (const output of outputs) files.push({ name: output.suggestedName, bytes: await options.takeOutput(output.id), ...(output.mime ? { mime: output.mime } : {}) })
+    return files
+  }
+  const field = [options.dataField, ...DATA_FIELDS].find((name): name is string => !!name && typeof record[name] === 'string')
+  if (!field) throw new Error('the export answered no file')
+  const extension = typeof record.extension === 'string' && record.extension ? record.extension : options.format
+  const name = typeof record.name === 'string' && record.name ? record.name : `${options.baseName}.${extension}`
+  return [{ name, bytes: fromBase64(record[field] as string), ...(typeof record.mime === 'string' ? { mime: record.mime } : {}) }]
+}
+
+const abortError = () => new DOMException('The export was stopped', 'AbortError')
+const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
+const reasonOf = (error: unknown) => {
+  const text = error instanceof Error ? error.message : String(error)
+  return text.replace(/^Error:\s*/, '')
+}
+
+/**
+ * Runs `file.export` once in the engine and answers the files: a short export's answer at once, a
+ * long one's (`{ job }`) through `exportStep` with progress, stopped by `exportCancel` (CM-F5).
+ */
+async function runEngineExport(editor: KitEditor, params: Record<string, unknown>, context: { signal: AbortSignal; progress: (progress: ExportProgress) => void; baseName: string }): Promise<ExportedFile[]> {
+  const doc = editor.session.doc
+  if (!doc) throw new Error('the document is not open')
+  const text = await editor.session.run('file.export', params)
+  if (text === null) throw new Error('the export did not run')
+  let answer = JSON.parse(text) as Record<string, unknown>
+  if (answer && (typeof answer.job === 'number' || typeof answer.job === 'string')) {
+    const job = answer.job
+    let report: ExportJobReport
+    do {
+      if (context.signal.aborted) {
+        await doc.invoke('exportCancel', job).catch(() => undefined)
+        throw abortError()
+      }
+      const step = await doc.invoke<string | ExportJobReport>('exportStep', job, EXPORT_STEP_MS)
+      report = (typeof step === 'string' ? JSON.parse(step) : step) as ExportJobReport
+      context.progress({ fraction: typeof report.progress === 'number' ? report.progress : null, ...(report.phrase ? { phrase: report.phrase } : {}) })
+    } while (!report.finished)
+    if (context.signal.aborted) throw abortError()
+    if (report.error) throw new Error(report.error)
+    answer = (typeof report.result === 'string' ? JSON.parse(report.result) : report.result) as Record<string, unknown>
+  }
+  return exportedFiles(answer, { format: String(params.format), baseName: context.baseName, dataField: editor.host.exportData, takeOutput: (id) => doc.takeOutput(id) })
+}
+
+/** Where the person chose to write (CM-F11): a file for one, a folder for several; null: beside the document. */
+type Destination = { kind: 'file' | 'folder'; stat: KitFileStat } | null
+
+const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '')
+const documentBase = (path: string) => (path.split('/').pop() ?? path).replace(/\.[^.]+$/, '') || 'Untitled'
+
+/** The last values per kit (CM-F10), as stored: a format, the scope, and the field values. */
+function readStored(kit: string): { value: ExportValue; scope?: string } | undefined {
+  return readKitStore(kit, STORE_NAME, (raw) => {
+    const record = raw as { value?: { format?: unknown }; scope?: unknown } | null
+    return record && record.value && typeof record.value.format === 'string' ? { value: record.value as ExportValue, ...(typeof record.scope === 'string' ? { scope: record.scope } : {}) } : undefined
+  })
+}
+
+export type ExportController = {
+  /** Whether the kit exports here: the manifest has `exports`, the engine `file.export`, and the host neither hides nor forbids it. */
+  available: boolean
+  /** Opens the export dialog (`file.export` without parameters, Mod+Shift+E, the entries of CM-F9). */
+  open: () => void
+  close: () => void
+  isOpen: boolean
+  /** The dialog, while it is open: render it once, anywhere in the editor. */
+  dialog: ReactNode
+}
+
+/**
+ * The export dialog of the kit (KitCommon CM-F), for an editor inside `KitEditorProvider`. The
+ * editor frame uses it already (its export button, Mod+Shift+E, File ▸ Export…): a kit in
+ * `EditorFrame` passes its options as `exportOptions`, and calls it itself only without the frame.
+ */
+export function useExport(options: ExportOptions = {}): ExportController {
+  const editor = useKitEditor()
+  const ui = useUi()
+  const { host, t, phrase } = editor
+  const kit = host.kit?.id ?? 'kit'
+  const exports = useMemo(() => host.exports ?? [], [host])
+  const command = editor.byId.get('file.export')
+  const state = ui.state('command:file.export')
+  const available = exports.length > 0 && command !== undefined && !state.hidden && host.permissions?.export !== false
+
+  const latest = useRef(options)
+  latest.current = options
+  const formats = useMemo<ExportFormat[]>(() => {
+    const labels = options.formatLabels ?? {}
+    return exports.map((entry) => {
+      const extension = entry.extension.toLowerCase()
+      return { id: extension, label: labels[extension] ?? extension.toUpperCase(), extension }
+    })
+  }, [exports, options.formatLabels])
+  const fields = useMemo(() => exportFields(command, { formats: formats.map((format) => format.id), overrides: options.fields, ppi: options.ppi, phrase }), [command, formats, options.fields, options.ppi, phrase])
+
+  const scopes = options.scopes ?? []
+  const [isOpen, setOpen] = useState(false)
+  const [value, setValue] = useState<ExportValue>({ format: '' })
+  const [scope, setScope] = useState<string | undefined>(undefined)
+  const [status, setStatus] = useState<ExportState>({ status: 'idle' })
+  const [destination, setDestination] = useState<Destination>(null)
+  const [stoppable, setStoppable] = useState(false)
+  const running = useRef<AbortController | null>(null)
+  useEffect(() => () => running.current?.abort(), [])
+
+  const denied = state.denied
+  const open = useCallback(() => {
+    if (!formats.length || denied) return
+    const stored = readStored(kit)
+    const format = stored && formats.some((item) => item.id === stored.value.format) ? stored.value.format : formats[0].id
+    setValue({ ...(stored?.value ?? {}), format })
+    const scopes = latest.current.scopes ?? []
+    const wanted = stored?.scope ?? latest.current.defaultScope
+    setScope(scopes.find((item) => item.id === wanted && !item.disabled)?.id ?? scopes.find((item) => !item.disabled)?.id)
+    setStatus({ status: 'idle' })
+    setDestination(null)
+    setOpen(true)
+  }, [denied, formats, kit])
+  const close = useCallback(() => {
+    running.current?.abort()
+    running.current = null
+    setOpen(false)
+  }, [])
+
+  const baseName = () => latest.current.baseName?.(value, scope) ?? documentBase(host.init.document.path)
+
+  /** Choose… (CM-F11, CM-H1): the host's save dialog for one file, a folder for one file per object. */
+  const choose = async () => {
+    const several = value.perObject === true
+    const format = formats.find((item) => item.id === value.format)
+    try {
+      const [picked] = await host.kitFiles.pick(several ? { purpose: t('commonExport'), mode: 'folder', accept: format ? [format.extension] : [] } : { purpose: t('commonExport'), mode: 'save', accept: format ? [format.extension] : [], suggestedName: `${baseName()}.${format?.extension ?? value.format}` })
+      if (picked) setDestination({ kind: several ? 'folder' : 'file', stat: picked })
+    } catch (error) {
+      setStatus({ status: 'error', reason: reasonOf(error) })
+    }
+  }
+
+  /** Writes the files where they go, and answers what to name in the notice and to reveal. */
+  const write = async (files: readonly ExportedFile[]) => {
+    const written: Array<{ name: string; reveal: { path: string } | { handle: string } }> = []
+    for (const [index, file] of files.entries()) {
+      if (destination?.kind === 'file' && index === 0) {
+        const target = destination.stat
+        const replace = target.rights.includes('write') && target.version !== null
+        await host.kitFiles.write(target.handle, file.bytes, replace ? { expected: target.version! } : {})
+        written.push({ name: target.name, reveal: { handle: target.handle } })
+      } else if (destination?.kind === 'folder') {
+        const target = await host.kitFiles.create(file.name, { ...(file.mime ? { mime: file.mime } : {}), folder: destination.stat.handle })
+        await host.kitFiles.write(target.handle, file.bytes)
+        written.push({ name: target.name, reveal: { handle: target.handle } })
+      } else {
+        const path = await host.exportFile(folderOf(host.init.document.path) + file.name, file.bytes)
+        written.push({ name: path.split('/').pop() ?? path, reveal: { path } })
+      }
+    }
+    return written
+  }
+
+  const exportNow = async () => {
+    if (running.current || !available) return
+    const controller = new AbortController()
+    running.current = controller
+    const chosen = scopes.find((item) => item.id === scope)
+    const params = exportParams(value, { fields, scope: chosen, command, ppi: latest.current.ppi })
+    const own = latest.current.run
+    setStoppable(own !== undefined)
+    setStatus({ status: 'running', progress: null })
+    const progress = (now: ExportProgress) => {
+      if (controller.signal.aborted) return
+      setStoppable(true)
+      setStatus({ status: 'running', progress: now.fraction, ...(now.phrase ? { phrase: now.phrase } : {}) })
+    }
+    try {
+      const files = own ? await own(params, { signal: controller.signal, progress, editor }) : await runEngineExport(editor, params, { signal: controller.signal, progress, baseName: baseName() })
+      if (controller.signal.aborted) throw abortError()
+      if (!files.length) throw new Error('the export made no file')
+      const written = await write(files)
+      writeKitStore(kit, STORE_NAME, { value, ...(scope ? { scope } : {}) })
+      running.current = null
+      setOpen(false)
+      setStatus({ status: 'idle' })
+      const first = written[0]
+      const show = host.kitFiles?.canReveal ? { action: { label: t('exportShow'), onClick: () => void host.kitFiles.reveal(first.reveal).catch(() => undefined) } } : {}
+      toast.success(written.length === 1 ? t('exported', { name: first.name }) : t('exportedMany', { count: written.length }), show)
+    } catch (error) {
+      running.current = null
+      if (isAbort(error) || controller.signal.aborted) setStatus({ status: 'idle' })
+      else setStatus({ status: 'error', reason: reasonOf(error) })
+    }
+  }
+
+  const stop = () => {
+    running.current?.abort()
+  }
+
+  const dialog =
+    isOpen && available ? (
+      <ExportDialog
+        formats={formats}
+        scopes={scopes}
+        scope={scope}
+        onScopeChange={setScope}
+        fields={fields}
+        value={value}
+        onChange={(next) => {
+          setValue(next)
+          if (status.status === 'error') setStatus({ status: 'idle' })
+        }}
+        preview={options.preview?.(value, scope)}
+        destination={{ label: destination ? destination.stat.name : t('exportDocumentFolder'), ...(host.kitFiles?.canPick ? { onChoose: () => void choose() } : {}) }}
+        state={status}
+        onExport={() => void exportNow()}
+        {...(status.status === 'running' && stoppable ? { onStop: stop } : {})}
+        onClose={close}
+        uiId="command:file.export"
+        testId={`${editor.testId}-export-dialog`}
+      />
+    ) : null
+
+  return { available, open, close, isOpen, dialog }
+}
+
+/** The export button of the top bar (CM-F9): the icon `file-output`, "Export…"; it opens the dialog `onClick` names. */
+export function ExportButton({ onClick, testId }: { onClick: () => void; testId?: string }) {
+  const editor = useKitEditor()
+  const state = useUi().state('command:file.export')
+  if (state.hidden) return null
+  return <IconButton icon={FileOutputIcon} label={editor.t('commonExport')} disabled={state.disabled} onClick={onClick} data-testid={testId ?? `${editor.testId}-export`} data-kit-ui-id="command:file.export" />
+}

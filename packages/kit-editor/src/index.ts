@@ -5,12 +5,12 @@
  * once. The shared components come from Kition Tessera (`@kition/tessera/ui`) and are re-exported
  * here under the same names.
  */
-export { connectHost, applyTheme, isMac, type HostConnection, type InitializeParams, type KitTheme } from './host'
+export { connectHost, applyTheme, isMac, type HostConnection, type InitializeParams, type KitManifestExport, type KitTheme } from './host'
 export { createFilesClient, FILE_CHUNK_BYTES, type KitBytesToSave, type KitEngineOutput, type KitFilesClient, type KitPickedBytes } from './files'
 export { createHostActionsClient, isHostActionUnavailable, KitHostActionUnavailable, type KitConvertedPdf, type KitHostActionsClient, type KitIdentity, type KitPolicy, type KitPrintJob, type KitScannedImage, type KitSignature } from './hostActions'
 export { KITION_HOST_ACTIONS, hostRequestErrorReason, type KitDigestHash, type KitDuplex, type KitionHostActionId, type KitPrinter, type KitPrinterOptions, type KitScanner, type KitScanParams } from '@kition/kit-ui-protocol'
 export { fileParams, isFileNode, outputsOf, pickFileParam, runWithFiles, type KitChosenFile, type KitFileEngine, type KitFileParam } from './fileParams'
-export { fileErrorReason, type KitFileErrorReason, type KitFileStat, type KitFilesPickParams } from '@kition/kit-ui-protocol'
+export { fileErrorReason, type KitFileErrorReason, type KitFileStat, type KitFilesPickParams, type KitFilesRevealParams } from '@kition/kit-ui-protocol'
 export { useKitSession, type KitSessionOptions } from './useKitSession'
 export { createStrings, type Catalog } from './strings'
 export { TextSink } from './TextSink'
@@ -132,6 +132,10 @@ export { ColorWheel, lightnessAt, wheelRadius, wheelValueAt, type ColorWheelProp
 export { GradientSlider, SLIDER_GRADIENTS, sliderFraction, sliderValueAt, type GradientSliderProps } from '@kition/tessera/ui'
 export type { DragPhase } from '@kition/tessera/ui'
 export { EditorFrame, useFrameDisplay, useFrameMode, type EditorFrameProps } from './frame/EditorFrame'
+// KitCommon 1.0 (docs/platform/sets/common.md): the shared actions, connected to the kit's commands and the host.
+export { ExportButton, exportFields, exportParams, exportedFiles, parameterFormats, useExport, type ExportController, type ExportJobReport, type ExportOptions, type ExportProgress, type ExportRun, type ExportScopeOption, type ExportedFile } from './useExport'
+export { fileMenu, usePrint, type FileMenuOptions, type FileMenuRow } from './fileMenu'
+export { ExportDialog, FindBar, PropertiesDialog, parseZoomPercent, formatBytes, type ExportDialogLabels, type ExportDialogProps, type ExportField, type ExportFormat, type ExportPreview, type ExportScope, type ExportState, type ExportValue, type FindBarLabels, type FindBarProps, type FindOptions, type PropertiesDialogLabels, type PropertiesDialogProps, type PropertiesFact, type PropertiesField, type ZoomControlProps } from '@kition/tessera/ui'
 export type { DisplayModeState } from './frame/useFrameLayout'
 export { catalogTabs, commandMenuTabs, tabUiId, type FrameTab, type MenuAction, type MenuTabOptions, type MenuTree } from './frame/menus'
 export { CLASSIC_MIN_WIDTH, DISPLAY_MODES, modeStorageKey, type DisplayMode } from './frame/modes'

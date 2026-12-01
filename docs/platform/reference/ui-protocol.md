@@ -810,14 +810,15 @@ reason `newer-schema` instead, and the host keeps the document read-only).
 `authorSchemaVersion()` (engine contract 2), and `@kition/sdk/host` hands it
 to the host's `schema` handler.
 
-## 7g. Files (capabilities `files`, `files-pick`, `files-open`, `print`)
+## 7g. Files (capabilities `files`, `files-pick`, `files-open`, `files-reveal`, `print`)
 
 A kit reaches files other than its document only through
 **file handles** the host grants ([`KitFiles 1.2`](../sets/files.md)): the
 person picks them, the host creates them, or an agent's command names them.
 A host that serves the methods below lists `files` in `ui/initialize`'s
 `capabilities`, `files-pick` when it shows a picker, `files-open` when it
-opens documents the kit made, and `print` when it prints. A kit that uses them declares the capability `files` and its `files`
+opens documents the kit made, `files-reveal` when it can show a file it
+wrote where the person keeps their files, and `print` when it prints. A kit that uses them declares the capability `files` and its `files`
 lists in `kit.json` (K15). `bytes` are `ArrayBuffer`s; `stat` is
 `{ handle, name, kind, size?, mime?, version, rights }` (FA3).
 
@@ -832,6 +833,7 @@ lists in `kit.json` (K15). `bytes` are `ArrayBuffer`s; `stat` is
 | `files/release` | kit to host, `files` | `{ handles }` | `{}` |
 | `files/print` | kit to host, `print` | `{ bytes, mime: "application/pdf", title }` or `{ handle, title }` | `{ printed }` |
 | `files/openDocument` | kit to host, `files-open` | `{ bytes, name, mime?, placement? }` or `{ handle, placement? }` | `{ opened }` |
+| `files/reveal` | kit to host, `files-reveal` | `{ path }` (as `host/write` answered an export) or `{ handle }` | `{ revealed }`, false when the file is gone |
 | `files/revoked` | host to kit (notification) | `{ handles }` | |
 
 - The rules are those of `KitFiles 1.2`: handles (FA1 to FA5), grants (FA6
@@ -841,7 +843,7 @@ lists in `kit.json` (K15). `bytes` are `ArrayBuffer`s; `stat` is
   `file-not-granted`, `not-allowed`, `no-gesture`, `already-committed`,
   `conflict`, `unsaved-edits`, `quota`, `unsupported`, or `io-error`
   (`KitFiles 1.2` section 10).
-- `files/pick` and `files/print` are sent only from a person's gesture in the
+- `files/pick`, `files/print` and `files/reveal` are sent only from a person's gesture in the
   kit (a click or key handler); a host MAY refuse them otherwise
   (`no-gesture`). `files/openDocument` is sent from a gesture too, but a
   host that would not open a tab after the gesture has lapsed offers the
@@ -855,11 +857,12 @@ lists in `kit.json` (K15). `bytes` are `ArrayBuffer`s; `stat` is
   handle-scoped URL (or the kit's binding reads ahead with `files/read`) and
   refuses a handle the session was not granted.
 - **UI-F3** A kit hides the features that need `files-pick`, `files-open`,
-  or `print` when the host does not list them, and shows every `quota` or
+  `files-reveal` or `print` when the host does not list them (the "Show" of
+  an export's notice, `KitCommon` CM-F12, needs `files-reveal`), and shows every `quota` or
   `not-allowed` refusal to the person.
 
 `@kition/sdk/editor`'s `connectHost().kitFiles` offers `pick`, `create`,
-`stat`, `read`, `list`, `write`, `release`, `print`, and `openDocument`; the
+`stat`, `read`, `list`, `write`, `release`, `print`, `openDocument`, and `reveal`; the
 byte helpers `pickBytes`, `saveBytes`, and `saveFiles`; and writes an
 engine's outputs (E16, `takeOutput`) to their handles in chunks. The editor
 runs a command whose parameters are typed `file` through them: it asks the

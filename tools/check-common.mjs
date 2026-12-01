@@ -1,0 +1,379 @@
+#!/usr/bin/env node
+// Checks a kit repository against KitCommon 1.0 (docs/platform/sets/common.md, section 9, item 2):
+// the ids and parameter names of the common commands (section 3) for the functions the kit has,
+// none of the ids the set replaced, `exports` equal to the formats `file.export` accepts (CM-F4),
+// and no export dialog, comments panel, zoom control or find bar of the kit's own in `web/src`
+// (CM3). A rule the kit lists in `commonExempt` (CM2) is reported as exempt.
+//
+//   node tools/check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]
+//
+// The command list comes from, in order: `--commands` (a file holding the engine's `commands()`
+// JSON array, or `{ "commands": [...] }`); `--module` (a built engine folder, as check-manifest's);
+// the kit's own build in `web/public/engine`, then `web/dist/engine`. Without one, the rules that
+// need the command list are reported as not checked. Replaced ids are also looked for in the kit's
+// Rust and TypeScript sources (tests aside), so a kit without a build still learns about them.
+//
+// Exit status: 0 for a kit that does not declare `"common": "1.0"` (a report only), whatever it
+// finds; for a kit that declares it, 1 when any rule fails that it does not list in commonExempt.
+// 2 for a usage error.
+import fs from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+/** The commands of section 3, with their parameter names, and the rule each belongs to. */
+export const COMMON_COMMANDS = {
+  'file.inspect': { rule: '§3', params: [] },
+  'file.render': { rule: '§3', params: ['target', 'scale', 'maxSize'] },
+  'file.export': { rule: 'CM-F2', params: ['format', 'path', 'pages', 'ids', 'perObject', 'scale', 'dpi', 'quality', 'background'], open: true },
+  'file.saveCopy': { rule: 'CM-F6', params: ['path'] },
+  'file.print': { rule: 'CM-F15', params: ['pages', 'copies'] },
+  'file.properties': { rule: 'CM-S10', params: ['set'] },
+  'file.import': { rule: '§3', params: ['path'] },
+  'comment.add': { rule: 'CM-C2', params: ['body', 'anchor'] },
+  'comment.reply': { rule: 'CM-C2', params: ['id', 'body'] },
+  'comment.edit': { rule: 'CM-C2', params: ['id', 'comment', 'body'] },
+  'comment.resolve': { rule: 'CM-C2', params: ['id', 'resolved'] },
+  'comment.delete': { rule: 'CM-C2', params: ['id', 'comment'] },
+  'comment.move': { rule: 'CM-C2', params: ['id', 'anchor'] },
+  'comment.list': { rule: 'CM-C2', params: ['resolved', 'author'] },
+  'comment.goto': { rule: 'CM-C2', params: ['id'] },
+  'comment.next': { rule: 'CM-C2', params: ['id'] },
+  'comment.previous': { rule: 'CM-C2', params: ['id'] },
+  'view.comments': { rule: 'CM-C10', params: ['value'] },
+  'view.zoomIn': { rule: 'CM-S2', params: [] },
+  'view.zoomOut': { rule: 'CM-S2', params: [] },
+  'view.zoomToFit': { rule: 'CM-S2', params: [] },
+  'view.zoomToActual': { rule: 'CM-S2', params: [] },
+  'view.zoom': { rule: 'CM-S2', params: ['percent'] },
+  'edit.find': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all'] },
+  'edit.replace': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all'] },
+}
+
+/** Functions whose commands come together: a kit that has one of them has all (section 3, "Who"). */
+export const COMMAND_GROUPS = [
+  { rule: 'CM-C2', when: 'comment.add', ids: ['comment.add', 'comment.reply', 'comment.edit', 'comment.resolve', 'comment.delete', 'comment.move', 'comment.list', 'comment.goto', 'comment.next', 'comment.previous', 'view.comments'] },
+  { rule: 'CM-S2', when: /^view\.zoom/, ids: ['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual', 'view.zoom'] },
+  { rule: 'CM-S7', when: /^edit\.(find|replace)$/, ids: ['edit.find', 'edit.replace'] },
+]
+
+/** Commands every kit has (section 3, "All"). */
+export const EVERY_KIT = ['file.inspect', 'file.render', 'file.properties']
+
+/** Ids the set replaced (CM-F1, CM-F6, CM-C2), with the rule and what replaces each. */
+export const REPLACED = [
+  ...['Pdf', 'Png', 'Svg', 'Csv', 'Html', 'Epub', 'Image', 'Bytes', 'Media', 'Movie', 'Lottie', 'FramesPdf', 'Layers', 'Jpg', 'Jpeg', 'Gif', 'Mp4', 'Video', 'Audio'].map((name) => ({ id: `file.export${name}`, rule: 'CM-F1', by: 'file.export with a parameter' })),
+  { id: /^kit:export-/, rule: 'CM-F1', by: 'file.export' },
+  { id: 'file.saveACopy', rule: 'CM-F6', by: 'file.saveCopy' },
+  { id: 'kit:print', rule: 'CM-F6', by: 'file.print' },
+  { id: 'kit:save-copy', rule: 'CM-F6', by: 'file.saveCopy' },
+  { id: 'comment.new', rule: 'CM-C2', by: 'comment.add' },
+  { id: 'comment.threads', rule: 'CM-C2', by: 'comment.list' },
+  { id: 'comment.setStatus', rule: 'CM-C2', by: 'comment.resolve' },
+  { id: 'comment.replyCurrent', rule: 'CM-C2', by: 'comment.reply' },
+  { id: 'comment.deleteCurrent', rule: 'CM-C2', by: 'comment.delete' },
+  { id: 'comment.resolveCurrent', rule: 'CM-C2', by: 'comment.resolve' },
+  { id: 'comment.pane', rule: 'CM-C2', by: 'view.comments' },
+  { id: 'comment.open', rule: 'CM-C2', by: 'comment.goto' },
+  { id: 'comment.zoom', rule: 'CM-C2', by: 'comment.goto' },
+  { id: 'view.commentsPane', rule: 'CM-C2', by: 'view.comments' },
+  { id: 'edit.clearComments', rule: 'CM-C2', by: 'comment.delete' },
+]
+
+/** Parameter names other kits use for a common parameter (CM-F2: one name in every kit). */
+export const PARAMETER_NAMES = {
+  'file.export': { page: 'pages', pageRange: 'pages', range: 'pages', slide: 'pages', slides: 'pages', sheet: 'pages', artboard: 'pages', id: 'ids', objects: 'ids', layers: 'ids', zoom: 'scale', resolution: 'dpi', ppi: 'dpi', jpegQuality: 'quality', transparent: 'background', file: 'path', output: 'path', filename: 'path', type: 'format', extension: 'format' },
+  'file.print': { range: 'pages', page: 'pages', count: 'copies' },
+  'file.render': { maxSide: 'maxSize', zoom: 'scale' },
+  'file.import': { paths: 'path', file: 'path' },
+  'file.saveCopy': { file: 'path', filename: 'path' },
+  comment: { thread: 'id', threadId: 'id', text: 'body', message: 'body', commentId: 'comment', status: 'resolved' },
+  view: { value: 'percent', factor: 'percent', zoom: 'percent' },
+  edit: { find: 'text', query: 'text', search: 'text', with: 'replacement', replace: 'replacement', caseSensitive: 'matchCase', matchWord: 'wholeWord', wholeWords: 'wholeWord', replaceAll: 'all' },
+}
+
+/** The table of other names that applies to a command's parameters. */
+const namesFor = (id) => PARAMETER_NAMES[id] ?? (id.startsWith('comment.') ? PARAMETER_NAMES.comment : id === 'view.zoom' ? PARAMETER_NAMES.view : /^edit\.(find|replace)$/.test(id) ? PARAMETER_NAMES.edit : {})
+
+/** Files and components of a kit's own that stand for a shared one (CM3), with the rule of the action. */
+export const LOCAL_COPIES = [
+  { pattern: /^(ExportDialog|ExportGroup|ExportPanel)$/, rule: 'CM-F7', shared: 'ExportDialog (useExport)' },
+  { pattern: /^(CommentsPanel|CommentPanel|CommentThread|CommentMarker)$/, rule: 'CM-C10', shared: 'CommentsPanel, CommentThread, CommentMarker (useComments)' },
+  { pattern: /^(ZoomControl|ZoomBox|ZoomField|ZoomBar|ZoomMenu)$/, rule: 'CM-S2', shared: 'ZoomControl (the frame status bar)' },
+  { pattern: /^(FindBar|FindReplace|FindReplaceDialog|FindDialog|SearchReplace)$/, rule: 'CM-S7', shared: 'FindBar (useFind)' },
+  { pattern: /^(PropertiesDialog|DocumentProperties|FileProperties|DocumentPropertiesDialog)$/, rule: 'CM-S10', shared: 'PropertiesDialog (useProperties)' },
+]
+
+/**
+ * The formats a parameter applies to (CM-F3), from its description: a sentence `Formats: png, jpg.`
+ * (the word `Formats:` at the start of the description or of a sentence in it, then extensions of
+ * `exports` separated by commas, in any case). `null`: every format.
+ */
+export function parameterFormats(node) {
+  const text = typeof node?.description === 'string' ? node.description : ''
+  const match = text.match(/(?:^|[.;]\s+)Formats:\s*([A-Za-z0-9]+(?:\s*,\s*[A-Za-z0-9]+)*)/)
+  return match ? match[1].split(',').map((item) => item.trim().toLowerCase()) : null
+}
+
+const isReplaced = (id) => REPLACED.find((entry) => (typeof entry.id === 'string' ? entry.id === id : entry.id.test(id)))
+
+/** The rule entries of a kit: `exempt(rule)` answers the reason when a rule or its group is listed. */
+function exemptions(manifest) {
+  const listed = Array.isArray(manifest.commonExempt) ? manifest.commonExempt : []
+  return (rule) => {
+    for (const entry of listed) {
+      if (typeof entry?.rule !== 'string') continue
+      if (entry.rule === rule || (/^CM-[FCST]$/.test(entry.rule) && rule.startsWith(`${entry.rule}`) && /^\d*$/.test(rule.slice(entry.rule.length)))) return entry.reason ?? ''
+    }
+    return null
+  }
+}
+
+/** A command's parameter names, from `schema` (ParameterSchemaSpec) or, without one, its `params` notation. */
+function parameterNames(command) {
+  if (command.schema && typeof command.schema === 'object') return Object.keys(command.schema)
+  if (typeof command.params === 'string') return [...command.params.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\??\s*:/g)].map((match) => match[1]).filter((name, index, all) => all.indexOf(name) === index)
+  return []
+}
+
+/** Loads a built engine (a wasm-pack folder, or a ts-worker module) and answers its commands. */
+export async function engineCommands(dir, manifest) {
+  const { module, class: className, runtime } = manifest.engine ?? {}
+  const entry = path.join(dir, `${module}.js`)
+  if (!module || !className || !fs.existsSync(entry)) return null
+  const sdk = await import(pathToFileURL(entry).href)
+  if (runtime === 'ts-worker') {
+    if (typeof sdk.default === 'function') await sdk.default({ base: pathToFileURL(dir + path.sep).href, read: (name) => fs.readFileSync(path.join(dir, name)) })
+  } else sdk.initSync({ module: fs.readFileSync(path.join(dir, `${module}_bg.wasm`)) })
+  const Document = sdk[className]
+  const size = manifest.creates?.[0]?.size ?? {}
+  const doc = Document.create('Untitled', size.width ?? 612, size.height ?? 792)
+  try {
+    return JSON.parse(doc.commands())
+  } finally {
+    doc.free?.()
+  }
+}
+
+const SOURCE = /\.(rs|ts|tsx|js|mjs)$/
+const TEST_PATH = /(^|\/)(tests?|__tests__|fixtures|e2e|benches|vendor|node_modules|target|dist|public)(\/|$)|\.(test|spec)\.[a-z]+$|_tests?\.rs$/
+
+function walk(dir, visit, base = dir) {
+  if (!fs.existsSync(dir)) return
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    const relative = path.relative(base, full).split(path.sep).join('/')
+    if (entry.isDirectory()) {
+      if (!TEST_PATH.test(`${relative}/`)) walk(full, visit, base)
+    } else if (SOURCE.test(entry.name) && !TEST_PATH.test(relative)) visit(full, relative)
+  }
+}
+
+/** Replaced ids written as strings in the kit's Rust and TypeScript sources, tests aside. */
+function replacedInSources(repo) {
+  const found = new Map()
+  const ids = /["'`]((?:file\.(?:export[A-Z]\w*|saveACopy)|kit:(?:export-[\w-]+|print|save-copy)|comment\.(?:new|threads|setStatus|replyCurrent|deleteCurrent|resolveCurrent|pane|open|zoom)|view\.commentsPane|edit\.clearComments))["'`]/g
+  for (const root of ['crates', 'web/src', 'src']) {
+    walk(path.join(repo, root), (file, relative) => {
+      const text = fs.readFileSync(file, 'utf8')
+      for (const match of text.matchAll(ids)) {
+        if (!isReplaced(match[1])) continue
+        const where = `${root}/${relative}`
+        found.set(match[1], [...new Set([...(found.get(match[1]) ?? []), where])])
+      }
+    })
+  }
+  return found
+}
+
+/** Files or components under `web/src` whose names say they are a kit's own copy of a shared component (CM3). */
+function localCopies(repo) {
+  const found = []
+  walk(path.join(repo, 'web', 'src'), (file, relative) => {
+    const base = path.basename(file).replace(/\.(tsx?|jsx?|mjs)$/, '')
+    const text = fs.readFileSync(file, 'utf8')
+    const declared = [...text.matchAll(/(?:export\s+)?(?:function|const|class)\s+([A-Z][A-Za-z0-9]*)\b/g)].map((match) => match[1])
+    for (const copy of LOCAL_COPIES) {
+      const names = [base, ...declared].filter((name, index, all) => copy.pattern.test(name) && all.indexOf(name) === index)
+      if (names.length) found.push({ file: `web/src/${relative}`, names, rule: copy.rule, shared: copy.shared })
+    }
+  })
+  return found
+}
+
+/**
+ * Checks one kit repository. Answers `{ kit, declared, source, rules: [{ rule, status, messages }],
+ * failed }`; `status` is `pass`, `warn` (passes, with something to look at), `fail`, `exempt`,
+ * `n/a` (the kit has no such function) or `unchecked` (needs the command list).
+ */
+export async function checkCommon(repo, options = {}) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'kit.json'), 'utf8'))
+  const exempt = exemptions(manifest)
+  const results = new Map()
+  // A rule's status is the worst noted: fail, then unchecked, then warn, then pass, then n/a.
+  const RANK = ['n/a', 'pass', 'warn', 'unchecked', 'fail']
+  const note = (rule, status, message) => {
+    const result = results.get(rule) ?? { rule, status, messages: [] }
+    if (RANK.indexOf(status) > RANK.indexOf(result.status)) result.status = status
+    if (message) result.messages.push(message)
+    results.set(rule, result)
+  }
+
+  let commands = null
+  let source = 'none'
+  if (options.commands) {
+    const read = JSON.parse(fs.readFileSync(options.commands, 'utf8'))
+    commands = Array.isArray(read) ? read : read.commands
+    source = path.relative(repo, path.resolve(options.commands)) || options.commands
+  } else {
+    const candidates = options.module ? [options.module] : [path.join(repo, 'web', 'public', 'engine'), path.join(repo, 'web', 'dist', 'engine')]
+    for (const dir of candidates) {
+      try {
+        commands = await engineCommands(path.resolve(dir), manifest)
+      } catch (error) {
+        note('engine', 'unchecked', `the engine in ${path.relative(repo, path.resolve(dir))} did not load: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      if (commands) {
+        source = path.relative(repo, path.resolve(dir))
+        break
+      }
+    }
+  }
+  const byId = new Map((commands ?? []).map((command) => [command.id, command]))
+  const has = (id) => byId.has(id)
+
+  // CM1: the set is declared.
+  if (manifest.common === '1.0') note('CM1', 'pass')
+  else note('CM1', 'fail', 'kit.json does not declare "common": "1.0"')
+
+  // CM2: every exemption names a rule and a reason (the schema checks the shape; tools/check-manifest.mjs too).
+  for (const [index, entry] of (Array.isArray(manifest.commonExempt) ? manifest.commonExempt : []).entries()) {
+    if (typeof entry?.rule !== 'string' || !/^(CM3|CM-[FCST]([1-9][0-9]*)?)$/.test(entry.rule) || typeof entry?.reason !== 'string' || !entry.reason.trim()) note('CM2', 'fail', `commonExempt[${index}] needs a rule (CM-F7, CM-S, CM3) and a reason`)
+  }
+  if (!results.has('CM2')) note('CM2', 'pass')
+
+  const exports = Array.isArray(manifest.exports) ? manifest.exports : []
+  const extensions = exports.map((entry) => String(entry.extension).toLowerCase())
+
+  // Section 3: the ids and parameter names of the functions the kit has.
+  if (!commands) {
+    note('§3', 'unchecked', 'no command list: build the engine (web/public/engine) or pass --module or --commands')
+  } else {
+    for (const id of EVERY_KIT) if (!has(id)) note(COMMON_COMMANDS[id].rule, 'fail', `no ${id}: every kit answers it`)
+    for (const group of COMMAND_GROUPS) {
+      const present = commands.some((command) => (typeof group.when === 'string' ? command.id === group.when : group.when.test(command.id)))
+      if (!present) {
+        note(group.rule, 'n/a')
+        continue
+      }
+      const missing = group.ids.filter((id) => !has(id))
+      if (missing.length) note(group.rule, 'fail', `has ${typeof group.when === 'string' ? group.when : 'the function'} but not ${missing.join(', ')}`)
+    }
+    for (const [id, spec] of Object.entries(COMMON_COMMANDS)) {
+      const command = byId.get(id)
+      if (!command) continue
+      const names = parameterNames(command)
+      const synonyms = namesFor(id)
+      // A parameter under another kit's name for a common one fails; one the set does not name is
+      // the kit's own, which section 3 does not forbid: a warning to look at.
+      for (const name of names) {
+        if (synonyms[name] && !names.includes(synonyms[name])) note(spec.rule, 'fail', `${id} takes "${name}": the common name is "${synonyms[name]}"`)
+        else if (!spec.open && !spec.params.includes(name)) note(spec.rule, 'warn', `${id} takes "${name}", which is not one of its common parameters (${spec.params.join(', ') || 'none'})`)
+      }
+      if (!results.has(spec.rule)) note(spec.rule, 'pass')
+    }
+    if (!results.has('§3')) note('§3', 'pass')
+  }
+
+  // Replaced ids (CM-F1, CM-F6, CM-C2): in the engine's list, and in the sources.
+  for (const command of commands ?? []) {
+    const replaced = isReplaced(command.id)
+    if (replaced) note(replaced.rule, 'fail', `the engine answers ${command.id}: use ${replaced.by}`)
+    // A note.* command that writes comment threads (CM-C2, CM-T3).
+    if (/^note\./.test(command.id) && /\bcomment/i.test(`${command.title ?? ''} ${command.description ?? ''}`)) note('CM-C2', 'fail', `${command.id} works on comments: comment threads use the comment namespace`)
+  }
+  for (const [id, files] of replacedInSources(repo)) {
+    const replaced = isReplaced(id)
+    note(replaced.rule, 'fail', `${id} is named in ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}: use ${replaced.by}`)
+  }
+
+  // CM-F1, CM-F3, CM-F4: one export command, whose formats are the manifest's.
+  if (!exports.length) {
+    for (const rule of ['CM-F1', 'CM-F3', 'CM-F4']) note(rule, 'n/a')
+  } else {
+    const agentExport = manifest.agent?.export?.command
+    if (agentExport !== undefined && agentExport !== 'file.export') note('CM-F4', 'fail', `agent.export.command is "${agentExport}": every format is written by file.export`)
+    for (const entry of exports) if (entry.command !== undefined && entry.command !== 'file.export') note('CM-F4', 'fail', `exports.${entry.extension}.command is "${entry.command}": every entry names file.export`)
+    if (!commands) {
+      note('CM-F1', 'unchecked', 'no command list')
+      note('CM-F3', 'unchecked', 'no command list')
+      note('CM-F4', 'unchecked', 'no command list: the accepted formats are not checked')
+    } else if (!has('file.export')) {
+      note('CM-F1', 'fail', 'the manifest has exports, and the engine has no file.export')
+    } else {
+      note('CM-F1', 'pass')
+      const schema = byId.get('file.export').schema ?? {}
+      const accepted = Array.isArray(schema.format?.enum) ? schema.format.enum.map((item) => String(item).toLowerCase()) : null
+      if (!schema.format) note('CM-F2', 'fail', 'file.export takes no "format"')
+      else if (schema.format.required !== true) note('CM-F2', 'fail', 'file.export\'s "format" is not required')
+      if (accepted) {
+        const notAccepted = extensions.filter((extension) => !accepted.includes(extension))
+        const notListed = accepted.filter((format) => !extensions.includes(format))
+        if (notAccepted.length) note('CM-F4', 'fail', `exports lists ${notAccepted.join(', ')}, which file.export's format does not accept`)
+        if (notListed.length) note('CM-F4', 'fail', `file.export accepts ${notListed.join(', ')}, which exports does not list`)
+      } else note('CM-F4', 'fail', 'file.export\'s "format" lists no enum, so the accepted formats cannot be compared with exports')
+      for (const [name, node] of Object.entries(schema)) {
+        if (name === 'format') continue
+        const formats = parameterFormats(node)
+        const unknown = (formats ?? []).filter((format) => !extensions.includes(format))
+        if (unknown.length) note('CM-F3', 'fail', `file.export's "${name}" names formats the kit does not export: ${unknown.join(', ')}`)
+      }
+      note('CM-F3', 'pass')
+      note('CM-F4', 'pass')
+    }
+  }
+
+  // CM3: no kit-local copy of a shared component (each under the rule of its action).
+  for (const copy of localCopies(repo)) note(copy.rule, 'fail', `${copy.file} defines ${copy.names.join(', ')}: use ${copy.shared} (CM3)`)
+  for (const rule of ['CM-F7', 'CM-C10', 'CM-S2', 'CM-S7', 'CM-S10']) if (!results.has(rule)) note(rule, 'pass')
+
+  for (const result of results.values()) {
+    if (result.status !== 'fail') continue
+    const reason = exempt(result.rule) ?? (result.messages.every((message) => message.endsWith('(CM3)')) ? exempt('CM3') : null)
+    if (reason !== null) {
+      result.status = 'exempt'
+      result.messages.push(`exempt: ${reason}`)
+    }
+  }
+  const order = (rule) => (rule === 'CM1' ? 0 : rule === 'CM2' ? 1 : rule === '§3' ? 2 : rule === 'engine' ? 9 : 3)
+  const rules = [...results.values()].sort((a, b) => order(a.rule) - order(b.rule) || a.rule.localeCompare(b.rule, 'en', { numeric: true }))
+  const declared = manifest.common === '1.0'
+  const failed = rules.filter((result) => result.status === 'fail').length
+  return { kit: manifest.id, declared, source, rules, failed }
+}
+
+function print(report) {
+  console.log(`${report.kit}: KitCommon ${report.declared ? '1.0 declared' : 'not declared (report only)'}; commands from ${report.source}`)
+  for (const result of report.rules) {
+    console.log(`${result.status.toUpperCase().padEnd(9)} ${result.rule}`)
+    for (const message of result.messages) console.log(`          ${message}`)
+  }
+  console.log(`${report.failed} rule(s) fail${report.declared ? '' : ' (not declared: exit 0)'}`)
+}
+
+const invoked = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+if (invoked) {
+  const args = process.argv.slice(2)
+  const value = (flag) => {
+    const index = args.indexOf(flag)
+    return index >= 0 ? args[index + 1] : undefined
+  }
+  const repo = value('--repo')
+  if (!repo || !fs.existsSync(path.join(repo, 'kit.json'))) {
+    console.error('usage: check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]')
+    process.exit(2)
+  }
+  const report = await checkCommon(path.resolve(repo), { module: value('--module'), commands: value('--commands') })
+  if (args.includes('--json')) console.log(JSON.stringify(report, null, 2))
+  else print(report)
+  process.exit(report.declared && report.failed ? 1 : 0)
+}

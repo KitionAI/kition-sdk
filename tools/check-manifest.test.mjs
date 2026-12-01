@@ -476,3 +476,21 @@ describe('check-manifest engine.editorState (platform K23)', () => {
     expect(result.out).toContain('(platform K23)')
   })
 })
+
+describe('check-manifest common (platform K26)', () => {
+  it('accepts the set with its exemptions', () => {
+    const result = checkManifest({ ...example, common: '1.0', commonExempt: [{ rule: 'CM-S7', reason: 'No text content to search' }, { rule: 'CM3', reason: 'The monitor zooms on its own' }] })
+    expect(result.out).not.toContain('common')
+  })
+
+  it('refuses another version, a rule that is not one, and a missing reason', () => {
+    expect(checkManifest({ ...example, common: '1.1' }).out).toContain('common: must be "1.0"')
+    expect(checkManifest({ ...example, common: '1.0', commonExempt: [{ rule: 'CM-X1', reason: 'x' }] }).out).toContain('commonExempt[0].rule')
+    expect(checkManifest({ ...example, common: '1.0', commonExempt: [{ rule: 'CM-F' }] }).out).toContain('commonExempt[0]: missing "reason"')
+  })
+
+  it('refuses exemptions without the set, and a rule inside a group already exempt', () => {
+    expect(checkManifest({ ...example, commonExempt: [{ rule: 'CM-F', reason: 'No export' }] }).out).toContain('does not declare "common": "1.0" (platform K26, CM2)')
+    expect(checkManifest({ ...example, common: '1.0', commonExempt: [{ rule: 'CM-F', reason: 'No export' }, { rule: 'CM-F7', reason: 'No dialog' }] }).out).toContain('"CM-F7" is inside the group CM-F, which is exempt already')
+  })
+})
