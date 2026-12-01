@@ -195,7 +195,7 @@ console.log(JSON.stringify({ replica: typeof kdm.Replica?.load, parseSchema: typ
   // kit module of /script/kits registers its schema).
   const globToRegExp = (glob) => new RegExp(`^${glob.replace(/^\.\//, '').replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`)
   const effectful = manifest.sideEffects.map((glob) => (glob.includes('/') ? globToRegExp(glob) : new RegExp(`(?:^|/)${globToRegExp(glob).source.slice(1)}`)))
-  const registering = fs.readdirSync(path.join(installed, 'dist'), { recursive: true }).map((file) => `dist/${file}`).filter((file) => file.endsWith('.js') && /\bid: "kit\.[a-z]+", schema:/.test(fs.readFileSync(path.join(installed, file), 'utf8')))
+  const registering = fs.readdirSync(path.join(installed, 'dist'), { recursive: true }).map((file) => `dist/${file}`).filter((file) => file.endsWith('.js') && /\bid: "kit\.[a-z]+",\s*schema:/.test(fs.readFileSync(path.join(installed, file), 'utf8')))
   assert.ok(registering.length >= 16, 'the kit modules register their schemas')
   assert.deepEqual(registering.filter((file) => !effectful.some((pattern) => pattern.test(file))), [], 'every file that registers a kit is in sideEffects')
   pass(`the ${registering.length} files that register a kit on load are all in sideEffects (${manifest.sideEffects.join(', ')}); the rest is free of side effects`)
