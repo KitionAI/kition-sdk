@@ -1,0 +1,202 @@
+//! Ordered batches and the local suffix that follows the last agreed version.
+
+use super::*;
+use crate::store::transform::live_pair;
+
+#[derive(Clone, Copy)]
+pub(super) struct Live {
+    pub(super) lineage: [u8; 16],
+    pub(super) agreed: u64,
+    server_seq: u64,
+}
+
+impl Replica {
+    /// Treats the current document as a save point at the given server sequence.
+    pub fn start_live(&mut self, server_seq: u64) -> Result<()> {
+        if let Some(live) = self.live {
+            return if live.server_seq == server_seq {
+                Ok(())
+            } else {
+                Err(KdmError::Stale("live editing already started at another sequence".into()))
+            };
+        }
+        self.end_undo_group();
+        self.undo = Histories::default();
+        self.live = Some(Live { lineage: self.lineage, agreed: self.seq, server_seq });
+        self.log.retain_from = Some(self.seq);
+        Ok(())
+    }
+
+    fn live_cursor(&self) -> Result<Live> {
+        self.live.ok_or_else(|| KdmError::Stale("live editing has not started".into()))
+    }
+
+    /// The unsent suffix, expressed on the agreed line. An empty suffix is an empty change list.
+    pub fn export_live(&self) -> Result<Vec<u8>> {
+        let live = self.live_cursor()?;
+        self.change_range(live.agreed, self.seq, live.lineage)
+    }
+
+    /// Checks both clocks before accepting any operations. The outer sequence numbers batches.
+    /// The change list inside numbers transactions on the agreed document.
+    fn live_batch(&self, seq: u64, bytes: &[u8]) -> Result<(Live, Value, u64)> {
+        let live = self.live_cursor()?;
+        if live.server_seq.checked_add(1) != Some(seq) {
+            return Err(KdmError::Stale(format!("batch {seq} does not follow server sequence {}", live.server_seq)));
+        }
+        let batch = content::parse(bytes, "live changes")?;
+        if batch["kdm"].as_u64() != Some(u64::from(KDM_VERSION)) {
+            return Err(KdmError::Schema("unsupported live change format".into()));
+        }
+        if batch["docId"].as_str() != Some(self.store.doc_id.to_string().as_str()) {
+            return Err(KdmError::WrongDocument { expected: self.doc_id().to_string(), found: batch["docId"].to_string() });
+        }
+        if batch["lineage"].as_str() != Some(Uuid::from_bytes(live.lineage).to_string().as_str())
+            || batch["after"]["seq"].as_u64() != Some(live.agreed)
+        {
+            return Err(KdmError::Stale("batch does not follow the agreed version".into()));
+        }
+        let mut end = live.agreed;
+        let changes = batch["changes"]
+            .as_array()
+            .filter(|changes| !changes.is_empty())
+            .ok_or_else(|| KdmError::Stale("expected a nonempty change list".into()))?;
+        for change in changes {
+            end = end.checked_add(1).ok_or_else(|| KdmError::Stale("change number overflow".into()))?;
+            if change["seq"].as_u64() != Some(end) {
+                return Err(KdmError::Stale("live changes are out of order".into()));
+            }
+        }
+        Ok((live, batch, end))
+    }
+
+    /// Marks exactly the submitted prefix as agreed. Later local edits stay pending.
+    pub fn accept_live(&mut self, seq: u64, bytes: &[u8]) -> Result<()> {
+        let (live, _, end) = self.live_batch(seq, bytes)?;
+        if end > self.seq || self.change_range(live.agreed, end, live.lineage)? != bytes {
+            return Err(KdmError::Stale("acknowledged bytes differ from the pending prefix".into()));
+        }
+        for history in [&mut self.undo.person, &mut self.undo.agent] {
+            history.group_submission(live.agreed, end);
+        }
+        self.set_agreed(live, seq, end);
+        Ok(())
+    }
+
+    fn set_agreed(&mut self, live: Live, server_seq: u64, agreed: u64) {
+        self.live = Some(Live { agreed, server_seq, ..live });
+        if agreed == self.seq {
+            self.lineage = live.lineage;
+        }
+        self.log.retain_from = Some(agreed);
+        self.log.trim();
+        self.undo.drop_before(self.log.base);
+    }
+
+    /// Applies the next agreed batch underneath local edits. A refused batch changes nothing.
+    pub fn receive_live(&mut self, seq: u64, bytes: &[u8]) -> Result<BTreeSet<ObjectId>> {
+        self.receive_live_repaired(seq, bytes, |_, _| Ok(()))
+    }
+
+    /// Runs the kit's repair on each rebased local transaction. The submitted operations include
+    /// that repair. Receiving an agreed transaction alone never runs a second repair.
+    pub fn receive_live_repaired(
+        &mut self,
+        seq: u64,
+        bytes: &[u8],
+        mut repair: impl FnMut(&mut Tx<'_>, &BTreeSet<ObjectId>) -> Result<()>,
+    ) -> Result<BTreeSet<ObjectId>> {
+        let (live, batch, end) = self.live_batch(seq, bytes)?;
+        // The store shares its objects. Install the new log, view and histories together only
+        // after import, fitting, validation and repair have all succeeded.
+        let mut next = self.scratch()?;
+        next.changed = self.changed.clone();
+        let pending: Vec<_> = self.log.after(live.agreed).collect();
+        for entry in &pending {
+            next.changed.extend(Changes::from(changes_of(&entry.ops.ops).into_objects()));
+        }
+        next.rewind(live.agreed)?;
+        next.lineage = live.lineage;
+        next.import_change_list(&batch)?;
+        let mut remote: Vec<_> = next.log.after(live.agreed).flat_map(|e| e.ops.forward_placed()).collect();
+        next.set_agreed(live, seq, end);
+        let mut rewritten = BTreeMap::new();
+        for entry in pending {
+            let (ops, shifted) = live_pair(entry.ops.forward_placed(), remote);
+            remote = shifted;
+            let mut applied = Vec::new();
+            for op in ops {
+                if let Op::ListInsert { item, .. } = &op
+                    && !next.store.contains(item)
+                {
+                    continue;
+                }
+                if let Some(op) = next.store.fit(op) {
+                    applied.push(next.store.apply_checked(op, &next.schema)?);
+                }
+            }
+            if applied.is_empty() {
+                continue;
+            }
+            let touched = changes_of(&applied).into_objects();
+            let mut tx = Tx::new(&next.store, &next.schema);
+            repair(&mut tx, &touched)?;
+            let more = next.store.apply_all(tx.finish(), &next.schema)?;
+            remote.extend(more.iter().cloned());
+            applied.extend(more);
+            next.changed.extend(changes_of(&applied));
+            let ops = Ops::plain(applied);
+            let cancels = entry.cancels.iter().filter_map(|s| new_seq(*s, live.agreed, &rewritten)).collect();
+            let at = next.commit(&entry.origin, ops.clone(), entry.schema_version, cancels);
+            if let Some(rebased) = next.log.entries.back_mut() {
+                rebased.actor = entry.actor;
+            }
+            rewritten.insert(entry.seq, Part { seq: at, ops });
+        }
+        read::check_projected_storage(&next.store, &next.schema)?;
+        next.undo = self.undo.clone();
+        for history in [&mut next.undo.person, &mut next.undo.agent] {
+            for stack in [&mut history.undo, &mut history.redo] {
+                for step in stack.iter_mut() {
+                    step.parts.retain_mut(|part| {
+                        if part.seq <= live.agreed {
+                            return true;
+                        }
+                        if let Some(new) = rewritten.get(&part.seq) {
+                            *part = new.clone();
+                            merge_undo_touches(&mut step.touches, &touches_of(&new.ops.ops));
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                }
+                stack.retain(|s| !s.parts.is_empty());
+            }
+        }
+        next.undo.drop_before(next.log.base);
+        next.grouping = self.grouping;
+        let objects = next.changed.objects().clone();
+        *self = next;
+        Ok(objects)
+    }
+}
+
+fn new_seq(seq: u64, agreed: u64, rewritten: &BTreeMap<u64, Part>) -> Option<u64> {
+    if seq <= agreed { Some(seq) } else { rewritten.get(&seq).map(|part| part.seq) }
+}
+
+impl History {
+    fn group_submission(&mut self, after: u64, end: u64) {
+        let within = |step: &Step| step.parts.iter().all(|p| p.seq > after && p.seq <= end);
+        let Some(start) = self.undo.iter().position(within) else { return };
+        let count = self.undo.iter().skip(start).take_while(|s| within(s)).count();
+        let more: Vec<_> = self.undo.drain(start + 1..start + count).collect();
+        if let Some(first) = self.undo.get_mut(start) {
+            for step in more {
+                first.parts.extend(step.parts);
+                merge_undo_touches(&mut first.touches, &step.touches);
+            }
+        }
+    }
+}

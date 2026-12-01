@@ -159,6 +159,12 @@ fn split_move(op: Op) -> Vec<Op> {
     }
 }
 
+/// Carries a transaction over the agreed changes and keeps their positions relative to the
+/// next pending transaction. Both sequences start on the same state.
+pub(crate) fn live_pair(local: Vec<Op>, agreed: Vec<Op>) -> (Vec<Op>, Vec<Op>) {
+    xform(local.into_iter().flat_map(split_move).collect(), agreed.into_iter().flat_map(split_move).collect(), Tie::Merge)
+}
+
 /// Two sequences of operations made on one state (neither holding a list move), transformed
 /// against each other: `a` to apply after `b`, and `b` to apply after `a` ([`pair`]). Each
 /// operation of `a` passes through all of `b` in a loop; only an operation [`pair`] cut in pieces

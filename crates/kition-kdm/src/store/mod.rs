@@ -838,7 +838,12 @@ impl Store {
     /// [`Store::apply_all`] for operations from another replica: each checked against the schema
     /// on the state it applies to ([`check::checked`]) before it applies.
     pub(crate) fn apply_all_checked(&mut self, ops: Vec<Op>, schema: &Schema) -> Result<Vec<Op>> {
-        self.apply_each(ops, schema, |store, op| check::checked(op, store, schema).and_then(|op| store.apply(op, schema)))
+        self.apply_each(ops, schema, |store, op| store.apply_checked(op, schema))
+    }
+
+    pub(crate) fn apply_checked(&mut self, op: Op, schema: &Schema) -> Result<Op> {
+        let op = check::checked(op, self, schema)?;
+        self.apply(op, schema)
     }
 
     /// Applies `ops` in order with `apply`, each answer in its operation's place (no second list of
