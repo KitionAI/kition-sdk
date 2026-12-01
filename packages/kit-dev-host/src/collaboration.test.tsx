@@ -8,7 +8,18 @@ import { historyAuthors, useHistoryAuthors } from '../../kit-editor/src/historyA
 import { usePresence } from '../../kit-editor/src/presence'
 import { kitLeases, withObjectLease } from '../../kit-editor/src/lease'
 import type { HostConnection } from '../../kit-editor/src/host'
-import { startDevHost } from './index'
+import { roleInit, startDevHost } from './index'
+import { DevCollaboration } from './devCollaboration'
+
+it.each(['editor', 'commenter', 'viewer'])('serves the %s role only the leases its edits need', role => {
+  const leases = new DevCollaboration().session(roleInit(role), () => {})
+  const object = () => leases.acquire({ scope: 'shape:42' })
+  const comment = () => leases.acquire({ scope: 'thread:42', permission: 'comment' })
+  if (role === 'editor') expect(object().lease.scope).toBe('shape:42')
+  else expect(object).toThrow('read-only')
+  if (role === 'viewer') expect(comment).toThrow('read-only')
+  else expect(comment().lease.scope).toBe('thread:42')
+})
 
 it('shows two colliding principals and a held object through the development host and a mock kit', async () => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-comment-thread-lease
+feature: sdk.model.live-co-editing
+intent: An editor or commenter can acquire a lease for a comment command. Ordinary object edits need an editor and a viewer can run neither callback.
+layer: gate
+dimension: collab
+source: { kind: probe, from: first kit live editing, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/lease.test.ts, packages/kit-editor/src/useKitSession.test.tsx, packages/kit-dev-host/src/collaboration.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

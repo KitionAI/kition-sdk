@@ -578,6 +578,26 @@ describe('useKitSession', () => {
     }
     const rewrites = (command: string) => (command === 'image.crop' ? '*' : null)
 
+    it('guards a declared comment command with its thread lease, including a host refusal', async () => {
+      const { hostPeer, session } = await mount(undefined, false, true, { agentLeaseScope: () => 'thread:42' }, { canComment: true, commentCommands: ['layer.new'] }, ['lease'])
+      const calls: string[] = []
+      let denied = false
+      hostPeer.handle('host/leases', () => ({ leases: [] }))
+      hostPeer.handle('host/leaseAcquire', ({ scope }) => {
+        calls.push('take ' + scope)
+        if (denied) throw new KitRpcError(-32000, 'read-only', { reason: 'read-only' })
+        return { lease: { scope, holder: { principalId: 'carol', name: 'Carol', self: true } } }
+      })
+      hostPeer.handle('host/leaseRelease', () => { calls.push('release'); return {} })
+      session.run.mockImplementation(async () => { calls.push('edit'); return null })
+      const run = () => hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }], save: false })
+      await act(async () => { await run() })
+      expect(calls).toEqual(['take thread:42', 'edit', 'release'])
+      denied = true
+      await act(async () => { await expect(run()).rejects.toMatchObject({ data: { reason: 'read-only', step: 0 } }) })
+      expect(calls).toEqual(['take thread:42', 'edit', 'release', 'take thread:42'])
+    })
+
     it('takes the lease the kit names before the step and releases it after, through the host', async () => {
       const scope = vi.fn(rewrites)
       const { hostPeer, calls } = await leased({ agentLeaseScope: scope, agentLeaseTtl: 15_000 })

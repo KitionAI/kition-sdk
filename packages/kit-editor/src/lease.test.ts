@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 import { KitPeer, KitRpcError, LEASE_HELD_REASON, type HostPeer, type KitLease, type KitSidePeer } from '@kition/kit-ui-protocol'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
+import * as editor from './editor'
 import type { HostConnection } from './host'
-import { kitLeases, leaseHeldByOther, scopesCollide, withObjectLease } from './lease'
+import { kitLeases, leaseHeldByOther, scopesCollide, useLease, withObjectLease } from './lease'
 
 const alice: KitLease = { scope: 'layer-1', holder: { principalId: 'p1', name: 'Alice', self: false } }
 const mine: KitLease = { scope: 'layer-2', holder: { principalId: 'p2', name: 'Bob', self: true } }
 
 /** A kit's host connection over a real channel, and the host's end of it. */
-function connection(capabilities: string[], readOnly = false) {
+function connection(capabilities: string[], readOnly = false, canComment = false) {
   const channel = new MessageChannel()
   const peer: KitSidePeer = new KitPeer(channel.port1, 'k')
   const host: HostPeer = new KitPeer(channel.port2, 'h')
-  const kit = { peer, init: { capabilities }, readOnly } as unknown as HostConnection
+  const kit = { peer, init: { capabilities, document: { readOnly, comments: { canComment } } }, readOnly } as unknown as HostConnection
   return { kit, host }
 }
 
@@ -95,4 +98,66 @@ it('guards the object edit, shows the holder, releases on failure, and lets typi
   expect(calls).toEqual(['take layer-1', 'take layer-2', 'release layer-2', 'take layer-2', 'edit', 'release layer-2', 'type'])
   kit.peer.close()
   host.close()
+})
+
+describe.each([
+  { role: 'editor', readOnly: false, canComment: false, object: true, comment: true },
+  { role: 'commenter', readOnly: true, canComment: true, object: false, comment: true },
+  { role: 'viewer', readOnly: true, canComment: false, object: false, comment: false },
+])('$role leases', ({ readOnly, canComment, object, comment }) => {
+  it.each(['edit', 'comment'] as const)('guards the callback and host request for %s permission', async permission => {
+    const { kit, host } = connection(['lease'], readOnly, canComment)
+    const granted = permission === 'comment' ? comment : object
+    const scope = permission === 'comment' ? 'thread:42' : 'shape:42'
+    const calls: string[] = []
+    host.handle('host/leases', () => ({ leases: [] }))
+    host.handle('host/leaseAcquire', params => {
+      calls.push('take ' + params.scope)
+      return { lease: { scope: params.scope, holder: mine.holder } }
+    })
+    host.handle('host/leaseRelease', () => { calls.push('release'); return {} })
+    const edit = () => { calls.push('edit') }
+    const options = permission === 'comment' ? { permission } : undefined
+    try {
+      const outcome = await withObjectLease(kit, scope, edit, options)
+      expect(outcome).toEqual(granted ? { granted, lease: { scope, holder: mine.holder } } : { granted, reason: 'read-only', holder: null })
+      expect(calls).toEqual(granted ? ['take ' + scope, 'edit', 'release'] : [])
+      calls.length = 0
+      expect((await withObjectLease(kit, null, edit, options)).granted).toBe(granted)
+      expect(calls).toEqual(granted ? ['edit'] : [])
+      expect((await kitLeases(kit).acquire(scope, options)).granted).toBe(granted)
+    } finally {
+      kit.peer.close()
+      host.close()
+    }
+  })
+})
+
+it('uses the permission bound to a React lease when the scope or permission changes', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const { kit, host } = connection(['lease'], true, true)
+  const context = vi.spyOn(editor, 'useKitEditor').mockReturnValue({ host: kit } as editor.KitEditor)
+  const root = createRoot(document.createElement('div'))
+  let lease!: ReturnType<typeof useLease>
+  function Probe({ scope, permission }: { scope: string | null; permission: 'comment' | 'edit' }) {
+    lease = useLease(scope, permission)
+    return null
+  }
+  const requests: unknown[] = []
+  host.handle('host/leases', () => ({ leases: [] }))
+  host.handle('host/leaseAcquire', params => { requests.push(params); return { lease: null } })
+  try {
+    await act(async () => root.render(createElement(Probe, { scope: 'thread:42', permission: 'comment' })))
+    expect(await lease.acquire(5000)).toEqual({ granted: true, lease: null })
+    await act(async () => root.render(createElement(Probe, { scope: 'thread:42', permission: 'edit' })))
+    expect((await lease.acquire()).granted).toBe(false)
+    await act(async () => root.render(createElement(Probe, { scope: null, permission: 'edit' })))
+    expect((await lease.acquire()).granted).toBe(false)
+    expect(requests).toEqual([{ scope: 'thread:42', ttl: 5000, permission: 'comment' }])
+  } finally {
+    act(() => root.unmount())
+    context.mockRestore()
+    kit.peer.close()
+    host.close()
+  }
 })
