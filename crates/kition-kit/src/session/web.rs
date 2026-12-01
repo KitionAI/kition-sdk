@@ -24,7 +24,9 @@ pub trait NoReplicaPort {
     fn import_changes(&mut self, _: &[u8]) -> Result<String, wasm_bindgen::JsError> {
         Err(wasm_bindgen::JsError::new("the kit has no replica import"))
     }
-    fn export_changes(&mut self, _: &[u8]) -> Result<Vec<u8>, wasm_bindgen::JsError> {
+    // A mutable fallback on WebDocument would win method lookup before the session
+    // macro's shared export. A shared fallback lets either kind of inherent export win.
+    fn export_changes(&self, _: &[u8]) -> Result<Vec<u8>, wasm_bindgen::JsError> {
         Err(wasm_bindgen::JsError::new("the kit has no replica export"))
     }
 }

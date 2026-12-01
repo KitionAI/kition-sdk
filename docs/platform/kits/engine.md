@@ -298,6 +298,9 @@ The document export macro adds `startLive(seq: bigint)`, `exportLive(): Uint8Arr
 `receiveLive(seq: bigint, changes: Uint8Array): string` (damage JSON) and
 `acceptLive(seq: bigint, changes: Uint8Array)`. They use the active document's existing
 replica port so a kit's import hooks still update its materialised view and selection.
+Kits using `export_kit_document!` and `export_kit_session!` get all four members and
+`touchedObjects` by re-pinning and rebuilding. A kit with a hand-written mutable
+`export_changes` can keep forwarding through that method.
 The native `KitSession` methods use snake case and `u64` server sequences. Headless serves
 `model.liveStart`, `model.liveExport`, `model.liveReceive` and `model.liveAccept` with
 `documentId` and base64 bytes as for `model.import` and `model.export`. A port export with
