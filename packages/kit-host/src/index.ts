@@ -29,6 +29,7 @@ import {
   type KitLinksPickParams,
   type KitNotifications,
   type KitPeerPresence,
+  type KitPeerPresenceInput,
   type KitPresence,
   type KitPresenceCaret,
   type KitSchemaReport,
@@ -78,6 +79,7 @@ export type { FilesMethod, KitFileCommitMode, KitFileEntry, KitFileGrant, KitFil
 export type { KitFileErrorReason, KitFileRight, KitFileStat, KitFilesOpenDocumentParams, KitFilesPickParams } from '@kition/kit-ui-protocol'
 export type { KitActionErrorReason, KitActionParams, KitActionResult, KitionHostActionId, KitionHostActions, KitDigestHash, KitDigestSignature, KitDuplex, KitPrinter, KitPrinterOptions, KitPrintSubmitParams, KitScanner, KitScanParams, KitSigningIdentity, KitDefinedGeneratePurpose, KitGenerateErrorReason, KitGenerateMessage, KitGenerateParams, KitGeneratePart, KitGeneratePurpose, KitGenerateResult } from '@kition/kit-ui-protocol'
 export type { KitView } from '@kition/kit-ui-protocol'
+export { personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
 export type { KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
@@ -322,7 +324,7 @@ export type KitConnection = {
   /** Tells the kit the document's leases changed (`lease/changed`, capability `lease`). */
   leasesChanged: (leases: KitLease[]) => void
   /** Tells the kit who else is in the document and what they share (`presence/peers`, capability `presence`): the whole list. */
-  peersChanged: (peers: KitPeerPresence[]) => void
+  peersChanged: (peers: KitPeerPresenceInput[]) => void
   /**
    * Shows `view` in the open document (`document/reveal`, section 7i, OP3), as the `document.view`
    * a new editor opens at. A kit that cannot show it ignores it.

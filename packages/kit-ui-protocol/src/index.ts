@@ -4,6 +4,9 @@
  * their end of the channel. Framework-free; no dependencies.
  */
 
+import { personColor } from './personColor'
+export { PERSON_COLORS, personColor } from './personColor'
+
 export const KIT_UI_PROTOCOL = 'kition-kit-ui/1'
 
 /**
@@ -332,7 +335,7 @@ export type ModelErrorData = { code: 'invalid-op' | 'not-found' | 'invalid-value
  * A lease on one scope of a co-edited document (capability `lease`, section 7b): who holds it,
  * and whether that is this session (`self`).
  */
-export type KitLease = { scope: string; holder: { principalId: string; name: string; self: boolean } }
+export type KitLease = { scope: string; holder: { principalId: string; name: string; self: boolean; color?: string } }
 
 /** `error.data.reason` of a refused `host/leaseAcquire`: another session holds the scope (its lease in `data.lease`). */
 export const LEASE_HELD_REASON = 'held'
@@ -342,6 +345,7 @@ export const LEASE_HELD_REASON = 'held'
  * the offset in it, counted in Unicode scalar values as the object model counts text positions.
  */
 export type KitPresenceCaret = { object: string; field: string; offset: number }
+export type KitPresenceRange = { anchor: KitPresenceCaret; focus: KitPresenceCaret }
 
 /**
  * What this session shares with the other people in its document (`presence/set`, section 7e):
@@ -349,20 +353,33 @@ export type KitPresenceCaret = { object: string; field: string; offset: number }
  * kit's own shape: a page, a slide, a rectangle). A viewer shares it too: where they look, never
  * an edit.
  */
-export type KitPresence = { selection: string[]; caret?: KitPresenceCaret | null; viewport?: Record<string, unknown> | null }
+export type KitPresence = { selection: string[]; caret?: KitPresenceCaret | null; textRange?: KitPresenceRange | null; viewport?: Record<string, unknown> | null }
 
 /** Another person in the document (`presence/peers`, section 7e): who, in which color, and what they share. */
 export type KitPeerPresence = { principal: string; name: string; color: string } & KitPresence
+export type KitPeerPresenceInput = Omit<KitPeerPresence, 'color'> & { color?: string }
 
 /** At most this many selected ids travel in one presence (section 7e); the rest are left out. */
 export const PRESENCE_SELECTION_LIMIT = 256
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+function sharedColor(value: unknown, principal: string) {
+  return typeof value === 'string' && value.trim() ? value : personColor(principal)
+}
+
+/** Checks list entries, grants and held refusals alike, including leases from older hosts. */
+export function parseLease(value: unknown): KitLease | null {
+  if (!isRecord(value) || typeof value.scope !== 'string' || !isRecord(value.holder)) return null
+  const { principalId, name, self, color } = value.holder
+  if (typeof principalId !== 'string' || typeof name !== 'string' || typeof self !== 'boolean') return null
+  return { scope: value.scope, holder: { principalId, name, self, color: sharedColor(color, principalId) } }
+}
+
 function parseCaret(value: unknown): KitPresenceCaret | null {
   if (!isRecord(value)) return null
   const { object, field, offset } = value
-  return typeof object === 'string' && typeof field === 'string' && typeof offset === 'number' && Number.isInteger(offset) && offset >= 0 ? { object, field, offset } : null
+  return typeof object === 'string' && typeof field === 'string' && typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? { object, field, offset } : null
 }
 
 /**
@@ -374,8 +391,11 @@ export function parsePresence(value: unknown): KitPresence | null {
   if (!isRecord(value)) return null
   const selection = Array.isArray(value.selection) ? value.selection.filter((id): id is string => typeof id === 'string').slice(0, PRESENCE_SELECTION_LIMIT) : []
   const caret = parseCaret(value.caret)
+  const range = isRecord(value.textRange) ? value.textRange : null
+  const anchor = parseCaret(range?.anchor)
+  const focus = parseCaret(range?.focus)
   const viewport = isRecord(value.viewport) ? value.viewport : null
-  return { selection, ...(caret ? { caret } : {}), ...(viewport ? { viewport } : {}) }
+  return { selection, ...(caret ? { caret } : {}), ...(anchor && focus ? { textRange: { anchor, focus } } : {}), ...(viewport ? { viewport } : {}) }
 }
 
 /** `presence/peers`' list, checked as `parsePresence` does; peers with no principal or name are left out. */
@@ -384,7 +404,7 @@ export function parsePeers(value: unknown): KitPeerPresence[] {
   return value.flatMap((peer) => {
     const presence = parsePresence(peer)
     if (!presence || !isRecord(peer) || typeof peer.principal !== 'string' || typeof peer.name !== 'string') return []
-    return [{ principal: peer.principal, name: peer.name, color: typeof peer.color === 'string' ? peer.color : '', ...presence }]
+    return [{ principal: peer.principal, name: peer.name, color: sharedColor(peer.color, peer.principal), ...presence }]
   })
 }
 
@@ -1016,7 +1036,7 @@ export type HostNotifications = {
   /** The document's leases changed (capability `lease`, section 7b): the whole list. */
   'lease/changed': { leases: KitLease[] }
   /** The other people in the document and what they share changed (capability `presence`, section 7e): the whole list. */
-  'presence/peers': { peers: KitPeerPresence[] }
+  'presence/peers': { peers: KitPeerPresenceInput[] }
   /** The host revoked these handles, or they expired (KitFiles FA4); later calls with them fail `file-not-granted`. */
   'files/revoked': { handles: string[] }
   /** Shows `view` in the open document (section 7i; OP3), as `document.view` does for a new editor. */
@@ -1107,7 +1127,7 @@ export type KitToHost = {
 /** Notifications the kit sends. */
 export type KitNotifications = {
   'document/changed': DocumentState & DocumentChangeBy
-  'host/notify': { level: 'info' | 'success' | 'warning' | 'error'; title: string; description?: string }
+  'host/notify': { level: 'info' | 'success' | 'warning' | 'error'; title: string; description?: string; color?: string }
   'host/shortcut': { key: string; code: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
   'replica/changed': { version: ArrayBuffer }
   /** A host button was pressed (section 9). */
