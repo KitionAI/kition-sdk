@@ -373,14 +373,13 @@ jobs:
           path: target/lock
       # The commit the lock pins (the one its npm package was built from), and its kit.json the
       # version the lock pins. A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without
-      # it embeds none.
-      - name: Check out each published kit at its package's commit, with its fonts
+      # it embeds none. The fonts' cache key: the published kits' fetch-fonts.sh (their lists of
+      # files and hashes) at those commits.
+      - name: Check out each published kit at its package's commit
+        id: kits
         if: needs.target.outputs.bundle == 'true'
         run: |
           set -euo pipefail
-          # The kits' fetch-fonts.sh download from github.com and android.googlesource.com, which
-          # answer GitHub's macOS runners with 503 now and then: every curl retries.
-          printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
           for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
             read -r repository commit version < <(node -p "const p = require('./target/lock/kits.lock.json')['$kit']; [require('./target/lock/modules.json')['$kit'].repository, p.commit, p.version].join(' ')")
             git init --quiet "../kition-$kit"
@@ -390,9 +389,39 @@ jobs:
             [ "$actual" = "$commit" ] || { echo "$repository is $actual; the lock pins $commit" >&2; exit 1; }
             declared=$(node -p "require('../kition-$kit/kit.json').version")
             [ "$declared" = "$version" ] || { echo "$repository $commit kit.json is $declared; the lock pins $version" >&2; exit 1; }
-            # A relative path: Git Bash's sha256sum escapes a Windows path's backslashes.
-            if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then bash "../kition-$kit/tools/scripts/fetch-fonts.sh" "../fonts-$kit"; fi
           done
+          fonts=$(for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+            if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then echo "$kit $(git hash-object "../kition-$kit/tools/scripts/fetch-fonts.sh")"; fi
+          done | git hash-object --stdin)
+          echo "fonts-key=kit-fonts-v1-$fonts" >> "$GITHUB_OUTPUT"
+      # The kits' fetch-fonts.sh keep a file already in the folder whose SHA-256 matches, so the
+      # folders come from the cache and a run downloads only what changed (an older entry is
+      # restored for changed lists). github.com and android.googlesource.com answer GitHub's macOS
+      # runners with 503 now and then: every curl retries.
+      - name: Restore the kits' fonts
+        id: fonts-cache
+        if: needs.target.outputs.bundle == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: target/kit-fonts
+          key: ${{ steps.kits.outputs.fonts-key }}
+          restore-keys: kit-fonts-v1-
+      - name: The kits' fonts
+        if: needs.target.outputs.bundle == 'true'
+        run: |
+          set -euo pipefail
+          printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
+          mkdir -p target/kit-fonts
+          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+            # A relative path: Git Bash's sha256sum escapes a Windows path's backslashes.
+            if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then bash "../kition-$kit/tools/scripts/fetch-fonts.sh" "target/kit-fonts/$kit"; fi
+          done
+      - name: Save the kits' fonts
+        if: needs.target.outputs.bundle == 'true' && steps.fonts-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/kit-fonts
+          key: ${{ steps.kits.outputs.fonts-key }}
       # The dist profile (Cargo.toml): the shipped executables with LTO, stripped.
       - run: cargo "$CARGO_BUILD" --locked --profile dist -p kition-kits --bins -p kition-cli --target "$BUILD_TARGET"
       - name: Build each published kit's headless executable
@@ -401,9 +430,9 @@ jobs:
           set -euo pipefail
           for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
             (
-              if [ -d "../fonts-$kit" ]; then
+              if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then
                 # The fonts folder as the compiler reads paths (D:/a/... on Windows).
-                if [ "$RUNNER_OS" = Windows ]; then fonts=$(cd "../fonts-$kit" && pwd -W); else fonts=$(cd "../fonts-$kit" && pwd); fi
+                if [ "$RUNNER_OS" = Windows ]; then fonts=$(cd "target/kit-fonts/$kit" && pwd -W); else fonts=$(cd "target/kit-fonts/$kit" && pwd); fi
                 export KITION_FONTS_DIR="$fonts" KITION_FONTS_REQUIRED=1
               fi
               cd "../kition-$kit" && cargo "$CARGO_BUILD" --locked --release -p "kition-$kit" --target "$BUILD_TARGET"
