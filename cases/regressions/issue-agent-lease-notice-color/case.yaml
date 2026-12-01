@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-agent-lease-notice-color
+feature: sdk.editor.co-editing-colours
+intent: An agent step refused by another person's lease tells the person doing the edit who holds it and shows the holder's resolved color.
+layer: gate
+dimension: collab
+source: { kind: probe, from: agent step on a held comment thread, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, agentLeaseScope] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

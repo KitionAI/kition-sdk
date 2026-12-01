@@ -2668,8 +2668,8 @@ features:
     dimension: [collab, fidelity]
     priority: P0
     status: has
-    paths: [packages/kit-ui-protocol/src/personColor.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/presence.ts, packages/kit-editor/src/lease.ts, packages/kit-editor/src/styles.css, packages/kit-dev-host/src/devCollaboration.ts, packages/kit-dev-host/src/index.ts]
-    cases: [sdk.editor.co-editing-colours/protocol, sdk.editor.co-editing-colours/canvas, sdk.editor.co-editing-colours/dev-host]
+    paths: [packages/kit-ui-protocol/src/personColor.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/presence.ts, packages/kit-editor/src/lease.ts, packages/kit-editor/src/useKitSession.ts, packages/kit-editor/src/styles.css, packages/kit-dev-host/src/devCollaboration.ts, packages/kit-dev-host/src/index.ts]
+    cases: [sdk.editor.co-editing-colours/protocol, sdk.editor.co-editing-colours/canvas, sdk.editor.co-editing-colours/dev-host, regressions/issue-agent-lease-notice-color]
     since: "2026-12-01"
 
   - id: sdk.editor.history-authors

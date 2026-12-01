@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, LEASE_HELD_REASON, type HostPeer, type KitLease, type KitUiConfig } from '@kition/kit-ui-protocol'
+import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, LEASE_HELD_REASON, personColor, type HostPeer, type KitLease, type KitNotifications, type KitUiConfig } from '@kition/kit-ui-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectHost, type HostConnection } from './host'
 import { kitModuleCommands, type KitCommand, type KitModuleManifest } from './engine/kitModule'
@@ -558,7 +558,7 @@ describe('useKitSession', () => {
     async function leased(options: KitSessionOptions, acquire?: (params: { scope: string; ttl?: number }) => unknown, capabilities = ['lease']) {
       const mounted = await mount(undefined, false, false, options, null, capabilities)
       const calls: string[] = []
-      const notices: Array<{ level: string; title: string }> = []
+      const notices: KitNotifications['host/notify'][] = []
       mounted.hostPeer.handle('host/leases', () => ({ leases: [] }))
       mounted.hostPeer.handle('host/leaseAcquire', (params) => {
         calls.push(`acquire ${params.scope} ${params.ttl ?? '-'}`)
@@ -640,8 +640,23 @@ describe('useKitSession', () => {
       expect(notices).toEqual([{ level: 'warning', title: expect.stringContaining('Alice') }])
     })
 
+    it('sends the resolved holder color when the host refuses a thread lease', async () => {
+      const scope = 'thread:42'
+      const holder = { ...alice.holder, color: '#aBc' }
+      const { hostPeer, calls, notices } = await leased({ agentLeaseScope: () => scope }, () => {
+        throw new KitRpcError(-32000, 'held', { reason: LEASE_HELD_REASON, lease: { scope, holder } })
+      })
+      await act(async () => {
+        await expect(hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }], save: false })).rejects.toMatchObject({
+          data: { reason: LEASE_HELD_REASON, step: 0, scope, holder },
+        })
+      })
+      expect(calls).toEqual(['acquire thread:42 -'])
+      expect(notices).toEqual([{ level: 'warning', title: expect.stringContaining('Alice'), color: '#aabbcc' }])
+    })
+
     it("refuses an edit with no lease of its own while another session holds the whole document; what does not edit runs", async () => {
-      const { hostPeer, calls, notices } = await leased({ agentLeaseScope: rewrites })
+      const { hostPeer, calls, notices } = await leased({ agentLeaseScope: rewrites }, undefined, ['lease', 'notice-color'])
       // The session hears the document's leases from the start, before any step.
       hostPeer.notify('lease/changed', { leases: [alice] })
       await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -653,6 +668,7 @@ describe('useKitSession', () => {
       expect(calls).toEqual(['run edit.undo'])
       await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
       expect(notices).toHaveLength(1)
+      expect(notices[0]).toMatchObject({ title: expect.stringContaining('Alice'), color: personColor(alice.holder.principalId) })
     })
 
     it('treats an error asking for the scope as no lease', async () => {
