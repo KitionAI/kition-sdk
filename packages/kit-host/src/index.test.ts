@@ -1079,7 +1079,7 @@ describe('mountKit with files', () => {
             mentioned.push(params)
             return { people: [{ id: 'u2', name: 'Bob' }] }
           },
-          'comment.create': (params) => ({ thread: `t-${params.anchor.ids[0]}` }),
+          'comment.create': (params) => ({ thread: `t-${params.anchor.ids?.[0]}` }),
         },
         comments: { activated: (id) => activated.push(id) },
       }),
@@ -1096,7 +1096,7 @@ describe('mountKit with files', () => {
 
     const shown: unknown[] = []
     kit!.on('comments/show', (params) => shown.push(params))
-    kit!.handle('comments/locate', ({ anchors }) => ({ found: anchors.map((anchor) => anchor.ids[0] === 'p1') }))
+    kit!.handle('comments/locate', ({ anchors }) => ({ found: anchors.map((anchor) => anchor.ids?.[0] === 'p1') }))
     connection.showComments([
       { id: 't1', anchor: { ids: ['p1'] }, resolved: false, count: 2 },
       { id: 'bad', anchor: { ids: [] }, resolved: false, count: 1 },

@@ -340,11 +340,17 @@ A kit on the KDM ships `model/schema.json`:
   declared as `kition_kdm::comment::COMMENT_THREAD_TYPE_JSON` and
   `COMMENT_TYPE_JSON` (`@kition/sdk/kdm`: `COMMENT_THREAD_TYPE_DEF`,
   `COMMENT_TYPE_DEF`); a kit MAY add optional register fields to either
-  (initials a file format keeps). `anchor` is JSON naming the commented
-  `object` by id, optionally a `field` of it, a `range` (`{start, end}`,
-  character offsets in a `text` field when the thread was made), and the
-  `quote` the range held then; a kit MAY add keys of its own (a point on a
-  slide). `author` is the principal id of the writer (for comments imported
+  (initials a file format keeps). `anchor` is the comment anchor of
+  [`KitCommon 1.0`](common.md) CM-C3, one structure in every kit and in the
+  host (Kit UI protocol section 7k): `{ ids?, field?, range?, point?, page?,
+  quote?, label? }`, the commented objects by id, the `field` of the first
+  when the anchor is inside one, a `range` (`{start, end}`, character offsets
+  in a `text` field when the thread was made, or cells), a `point` (`{x, y}`
+  in document units, relative to the object or the page), the `page` (page,
+  slide, sheet or artboard id), the `quote` the range held then and a short
+  `label` of the place; it names `ids`, a `page`, or both, and holds no keys
+  of a kit's own (`kition_kdm::comment::CommentAnchor`, `@kition/sdk/kdm`'s
+  `CommentAnchor`). `author` is the principal id of the writer (for comments imported
   from a file, the file's author name), `name` their display name, `created`
   ISO 8601 UTC, and `body` text. Comments MUST NOT be stored in the content
   (no comment marks or fields on content objects), and content MUST NOT
@@ -353,8 +359,9 @@ A kit on the KDM ships `model/schema.json`:
   on import and back on export. An editor shows the threads others wrote as
   read-only history (a person may still add their own). `kition_kdm::comment`
   (`add_thread`, `reply`, `set_resolved`, `delete_comment`, `threads`)
-  implements it, and `@kition/sdk/kdm`'s `commentThreads` reads the threads; `@kition/sdk/editor`'s `CommentsPanel` and
-  `useCommentAnchors` show threads in an editor. A kit whose engine writes
+  implements it, and `@kition/sdk/kdm`'s `commentThreads` reads the threads; `@kition/sdk/editor`'s `useComments` (with Tessera's
+  `CommentsPanel`, `CommentThread` and `CommentMarker`) and `useCommentAnchors`
+  show threads in an editor. A kit whose engine writes
   comments through commands lists them in `kit.json` as
   `collaboration.comments.commands` (K13), such as `comment.add`,
   `comment.reply`, `comment.resolve`, and `comment.delete`; its editor passes

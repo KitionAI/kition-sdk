@@ -176,6 +176,36 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   CM-S1 with the shared labels (CM-T1, in the host's locale): only the rows whose command the
   engine has; Export… needs `exports`, Print… a host that prints.
 
+- **U12** *Comments.* `EditorFrame` shows the comments button (`message-square`, the number of
+  open threads) in the top bar when the engine answers `comment.list`, and Tessera's
+  `CommentsPanel` on the right while it is on; `view.comments` run without parameters toggles it.
+  Mod+Alt+M, the panel's New Comment and `comment.add` run without parameters (a context menu's
+  New Comment) open the panel with a new thread's field; sending it runs `comment.add` with
+  `body` and no `anchor`, which is the selection. The threads are `comment.list`'s answer (`[{ id,
+  anchor, resolved, orphaned?, comments: [{ id, author, name?, body, created, edited? }] }]` or
+  `{ threads }`), read again after every change; a thread with `orphaned: true`, or whose anchor
+  names no place, is listed with its quote and label (CM-C4); reply, edit, resolve, reopen and delete run `comment.reply`,
+  `comment.edit`, `comment.resolve` and `comment.delete`, and choosing a thread runs
+  `comment.goto`. The author is the host's (`document.comments.me` and `name`): a command whose
+  schema takes `author` and `name` is given them. The kit draws the markers where its anchors are,
+  with the frame's comments:
+
+  ```tsx
+  const comments = useFrameComments()
+  {comments?.threads.map((thread) => {
+    const at = placeOf(thread.anchor) // where the kit shows the anchor, or null
+    return at ? <CommentMarker key={thread.id} {...comments.markerProps(thread.id)!} style={{ left: at.x, top: at.y }} /> : null
+  })}
+  {comments?.selected ? <CommentThread {...comments.threadProps(comments.selected)!} /> : null}
+  ```
+
+  `commentOptions` on the frame gives the selection's anchor (for the new thread's label and for
+  a host that keeps threads itself) and the markers' variant by anchor (`pin`, `range`, `cell`). A
+  host that keeps threads (`comment-anchors`) has its threads in `hostThreads`, marked the same
+  way; a new thread goes to it as `comment.create`, and a press on its marker sends
+  `comments/activated`. A kit without the frame calls `useComments(options)` and renders
+  `<CommentsPanel {...comments.panelProps} />` and `CommentsButton` itself.
+
 ## Unused requirement IDs
 
 U6 to U9 and U8a are not used: no host draws kit editors, and engine tools

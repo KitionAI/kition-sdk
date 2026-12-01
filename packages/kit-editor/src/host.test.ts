@@ -184,7 +184,7 @@ describe('connectHost', () => {
     connection.onComments((threads) => shown.push(threads))
     hostPeer.notify('comments/show', { threads: [{ id: 't1', anchor: { ids: ['p1'] }, resolved: true, count: 3 }, { id: 't2', anchor: { ids: [] } as never, resolved: false, count: 1 }] })
     await vi.waitFor(() => expect(shown).toEqual([[{ id: 't1', anchor: { ids: ['p1'] }, resolved: true, count: 3 }]]))
-    connection.locateComments((anchors) => anchors.map((anchor) => anchor.ids[0] === 'p1'))
+    connection.locateComments((anchors) => anchors.map((anchor) => anchor.ids?.[0] === 'p1'))
     expect(await hostPeer.request('comments/locate', { anchors: [{ ids: ['p1'] }, { ids: [] } as never, { ids: ['x'] }] })).toEqual({ found: [true, false, false] })
     const activated: unknown[] = []
     hostPeer.on('comments/activated', (params) => activated.push(params))

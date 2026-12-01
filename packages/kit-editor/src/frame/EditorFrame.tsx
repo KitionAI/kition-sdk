@@ -16,6 +16,8 @@ import { HostButtons } from '../HostButtons'
 import { isMac } from '../host'
 import { ExportButton, useExport, type ExportOptions } from '../useExport'
 import { usePrint } from '../fileMenu'
+import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
+import { CommentsPanel } from '@kition/tessera/ui'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
 import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
@@ -73,10 +75,20 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
    * File menu's Export…), and prints on Mod+P when the host prints.
    */
   exportOptions?: ExportOptions
+  /**
+   * The kit's comments (KitCommon CM-C): the selection's anchor and the markers' variant. The frame
+   * shows the comments button (with the number of open threads) when the engine lists threads
+   * (`comment.list`), the comments panel on the right while it is on (`view.comments` run without
+   * parameters toggles it), and starts a thread on the selection on Mod+Alt+M and when
+   * `comment.add` runs without parameters (New Comment). `useFrameComments()` gives the kit the
+   * same threads for its markers.
+   */
+  commentOptions?: CommentsOptions
   children: ReactNode
 }
 
 const NO_EXPORT_OPTIONS: ExportOptions = {}
+const NO_COMMENT_OPTIONS: CommentsOptions = {}
 
 /** The More tabs button's width (`.kui-frame-tabs-more`) and the strip's gap between tabs. */
 const MORE_WIDTH = 32
@@ -331,7 +343,7 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
@@ -345,10 +357,23 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const printAvailable = printer.available
   const print = printer.print
   useEffect(() => (printAvailable ? opens?.('file.print', () => void print()) : undefined), [opens, print, printAvailable])
+  // Comments (CM-C7, CM-C10): New Comment and `comment.add` without parameters start a thread on
+  // the selection; `view.comments` without parameters toggles the panel.
+  const comments = useComments(commentOptions)
+  const commentsAvailable = comments.available
+  const { startNew, toggle: toggleComments } = comments
+  const startsComments = commentsAvailable && comments.canComment
+  useEffect(() => (commentsAvailable ? opens?.('view.comments', toggleComments) : undefined), [commentsAvailable, opens, toggleComments])
+  useEffect(() => (startsComments ? opens?.('comment.add', startNew) : undefined), [opens, startNew, startsComments])
   const kitKeys = shell.onKeyDown
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const mod = isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
     const key = event.key.toLowerCase()
+    // With Alt a Mac types another character (µ for M): the key's place says which it is.
+    if (mod && event.altKey && !event.shiftKey && event.code === 'KeyM' && startsComments) {
+      startNew()
+      return true
+    }
     if (mod && event.shiftKey && !event.altKey && key === 'e' && exportAvailable) {
       openExport()
       return true
@@ -417,6 +442,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
               <>
                 {actions}
                 {exportAvailable ? <ExportButton onClick={openExport} /> : null}
+                {commentsAvailable ? <CommentsButton comments={comments} /> : null}
               </>
             }
             mode={<ModeButton display={display} shown={mode} />}
@@ -430,15 +456,18 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   return (
     <FrameModeContext.Provider value={mode}>
       <FrameDisplayContext.Provider value={display}>
+      <FrameCommentsContext.Provider value={comments}>
       <ShellFrame {...shell} onKeyDown={onKeyDown} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly }}>
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
           {sidebar}
           <div className="kui-frame-main">{children}</div>
           {panels}
+          {commentsAvailable && comments.shown ? <CommentsPanel {...comments.panelProps} /> : null}
         </div>
         {exporter.dialog}
       </ShellFrame>
+      </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>
     </FrameModeContext.Provider>
   )

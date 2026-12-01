@@ -685,12 +685,23 @@ export const SERVICE_MESSAGE_LIMIT = 2000
 export const SERVICE_PEOPLE_LIMIT = 256
 
 /**
- * A comment anchor (section 7k, claim O23): where in the document a host-stored comment points.
- * `ids` are the selection's object ids (`KitPointer 1.0` PT7), `range` a text range in the first
- * id's text, `quote` the text it quoted, `page` the page, `label` what the host's comment list shows.
+ * A comment anchor (section 7k; `KitCommon 1.0` CM-C3; `KitModel` M23): where a thread is, the same
+ * structure in every kit, in the host and in a document's `CommentThread.anchor`. `ids` are the
+ * objects the thread is on (`KitPointer 1.0` PT7), `field` the field of the object when the anchor is
+ * inside one, `range` a range of text or cells in that field, `point` a point in document units
+ * relative to the object or the page, `page` the page, slide, sheet or artboard, `quote` the
+ * anchored text (shown when the anchor is gone), `label` a short name of the place ("B4", "Slide 3").
+ * An anchor names `ids`, a `page`, or both.
  */
-export type KitCommentAnchor = { ids: string[]; range?: { start: number; end: number }; quote?: string; page?: number; label?: string }
-/** A host's thread as a kit marks it (`comments/show`). */
+export type KitCommentAnchor = {
+  ids?: string[]
+  field?: string
+  range?: { start: number; end: number }
+  point?: { x: number; y: number }
+  page?: string
+  quote?: string
+  label?: string
+}
 export type KitShownThread = { id: string; anchor: KitCommentAnchor; resolved: boolean; count: number }
 
 export const ANCHOR_IDS_LIMIT = 256
@@ -708,20 +719,40 @@ const isLineText = (text: string) => !LINE_CONTROL.test(text) && !BIDI_CONTROL.t
 const isBodyText = (text: string) => !TEXT_CONTROL.test(text) && !BIDI_CONTROL.test(text)
 
 /**
- * `value` as a comment anchor both sides trust (UI-V3): 1 to 256 string ids, a well-formed range,
- * a quote and label of at most 500 characters, a page at least 0; anything malformed is `null`.
+ * `value` as a comment anchor both sides trust (UI-V3): 1 to 256 string ids and a page of one line
+ * (at least one of the two), a field of one line, a well-formed range, a point of finite numbers, a
+ * quote and label of at most 500 characters; anything malformed is `null`, and keys it does not
+ * know are left out.
  */
 export function parseCommentAnchor(value: unknown): KitCommentAnchor | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
-  const ids = Array.isArray(record.ids) ? record.ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256 && isLineText(id)) : []
-  if (!ids.length || ids.length > ANCHOR_IDS_LIMIT || ids.length !== (record.ids as unknown[]).length) return null
-  const anchor: KitCommentAnchor = { ids }
+  const anchor: KitCommentAnchor = {}
+  const line = (text: unknown, limit: number) => typeof text === 'string' && text.length > 0 && text.length <= limit && isLineText(text)
+  if (record.ids !== undefined) {
+    const ids = Array.isArray(record.ids) ? record.ids : []
+    if (!ids.length || ids.length > ANCHOR_IDS_LIMIT || !ids.every((id) => line(id, 256))) return null
+    anchor.ids = ids as string[]
+  }
+  if (record.field !== undefined) {
+    if (!line(record.field, 256)) return null
+    anchor.field = record.field as string
+  }
   const range = record.range as { start?: unknown; end?: unknown } | undefined
   if (range !== undefined) {
     const { start, end } = range ?? {}
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || (start as number) < 0 || (end as number) < (start as number)) return null
     anchor.range = { start: start as number, end: end as number }
+  }
+  const point = record.point as { x?: unknown; y?: unknown } | undefined
+  if (point !== undefined) {
+    const { x, y } = point ?? {}
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    anchor.point = { x, y }
+  }
+  if (record.page !== undefined) {
+    if (!line(record.page, 256)) return null
+    anchor.page = record.page as string
   }
   for (const key of ['quote', 'label'] as const) {
     const text = record[key]
@@ -729,11 +760,7 @@ export function parseCommentAnchor(value: unknown): KitCommentAnchor | null {
     if (typeof text !== 'string' || text.length > ANCHOR_TEXT_LIMIT || !(key === 'label' ? isLineText(text) : isBodyText(text))) return null
     anchor[key] = text
   }
-  if (record.page !== undefined) {
-    if (!Number.isSafeInteger(record.page) || (record.page as number) < 0) return null
-    anchor.page = record.page as number
-  }
-  return anchor
+  return anchor.ids || anchor.page !== undefined ? anchor : null
 }
 
 /**

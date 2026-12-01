@@ -1,0 +1,204 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CommentMarker, CommentThread } from '@kition/tessera/ui'
+import { KIT_UI_CATALOGS, KitEditorProvider, type KitEditor } from './editor'
+import { EditorFrame } from './frame/EditorFrame'
+import { createStrings } from './strings'
+import { EMPTY_UI_CONFIG } from './uiConfig'
+import { createUiStore } from './uiStore'
+import type { KitCommand } from './engine/kitModule'
+import { orphansOf, threadsOf, useFrameComments } from './useComments'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const command = (id: string, schema: Record<string, unknown> | null = null): KitCommand => ({ id, title: id, description: null, group: '', mutates: true, enabled: true, menu: [], shortcut: null, schema })
+const COMMENT_COMMANDS = [
+  command('comment.add', { body: { type: 'string' }, anchor: { type: 'json' }, author: { type: 'string' }, name: { type: 'string' } }),
+  command('comment.reply', { id: { type: 'string' }, body: { type: 'string' } }),
+  command('comment.edit', { id: { type: 'string' }, comment: { type: 'string' }, body: { type: 'string' } }),
+  command('comment.resolve', { id: { type: 'string' }, resolved: { type: 'boolean' } }),
+  command('comment.delete', { id: { type: 'string' }, comment: { type: 'string' } }),
+  command('comment.list', {}),
+  command('comment.goto', { id: { type: 'string' } }),
+  command('view.comments', { value: { type: 'boolean' } }),
+]
+
+const LIST = [
+  { id: 't1', anchor: { ids: ['shape-1'], label: 'Slide 2' }, resolved: false, comments: [{ id: 'c1', author: 'user:kai', name: 'Kai', body: 'Bigger title?', created: '2026-12-01T09:15:00Z' }] },
+  { id: 't2', anchor: { ids: ['p-4'], quote: 'grew by a third' }, resolved: true, comments: [{ id: 'c2', author: 'user:me', name: 'Robin', body: 'Q3?', created: '2026-12-01T10:05:00Z' }] },
+  { id: 't3', anchor: null, resolved: false, comments: [{ id: 'c3', author: 'user:kai', name: 'Kai', body: 'Gone', created: '2026-12-01T11:00:00Z' }] },
+]
+
+let container: HTMLDivElement
+let roots: Root[] = []
+afterEach(() => {
+  for (const root of roots) act(() => root.unmount())
+  roots = []
+  container?.remove()
+})
+function render(node: ReactNode) {
+  container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  act(() => root.render(node))
+}
+const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const click = (element: Element | null) => act(() => void element?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+
+function fakeEditor({ commands = COMMENT_COMMANDS, list = LIST as unknown, commentAnchors = false, services = [] as string[] } = {}) {
+  const run = vi.fn(async () => '{}')
+  const query = vi.fn(async (id: string) => (id === 'comment.list' ? list : null))
+  const hostService = vi.fn(async () => ({ thread: 'h9' }))
+  const activateComment = vi.fn()
+  let showComments: ((threads: unknown[]) => void) | null = null
+  const ui = createUiStore(EMPTY_UI_CONFIG, null, () => undefined)
+  const editor = {
+    session: { doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 } }, change: { revision: 1 }, dirty: false, saving: false, editedBy: null, run },
+    host: {
+      ui,
+      kit: { id: 'kit.test', version: '1' },
+      display: 'menus',
+      readOnly: false,
+      exports: [],
+      permissions: { download: true, export: true, share: true },
+      init: { locale: 'en-US', capabilities: [], document: { path: 'Deck.kslide', comments: { me: 'user:me', name: 'Robin', canComment: true, othersReadOnly: false } } },
+      declaration: null,
+      peer: { handle() {} },
+      kitFiles: { canPick: false, canPrint: false, canReveal: false },
+      commentAnchors,
+      hasService: (id: string) => services.includes(id),
+      service: hostService,
+      onComments: (listener: (threads: unknown[]) => void) => {
+        showComments = listener
+        return () => undefined
+      },
+      activateComment,
+      openAgent: vi.fn(),
+    },
+    commands,
+    canUndo: false,
+    canRedo: false,
+    byId: new Map(commands.map((item) => [item.id, item])),
+    enabled: () => true,
+    run: vi.fn(async () => null),
+    ask: vi.fn(),
+    query,
+    save: vi.fn(async () => undefined),
+    report: vi.fn(),
+    dialog: null,
+    setDialog: vi.fn(),
+    opens: vi.fn(() => () => undefined),
+    t: createStrings(KIT_UI_CATALOGS, 'en-US'),
+    phrase: (english: string) => english,
+    testId: 'k',
+  } as unknown as KitEditor
+  return { editor, run, query, hostService, activateComment, show: (threads: unknown[]) => act(() => showComments?.(threads)) }
+}
+
+/** The kit's markers and the thread beside the selected one, from the frame's comments. */
+function Markers() {
+  const comments = useFrameComments()
+  if (!comments) return null
+  return (
+    <>
+      {[...comments.threads.map((thread) => thread.id), ...comments.hostThreads.map((thread) => thread.id)].map((id) => {
+        const props = comments.markerProps(id)
+        return props ? <CommentMarker key={id} {...props} /> : null
+      })}
+      {comments.selected && comments.threadProps(comments.selected) ? <CommentThread {...comments.threadProps(comments.selected)!} /> : null}
+    </>
+  )
+}
+
+function frame(editor: KitEditor) {
+  return (
+    <KitEditorProvider editor={editor}>
+      <EditorFrame tabs={[]}>
+        <Markers />
+      </EditorFrame>
+    </KitEditorProvider>
+  )
+}
+
+describe('threadsOf', () => {
+  it('reads comment.list as threads, either a list or { threads }', () => {
+    expect(threadsOf({ threads: LIST }).map((thread) => [thread.id, thread.resolved, thread.comments.length])).toEqual([
+      ['t1', false, 1],
+      ['t2', true, 1],
+      ['t3', false, 1],
+    ])
+    expect([...orphansOf([{ id: 't1', orphaned: true }, { id: 't2' }])]).toEqual(['t1'])
+    expect(threadsOf([{ id: 4, anchor: { page: 's1' }, comments: [{ id: 5, body: 'x' }] }, { nothing: true }])).toEqual([{ id: '4', anchor: { page: 's1' }, resolved: false, comments: [{ id: '5', author: '', body: 'x', created: '' }] }])
+  })
+})
+
+describe('comments in the editor frame (CM-C)', () => {
+  it('shows the comments button with the open threads, toggles the panel, and registers its commands', async () => {
+    const fake = fakeEditor()
+    render(frame(fake.editor))
+    await flush()
+    const button = byTestId('k-comments')
+    expect(button?.getAttribute('aria-label')).toBe('Comments')
+    expect(button?.textContent).toBe('2')
+    expect(byTestId('k-comments-panel')).toBeNull()
+    click(button)
+    expect(byTestId('k-comments-panel')).not.toBeNull()
+    expect(byTestId('k-comments-panel')?.textContent).toContain('Bigger title?')
+    expect(fake.editor.opens).toHaveBeenCalledWith('view.comments', expect.any(Function))
+    expect(fake.editor.opens).toHaveBeenCalledWith('comment.add', expect.any(Function))
+  })
+
+  it('has no button for an engine without comment.list', async () => {
+    render(frame(fakeEditor({ commands: [command('comment.add')] }).editor))
+    await flush()
+    expect(byTestId('k-comments')).toBeNull()
+  })
+
+  it('starts a thread on the selection on Mod+Alt+M, with the host identity', async () => {
+    const fake = fakeEditor()
+    render(frame(fake.editor))
+    await flush()
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'µ', code: 'KeyM', ctrlKey: true, altKey: true, bubbles: true })))
+    expect(byTestId('k-comments-panel')).not.toBeNull()
+    const field = document.querySelector('[data-testid="k-comments-panel"] textarea') as HTMLTextAreaElement
+    expect(field).not.toBeNull()
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      set.call(field, 'Shorter, please')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('comment.add', { body: 'Shorter, please', author: 'user:me', name: 'Robin' })
+  })
+
+  it('opens a thread from its marker, goes to its anchor, and runs reply and resolve', async () => {
+    const fake = fakeEditor()
+    render(frame(fake.editor))
+    await flush()
+    click(byTestId('k-comment-marker-t1'))
+    expect(fake.run).toHaveBeenCalledWith('comment.goto', { id: 't1' })
+    expect(byTestId('k-comments-panel')).not.toBeNull()
+    const thread = byTestId('k-comment-thread')
+    expect(thread?.textContent).toContain('Bigger title?')
+    const resolve = [...thread!.querySelectorAll('button')].find((item) => item.textContent === 'Resolve' || item.getAttribute('aria-label') === 'Resolve')
+    click(resolve!)
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('comment.resolve', { id: 't1', resolved: true })
+  })
+
+  it('marks the host-kept threads and tells the host which was pressed', async () => {
+    const fake = fakeEditor({ commentAnchors: true, services: ['comment.create'] })
+    render(frame(fake.editor))
+    await flush()
+    fake.show([{ id: 'h1', anchor: { ids: ['p1'] }, resolved: false, count: 3 }])
+    const marker = byTestId('k-comment-marker-h1')
+    expect(marker?.textContent).toContain('3')
+    click(marker)
+    expect(fake.activateComment).toHaveBeenCalledWith('h1')
+  })
+})

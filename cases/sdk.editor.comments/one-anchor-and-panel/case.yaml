@@ -1,0 +1,29 @@
+format: 1
+id: sdk.editor.comments/one-anchor-and-panel
+feature: sdk.editor.comments
+intent: >-
+  A comment anchor is one structure ({ ids?, field?, range?, point?, page?, quote?, label? }) in the
+  Kit UI protocol, in KDM's TypeScript and Rust comment modules, and in the editor; one that names
+  neither ids nor a page is refused or read as none. The editor frame shows the comments button with
+  the open threads when the engine lists them, the shared panel on the right, starts a thread on the
+  selection on Mod+Alt+M with the host's identity, opens a thread from its marker (comment.goto),
+  runs reply and resolve through the common commands, and marks a host's own threads.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: SDK tests (KitCommon 1.0, task kit-interaction-consistency C2)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, packages/kit-editor/src/useCommentAnchors.test.ts, packages/kit-ui-protocol/src/index.test.ts, packages/kdm/test/comment.test.ts]
+  - cargo-test:
+      package: kition-kdm
+      filter: comment::tests
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

@@ -2635,3 +2635,11 @@ features:
     paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts]
     cases: [sdk.editor.export/dialog-and-notice]
     since: "2026-12-01"
+  - id: sdk.editor.comments
+    title: "One comment anchor in the protocol and KDM, and the shared comments panel, threads and markers in every kit editor (KitCommon CM-C)"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [packages/kit-editor/src/useComments.tsx, packages/kit-editor/src/useCommentAnchors.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-ui-protocol/src/index.ts, packages/kdm/src/comment.ts, crates/kition-kdm/src/comment.rs]
+    cases: [sdk.editor.comments/one-anchor-and-panel]
+    since: "2026-12-01"

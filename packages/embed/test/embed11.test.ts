@@ -235,7 +235,7 @@ describe('KitEmbed 1.1', () => {
     kit.last().edit(' more text')
     await vi.waitFor(() => expect(heard).toHaveLength(2))
     const [thread] = heard[1]
-    expect(thread).toMatchObject({ resolved: false, anchor: { object: expect.any(String) } })
+    expect(thread).toMatchObject({ resolved: false, anchor: { ids: [expect.any(String)] } })
     expect(thread.comments).toEqual([{ id: expect.any(String), author: 'u1', name: 'Ann', body: 'First', created: new Date(0).toISOString(), user: { id: 'u1', name: 'Ann Lee', avatar: 'https://example.com/ann.png' } }])
     // A content edit leaves the threads as they were: no new event.
     kit.last().edit('!')

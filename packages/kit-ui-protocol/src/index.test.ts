@@ -134,7 +134,14 @@ describe('document permissions and watermark (managed co-editing D2)', () => {
 
 describe('host services and comment anchors (D4)', () => {
   it('keeps well-formed anchors only', () => {
-    expect(parseCommentAnchor({ ids: ['a', 'b'], range: { start: 1, end: 4 }, quote: 'abc', page: 2, label: 'Slide 3' })).toEqual({ ids: ['a', 'b'], range: { start: 1, end: 4 }, quote: 'abc', page: 2, label: 'Slide 3' })
+    expect(parseCommentAnchor({ ids: ['a', 'b'], range: { start: 1, end: 4 }, quote: 'abc', page: 's3', label: 'Slide 3' })).toEqual({ ids: ['a', 'b'], range: { start: 1, end: 4 }, quote: 'abc', page: 's3', label: 'Slide 3' })
+    // One structure in every kit (KitCommon CM-C3): a field, a point, and a page without ids.
+    expect(parseCommentAnchor({ ids: ['p1'], field: 'body', range: { start: 0, end: 2 }, extra: true })).toEqual({ ids: ['p1'], field: 'body', range: { start: 0, end: 2 } })
+    expect(parseCommentAnchor({ page: 'artboard-1', point: { x: 12.5, y: -4 }, label: 'Artboard 1' })).toEqual({ page: 'artboard-1', point: { x: 12.5, y: -4 }, label: 'Artboard 1' })
+    expect(parseCommentAnchor({ label: 'nowhere' })).toBeNull()
+    expect(parseCommentAnchor({ page: 'p', point: { x: Number.NaN, y: 0 } })).toBeNull()
+    expect(parseCommentAnchor({ ids: ['a'], field: '' })).toBeNull()
+    expect(parseCommentAnchor({ ids: ['a'], page: 2 })).toBeNull()
     expect(parseCommentAnchor({ ids: [] })).toBeNull()
     expect(parseCommentAnchor({ ids: ['a', 3] })).toBeNull()
     expect(parseCommentAnchor({ ids: Array.from({ length: 257 }, (_, i) => `id${i}`) })).toBeNull()

@@ -1,5 +1,6 @@
 /**
- * Where a kit draws its comment markers (KitModel rule M23): the kit tells where
+ * Where a kit draws its comment markers (KitModel rule M23; Tessera's `CommentMarker` draws one,
+ * `useComments().markerProps` gives its props): the kit tells where
  * each thread's anchor is on screen (`locate`: an object's box, a text range's caret rectangle),
  * and gets one marker per thread it could place, with what to draw (resolved or not, how many
  * comments) and which one is active. Threads whose anchor is gone (a deleted object, a quote no
@@ -10,7 +11,7 @@ import type { CommentAnchor, CommentThread } from '@kition/kdm'
 
 export type CommentMarkerRect = { x: number; y: number; width: number; height: number }
 
-export type CommentMarker = {
+export type CommentMarkerPlace = {
   thread: string
   anchor: CommentAnchor
   rect: CommentMarkerRect
@@ -31,8 +32,8 @@ export type CommentAnchorsOptions = {
 }
 
 /** The markers to draw, in the threads' order. */
-export function commentMarkers({ threads, locate, showResolved = false, activeThread = null }: CommentAnchorsOptions): CommentMarker[] {
-  const markers: CommentMarker[] = []
+export function commentMarkers({ threads, locate, showResolved = false, activeThread = null }: CommentAnchorsOptions): CommentMarkerPlace[] {
+  const markers: CommentMarkerPlace[] = []
   for (const thread of threads) {
     if (!thread.anchor || (thread.resolved && !showResolved)) continue
     const rect = locate(thread.anchor)
@@ -43,7 +44,7 @@ export function commentMarkers({ threads, locate, showResolved = false, activeTh
 }
 
 /** `commentMarkers`, kept while its inputs (and `revision`) stay the same. */
-export function useCommentAnchors(options: CommentAnchorsOptions): CommentMarker[] {
+export function useCommentAnchors(options: CommentAnchorsOptions): CommentMarkerPlace[] {
   const { threads, locate, showResolved, activeThread, revision } = options
   return useMemo(() => commentMarkers({ threads, locate, showResolved, activeThread }), [threads, locate, showResolved, activeThread, revision])
 }

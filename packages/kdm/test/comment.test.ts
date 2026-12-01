@@ -31,11 +31,11 @@ describe('comments', () => {
   })
 
   it('reads threads oldest first, with their live comments in order', () => {
-    const anchor = { object: 'root', field: 'body', range: { start: 2, end: 5 }, quote: 'llo' }
+    const anchor = { ids: ['root'], field: 'body', range: { start: 2, end: 5 }, quote: 'llo', page: 'p1', label: 'Page 1' }
     const doc = Replica.load(
       schema(),
       content([
-        `"${OLDER}":{"$type":"CommentThread","anchor":{"object":"root"},"comments":["${GONE}"]}`,
+        `"${OLDER}":{"$type":"CommentThread","anchor":{"page":"p2","point":{"x":10,"y":20}},"comments":["${GONE}"]}`,
         `"${THREAD}":{"$type":"CommentThread","anchor":${JSON.stringify(anchor)},"comments":["${FIRST}","${SECOND}"],"resolved":true}`,
         `"${FIRST}":{"$type":"Comment","author":"alice","body":"Is this right?","created":"2026-10-19T10:00:00Z","name":"ALICE"}`,
         `"${SECOND}":{"$type":"Comment","author":"bob","body":"Yes.","created":"2026-10-19T10:01:00Z"}`,
@@ -43,7 +43,7 @@ describe('comments', () => {
       ]),
     )
     expect(commentThreads(doc)).toEqual([
-      { id: OLDER, anchor: { object: 'root' }, resolved: false, comments: [{ id: GONE, author: 'carol', body: 'Early', created: '2026-10-18T09:00:00Z' }] },
+      { id: OLDER, anchor: { page: 'p2', point: { x: 10, y: 20 } }, resolved: false, comments: [{ id: GONE, author: 'carol', body: 'Early', created: '2026-10-18T09:00:00Z' }] },
       {
         id: THREAD,
         anchor,
@@ -54,6 +54,11 @@ describe('comments', () => {
         ],
       },
     ])
+  })
+
+  it('reads an anchor that names neither objects nor a page as none (CM-C3)', () => {
+    const doc = Replica.load(schema(), content([`"${OLDER}":{"$type":"CommentThread","anchor":{"object":"root"},"comments":[]}`]))
+    expect(commentThreads(doc)).toEqual([{ id: OLDER, anchor: null, resolved: false, comments: [] }])
   })
 
   it('has none without the comment types, and names its types', () => {

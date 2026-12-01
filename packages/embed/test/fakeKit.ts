@@ -21,7 +21,7 @@ export const NOTE_SCHEMA = parseSchema({
 const buffer = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer
 
 type FakeComment = { id: string; author: string; name?: string; body: string; created: string }
-type FakeThread = { id: string; anchor: { object: string }; resolved: boolean; comments: FakeComment[] }
+type FakeThread = { id: string; anchor: { ids: string[] }; resolved: boolean; comments: FakeComment[] }
 
 /** The note as the kit holds it: its document, its line of changes and how far along it, its text and threads. */
 type NoteState = { docId: string; lineage: string; seq: number; note: string; body: string; threads: FakeThread[] }
@@ -61,7 +61,7 @@ function stateOf(snapshot: ArrayBuffer): NoteState {
     .filter(([, object]) => object.$type === 'CommentThread')
     .map(([id, object]) => ({
       id,
-      anchor: object.anchor as { object: string },
+      anchor: object.anchor as { ids: string[] },
       resolved: Boolean(object.resolved),
       comments: ((object.comments as string[] | undefined) ?? []).map((comment) => {
         const fields = objects[comment]
@@ -279,7 +279,7 @@ export class FakeEditor {
     const author = comments?.me ?? 'anonymous'
     const state = this.ensure()
     this.write(() => {
-      state.threads.push({ id: newObjectId(), anchor: { object: state.note }, resolved: false, comments: [{ id: newObjectId(), author, ...(comments?.name ? { name: comments.name } : {}), body, created: new Date(0).toISOString() }] })
+      state.threads.push({ id: newObjectId(), anchor: { ids: [state.note] }, resolved: false, comments: [{ id: newObjectId(), author, ...(comments?.name ? { name: comments.name } : {}), body, created: new Date(0).toISOString() }] })
     })
   }
 

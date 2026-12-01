@@ -142,8 +142,9 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   commands its `kit.json` lists as `collaboration.comments.commands` (Kit Harness
   Protocol 2.0 K13) and no other edit, and Undo and Redo
   of what those commands did in the session, never of anything else. Its
-  menus hide what it refuses a commenter instead of showing it disabled. kit-editor's
-  `CommentsPanel` takes these as its props. Absent, a kit treats the person as
+  menus hide what it refuses a commenter instead of showing it disabled. `@kition/sdk/editor`'s
+  `useComments` takes `me` and `name` as the author of what the person writes (`KitCommon`
+  CM-C5) and `canComment` for its comment components. Absent, a kit treats the person as
   unknown, allowed to comment unless `readOnly`, and others' threads as
   writable.
 - `document.permissions`, when present, is
@@ -1195,10 +1196,15 @@ permissions, so the same kit behaves as a native part of every host.
   control characters (lines and tabs only in quotes, comment text and
   messages) and bidirectional formatting characters (U+202A to U+202E,
   U+2066 to U+2069, U+200E, U+200F, U+061C).
-- An **anchor** is `{ ids, range?, quote?, page?, label? }`: 1 to 256 object
-  ids of the selection (`KitPointer 1.0` PT7), a text range `{ start, end }`
-  in the first id's text, the quoted text and a label of at most 500
-  characters each, and a page. A host that keeps comment threads itself lists
+- An **anchor** is `{ ids?, field?, range?, point?, page?, quote?, label? }`, the one
+  structure of [`KitCommon 1.0`](../sets/common.md) CM-C3, which a document's
+  `CommentThread.anchor` also is ([`KitModel`](../sets/model.md) M23): 1 to 256 object
+  ids of the selection (`KitPointer 1.0` PT7), the `field` of the first object when the anchor
+  is inside one, a `range` `{ start, end }` of text or cells in that field, a `point` `{ x, y }`
+  in document units relative to the object or the page, the `page` (a page, slide, sheet or
+  artboard, by its id), the quoted text and a label of at most 500 characters each. It names
+  `ids`, a `page`, or both; `parseCommentAnchor` refuses one that names neither and leaves out
+  keys it does not know. A host that keeps comment threads itself lists
   `comment-anchors`; a kit that lists it too sends `comment.create` for a new
   thread instead of writing one into its document, draws a marker for each
   thread of `comments/show` (the whole list each time), answers

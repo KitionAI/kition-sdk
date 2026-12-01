@@ -2,8 +2,8 @@
  * Comments (KitModel rule M23), as the `kition-kdm` crate's `comment` module.
  *
  * People discuss a document in comment threads anchored to its objects. A thread is an object of
- * the reserved type `CommentThread`: its `anchor` (an object, and optionally a field and a range in
- * it), whether it is `resolved`, and its `comments` in order. A comment is an object of the
+ * the reserved type `CommentThread`: its `anchor` (`CommentAnchor`: objects, a page, and optionally
+ * a field, a range, a point), whether it is `resolved`, and its `comments` in order. A comment is an object of the
  * reserved type `Comment`: its `author` (a principal id; a file's own author name for comments
  * imported from a file), their display `name` when it was written, its `body` text, and when it was
  * `created` (ISO 8601 UTC).
@@ -41,24 +41,35 @@ export function isCommentType(ty: string): boolean {
 }
 
 /**
- * Where a thread is anchored: an object, and optionally a field of it and a range in that field
- * (character offsets in a `text` field when the thread was made; `quote` is the text the range held
- * then, so an editor can find it again after edits around it). Kits may add keys of their own.
+ * Where a thread is anchored (`KitCommon 1.0` CM-C3): the same structure in every kit and in the
+ * host's comment anchors (Kit UI protocol `KitCommentAnchor`). `ids` are the objects the thread is
+ * on, `field` the field of the object when the anchor is inside one, `range` a range of text or
+ * cells in that field (character offsets in a `text` field when the thread was made), `point` a
+ * point in document units relative to the object or the page, `page` the page, slide, sheet or
+ * artboard, `quote` the text the range held then (so an editor finds it again after edits around
+ * it, and shows the thread when the anchor is gone), and `label` a short name of the place.
+ * An anchor names `ids`, a `page`, or both.
  */
 export type CommentAnchor = {
-  object: string
+  ids?: string[]
   field?: string
   range?: { start: number; end: number }
+  point?: { x: number; y: number }
+  page?: string
   quote?: string
-  [key: string]: unknown
+  label?: string
 }
 
 export type Comment = { id: ObjectId; author: string; name?: string; body: string; created: string }
 
 export type CommentThread = { id: ObjectId; anchor: CommentAnchor | null; resolved: boolean; comments: Comment[] }
 
+/** A stored anchor read back: one that names string `ids` or a `page`, else none. */
 function asAnchor(value: unknown): CommentAnchor | null {
-  return value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { object?: unknown }).object === 'string' ? (value as CommentAnchor) : null
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { ids, page } = value as { ids?: unknown; page?: unknown }
+  const named = (Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === 'string')) || typeof page === 'string'
+  return named ? (value as CommentAnchor) : null
 }
 
 const optionalString = (value: unknown) => (typeof value === 'string' ? value : undefined)

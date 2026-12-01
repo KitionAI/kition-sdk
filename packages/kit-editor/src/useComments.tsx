@@ -1,0 +1,316 @@
+/**
+ * Comments for every kit (KitCommon 1.0, CM-C): Tessera's `CommentsPanel`, `CommentThread` and
+ * `CommentMarker` connected to the kit's `comment.*` commands and the host.
+ *
+ * - The threads are what `comment.list` answers (KitModel M23): `[{ id, anchor, resolved,
+ *   orphaned?, comments: [{ id, author, name?, body, created, edited? }] }]`, or `{ threads: [...] }`,
+ *   read again after every change of the document.
+ * - The actions run the common commands: `comment.add` (`body`, `anchor`; without `anchor` the
+ *   selection), `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`,
+ *   `comment.move`, `comment.goto`. The person's identity is the host's (`document.comments`'s `me`
+ *   and `name`, CM-C5): a command whose schema takes `author` and `name` gets them.
+ * - A host that keeps threads itself (`comment-anchors`) has them marked too (`hostThreads`), new
+ *   threads go to it as the `comment.create` service, and a press on one of its markers tells it
+ *   (`comments/activated`).
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { MessageSquareIcon } from '@kition/tessera/icons/react'
+import { Button, ICON_STROKE, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
+import type { KitCommentAnchor, KitShownThread } from '@kition/kit-ui-protocol'
+import { useKitEditor } from './editor'
+import { useUi } from './uiContext'
+
+/** A comment anchor (CM-C3): the same structure as the protocol's and KDM's. */
+export type CommentAnchor = KitCommentAnchor
+
+export type CommentsOptions = {
+  /**
+   * The anchor of the selection, for the label of a new thread's field and for a host that keeps
+   * threads (its `comment.create` needs one); `null` when nothing is selected. Without it a new
+   * thread goes on the selection the engine knows (`comment.add` without `anchor`).
+   */
+  selectionAnchor?: () => CommentAnchor | null | Promise<CommentAnchor | null>
+  /** The marker variant of an anchor (CM-C8): `pin` for points and objects (the default), `range` for text, `cell` for cells. */
+  markerVariant?: (anchor: CommentAnchor) => CommentMarkerProps['variant']
+  /** When a comment was written, for people; Tessera's `formatCommentTime` by default. */
+  formatTime?: (created: string) => string
+}
+
+/** What `useComments` answers: the threads, the person, the actions, and the props of Tessera's comment components. */
+export type CommentsController = {
+  /** The engine lists threads (`comment.list`): the frame shows its comments button and panel. */
+  available: boolean
+  threads: readonly CommentThreadData[]
+  /** The host's own threads to mark (`comments/show`), when it keeps them (`comment-anchors`). */
+  hostThreads: readonly KitShownThread[]
+  /** Open threads: the number on the comments button (CM-C10). */
+  openCount: number
+  me: string | null
+  canComment: boolean
+  /** The comments panel shows (`view.comments`). */
+  shown: boolean
+  setShown: (shown: boolean) => void
+  toggle: () => void
+  selected: string | null
+  /** Selects a thread and shows its anchor (`comment.goto`). */
+  select: (thread: string | null) => void
+  /** Starts a thread on the selection (CM-C7: New Comment, Mod+Alt+M): the panel opens with the new thread's field. */
+  startNew: () => void
+  add: (body: string, anchor?: CommentAnchor) => Promise<void>
+  reply: (thread: string, body: string) => Promise<void>
+  edit: (thread: string, comment: string, body: string) => Promise<void>
+  resolve: (thread: string, resolved: boolean) => Promise<void>
+  remove: (thread: string, comment?: string) => Promise<void>
+  move: (thread: string, anchor: CommentAnchor) => Promise<void>
+  /** Reads the threads again. */
+  refresh: () => void
+  /** `<CommentsPanel {...panelProps} />` (CM-C10). */
+  panelProps: CommentsPanelProps
+  /** `<CommentThread {...threadProps(id)} />` beside its marker (CM-C9); null for a thread not listed. */
+  threadProps: (thread: string) => CommentThreadProps | null
+  /** `<CommentMarker {...markerProps(id)} />` at the thread's anchor (CM-C8), for the kit's threads and the host's. */
+  markerProps: (thread: string) => CommentMarkerProps | null
+}
+
+const NO_THREADS: readonly CommentThreadData[] = []
+const NO_HOST_THREADS: readonly KitShownThread[] = []
+
+const listOf = (answer: unknown): unknown[] => (Array.isArray(answer) ? answer : Array.isArray((answer as { threads?: unknown } | null)?.threads) ? (answer as { threads: unknown[] }).threads : [])
+
+/** The ids of the threads a `comment.list` answer says lost their place (`orphaned: true`, CM-C4). */
+export function orphansOf(answer: unknown): ReadonlySet<string> {
+  return new Set(listOf(answer).flatMap((item) => ((item as { orphaned?: unknown; id?: unknown })?.orphaned === true ? [String((item as { id: unknown }).id)] : [])))
+}
+
+/** The threads of a `comment.list` answer, in Tessera's shape; malformed entries are left out. */
+export function threadsOf(answer: unknown): CommentThreadData[] {
+  const list = listOf(answer)
+  const threads: CommentThreadData[] = []
+  for (const item of list) {
+    const thread = item as { id?: unknown; anchor?: unknown; resolved?: unknown; comments?: unknown }
+    if (typeof thread?.id !== 'string' && typeof thread?.id !== 'number') continue
+    const comments: CommentData[] = []
+    for (const entry of Array.isArray(thread.comments) ? thread.comments : []) {
+      const comment = entry as Record<string, unknown>
+      if (typeof comment?.id !== 'string' && typeof comment?.id !== 'number') continue
+      comments.push({
+        id: String(comment.id),
+        author: typeof comment.author === 'string' ? comment.author : '',
+        ...(typeof comment.name === 'string' && comment.name ? { name: comment.name } : {}),
+        body: typeof comment.body === 'string' ? comment.body : '',
+        created: typeof comment.created === 'string' ? comment.created : '',
+        ...(typeof comment.edited === 'string' ? { edited: comment.edited } : {}),
+      })
+    }
+    const anchor = thread.anchor && typeof thread.anchor === 'object' && !Array.isArray(thread.anchor) ? (thread.anchor as PanelAnchor) : {}
+    threads.push({ id: String(thread.id), anchor, resolved: thread.resolved === true, comments })
+  }
+  return threads
+}
+
+/**
+ * The kit's comments (KitCommon CM-C) for an editor inside `KitEditorProvider`. The editor frame
+ * makes one (its comments button, the panel on the right, Mod+Alt+M) and gives it to the kit with
+ * `useFrameComments()`; a kit calls it itself only without the frame.
+ */
+export function useComments(options: CommentsOptions = {}): CommentsController {
+  const editor = useKitEditor()
+  const ui = useUi()
+  const { host, session, t } = editor
+  const latest = useRef(options)
+  latest.current = options
+  const state = ui.state('command:comment.list')
+  const listed = editor.byId.has('comment.list')
+  const available = listed && !state.hidden
+  const access = host.init?.document?.comments
+  const me = access?.me ?? null
+  const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
+
+  const [threads, setThreads] = useState<readonly CommentThreadData[]>(NO_THREADS)
+  const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
+  const [tick, setTick] = useState(0)
+  const revision = session.change?.revision
+  const query = editor.query
+  useEffect(() => {
+    if (!listed || !session.doc) return undefined
+    let stale = false
+    void query<unknown>('comment.list', {}).then((answer) => {
+      if (stale) return
+      setThreads(answer === null ? NO_THREADS : threadsOf(answer))
+      setOrphans(orphansOf(answer))
+    })
+    return () => {
+      stale = true
+    }
+  }, [listed, query, revision, session.doc, tick])
+  const refresh = useCallback(() => setTick((value) => value + 1), [])
+
+  // A host that keeps threads itself: its threads to mark, the whole list each time.
+  const [hostThreads, setHostThreads] = useState<readonly KitShownThread[]>(NO_HOST_THREADS)
+  const keeps = host.commentAnchors === true
+  useEffect(() => (keeps ? host.onComments((shown) => setHostThreads(shown)) : undefined), [host, keeps])
+
+  const [shown, setShown] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [newThread, setNewThread] = useState<PanelAnchor | null>(null)
+
+  /** Runs a comment command with the host's identity where its schema takes it (CM-C5); a failure is reported. */
+  const run = useCallback(
+    async (id: string, params: Record<string, unknown>) => {
+      const schema = (editor.byId.get(id)?.schema ?? {}) as Record<string, unknown>
+      const who = { ...('author' in schema && me ? { author: me } : {}), ...('name' in schema && access?.name ? { name: access.name } : {}) }
+      try {
+        await session.run(id, { ...params, ...who })
+      } catch (error) {
+        editor.report(t('commandFailed'), error)
+      }
+      setTick((value) => value + 1)
+    },
+    [access?.name, editor, me, session, t],
+  )
+
+  const select = useCallback(
+    (thread: string | null) => {
+      setSelected(thread)
+      if (thread === null) return
+      if (hostThreads.some((item) => item.id === thread)) host.activateComment(thread)
+      else if (editor.byId.has('comment.goto')) void session.run('comment.goto', { id: thread }).catch(() => undefined)
+    },
+    [editor.byId, host, hostThreads, session],
+  )
+
+  const add = useCallback(
+    async (body: string, anchor?: CommentAnchor) => {
+      setNewThread(null)
+      // A host that keeps threads takes new ones as its `comment.create` service, at an anchor.
+      if (keeps && host.hasService('comment.create')) {
+        const at = anchor ?? (await latest.current.selectionAnchor?.()) ?? null
+        if (!at) return
+        try {
+          await host.service('comment.create', { anchor: at, text: body })
+        } catch (error) {
+          editor.report(t('commandFailed'), error)
+        }
+        return
+      }
+      await run('comment.add', { body, ...(anchor && (anchor.ids?.length || anchor.page !== undefined) ? { anchor } : {}) })
+    },
+    [editor, host, keeps, run, t],
+  )
+
+  const startNew = useCallback(() => {
+    if (!canComment) return
+    setShown(true)
+    const known = latest.current.selectionAnchor?.()
+    // The field shows at once; the selection's label follows when the kit answers it.
+    setNewThread({})
+    void Promise.resolve(known).then((anchor) => {
+      if (anchor) setNewThread((current) => (current ? (anchor as PanelAnchor) : current))
+    })
+  }, [canComment])
+
+  const reply = useCallback((thread: string, body: string) => run('comment.reply', { id: thread, body }), [run])
+  const edit = useCallback((thread: string, comment: string, body: string) => run('comment.edit', { id: thread, comment, body }), [run])
+  const resolve = useCallback((thread: string, resolved: boolean) => run('comment.resolve', { id: thread, resolved }), [run])
+  const remove = useCallback((thread: string, comment?: string) => run('comment.delete', { id: thread, ...(comment ? { comment } : {}) }), [run])
+  const move = useCallback((thread: string, anchor: CommentAnchor) => run('comment.move', { id: thread, anchor }), [run])
+
+  const formatTime = options.formatTime
+  // A thread whose place is gone (CM-C4): the engine says so, or its anchor names no place any more.
+  const orphaned = useCallback((thread: CommentThreadData) => orphans.has(thread.id) || !(thread.anchor.ids?.length || thread.anchor.page !== undefined), [orphans])
+  const panelProps = useMemo<CommentsPanelProps>(
+    () => ({
+      threads,
+      me,
+      canComment,
+      selected,
+      onSelect: (thread) => select(thread),
+      ...(canComment ? { onNew: startNew } : {}),
+      newThread,
+      onAdd: (anchor, body) => {
+        const { ids, ...rest } = anchor
+        void add(body, { ...rest, ...(ids ? { ids: [...ids] } : {}) })
+      },
+      onCancelNew: () => setNewThread(null),
+      onReply: (thread, body) => void reply(thread, body),
+      ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string) => void edit(thread, comment, body) } : {}),
+      onDelete: (thread, comment) => void remove(thread, comment),
+      onResolve: (thread, resolved) => void resolve(thread, resolved),
+      isOrphaned: orphaned,
+      ...(formatTime ? { formatTime } : {}),
+      testId: `${editor.testId}-comments-panel`,
+    }),
+    [add, canComment, edit, editor.byId, editor.testId, formatTime, me, newThread, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+  )
+
+  const threadProps = useCallback(
+    (id: string): CommentThreadProps | null => {
+      const thread = threads.find((item) => item.id === id)
+      if (!thread) return null
+      return {
+        thread,
+        me,
+        canComment,
+        selected: selected === id,
+        autoFocus: true,
+        onReply: (body) => void reply(id, body),
+        ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string) => void edit(id, comment, body) } : {}),
+        onDelete: (comment) => void remove(id, comment),
+        onResolve: (resolved) => void resolve(id, resolved),
+        onClose: () => setSelected(null),
+        orphaned: orphaned(thread),
+        ...(formatTime ? { formatTime } : {}),
+        testId: `${editor.testId}-comment-thread`,
+      }
+    },
+    [canComment, edit, editor.byId, editor.testId, formatTime, me, orphaned, remove, reply, resolve, selected, threads],
+  )
+
+  const markerProps = useCallback(
+    (id: string): CommentMarkerProps | null => {
+      const own = threads.find((item) => item.id === id)
+      const kept = own ? null : hostThreads.find((item) => item.id === id)
+      if (!own && !kept) return null
+      const anchor = (own?.anchor ?? kept?.anchor ?? {}) as CommentAnchor
+      const first = own?.comments[0]
+      return {
+        variant: latest.current.markerVariant?.(anchor) ?? 'pin',
+        ...(first ? { name: first.name ?? first.author } : {}),
+        ...(kept && kept.count > 1 ? { count: kept.count } : {}),
+        resolved: own ? own.resolved : kept!.resolved,
+        selected: selected === id,
+        onPress: () => {
+          setShown(true)
+          select(id)
+        },
+        testId: `${editor.testId}-comment-marker-${id}`,
+      }
+    },
+    [editor.testId, hostThreads, select, selected, threads],
+  )
+
+  const openCount = threads.filter((thread) => !thread.resolved).length
+  const toggle = useCallback(() => setShown((value) => !value), [])
+  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
+}
+
+export const FrameCommentsContext = createContext<CommentsController | null>(null)
+
+/** The editor frame's comments (its `useComments`), for the kit's markers and threads beside them; `null` outside an `EditorFrame`. */
+export function useFrameComments(): CommentsController | null {
+  return useContext(FrameCommentsContext)
+}
+
+/** The comments button of the top bar (CM-C10): the icon `message-square`, "Comments" and the number of open threads; it toggles the panel. */
+export function CommentsButton({ comments, testId }: { comments: Pick<CommentsController, 'shown' | 'toggle' | 'openCount'>; testId?: string }) {
+  const editor = useKitEditor()
+  const state = useUi().state('command:view.comments')
+  if (state.hidden) return null
+  const label = editor.t('commonComments')
+  return (
+    <Button variant="ghost" aria-label={label} title={label} aria-pressed={comments.shown} disabled={state.disabled} onClick={comments.toggle} data-testid={testId ?? `${editor.testId}-comments`} data-kit-ui-id="command:view.comments">
+      <MessageSquareIcon size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      {comments.openCount > 0 ? <span className="kui-comments-count">{comments.openCount}</span> : null}
+    </Button>
+  )
+}
