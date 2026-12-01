@@ -1,21 +1,18 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { TypeIcon as Type } from '@kition/tessera/icons/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CommandButton, CommandGroupButtons, CommandTab, KitEditorProvider, ToolButton, type KitEditor, type KitTools } from '../editor'
+import { CommandButton, CommandTab, KitEditorProvider, ToolButton, type KitEditor, type KitTools } from '../editor'
 import { RibbonButton, RibbonFitContext, RibbonGroup } from '@kition/tessera/ui'
 import { DrawingFormatGroup, DrawingInsertGroup } from '../drawing'
-import { ChartInsertMenu } from '../chart'
 import { InkGroup } from '../ink'
 import { EMPTY_UI_CONFIG, type UiConfig } from '../uiConfig'
 import { createUiStore } from '../uiStore'
 import type { KitCommand } from '../engine/kitModule'
-import { EditorFrame, FrameChrome, ribbonFitAt, ribbonFitSteps, useFrameDisplay, useFrameMode, type EditorFrameProps } from './EditorFrame'
-import { catalogTabs, commandMenuTabs, type FrameTab } from './menus'
-import type { KitDisplay } from './modes'
+import { EditorFrame, ribbonFitAt, ribbonFitSteps, useFrameDisplay, useFrameMode, type EditorFrameProps } from './EditorFrame'
+import { catalogTabs, type FrameTab } from './menus'
+import type { DisplayMode } from './modes'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -57,11 +54,11 @@ function render(node: ReactNode) {
   act(() => root.render(node))
 }
 
-function fakeEditor({ config = {}, display = 'line', readOnly = false, agent = false }: { config?: Partial<UiConfig>; display?: KitDisplay | null; readOnly?: boolean; agent?: boolean } = {}) {
+function fakeEditor({ config = {}, display = 'classic', readOnly = false }: { config?: Partial<UiConfig>; display?: DisplayMode | null; readOnly?: boolean } = {}) {
   const ui = createUiStore({ ...EMPTY_UI_CONFIG, ...config }, null, () => undefined)
   return {
     session: { doc: { info: { canUndo: true, canRedo: false, dirty: false, revision: 1 } }, dirty: false, saving: false, editedBy: null },
-    host: { ui, kit: { id: 'kit.test', version: '1' }, display, readOnly, init: { locale: 'en-US', capabilities: agent ? ['agent'] : [], document: { path: 'a' } }, declaration: null, peer: { handle() {} }, openAgent: vi.fn() },
+    host: { ui, kit: { id: 'kit.test', version: '1' }, display, readOnly, init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: null, peer: { handle() {} }, openAgent: vi.fn() },
     commands: COMMANDS,
     canUndo: true,
     canRedo: false,
@@ -119,27 +116,31 @@ function frame(editor: KitEditor, tabs: readonly FrameTab[] = [HOME, VIEW], prop
 const app = () => document.querySelector('.kui-app') as HTMLElement
 const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const click = (element: Element | null) => act(() => void element?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-const press = (init: KeyboardEventInit) => act(() => void app().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })))
 const labels = (selector: string) => [...document.querySelectorAll(`${selector} button[aria-label]`)].map((button) => button.getAttribute('aria-label'))
 
 describe('EditorFrame modes', () => {
   it("opens in the kit's default mode and keeps the person's choice per kit", () => {
-    render(frame(fakeEditor({ display: 'line' })))
-    expect(app().dataset.mode).toBe('line')
-    expect(labels('.kui-line-inline')).toEqual(['Paste'])
-    // The chevron's name is the editor's string ("More: Clipboard").
-    expect(byTestId('kui-line-more-Clipboard')?.getAttribute('aria-label')).toBe('lineMore')
+    render(frame(fakeEditor({ display: 'menus' })))
+    expect(app().dataset.mode).toBe('menus')
     click(byTestId('k-mode'))
     click(byTestId('k-mode-classic'))
     expect(app().dataset.mode).toBe('classic')
     expect(labels('.kui-ribbon-panel')).toEqual(['Paste', 'Cut', 'x'])
     expect(localStorage.getItem('kui.mode.kit.test')).toBe('classic')
     act(() => roots.pop()?.unmount())
-    render(frame(fakeEditor({ display: 'line' })))
+    render(frame(fakeEditor({ display: 'menus' })))
     expect(app().dataset.mode).toBe('classic')
   })
 
+  it('opens in Classic when neither the person, the host nor the kit names a mode, and offers two', () => {
+    render(frame(fakeEditor({ display: null })))
+    expect(app().dataset.mode).toBe('classic')
+    click(byTestId('k-mode'))
+    expect([...document.querySelectorAll('.kui-popover [data-testid^="k-mode-"]')].map((item) => item.getAttribute('data-testid'))).toEqual(['k-mode-menus', 'k-mode-classic'])
+  })
+
   it('offers only the modes the host allows, and opens in its preset', () => {
+    // A stored value that names no mode (Single line, which is gone) is not a choice.
     localStorage.setItem('kui.mode.kit.test', 'line')
     render(frame(fakeEditor({ config: { modes: { allowed: ['menus', 'classic'], default: 'classic' } } })))
     expect(app().dataset.mode).toBe('classic')
@@ -153,19 +154,17 @@ describe('EditorFrame modes', () => {
     act(() => roots.pop()?.unmount())
     render(frame(fakeEditor({ config: { hide: ['action:mode'] } })))
     expect(byTestId('k-mode')).toBeNull()
-    press({ key: '\\', code: 'Backslash', metaKey: true, ctrlKey: true })
-    expect(app().dataset.mode).toBe('line')
   })
 
   it('steps down to fit the window and back, marking the step on the mode button', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-    render(frame(fakeEditor({ display: 'line' })))
+    render(frame(fakeEditor({ display: 'classic' })))
     resizeFrame(600)
     expect(app().dataset.mode).toBe('menus')
-    expect(app().dataset.chosenMode).toBe('line')
+    expect(app().dataset.chosenMode).toBe('classic')
     expect(byTestId('k-mode')?.dataset.stepped).toBe('true')
     resizeFrame(1024)
-    expect(app().dataset.mode).toBe('line')
+    expect(app().dataset.mode).toBe('classic')
     expect(byTestId('k-mode')?.dataset.stepped).toBeUndefined()
   })
 })
@@ -174,7 +173,7 @@ describe('EditorFrame tabs', () => {
   it('opens a ribbon tab as a drop-down panel and a menu tab as a menu in Menus', () => {
     const editor = fakeEditor({ display: 'menus' })
     render(frame(editor, [HOME, ...EDIT_MENU]))
-    expect(document.querySelector('.kui-line-panel, .kui-ribbon-body')).toBeNull()
+    expect(document.querySelector('.kui-ribbon-body')).toBeNull()
     click(byTestId('ribbon-tab-home'))
     expect(labels('[data-testid="ribbon-drop-home"]')).toEqual(['Paste', 'Cut', 'x'])
     click(byTestId('k-cmd-x'))
@@ -226,7 +225,7 @@ describe('EditorFrame tabs', () => {
     expect(byTestId('ribbon-tab-view')).toBeNull()
     act(() => roots.pop()?.unmount())
     render(frame(fakeEditor({ config: { hide: ['tab:*'] } })))
-    expect(document.querySelector('.kui-line-panel')).toBeNull()
+    expect(document.querySelector('.kui-ribbon-body')).toBeNull()
   })
 
   it('shows a fade and a scroll button on a Menus bar wider than the window, so cut menus stay reachable', () => {
@@ -254,7 +253,7 @@ describe('EditorFrame tabs', () => {
 
   it('watches the tab strip with one observer across renders, so a render during a resize does not observe it again (WebKit ResizeObserver loop)', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-    render(frame(fakeEditor({ display: 'line' })))
+    render(frame(fakeEditor({ display: 'classic' })))
     const watching = () => observers.filter(({ target }) => target.classList.contains('kui-frame-tabs')).length
     const before = watching()
     expect(before).toBeGreaterThan(0)
@@ -277,7 +276,7 @@ describe('EditorFrame tabs', () => {
     })
     try {
       const onTab = vi.fn()
-      render(frame(fakeEditor({ display: 'line' }), [HOME, INSERT, FORMAT, VIEW], { tab: 'home', onTab }))
+      render(frame(fakeEditor({ display: 'classic' }), [HOME, INSERT, FORMAT, VIEW], { tab: 'home', onTab }))
       const shown = (id: string) => !(byTestId(`ribbon-tab-${id}`) as HTMLElement).hidden
       expect(['home', 'insert', 'format', 'view'].map(shown)).toEqual([true, true, false, false])
       expect(byTestId('tabs-scroll-end')).toBeNull()
@@ -289,7 +288,7 @@ describe('EditorFrame tabs', () => {
       expect(onTab).toHaveBeenCalledWith('view')
       // The selected tab always shows, in its place among the tabs, even when it was cut.
       act(() => roots.pop()?.unmount())
-      render(frame(fakeEditor({ display: 'line' }), [HOME, INSERT, FORMAT, VIEW], { tab: 'view', onTab }))
+      render(frame(fakeEditor({ display: 'classic' }), [HOME, INSERT, FORMAT, VIEW], { tab: 'view', onTab }))
       expect(['home', 'insert', 'format', 'view'].map(shown)).toEqual([true, false, false, true])
       // A bar that holds every tab draws no More button.
       clientWidth.mockImplementation(function (this: HTMLElement) {
@@ -307,7 +306,7 @@ describe('EditorFrame tabs', () => {
   })
 
   it('shows only viewing tabs in a read-only document, opens it in Menus, and draws no rail', () => {
-    render(frame(fakeEditor({ display: 'line', readOnly: true }), [HOME, VIEW], { rail: <div data-testid="rail" /> }))
+    render(frame(fakeEditor({ display: 'classic', readOnly: true }), [HOME, VIEW], { rail: <div data-testid="rail" /> }))
     expect(app().dataset.mode).toBe('menus')
     expect(app().dataset.viewOnly).toBe('true')
     expect(byTestId('ribbon-tab-home')).toBeNull()
@@ -316,50 +315,8 @@ describe('EditorFrame tabs', () => {
   })
 })
 
-describe('EditorFrame Focus and touch', () => {
-  it('enters Focus with Cmd+\\, keeping only the body and the Focus bar, and leaves with Escape or Exit', () => {
-    const editor = fakeEditor({ display: 'line', agent: true })
-    render(frame(editor, [HOME], { rail: <div data-testid="rail" />, panels: <div data-testid="panels" />, status: <span data-testid="status" /> }))
-    press({ key: '\\', code: 'Backslash', metaKey: true, ctrlKey: true })
-    expect(app().dataset.mode).toBe('focus')
-    expect([byTestId('k-top-bar'), byTestId('rail'), byTestId('panels'), byTestId('status')]).toEqual([null, null, null, null])
-    expect(byTestId('k-focus-bar')).not.toBeNull()
-    expect(byTestId('k-focus-ask')).not.toBeNull()
-    expect(byTestId('body')).not.toBeNull()
-    click(byTestId('k-focus-undo'))
-    expect(editor.run).toHaveBeenCalledWith('edit.undo', {})
-    press({ key: 'Escape' })
-    expect(app().dataset.mode).toBe('line')
-    click(byTestId('k-mode'))
-    click(byTestId('k-mode-focus'))
-    expect(app().dataset.mode).toBe('focus')
-    click(byTestId('k-focus-exit'))
-    expect(app().dataset.mode).toBe('line')
-    expect(localStorage.getItem('kui.mode.kit.test')).toBeNull()
-  })
-
-  it('names Exit focus and its key in the Focus bar, and shows the bar in full on entering Focus before it fades', () => {
-    vi.useFakeTimers()
-    try {
-      render(frame(fakeEditor({ display: 'line' })))
-      click(byTestId('k-mode'))
-      click(byTestId('k-mode-focus'))
-      const exit = byTestId('k-focus-exit')
-      expect(exit?.textContent).toContain('exitFocus')
-      expect(exit?.querySelector('kbd')?.textContent).toBe('Esc')
-      expect(byTestId('k-focus-bar')?.hasAttribute('data-fresh')).toBe(true)
-      act(() => {
-        vi.advanceTimersByTime(4000)
-      })
-      expect(byTestId('k-focus-bar')?.hasAttribute('data-fresh')).toBe(false)
-      const css = readFileSync(join(__dirname, '..', 'styles.css'), 'utf8')
-      expect(css).toMatch(/\.kui-focus-bar\[data-fresh\][^{]*\{[^}]*opacity:\s*1/)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it("hides the kit's own bars in FrameChrome in Focus, wherever they sit, and tells the kit the shown mode", () => {
+describe('EditorFrame touch and the shown mode', () => {
+  it('tells the kit the shown mode through useFrameMode, and null outside a frame', () => {
     const seen: Array<string | null> = []
     function Probe() {
       seen.push(useFrameMode())
@@ -368,116 +325,20 @@ describe('EditorFrame Focus and touch', () => {
     render(
       <KitEditorProvider editor={fakeEditor({ display: 'classic' })}>
         <EditorFrame tabs={[HOME]}>
-          <FrameChrome>
-            <div data-testid="formula-bar" />
-          </FrameChrome>
           <div data-testid="body" />
           <Probe />
-          <FrameChrome>
-            <div data-testid="sheet-tabs" />
-          </FrameChrome>
         </EditorFrame>
       </KitEditorProvider>,
     )
-    expect([byTestId('formula-bar'), byTestId('sheet-tabs')].every(Boolean)).toBe(true)
     expect(seen.at(-1)).toBe('classic')
     click(byTestId('k-mode'))
-    click(byTestId('k-mode-focus'))
-    expect(app().dataset.mode).toBe('focus')
-    expect([byTestId('formula-bar'), byTestId('sheet-tabs')]).toEqual([null, null])
-    expect(byTestId('body')).not.toBeNull()
-    expect(seen.at(-1)).toBe('focus')
-    press({ key: 'Escape' })
-    expect(byTestId('sheet-tabs')).not.toBeNull()
-  })
-
-  it('draws FrameChrome outside a frame, where useFrameMode is null', () => {
-    let mode: string | null = 'unset'
-    function Probe() {
-      mode = useFrameMode()
-      return null
-    }
-    render(
-      <FrameChrome>
-        <div data-testid="bar" />
-        <Probe />
-      </FrameChrome>,
-    )
-    expect(byTestId('bar')).not.toBeNull()
-    expect(mode).toBeNull()
-  })
-
-  it('keeps the keyboard in the frame when Focus is entered and left with its buttons', () => {
-    render(frame(fakeEditor({ display: 'line' })))
-    click(byTestId('k-mode'))
-    const row = byTestId('k-mode-focus') as HTMLElement
-    row.focus()
-    click(row)
-    expect(app().dataset.mode).toBe('focus')
-    // The pressed row is gone; the frame holds the focus, so Escape reaches it.
-    expect(app().contains(document.activeElement)).toBe(true)
-    act(() => void document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-    expect(app().dataset.mode).toBe('line')
-    press({ key: '\\', code: 'Backslash', metaKey: true, ctrlKey: true })
-    const exit = byTestId('k-focus-exit') as HTMLElement
-    exit.focus()
-    click(exit)
-    expect(app().dataset.mode).toBe('line')
-    expect(document.activeElement).toBe(byTestId('k-mode'))
-  })
-
-  it("gives Escape in Focus to the kit first, and leaves Focus only on an Escape nothing took", () => {
-    // The text tool takes one Escape (it ends the text it was taking), then has nothing to cancel.
-    let taking = true
-    const toolKey = vi.fn((event: React.KeyboardEvent) => {
-      if (taking) event.preventDefault()
-      taking = false
-    })
-    render(
-      <KitEditorProvider editor={fakeEditor({ display: 'line' })}>
-        <EditorFrame tabs={[HOME]}>
-          <textarea className="kui-text-sink" data-testid="sink" onKeyDown={toolKey} />
-        </EditorFrame>
-      </KitEditorProvider>,
-    )
-    const sink = byTestId('sink') as HTMLTextAreaElement
-    const key = (init: KeyboardEventInit) => act(() => void sink.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })))
-    key({ key: '\\', code: 'Backslash', metaKey: true, ctrlKey: true })
-    expect(app().dataset.mode).toBe('focus')
-    key({ key: 'Escape' })
-    expect(toolKey).toHaveBeenCalledTimes(1)
-    expect(app().dataset.mode).toBe('focus')
-    key({ key: 'Escape' })
-    expect(toolKey).toHaveBeenCalledTimes(2)
-    expect(app().dataset.mode).toBe('line')
-  })
-
-  it("takes Mod+\\ in a field, leaves Mod+Shift+F to the kit (Find), and labels the shortcut for the platform", () => {
-    render(frame(fakeEditor({ display: 'line' }), [HOME], { options: <input data-testid="field" /> }))
-    const field = byTestId('field') as HTMLInputElement
-    const key = (init: KeyboardEventInit) => act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })))
-    key({ key: '\\', code: 'Backslash', metaKey: true, ctrlKey: true })
-    expect(app().dataset.mode).toBe('focus')
+    click(byTestId('k-mode-menus'))
+    expect(app().dataset.mode).toBe('menus')
+    expect(seen.at(-1)).toBe('menus')
     act(() => roots.pop()?.unmount())
-    render(frame(fakeEditor({ display: 'line' })))
-    click(byTestId('k-mode'))
-    expect(byTestId('k-mode-focus')?.querySelector('kbd')?.textContent).toBe('Ctrl+\\')
-    press({ key: 'F', code: 'KeyF', metaKey: true, ctrlKey: true, shiftKey: true })
-    expect(app().dataset.mode).toBe('line')
-  })
-
-  it('floats the Focus bar at the bottom, faint until hovered or focused, off the content at the top', () => {
-    const css = readFileSync(join(__dirname, '..', 'styles.css'), 'utf8')
-    const rule = (selector: string) => {
-      const at = css.indexOf(`${selector} {`)
-      expect(at).toBeGreaterThan(-1)
-      return css.slice(at, css.indexOf('}', at))
-    }
-    const bar = rule('.kui-focus-bar')
-    expect(bar).toMatch(/bottom:\s*12px/)
-    expect(bar).not.toMatch(/\btop:/)
-    expect(bar).toMatch(/opacity:\s*0?\.45;/)
-    expect(rule('.kui-focus-bar:is(:hover, :focus-within)')).toMatch(/opacity:\s*1/)
+    seen.length = 0
+    render(<Probe />)
+    expect(seen.at(-1)).toBeNull()
   })
 
   it('sizes for touch on a coarse pointer', () => {
@@ -487,18 +348,17 @@ describe('EditorFrame Focus and touch', () => {
   })
 })
 
-describe('EditorFrame Single line content', () => {
-  const lineFrame = (tabs: readonly FrameTab[], editor: KitEditor = fakeEditor({ display: 'line' }), tools: KitTools | null = null) => (
+describe('EditorFrame ribbon content', () => {
+  const classicFrame = (tabs: readonly FrameTab[], editor: KitEditor = fakeEditor({ display: 'classic' }), tools: KitTools | null = null) => (
     <KitEditorProvider editor={editor} tools={tools}>
       <EditorFrame tabs={tabs}>
         <div />
       </EditorFrame>
     </KitEditorProvider>
   )
-  const inline = () => [...document.querySelectorAll('.kui-line-inline button')].map((button) => [button.getAttribute('aria-label'), button.textContent])
 
   it("runs a command button through the kit's own entry point, and names a tool button's test id", () => {
-    const editor = fakeEditor({ display: 'line' })
+    const editor = fakeEditor({ display: 'classic' })
     const onRun = vi.fn()
     const tools = { active: 'pen', select: vi.fn(), tools: [] } as unknown as KitTools
     const tab: FrameTab = {
@@ -506,12 +366,12 @@ describe('EditorFrame Single line content', () => {
       label: 'Home',
       ribbon: (
         <RibbonGroup label="Edit">
-          <CommandButton command="x" onRun={onRun} primary />
-          <ToolButton tool="pen" label="Pen" testId="k-home-pen" primary />
+          <CommandButton command="x" onRun={onRun} />
+          <ToolButton tool="pen" label="Pen" testId="k-home-pen" />
         </RibbonGroup>
       ),
     }
-    render(lineFrame([tab], editor, tools))
+    render(classicFrame([tab], editor, tools))
     click(byTestId('k-cmd-x'))
     expect(onRun).toHaveBeenCalledWith('x')
     expect(editor.run).not.toHaveBeenCalled()
@@ -521,38 +381,7 @@ describe('EditorFrame Single line content', () => {
     expect(tools.select).toHaveBeenCalledWith('pen')
   })
 
-  it("shows a command tab's primary commands inline, as icons when they have one", () => {
-    render(lineFrame([{ id: 'edit', label: 'Edit', ribbon: <CommandTab menu="Edit" primary={['edit.undo', 'edit.paste']} /> }]))
-    // edit.undo reads its verb "undo", edit.paste "paste": icons alone.
-    expect(inline()).toEqual([
-      ['edit.undo', ''],
-      ['edit.paste', ''],
-    ])
-  })
-
-  it('labels an inline command whose icon is only the fallback', () => {
-    render(lineFrame([{ id: 'home', label: 'Home', ribbon: <CommandTab menu="Home" primary={['x']} /> }]))
-    // `x` matches no verb, object, or word: the neutral fallback, so the label shows.
-    expect(inline()).toEqual([['x', 'x']])
-  })
-
-  it("shows a hand-made group's engine buttons inline only where listed", () => {
-    const tab: FrameTab = {
-      id: 'home',
-      label: 'Home',
-      ribbon: (
-        <RibbonGroup label="Edit">
-          <CommandGroupButtons path="Edit" primary={['edit.redo']} />
-        </RibbonGroup>
-      ),
-    }
-    render(lineFrame([tab]))
-    expect(inline()).toEqual([['edit.redo', '']])
-    click(byTestId('kui-line-more-Edit'))
-    expect(labels('[data-testid="kui-line-popover-Edit"]')).toEqual(['edit.undo', 'edit.redo', 'edit.paste'])
-  })
-
-  it("shows a menu tab's primary rows and actions inline in its generated ribbon", () => {
+  it("runs a menu tab's kit rows from its generated ribbon", () => {
     const onSelect = vi.fn()
     const onKitCommand = vi.fn()
     const tabs = catalogTabs(
@@ -562,19 +391,11 @@ describe('EditorFrame Single line content', () => {
         { path: ['Edit', 'More'], label: 'Clear', command: 'kit:clear' },
         { path: ['Edit', 'More'], label: 'Keep', command: 'kit:keep' },
       ],
-      { primary: { Edit: ['edit.paste', 'kit:clear'] }, before: { Edit: [{ label: 'Download', onSelect, testId: 'k-download', primary: true }] }, onKitCommand },
+      { before: { Edit: [{ label: 'Download', onSelect, testId: 'k-download' }] }, onKitCommand },
     )
-    render(lineFrame(tabs))
-    // A primary row the top bar does not draw (Redo here was one; X6 leaves it to the top bar).
-    expect(labels('.kui-line-inline')).toEqual(['Download', 'Paste', 'Clear'])
-    click(document.querySelector('.kui-line-inline [data-kit-ui-id="control:clear"]'))
+    render(classicFrame(tabs))
+    click(document.querySelector('.kui-ribbon-panel [data-kit-ui-id="control:clear"]'))
     expect(onKitCommand).toHaveBeenCalledWith('kit:clear')
-  })
-
-  it('passes a primary list through commandMenuTabs', () => {
-    const tabs = commandMenuTabs(COMMANDS, { order: ['Edit', 'Home'], primary: { Edit: ['edit.paste'] } })
-    expect(tabs.find((tab) => tab.id === 'Edit')?.menu?.primary).toEqual(['edit.paste'])
-    expect(tabs.find((tab) => tab.id === 'Home')?.menu?.primary).toBeUndefined()
   })
 
   it('gives every shared group and every group built from commands an icon, which it shows when collapsed', () => {
@@ -596,34 +417,6 @@ describe('EditorFrame Single line content', () => {
     expect(groups.length).toBeGreaterThanOrEqual(5)
     // Each collapsed group's button: the group's icon, then the chevron.
     for (const group of groups) expect([group.dataset.ribbonGroup, group.querySelectorAll('button svg').length]).toEqual([group.dataset.ribbonGroup, 2])
-  })
-
-  it("marks the shared groups' main items for Single line's row", () => {
-    const editor = fakeEditor({ display: 'line' })
-    // The groups ask the engine for the pen and the shape's state; it answers nothing here.
-    Object.assign(editor, { query: vi.fn(async () => null) })
-    Object.assign(editor.session as object, { change: { revision: 1 } })
-    const tab: FrameTab = {
-      id: 'insert',
-      label: 'Insert',
-      ribbon: (
-        <>
-          <DrawingInsertGroup testId="k-drawing" merge="Edit" primary={['edit.paste']} />
-          <RibbonGroup label="Charts">
-            <ChartInsertMenu testId="k-chart" primary />
-          </RibbonGroup>
-          <InkGroup testId="k-ink" />
-          <DrawingFormatGroup ids={['1', '2']} testId="k-format" />
-        </>
-      ),
-    }
-    render(lineFrame([tab], editor))
-    const ids = [...document.querySelectorAll('.kui-line-inline [data-testid]')].map((element) => element.getAttribute('data-testid'))
-    expect(ids).toEqual(
-      expect.arrayContaining(['k-drawing-shapes', 'k-drawing-text-box', 'k-cmd-edit.paste', 'k-chart-insert', 'k-ink-select', 'k-ink-pen', 'k-ink-pencil', 'k-ink-highlighter', 'k-ink-eraser', 'k-ink-color', 'k-ink-weight', 'k-format-fill', 'k-format-outline', 'k-format-bring', 'k-format-send', 'k-format-group']),
-    )
-    expect(ids).not.toContain('k-cmd-edit.undo')
-    expect(ids).not.toContain('k-format-effects')
   })
 })
 
@@ -672,27 +465,29 @@ describe('EditorFrame display mode fit', () => {
       render(frame(fakeEditor({ display: 'classic' }), [HOME, VIEW], { defaultTab: 'home' }))
       resizeFrame(740)
       expect(app().dataset.chosenMode).toBe('classic')
-      expect(app().dataset.mode).toBe('line')
+      expect(app().dataset.mode).toBe('menus')
     } finally {
       restore()
     }
   })
 
-  it("lays a menu tab's command grid out as one row in Single line, so no primary button falls outside the row", () => {
-    render(frame(fakeEditor({ display: 'line' }), catalogTabs([{ path: ['Edit'], label: 'Paste', command: 'edit.paste' }])))
-    expect(document.querySelector('.kui-line-inline .kui-command-grid')).not.toBeNull()
-    const css = readFileSync(join(__dirname, '..', 'styles.css'), 'utf8')
-    expect(css).toMatch(/\.kui-line-inline \.kui-command-grid\s*\{[^}]*display:\s*contents/)
-  })
-
   it("gives a menu tab's generated groups their first row's icon, which a collapsed group shows", () => {
-    render(frame(fakeEditor({ display: 'line' }), catalogTabs([
-      { path: ['Edit'], label: 'Paste', command: 'edit.paste' },
-      ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ path: ['Edit'], label: id, command: `edit.${id}` })),
-      { path: ['Edit', 'More'], label: 'Special', command: 'edit.special' },
-    ])))
-    // The group's own icon, then the chevron.
-    expect(byTestId('kui-line-group-menu:Edit/More')?.querySelectorAll('svg').length).toBe(2)
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    // Two groups: 1000 px whole, 760 collapsed; the ribbon has 800.
+    const restore = ribbonRoom(800)
+    try {
+      render(frame(fakeEditor({ display: 'classic' }), catalogTabs([
+        { path: ['Edit'], label: 'Paste', command: 'edit.paste' },
+        ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ path: ['Edit'], label: id, command: `edit.${id}` })),
+        { path: ['Edit', 'More'], label: 'Special', command: 'edit.special' },
+      ])))
+      resizeFrame(800)
+      expect(app().dataset.mode).toBe('classic')
+      // The group's own icon, then the chevron.
+      expect(byTestId('kui-ribbon-collapsed-menu:Edit/More')?.querySelectorAll('svg').length).toBe(2)
+    } finally {
+      restore()
+    }
   })
 
   it('starts the ribbon again from whole when its groups change size by anything but its own steps (the styles arriving)', () => {
@@ -742,40 +537,28 @@ describe('EditorFrame display mode fit', () => {
     expect(byTestId('ribbon-tab-File')?.getAttribute('aria-selected')).toBe('false')
   })
 
-  it("shows a menu tab's first rows in Single line's row when the kit names none, and only its named ones otherwise", () => {
-    const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ path: ['Edit'], label: id, command: `edit.${id}` }))
-    render(frame(fakeEditor({ display: 'line' }), catalogTabs(rows)))
-    expect(labels('.kui-line-inline')).toEqual(['a', 'b', 'c', 'd', 'e'])
-    act(() => roots.pop()?.unmount())
-    render(frame(fakeEditor({ display: 'line' }), catalogTabs(rows, { primary: { Edit: ['edit.g'] } })))
-    expect(labels('.kui-line-inline')).toEqual(['g'])
-  })
-
-  it('offers only Focus in a frame without tabs, where the other modes draw the same', () => {
+  it('shows Menus and no mode control in a frame without tabs, where both modes draw the same', () => {
     render(frame(fakeEditor({ display: 'classic' }), []))
     expect(app().dataset.mode).toBe('menus')
-    const button = byTestId('k-mode-focus')
-    expect(button?.getAttribute('aria-label')).toBe('mode_focus (Ctrl+\\)')
     expect(byTestId('k-mode')).toBeNull()
-    click(button)
-    expect(app().dataset.mode).toBe('focus')
+    expect(document.querySelector('.kui-mode-button, [data-kit-ui-id="action:mode"]')).toBeNull()
   })
 
-  it("lets a kit's own command enter and leave Focus through useFrameDisplay", () => {
-    function ShowHideUi() {
+  it("lets a kit's own command choose the mode through useFrameDisplay", () => {
+    function ShowHideRibbon() {
       const display = useFrameDisplay()
-      return <button type="button" data-testid="show-hide" onClick={() => display?.toggleFocus()} />
+      return <button type="button" data-testid="show-hide" onClick={() => display?.choose(display.chosen === 'classic' ? 'menus' : 'classic')} />
     }
     render(
-      <KitEditorProvider editor={fakeEditor({ display: 'line' })}>
+      <KitEditorProvider editor={fakeEditor({ display: 'classic' })}>
         <EditorFrame tabs={[HOME]}>
-          <ShowHideUi />
+          <ShowHideRibbon />
         </EditorFrame>
       </KitEditorProvider>,
     )
     click(byTestId('show-hide'))
-    expect(app().dataset.mode).toBe('focus')
+    expect(app().dataset.mode).toBe('menus')
     click(byTestId('show-hide'))
-    expect(app().dataset.mode).toBe('line')
+    expect(app().dataset.mode).toBe('classic')
   })
 })

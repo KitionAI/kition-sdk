@@ -1208,7 +1208,7 @@ function fileAddress(sessionId, path) {
 * Opens a session's file in a Kition tab, in the sidebar (`sidebar`) or as a live window the
 * person watches (`live`): a small floating window at the top right where it fits, else in the
 * sidebar; the keyboard stays where the person had it. Opened in the sidebar, a file in a live
-* window leaves it for the full editor: the window's page is in the editor's Focus display mode.
+* window leaves it for the full editor: the window's page shows the editor in Menus only.
 */
 function openInSidebar(sessionId, path, destination = "sidebar") {
 	const sidebar = environment.sidebar;

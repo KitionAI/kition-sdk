@@ -27,13 +27,13 @@ function resize(frame: number, panel: number, content: number) {
 function Harness() {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const fit = useStepDown(root, 'line', 'home', DISPLAY_MODES)
+  const fit = useStepDown(root, 'classic', 'home', DISPLAY_MODES)
   useLayoutEffect(() => {
-    if (fit.effective === 'line') fit.measure('line', panel.current)
+    if (fit.effective === 'classic') fit.measure(panel.current)
   })
   return (
     <div ref={root} data-role="frame" data-effective={fit.effective}>
-      {fit.effective === 'line' ? <div ref={panel} data-role="panel" /> : null}
+      {fit.effective === 'classic' ? <div ref={panel} data-role="panel" /> : null}
     </div>
   )
 }
@@ -74,18 +74,18 @@ describe('useStepDown', () => {
     act(() => root!.render(<Harness />))
     // Fits at a fractional width: no need is recorded from the rounded clientWidth.
     resize(1023.5, 900, 900)
-    expect(effective()).toBe('line')
+    expect(effective()).toBe('classic')
     // A narrower frame where the row still fits: no step-down.
     resize(950.25, 830, 830)
-    expect(effective()).toBe('line')
+    expect(effective()).toBe('classic')
     // The row overflows by 100 px: it needs 1051 px and steps down to Menus.
     resize(951, 831, 931)
     expect(effective()).toBe('menus')
     resize(1000, 880, 880)
     expect(effective()).toBe('menus')
-    // Wide enough again: back to Single line, where the row fits.
+    // Wide enough again: back to Classic, where the row fits.
     resize(1100, 980, 931)
-    expect(effective()).toBe('line')
+    expect(effective()).toBe('classic')
   })
 })
 

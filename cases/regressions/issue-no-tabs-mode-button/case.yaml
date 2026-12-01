@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-no-tabs-mode-button
 feature: sdk.editor.display-modes
 intent: >-
-  An editor without tabs offers only Focus from its mode button, as Menus, Single line, and Classic draw the same there. Table's mode menu offered three modes that all looked alike.
+  An editor without tabs shows Menus and no mode button, as Menus and Classic draw the same there. Table's mode menu offered modes that all looked alike.
 layer: gate
 source:
   kind: probe
@@ -11,7 +11,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/frame/EditorFrame.test.tsx, -t, "offers only Focus in a frame without tabs"]
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/frame/EditorFrame.test.tsx, -t, "shows Menus and no mode control in a frame without tabs"]
 expected:
   - actual: out:exec
     compare: exit

@@ -190,9 +190,16 @@ describe('the agent', () => {
 describe('display modes', () => {
   it('keeps the allowed modes and the default, dropping what is not a mode', () => {
     const warnings: string[] = []
-    const parsed = parseUiConfig({ modes: { allowed: ['menus', 'ribbon', 'focus'], default: 'line' } }, (message) => warnings.push(message))
-    expect(parsed.modes).toEqual({ allowed: ['menus', 'focus'], default: 'line' })
+    const parsed = parseUiConfig({ modes: { allowed: ['menus', 'ribbon', 'classic'], default: 'classic' } }, (message) => warnings.push(message))
+    expect(parsed.modes).toEqual({ allowed: ['menus', 'classic'], default: 'classic' })
     expect(warnings).toEqual(['ui.modes.allowed: "ribbon" is not a display mode'])
+  })
+
+  it('knows only Menus and Classic: Single line and Focus are not modes', () => {
+    const warnings: string[] = []
+    const parsed = parseUiConfig({ modes: { allowed: ['line', 'menus', 'focus'], default: 'line' } }, (message) => warnings.push(message))
+    expect(parsed.modes).toEqual({ allowed: ['menus'], default: null })
+    expect(warnings).toEqual(['ui.modes.allowed: "line" is not a display mode', 'ui.modes.allowed: "focus" is not a display mode', 'ui.modes.default: "line" is not a display mode'])
   })
 
   it('allows every mode when the list is absent, empty, or not a list', () => {

@@ -427,8 +427,8 @@
           "description": "The kit draws its editor (embedded, over the Kit UI protocol), platform K8. There is no host-drawn mode (\"host\")."
         },
         "display": {
-          "enum": ["menus", "line", "classic"],
-          "description": "The editor's default display mode (platform U5c): menus, a single line of commands, or the classic ribbon. Focus is entered, never a default."
+          "enum": ["menus", "classic"],
+          "description": "The editor's default display mode (platform U5c): menus, or the classic ribbon."
         },
         "entry": {
           "type": "string",

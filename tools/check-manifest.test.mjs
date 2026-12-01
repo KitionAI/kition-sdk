@@ -43,11 +43,11 @@ describe('check-manifest ui.brand', () => {
 
 describe('check-manifest ui.display', () => {
   it('accepts a default display mode', () => {
-    for (const display of ['menus', 'line', 'classic']) expect(check({ display }).code).toBe(0)
+    for (const display of ['menus', 'classic']) expect(check({ display }).code).toBe(0)
   })
 
-  it('refuses Focus or an unknown mode as the default (platform U5c)', () => {
-    for (const display of ['focus', 'ribbon']) {
+  it('refuses anything but Menus or Classic as the default, Single line and Focus included (platform U5c)', () => {
+    for (const display of ['line', 'focus', 'ribbon']) {
       const result = check({ display })
       expect(result.code).toBe(1)
       expect(result.out).toContain('ui.display')

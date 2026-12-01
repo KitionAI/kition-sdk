@@ -30,7 +30,7 @@ import {
   type KitWatermark,
 } from '@kition/kit-ui-protocol'
 import { brandTokens, validBrand, type KitBrand } from './brand'
-import { validDisplay, type KitDisplay } from './frame/modes'
+import { validDisplay, type DisplayMode } from './frame/modes'
 import type { KitHost } from './engine/kitHost'
 import { createFilesClient, type KitFilesClient } from './files'
 import { createHostActionsClient, type KitHostActionsClient } from './hostActions'
@@ -90,7 +90,7 @@ export type HostConnection = {
   /** The kit, as it named itself to `connectHost`: its id keys the person's display mode. */
   kit: { id: string; version: string }
   /** The kit's default display mode, from its kit.json `ui.display` (platform U5c); null when it names none. */
-  display: KitDisplay | null
+  display: DisplayMode | null
   /** The kit's declared elements; null when it does not honor UI configuration. */
   declaration: KitUiDeclaration | null
   /**

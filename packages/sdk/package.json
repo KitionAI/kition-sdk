@@ -198,10 +198,6 @@
       "types": "./dist/types/kit-dev-host/src/modeSmoke.d.mts",
       "import": "./dist/lib/kit-dev-host/modeSmoke.mjs"
     },
-    "./dev-host/line-row": {
-      "types": "./dist/types/kit-dev-host/src/lineRow.d.mts",
-      "import": "./dist/lib/kit-dev-host/lineRow.mjs"
-    },
     "./dev-host/watch-page": {
       "types": "./dist/types/kit-dev-host/src/watchPage.d.mts",
       "import": "./dist/lib/kit-dev-host/watchPage.mjs"

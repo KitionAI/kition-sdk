@@ -55,10 +55,9 @@ export type KitUiHostButton = {
 
 /**
  * The editor's display modes (section 9): `menus` (tabs open as drop-down menus, no command
- * area), `line` (one row of the selected tab's main commands), `classic` (the full ribbon), and
- * `focus` (no chrome but a small floating bar).
+ * area) and `classic` (the selected tab's full ribbon).
  */
-export type KitDisplayMode = 'menus' | 'line' | 'classic' | 'focus'
+export type KitDisplayMode = 'menus' | 'classic'
 
 /** What the host hides, disables, and adds, and what the person hid (protocol section 9). */
 export type KitUiConfig = {

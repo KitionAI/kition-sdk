@@ -49,12 +49,10 @@ describe('checkUiIds', () => {
     expect(problems[0]).toContain('id="bare"')
   })
 
-  it('passes the structural buttons: ribbon scrolling and Single line chevrons', async () => {
+  it('passes the structural buttons: ribbon scrolling', async () => {
     document.body.innerHTML = `
-      <div class="kui-line">
+      <div class="kui-ribbon-body">
         <button class="kui-ribbon-scroll" data-side="end">></button>
-        <div class="kui-line-group"><button class="kui-line-more">v</button></div>
-        <div class="kui-line-group"><button class="kui-ribbon-button kui-line-collapsed">Font</button></div>
         <button id="bare">Bold</button>
       </div>`
     const problems = await checkUiIds(frame, ELEMENTS)

@@ -392,8 +392,8 @@ test('review cards: the first edit of a file not open runs live in the live wind
   expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer-input') ?? false)).toBe(true)
   expect(fs.readFileSync(file, 'utf8')).toContain(CARD_EDIT)
   // The live window is small and floats at the top right; the conversation keeps its width (the
-  // sidebar does not open), and the editor shows the document in its Focus display mode, without
-  // the ribbon (the page is under its narrow width).
+  // sidebar does not open), and the editor shows the document in its Menus display mode only, without
+  // the ribbon or a mode button (the page is under its narrow width).
   const live = page.locator('[data-kition-live]').last()
   await expect(live).toBeVisible()
   const composerBox = (await page.locator('[data-composer-input]').first().boundingBox())!
@@ -402,14 +402,14 @@ test('review cards: the first edit of a file not open runs live in the live wind
   expect(windowBox.width).toBeLessThan(480)
   expect(windowBox.x + windowBox.width).toBeGreaterThan(1500 - 40)
   const watched = pageFrame(page, 'notes/cards.md')!
-  await expect(watched.locator('.kui-focus-bar')).toBeVisible()
-  await expect(watched.locator('.kui-ribbon-tabs, .kui-menu-nav')).toHaveCount(0)
+  await expect(watched.locator('.kui-app')).toHaveAttribute('data-mode', 'menus')
+  await expect(watched.locator('.kui-ribbon-tabs, .kui-ribbon-body, .kui-mode-button')).toHaveCount(0)
   await page.screenshot({ path: path.join(shots, 'dsh-card-live.png') })
   // Its Open in editor button: the full editor in the sidebar, the window gone.
   await live.locator('[data-kition-card-action="open-editor"]').dispatchEvent('click')
   await expect(page.locator('[data-kition-live]')).toHaveCount(0)
   await expect.poll(() => pageFrame(page, 'notes/cards.md')?.url() ?? '', { timeout: 30_000 }).not.toContain('focus=no')
-  await expect(pageFrame(page, 'notes/cards.md')!.locator('.kui-focus-bar')).toHaveCount(0, { timeout: 30_000 })
+  await expect(pageFrame(page, 'notes/cards.md')!.locator('.kui-mode-button')).toHaveCount(1, { timeout: 30_000 })
   await page.screenshot({ path: path.join(shots, 'dsh-card-live-opened.png') })
   // Its card's Open, a real click: the file in the sidebar.
   await card(page, 'notes/cards.md').locator('[data-kition-card-action="open"]').click()

@@ -325,10 +325,10 @@ export function resolveLink(link: KitLinkRef, from: string, files: ReadonlySet<s
   return created ? { path: created, exists: false } : null
 }
 
-const DISPLAY_MODES: readonly KitDisplayMode[] = ['menus', 'line', 'classic', 'focus']
+const DISPLAY_MODES: readonly KitDisplayMode[] = ['menus', 'classic']
 
 /**
- * The `ui.modes` for a `?modes=` list (`classic`, `menus,focus`): only those allowed, the first the
+ * The `ui.modes` for a `?modes=` list (`classic`, `menus,classic`): only those allowed, the first the
  * default; nothing without one. A name that is not a display mode is dropped, with a warning.
  */
 export function modesInit(param: string | null): KitUiConfig['modes'] {

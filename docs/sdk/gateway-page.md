@@ -48,7 +48,7 @@ The page shows a state instead of the editor when it cannot open the file, and t
 `missing` (no such file), `unreachable` (the gateway does not answer, or the page's session ended),
 `failed` (the kit could not open the file; `detail` says why). Each but `no-kit` offers to try again.
 
-Below 480 CSS pixels wide the editor opens in its Focus display mode (its toolbars clip otherwise).
+Below 480 CSS pixels wide the editor shows only its Menus display mode, without a mode button (a ribbon clips otherwise).
 
 ## Credentials
 

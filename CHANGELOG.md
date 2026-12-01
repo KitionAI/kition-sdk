@@ -9,6 +9,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `.kui-ribbon-gallery-item` (were `.kui-gallery` and `.kui-gallery-item`, the class names of
   Tessera's Gallery, which they clipped to 60 px high and 92 px wide). A kit that undid those rules
   for Tessera's Gallery can drop its overrides.
+- Kit editors have two display modes, Menus and Classic (`KitDisplayMode` is `'menus' |
+  'classic'`); Single line (`line`) and Focus (`focus`, Cmd+\) are gone, with the Focus bar, its
+  strings and styles. Without a choice of the person, the host or the kit the editor opens in
+  Classic (a read-only document in Menus), and Classic that does not fit steps down to Menus. A
+  stored, configured or declared `line` or `focus` is not a mode. `kit.json` `ui.display` is
+  `menus` or `classic`. A frame without tabs shows no mode button. Removed from
+  `@kition/sdk/editor`: `FrameChrome`, `EditorFrameProps.focusTool`, the `FocusTool` type,
+  `LINE_MIN_WIDTH` (now `CLASSIC_MIN_WIDTH`), the `KitDisplay` type (use `DisplayMode`),
+  `DisplayModeState`'s `focus`, `toggleFocus` and `exitFocus`, and the Single line row's `primary`
+  lists and marks (`CommandTab`, `CommandGroupButtons`, `DrawingInsertGroup`, `ChartInsertMenu`,
+  `RibbonMenu` with its `lineLabel`, `MenuTree`, `MenuAction`, `catalogTabs` options). Removed from
+  the dev host: `@kition/sdk/dev-host/line-row` and `runModeSmoke`'s `line` option. The gateway's
+  editor page shows Menus only below 480 px.
 
 ## 0.1.0
 

@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-11-30"
+updated: "2026-12-01"
 gate_budget_s: 600
 features:
   - id: sdk.agent.close-completion
@@ -785,12 +785,12 @@ features:
       - regressions/issue-tab-strip-observer-churn
     since: "2026-11-16"
   - id: sdk.editor.display-modes
-    title: The editor frame's display modes (Menus, Single line, Classic, Focus); Focus names its way out and Escape cancels in the kit first; Classic's ribbon gives way before the frame steps down; Single line is never one button
+    title: The editor frame's two display modes (Menus and Classic, chosen from the mode button's menu; Classic when nothing names one, Menus for a read-only document or a frame without tabs); Classic's ribbon gives way before the frame steps down to Menus
     dimension: [function]
     priority: P1
     status: has
     paths:
-      - packages/kit-editor/src/frame/FocusBar.tsx
+      - packages/kit-editor/src/frame/modes.ts
       - packages/kit-editor/src/frame/EditorFrame.tsx
       - packages/kit-editor/src/frame/MenuRibbon.tsx
       - packages/kit-editor/src/frame/ModeButton.tsx
@@ -799,16 +799,12 @@ features:
       - packages/kit-editor/src/styles.css
       - packages/kit-editor/src/frame/EditorFrame.test.tsx
       - packages/kit-dev-host/src/modeSmoke.mjs
-      - packages/kit-dev-host/src/lineRow.mjs
       - packages/kit-editor/src/engine/engineTools.ts
       - packages/kit-editor/src/engine/KitCanvas.tsx
     cases:
       - regressions/issue-classic-steps-down
       - regressions/issue-collapsed-group-no-icon
       - regressions/issue-escape-keeps-held-gesture
-      - regressions/issue-focus-escape-kit-first
-      - regressions/issue-focus-exit-hidden
-      - regressions/issue-line-command-grid
       - regressions/issue-line-row-one-button
       - regressions/issue-no-tabs-mode-button
       - regressions/issue-ribbon-repeats-undo
@@ -920,7 +916,7 @@ features:
       - regressions/issue-agent-cube-guide
     since: "2026-11-16"
   - id: sdk.agent.dsh-plugin
-    title: "The DeepSeek Harness plugin @kition/dsh-kits installs with dsh plugin add (DeepSeek Harness 0.2.2-rc.5 web and headless, Desktop 0.2.2-rc.2 through the app's CLI or its Plugins page) and brings its own kition: it depends on @kition/cli at its own version, whose platform package's kition it runs (KITION_BIN first; a system kition only with the gateway command; why there is none, when a platform has no package, optional dependencies were left out or the plugin was added from a folder); it uses no gateway of another kition version: a kit file opens in its kit's editor (kition gateway's editor page) in the right sidebar, as a tab type for Kition-only extensions and under Open with (or first, as the person sets) for those DeepSeek Harness previews, a kit's view-only formats read-only (the kit index naming the kit before it is installed), behind DeepSeek Harness's own login on a same-origin /kition/ proxy that serves only its sessions' workspaces; the tab (Kition's and DeepSeek Harness's preview alike) shows unsaved edits and the agent's drafts and asks before closing unsaved (in a dialog of the page; leaving the web UI asks once, at the top, and no page keeps Desktop from closing), follows the theme and language, and hands DeepSeek Harness its shortcuts; the host module runs one gateway per workspace and registers the kits' tools and resources so each session's calls reach its own folder's gateway, live in an open editor, a setup tool while kition is missing, the tools listed again when kition appears or changes; each turn's kit edits are projected from the session log into review cards at the turn's tail (Open, Review in the sidebar's tab, the person's Merge, Discard and Merge and overwrite, recorded with the workspace so every browser shows them), the host announces an agent's edit of a file not open and waits, bounded, for a live window to open its editor, so the first edit runs live too (the live window: small and floating at the top right, the conversation keeping its width, its editor in Focus without the ribbon, an Open in editor button for the full editor in the sidebar; it opens once the turn wrote into a file, not for a file only created), and the person's settings live on the plugin's page; plus an editing skill per published kit and the person's draft review"
+    title: "The DeepSeek Harness plugin @kition/dsh-kits installs with dsh plugin add (DeepSeek Harness 0.2.2-rc.5 web and headless, Desktop 0.2.2-rc.2 through the app's CLI or its Plugins page) and brings its own kition: it depends on @kition/cli at its own version, whose platform package's kition it runs (KITION_BIN first; a system kition only with the gateway command; why there is none, when a platform has no package, optional dependencies were left out or the plugin was added from a folder); it uses no gateway of another kition version: a kit file opens in its kit's editor (kition gateway's editor page) in the right sidebar, as a tab type for Kition-only extensions and under Open with (or first, as the person sets) for those DeepSeek Harness previews, a kit's view-only formats read-only (the kit index naming the kit before it is installed), behind DeepSeek Harness's own login on a same-origin /kition/ proxy that serves only its sessions' workspaces; the tab (Kition's and DeepSeek Harness's preview alike) shows unsaved edits and the agent's drafts and asks before closing unsaved (in a dialog of the page; leaving the web UI asks once, at the top, and no page keeps Desktop from closing), follows the theme and language, and hands DeepSeek Harness its shortcuts; the host module runs one gateway per workspace and registers the kits' tools and resources so each session's calls reach its own folder's gateway, live in an open editor, a setup tool while kition is missing, the tools listed again when kition appears or changes; each turn's kit edits are projected from the session log into review cards at the turn's tail (Open, Review in the sidebar's tab, the person's Merge, Discard and Merge and overwrite, recorded with the workspace so every browser shows them), the host announces an agent's edit of a file not open and waits, bounded, for a live window to open its editor, so the first edit runs live too (the live window: small and floating at the top right, the conversation keeping its width, its editor in Menus only, without the ribbon, an Open in editor button for the full editor in the sidebar; it opens once the turn wrote into a file, not for a file only created), and the person's settings live on the plugin's page; plus an editing skill per published kit and the person's draft review"
     dimension: [ai, platform, security, collab]
     priority: P1
     status: partial
@@ -2282,7 +2278,7 @@ features:
       - sdk.gateway.editor-packages/serve
     since: "2026-11-19"
   - id: sdk.gateway.page
-    title: "kition gateway serves an editor page (/page/?path=<file>) that opens one workspace file in its kit's own editor over the Kit UI protocol (host read, stamp, version-checked atomic write, replicas, KitFiles, theme, locale, shortcuts, Focus mode when narrow) and is the Kit AI bridge's window for it (kit/documents with the kit's capabilities; kit/call including version, changes and premise; reconnecting), under any proxy prefix with the proxy's token or opened directly through a one-time signed bootstrap traded for a page session; it shows why it cannot open a file, installs a missing editor with its progress, asks before unsaved edits are lost unless a framing host asks itself (closing=host), and speaks a postMessage protocol with a framing host"
+    title: "kition gateway serves an editor page (/page/?path=<file>) that opens one workspace file in its kit's own editor over the Kit UI protocol (host read, stamp, version-checked atomic write, replicas, KitFiles, theme, locale, shortcuts, Menus only when narrow) and is the Kit AI bridge's window for it (kit/documents with the kit's capabilities; kit/call including version, changes and premise; reconnecting), under any proxy prefix with the proxy's token or opened directly through a one-time signed bootstrap traded for a page session; it shows why it cannot open a file, installs a missing editor with its progress, asks before unsaved edits are lost unless a framing host asks itself (closing=host), and speaks a postMessage protocol with a framing host"
     dimension: [platform, ai, security]
     priority: P1
     status: partial
@@ -2384,7 +2380,7 @@ features:
       - regressions/issue-reported-view-is-drawn-view
     since: "2026-11-26"
   - id: sdk.editor.pages-by-hand
-    title: "The editor keeps up with a hand on pages: an agent's read that changes nothing leaves the change counter (and the person's selection) alone; a Cmd shortcut the list calls disabled asks the engine while the list may be behind it; a primary RibbonMenu's menu draws in Single line; a tool's hover can answer its cursor; a wheel over HTML on the canvas scrolls the document; a key the page's body holds reaches the keyboard's home; the kit can say what Fit fits; the tool types are exported"
+    title: "The editor keeps up with a hand on pages: an agent's read that changes nothing leaves the change counter (and the person's selection) alone; a Cmd shortcut the list calls disabled asks the engine while the list may be behind it; a tool's hover can answer its cursor; a wheel over HTML on the canvas scrolls the document; a key the page's body holds reaches the keyboard's home; the kit can say what Fit fits; the tool types are exported"
     dimension: [function]
     priority: P1
     status: has
@@ -2405,7 +2401,6 @@ features:
     cases:
       - regressions/issue-agent-read-keeps-change
       - regressions/issue-cmd-shortcut-behind-list
-      - regressions/issue-line-primary-menu-rows
       - sdk.editor.pages-by-hand/tools-wheel-keyboard
     since: "2026-11-27"
   - id: sdk.editor.sheet-by-hand

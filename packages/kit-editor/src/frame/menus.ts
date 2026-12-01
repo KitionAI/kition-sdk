@@ -10,8 +10,8 @@ import { commandMenuTree } from '../editor'
 import type { KitCommand } from '../engine/kitModule'
 import type { MenuRow } from '../uiCatalog'
 
-/** A row a kit adds at the top of a menu tab (Layout's Templates…): a menu item, and a button in the tab's generated ribbon; `primary` shows that button in Single line's row. */
-export type MenuAction = { label: string; icon?: IconComponent; onSelect: () => void; testId?: string; primary?: boolean }
+/** A row a kit adds at the top of a menu tab (Layout's Templates…): a menu item, and a button in the tab's generated ribbon. */
+export type MenuAction = { label: string; icon?: IconComponent; onSelect: () => void; testId?: string }
 
 /** A menu tab's content: its catalog rows (every path starts with the tab's menu) and how they run. */
 export type MenuTree = {
@@ -25,12 +25,10 @@ export type MenuTree = {
   /** Check marks for rows that toggle. */
   checked?: (command: string) => boolean | undefined
   before?: readonly MenuAction[]
-  /** The row commands (engine ids, and `kit:` rows with their prefix) the generated ribbon shows in Single line's row. */
-  primary?: readonly string[]
 }
 
 /**
- * A command area. `ribbon` draws in Single line and Classic (and in Menus as a drop-down panel);
+ * A command area. `ribbon` draws in Classic (and in Menus as a drop-down panel);
  * `menu` draws in Menus as a drop-down menu, and becomes the ribbon (a command grid) when there is
  * no `ribbon`. `view` keeps the tab in a read-only document.
  */
@@ -48,8 +46,6 @@ export type MenuTabOptions = Pick<MenuTree, 'hidden' | 'onKitCommand' | 'onComma
   view?: readonly string[]
   /** Actions at the top of a menu, by menu name. */
   before?: Readonly<Record<string, readonly MenuAction[]>>
-  /** The row commands Single line's row shows, by menu name (see `MenuTree.primary`). */
-  primary?: Readonly<Record<string, readonly string[]>>
 }
 
 const split = new WeakMap<readonly MenuRow[], Map<string, MenuRow[]>>()
@@ -72,8 +68,8 @@ function byMenu(catalog: readonly MenuRow[]) {
 }
 
 /** A menu catalog's top-level menus as tabs (a ported app's menu bar). */
-export function catalogTabs(catalog: readonly MenuRow[], { phrase = (english) => english, view = [], before = {}, primary = {}, ...run }: MenuTabOptions = {}): FrameTab[] {
-  return [...byMenu(catalog)].map(([label, rows]) => ({ id: label, label: phrase(label), view: view.includes(label), menu: { rows, before: before[label], primary: primary[label], ...run } }))
+export function catalogTabs(catalog: readonly MenuRow[], { phrase = (english) => english, view = [], before = {}, ...run }: MenuTabOptions = {}): FrameTab[] {
+  return [...byMenu(catalog)].map(([label, rows]) => ({ id: label, label: phrase(label), view: view.includes(label), menu: { rows, before: before[label], ...run } }))
 }
 
 const commandRows = new WeakMap<readonly KitCommand[], Map<string, MenuRow[]>>()

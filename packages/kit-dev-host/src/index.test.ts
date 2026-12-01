@@ -38,23 +38,24 @@ const alice: KitPeerPresence = { principal: 'p1', name: 'Alice', color: '#d4456b
 describe('startDevHost', () => {
   it('with ?modes= allows only those display modes and opens in the first', async () => {
     expect(modesInit('classic')).toEqual({ allowed: ['classic'], default: 'classic' })
-    expect(modesInit('menus, focus')).toEqual({ allowed: ['menus', 'focus'], default: 'menus' })
+    expect(modesInit('menus, classic')).toEqual({ allowed: ['menus', 'classic'], default: 'menus' })
     expect(modesInit(null)).toBeUndefined()
     expect(modesInit('')).toBeUndefined()
-    // An unknown name is dropped, with a warning.
+    // An unknown name is dropped, with a warning: Single line and Focus are not modes.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    expect(modesInit('clasic,line')).toEqual({ allowed: ['line'], default: 'line' })
+    expect(modesInit('clasic,menus')).toEqual({ allowed: ['menus'], default: 'menus' })
     expect(modesInit('ribbon')).toBeUndefined()
-    expect(warn).toHaveBeenCalledTimes(2)
+    expect(modesInit('line,focus')).toBeUndefined()
+    expect(warn).toHaveBeenCalledTimes(4)
     expect(String(warn.mock.calls[0]![0])).toContain('clasic')
     warn.mockRestore()
-    page('?modes=classic,focus')
+    page('?modes=classic,menus')
     startDevHost()
     await window.devHost.open('a.test', new ArrayBuffer(1))
-    expect(mounted.calls[0]!.options.ui?.modes).toEqual({ allowed: ['classic', 'focus'], default: 'classic' })
+    expect(mounted.calls[0]!.options.ui?.modes).toEqual({ allowed: ['classic', 'menus'], default: 'classic' })
     // A configuration applied later keeps the page's modes unless it names its own.
     window.devHost.configure({ hide: ['menu:Help'] })
-    expect(mounted.calls[0]!.connection.configure).toHaveBeenLastCalledWith(expect.objectContaining({ modes: { allowed: ['classic', 'focus'], default: 'classic' } }))
+    expect(mounted.calls[0]!.connection.configure).toHaveBeenLastCalledWith(expect.objectContaining({ modes: { allowed: ['classic', 'menus'], default: 'classic' } }))
   })
 
   it('keeps every document/schema the editor sends, and serves no presence by default', async () => {

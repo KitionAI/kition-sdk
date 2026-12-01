@@ -7,8 +7,8 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsLeftIcon as ChevronsLeft, ChevronsRightIcon as ChevronsRight, EllipsisIcon as MoreHorizontal, Redo2Icon as Redo2, SaveIcon as Save, SparklesIcon as Sparkles, Undo2Icon as Undo2, type IconComponent } from '@kition/tessera/icons/react'
 import { matchesShortcut, type KitUiElement } from '@kition/kit-ui-protocol'
-import { Button, ICON_STROKE, IconButton, MenuButton, MenuItem, MenuSeparator, menuKeyDown, OverflowStrip, RibbonButton, RibbonFitContext, FULL_RIBBON_FIT, RibbonGroup, RibbonItem, RibbonPresentationContext, StatusBar, lineSize, StatusSpacer, Toaster, ZoomControl, toast, StringsProvider, type RibbonButtonProps } from '@kition/tessera/ui'
-import { COMMAND_FALLBACK_ICON, commandIcon, toolIcon } from './toolIcons'
+import { Button, ICON_STROKE, IconButton, MenuButton, MenuItem, MenuSeparator, menuKeyDown, OverflowStrip, RibbonButton, RibbonFitContext, FULL_RIBBON_FIT, RibbonGroup, StatusBar, lineSize, StatusSpacer, Toaster, ZoomControl, toast, StringsProvider, type RibbonButtonProps } from '@kition/tessera/ui'
+import { commandIcon, toolIcon } from './toolIcons'
 import { CommandDialog, needsParams, type CommandDialogOptions } from './CommandDialog'
 import { fileParams, pickFileParam, runWithFiles, type KitFileParam } from './fileParams'
 import { TextSink } from './TextSink'
@@ -280,12 +280,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     modeButton: 'Display mode: {mode}',
     modeStepped: 'Display mode: {mode} (showing {shown} to fit the window)',
     mode_menus: 'Menus',
-    mode_line: 'Single line',
     mode_classic: 'Classic',
-    mode_focus: 'Focus',
-    focusBar: 'Focus',
-    exitFocus: 'Exit focus',
-    lineMore: 'More: {group}',
   },
   'zh-CN': {
     undo: '撤销',
@@ -528,12 +523,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     modeButton: '显示模式：{mode}',
     modeStepped: '显示模式：{mode}（为适应窗口，显示为{shown}）',
     mode_menus: '菜单',
-    mode_line: '单行',
     mode_classic: '经典',
-    mode_focus: '专注',
-    focusBar: '专注',
-    exitFocus: '退出专注',
-    lineMore: '更多：{group}',
   },
 }
 
@@ -578,7 +568,7 @@ export type KitEditorOptions = {
   /**
    * The kit's own undo history, when it is more than its engine's: an editor that keeps steps of
    * its own next to its engine's has steps in both. The frame's Undo and Redo
-   * (buttons, menus, shortcuts, the Focus bar) then show and run this history instead of the
+   * (buttons, menus, shortcuts) then show and run this history instead of the
    * engine's `edit.undo` and `edit.redo`, still under the host's configuration.
    */
   history?: KitHistory
@@ -1004,32 +994,23 @@ export function ToolButton({ tool, testId: ownTestId, ...props }: Omit<RibbonBut
   )
 }
 
-/**
- * A ribbon button that opens a menu (a split button's arrow, a gallery); `primary` shows it in
- * Single line's row (its icon alone unless `lineLabel`), and its open menu's rows with it: the row
- * draws only controls under a primary item, so the whole menu is under one.
- */
-export function RibbonMenu({ icon, label, size = 'small', children, disabled, swatch, testId, primary, lineLabel }: { icon?: IconComponent; label: string; size?: 'large' | 'small' | 'icon'; children: ReactNode; disabled?: boolean; swatch?: string; testId?: string; primary?: boolean; lineLabel?: boolean }) {
-  const presentation = useContext(RibbonPresentationContext)
+/** A ribbon button that opens a menu (a split button's arrow, a gallery). */
+export function RibbonMenu({ icon, label, size = 'small', children, disabled, swatch, testId }: { icon?: IconComponent; label: string; size?: 'large' | 'small' | 'icon'; children: ReactNode; disabled?: boolean; swatch?: string; testId?: string }) {
   const fit = useContext(RibbonFitContext)
-  if (presentation === 'primary' && !primary) return null
-  const shown = lineSize(presentation, size, icon != null, lineLabel, fit.size)
-  const menu = (
+  const shown = lineSize('full', size, icon != null, false, fit.size)
+  return (
     <MenuButton
       trigger={({ toggle, open }) => (
         <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-          <RibbonButton icon={icon} label={label} size={shown} disabled={disabled} pressed={open} swatch={swatch} onClick={toggle} data-testid={testId} primary={primary} lineLabel={lineLabel} />
+          <RibbonButton icon={icon} label={label} size={shown} disabled={disabled} pressed={open} swatch={swatch} onClick={toggle} data-testid={testId} />
           {shown !== 'large' ? <ChevronDown size={11} strokeWidth={ICON_STROKE} aria-hidden="true" style={{ marginLeft: -4, opacity: 0.6 }} onClick={toggle} /> : null}
         </span>
       )}
     >
-      {/* The menu shows whole, whatever the row around its button draws. */}
-      <RibbonPresentationContext.Provider value="full">
-        <RibbonFitContext.Provider value={FULL_RIBBON_FIT}>{children}</RibbonFitContext.Provider>
-      </RibbonPresentationContext.Provider>
+      {/* The menu shows whole, however far the ribbon around its button gave way. */}
+      <RibbonFitContext.Provider value={FULL_RIBBON_FIT}>{children}</RibbonFitContext.Provider>
     </MenuButton>
   )
-  return primary ? <RibbonItem primary>{menu}</RibbonItem> : menu
 }
 
 /**
@@ -1132,23 +1113,16 @@ export function commandsOfGroup(commands: readonly KitCommand[], path: string, t
   return (commandGroups(commands, [menu]).get(group ?? menu)?.items ?? []).filter((command) => !own.has(withoutEllipsis(command.title).toLowerCase()))
 }
 
-/**
- * An engine command's button in a grid built from the engine's menus, with its command icon. In
- * Single line's row it keeps its label while that icon is only the fallback (no word of the
- * command matched one), so the row never shows several identical anonymous glyphs.
- */
-function CommandGridButton({ command, primary }: { command: KitCommand; primary?: boolean }) {
-  const icon = commandIcon(command)
-  return <CommandButton command={command.id} icon={icon} primary={primary} lineLabel={icon === COMMAND_FALLBACK_ICON} />
+/** An engine command's button in a grid built from the engine's menus, with its command icon. */
+function CommandGridButton({ command }: { command: KitCommand }) {
+  return <CommandButton command={command.id} icon={commandIcon(command)} />
 }
 
 /**
  * The engine's commands of the group at `path` as ribbon buttons, for a hand-made group that
  * takes the engine's group of the same name into itself (pair it with `CommandTab`'s `omit`).
- * `primary` lists the commands shown in Single line's row; the row reaches this element only when
- * `primary` is given.
  */
-export function CommandGroupButtons({ path, titles = [], exclude = [], primary = [] }: { path: string; titles?: readonly string[]; exclude?: readonly string[]; primary?: readonly string[] }) {
+export function CommandGroupButtons({ path, titles = [], exclude = [] }: { path: string; titles?: readonly string[]; exclude?: readonly string[] }) {
   const { commands } = useKitEditor()
   const items = commandsOfGroup(
     commands.filter((command) => !exclude.includes(command.id)),
@@ -1159,7 +1133,7 @@ export function CommandGroupButtons({ path, titles = [], exclude = [], primary =
   return (
     <div className="kui-command-grid">
       {items.map((command) => (
-        <CommandGridButton key={command.id} command={command} primary={primary.includes(command.id)} />
+        <CommandGridButton key={command.id} command={command} />
       ))}
     </div>
   )
@@ -1169,10 +1143,9 @@ export function CommandGroupButtons({ path, titles = [], exclude = [], primary =
  * A ribbon tab built from the engine's own command paths (`menu: [tab, group]`), for tabs the
  * editor does not lay out by hand: every command stays reachable, and one that needs values
  * opens its parameters dialog. `label` names a group (the engine's name by default); `omit`
- * leaves out groups a hand-made group already shows (see `CommandGroupButtons`). `primary` lists
- * the commands shown in Single line's row.
+ * leaves out groups a hand-made group already shows (see `CommandGroupButtons`).
  */
-export function CommandTab({ menu, extra = [], exclude = [], omit = [], label, primary = [] }: { menu: string; extra?: string[]; exclude?: string[]; omit?: string[]; label?: (group: string) => string; primary?: readonly string[] }) {
+export function CommandTab({ menu, extra = [], exclude = [], omit = [], label }: { menu: string; extra?: string[]; exclude?: string[]; omit?: string[]; label?: (group: string) => string }) {
   const { commands, phrase } = useKitEditor()
   const groups = commandGroups(
     commands.filter((command) => !exclude.includes(command.id)),
@@ -1185,7 +1158,7 @@ export function CommandTab({ menu, extra = [], exclude = [], omit = [], label, p
         <RibbonGroup key={group} id={`menu:${path}`} label={label ? label(group) : phrase(group)} icon={items[0] ? commandIcon(items[0]) : undefined}>
           <div className="kui-command-grid">
             {items.map((command) => (
-              <CommandGridButton key={command.id} command={command} primary={primary.includes(command.id)} />
+              <CommandGridButton key={command.id} command={command} />
             ))}
           </div>
         </RibbonGroup>
@@ -1410,7 +1383,7 @@ function keyboardLost() {
 }
 
 /**
- * Undo's and Redo's state where the frame draws them (the top bar, the Focus bar): each also
+ * Undo's and Redo's state where the frame draws them (the top bar): each also
  * follows its engine command (hidden with it by the host, disabled when it is denied), and a
  * read-only document offers them only to a commenter (their own comments).
  * @internal
@@ -1498,8 +1471,8 @@ function HideMenu({ x, y, label, testId, onHide, onClose }: { x: number; y: numb
   )
 }
 
-/** What `EditorFrame` gives the shell: its root (for the step-down's width), its modes, its density, and its own keys (Focus). @internal */
-export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: string; chosen: string; touch: boolean; viewOnly: boolean; keyDown: (event: KeyboardEvent<HTMLDivElement>) => boolean; escape: () => boolean }
+/** What `EditorFrame` gives the shell: its root (for the step-down's width), its modes, and its density. @internal */
+export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: string; chosen: string; touch: boolean; viewOnly: boolean }
 
 /**
  * What both shells share: keys, the body, the status bar with zoom, the parameters dialog, the
@@ -1508,9 +1481,6 @@ export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: str
  * in order, to the engine's tool, the editor's own handler, the host buttons' shortcuts (so a
  * host can bind Cmd+S), Cmd+S (unless the host denies Save), zoom, the engine's command
  * shortcuts (except `hiddenCommands`'), and tool letters; none of them fire while typing in a field.
- * The frame's own key (Cmd+\) comes before all of them and works in a field too. Escape in Focus
- * comes after them: the kit's first (a tool, gesture, or selection to cancel, a field), and only
- * an Escape nothing took (left not default-prevented) leaves Focus.
  * @internal
  */
 export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, keyboardHome, zoomKeys = 'frame', ctrlShortcuts = 'control', commandDialog, frame, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState }) {
@@ -1589,25 +1559,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
   /** A dialog's keys are its own: a modal one's all of them, a non-modal one's (`modal={false}`) those pressed in it. */
   const inDialog = (event: KeyboardEvent<HTMLDivElement>) => event.currentTarget.ownerDocument.querySelector('.kui-dialog-backdrop') != null || (event.target instanceof Element && event.target.closest('.kui-dialog') != null)
 
-  // The frame's key (Mod+\, Focus) comes first, in the capture phase: before the text sink gives
-  // the active tool its keys. Mod+\ is no editing key: Focus still toggles from a field.
-  const frameKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!frame || composingKey(event.nativeEvent) || inDialog(event)) return
-    if (frame.keyDown(event)) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-  }
-
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    editorKeyDown(event)
-    // Escape after everything else had it: one the kit, its tool, a command, or a field took does
-    // not leave Focus as well (pointer set: Escape cancels first).
-    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
-    if (frame && plain && event.key === 'Escape' && !event.defaultPrevented && !composingKey(event.nativeEvent) && !inDialog(event) && !isField(event.target) && frame.escape()) event.preventDefault()
-  }
-
-  const editorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A key of a composition is the input method's (Backspace, Enter, Escape, Space, letters):
     // no tool, kit key, host button, shortcut or command takes it.
     if (inDialog(event) || composingKey(event.nativeEvent)) return
@@ -1698,7 +1650,6 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         data-chosen-mode={frame?.chosen}
         data-density={frame?.touch ? 'touch' : undefined}
         data-view-only={frame?.viewOnly || undefined}
-        onKeyDownCapture={frameKeyDown}
         onKeyDown={keyDown}
         tabIndex={-1}
       >

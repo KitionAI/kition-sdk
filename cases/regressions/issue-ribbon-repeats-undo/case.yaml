@@ -3,8 +3,7 @@ id: regressions/issue-ribbon-repeats-undo
 feature: sdk.editor.display-modes
 intent: >-
   A ribbon generated from a menu tab leaves out Undo and Redo, which the top bar draws, and the
-  menu keeps them. Board's and html's Edit ribbons (and their Single line rows) repeated the top
-  bar's Undo and Redo.
+  menu keeps them. Board's and html's Edit ribbons repeated the top bar's Undo and Redo.
 layer: gate
 source:
   kind: probe

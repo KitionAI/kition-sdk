@@ -122,13 +122,12 @@ await page.evaluate((text) => window.devHost.reopenChanged(new TextEncoder().enc
 const still = await page.evaluate(() => window.devHost.history.checkpoints('Notes.md'))
 ```
 
-Five subpaths run in Node:
+Four subpaths run in Node:
 
 - `@kition/sdk/dev-host/vite`: `devHostWorkspace`, the Vite plugin that serves the lent workspace (dev and preview servers).
 
 - `@kition/sdk/dev-host/check-ui-ids`: `checkUiIds`, which checks that every control of the editor carries an element id the editor lists.
 - `@kition/sdk/dev-host/mode-smoke`: `runModeSmoke`, a smoke test of the editor in each display mode. It watches each page it opens with `watchPage`.
-- `@kition/sdk/dev-host/line-row`: `lineRowReport` and `focusBarReport`, what the Single line row and the Focus bar show.
 - `@kition/sdk/dev-host/watch-page`: `watchPage`, which says which step a test was running when its page crashed or was closed under it.
 
 `watchPage(page, { name?, log?, now? })` returns `{ step(label), current, closing(), stop() }`.

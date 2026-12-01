@@ -147,10 +147,11 @@ test('an embedding window hears the page and sets its theme; a narrow pane does 
     const framed = page.frames().find((frame) => frame.url().includes('/kition/page/'))!
     await page.evaluate(() => (document.getElementById('page') as HTMLIFrameElement).contentWindow!.postMessage({ kitionGatewayPage: 1, type: 'theme', theme: 'dark' }, location.origin))
     await expect.poll(() => framed.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
-    // 420 px wide: the editor opened in its Focus mode and its page does not scroll sideways.
+    // 420 px wide: the editor shows Menus only (no ribbon, no mode button) and its page does not scroll sideways.
     const kit = page.frames().find((frame) => frame.url().includes('/kits-ui/'))!
     await expect.poll(() => kit.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true)
-    await expect.poll(() => kit.evaluate(() => document.body.innerText)).toContain('Exit focus')
+    await expect.poll(() => kit.evaluate(() => document.querySelector('.kui-app')?.getAttribute('data-mode') ?? null)).toBe('menus')
+    expect(await kit.evaluate(() => document.querySelectorAll('.kui-ribbon-body, .kui-mode-button').length)).toBe(0)
     await page.screenshot({ path: path.join(shots, 'embedded-narrow-dark.png') })
   } finally {
     proxy.stop()

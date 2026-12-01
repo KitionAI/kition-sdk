@@ -30,20 +30,16 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   with black text and 3:1 on `#1b1e23` and `#323232`. The kit uses it for its primary color
   unless the host's theme says `brand: "host"`.
 - **U5c** A kit MAY declare its editor's default display mode, `ui.display`: `menus` (the
-  tabs open as drop-down menus; no command area), `line` (one row of the selected tab's main
-  commands), or `classic` (the full ribbon). The person changes it and the editor keeps their
-  choice; a host restricts or presets it with the UI configuration's `modes` ([UI protocol](../reference/ui-protocol.md)
-  section 9, display modes). Each kit declares the mode its documents are best worked in:
-  drawing, whiteboard, photo, video, motion, CAD, 3D, and code or page editors default to `menus`
-  (the canvas or source needs the room; their commands are used less often than their tools);
-  document, sheet, slide, PDF, and layout editors to `line`. An editor without tabs (a records
-  table with its own bars) declares none: it shows Menus. Without it, `@kition/sdk/editor` opens
-  in `line`.
-  Focus draws the canvas and a small floating bar only: a kit's own bars (a formula bar, sheet
-  tabs, a notes pane, a command line, rulers, a timeline, a footer) are not drawn there either,
-  and nothing of the kit's sits under the bar. A `@kition/sdk/editor` kit wraps
-  each in `<FrameChrome>`, anywhere inside its `EditorFrame`; `useFrameMode()` returns the mode
-  the frame shows, for anything else a kit draws differently by mode.
+  tabs open as drop-down menus; no command area) or `classic` (the full ribbon). The person
+  changes it and the editor keeps their choice; a host restricts or presets it with the UI
+  configuration's `modes` ([UI protocol](../reference/ui-protocol.md) section 9, display modes).
+  Each kit declares the mode its documents are best worked in: drawing, whiteboard, photo,
+  video, motion, CAD, 3D, and code or page editors default to `menus` (the canvas or source needs
+  the room; their commands are used less often than their tools); document, sheet, slide, PDF,
+  and layout editors to `classic`. An editor without tabs (a records table with its own bars)
+  declares none: it shows Menus. Without it, `@kition/sdk/editor` opens in `classic`; a read-only
+  document opens in `menus`. `useFrameMode()` returns the mode the frame shows, for anything a
+  kit draws differently by mode.
 
 ## Engine tools
 
@@ -89,7 +85,7 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   version only after the worker answered, so an edit made while it waits is still sent.
   `@kition/sdk/editor`'s `WorkerRelay` does this; kits SHOULD use it rather than their own.
 
-- **U10b** *Kit-owned undo.* The frame's Undo and Redo (top bar, Focus bar, Edit menu,
+- **U10b** *Kit-owned undo.* The frame's Undo and Redo (top bar, Edit menu,
   shortcuts) show and run the engine's history unless the kit gives its own: a kit whose
   steps live in more than its engine (a page replica next to the engine's, U10a) passes
   `useKitEditorState`'s `history` option (`KitHistory`: `canUndo`, `canRedo`, `undo`,

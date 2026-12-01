@@ -2,8 +2,8 @@
 
 /**
  * The live window's widest, CSS pixels: under the editor page's narrow width (480, gateway-page
- * `NARROW`), where the page opens the kit's editor in its Focus display mode, the document without
- * the ribbon, side panes and status bar. The window is for watching; its Open in editor button
+ * `NARROW`), where the page shows the kit's editor in its Menus display mode only, the document
+ * under a menu bar, without the ribbon. The window is for watching; its Open in editor button
  * opens the full editor in the sidebar.
  */
 export const LIVE_WIDTH = 440

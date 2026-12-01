@@ -177,7 +177,6 @@ answer `ai/hitTest` gives (section 8).
 | `Cmd+Z`, `Cmd+Shift+Z` | Undo and redo, not during a gesture (`Escape` first) |
 | Middle button drag | Pan |
 | Keys during a gesture | Go to the tool (`busy`); a kit-editor bridge does not apply defaults to them |
-| `Escape` in Focus (display mode) | Goes to the tool and the kit first, as in every other mode: cancel the gesture, leave the group or text, clear the selection, return to the default tool. Only an `Escape` nothing took leaves Focus. A kit that takes an `Escape` MUST mark it taken (DOM `preventDefault()`), and MUST NOT mark one it did nothing with, or the person cannot leave Focus by key |
 
 ### 4.5 Handles, undo, caret, commands, clipboard
 

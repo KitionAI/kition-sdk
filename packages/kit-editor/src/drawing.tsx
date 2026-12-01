@@ -33,10 +33,8 @@ export const DRAWING_WEIGHTS = [0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6]
  * the group (default Illustrations), for a kit whose own Illustrations group sits beside it.
  * `merge` takes the engine's group at that path (`"Insert/Illustrations"`) into this one, less
  * the engine's own Shapes and Text Box; leave that group out of the kit's `CommandTab` (`omit`).
- * `primary` lists the merged engine commands Single line's row shows; Shapes and Text Box always
- * show there.
  */
-export function DrawingInsertGroup({ testId = 'drawing', label, merge, exclude, primary }: { testId?: string; label?: string; merge?: string; exclude?: readonly string[]; primary?: readonly string[] }) {
+export function DrawingInsertGroup({ testId = 'drawing', label, merge, exclude }: { testId?: string; label?: string; merge?: string; exclude?: readonly string[] }) {
   const editor = useKitEditor()
   const { t } = editor
   const disabled = !editor.enabled('drawing.insert')
@@ -47,13 +45,13 @@ export function DrawingInsertGroup({ testId = 'drawing', label, merge, exclude, 
   const shape = (preset: string) => (draws ? void editor.run('ink.shape', { preset }) : insert({ geometry: { preset } }))
   return (
     <RibbonGroup label={label ?? t('drawingIllustrations')} icon={Shapes}>
-      <RibbonMenu icon={Shapes} label={t('drawingShapes')} size="large" disabled={disabled} testId={`${testId}-shapes`} primary>
+      <RibbonMenu icon={Shapes} label={t('drawingShapes')} size="large" disabled={disabled} testId={`${testId}-shapes`}>
         {DRAWING_SHAPES.map((s) => (
           <MenuItem key={s.preset} icon={s.icon} label={t(s.label)} testId={`${testId}-shape-${s.preset}`} onSelect={() => shape(s.preset)} />
         ))}
       </RibbonMenu>
-      <RibbonButton icon={Type} label={t('drawingTextBox')} size="large" disabled={disabled} onClick={() => insert({ kind: 'textBox', text: '' })} data-testid={`${testId}-text-box`} primary />
-      {merge ? <CommandGroupButtons path={merge} titles={MERGED_TITLES} exclude={exclude} primary={primary?.length ? primary : undefined} /> : null}
+      <RibbonButton icon={Type} label={t('drawingTextBox')} size="large" disabled={disabled} onClick={() => insert({ kind: 'textBox', text: '' })} data-testid={`${testId}-text-box`} />
+      {merge ? <CommandGroupButtons path={merge} titles={MERGED_TITLES} exclude={exclude} /> : null}
     </RibbonGroup>
   )
 }
@@ -193,7 +191,7 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
     <>
       <RibbonGroup label={t('drawingShapeStyles')} icon={PaintBucket}>
         <RibbonStack>
-          <RibbonMenu icon={PaintBucket} label={t('drawingFill')} disabled={disabled} testId={`${testId}-fill`} primary>
+          <RibbonMenu icon={PaintBucket} label={t('drawingFill')} disabled={disabled} testId={`${testId}-fill`}>
             <ColorGrid onPick={(color) => format({ fill: { color } })} testId={`${testId}-fill-colors`} />
             <MenuSeparator />
             {DRAWING_GRADIENTS.map((kind) => (
@@ -214,7 +212,7 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
             </RibbonMenu>
           ) : null}
           <DrawingWarpMenu disabled={textOff} testId={testId} onPick={warp} />
-          <RibbonMenu icon={PenLine} label={t('drawingOutline')} disabled={disabled} testId={`${testId}-outline`} primary>
+          <RibbonMenu icon={PenLine} label={t('drawingOutline')} disabled={disabled} testId={`${testId}-outline`}>
             <ColorGrid onPick={(color) => format({ stroke: { color } })} testId={`${testId}-outline-colors`} />
             <MenuSeparator />
             {DRAWING_WEIGHTS.map((width) => (
@@ -234,11 +232,11 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
           </RibbonMenu>
         </RibbonStack>
         <RibbonStack>
-          <RibbonMenu icon={BringToFront} label={t('drawingBringForward')} disabled={arrangeOff} testId={`${testId}-bring`} primary>
+          <RibbonMenu icon={BringToFront} label={t('drawingBringForward')} disabled={arrangeOff} testId={`${testId}-bring`}>
             <MenuItem label={t('drawingBringForward')} testId={`${testId}-bring-forward`} onSelect={() => arrange('forward')} />
             <MenuItem label={t('drawingBringToFront')} testId={`${testId}-bring-front`} onSelect={() => arrange('front')} />
           </RibbonMenu>
-          <RibbonMenu icon={SendToBack} label={t('drawingSendBackward')} disabled={arrangeOff} testId={`${testId}-send`} primary>
+          <RibbonMenu icon={SendToBack} label={t('drawingSendBackward')} disabled={arrangeOff} testId={`${testId}-send`}>
             <MenuItem label={t('drawingSendBackward')} testId={`${testId}-send-backward`} onSelect={() => arrange('backward')} />
             <MenuItem label={t('drawingSendToBack')} testId={`${testId}-send-back`} onSelect={() => arrange('back')} />
           </RibbonMenu>
@@ -250,7 +248,6 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
             disabled={ids.length < 2 || !editor.enabled('drawing.group')}
             onClick={() => void editor.run('drawing.group', { ids })}
             data-testid={`${testId}-group`}
-            primary
           />
           <RibbonButton
             icon={Cable}

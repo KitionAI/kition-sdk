@@ -171,7 +171,6 @@ plain `RasterDecoration`, for a kit that draws overlays from elsewhere.
 - A bare Home and End are command shortcuts as Page Up and Page Down are (a tool that takes keys
   has them first), and a command runs from each of its keys: its `shortcut`, which menus show, and
   its `moreShortcuts` (`KitCommand::more_shortcuts`; `commandShortcuts(command)` lists them).
-- In Single line, a primary `RibbonMenu`'s open menu is drawn in the row with it.
 - `zoomKeys` says who has Cmd+0, Cmd+= and Cmd+-: `frame` (the default) fits and zooms before any
   command; `commands` lets a command whose shortcut is one of them run first (a sheet's Hide
   Columns on Cmd+0) and zooms only for a key no command has; `none` never zooms by key.

@@ -142,7 +142,7 @@ describe('KitEmbed 1.1', () => {
   })
 
   it('passes the display modes through to the kit', () => {
-    expect(kitUiConfig({ modes: { allowed: ['menus', 'focus'], default: 'menus' } }, null, null)).toEqual({ modes: { allowed: ['menus', 'focus'], default: 'menus' } })
+    expect(kitUiConfig({ modes: { allowed: ['menus', 'classic'], default: 'menus' } }, null, null)).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'menus' } })
   })
 
   it('passes the person’s own hides to the page, and back to the kit when it opens again', async () => {

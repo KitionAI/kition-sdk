@@ -61,7 +61,7 @@ function store(part: Partial<UiConfig> = {}, customize: ((hide: string[]) => Pro
 const COMMANDS = [command('edit.undo', ['Edit']), command('edit.redo', ['Edit']), command('help.about', ['Help']), command('x', ['Edit'])]
 
 /** A fake editor with what the shared components read; it declares its UI unless `declaration` is null. */
-function fakeEditor(ui: UiStore, commands: KitCommand[] = COMMANDS, declaration: KitUiDeclaration | null = {}, display: 'menus' | 'line' | 'classic' = 'menus') {
+function fakeEditor(ui: UiStore, commands: KitCommand[] = COMMANDS, declaration: KitUiDeclaration | null = {}, display: 'menus' | 'classic' = 'menus') {
   return {
     session: { doc: { info: { canUndo: true, canRedo: false, dirty: true, revision: 1 } }, dirty: true, saving: false, editedBy: null },
     host: { ui, kit: { id: 'kit.test', version: '1' }, display, init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration, peer: { handle() {} }, openAgent: vi.fn() },

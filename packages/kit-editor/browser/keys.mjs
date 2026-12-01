@@ -16,11 +16,10 @@
  * host members and tool events made slow (`hostCost`, `toolCost`).
  *
  * Before the rounds, keys the tool does not take reach the frame (UI U10c): with the select tool
- * (which takes no key) and each tool event slow, Escape pressed in Focus while a hover is on its
- * way leaves Focus at once, and ArrowDown then reaches the kit's own handler at once and once;
- * pressed right after a click (which the frame waits for), each is given back to the frame once
- * the click is answered, ArrowDown once; with the text tool taking text, Escape in Focus is the
- * tool's, once, and Focus stays.
+ * (which takes no key) and each tool event slow, ArrowDown pressed while a hover is on its way
+ * reaches the kit's own handler at once and once; pressed right after a click (which the frame
+ * waits for), it is given back to the frame once the click is answered, once; with the text tool
+ * taking text, Escape is the tool's, once.
  *
  * `node keys.mjs [chromium|webkit|all] [rounds]` (default: all, 6).
  */
@@ -108,8 +107,6 @@ async function frameKeys(browser) {
     await region.waitFor()
     const box = await region.boundingBox()
     const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-    const mod = (await kitFrame.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'
-    const mode = () => app.getAttribute('data-mode')
     const arrows = () => kitFrame.evaluate(() => window.__kitArrowDown ?? 0)
     const keys = async () => (await page.evaluate(async () => (await window.devHost.connection().ai.run([{ command: 'keys.read', params: {} }], false)).completed[0].result)).keys
     // Every tool event answered: the queue is empty.
@@ -119,25 +116,11 @@ async function frameKeys(browser) {
       check(await until(async () => (await kit.locator('[data-tool]').getAttribute('data-tool')) === id), `the ${id} tool is chosen`)
       await settle()
     }
-    const enterFocus = async () => {
-      await page.keyboard.press(`${mod}+Backslash`)
-      check(await until(async () => (await mode()) === 'focus'), 'Mod+\\ enters Focus')
-      await settle()
-    }
 
     await tool('select')
-    const shown = await mode()
     await app.focus()
-    await enterFocus()
-    // A hover on its way: Escape is the frame's at once (the kit's mode smoke reads the mode right away).
+    // A hover on its way: the key is the frame's at once.
     await page.mouse.move(center.x, center.y)
-    await page.mouse.move(center.x + 5, center.y + 5)
-    await page.keyboard.press('Escape')
-    const atOnce = await mode()
-    check(atOnce === shown, `Escape in Focus with a hover on its way leaves Focus at once (data-mode ${atOnce})`)
-    check(await until(async () => (await mode()) === shown), 'Escape in Focus with a hover on its way leaves Focus at all')
-    await settle()
-    await app.focus()
     await page.mouse.move(center.x + 10, center.y)
     await page.keyboard.press('ArrowDown')
     const arrowAtOnce = await arrows()
@@ -151,23 +134,16 @@ async function frameKeys(browser) {
     check(await until(async () => (await arrows()) === 2), `ArrowDown right after a click reaches the kit's handler (${await arrows()} times in all)`)
     await settle()
     check((await arrows()) === 2, `ArrowDown right after a click reaches the kit's handler once (${await arrows()} times in all)`)
-    await enterFocus()
-    await page.mouse.click(center.x, center.y)
-    await page.keyboard.press('Escape')
-    check(await until(async () => (await mode()) === shown), 'Escape in Focus right after a click leaves Focus')
-    await settle()
 
-    // The text tool takes text: Escape is the tool's, once, and Focus stays.
+    // The text tool takes text: Escape is the tool's, once.
     await tool('text')
     await page.mouse.click(center.x, center.y)
     await settle()
-    await enterFocus()
     const before = (await keys()).length
     await page.mouse.move(center.x + 5, center.y)
     await page.keyboard.press('Escape')
     await settle()
     const after = await keys()
-    check((await mode()) === 'focus', `Escape the text tool takes leaves Focus as it is (data-mode ${await mode()})`)
     check(after.length === before + 1 && after[after.length - 1] === 'Escape', `the text tool takes Escape once (keys after it: ${JSON.stringify(after.slice(before))})`)
     if (errors.length) problems.push(`page errors: ${errors.slice(0, 3).join(' | ')}`)
   } catch (error) {

@@ -172,11 +172,9 @@ const LEGENDS = ["top", "bottom", "left", "right"] as const;
 export function ChartInsertMenu({
   testId = "chart",
   size = "large",
-  primary,
 }: {
   testId?: string;
   size?: "large" | "small";
-  primary?: boolean;
 }) {
   const editor = useKitEditor();
   const { t } = editor;
@@ -187,7 +185,6 @@ export function ChartInsertMenu({
       size={size}
       disabled={!editor.enabled("drawing.insert")}
       testId={`${testId}-insert`}
-      primary={primary}
     >
       {CHART_KINDS.map((k) => (
         <MenuItem
@@ -275,7 +272,6 @@ export function ChartDesignGroups({
           size="large"
           disabled={disabled || fixedType}
           testId={`${testId}-type`}
-          primary
         >
           {CHART_KINDS.map((k) => (
             <MenuItem
@@ -308,14 +304,12 @@ export function ChartDesignGroups({
               })
             }
             data-testid={`${testId}-title`}
-            primary
           />
           <RibbonMenu
             icon={Type}
             label={t("chartLegend")}
             disabled={disabled}
             testId={`${testId}-legend`}
-            primary
           >
             {LEGENDS.map((pos) => (
               <MenuItem
@@ -341,7 +335,6 @@ export function ChartDesignGroups({
             disabled={disabled}
             onClick={() => change({ dataLabels: !spec?.dataLabels })}
             data-testid={`${testId}-data-labels`}
-            primary
           />
         </RibbonStack>
         <RibbonStack>
@@ -405,7 +398,6 @@ export function ChartDesignGroups({
             disabled={disabled}
             onClick={() => setEditing(true)}
             data-testid={`${testId}-edit-data`}
-            primary
           />
         </RibbonGroup>
       ) : null}

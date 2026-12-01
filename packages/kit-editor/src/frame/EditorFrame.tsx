@@ -1,23 +1,21 @@
 /**
  * The frame every kit editor draws: the top bar (the kit's tabs, then the document actions and
- * the display mode button), the command area of the display mode (none in Menus, one row in
- * Single line, the ribbon in Classic), the active tool's options, the tool rail, side panels, the
- * body, and the status bar. Focus hides all of it but a floating bar. The chosen mode is kept per
- * kit, a host restricts or presets it (`ui.modes`), a mode that does not fit steps down, a coarse
- * pointer sizes it for touch, and a read-only document shows only its viewing tabs. A Classic
- * ribbon gives way before the frame steps down: large buttons draw small, then buttons draw their
- * icons alone, then groups collapse to one button each from the end (`ribbonFitAt`).
+ * the display mode button), the command area of the display mode (none in Menus, the ribbon in
+ * Classic), the active tool's options, the tool rail, side panels, the body, and the status bar.
+ * The chosen mode is kept per kit, a host restricts or presets it (`ui.modes`), Classic steps down
+ * to Menus when it does not fit, a coarse pointer sizes it for touch, and a read-only document
+ * shows only its viewing tabs. A Classic ribbon gives way before the frame steps down: large
+ * buttons draw small, then buttons draw their icons alone, then groups collapse to one button each
+ * from the end (`ribbonFitAt`).
  */
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { CatalogNode } from '../catalogMenus'
 import { DropPanel } from '@kition/tessera/ui'
 import { DocumentActions, ShellFrame, ToolOptionsBar, useKitEditor, type ShellProps } from '../editor'
 import { HostButtons } from '../HostButtons'
-import { isMac } from '../host'
-import { FULL_RIBBON_FIT, ICON_STROKE, LineMoreLabelContext, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, RibbonPresentationContext, type RibbonFit } from '@kition/tessera/ui'
+import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
 import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
-import { FocusBar, type FocusTool } from './FocusBar'
 import { MenuNodes, useVisibleMenus } from './MenuNodes'
 import { MenuRibbon } from './MenuRibbon'
 import { ModeButton } from './ModeButton'
@@ -28,25 +26,17 @@ import { useDisplayMode, useStepDown, useTouchDensity, type DisplayModeState } f
 const FrameModeContext = createContext<DisplayMode | null>(null)
 const FrameDisplayContext = createContext<DisplayModeState | null>(null)
 
-/** The display mode the frame shows (after stepping down, or `focus`); `null` outside an `EditorFrame`. */
+/** The display mode the frame shows (after stepping down); `null` outside an `EditorFrame`. */
 export function useFrameMode(): DisplayMode | null {
   return useContext(FrameModeContext)
 }
 
 /**
- * The frame's display mode controls, for a kit's own command that changes the mode (a ported
- * app's Show/Hide UI enters Focus with `toggleFocus`); `null` outside an `EditorFrame`.
+ * The frame's display mode controls (the chosen mode, the allowed ones, `choose`), for a kit's own
+ * command that changes the mode; `null` outside an `EditorFrame`.
  */
 export function useFrameDisplay(): DisplayModeState | null {
   return useContext(FrameDisplayContext)
-}
-
-/**
- * A kit's own bar (a formula bar, sheet tabs, a notes pane, a command line), anywhere in the
- * frame's tree: drawn in every mode but Focus, which shows the canvas and its floating bar only.
- */
-export function FrameChrome({ children }: { children: ReactNode }) {
-  return useFrameMode() === 'focus' ? null : <>{children}</>
 }
 
 /**
@@ -67,14 +57,12 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
   actions?: ReactNode
   /** The active tool's options, under the command area. */
   options?: ReactNode
-  /** The tool rail, left of the body; not drawn in a read-only document or in Focus. */
+  /** The tool rail, left of the body; not drawn in a read-only document. */
   rail?: ReactNode
-  /** A panel left of the body (slide thumbnails); not drawn in Focus. */
+  /** A panel left of the body (slide thumbnails). */
   sidebar?: ReactNode
-  /** Panels right of the body; not drawn in Focus. */
+  /** Panels right of the body. */
   panels?: ReactNode
-  /** The tool the Focus bar names; the engine's active tool when unset. */
-  focusTool?: FocusTool | null
   children: ReactNode
 }
 
@@ -106,7 +94,7 @@ export function fitTabs(ids: readonly string[], widths: ReadonlyMap<string, numb
 }
 
 /**
- * The tabs in Single line and Classic. A tab shows whole or not at all: those the bar cannot hold
+ * The tabs in Classic. A tab shows whole or not at all: those the bar cannot hold
  * move under a More tabs button at its end (the selected tab always shows, in its place).
  */
 function TabStrip({ tabs, active, onTab }: { tabs: readonly FrameTab[]; active: string | null; onTab: (id: string) => void }) {
@@ -194,7 +182,7 @@ function RibbonDrop({ tab }: { tab: FrameTab }) {
       <DropPanel open={open} anchor={anchor} onClose={() => setOpen(false)} label={tab.label} className="kui-drop-ribbon" testId={`ribbon-drop-${tab.id}`}>
         <OverflowStrip className="kui-drop-ribbon-strip" panelClassName="kui-ribbon-panel" resetKey={tab.id} labels={{ start: t('ribbonScrollStart'), end: t('ribbonScrollEnd') }} testId={`ribbon-drop-${tab.id}-scroll`}>
           <fieldset className="kui-element" disabled={state.disabled}>
-            <RibbonPresentationContext.Provider value="full">{tab.ribbon}</RibbonPresentationContext.Provider>
+            {tab.ribbon}
           </fieldset>
         </OverflowStrip>
       </DropPanel>
@@ -267,30 +255,27 @@ function groupsWidth(panel: HTMLElement) {
 }
 
 /**
- * Single line's row or Classic's ribbon for the selected tab: its ribbon, or one built from its
- * menu. Classic takes the steps of `ribbonFitAt` while its ribbon overflows; once it fits, or
- * every step is taken, `measure` hears its width (the frame steps down only from the last step).
- * A wider panel, or groups that change size by anything but these steps, start it again from the
- * ribbon drawn whole.
+ * Classic's ribbon for the selected tab: its ribbon, or one built from its menu. It takes the
+ * steps of `ribbonFitAt` while it overflows; once it fits, or every step is taken, `measure` hears
+ * its width (the frame steps down only from the last step). A wider panel, or groups that change
+ * size by anything but these steps, start it again from the ribbon drawn whole.
  */
-function CommandArea({ mode, tab, nodes, panel, measure }: { mode: 'line' | 'classic'; tab: FrameTab; nodes: readonly CatalogNode[]; panel: RefObject<HTMLDivElement | null>; measure: (mode: 'line' | 'classic', panel: HTMLElement | null) => void }) {
+function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: readonly CatalogNode[]; panel: RefObject<HTMLDivElement | null>; measure: (panel: HTMLElement | null) => void }) {
   const { t } = useKitEditor()
   const ui = useUi()
   const content = tab.ribbon ?? (tab.menu ? <MenuRibbon tab={tab} nodes={nodes} /> : null)
-  const moreLabel = useCallback((group: string) => t('lineMore', { group }), [t])
-  const line = mode === 'line'
-  const key = `${mode}:${tab.id}`
+  const key = tab.id
   // `fresh` counts restarts, so a restart from the whole ribbon draws again even at step 0.
   const [step, setStep] = useState({ key, level: 0, groups: [] as readonly string[], fresh: 0 })
   const level = step.key === key ? step.level : 0
   const groups = step.key === key ? step.groups : []
-  const fit = useMemo(() => (line ? FULL_RIBBON_FIT : ribbonFitAt(level, groups)), [groups, level, line])
+  const fit = useMemo(() => ribbonFitAt(level, groups), [groups, level])
   // What the ribbon measured when it last settled, and the observer that watches it change.
   const settled = useRef({ width: 0, content: 0 })
   const watcher = useRef<ResizeObserver | null>(null)
   useLayoutEffect(() => {
     const element = panel.current
-    if (!line && element) {
+    if (element) {
       const found = ribbonGroups(element)
       const over = element.scrollWidth - element.clientWidth > 1
       if (over && level < ribbonFitSteps(found.length)) {
@@ -305,14 +290,14 @@ function CommandArea({ mode, tab, nodes, panel, measure }: { mode: 'line' | 'cla
         for (const group of groupElements(element)) observer.observe(group)
       }
     }
-    measure(mode, element)
+    measure(element)
   })
   // The ribbon starts again from whole when its panel grows, or when its groups change size by
   // anything but its own steps (the kit's styles or fonts arriving, a group's content changing):
   // a step taken for the old sizes may be more than the new ones need.
   useLayoutEffect(() => {
     const element = panel.current
-    if (line || !element || typeof ResizeObserver === 'undefined') return undefined
+    if (!element || typeof ResizeObserver === 'undefined') return undefined
     const observer = new ResizeObserver(() => {
       const was = settled.current
       if (element.clientWidth > was.width + 1 || Math.abs(groupsWidth(element) - was.content) > 1) setStep((current) => ({ key, level: 0, groups: current.groups, fresh: current.fresh + 1 }))
@@ -323,22 +308,18 @@ function CommandArea({ mode, tab, nodes, panel, measure }: { mode: 'line' | 'cla
       observer.disconnect()
       watcher.current = null
     }
-  }, [key, line, panel])
+  }, [key, panel])
   if (!content) return null
   return (
-    <OverflowStrip className={line ? 'kui-line' : 'kui-ribbon-body'} panelClassName={line ? 'kui-line-panel' : 'kui-ribbon-panel'} role="tabpanel" resetKey={tab.id} labels={{ start: t('ribbonScrollStart'), end: t('ribbonScrollEnd') }} testId="ribbon-scroll" panelRef={panel}>
+    <OverflowStrip className="kui-ribbon-body" panelClassName="kui-ribbon-panel" role="tabpanel" resetKey={tab.id} labels={{ start: t('ribbonScrollStart'), end: t('ribbonScrollEnd') }} testId="ribbon-scroll" panelRef={panel}>
       <fieldset className="kui-element" disabled={ui.state(tabUiId(tab)).disabled}>
-        <LineMoreLabelContext.Provider value={moreLabel}>
-          <RibbonPresentationContext.Provider value={line ? 'line' : 'full'}>
-            <RibbonFitContext.Provider value={fit}>{content}</RibbonFitContext.Provider>
-          </RibbonPresentationContext.Provider>
-        </LineMoreLabelContext.Provider>
+        <RibbonFitContext.Provider value={fit}>{content}</RibbonFitContext.Provider>
       </fieldset>
     </OverflowStrip>
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, focusTool, statusBar = true, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   const ui = useUi()
@@ -365,7 +346,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     return (menus.get(item.id)?.length ?? 0) > 0 || (item.menu.before?.length ?? 0) > 0 || ui.buttons(`menu:${item.id}`).length > 0
   })
 
-  // Without tabs, Menus, Single line, and Classic draw the same: the mode button only enters Focus.
+  // Without tabs, Menus and Classic draw the same: there is no mode to choose.
   const display = useDisplayMode(host, shown.length > 0)
 
   const [own, setOwn] = useState<string | null>(defaultTab ?? null)
@@ -386,61 +367,30 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   }, [activeId, onTab, tab])
 
   const fit = useStepDown(root, display.chosen, activeId ?? '', display.allowed)
-  const mode: DisplayMode = display.focus ? 'focus' : fit.effective
+  const mode = fit.effective
 
-  const frameKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const modifier = isMac() ? event.metaKey : event.ctrlKey
-    // Mod+\ (not Mod+Shift+F, which kits keep for Find and Search).
-    if (modifier && !event.shiftKey && !event.altKey && event.code === 'Backslash') {
-      if (!display.allowed.includes('focus') || ui.state('action:mode').denied) return false
-      display.toggleFocus()
-      return true
-    }
-    return false
-  }
-  // Escape the kit left untaken (no tool, gesture, or selection to cancel) leaves Focus.
-  const frameEscape = () => {
-    if (!display.focus) return false
-    display.exitFocus()
-    return true
-  }
-
-  const focus = mode === 'focus'
-  // Entering or leaving Focus by a button unmounts the button: where the focus fell to nothing,
-  // the frame takes it (so Escape still leaves Focus), and on leaving, the mode button does.
-  const wasFocus = useRef(focus)
-  useLayoutEffect(() => {
-    if (wasFocus.current === focus) return
-    wasFocus.current = focus
-    const now = document.activeElement
-    if (now && now !== document.body && now.isConnected) return
-    const button = focus ? null : root.current?.querySelector<HTMLElement>('.kui-mode-button')
-    ;(button ?? root.current)?.focus({ preventScroll: true })
-  }, [focus])
-  const top = focus ? (
-    <FocusBar tool={focusTool} onExit={display.exitFocus} />
-  ) : (
+  const top = (
     <>
       <div className="kui-frame-top" data-testid={`${testId}-top-bar`}>
         {title ? <div className="kui-frame-title">{title}</div> : null}
         {mode === 'menus' ? <MenusStrip tabs={shown} menus={menus} /> : <TabStrip tabs={shown} active={activeId} onTab={choose} />}
         <div className="kui-ribbon-end">
-          <DocumentActions before={actions} mode={<ModeButton display={display} shown={mode} areas={shown.length > 0} />} />
+          <DocumentActions before={actions} mode={<ModeButton display={display} shown={mode} />} />
         </div>
       </div>
-      {(mode === 'line' || mode === 'classic') && active ? <CommandArea mode={mode} tab={active} nodes={menus.get(active.id) ?? []} panel={commandPanel} measure={fit.measure} /> : null}
+      {mode === 'classic' && active ? <CommandArea tab={active} nodes={menus.get(active.id) ?? []} panel={commandPanel} measure={fit.measure} /> : null}
       {options ? <ToolOptionsBar>{options}</ToolOptionsBar> : null}
     </>
   )
   return (
     <FrameModeContext.Provider value={mode}>
       <FrameDisplayContext.Provider value={display}>
-      <ShellFrame {...shell} statusBar={statusBar && !focus} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, keyDown: frameKeyDown, escape: frameEscape }}>
+      <ShellFrame {...shell} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly }}>
         <div className="kui-frame-body">
-          {rail && !readOnly && !focus ? rail : null}
-          {sidebar && !focus ? sidebar : null}
+          {rail && !readOnly ? rail : null}
+          {sidebar}
           <div className="kui-frame-main">{children}</div>
-          {panels && !focus ? panels : null}
+          {panels}
         </div>
       </ShellFrame>
       </FrameDisplayContext.Provider>

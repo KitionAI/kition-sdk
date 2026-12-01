@@ -8,9 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import { UiProvider, type UiContextValue } from './uiContext'
-import { TypeIcon as Type } from '@kition/tessera/icons/react'
-import { OverflowStrip, RibbonButton, RibbonGroup, RibbonItem, RibbonPresentationContext, RibbonStack, overflowOf } from '@kition/tessera/ui'
-import { RibbonMenu, commandGroups, commandsOfGroup } from './editor'
+import { OverflowStrip, RibbonButton, RibbonGroup, overflowOf } from '@kition/tessera/ui'
+import { commandGroups, commandsOfGroup } from './editor'
 import { COMMAND_FALLBACK_ICON, commandIcon, toolIcon } from './toolIcons'
 import type { KitCommand } from './engine/kitModule'
 
@@ -225,149 +224,12 @@ describe('Ribbon overflow', () => {
   })
 })
 
-describe('Single line groups', () => {
-  const line = (node: React.ReactNode, value = context()) => render(value, <RibbonPresentationContext.Provider value="line">{node}</RibbonPresentationContext.Provider>)
-  const labels = (scope: Element | null) => [...(scope?.querySelectorAll('button[aria-label]') ?? [])].map((button) => button.getAttribute('aria-label'))
-
-  it('shows the primary items inline, large ones small, and the whole group in its popover', () => {
-    const host = line(
-      <RibbonGroup label="Clipboard">
-        <RibbonButton label="Paste" size="large" primary />
-        <RibbonStack>
-          <RibbonButton label="Cut" />
-          <RibbonButton label="Copy" />
-        </RibbonStack>
-      </RibbonGroup>,
-    )
-    const inline = host.querySelector('.kui-line-inline')
-    expect(labels(inline)).toEqual(['Paste'])
-    expect(inline?.querySelector('button')?.getAttribute('data-size')).toBe('small')
-    act(() => (host.querySelector('[data-testid="kui-line-more-Clipboard"]') as HTMLButtonElement).click())
-    const popover = host.querySelector('[data-testid="kui-line-popover-Clipboard"]')
-    expect(labels(popover)).toEqual(['Paste', 'Cut', 'Copy'])
-    expect(popover?.querySelector('button')?.getAttribute('data-size')).toBe('large')
-  })
-
-  it('draws a group without primary items as one labeled button that opens it', () => {
-    const host = line(
-      <RibbonGroup label="Font" icon={Type}>
-        <RibbonButton label="Bold" />
-        <RibbonItem>
-          <select aria-label="Size" />
-        </RibbonItem>
-      </RibbonGroup>,
-    )
-    const collapsed = host.querySelector('[data-testid="kui-line-group-Font"]') as HTMLButtonElement
-    expect(collapsed.textContent).toContain('Font')
-    expect((host.querySelector('.kui-line-inline') as HTMLElement).hidden).toBe(true)
-    act(() => collapsed.click())
-    const popover = host.querySelector('[data-testid="kui-line-popover-Font"]')
-    expect(popover?.querySelector('[aria-label="Bold"]')).not.toBeNull()
-    expect(popover?.querySelector('select[aria-label="Size"]')).not.toBeNull()
-  })
-
-  it('shows a primary RibbonItem inline', () => {
-    const host = line(
-      <RibbonGroup label="Font">
-        <RibbonItem primary>
-          <select aria-label="Font name" />
-        </RibbonItem>
-        <RibbonButton label="Bold" />
-      </RibbonGroup>,
-    )
-    expect(host.querySelector('.kui-line-inline select[aria-label="Font name"]')).not.toBeNull()
-    expect(host.querySelector('.kui-line-inline [aria-label="Bold"]')).toBeNull()
-  })
-
-  it('draws a primary item with an icon as the icon alone, named by its label, unless it keeps its label', () => {
-    const host = line(
-      <RibbonGroup label="Font">
-        <RibbonButton label="Bold" icon={Type} primary />
-        <RibbonButton label="Styles" icon={Type} size="large" lineLabel primary />
-        <RibbonButton label="Plain" size="large" primary />
-        <RibbonMenu icon={Type} label="Color" primary testId="color">
-          <span />
-        </RibbonMenu>
-      </RibbonGroup>,
-    )
-    const inline = [...host.querySelectorAll('.kui-line-inline button')]
-    expect(inline.map((button) => [button.getAttribute('aria-label'), button.getAttribute('title'), button.getAttribute('data-size'), button.textContent])).toEqual([
-      ['Bold', 'Bold', 'icon', ''],
-      ['Styles', 'Styles', 'small', 'Styles'],
-      ['Plain', 'Plain', 'small', 'Plain'],
-      ['Color', 'Color', 'icon', ''],
-    ])
-  })
-
-  it("draws a primary RibbonMenu's open menu in Single line's row, under the primary item (Stage S of PDF usable by hand)", () => {
-    const host = line(
-      <RibbonGroup label="Comment">
-        <RibbonMenu icon={Type} label="More" primary testId="more">
-          <button type="button">Note…</button>
-        </RibbonMenu>
-      </RibbonGroup>,
-    )
-    act(() => (host.querySelector('[data-testid="more"]') as HTMLButtonElement).click())
-    const row = host.querySelector('.kui-line-inline [role="menu"] button')
-    expect(row?.textContent).toBe('Note…')
-    // The row hides every control not under a primary item (tessera's `.kui-line-inline` rule).
-    expect(row?.closest('[data-primary]')).not.toBeNull()
-  })
-
-  it('keeps labels and sizes in the Classic ribbon whatever lineLabel says', () => {
-    const host = render(context(), <RibbonButton label="Bold" icon={Type} size="large" lineLabel primary />)
-    expect(host.querySelector('button')?.getAttribute('data-size')).toBe('large')
-    expect(host.querySelector('button')?.textContent).toBe('Bold')
-  })
-
-  it('mounts each item once, inline or in the open popover, and keeps raw fields out of the row', () => {
-    const host = line(
-      <RibbonGroup label="Font" icon={Type}>
-        <RibbonButton label="Bold" data-testid="bold" primary />
-        <div className="kui-command-grid">
-          <RibbonButton label="Italic" data-testid="italic" primary />
-          <select data-testid="size" aria-label="Size" />
-        </div>
-        <select data-testid="name" aria-label="Font name" />
-        <RibbonButton label="Underline" data-testid="underline" />
-      </RibbonGroup>,
-    )
-    const ids = () => [...host.querySelectorAll<HTMLElement>('[data-testid]')].map((element) => element.dataset.testid)
-    const repeated = () => ids().filter((id, index, all) => all.indexOf(id) !== index)
-    expect(labels(host.querySelector('.kui-line-inline'))).toEqual(['Bold', 'Italic'])
-    expect(host.querySelector('.kui-line-inline select')).toBeNull()
-    expect(repeated()).toEqual([])
-    const more = host.querySelector('[data-testid="kui-line-more-Font"]') as HTMLButtonElement
-    expect(more.getAttribute('aria-label')).toBe('More: Font')
-    expect(more.getAttribute('aria-haspopup')).toBe('dialog')
-    act(() => more.click())
-    expect(more.getAttribute('aria-expanded')).toBe('true')
-    const popover = host.querySelector('[data-testid="kui-line-popover-Font"]')
-    expect(labels(popover)).toEqual(['Bold', 'Italic', 'Underline'])
-    expect([...(popover?.querySelectorAll('select') ?? [])].map((select) => select.dataset.testid)).toEqual(['size', 'name'])
-    expect(repeated()).toEqual([])
-    expect(host.querySelector('.kui-line-inline button')).toBeNull()
-    act(() => more.click())
-    expect(labels(host.querySelector('.kui-line-inline'))).toEqual(['Bold', 'Italic'])
-  })
-
-  it("draws the host's buttons for a group only in its popover", () => {
-    const host = line(
-      <RibbonGroup id="group:home/clipboard" label="Clipboard">
-        <RibbonButton label="Paste" primary />
-      </RibbonGroup>,
-      context({ renderButtons: (place: string) => <span data-place={place} /> }),
-    )
-    expect(host.querySelector('.kui-line-inline [data-place]')).toBeNull()
-    act(() => (host.querySelector('[data-testid="kui-line-more-group:home/clipboard"]') as HTMLButtonElement).click())
-    expect(host.querySelector('[data-testid="kui-line-popover-group:home/clipboard"] [data-place="group:home/clipboard"]')).not.toBeNull()
-  })
-
-  it('leaves the Classic ribbon as it was: every item, large buttons large', () => {
+describe('Classic ribbon groups', () => {
+  it('draws every item, large buttons large', () => {
     const host = render(
       context(),
       <RibbonGroup label="Clipboard">
-        <RibbonButton label="Paste" size="large" primary />
+        <RibbonButton label="Paste" size="large" />
         <RibbonButton label="Cut" />
       </RibbonGroup>,
     )

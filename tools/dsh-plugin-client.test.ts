@@ -141,7 +141,7 @@ describe('what the person did to a turn’s draft, from the host’s records', a
     expect(draftedAt({ path: 'a.md', kit: null, operations: [op(10, false)] })).toBeNull()
   })
 
-  it('places the live window small at the top right: beside the conversation where there is room, else over its right side; under the editor page’s narrow width, so the editor shows in Focus (no ribbon); nowhere (the sidebar) when the window is too small', () => {
+  it('places the live window small at the top right: beside the conversation where there is room, else over its right side; under the editor page’s narrow width, so the editor shows in Menus (no ribbon); nowhere (the sidebar) when the window is too small', () => {
     const { LIVE_WIDTH } = placement
     expect(LIVE_WIDTH).toBeLessThan(480)
     expect(liveWindowRect({ width: 1920, height: 1080 }, { right: 1300 })).toEqual({ x: 1464, y: 96, width: 440, height: 352 })

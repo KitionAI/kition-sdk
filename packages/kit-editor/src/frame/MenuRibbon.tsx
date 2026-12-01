@@ -3,13 +3,12 @@
  * rows (and the kit's `before` actions) in a group named after the tab, then one group per
  * submenu (deeper submenus' rows join it), each a grid of small buttons with the commands' icons
  * (a `before` action without an icon of its own gets one by its name, here only: menu rows need none).
- * Single line's row shows the kit's `primary` rows, else the tab's first `FALLBACK_PRIMARY` rows. A
- * group's icon, the button it collapses to, is its first row's. Undo and Redo, which the top bar
+ * A group's icon, the button it collapses to, is its first row's. Undo and Redo, which the top bar
  * draws, are left out (unless the host hides them there); the tab's menu keeps them.
  */
 import { needsParams } from '../CommandDialog'
 import { useHistoryState, useKitEditor } from '../editor'
-import { COMMAND_FALLBACK_ICON, commandIcon } from '../toolIcons'
+import { commandIcon } from '../toolIcons'
 import { RibbonButton, RibbonGroup } from '@kition/tessera/ui'
 import { useUi } from '../uiContext'
 import { KIT_COMMAND_PREFIX, catalogRowId, type MenuRow } from '../uiCatalog'
@@ -18,11 +17,8 @@ import type { FrameTab, MenuTree } from './menus'
 
 const rowsOf = (nodes: readonly CatalogNode[]): MenuRow[] => nodes.flatMap((node) => (node.kind === 'row' ? [node.row] : node.kind === 'submenu' ? rowsOf(node.children) : []))
 
-/** How many of its first rows a menu tab shows in Single line's row when its kit names none (`MenuTree.primary`), so the row is never one button. */
-export const FALLBACK_PRIMARY = 5
-
-/** A row's button; in Single line's row it keeps its label while its icon is only the fallback. */
-function MenuRowButton({ row, tree, primary }: { row: MenuRow; tree: MenuTree; primary?: boolean }) {
+/** A row's button. */
+function MenuRowButton({ row, tree }: { row: MenuRow; tree: MenuTree }) {
   const editor = useKitEditor()
   const ui = useUi()
   const { byId, phrase, testId } = editor
@@ -34,8 +30,6 @@ function MenuRowButton({ row, tree, primary }: { row: MenuRow; tree: MenuTree; p
     return (
       <RibbonButton
         icon={icon}
-        lineLabel={icon === COMMAND_FALLBACK_ICON}
-        primary={primary}
         label={label}
         pressed={tree.checked?.(row.command)}
         disabled={state.disabled}
@@ -51,8 +45,6 @@ function MenuRowButton({ row, tree, primary }: { row: MenuRow; tree: MenuTree; p
   return (
     <RibbonButton
       icon={icon}
-      lineLabel={icon === COMMAND_FALLBACK_ICON}
-      primary={primary}
       label={label}
       pressed={tree.checked?.(row.command)}
       disabled={!editor.enabled(row.command) || drawnUnder.disabled}
@@ -81,9 +73,6 @@ export function MenuRibbon({ tab, nodes }: { tab: FrameTab; nodes: readonly Cata
   if (!tree) return null
   const own = kept(nodes.flatMap((node) => (node.kind === 'row' ? [node.row] : [])))
   const subs = nodes.flatMap((node) => (node.kind === 'submenu' && kept(rowsOf(node.children)).length ? [node] : []))
-  // A kit that names no primary rows gets the tab's first rows in Single line's row (an empty list names none on purpose).
-  const fallback = tree.primary ? null : new Set([...own, ...subs.flatMap((sub) => kept(rowsOf(sub.children)))].filter((row) => row.command !== '---').slice(0, FALLBACK_PRIMARY).map((row) => row.command))
-  const primary = (row: MenuRow) => (fallback ? fallback.has(row.command) : tree.primary?.includes(row.command))
   return (
     <>
       {own.length || tree.before?.length ? (
@@ -91,10 +80,10 @@ export function MenuRibbon({ tab, nodes }: { tab: FrameTab; nodes: readonly Cata
           <div className="kui-command-grid">
             {tree.before?.map((action) => {
               const icon = action.icon ?? commandIcon({ id: action.testId ?? action.label, title: action.label })
-              return <RibbonButton key={action.label} icon={icon} lineLabel={!action.icon && icon === COMMAND_FALLBACK_ICON} primary={action.primary} label={action.label} onClick={action.onSelect} data-testid={action.testId} />
+              return <RibbonButton key={action.label} icon={icon} label={action.label} onClick={action.onSelect} data-testid={action.testId} />
             })}
             {own.map((row, index) => (
-              <MenuRowButton key={`${row.command}@${index}`} row={row} tree={tree} primary={primary(row)} />
+              <MenuRowButton key={`${row.command}@${index}`} row={row} tree={tree} />
             ))}
           </div>
         </RibbonGroup>
@@ -103,7 +92,7 @@ export function MenuRibbon({ tab, nodes }: { tab: FrameTab; nodes: readonly Cata
         <RibbonGroup key={sub.path} id={`menu:${sub.path}`} label={phrase(sub.label)} icon={groupIcon(kept(rowsOf(sub.children)))}>
           <div className="kui-command-grid">
             {kept(rowsOf(sub.children)).map((row, index) => (
-              <MenuRowButton key={`${row.command}@${index}`} row={row} tree={tree} primary={primary(row)} />
+              <MenuRowButton key={`${row.command}@${index}`} row={row} tree={tree} />
             ))}
           </div>
         </RibbonGroup>

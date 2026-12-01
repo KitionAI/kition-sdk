@@ -37,8 +37,8 @@ What it adds:
   file that is not open, a live window opens it first, so that edit and the turn's next ones run in
   its editor as you watch, without taking the keyboard from where you type (Settings). The window is
   small and floats at the top right, beside the conversation where the page has room, else over its
-  right side, so the conversation keeps its width; it shows the document in the editor's Focus
-  display mode (no ribbon, no side panes), and its Open in editor button opens the full editor in
+  right side, so the conversation keeps its width; it shows the document in the editor's Menus
+  display mode (a menu bar, no ribbon), and its Open in editor button opens the full editor in
   the right sidebar. A file the agent only created opens with its first content, not as an empty
   page. In a page too small for the window, the file is a tab in the right sidebar. You close it,
   and it stays closed for that turn.

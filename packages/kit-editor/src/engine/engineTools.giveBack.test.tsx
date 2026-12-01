@@ -3,8 +3,8 @@
  * A key the tool's last answer does not take, pressed while the tool's events are on their way,
  * goes where it would have gone (UI U10c): waited for only behind an event that can change what
  * the tool takes (a press, a release, a click, a tool choice), and then given back to the frame
- * once, in order; at once behind a hover or a state query (a resize, a zoom). Escape in Focus
- * leaves Focus, an arrow reaches the kit's own key handler.
+ * once, in order; at once behind a hover or a state query (a resize, a zoom). An arrow the tool
+ * does not take reaches the kit's own key handler.
  */
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -30,7 +30,7 @@ function fakeEditor() {
   const ui = createUiStore({ ...EMPTY_UI_CONFIG }, null, () => undefined)
   return {
     session: { doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 } }, dirty: false, saving: false, editedBy: null },
-    host: { ui, kit: { id: 'kit.test', version: '1' }, display: 'line', readOnly: false, init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: null, peer: { handle() {} }, openAgent: vi.fn() },
+    host: { ui, kit: { id: 'kit.test', version: '1' }, display: 'classic', readOnly: false, init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: null, peer: { handle() {} }, openAgent: vi.fn() },
     commands: [],
     canUndo: false,
     canRedo: false,
@@ -115,20 +115,13 @@ async function mount(answer: EngineToolResponse = idle) {
       await act(async () => held?.())
       await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
     },
-    enterFocus: () => {
-      key({ key: '\\', code: 'Backslash', metaKey: true, ctrlKey: true })
-      expect(app.dataset.mode).toBe('focus')
-    },
   }
 }
 
-it('leaves Focus on Escape at once while a hover is on its way, and gives an arrow to the kit at once, once', async () => {
+it('gives an arrow to the kit at once, once, while a hover is on its way', async () => {
   const kit = await mount()
-  kit.enterFocus()
   kit.hold()
   act(() => kit.tools.canvasTool.hover?.(at, context))
-  kit.key({ key: 'Escape' })
-  expect(kit.app.dataset.mode).toBe('menus')
   kit.key({ key: 'ArrowDown' })
   expect(kit.own).toEqual(['ArrowDown'])
   await kit.release()
@@ -136,57 +129,49 @@ it('leaves Focus on Escape at once while a hover is on its way, and gives an arr
   expect(kit.sent).toEqual(['pointer move'])
 })
 
-it('leaves Focus on Escape at once while a state query (a resize, a zoom) is on its way', async () => {
+it('gives an arrow to the kit at once, once, while a state query (a resize, a zoom) is on its way', async () => {
   const kit = await mount()
-  kit.enterFocus()
   kit.hold()
   act(() => kit.tools.refresh())
-  kit.key({ key: 'Escape' })
-  expect(kit.app.dataset.mode).toBe('menus')
+  kit.key({ key: 'ArrowDown' })
+  expect(kit.own).toEqual(['ArrowDown'])
   await kit.release()
-  expect(kit.app.dataset.mode).toBe('menus')
+  expect(kit.own).toEqual(['ArrowDown'])
 })
 
-it('gives back an Escape and an arrow pressed right after a press once its answer takes neither: Focus is left, the kit has the arrow once', async () => {
+it('gives back an arrow pressed right after a press once its answer does not take it: the kit has the arrow once', async () => {
   const kit = await mount()
-  kit.enterFocus()
   kit.hold()
   act(() => void kit.tools.canvasTool.begin(at, context))
   kit.key({ key: 'ArrowDown' })
-  kit.key({ key: 'Escape' })
-  // Decided on the press's answer: until it comes, neither has acted.
+  // Decided on the press's answer: until it comes, the arrow has not acted.
   expect(kit.own).toEqual([])
-  expect(kit.app.dataset.mode).toBe('focus')
   await kit.release()
   expect(kit.own).toEqual(['ArrowDown'])
-  expect(kit.app.dataset.mode).toBe('menus')
   // Given back to the frame, not to the tool.
   expect(kit.sent).toEqual(['pointer down'])
 })
 
 it('gives a held key back to the frame when the focus fell to the page before the answer came', async () => {
   const kit = await mount()
-  kit.enterFocus()
   kit.hold()
   act(() => void kit.tools.canvasTool.begin(at, context))
-  kit.key({ key: 'Escape' })
-  // The button that had the focus went away (the Focus bar's), say.
+  kit.key({ key: 'ArrowDown' })
+  // The button that had the focus went away, say.
   kit.app.blur()
   expect(document.activeElement).toBe(document.body)
   await kit.release()
-  expect(kit.app.dataset.mode).toBe('menus')
+  expect(kit.own).toEqual(['ArrowDown'])
 })
 
-it('gives Escape to a tool taking text while its events are on their way, and Focus stays', async () => {
+it('gives Escape to a tool taking text while its events are on their way', async () => {
   const kit = await mount(text)
   // The tool's first answer says it takes text.
   act(() => kit.tools.refresh())
   await kit.release()
-  kit.enterFocus()
   kit.hold()
   act(() => kit.tools.canvasTool.hover?.(at, context))
   kit.key({ key: 'Escape' })
   await kit.release()
-  expect(kit.app.dataset.mode).toBe('focus')
   expect(kit.sent.filter((item) => item.startsWith('toolKey'))).toEqual(['toolKey Escape'])
 })

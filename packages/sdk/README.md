@@ -24,7 +24,7 @@ import { Replica } from '@kition/sdk/kdm'
 | `@kition/sdk/kdm` | The Kit Data Model, read-only: a kit document's typed objects as its engine writes them |
 | `@kition/sdk/editor` | The kit editor shell, with `/editor/styles.css` and `/editor/workspaceTree`; needs React and Kition Tessera |
 | `@kition/sdk/host` | The Kit UI protocol host |
-| `@kition/sdk/dev-host` | The development host, with `/dev-host/check-ui-ids`, `/dev-host/mode-smoke`, `/dev-host/line-row` and `/dev-host/watch-page` |
+| `@kition/sdk/dev-host` | The development host, with `/dev-host/check-ui-ids`, `/dev-host/mode-smoke` and `/dev-host/watch-page` |
 | `@kition/sdk/protocol` | The Kit UI protocol's types and messages |
 
 `@kition/sdk/kdm`, `/sync`, `/script` and `/extensions` share their code, so an app that imports

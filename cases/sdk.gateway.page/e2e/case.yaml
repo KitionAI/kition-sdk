@@ -11,8 +11,8 @@ intent: >-
   and Cookie) the Note editor loads everything through the prefix, an agent's kit_run arrives in the
   open editor's engine with live true and no reload, and is taken back in its history (the agent's
   undo scope) live; with no editor open the same call runs headless and an editor opened then shows
-  it; a framing window hears ready and state open and sets the theme, and at 420 px the editor opens
-  in Focus mode without overflowing. No console error, no failed request (a stamp of a linked file
+  it; a framing window hears ready and state open and sets the theme, and at 420 px the editor shows
+  Menus only (no ribbon, no mode button) without overflowing. No console error, no failed request (a stamp of a linked file
   the workspace lacks aside), with screenshots.
 layer: gate
 dimension: ai

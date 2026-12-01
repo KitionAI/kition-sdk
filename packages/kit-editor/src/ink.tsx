@@ -90,7 +90,6 @@ export function InkGroup({ testId = "ink" }: { testId?: string }) {
             disabled={disabled && item.tool !== "select"}
             onClick={() => void pick(item.tool)}
             data-testid={`${testId}-${item.tool}`}
-            primary
           />
         ))}
       </RibbonGroup>
@@ -102,7 +101,6 @@ export function InkGroup({ testId = "ink" }: { testId?: string }) {
             disabled={!pen}
             swatch={pen ? state?.color : undefined}
             testId={`${testId}-color`}
-            primary
           >
             <ColorGrid
               onPick={(color) => void set({ color })}
@@ -114,7 +112,6 @@ export function InkGroup({ testId = "ink" }: { testId?: string }) {
             label={t("inkWeight")}
             disabled={!pen}
             testId={`${testId}-weight`}
-            primary
           >
             {INK_WEIGHTS.map((width) => (
               <MenuItem

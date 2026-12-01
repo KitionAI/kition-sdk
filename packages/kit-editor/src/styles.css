@@ -209,12 +209,6 @@ body {
   gap: 1px 4px;
 }
 
-/* In Single line's row a menu tab's primary commands sit in the row itself, not in a three-row grid
-   (whose first and last rows the row would cut off). */
-.kui-line-inline .kui-command-grid {
-  display: contents;
-}
-
 /* A form field in a ribbon row (font name, size). */
 .kui-ribbon-field {
   height: var(--kui-ribbon-row);
@@ -501,8 +495,8 @@ body {
   min-width: 200px;
 }
 
-/* The editor frame (EditorFrame): the top bar in every mode but Focus, the command area of the
-   display mode (Single line's row, Classic's ribbon), the body with its rail and panels. */
+/* The editor frame (EditorFrame): the top bar, the command area of the display mode (Classic's
+   ribbon), the body with its rail and panels. */
 
 .kui-frame-top {
   display: flex;
@@ -581,29 +575,6 @@ body {
   min-height: 0;
 }
 
-/* Single line: one 36 px row of the selected tab's groups. */
-.kui-line {
-  flex: none;
-  border-bottom: 1px solid var(--kit-border);
-  background: var(--kit-surface);
-}
-
-.kui-line-panel {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 36px;
-  padding: 0 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-
-/* WebKit (the desktop app's WKWebView) ignores scrollbar-width. */
-.kui-line-panel::-webkit-scrollbar {
-  display: none;
-}
-
 /* The ribbon inside scrolls itself (with scroll buttons), so the panel does not. */
 .kui-drop-ribbon {
   overflow-x: hidden;
@@ -629,74 +600,17 @@ body {
   background: var(--kit-primary);
 }
 
-/* Focus: one small card floating over the top of the body. */
-/*
- * Focus's bar floats at the bottom center, where it covers the least of the content (Focus hides
- * the status bar, so nothing is under it), faint until the pointer or the keyboard is on it.
- */
-.kui-focus-bar {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 6px;
-  border: 1px solid var(--kit-border);
-  border-radius: var(--kit-radius-card);
-  background: var(--kit-surface);
-  box-shadow: var(--kit-shadow-card);
-  opacity: 0.45;
-  transform: translateX(-50%);
-  transition: opacity 120ms ease;
-}
-
-.kui-focus-bar:is(:hover, :focus-within) {
-  opacity: 1;
-}
-
-.kui-focus-bar[data-fresh] {
-  opacity: 1;
-}
-
-.kui-focus-exit kbd {
-  margin-left: 2px;
-  font-family: inherit;
-  font-size: 11px;
-  color: var(--kit-text-muted);
-}
-
-.kui-focus-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 2px;
-  padding: 0 8px 0 8px;
-  border-left: 1px solid var(--kit-border);
-  color: var(--kit-text-muted);
-  white-space: nowrap;
-}
-
-/* Touch (a coarse pointer): 44 px targets, a 48 px command row and bar, 40 px menu rows. */
+/* Touch (a coarse pointer): 44 px targets, a 48 px bar, 40 px menu rows. */
 .kui-app[data-density='touch'] {
   --kui-bar-height: 48px;
 }
 
-.kui-app[data-density='touch'] :is(.kui-icon-button, .kui-line-more) {
+.kui-app[data-density='touch'] .kui-icon-button {
   min-width: 44px;
   height: 44px;
 }
 
 .kui-app[data-density='touch'] :is(.kui-ribbon-tab, .kui-menu-bar-item, .kui-button) {
-  height: 44px;
-}
-
-.kui-app[data-density='touch'] .kui-line-panel {
-  height: 48px;
-}
-
-.kui-app[data-density='touch'] .kui-line-panel .kui-ribbon-button {
   height: 44px;
 }
 

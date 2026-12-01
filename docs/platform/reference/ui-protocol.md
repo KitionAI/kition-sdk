@@ -1418,7 +1418,7 @@ state itself.
     { "id": "submit", "place": "action", "label": { "en-US": "Submit" }, "icon": "send", "shortcut": "Cmd+Enter" }
   ],
   "personal": { "hide": ["menu:Filter/Video"] },
-  "modes": { "allowed": ["menus", "line", "classic", "focus"], "default": "line" }
+  "modes": { "allowed": ["menus", "classic"], "default": "classic" }
 }
 ```
 
@@ -1439,24 +1439,19 @@ false`.
 
 ### Display modes
 
-`@kition/sdk/editor`'s editor frame draws in one of four display modes: `menus` (the tabs open as
-drop-down menus or drop-down ribbon panels; no command area), `line` (one row of the selected
-tab's main commands), `classic` (the full ribbon of the selected tab), and `focus` (no chrome but a
-small floating bar with Exit focus, named with its key, Undo, Ask, and the active tool when the
-kit has tools; the bar shows in full for a few seconds on entering Focus, then fades until
-hovered). The person chooses with the mode button (`action:mode`, which also names the Focus
-bar's Exit), or enters Focus with Cmd+\ (Ctrl+\ off the Mac) and leaves it with Escape. Escape
-goes to the kit first (a tool, a gesture, or a selection to cancel; `KitPointer` section 4.4):
-only an Escape the kit did not take leaves Focus. The editor keeps Menus, Single line, or
-Classic per kit in the page's storage; Focus lasts until the person leaves it. A kit's `kit.json`
-names its default (`ui.display`, platform U5c). An editor without tabs draws the same in Menus,
-Single line, and Classic, so it shows Menus and its mode button only enters Focus. Without a
-tab the kit selects, the editor opens on its first tab that is not File.
+`@kition/sdk/editor`'s editor frame draws in one of two display modes: `menus` (the tabs open as
+drop-down menus or drop-down ribbon panels; no command area) and `classic` (the full ribbon of the
+selected tab). The person chooses with the mode button (`action:mode`), a menu of the allowed
+modes with the chosen one checked. The editor keeps the person's choice per kit in the page's
+storage; a stored value that is not one of the two modes is no choice. A kit's `kit.json` names
+its default (`ui.display`, platform U5c). An editor without tabs draws the same in both modes, so
+it shows Menus and no mode button. Without a tab the kit selects, the editor opens on its first
+tab that is not File.
 
 | `modes` member | Meaning |
 | --- | --- |
-| `allowed` | The modes the person may choose. Absent or empty: all four. With fewer than two, the mode button is not drawn |
-| `default` | The mode the editor opens in when the person has not chosen one the host allows; `focus` opens in Focus |
+| `allowed` | The modes the person may choose. Absent or empty: both. With fewer than two, the mode button is not drawn |
+| `default` | The mode the editor opens in when the person has not chosen one the host allows |
 
 ### Methods
 
@@ -1511,14 +1506,13 @@ it). Nor does it list elements under a host-hidden parent.
   refusal.
 - **UI-C7** The editor opens in the person's stored mode when `modes.allowed` includes it, else
   in `modes.default` when allowed, else in Menus for a read-only document, else in the kit's
-  `ui.display`, else in `line`. Invalid entries of `modes` are dropped one by one (UI-C4).
-- **UI-C8** When the chosen mode's commands do not fit the editor's width, Classic's ribbon gives
-  way first, in steps: large buttons draw small, then buttons with an icon draw the icon alone,
-  then groups collapse to one button each (opening the group whole), from the last group. Only
-  when every group is collapsed and the ribbon still does not fit, or when Single line's row does
-  not fit, does the editor show the next allowed mode down (Classic, then Single line, then
-  Menus); it goes back up when there is room. Single line needs at least 720 CSS pixels. A host that wants one mode whatever the width
-  allows only that mode. A read-only document shows only the tabs a kit marks as viewing tabs,
+  `ui.display`, else in `classic`. Invalid entries of `modes` are dropped one by one (UI-C4).
+- **UI-C8** When Classic's ribbon does not fit the editor's width, it gives way first, in steps:
+  large buttons draw small, then buttons with an icon draw the icon alone, then groups collapse
+  to one button each (opening the group whole), from the last group. Only when every group is
+  collapsed and the ribbon still does not fit, or when the editor is narrower than 720 CSS
+  pixels, does the editor show Menus (when the host allows it); it goes back to Classic when there
+  is room. A host that wants one mode whatever the width allows only that mode. A read-only document shows only the tabs a kit marks as viewing tabs,
   and no tool rail.
 
 ### Brand colors

@@ -25,7 +25,7 @@ import { dialog, h, panel, toast } from './ui'
 /** The host's shortcuts the kit leaves to the page (it saves itself with Cmd+S). */
 export const HOST_SHORTCUTS = ['Cmd+N', 'Cmd+O', 'Cmd+W', 'Cmd+T', 'Cmd+,', 'Cmd+Q', 'Cmd+P', 'Cmd+.']
 
-/** Below this width (CSS pixels) the editor opens in its Focus display mode: toolbars clip otherwise. */
+/** Below this width (CSS pixels) the editor shows only its Menus display mode, without a mode button: a ribbon clips otherwise. */
 export const NARROW = 480
 
 /** How often the page asks for the file's drafts besides the bridge's notices. */
@@ -204,7 +204,7 @@ export class EditorView {
         theme: kitTheme(),
         locale: kitLocale(),
         shortcuts: [...new Set([...HOST_SHORTCUTS, ...this.shortcuts])],
-        ...(narrow ? { ui: { modes: { default: 'focus' } } } : {}),
+        ...(narrow ? { ui: { modes: { allowed: ['menus'] } } } : {}),
         ...(files ? { files: files.option } : {}),
         handlers: {
           ...host,
