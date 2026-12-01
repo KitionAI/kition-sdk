@@ -113,6 +113,16 @@ impl Replica {
         mut repair: impl FnMut(&mut Tx<'_>, &BTreeSet<ObjectId>) -> Result<()>,
     ) -> Result<BTreeSet<ObjectId>> {
         let (live, batch, end) = self.live_batch(seq, bytes)?;
+        if live.agreed == self.seq {
+            // Followers take the ordinary incremental import path. Keep the old log during
+            // validation so an error at the end of a large batch can roll back in full.
+            let retained = self.log.retain_from.replace(self.log.base);
+            let changed = self.import_change_list(&batch);
+            self.log.retain_from = retained;
+            let changed = changed?;
+            self.set_agreed(live, seq, end);
+            return Ok(changed);
+        }
         // The store shares its objects. Install the new log, view and histories together only
         // after import, fitting, validation and repair have all succeeded.
         let mut next = self.scratch()?;
@@ -214,6 +224,28 @@ fn new_seq(seq: u64, agreed: u64, rewritten: &BTreeMap<u64, Part>) -> Option<u64
 
 impl History {
     fn group_submission(&mut self, after: u64, end: u64) {
+        // Input can join an open typing group while the prefix is in flight. The accepted
+        // boundary becomes an undo boundary, even in the middle of that group.
+        for (i, step) in self.undo.iter_mut().enumerate() {
+            let boundary = step.parts.partition_point(|p| p.seq <= end);
+            if boundary > 0 && boundary < step.parts.len() {
+                let later = step.parts.split_off(boundary);
+                let footprint = |parts: &[Part]| {
+                    let mut touches = Vec::new();
+                    for part in parts {
+                        merge_undo_touches(&mut touches, &touches_of(&part.ops.ops));
+                    }
+                    touches
+                };
+                step.touches = footprint(&step.parts);
+                let touches = footprint(&later);
+                self.undo.insert(i + 1, Step { parts: later, touches });
+                break;
+            }
+        }
+        if self.undo.last().and_then(|step| step.parts.last()).is_some_and(|part| part.seq <= end) {
+            self.grouped = false;
+        }
         let within = |step: &Step| step.parts.iter().all(|p| p.seq > after && p.seq <= end);
         let Some(start) = self.undo.iter().position(within) else { return };
         let count = self.undo.iter().skip(start).take_while(|s| within(s)).count();

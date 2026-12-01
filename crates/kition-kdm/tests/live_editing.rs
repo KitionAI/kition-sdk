@@ -334,3 +334,18 @@ fn deleting_a_tree_parent_keeps_a_concurrently_added_child_as_a_root() {
         assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
     }
 }
+
+#[test]
+fn an_open_typing_group_can_span_two_distinct_submissions() {
+    let Document { line, shape, .. } = document();
+    let mut a = editor(&line, 2);
+    a.begin_undo_group().unwrap();
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A")).unwrap();
+    let first = pending(&a);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "B")).unwrap();
+    a.accept_live(1, &first).unwrap();
+    a.accept_live(2, &pending(&a)).unwrap();
+    a.end_undo_group();
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(a.text(&shape, "label").unwrap(), "Aabcd");
+}
