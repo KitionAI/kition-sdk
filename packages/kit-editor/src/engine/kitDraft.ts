@@ -139,7 +139,12 @@ export class KitDraft {
       const { changes, blobs } = await this.changes(open)
       const summary = await this.host.compare(changes)
       const before = await this.host.preview(maxSize)
-      const after = await this.host.mergedPreview(changes, blobs, maxSize)
+      // The merged picture is drawn on a scratch engine opened from a snapshot of the document now,
+      // whose change log starts there: once the person has edited since the draft opened, that
+      // engine cannot take the draft (based before its log) and refuses it as stale. The picture is
+      // optional; the comparison (made on the document itself, whose log reaches the draft's base)
+      // and the merge stand without it.
+      const after = await this.host.mergedPreview(changes, blobs, maxSize).catch(() => null)
       return { summary, before, after }
     })
   }

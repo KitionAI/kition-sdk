@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-draft-after-person-edit
+feature: sdk.model.draft-merge
+intent: >-
+  A draft opened at version N still compares and merges after the person edited the document
+  meanwhile. The "after" picture is drawn on a scratch engine opened from a snapshot of the document
+  now, whose change log starts at its current version; it refuses the draft (based before that log)
+  as stale, and that refusal failed the whole comparison ("drawing replica: stale: the version is
+  older than this replica's change log" in Kition CAD). The comparison and the merge run on the
+  document itself, whose log reaches the draft's base: they stand, and the picture is absent.
+layer: gate
+source: { kind: issue, from: kition-cad test:drafts on 0.1.1-stage.10 and stage.11 (2026-12-01), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, -s, vitest, run, packages/kit-editor/src/engine/kitDraft.test.ts, -t, "regressions/issue-draft-after-person-edit"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"
+timeout_s: 60

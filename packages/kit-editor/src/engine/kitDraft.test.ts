@@ -101,6 +101,19 @@ describe('KitDraft', () => {
     expect(engines[0].disposed).toBe(false)
   })
 
+  it('compares and merges a draft after the person edited the document meanwhile, without the merged picture (regressions/issue-draft-after-person-edit)', async () => {
+    const { draft, host, merged } = draftOf()
+    await draft.engine(true)
+    // The scratch engine for the picture starts its change log after the draft's base.
+    host.mergedPreview = vi.fn(async () => {
+      throw new Error('drawing replica: stale: the version is older than this replica\'s change log')
+    })
+    await expect(draft.compare(256)).resolves.toEqual({ summary, before: 'before', after: null })
+    expect(host.compare).toHaveBeenCalledTimes(1)
+    await expect(draft.merge({ kind: 'agent', principal: 'agent:test' })).resolves.toEqual({ merged: true, summary })
+    expect(merged).toHaveLength(1)
+  })
+
   it('merges its changes since the fork once, then is gone', async () => {
     const { draft, engines, merged, heard } = draftOf()
     await draft.engine(true)
