@@ -1,0 +1,14 @@
+format: 1
+id: sdk.model.live-co-editing/editor
+feature: sdk.model.live-co-editing
+intent: >-
+  The host negotiates ordered edits with the kit. The worker passes the batch and selection to the engine, and a leased object edit proceeds only after acquisition.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: ordered editing rules, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.draft.test.ts, packages/kit-editor/src/lease.test.ts, packages/kit-host/src/index.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

@@ -2656,6 +2656,6 @@ features:
     dimension: [collab, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/store/transform.rs]
-    cases: [sdk.model.live-co-editing/ordered-log]
+    paths: [crates/kition-kdm/src/replica/live.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kit/src/session/*.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/*.ts, packages/kit-editor/src/useKitSession.ts, packages/kit-editor/src/lease.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts]
+    cases: [sdk.model.live-co-editing/ordered-log, sdk.model.live-co-editing/kit-session, sdk.model.live-co-editing/editor]
     since: "2026-12-01"

@@ -1,0 +1,15 @@
+format: 1
+id: sdk.model.live-co-editing/kit-session
+feature: sdk.model.live-co-editing
+intent: >-
+  A kit includes validation and repair in its pending export. Its headless mirror and a peer agree after a remote change and an acknowledgement.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: ordered editing rules, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: model, filter: live_repair_is_in_the_export }
+  - cargo-test: { package: kition-headless, filter: live_port_rebases }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"

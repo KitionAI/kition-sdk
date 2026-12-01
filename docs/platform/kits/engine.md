@@ -292,6 +292,18 @@ through `version`, `exportChanges`, `importChanges`, and `blobs`, and runs
 the rest through its `call` method.
 
 
+### Live replica members
+
+The document export macro adds `startLive(seq: bigint)`, `exportLive(): Uint8Array`,
+`receiveLive(seq: bigint, changes: Uint8Array): string` (damage JSON) and
+`acceptLive(seq: bigint, changes: Uint8Array)`. They use the active document's existing
+replica port so a kit's import hooks still update its materialised view and selection.
+The native `KitSession` methods use snake case and `u64` server sequences. Headless serves
+`model.liveStart`, `model.liveExport`, `model.liveReceive` and `model.liveAccept` with
+`documentId` and base64 bytes as for `model.import` and `model.export`. A port export with
+nothing pending returns zero bytes. The Rust replica's direct export returns an empty KDM
+change list. See Kit UI protocol section 7 and data model rules L1–L9.
+
 ## Performance rules
 
 These rules bound the work performed by kit engines.

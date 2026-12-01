@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Live co-editors can receive ordered changes while typing, submit the rebased local changes
+  and undo or redo their own submissions. The `live-editing` Kit UI capability exposes the
+  session through the existing kit bindings. Editors can guard an object edit with
+  `withObjectLease` and show who holds it.
+
 ## 0.1.1
 
 - The kit registry matches the kits' 0.1.0 schemas. `@kition/sdk/script/kits/<kit>` registered

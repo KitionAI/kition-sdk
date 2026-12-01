@@ -604,6 +604,34 @@ bytes, the replica's line of changes and its position on it; equal versions are 
 - **UI-R6** In `host/replicaWrite`, `version` is the version `snapshot` holds. A host refuses a
   `host/replicaWrite` without `version` (`-32602`) and stores nothing.
 
+### Ordered co-editing (capability `live-editing`)
+
+A host with replica storage can offer `live-editing`. The editor answers it when the open engine
+supports all four calls. The host starts each participating editor on the same agreed snapshot
+before the person edits. A session without this negotiation uses section 7 as before.
+
+| Host to kit | Parameters | Result |
+| --- | --- | --- |
+| `replica/liveStart` | `{ seq }` | `{}` |
+| `replica/liveExport` | `{}` | `{ changes, blobs }` |
+| `replica/liveReceive` | `{ seq, changes, blobs }` | `{ damage }` |
+| `replica/liveAccept` | `{ seq, changes }` | `{}` |
+
+- **UI-RL1** The sequence is a nonnegative safe integer counting server batches. Start takes the
+  sequence of the save point. Receive and accept each require the next sequence. Changes and blobs
+  are opaque ArrayBuffers. A zero-byte live export means there is nothing to submit.
+- **UI-RL2** On `replica/changed` the host can request a live export. It submits a nonempty
+  export against the agreed head and acknowledges exactly its saved changes bytes after acceptance.
+  On a stale submission it delivers the missing ordered batches, then exports again. Other editors
+  receive the accepted bytes and their blobs in server order. An editor can keep typing throughout.
+- **UI-RL3** The editor orders these requests with local input, installs blobs before applying a
+  remote change, and refreshes its open engine and screen. When the kit provides editor-state
+  hooks, the editor captures its caret and selection before receive and asks the kit to restore
+  them against the updated content. A deleted selection uses the kit's fallback.
+- **UI-RL4** The host sends the same accepted batch to each other editor once. A gap, wrong base
+  or mismatched acknowledgement refuses the update. Undo and redo use the engine's existing
+  commands and produce new pending changes.
+
 ## 7a. Object model (capability `model`)
 
 A kit that answers the object model itself ([`KitObjectModel 1.0`](../sets/object-model.md)) lists
@@ -677,6 +705,10 @@ option names each step's scope (a kit asks its engine, for example a
 `leaseScope` extra declared in `kit.json`), and the session takes and
 releases it, refuses held ones, and refuses a step that edits without a lease
 of its own while another session holds the whole document (`*`).
+
+For a person's object edit, `withObjectLease(host, scope, edit)` starts the callback after
+acquisition, shows the holder through the host on refusal, and releases the acquired lease when
+the callback settles. A null scope runs text input without acquiring a lease.
 
 ## 7d. Drafts (capability `draft`)
 
