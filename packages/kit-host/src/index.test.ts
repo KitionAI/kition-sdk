@@ -1171,3 +1171,24 @@ it('negotiates live-editing on both sides and carries the exact export through a
     connection.close()
   }
 })
+
+it('asks a replica for the objects in each batch in order, retaining the host log bytes', async () => {
+  const frame = fakeFrame(port => {
+    const kit: KitSidePeer = new KitPeer(port, 'k')
+    kit.handle('ui/initialize', () => ({ kit: { id: 'kit.test', version: '1' }, capabilities: ['replica','touched-objects'] }))
+    kit.handle('replica/touchedObjects', ({ batches }) => {
+      expect(batches.map(bytes => [...new Uint8Array(bytes)])).toEqual([[1,2],[3]])
+      return { objects: [['a','b'], []] }
+    })
+  })
+  const connection = await mountKit(frame, { origin: '*', host: { name: 'host', version: '1' }, document: { name: 'v1', path: 'v1', readOnly: true },
+    theme, locale: 'en-US', shortcuts: [], handlers: handlers({ replicaRead: () => null, replicaWrite: () => {} }) })
+  try {
+    const batches = [new Uint8Array([1,2]).buffer, new Uint8Array([3]).buffer]
+    expect(await connection.replica.touchedObjects!(batches)).toEqual([['a','b'], []])
+    expect(batches.map(bytes => bytes.byteLength)).toEqual([2,1])
+    expect(connection.historyAuthors).toBeUndefined()
+  } finally {
+    connection.close()
+  }
+})

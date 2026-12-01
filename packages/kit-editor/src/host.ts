@@ -2,6 +2,7 @@
  * The kit's side of the Kit UI protocol (Kition platform docs/platform/reference/ui-protocol.md): wait for the host's port, take
  * `ui/initialize`, and offer the host's file calls as a `KitHost` the engine hooks use.
  */
+import { historyAuthors } from './historyAuthors'
 import {
   KIT_UI_PROTOCOL,
   KitPeer,
@@ -46,6 +47,7 @@ export type KitManifestExport = { extension: string; mime?: string; command?: st
 
 /** The kit's connection to its host. */
 export type HostConnection = {
+  historyAuthors?: ReturnType<typeof historyAuthors>
   peer: KitSidePeer
   init: InitializeParams
   /** The document's file, through the host; with its stored replica when `replica`. */
@@ -291,6 +293,8 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             kitFiles: createFilesClient(peer, init.capabilities),
             hostActions: createHostActionsClient(peer, init.capabilities),
             replica,
+            ...(init.document.readOnly && init.capabilities.includes('history-authors') && kit.capabilities?.includes('history-authors')
+              ? { historyAuthors: historyAuthors(peer) } : {}),
             readOnly: init.document.readOnly === true,
             view: parseKitView(init.document.view),
             permissions: parseDocumentPermissions(init.document.permissions),
@@ -308,7 +312,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             exportData: kit.exportData ?? null,
             declaration: kit.ui ?? null,
             opened: (extra = []) => {
-              const declared = [...(kit.capabilities ?? ['ai']), ...(kit.ui ? ['ui-config'] : [])]
+              const declared = [...(kit.capabilities ?? ['ai']).filter(name => name !== 'history-authors' || connection.historyAuthors), ...(kit.ui ? ['ui-config'] : [])]
               answer({ kit: { id: kit.id, version: kit.version }, capabilities: [...declared, ...extra.filter((name) => !declared.includes(name))] })
             },
             failed: (error) => refuse(error),

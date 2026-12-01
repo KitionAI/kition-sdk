@@ -207,3 +207,15 @@ describe('ordered live editing', () => {
     await expect(handle({ method: 'liveStart', seq: 0 })).rejects.toThrow('no live replica')
   })
 })
+
+it('queries ordered batch bytes without importing them or detaching the caller’s buffers', async () => {
+  const read = vi.fn((batches: Uint8Array[]) => JSON.stringify(batches.map(bytes => bytes.length ? ['object-a'] : [])))
+  const { calls, state } = engine({ exportChanges: () => new Uint8Array(), touchedObjects: read })
+  expect((await open(true)).value).toMatchObject({ touchedObjects: true })
+  const batches = [changes(), new ArrayBuffer(0)]
+  expect((await handle({ method: 'touchedObjects', batches })).value).toEqual([['object-a'], []])
+  expect(read.mock.calls[0]![0].map(bytes => [...bytes])).toEqual([[7, 8], []])
+  expect(batches[0]!.byteLength).toBe(2)
+  expect(state.revision).toBe(0)
+  expect(calls).toEqual([])
+})

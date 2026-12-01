@@ -569,6 +569,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       return docRef.current
     }
     return {
+      touchedObjects: (batches: ArrayBuffer[]) => ordered(() => opened().touchedObjects(batches), true),
       liveExport: () => ordered(() => opened().liveExport(), true),
       liveUpdate: (request: Parameters<KitEngine['liveUpdate']>[0]) => ordered(async () => {
         const open = opened()

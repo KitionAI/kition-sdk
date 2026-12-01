@@ -156,6 +156,7 @@ export interface KitModuleDocument {
   modelBatch?(request: string): string
   /** Ordered edits on the active replica. An empty export has zero bytes. */
   startLive?(seq: bigint): void
+  touchedObjects?(batches: Uint8Array[]): string
   exportLive?(): Uint8Array
   receiveLive?(seq: bigint, changes: Uint8Array): string
   acceptLive?(seq: bigint, changes: Uint8Array): void

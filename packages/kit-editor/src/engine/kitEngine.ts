@@ -42,6 +42,7 @@ export type KitEngineInfo = {
   changes?: boolean
   /** The engine answers kit-defined premise reads for the live editor. */
   premises?: boolean
+  touchedObjects?: boolean
   liveEditing?: boolean
   /**
    * The schema version the engine's replica reads and the newest one its changes were written
@@ -98,6 +99,7 @@ export type KitEngineRequest =
   | { method: 'replicaVersion' }
   | { method: 'replicaExport'; since: ArrayBuffer }
   | { method: 'replicaImport'; changes: ArrayBuffer; blobs: ArrayBuffer }
+  | { method: 'touchedObjects'; batches: ArrayBuffer[] }
   | { method: 'liveExport' }
   | { method: 'liveStart'; seq: number }
   | { method: 'liveReceive'; seq: number; changes: ArrayBuffer; blobs: ArrayBuffer }
@@ -337,6 +339,10 @@ export class KitEngine {
     const { damage, info } = (await this.call({ method: 'replicaImport', changes, blobs })) as { damage: unknown; info: KitEngineInfo }
     this.info = info
     return damage
+  }
+
+  async touchedObjects(batches: ArrayBuffer[]) {
+    return await this.call({ method: 'touchedObjects', batches }) as string[][]
   }
 
   async liveExport() {

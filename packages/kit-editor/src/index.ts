@@ -176,6 +176,8 @@ export type { KitChange, KitDocumentOptions, KitRefresh, KitRepaint, KitRepaints
 export { RESERVED_SHORTCUTS, bindableShortcut, commandForShortcut, commandShortcuts, shortcutMatches, type CtrlShortcuts } from './engine/kitShortcuts'
 export { oneInFlight } from './oneInFlight'
 export { kitLeases, leaseHeldByOther, scopesCollide, useLease, useLeases, withObjectLease, type KitLease, type KitLeases, type LeaseOutcome } from './lease'
+export { useHistoryAuthors } from './historyAuthors'
+export type { KitHistoryAuthor } from '@kition/kit-ui-protocol'
 export { CollaborationMarks, CollaborationOverlay, type CollaborationLocate } from './CollaborationOverlay'
 export { colourOf, personColor, PERSON_COLORS, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { drawPresence, kitPresence, peerColor, remoteCarets, remoteSelections, usePresence, useRemoteCarets, useRemoteSelections, PRESENCE_INTERVAL_MS, type KitPeerPresence, type KitPresence, type KitPresenceCaret, type KitPresenceStore, type PresenceRect, type RemoteCaret, type RemoteSelection } from './presence'

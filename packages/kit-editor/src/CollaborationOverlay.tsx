@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
-import { colourOf, type KitLease, type KitPeerPresence, type KitPresenceCaret, type KitPresenceRange } from '@kition/kit-ui-protocol'
+import { colourOf, type KitHistoryAuthor, type KitLease, type KitPeerPresence, type KitPresenceCaret, type KitPresenceRange } from '@kition/kit-ui-protocol'
 import { textOn } from './brand'
 import { useKitEditor } from './editor'
+import { useHistoryAuthors } from './historyAuthors'
 import { useLeases } from './lease'
 import { usePresence, type PresenceRect } from './presence'
 
@@ -9,15 +10,15 @@ import { usePresence, type PresenceRect } from './presence'
  * Return each visible fragment in local canvas CSS pixels. */
 export type CollaborationLocate = (target: string | KitPresenceCaret | KitPresenceRange) => PresenceRect | readonly PresenceRect[] | null
 
-type Props = { peers: readonly KitPeerPresence[]; leases: readonly KitLease[]; locate: CollaborationLocate }
-type Mark = { kind: 'caret' | 'lease' | 'selection' | 'range'; key: string; rect: PresenceRect; color: string; label?: string }
+type Props = { authors?: readonly KitHistoryAuthor[]; peers: readonly KitPeerPresence[]; leases: readonly KitLease[]; locate: CollaborationLocate }
+type Mark = { kind: 'caret' | 'lease' | 'selection' | 'range' | 'history'; offset?: number; key: string; rect: PresenceRect; color: string; label?: string }
 export const CARET_FLAG_MS = 2000
 export const SELECTION_TINT_OPACITY = 0.32
 
-function place({ peers, leases, locate }: Props) {
+function place({ peers, leases, authors, locate }: Props) {
   const marks: Mark[] = []
   const found = new Map<string, readonly PresenceRect[]>()
-  function add(target: Parameters<CollaborationLocate>[0], kind: Mark['kind'], principal: string, color: string, label?: string) {
+  function add(target: Parameters<CollaborationLocate>[0], kind: Mark['kind'], principal: string, color: string, label?: string, offset?: number) {
     const id = JSON.stringify(target)
     let rects = found.get(id)
     if (!rects) {
@@ -25,7 +26,7 @@ function place({ peers, leases, locate }: Props) {
       rects = !result ? [] : 'x' in result ? [result] : result
       found.set(id, rects)
     }
-    rects.forEach((rect, i) => marks.push({ kind, key: JSON.stringify([principal, kind, id, i]), rect, color, label }))
+    rects.forEach((rect, i) => marks.push({ kind, key: JSON.stringify([principal, kind, id, i]), rect, color, label, offset }))
   }
   for (const peer of peers) {
     const color = colourOf(peer.principal, peer.color)
@@ -39,6 +40,17 @@ function place({ peers, leases, locate }: Props) {
   }
   for (const { scope, holder } of leases) {
     if (!holder.self) add(scope, 'lease', holder.principalId, colourOf(holder.principalId, holder.color), `${holder.name} is editing`)
+  }
+  const outlined = new Map<string, Set<string>>()
+  for (const { author, objects } of authors ?? []) {
+    const color = colourOf(author.principal, author.color)
+    for (const id of objects) {
+      let people = outlined.get(id)
+      if (!people) outlined.set(id, people = new Set())
+      if (people.has(author.principal)) continue
+      add(id, 'history', author.principal, color, author.name, 2 * people.size)
+      people.add(author.principal)
+    }
   }
   return marks
 }
@@ -83,6 +95,7 @@ function Marks({ marks, layer }: { marks: Mark[]; layer: React.RefObject<HTMLDiv
     const style: CSSProperties = { position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height, boxSizing: 'border-box' }
     if (kind === 'caret') Object.assign(style, { backgroundColor: color, width: Math.max(2, rect.width), zIndex: 2 })
     else if (kind === 'range') Object.assign(style, { backgroundColor: color, opacity: SELECTION_TINT_OPACITY })
+    else if (kind === 'history') Object.assign(style, { outline: `2px solid ${color}`, outlineOffset: mark.offset })
     else style.border = `2px ${kind === 'lease' ? 'dashed' : 'solid'} ${color}`
     return <span key={mark.key} data-mark={kind} data-flag={mark.label ? mark.key : undefined} style={style}>
       {mark.label && <Flag mark={mark} visible={hovered === mark.key} />}
@@ -119,7 +132,7 @@ function ActiveOverlay(props: Props) {
 
 /** For callers that already subscribe to peers and leases. */
 export function CollaborationMarks(props: Props) {
-  if (!props.peers.some(p => p.caret || p.textRange || p.selection.length) && !props.leases.some(l => !l.holder.self)) return null
+  if (!props.peers.some(p => p.caret || p.textRange || p.selection.length) && !props.leases.some(l => !l.holder.self) && !props.authors?.some(a => a.objects.length)) return null
   return <ActiveOverlay {...props} />
 }
 
@@ -128,5 +141,6 @@ export function CollaborationOverlay({ locate }: { locate: CollaborationLocate }
   const { host } = useKitEditor()
   const { peers } = usePresence(host)
   const { leases } = useLeases()
-  return <CollaborationMarks peers={peers} leases={leases} locate={locate} />
+  const authors = useHistoryAuthors(host.historyAuthors)
+  return <CollaborationMarks authors={authors} peers={peers} leases={leases} locate={locate} />
 }

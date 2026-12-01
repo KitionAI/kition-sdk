@@ -5,7 +5,7 @@
  * from the live engine, so an agent's edits repaint here and join the undo history.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
+import { isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
 import type { KitAgentState, KitCallContext, KitEngine, KitEngineInfo } from './engine/kitEngine'
@@ -331,7 +331,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // `check`: `document/check` answers the engine's diagnostics (none from an engine without them).
       // `context`: agent steps run in an editor state of the agent's own, with their call context.
       // `changes`: the replica's version and what changed since one (`ai/version`, `ai/changes`).
-      host.opened([...(host.replica && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []), ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']), ...(doc.info.context ? ['context'] : []), ...(doc.info.changes ? ['changes'] : []), ...(doc.info.premises ? ['premises'] : [])])
+      host.opened([
+        ...(host.replica && doc.info.touchedObjects ? ['touched-objects'] : []),
+        ...(host.replica && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
+        ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']),
+        ...(doc.info.context ? ['context'] : []),
+        ...(doc.info.changes ? ['changes'] : []),
+        ...(doc.info.premises ? ['premises'] : []),
+      ])
     } else if (failure) {
       answered.current = true
       host.failed(new Error(failure))
@@ -706,6 +713,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           return {}
         })
       }
+      peer.handle('replica/touchedObjects', async ({ batches }) => {
+        if (!Array.isArray(batches) || !batches.every(isArrayBuffer)) throw new KitRpcError(-32602, 'Expected an array of change buffers')
+        return { objects: await latest.current.replica.touchedObjects(batches) }
+      })
       peer.handle('replica/version', async () => ({ version: await latest.current.replica.version() }))
       peer.handle('replica/export', ({ since }) => latest.current.replica.exportChanges(since))
       peer.handle('replica/import', async ({ changes, blobs }) => ({ damage: await latest.current.replica.importChanges(changes, blobs) }))

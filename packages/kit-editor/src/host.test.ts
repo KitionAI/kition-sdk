@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { KIT_UI_PROTOCOL, KitPeer, type HostPeer, type KitUiConfig } from '@kition/kit-ui-protocol'
+import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, type HostPeer, type KitUiConfig } from '@kition/kit-ui-protocol'
 import { describe, expect, it, vi } from 'vitest'
+import { withObjectLease } from './lease'
 import { applyTheme, connectHost } from './host'
 
 const brand = { light: '#2b5fd9', dark: '#6b9bff' }
@@ -292,4 +293,52 @@ describe('connectHost', () => {
     connection.close()
     hostPeer.close()
   })
+})
+
+it('installs version outlines before the canvas opens and refuses invalid replacements atomically', async () => {
+  const capabilities = ['history-authors']
+  const kit = { id: 'drawing', version: '1', capabilities }
+  for (const readOnly of [false, true]) {
+    const { hostPeer, connectionPromise, initPromise } = connectForTest(kit, capabilities, undefined, { readOnly })
+    const connection = await connectionPromise
+    connection.opened()
+    try {
+      expect((await initPromise).capabilities.includes('history-authors')).toBe(readOnly)
+      const entries = [{ author: { principal: 'a', name: 'Ada' }, objects: ['square'] }]
+      if (readOnly) {
+        await expect(hostPeer.request('history/showAuthors', entries)).resolves.toEqual({})
+        const malformed = [{ author: entries[0]!.author, objects: [42] }] as unknown as typeof entries
+        await expect(hostPeer.request('history/showAuthors', malformed)).rejects.toMatchObject({ code: -32602 })
+        expect(connection.historyAuthors!.get()).toEqual(entries)
+        await expect(hostPeer.request('history/clearAuthors', {})).resolves.toEqual({})
+        expect(connection.historyAuthors!.get()).toEqual([])
+      } else {
+        await expect(hostPeer.request('history/showAuthors', entries)).rejects.toMatchObject({ code: -32601 })
+      }
+    } finally {
+      connection.close()
+      hostPeer.close()
+    }
+  }
+})
+
+it('colors a lease refusal for a host that displays swatches without adding color to the holder', async () => {
+  const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '1' }, ['lease', 'notice-color'])
+  const connection = await connectionPromise
+  const holder = { principalId: 'id27', name: 'Lee', self: false }
+  hostPeer.handle('host/leases', () => ({ leases: [{ scope: 'box', holder }] }))
+  hostPeer.handle('host/leaseAcquire', () => { throw new KitRpcError(-32000, 'held', { reason: 'held', lease: { scope: 'box', holder } }) })
+  const received = vi.fn()
+  hostPeer.on('host/notify', received)
+  connection.opened()
+  await initPromise
+  try {
+    const edit = vi.fn()
+    expect(await withObjectLease(connection, 'box', edit)).toEqual({ granted: false, reason: 'held', holder })
+    expect(edit).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(received).toHaveBeenCalledWith({ level: 'info', title: 'Lee is editing this object', color: '#5c7c9b' }))
+  } finally {
+    connection.close()
+    hostPeer.close()
+  }
 })

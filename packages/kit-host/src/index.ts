@@ -26,6 +26,7 @@ import {
   type InitializeResult,
   type KitDocumentInit,
   type KitLease,
+  type KitHistoryAuthor,
   type KitLinksPickParams,
   type KitNotifications,
   type KitPeerPresence,
@@ -78,7 +79,7 @@ export { extensionOf, fileError, filesCapabilities, openFileSession, sanitizeFil
 export type { FilesMethod, KitFileCommitMode, KitFileEntry, KitFileGrant, KitFileGrantFlow, KitFileRef, KitFileSession, KitFileStaging, KitFilesManifest, KitFilesOptions, KitFilesStorage, KitOpenedDocument } from './files'
 export type { KitFileErrorReason, KitFileRight, KitFileStat, KitFilesOpenDocumentParams, KitFilesPickParams } from '@kition/kit-ui-protocol'
 export type { KitActionErrorReason, KitActionParams, KitActionResult, KitionHostActionId, KitionHostActions, KitDigestHash, KitDigestSignature, KitDuplex, KitPrinter, KitPrinterOptions, KitPrintSubmitParams, KitScanner, KitScanParams, KitSigningIdentity, KitDefinedGeneratePurpose, KitGenerateErrorReason, KitGenerateMessage, KitGenerateParams, KitGeneratePart, KitGeneratePurpose, KitGenerateResult } from '@kition/kit-ui-protocol'
-export type { KitView } from '@kition/kit-ui-protocol'
+export type { KitView, KitHistoryAuthor } from '@kition/kit-ui-protocol'
 export { colourOf, personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
@@ -380,6 +381,11 @@ export type KitConnection = {
     merge: (origin: DraftOrigin, schema?: object) => Promise<{ merged: boolean; summary: DraftSummary }>
     discard: () => Promise<DraftInfo>
   }
+  /** Object outlines for a read-only version, when the kit negotiated history-authors. */
+  historyAuthors?: {
+    show(authors: KitHistoryAuthor[]): Promise<void>
+    clear(): Promise<void>
+  }
   /** Available when both parties negotiated live-editing. */
   live?: {
     start(seq: number): Promise<void>
@@ -390,6 +396,7 @@ export type KitConnection = {
   /** The document's KDM replica, when the kit declares the `replica` capability. */
   replica: {
     version: () => Promise<ArrayBuffer>
+    touchedObjects?: (batches: ArrayBuffer[]) => Promise<string[][]>
     exportChanges: (since: ArrayBuffer) => Promise<{ changes: ArrayBuffer; blobs: ArrayBuffer }>
     importChanges: (changes: ArrayBuffer, blobs: ArrayBuffer) => Promise<{ damage: unknown }>
     /**
@@ -463,6 +470,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   if (handlers.open) capabilities.push('open-file')
   if (handlers.openUrl) capabilities.push('open-url')
   const readOnly = options.document.readOnly === true
+  if (readOnly) capabilities.push('history-authors')
   if (handlers.pickLinks && !readOnly) capabilities.push('links-pick')
   if (handlers.fetchImage && !readOnly) capabilities.push('fetch-image')
   const actions = Object.entries(handlers.actions ?? {}).filter(([, run]) => typeof run === 'function')
@@ -704,7 +712,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
         (info) => {
           if (current?.peer !== peer) return
           finish()
-          resolve(connection(peer, info, files, capabilities.includes('live-editing')))
+          resolve(connection(peer, info, files, capabilities))
         },
         (error: unknown) => {
           if (current?.peer !== peer) return
@@ -720,7 +728,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   })
 }
 
-function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilities: string[] }, files: KitFileSession | null, liveOffered: boolean): KitConnection {
+function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilities: string[] }, files: KitFileSession | null, offered: string[]): KitConnection {
   return {
     kit: info.kit,
     capabilities: info.capabilities,
@@ -778,13 +786,20 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
       merge: (origin, schema) => peer.request('draft/merge', schema ? { origin, schema } : { origin }),
       discard: () => peer.request('draft/discard', {}),
     },
-    ...(liveOffered && info.capabilities.includes('live-editing') ? { live: {
+    ...(offered.includes('history-authors') && info.capabilities.includes('history-authors') ? { historyAuthors: {
+      show: async (authors: KitHistoryAuthor[]) => { await peer.request('history/showAuthors', authors) },
+      clear: async () => { await peer.request('history/clearAuthors', {}) },
+    } } : {}),
+    ...(offered.includes('live-editing') && info.capabilities.includes('live-editing') ? { live: {
       start: async (seq: number) => { await peer.request('replica/liveStart', { seq }) },
       export: () => peer.request('replica/liveExport', {}),
       receive: (seq: number, changes: ArrayBuffer, blobs: ArrayBuffer) => peer.request('replica/liveReceive', { seq, changes, blobs }),
       accept: async (seq: number, changes: ArrayBuffer) => { await peer.request('replica/liveAccept', { seq, changes }) },
     } } : {}),
     replica: {
+      ...(offered.includes('replica') && info.capabilities.includes('touched-objects') ? {
+        touchedObjects: async (batches: ArrayBuffer[]) => (await peer.request('replica/touchedObjects', { batches })).objects,
+      } : {}),
       version: async () => (await peer.request('replica/version', {})).version,
       exportChanges: (since) => peer.request('replica/export', { since }),
       importChanges: (changes, blobs) => peer.request('replica/import', { changes, blobs }),

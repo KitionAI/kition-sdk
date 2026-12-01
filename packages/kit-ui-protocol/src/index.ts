@@ -354,6 +354,9 @@ export type KitPresenceRange = { anchor: KitPresenceCaret; focus: KitPresenceCar
  */
 export type KitPresence = { selection: string[]; caret?: KitPresenceCaret | null; textRange?: KitPresenceRange | null; viewport?: Record<string, unknown> | null }
 
+/** One author's object ids in the version the host opened read-only. */
+export type KitHistoryAuthor = { author: { principal: string; name: string; color?: string }; objects: string[] }
+
 /** Another person in the document (`presence/peers`, section 7e): who, in which color, and what they share. */
 export type KitPeerPresence = { principal: string; name: string; color: string } & KitPresence
 export type KitPeerPresenceInput = Omit<KitPeerPresence, 'color'> & { color?: string }
@@ -992,6 +995,9 @@ export type HostToKit = {
   'draft/discard': [Record<string, never>, DraftInfo]
   /** The editor's elements and their state (section 9). */
   'ui/elements': [Record<string, never>, KitUiElement[]]
+  'history/showAuthors': [KitHistoryAuthor[], Record<string, never>]
+  'history/clearAuthors': [Record<string, never>, Record<string, never>]
+  'replica/touchedObjects': [{ batches: ArrayBuffer[] }, { objects: string[][] }]
   'replica/liveStart': [{ seq: number }, Record<string, never>]
   'replica/liveExport': [Record<string, never>, { changes: ArrayBuffer; blobs: ArrayBuffer }]
   'replica/liveReceive': [{ seq: number; changes: ArrayBuffer; blobs: ArrayBuffer }, { damage: unknown }]

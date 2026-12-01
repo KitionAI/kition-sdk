@@ -180,7 +180,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'startLive', 'exportLive', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'receiveLive', 'acceptLive'])
 
 /** The replica's version when followed and made: asking an engine without one would make it. */
 function replicaVersion(open: KitModuleDocument) {
@@ -298,6 +298,7 @@ function info(open: KitModuleDocument, refresh = false): KitEngineInfo {
 function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
   const inspected = JSON.parse(open.inspect()) as Record<string, unknown>
   return {
+    ...(typeof open.exportChanges === 'function' && typeof open.touchedObjects === 'function' ? { touchedObjects: true } : {}),
     ...(supportsLive(open) ? { liveEditing: true } : {}),
     replica: replicaVersion(open),
     width: open.width,
@@ -839,6 +840,11 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // Another replica's changes may be a newer kit's (M5a).
       schema = readSchema(open) ?? schema
       return { value: { damage, info: sent(info(open)) } }
+    }
+    case 'touchedObjects': {
+      const open = opened()
+      if (!open.touchedObjects) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the engine cannot identify touched objects')
+      return { value: JSON.parse(open.touchedObjects(request.batches.map(bytes => new Uint8Array(bytes)))) }
     }
     case 'liveExport':
     case 'liveStart':

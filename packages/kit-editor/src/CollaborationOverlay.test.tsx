@@ -127,3 +127,15 @@ it('keeps all 20 colors and their tinted text readable on the actual light and d
     }
   }
 })
+
+it('outlines a shared history object once per author, keeping both colors visible', () => {
+  const at = vi.fn(locate)
+  const alice = { author: { principal: 'id27', name: 'Alice' }, objects: ['cell', 'cell', 'gone'] }
+  const bob = { author: { principal: 'b', name: 'Bob', color: '#abc123' }, objects: ['cell'] }
+  act(() => root.render(<CollaborationMarks peers={[]} leases={[]} authors={[alice, bob, alice]} locate={at} />))
+  const marks = [...surface.querySelectorAll<HTMLElement>('[data-mark="history"]')]
+  expect(marks.map(n => [n.style.outline, n.style.outlineOffset, n.style.left])).toEqual([
+    ['2px solid #5c7c9b', '0', '12px'], ['2px solid #abc123', '2px', '12px'],
+  ])
+  expect(at.mock.calls.map(call => call[0])).toEqual(['cell','gone'])
+})
