@@ -172,7 +172,7 @@ Update the Rust SDK, editor worker and host together.
   and `covered_step`; `ContentAsk` contains the same `PremiseStep`. Callbacks
   for dependent steps read an isolated copy after its prefix has run. Implement
   `fork_for_premises` / `forkForPremises`, including document data, blobs and
-  editor state. Replica-backed headless adapters can reopen a snapshot instead.
+  editor state. Replica-backed headless adapters and editors can reopen a snapshot with its blobs and restore the editor state.
   Planning caches the copy until all reads of that step finish, preserving
   newly allocated IDs; it is then discarded before execution. A refusal never
   applies the planned writes. The host advances each cached scratch copy one

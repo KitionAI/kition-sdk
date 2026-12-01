@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-dsh-live-plan
+feature: sdk.agent.live-editor
+intent: >-
+  After an edit gives the live session undo history, a kit can decline a direct premise fork.
+  Its replica snapshot, blobs and editor state must still let the worker plan successive steps
+  on an isolated document and return their cumulative changes.
+layer: gate
+source: { kind: issue, from: DeepSeek Harness live Slide run K on 2026-12-01, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.plan.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-01"

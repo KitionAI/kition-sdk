@@ -262,6 +262,32 @@ export function openKitModuleDocument(module: KitModuleExports, manifest: KitMod
   return documentClass.open!(name, bytes)
 }
 
+/** Reopen the current replica for a premise plan when the live session cannot fork with its undo history. */
+export function forkKitModuleReplica(module: KitModuleExports, manifest: KitModuleManifest, name: string, source: KitModuleDocument) {
+  const documentClass = documentClassOf(module, manifest)
+  if (!documentClass.openWithReplica || !source.snapshot || !source.version) throw new Error('the kit cannot reopen its replica for premise planning')
+  const before = source.version()
+  const snapshot = source.snapshot()
+  const blobs = source.blobsSince?.(new Uint8Array()) ?? source.blobs?.() ?? new Uint8Array()
+  const scratch = documentClass.openWithReplica(name, source.save(name), snapshot, blobs)
+  try {
+    // An engine may fall back to importing the file if it cannot use the snapshot.
+    const version = scratch.version?.()
+    if (scratch.docId !== source.docId || version?.length !== before.length || !before.every((byte, index) => byte === version[index])) {
+      throw new Error('premise plan did not reopen the current replica')
+    }
+    const state = source.editorState?.()
+    if (state !== undefined && state !== 'null') {
+      if (!scratch.restoreEditorState) throw new Error('the kit cannot restore the premise plan editor state')
+      scratch.restoreEditorState(state)
+    }
+    return scratch
+  } catch (error) {
+    scratch.free()
+    throw error
+  }
+}
+
 /** A new, empty document of the SDK's own making (New image, New video project). */
 export function createKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, width: number, height: number) {
   const documentClass = documentClassOf(module, manifest)

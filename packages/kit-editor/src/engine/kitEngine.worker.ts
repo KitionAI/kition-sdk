@@ -5,7 +5,7 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { createKitModuleDocument, kitModuleCommands, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleReplica } from './kitModule'
+import { createKitModuleDocument, forkKitModuleReplica, kitModuleCommands, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleReplica } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitModelChanges, KitToolMethod } from './kitEngine'
 import type { LazyFonts } from './lazyFonts'
 import { lendFiles, lendHandle } from './lentFiles'
@@ -51,6 +51,7 @@ let contextHooks = false
 type PremisePlan = { doc: KitModuleDocument; step: number; beforeState: unknown; before: Uint8Array; changes: unknown; refs: Record<string, unknown>; operations: number; bytes: number }
 const premisePlans = new Map<string, PremisePlan>()
 let nextPremisePlan = 0
+let reopenForPlan: ((source: KitModuleDocument) => KitModuleDocument) | undefined
 
 function clearPremisePlans() {
   for (const plan of premisePlans.values()) plan.doc.free()
@@ -84,8 +85,14 @@ export async function premisePlan(params: Record<string, unknown>, source?: KitM
     const token = params.action === 'advance' ? String(params.token) : String(++nextPremisePlan)
     const plan: PremisePlan | undefined = params.action === 'advance' ? premisePlans.get(token) : (() => {
       const open = source ?? opened()
-      if (!open.forkForPremises) throw new Error('the kit cannot fork for premise planning')
-      const scratch = open.forkForPremises()
+      let scratch: KitModuleDocument
+      try {
+        if (!open.forkForPremises) throw new Error('the kit cannot fork for premise planning')
+        scratch = open.forkForPremises()
+      } catch (error) {
+        if (open !== doc || !reopenForPlan) throw error
+        scratch = reopenForPlan(open)
+      }
       try {
         const beforeState = JSON.parse(open.editorState?.() ?? 'null') as unknown
         if (typeof scratch.version !== 'function') throw new Error('the kit cannot fork for premise planning: its fork keeps no replica')
@@ -659,6 +666,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc?.free()
       followReplica = request.replica?.follow ?? false
       doc = openWithStored(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.replica?.stored ?? null)
+      reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
       docName = request.name
       // Another document: none of the last one's info is its.
       infoMade = null
@@ -675,6 +683,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc?.free()
       followReplica = false
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
+      reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
       docName = request.name
       // Another document: none of the last one's info is its.
       infoMade = null
