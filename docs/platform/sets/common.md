@@ -1,0 +1,320 @@
+# `KitCommon 1.0`: what is the same in every kit
+
+For kit authors, and for anyone who writes one program or learns one habit
+for all kits. A kit has commands and an editor of its own; this set is the
+part that is not its own: the commands every kit answers with the same id
+and parameters, and the places, names, order, controls and messages of the
+actions every editor has. A person who knows how to export or comment in one
+kit knows it in all of them; a script that exports or reads comments from one
+kit runs unchanged on another.
+
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be read as
+described in RFC 2119.
+
+| | |
+| --- | --- |
+| Status | **Draft.** The rules are set; the shared components, the checker and the kits are being brought to them. A kit conforms once it declares the set (CM1) and passes the checks of section 8 |
+| Kit side | The commands of section 3; the editor rules CM-F, CM-C, CM-S, CM-T |
+| Host side | CM-H1 to CM-H4 |
+| Components | `ExportDialog`, `CommentsPanel`, `CommentThread`, `CommentMarker`, `ZoomControl`, `FindBar`, `PropertiesDialog` in `@kition/tessera/ui`; `useExport`, `useComments`, `fileMenu`, `clipboardItems` in `@kition/sdk/editor` |
+| Related | [`KitFiles`](files.md) (how bytes reach a file), [`KitModel`](model.md) M23 (where comment threads are stored), [`KitPointer`](pointer.md) (pointer tools), [kit editors](../kits/ui.md) |
+
+## 1. Why
+
+Each kit is an editor for one kind of file, and each could choose its own
+menu for "export", its own dialog, its own command id and its own message.
+Then a person relearns the same action per kit, an integrator writes one
+adapter per kit, and an agent reads sixteen command lists to do one thing.
+
+`KitCommon` fixes five things for every action two or more kits share: where
+it is, what it is called, in what order it appears, which control shows it,
+and how its result is reported. What differs between kits is data only: which
+formats a kit exports, which options a format has, what a comment can be
+anchored to.
+
+Two principles follow.
+
+- **One component per action.** An action of this set is drawn by one
+  component of `@kition/tessera/ui`. The component knows no host and no
+  engine: it takes data and callbacks, so it is usable without the SDK.
+  `@kition/sdk/editor` connects it to the kit's commands, the host and the
+  notices. A kit supplies data.
+- **The editor is a form over the command.** Every option a person can set in
+  one of these dialogs is a parameter of the command, with the same name.
+  What the editor does on "Export" is one call of `file.export`; a headless
+  call with the same parameters produces the same bytes.
+
+## 2. Declaring the set
+
+- **CM1** A kit that conforms declares `"common": "1.0"` in its manifest
+  (`kit.json`).
+- **CM2** A rule that cannot apply to a kit is listed under
+  `"commonExempt"` with its reason, one entry per rule or rule group:
+
+```json
+"common": "1.0",
+"commonExempt": [
+  { "rule": "CM-F", "reason": "The kit has no export format" },
+  { "rule": "CM-S7", "reason": "No text content to search" }
+]
+```
+
+  A rule is not skipped silently: a rule that is neither met nor listed fails
+  the check.
+- **CM3** A kit MUST NOT provide an action of this set through another
+  command id, another component, or a second entry that behaves differently.
+  No aliases of the ids replaced by this set are kept.
+
+## 3. Common commands
+
+A kit that has the function MUST answer the id with these parameter names and
+MUST NOT answer another id for the same function. "Who" says which kits have
+the function.
+
+| Id | Does | Parameters | Who |
+| --- | --- | --- | --- |
+| `file.inspect` | Reads the structure of the whole file | | All |
+| `file.render` | Renders a picture for an agent | `target`, `scale`, `maxSize` | All |
+| `file.export` | Writes the file's content in another format (section 4) | `format`, `path`, `pages`, `ids`, `scale`, `quality`, `background`, format parameters | Kits with `exports` |
+| `file.saveCopy` | Writes a copy in the kit's own format; the open document stays where it is | `path` | Kits that offer it |
+| `file.print` | Prints | `pages`, `copies` | Kits with pages |
+| `file.properties` | Reads the file's facts (size, pages, counts) and reads or sets its metadata | `set` | All |
+| `file.import` | Brings another file's content into this one | `path` | Kits that offer it |
+| `comment.add` | Starts a thread | `body`, `anchor` (default: the selection) | Kits with comments |
+| `comment.reply` | Adds a comment to a thread | `id`, `body` | Kits with comments |
+| `comment.edit` | Changes a comment's text | `id`, `comment`, `body` | Kits with comments |
+| `comment.resolve` | Resolves or reopens a thread | `id`, `resolved` (default `true`) | Kits with comments |
+| `comment.delete` | Deletes one comment, or the thread when `comment` is absent | `id`, `comment` | Kits with comments |
+| `comment.move` | Gives a thread another anchor | `id`, `anchor` | Kits with comments |
+| `comment.list` | Lists threads with their comments and anchors | `resolved`, `author` | Kits with comments |
+| `comment.goto`, `comment.next`, `comment.previous` | Shows a thread's anchor and selects the thread | `id` | Kits with comments |
+| `view.comments` | Shows or hides the comments panel | `value` | Kits with comments |
+| `view.zoomIn`, `view.zoomOut`, `view.zoomToFit`, `view.zoomToActual`, `view.zoom` | Zoom | `view.zoom`: `percent` | Kits with a zoomable view |
+| `edit.find`, `edit.replace` | Find and replace in text | `text`, `replacement`, `matchCase`, `wholeWord`, `all` | Kits with text |
+| `edit.undo`, `edit.redo`, `edit.cut`, `edit.copy`, `edit.paste`, `edit.delete`, `edit.duplicate`, `edit.selectAll`, `edit.deselectAll` | Editing | | All that edit |
+
+## 4. File output (CM-F)
+
+### 4.1 The command
+
+- **CM-F1** A kit that declares `exports` in its manifest MUST have exactly
+  one export command, `file.export`. It MUST NOT have `file.exportPdf`,
+  `file.exportImage`, `file.exportBytes`, or any other command whose function
+  is `file.export` with a fixed format, scope or destination. What such a
+  command did becomes a parameter.
+- **CM-F2** `file.export` takes these parameters. A kit adds the parameters
+  its formats need; a parameter shared by two kits has one name in both.
+
+| Parameter | Type | Meaning |
+| --- | --- | --- |
+| `format` | string, required | An extension listed in the manifest's `exports` |
+| `path` | string | Where to write. Absent: the bytes are returned to the caller (the editor passes them to the host; a headless caller receives them) |
+| `pages` | string | A range such as `1-3,5` over the kit's pages, slides, sheets or artboards. Absent: all |
+| `ids` | string[] | Only these objects |
+| `perObject` | boolean | One file per object of `ids` |
+| `scale` | number | Raster scale; `1` is the document's own size |
+| `dpi` | number | Raster resolution, for kits whose documents have a physical size; a kit takes `scale` or `dpi`, and the two describe the same value |
+| `quality` | integer 0–100 | Lossy formats |
+| `background` | color, or `"transparent"` | Raster and vector pictures |
+
+- **CM-F3** Each parameter's description names the formats it applies to. A
+  parameter that does not apply to the chosen `format` is refused, not
+  ignored.
+- **CM-F4** The manifest's `exports` is the one list of formats: every entry
+  names `file.export` as its command, and the formats the editor offers, the
+  values `format` accepts, and `exports` are equal.
+- **CM-F5** An export that can take longer than a second reports progress
+  (a fraction and a phrase for the current step) and stops when cancelled,
+  through the same notification and the same cancel in every kit.
+- **CM-F6** `file.saveCopy` and `file.print` are the only ids for those
+  functions (not `file.saveACopy`; no kit-prefixed id).
+
+### 4.2 The editor
+
+- **CM-F7** The editor's export interface is `ExportDialog`, opened by
+  `file.export` without parameters. Every option it shows is a parameter of
+  `file.export`; pressing Export calls `file.export` once per file with the
+  shown values. The kit MUST NOT export from another dialog, panel, menu of
+  formats, or one-press button with fixed values.
+- **CM-F8** The dialog's rows are, from the top: format; scope (the whole
+  file, the current page, the selection, a range: those the kit has, named
+  with the kit's own nouns); the chosen format's options; destination. A
+  preview with the result's pixel size and byte size is on the left when the
+  kit supplies one. The buttons are Cancel, then Export.
+- **CM-F9** There are two entries, both opening the same dialog: the row
+  "Export…" in the File menu (CM-S1), and the export button the editor frame
+  shows in the top bar when the manifest has `exports`. The shortcut is
+  Mod+Shift+E. A kit does not place export buttons of its own.
+- **CM-F10** The dialog keeps the person's last values per kit and offers
+  them next time.
+- **CM-F11** The destination is the document's folder unless the person
+  chooses another through the host's save dialog (CM-H1).
+- **CM-F12** A finished export shows one notice, "Exported {name}" (or
+  "Exported {count} files"), with the action "Show" when the host can reveal
+  the file. A failed export shows "Export failed: {reason}" and leaves the
+  dialog open with its values. Export results are not reported in a status
+  bar or inline.
+- **CM-F13** While an export runs, the dialog shows its progress and, for a
+  command that can be cancelled, a Stop button.
+- **CM-F14** Raster scale is shown as `1×`, `2×`, `3×` and a custom value;
+  a kit whose documents have a physical size also shows the resolution in
+  ppi, linked to the same value.
+- **CM-F15** A kit with pages has "Print…" in the File menu, Mod+P, which
+  runs `file.print` through the host ([`KitFiles`](files.md)). The row is
+  absent when the host cannot print.
+
+## 5. Comments (CM-C)
+
+A comment thread is a discussion attached to a place in the content: an
+author, a time, a text, replies, and whether it is resolved.
+
+### 5.1 Model and commands
+
+- **CM-C1** Threads are the `CommentThread` and `Comment` of
+  [`KitModel`](model.md) M23, kept beside the content, never in it. A kit
+  whose file format has comments of its own converts between that format and
+  M23 when it opens and saves; its commands and its editor know M23 only.
+- **CM-C2** The commands are those of section 3, in the namespace `comment`.
+  A kit MUST NOT use `note`, `annotation` or `review` for comment threads,
+  and MUST NOT have a second set of comment commands. Commands that create a
+  kind of markup only one kit has (a page archive's highlight, ink and stamp
+  tools) keep ids of their own in `comment`; the threads they create answer
+  the common commands.
+- **CM-C3** An anchor is one structure in every kit and in the host:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ids` | string[] | The objects the thread is on |
+| `field` | string | The field of the object, when the anchor is inside one |
+| `range` | `{ start, end }` | A range of text or cells in that field |
+| `point` | `{ x, y }` | A point, in document units, relative to the object or the page |
+| `page` | string | The page, slide, sheet or artboard |
+| `quote` | string | The anchored text, for showing the thread when the anchor is gone |
+| `label` | string | A short name of the place ("B4", "Slide 3") |
+
+- **CM-C4** A thread whose anchor no longer exists is kept and listed with
+  its `quote` and `label`; it is not deleted with the content.
+- **CM-C5** The author of a comment is the identity the host gives (CM-H3).
+  A kit has no author name of its own and no preference for one.
+- **CM-C6** A kit that writes a file format with threaded comments writes
+  replies as replies.
+
+### 5.2 The editor
+
+- **CM-C7** A person starts a thread on the selection from three places: the
+  context menu's "New Comment", the Insert menu (and, in a ribbon, Insert and
+  Review), and Mod+Alt+M. A canvas editor also has a comment tool (key C)
+  that starts a thread where the person clicks.
+- **CM-C8** Anchors are marked by `CommentMarker`, in the variant of the
+  anchor's kind, not of the kit: a round pin with the author's initial (a
+  count when several share a place) for points and objects; a tint with a
+  flag at its start for text ranges; a corner triangle for cells. Resolved
+  threads are not marked unless the person shows them. Markup that the file
+  format draws itself keeps its own appearance.
+- **CM-C9** Pressing a marker opens the thread (`CommentThread`) beside it
+  and scrolls the panel to it. A thread shows each comment's author and time,
+  its text, the replies and an input; its actions are reply, edit and delete
+  (the person's own comments), resolve and reopen. Enter sends, Shift+Enter
+  breaks the line, Escape closes.
+- **CM-C10** The list of threads is `CommentsPanel`, on the right, with the
+  title "Comments" and the count; a filter (open, resolved, all); previous
+  and next; and, when empty, one sentence and a "New Comment" button. The
+  editor frame's comments button in the top bar toggles it (`view.comments`)
+  and shows the number of open threads.
+- **CM-C11** Mentions, reactions, unread marks and other people's threads
+  appear only when the host supplies the people of the document. Without
+  them the components show none of these.
+
+## 6. Shell habits (CM-S)
+
+- **CM-S1** Every editor has a File menu (a File tab in a ribbon). Its rows
+  are in this order; a row the kit does not have is absent; rows of the kit's
+  own go only in the fourth group. New, Open, Save, Save As, Close and recent
+  files belong to the host.
+
+| Group | Rows | Id |
+| --- | --- | --- |
+| New | New from Template… | `file.newFromTemplate` |
+| In | Import…, Place… | `file.import`, `file.place` |
+| Out | Save a Copy…, Export…, Print… | `file.saveCopy`, `file.export`, `file.print` |
+| The kit's own | For example a render queue, a package command | The kit's ids |
+| About the file | Properties… | `file.properties` |
+
+- **CM-S2** Zoom is `ZoomControl` at the right end of the status bar: zoom
+  out, a slider, zoom in, and the percentage, which opens a menu (Fit, Fit
+  Width where it applies, Actual Size, presets) and accepts a typed value.
+  Mod+0 fits, Mod+1 is actual size, Mod+= and Mod+- zoom. A view inside the
+  editor that zooms on its own (a monitor, a preview) MAY have a control of
+  its own.
+- **CM-S3** Every editor has the status bar of the editor frame.
+- **CM-S4** A context menu starts with Cut, Copy, Paste and Delete, in this
+  order, before any other row, when the clicked thing can be cut or copied.
+- **CM-S5** Dialogs are the `Dialog` of `@kition/tessera/ui`. Buttons are
+  right-aligned, Cancel before the primary button, which is last. A row that
+  opens a dialog ends in "…".
+- **CM-S6** An action that undo restores is not confirmed. An action that
+  undo cannot restore is confirmed with `useConfirm`; the confirming button
+  names the action ("Apply Redactions"), not "OK".
+- **CM-S7** Find is `FindBar`: a bar at the top right of the content, with a
+  row for Replace that opens on demand. Mod+F finds; Mod+Alt+F replaces
+  (Ctrl+H also, off macOS); Enter goes to the next match, Shift+Enter to the
+  previous.
+- **CM-S8** Mod+K opens the command palette of the editor frame. Preferences,
+  when a kit has them, are Mod+comma. The list of keyboard shortcuts is in
+  the frame's More menu and is generated from the kit's commands.
+- **CM-S9** Panels a person navigates with (pages, outline, layers, project)
+  are on the left; properties and comments are on the right.
+- **CM-S10** "Properties…" opens `PropertiesDialog`: the facts of the file
+  and the metadata a person may change, from `file.properties`.
+
+## 7. Words, icons and keys (CM-T)
+
+- **CM-T1** These actions have one label, one icon of `@kition/tessera/icons`
+  and one shortcut in every kit. Kits translate the labels with the shared
+  strings of `@kition/sdk/editor`, not their own.
+
+| Action | Label | Icon | Shortcut |
+| --- | --- | --- | --- |
+| `file.export` | Export… | `file-output` | Mod+Shift+E |
+| `file.saveCopy` | Save a Copy… | `copy` | |
+| `file.print` | Print… | `printer` | Mod+P |
+| `file.properties` | Properties… | `info` | |
+| `comment.add` | New Comment | `message-square-plus` | Mod+Alt+M |
+| `view.comments` | Comments | `message-square` | |
+| `edit.find` | Find… | `search` | Mod+F |
+| `edit.replace` | Replace… | `replace` | Mod+Alt+F |
+
+- **CM-T2** "Export" means writing another format. "Save As" means the same
+  format in another place and belongs to the host. "Save a Copy" writes the
+  kit's own format and leaves the document where it is. An editor does not
+  use "Download", "Output" or "Save" for an export, in any language.
+- **CM-T3** A thread is a "comment" in every kit. "Note" and "annotation"
+  are not used for comment threads.
+
+## 8. The host
+
+- **CM-H1** A host that lets a person choose where a file is saved serves the
+  save dialog of [`KitFiles`](files.md); the export dialog's "Choose…" uses
+  it and is absent without it.
+- **CM-H2** A host that can reveal a written file says so; the "Show" action
+  of CM-F12 uses it.
+- **CM-H3** A host gives the person's identity and display name for comments.
+  A single-user host gives the name the person set, not a placeholder.
+- **CM-H4** A host that prints serves `KitFiles` printing; without it the
+  editors show no Print row.
+
+## 9. Conformance
+
+A kit conforms to `KitCommon 1.0` when:
+
+1. Its manifest declares the set (CM1, CM2).
+2. `tools/check-common.mjs` of the Kition SDK passes on it: the ids and
+   parameter names of section 3 for the functions the kit has; none of the
+   replaced ids; `exports`, the accepted formats and the offered formats
+   equal (CM-F4); no export dialog, comments panel, zoom control or find bar
+   of the kit's own in its editor source (CM3).
+3. The shared editor test of `@kition/sdk/editor` passes on the kit's sample
+   document: the entries, rows, order, buttons, notices and keys of CM-F,
+   CM-C and CM-S.
+4. For each format, `file.export` called headless with the dialog's values
+   writes the bytes the editor wrote.

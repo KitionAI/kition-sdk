@@ -71,6 +71,7 @@ on its own, implemented by one SDK package, and tested on its own.
 | [`KitExtensions 1.0`](sets/extensions.md) | Add commands and panels to kit editors | `@kition/sdk/extensions` |
 | [`KitText 1.0`](sets/text.md) | Index a document's words for search, also when they live outside the object model (PDF page text, text layers): `file.text`, the capability `document-text`, and the order a host reads words in | headless executables (`kition-headless`) |
 | [`KitDrawing 1.0`](sets/drawing.md) *(draft)* | Insert and edit shapes and text boxes the same way in every kit that holds drawing objects, by pointer or by command | inside every kit with drawing objects |
+| [`KitCommon 1.0`](sets/common.md) *(draft)* | Export, comment, zoom, find and print the same way in every kit: one command id and parameter set per shared action, one component, one place, one label | `@kition/tessera/ui`, `@kition/sdk/editor` |
 
 The kits and the SDK are free in every form (embedded, single-user URL
 embedding, scripts, headless on any machine, servers included, and MCP), in

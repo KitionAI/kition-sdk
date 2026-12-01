@@ -28,6 +28,7 @@ tests.
 | `KitCollab 1.3` | Sync servers | The sync protocol's rules; not applicable until Kition One's collaboration is redesigned ([`KitCollab`](sets/collab.md)) |
 | `KitExtensions 1.0` | Hosts | EX rules, with the example extension |
 | `KitText 1.0` | Kits, hosts | `kition_kit::testing::check_text` on a fixture with known words; Kit Process Protocol check 15; `headless.capabilities` in `tools/check-manifest.mjs`; hosts read words in the T7 order ([`KitText 1.0`](sets/text.md) section 6) |
+| `KitCommon 1.0` *(draft)* | Kits, hosts | The manifest declares the set and its exemptions; `tools/check-common.mjs` (ids and parameter names, replaced ids absent, `exports` equal to the offered and accepted formats, no kit-local copy of a shared component); the shared editor test on the kit's sample document; a headless `file.export` writes the editor's bytes ([`KitCommon 1.0`](sets/common.md) section 9). The checker and the shared test are not written yet |
 
 ## `KitFiles 1.2`
 
