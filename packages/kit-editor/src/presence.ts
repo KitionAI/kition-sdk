@@ -11,6 +11,8 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { parsePeers, parsePresence, type KitPeerPresence, type KitPresence, type KitPresenceCaret } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
+import { textOn } from './brand'
+import { opaqueColor } from './engine/backdrop'
 
 export type { KitPeerPresence, KitPresence, KitPresenceCaret }
 
@@ -174,7 +176,7 @@ export function drawPresence(context: CanvasRenderingContext2D, items: { selecti
     context.beginPath()
     context.roundRect(x, y - 16, width, 16, 4)
     context.fill()
-    context.fillStyle = '#ffffff'
+    context.fillStyle = textOn(opaqueColor(color) ?? '#6b7280')
     context.fillText(name, x + 5, y - 8)
   }
   for (const item of items.selections ?? []) {

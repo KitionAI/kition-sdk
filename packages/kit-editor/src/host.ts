@@ -36,6 +36,7 @@ import { createFilesClient, type KitFilesClient } from './files'
 import { createHostActionsClient, type KitHostActionsClient } from './hostActions'
 import { parseUiConfig } from './uiConfig'
 import { createUiStore, type UiStore } from './uiStore'
+import { kitPresence } from './presence'
 import type { KitUiDeclaration } from './uiCatalog'
 
 export type { InitializeParams, KitTheme }
@@ -283,7 +284,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           peer.on('ui/locale', ({ locale }) => {
             document.documentElement.lang = locale
           })
-          resolve({
+          const connection: HostConnection = {
             peer,
             init,
             files,
@@ -352,7 +353,9 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
               window.removeEventListener('keydown', onKey, true)
               peer.close()
             },
-          })
+          }
+          if (init.capabilities.includes('presence')) kitPresence(connection)
+          resolve(connection)
         }),
       )
     }

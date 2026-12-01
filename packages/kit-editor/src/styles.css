@@ -7,6 +7,16 @@
  */
 @import '@kition/tessera/ui/styles.css';
 
+.kui-collaborator-flag {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 1px 5px;
+  border-radius: var(--kit-radius-control);
+  font: 600 11px/16px var(--kit-font-sans);
+  white-space: nowrap;
+}
+
 html,
 body,
 #root {

@@ -10,7 +10,7 @@
  * there is nobody to coordinate with.
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { KitRpcError, LEASE_HELD_REASON, type KitLease } from '@kition/kit-ui-protocol'
+import { KitRpcError, LEASE_HELD_REASON, parseLease, type KitLease } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
 import { useKitEditor } from './editor'
 
@@ -51,7 +51,7 @@ const stores = new WeakMap<HostConnection, KitLeases>()
 
 function validLeases(value: unknown): KitLease[] {
   if (!Array.isArray(value)) return EMPTY
-  return value.filter((lease): lease is KitLease => Boolean(lease) && typeof lease.scope === 'string' && typeof lease.holder?.name === 'string')
+  return value.map(parseLease).filter((lease): lease is KitLease => lease !== null)
 }
 
 function make(host: HostConnection): KitLeases {
@@ -89,10 +89,10 @@ function make(host: HostConnection): KitLeases {
       if (!available) return { granted: true, lease: null }
       try {
         const { lease } = await host.peer.request('host/leaseAcquire', ttl === undefined ? { scope } : { scope, ttl })
-        return { granted: true, lease: lease ?? null }
+        return { granted: true, lease: parseLease(lease) }
       } catch (error) {
         const data = error instanceof KitRpcError ? (error.data as { reason?: unknown; lease?: KitLease } | undefined) : undefined
-        if (data?.reason === LEASE_HELD_REASON) return { granted: false, reason: 'held', holder: data.lease?.holder ?? null }
+        if (data?.reason === LEASE_HELD_REASON) return { granted: false, reason: 'held', holder: parseLease(data.lease)?.holder ?? null }
         if (data?.reason === 'read-only') return { granted: false, reason: 'read-only', holder: null }
         // Anything else (a host that lost its connection) leaves nobody to coordinate with.
         return { granted: true, lease: null }
@@ -145,7 +145,10 @@ export async function withObjectLease(host: HostConnection, scope: string | null
   const known = leases.heldByOther(scope)
   const outcome: LeaseOutcome = known ? { granted: false, reason: 'held', holder: known.holder } : await leases.acquire(scope)
   if (!outcome.granted) {
-    if (outcome.reason === 'held') host.notify({ level: 'info', title: outcome.holder ? `${outcome.holder.name} is editing this object` : 'This object is being edited' })
+    if (outcome.reason === 'held') {
+      const { holder } = outcome
+      host.notify({ level: 'info', title: holder ? `${holder.name} is editing this object` : 'This object is being edited', ...(holder && { color: holder.color }) })
+    }
     return outcome
   }
   try {

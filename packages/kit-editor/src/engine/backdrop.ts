@@ -18,8 +18,13 @@ const HEX = /^#[0-9a-f]{6}$/i
  * unset, not a colour, or not opaque.
  */
 export function canvasColor(root: HTMLElement = document.documentElement, token = '--kit-canvas'): string | null {
-  const value = getComputedStyle(root).getPropertyValue(token).trim()
+  return opaqueColor(getComputedStyle(root).getPropertyValue(token).trim())
+}
+
+/** An opaque CSS color as sRGB hex, for drawing and contrast measurements. */
+export function opaqueColor(value: string): string | null {
   if (HEX.test(value)) return value.toLowerCase()
+  if (/^#[0-9a-f]{3}$/i.test(value)) return '#' + [...value.slice(1)].map(channel => channel + channel).join('').toLowerCase()
   if (!value || typeof CSS === 'undefined' || !CSS.supports('color', value)) return null
   const context = document.createElement('canvas').getContext('2d')
   if (!context) return null
