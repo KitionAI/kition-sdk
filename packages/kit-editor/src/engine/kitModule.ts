@@ -276,13 +276,30 @@ export function forkKitModuleReplica(module: KitModuleExports, manifest: KitModu
   const before = source.version()
   const snapshot = source.snapshot()
   const blobs = source.blobsSince?.(new Uint8Array()) ?? source.blobs?.() ?? new Uint8Array()
-  const scratch = documentClass.openWithReplica(name, source.save(name), snapshot, blobs)
-  try {
-    // An engine may fall back to importing the file if it cannot use the snapshot.
-    const version = scratch.version?.()
-    if (scratch.docId !== source.docId || version?.length !== before.length || !before.every((byte, index) => byte === version[index])) {
-      throw new Error('premise plan did not reopen the current replica')
+  // A premise fork starts at the exact snapshot. Passing file bytes also asks the kit
+  // to import any differences introduced by saving to the interchange format.
+  const openWithReplica = documentClass.openWithReplica.bind(documentClass)
+  const reopen = (bytes: Uint8Array) => {
+    const copy = openWithReplica(name, bytes, snapshot, blobs)
+    try {
+      const version = copy.version?.()
+      if (copy.docId !== source.docId || version?.length !== before.length || !before.every((byte, index) => byte === version[index])) {
+        throw new Error('premise plan did not reopen the current replica')
+      }
+      return copy
+    } catch (error) {
+      copy.free()
+      throw error
     }
+  }
+  let scratch: KitModuleDocument
+  try {
+    scratch = reopen(new Uint8Array())
+  } catch {
+    // Some engines require the original file as well. Verify that path identically.
+    scratch = reopen(source.save(name))
+  }
+  try {
     const state = source.editorState?.()
     if (state !== undefined && state !== 'null') {
       if (!scratch.restoreEditorState) throw new Error('the kit cannot restore the premise plan editor state')

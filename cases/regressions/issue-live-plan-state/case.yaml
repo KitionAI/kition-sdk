@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-live-plan-state
+feature: sdk.agent.live-editor
+intent: >-
+  Guarded formatting plans execute in the open editor when their premises hold.
+  A refused prefix identifies the step, command, failed premise and recovery.
+layer: gate
+source: { kind: issue, from: "a DeepSeek Harness real-model run (2026-12-01)", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, live_editor, live_plan_state] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.plan.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-01"
