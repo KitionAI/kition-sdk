@@ -182,7 +182,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
 
   it('opens on Mod+Shift+E', () => {
     render(frame(fakeEditor().editor))
-    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', ctrlKey: true, shiftKey: true, bubbles: true })))
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', code: 'KeyE', ctrlKey: true, shiftKey: true, bubbles: true })))
     expect(byTestId('k-export-dialog')).not.toBeNull()
   })
 
@@ -279,7 +279,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
     const fake = fakeEditor({ capabilities: ['print'], commands: [EXPORT, command('file.print')], answer: async () => JSON.stringify({ data: btoa('%PDF') }) })
     render(frame(fake.editor))
     expect(fake.opens).toHaveBeenCalledWith('file.print', expect.any(Function))
-    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true })))
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ctrlKey: true, bubbles: true })))
     await flush()
     expect(fake.run).toHaveBeenCalledWith('file.print', {})
     expect(fake.print.mock.calls.map(([job]) => [text(job.bytes), job.title])).toEqual([['%PDF', 'Plan']])

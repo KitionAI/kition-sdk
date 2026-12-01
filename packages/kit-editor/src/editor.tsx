@@ -311,6 +311,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     keyboardShortcutsFrame: 'Editor',
     close: 'Close',
     propertiesFailed: 'Could not read the file’s properties',
+    keyCeded: 'No key: {command} has it',
   },
   'zh-CN': {
     undo: '撤销',
@@ -583,6 +584,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     keyboardShortcutsFrame: '编辑器',
     close: '关闭',
     propertiesFailed: '无法读取文件属性',
+    keyCeded: '无快捷键：{command} 在用',
   },
 }
 
@@ -1435,11 +1437,12 @@ export type ShellProps = {
    */
   keyboardHome?: () => HTMLElement | null
   /**
-   * Who has Cmd+0, Cmd+= (Cmd++) and Cmd+-, the frame's Fit, zoom in and zoom out: `frame` (the
-   * default) before any command's shortcut; `commands` the engine's command shortcuts first, so a
-   * command whose shortcut is one of them runs (a sheet's Hide Columns on Cmd+0, Delete Rows on
-   * Cmd+-), and the frame zooms only for a key no command has; `none` never the frame (the status
-   * bar's zoom control stays). A command `hiddenCommands` hides has no key here either.
+   * Who has Cmd+0, Cmd+= (Cmd++) and Cmd+-, the frame's Fit, zoom in and zoom out (KitCommon
+   * CM-S2): `commands` (the default) the engine's command shortcuts first, so a command whose
+   * shortcut is one of them keeps it (a sheet's Hide Columns on Cmd+0, Delete Rows on Cmd+-;
+   * CM-T4), and the frame zooms only for a key no command has; `frame` the frame before any
+   * command (the kit gives it the keys); `none` never the frame (the status bar's zoom control
+   * stays). A command `hiddenCommands` hides has no key here either.
    */
   zoomKeys?: 'frame' | 'commands' | 'none'
   /**
@@ -1557,7 +1560,7 @@ function HideMenu({ x, y, label, testId, onHide, onClose }: { x: number; y: numb
 }
 
 /** What `EditorFrame` gives the shell: its root (for the step-down's width), its modes, and its density. @internal */
-export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: string; chosen: string; touch: boolean; viewOnly: boolean }
+export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: string; chosen: string; touch: boolean; viewOnly: boolean; ceded?: string }
 
 /**
  * What both shells share: keys, the body, the status bar with zoom, the parameters dialog, the
@@ -1568,7 +1571,7 @@ export type ShellFrameState = { ref: RefObject<HTMLDivElement | null>; mode: str
  * shortcuts (except `hiddenCommands`'), and tool letters; none of them fire while typing in a field.
  * @internal
  */
-export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, onFitWidth, keyboardHome, zoomKeys = 'frame', ctrlShortcuts = 'control', commandDialog, frame, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState }) {
+export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom, onKeyDown, statusBar = true, hiddenCommands, fileChangedBar = true, onFit, onFitWidth, keyboardHome, zoomKeys = 'commands', ctrlShortcuts = 'control', commandDialog, frame, children }: ShellProps & { top: ReactNode; frame?: ShellFrameState }) {
   const editor = useKitEditor()
   // The zoom commands run without parameters drive the frame's canvas when it holds one (CM-S2).
   const fitRef = useRef(onFit)
@@ -1698,16 +1701,15 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
       return
     }
     const shortcut = commandForShortcut(hiddenCommands ? editor.commands.filter((item) => !hiddenCommands(item.id)) : editor.commands, event, isMac(), ctrlShortcuts)
-    // The zoom keys are the frame's, unless the kit gives them to its commands (`zoomKeys`):
-    // Mod+0 fits, Mod+1 is actual size, Mod+= and Mod+- zoom (CM-S2).
-    const zoomKey = command && !event.altKey && (key === '0' || key === '1' || key === '=' || key === '+' || key === '-')
+    // The zoom keys (CM-S2): Mod+0 fits, Mod+= and Mod+- zoom, unless a command of the kit holds
+    // the key (CM-T4; `zoomKeys`).
+    const zoomKey = command && !event.altKey && (key === '0' || key === '=' || key === '+' || key === '-')
     if (canvas?.current && zoomKey && (zoomKeys === 'frame' || (zoomKeys === 'commands' && !shortcut))) {
       event.preventDefault()
       if (key === '0') {
         if (onFit) onFit()
         else canvas.current.fit()
-      } else if (key === '1') canvas.current.zoomTo(1)
-      else canvas.current.zoomBy(key === '-' ? 1 / ZOOM_STEP : ZOOM_STEP)
+      } else canvas.current.zoomBy(key === '-' ? 1 / ZOOM_STEP : ZOOM_STEP)
       return
     }
     if (shortcut && editor.enabled(shortcut.id)) {
@@ -1752,6 +1754,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         data-chosen-mode={frame?.chosen}
         data-density={frame?.touch ? 'touch' : undefined}
         data-view-only={frame?.viewOnly || undefined}
+        data-ceded-keys={frame?.ceded || undefined}
         onKeyDown={keyDown}
         tabIndex={-1}
       >

@@ -6,6 +6,8 @@
 import { useCallback } from 'react'
 import { useKitEditor, type KitEditor } from './editor'
 import { exportedFiles } from './useExport'
+import { isMac } from './host'
+import { cededKeys } from './sharedKeys'
 import type { MenuRow } from './uiCatalog'
 
 /** A row of the kit's own in the File menu's fourth group (a render queue, a package command). */
@@ -19,7 +21,7 @@ export type FileMenuOptions = {
 }
 
 /** The groups of the File menu in order (CM-S1): each row's id, its label's key, and its shortcut. */
-const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?: string }> | 'own'> = [
+const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?: string; key?: string }> | 'own'> = [
   [{ id: 'file.newFromTemplate', label: 'commonNewFromTemplate' }],
   [
     { id: 'file.import', label: 'commonImport' },
@@ -27,8 +29,8 @@ const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?
   ],
   [
     { id: 'file.saveCopy', label: 'commonSaveCopy' },
-    { id: 'file.export', label: 'commonExport', shortcut: 'Cmd+Shift+E' },
-    { id: 'file.print', label: 'commonPrint', shortcut: 'Cmd+P' },
+    { id: 'file.export', label: 'commonExport', shortcut: 'Cmd+Shift+E', key: 'export' },
+    { id: 'file.print', label: 'commonPrint', shortcut: 'Cmd+P', key: 'print' },
   ],
   'own',
   [{ id: 'file.properties', label: 'commonProperties' }],
@@ -39,9 +41,11 @@ const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?
  * or `defineKitUi`'s `menus`): New from Template…; Import…, Place…; Save a Copy…, Export…,
  * Print…; the kit's own rows; Properties…, each group apart. A row is there when the engine has
  * its command; Export… also needs the manifest's `exports`, Print… a host that prints (CM-H4).
- * The labels are the shared strings in the host's locale (CM-T1).
+ * The labels are the shared strings in the host's locale (CM-T1); a row shows its shared key unless
+ * a command of the kit holds it on this platform (CM-T4).
  */
 export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu = 'File', own = [] }: FileMenuOptions = {}): MenuRow[] {
+  const ceded = cededKeys([...editor.byId.values()], { mac: isMac() })
   const has = (id: string) => {
     if (!editor.byId.has(id)) return false
     if (id === 'file.export') return (editor.host.exports?.length ?? 0) > 0 && editor.host.permissions?.export !== false
@@ -53,7 +57,7 @@ export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu 
     const items: MenuRow[] =
       group === 'own'
         ? own.map((row) => ({ path: [menu], label: row.label, command: row.command, ...(row.shortcut ? { shortcut: row.shortcut } : {}) }))
-        : group.filter((row) => has(row.id)).map((row) => ({ path: [menu], label: editor.t(row.label), command: row.id, ...(row.shortcut ? { shortcut: row.shortcut } : {}) }))
+        : group.filter((row) => has(row.id)).map((row) => ({ path: [menu], label: editor.t(row.label), command: row.id, ...(row.shortcut && !(row.key && ceded.has(row.key)) ? { shortcut: row.shortcut } : {}) }))
     if (!items.length) continue
     if (rows.length) rows.push({ path: [menu], label: '---', command: '---' })
     rows.push(...items)

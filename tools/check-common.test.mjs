@@ -105,6 +105,25 @@ describe('check-common', () => {
     expect(report.failed).toBe(1)
   })
 
+  it('reports the shared keys a kit command holds as information (CM-T4)', async () => {
+    const dir = kit({ manifest: { common: '1.0' }, commands: [...BASE, EXPORT, { ...command('change.track'), shortcut: 'Cmd+Shift+E' }, { ...command('link.insert'), shortcut: 'Cmd+K' }, { ...command('history.show'), moreShortcuts: ['Cmd+H'] }] })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-T4')).toEqual({
+      rule: 'CM-T4',
+      status: 'info',
+      messages: ["Cmd+Shift+E is the kit's change.track (every platform): Export… has no key in this kit", "Ctrl+H is the kit's history.show (off a Mac): Replace… has no key in this kit"],
+    })
+    expect(report.failed).toBe(0)
+  })
+
+  it('accepts a format the path decides when the description says so (CM-F2)', async () => {
+    const free = (description) => [...BASE, command('file.export', { format: { type: 'string', enum: ['png', 'pdf'], description }, path: { type: 'string' } })]
+    const decided = kit({ commands: free("png or pdf. Without it the path's extension decides.") })
+    expect(status(await checkCommon(decided, { commands: path.join(decided, 'commands.json') }), 'CM-F2')).toBe('pass')
+    const open = kit({ commands: free('png or pdf') })
+    expect((await checkCommon(open, { commands: path.join(open, 'commands.json') })).rules.find((rule) => rule.rule === 'CM-F2').messages).toEqual([`file.export's "format" is neither required nor described with "Without it the path's extension decides."`])
+  })
+
   it('fails a kit that turns the frame status bar off (CM-S3)', async () => {
     const dir = kit({ files: { 'web/src/App.tsx': '<EditorFrame tabs={tabs} statusBar={false}>' } })
     const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })

@@ -2648,7 +2648,7 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
+    paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/sharedKeys.ts, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
     cases: [sdk.editor.shell-habits/frame-habits]
     since: "2026-12-01"
   - id: sdk.model.live-co-editing

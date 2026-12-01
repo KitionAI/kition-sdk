@@ -119,16 +119,16 @@ function frame(editor: KitEditor, canvas?: React.RefObject<KitCanvasHandle | nul
 }
 
 describe('zoom in the frame (CM-S2)', () => {
-  it('fits on Mod+0, shows actual size on Mod+1, zooms on Mod+= and Mod+-, and drives the zoom commands', () => {
+  it('fits on Mod+0, zooms on Mod+= and Mod+-, leaves Mod+1 alone, and drives the zoom commands', () => {
     const canvas = createRef<KitCanvasHandle | null>() as React.MutableRefObject<KitCanvasHandle | null>
     canvas.current = { fit: vi.fn(), zoomTo: vi.fn(), zoomBy: vi.fn() } as unknown as KitCanvasHandle
     const { editor } = fakeEditor([])
     render(frame(editor, canvas))
     key({ key: '0', ctrlKey: true })
-    key({ key: '1', ctrlKey: true })
+    key({ key: '1', code: 'Digit1', ctrlKey: true })
     key({ key: '=', ctrlKey: true })
     expect(canvas.current.fit).toHaveBeenCalledTimes(1)
-    expect(canvas.current.zoomTo).toHaveBeenCalledWith(1)
+    expect(canvas.current.zoomTo).not.toHaveBeenCalled()
     expect(canvas.current.zoomBy).toHaveBeenCalledWith(1.25)
     expect((editor.opens as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0])).toEqual(expect.arrayContaining(['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual']))
     // The percentage opens a menu with Actual Size.
@@ -162,7 +162,7 @@ describe('find and replace (CM-S7)', () => {
     expect(byTestId('k-find-bar-replace-input')).not.toBeNull()
     act(() => byTestId('k-find-bar-close')?.click())
     expect(byTestId('k-find-bar')).toBeNull()
-    key({ key: 'h', ctrlKey: true })
+    key({ key: 'h', code: 'KeyH', ctrlKey: true })
     type(byTestId('k-find-bar-input') as HTMLInputElement, 'old')
     type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'new')
     click(byTestId('k-find-bar-replace-all'))
@@ -196,10 +196,12 @@ describe('properties (CM-S10)', () => {
 describe('command palette and shortcuts (CM-S8)', () => {
   const COMMANDS = [command('format.bold', { title: 'Bold', menu: ['Format'], shortcut: 'Cmd+B' }), command('page.add', { title: 'New Page', menu: ['Page'] }), command('hidden.one', { title: 'Hidden', menu: [] })]
 
-  it('opens on Mod+K, finds commands by name or id, and runs the chosen one', async () => {
+  it('opens on Mod+Shift+P, finds commands by name or id, and runs the chosen one', async () => {
     const fake = fakeEditor(COMMANDS)
     render(frame(fake.editor))
-    key({ key: 'k', ctrlKey: true })
+    key({ key: 'k', code: 'KeyK', ctrlKey: true })
+    expect(byTestId('k-palette-field')).toBeNull()
+    key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
     const field = byTestId('k-palette-field') as HTMLInputElement
     expect(field).not.toBeNull()
     expect([...document.querySelectorAll('[data-testid="k-palette-item"]')].map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Bold'), expect.stringContaining('New Page')]))
@@ -217,14 +219,56 @@ describe('command palette and shortcuts (CM-S8)', () => {
     click(byTestId('k-shortcuts-open'))
     const rows = [...document.querySelectorAll('[data-testid="k-shortcut"]')].map((row) => row.textContent)
     expect(rows).toContain('BoldCmd+B')
-    expect(rows).toContain('CommandsCmd+K')
+    expect(rows).toContain('CommandsCmd+Shift+P')
   })
 
   it('groups shortcuts by menu and finds palette rows by every word', () => {
-    expect(shortcutGroups(COMMANDS, (english) => english, [{ label: 'Commands', shortcut: 'Cmd+K' }], 'Editor')).toEqual([
+    expect(shortcutGroups(COMMANDS, (english) => english, [{ label: 'Commands', shortcut: 'Cmd+Shift+P' }], 'Editor')).toEqual([
       { title: 'Format', rows: [{ label: 'Bold', shortcuts: ['Cmd+B'] }] },
-      { title: 'Editor', rows: [{ label: 'Commands', shortcuts: ['Cmd+K'] }] },
+      { title: 'Editor', rows: [{ label: 'Commands', shortcuts: ['Cmd+Shift+P'] }] },
     ])
     expect(paletteMatches([{ id: 'page.add', title: 'New Page', label: 'Neue Seite' }], 'neue page').map((row) => row.id)).toEqual(['page.add'])
+  })
+})
+
+describe('a kit command keeps its key (CM-T4)', () => {
+  const KIT = [
+    command('link.insert', { title: 'Insert Link', menu: ['Insert'], shortcut: 'Cmd+Shift+P' }),
+    command('change.track', { title: 'Track Changes', menu: ['Review'], shortcut: 'Cmd+Shift+E' }),
+    command('column.hide', { title: 'Hide Columns', menu: ['Home'], shortcut: 'Cmd+0' }),
+    command('edit.find', { title: 'Find', menu: ['Edit'], shortcut: 'Cmd+F', schema: { text: { type: 'string' } } }),
+  ]
+
+  it('leaves the keys of the kit commands to them, marks them for the shared test, and lists the action without a key', () => {
+    const canvas = createRef<KitCanvasHandle | null>() as React.MutableRefObject<KitCanvasHandle | null>
+    canvas.current = { fit: vi.fn(), zoomTo: vi.fn(), zoomBy: vi.fn() } as unknown as KitCanvasHandle
+    const fake = fakeEditor(KIT)
+    render(frame(fake.editor, canvas))
+    key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    key({ key: '0', code: 'Digit0', ctrlKey: true })
+    expect(byTestId('k-palette')).toBeNull()
+    expect(canvas.current.fit).not.toHaveBeenCalled()
+    expect(fake.editorRun).toHaveBeenCalledWith('link.insert', {})
+    expect(fake.editorRun).toHaveBeenCalledWith('column.hide', {})
+    // The engine's own edit.find is the shared action: its key opens the find bar.
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    expect(byTestId('k-find-bar')).not.toBeNull()
+    expect(document.querySelector('.kui-app')?.getAttribute('data-ceded-keys')).toBe('Cmd+Shift+P Cmd+0')
+    click(byTestId('k-more'))
+    click(byTestId('k-shortcuts-open'))
+    const rows = [...document.querySelectorAll('[data-testid="k-shortcut"]')].map((row) => row.textContent)
+    expect(rows).toContain('CommandsNo key: Insert Link has it')
+    expect(rows).toContain('FitNo key: Hide Columns has it')
+    expect(rows).toContain('Zoom inCmd+=')
+  })
+
+  it('is decided per platform from the command list', async () => {
+    const { cededKeys } = await import('./sharedKeys')
+    const kit = [command('format.heading', { shortcut: 'Ctrl+Shift+P' })]
+    // Ctrl+… is the Control key: off a Mac no shared key matches it; on a Mac it is not Cmd either.
+    expect([...cededKeys(kit, { mac: false }).keys()]).toEqual([])
+    expect([...cededKeys(kit, { mac: false, ctrl: 'primary' }).keys()]).toEqual(['palette'])
+    expect([...cededKeys([command('history.show', { shortcut: 'Cmd+H' })], { mac: false }).keys()]).toEqual(['replaceH'])
+    expect([...cededKeys([command('history.show', { shortcut: 'Cmd+H' })], { mac: true }).keys()]).toEqual([])
   })
 })

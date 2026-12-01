@@ -210,8 +210,8 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   commands:
   - Zoom (CM-S2): with a `canvas`, Tessera's `ZoomControl` at the right of the status bar (zoom
     out, the slider, zoom in, and the percentage, which takes a typed value and opens Fit, Fit
-    Width with `onFitWidth`, Actual Size and presets); Mod+0 fits, Mod+1 is actual size, Mod+= and
-    Mod+- zoom; `view.zoomIn`, `view.zoomOut`, `view.zoomToFit` and `view.zoomToActual` run
+    Width with `onFitWidth`, Actual Size and presets); Mod+0 fits, Mod+= and Mod+- zoom (a
+    command of the kit on one of these keys keeps it unless the kit passes `zoomKeys: 'frame'`); `view.zoomIn`, `view.zoomOut`, `view.zoomToFit` and `view.zoomToActual` run
     without parameters drive the same canvas. The status bar is always drawn (CM-S3); a person
     may hide it, a kit does not.
   - Context menus (CM-S4): `clipboardItems(rows?)` answers Cut, Copy, Paste and Delete
@@ -228,12 +228,21 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     `{ facts, metadata }` (`facts` a list of `{ label, value }` or an object; `metadata` an object
     of strings) and opens Tessera's `PropertiesDialog`; Save runs `file.properties` with `set`, the
     metadata that changed.
-  - The command palette (CM-S8): Mod+K lists the commands of the kit's menus, found by any word of
+  - The command palette (CM-S8): Mod+Shift+P lists the commands of the kit's menus, found by any word of
     their name or id; Enter runs the chosen one. The frame's More menu has Keyboard Shortcuts…
     once the kit's commands have keys: the commands with keys by menu, then the frame's own keys.
   - A kit's browser test runs the shared editor test on its sample document
     (`@kition/sdk/dev-host/common-smoke`: `checkCommonEditor(frame, { exports, comments, find,
     zoom })` in its own Playwright test, or `runCommonSmoke` through its development host).
+
+- **U14** *Keys the kit keeps* (CM-T4). The shared keys (Mod+Shift+P the palette, Mod+Shift+E
+  Export…, Mod+P Print…, Mod+Alt+M New Comment, Mod+F Find…, Mod+Alt+F and Ctrl+H off a Mac
+  Replace…, Mod+0 Fit, Mod+= and Mod+- zoom) are defaults: the frame takes one only when no command
+  of the kit binds it on this platform (`cededKeys(commands, { mac })` answers which it gives up,
+  and to which command). A kit author sees them in three places: the editor's More ▸ Keyboard
+  Shortcuts… lists such an action with "No key: {command} has it"; the frame's root (`.kui-app`)
+  names them in `data-ceded-keys`; and `tools/check-common.mjs` reports them under CM-T4 as
+  information. `fileMenu` leaves the key off a row whose key is ceded.
 
 ## Unused requirement IDs
 

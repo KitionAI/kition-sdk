@@ -666,9 +666,9 @@ describe('zoom keys, Ctrl shortcuts and the parameters dialog (Stage S of sheet 
     return event
   }
 
-  it('keeps Cmd+0, Cmd+= and Cmd+- the frame\'s by default, before any command', async () => {
+  it('keeps Cmd+0, Cmd+= and Cmd+- the frame\'s before any command with zoomKeys frame', async () => {
     const editor = fakeEditor(store(), commands)
-    const canvas = frame(editor, {})
+    const canvas = frame(editor, { zoomKeys: 'frame' })
     await press('0', 'Digit0')
     await press('-', 'Minus')
     expect(canvas.fit).toHaveBeenCalledTimes(1)

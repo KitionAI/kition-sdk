@@ -95,6 +95,47 @@ export const PARAMETER_NAMES = {
 /** The table of other names that applies to a command's parameters. */
 const namesFor = (id) => PARAMETER_NAMES[id] ?? (id.startsWith('comment.') ? PARAMETER_NAMES.comment : id === 'view.zoom' ? PARAMETER_NAMES.view : /^edit\.(find|replace)$/.test(id) ? PARAMETER_NAMES.edit : {})
 
+/**
+ * The shared actions' default keys (CM-T1, CM-S2, CM-S7, CM-S8), as @kition/sdk/editor's
+ * SHARED_KEYS: `commands` are the ids that are the action itself; `offMac` keys exist only off a Mac.
+ */
+export const SHARED_KEYS = [
+  { label: 'the command palette', shortcut: 'Cmd+Shift+P', commands: [] },
+  { label: 'Export…', shortcut: 'Cmd+Shift+E', commands: ['file.export'] },
+  { label: 'Print…', shortcut: 'Cmd+P', commands: ['file.print'] },
+  { label: 'New Comment', shortcut: 'Cmd+Alt+M', commands: ['comment.add'] },
+  { label: 'Find…', shortcut: 'Cmd+F', commands: ['edit.find'] },
+  { label: 'Replace…', shortcut: 'Cmd+Alt+F', commands: ['edit.replace', 'edit.find'] },
+  { label: 'Replace…', shortcut: 'Cmd+H', commands: ['edit.replace', 'edit.find'], offMac: true },
+  { label: 'Fit', shortcut: 'Cmd+0', commands: ['view.zoomToFit'] },
+  { label: 'Zoom In', shortcut: 'Cmd+=', commands: ['view.zoomIn'] },
+  { label: 'Zoom Out', shortcut: 'Cmd+-', commands: ['view.zoomOut'] },
+]
+
+/** Keys Kition keeps for itself, which no kit command binds (kit-editor's RESERVED_SHORTCUTS). */
+const RESERVED = new Set(['Cmd+N', 'Cmd+W', 'Cmd+O', 'Cmd+P', 'Cmd+Q', 'Cmd+,', 'Cmd+S', 'Cmd+Shift+S', 'Cmd+T', 'Cmd+.'])
+
+/** A key written as kits write it, with its modifiers in one order (`Shift+Cmd+e` is `Cmd+Shift+E`). */
+const normalKey = (shortcut) => {
+  const parts = String(shortcut).split('+')
+  const key = parts.pop() ?? ''
+  const order = ['Cmd', 'Ctrl', 'Alt', 'Shift']
+  return [...order.filter((mod) => parts.includes(mod)), key.length === 1 ? key.toUpperCase() : key].join('+')
+}
+
+/**
+ * The shared keys a command of the kit holds (CM-T4): there the kit's command keeps the key and the
+ * shared action has none. Answers `{ shortcut, label, command, platforms }` for each.
+ */
+export function cededSharedKeys(commands) {
+  const found = []
+  for (const key of SHARED_KEYS) {
+    const holder = commands.find((command) => !key.commands.includes(command.id) && [command.shortcut, ...(command.moreShortcuts ?? [])].some((bound) => bound && !RESERVED.has(normalKey(bound)) && normalKey(bound) === normalKey(key.shortcut)))
+    if (holder) found.push({ shortcut: key.offMac ? 'Ctrl+H' : key.shortcut, label: key.label, command: holder.id, platforms: key.offMac ? 'off a Mac' : 'every platform' })
+  }
+  return found
+}
+
 /** Files and components of a kit's own that stand for a shared one (CM3), with the rule of the action. */
 export const LOCAL_COPIES = [
   { pattern: /^(ExportDialog|ExportGroup|ExportPanel)$/, rule: 'CM-F7', shared: 'ExportDialog (useExport)' },
@@ -114,6 +155,9 @@ export function parameterFormats(node) {
   const match = text.match(/(?:^|[.;]\s+)Formats:\s*([A-Za-z0-9]+(?:\s*,\s*[A-Za-z0-9]+)*)/)
   return match ? match[1].split(',').map((item) => item.trim().toLowerCase()) : null
 }
+
+/** The sentence of a `format` that is not required because the path's extension decides (CM-F2). */
+export const PATH_DECIDES = "Without it the path's extension decides."
 
 const isReplaced = (id) => REPLACED.find((entry) => (typeof entry.id === 'string' ? entry.id === id : entry.id.test(id)))
 
@@ -212,15 +256,16 @@ function localCopies(repo) {
 
 /**
  * Checks one kit repository. Answers `{ kit, declared, source, rules: [{ rule, status, messages }],
- * failed }`; `status` is `pass`, `warn` (passes, with something to look at), `fail`, `exempt`,
+ * failed }`; `status` is `pass`, `info` (passes; what it says is how the kit is, CM-T4), `warn`
+ * (passes, with something to look at), `fail`, `exempt`,
  * `n/a` (the kit has no such function) or `unchecked` (needs the command list).
  */
 export async function checkCommon(repo, options = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'kit.json'), 'utf8'))
   const exempt = exemptions(manifest)
   const results = new Map()
-  // A rule's status is the worst noted: fail, then unchecked, then warn, then pass, then n/a.
-  const RANK = ['n/a', 'pass', 'warn', 'unchecked', 'fail']
+  // A rule's status is the worst noted: fail, then unchecked, warn, info, pass, n/a.
+  const RANK = ['n/a', 'pass', 'info', 'warn', 'unchecked', 'fail']
   const note = (rule, status, message) => {
     const result = results.get(rule) ?? { rule, status, messages: [] }
     if (RANK.indexOf(status) > RANK.indexOf(result.status)) result.status = status
@@ -323,8 +368,10 @@ export async function checkCommon(repo, options = {}) {
       note('CM-F1', 'pass')
       const schema = byId.get('file.export').schema ?? {}
       const accepted = Array.isArray(schema.format?.enum) ? schema.format.enum.map((item) => String(item).toLowerCase()) : null
+      // `format` is required, unless the path's extension decides without it (CM-F2): the
+      // description says so in the sentence "Without it the path's extension decides."
       if (!schema.format) note('CM-F2', 'fail', 'file.export takes no "format"')
-      else if (schema.format.required !== true) note('CM-F2', 'fail', 'file.export\'s "format" is not required')
+      else if (schema.format.required !== true && !String(schema.format.description ?? '').includes(PATH_DECIDES)) note('CM-F2', 'fail', `file.export's "format" is neither required nor described with "${PATH_DECIDES}"`)
       if (accepted) {
         const notAccepted = extensions.filter((extension) => !accepted.includes(extension))
         const notListed = accepted.filter((format) => !extensions.includes(format))
@@ -340,6 +387,13 @@ export async function checkCommon(repo, options = {}) {
       note('CM-F3', 'pass')
       note('CM-F4', 'pass')
     }
+  }
+
+  // CM-T4: shared keys the kit's commands hold stay theirs; reported as information, never a failure.
+  if (commands) {
+    const ceded = cededSharedKeys(commands)
+    note('CM-T4', ceded.length ? 'info' : 'pass')
+    for (const key of ceded) note('CM-T4', 'info', `${key.shortcut} is the kit's ${key.command} (${key.platforms}): ${key.label} has no key in this kit`)
   }
 
   // CM3: no kit-local copy of a shared component (each under the rule of its action).

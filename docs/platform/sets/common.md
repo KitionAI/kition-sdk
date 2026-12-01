@@ -13,10 +13,10 @@ described in RFC 2119.
 
 | | |
 | --- | --- |
-| Status | **Draft.** The rules are set; the shared components, the checker and the kits are being brought to them. A kit conforms once it declares the set (CM1) and passes the checks of section 8 |
+| Status | **Draft.** The rules are set, and the shared components (`@kition/tessera/ui`), their wiring (`@kition/sdk/editor`), the checker (`tools/check-common.mjs`) and the shared editor test (`@kition/sdk/dev-host/common-smoke`) exist; the kits are being brought to it. A kit conforms once it declares the set (CM1) and passes the checks of section 9 |
 | Kit side | The commands of section 3; the editor rules CM-F, CM-C, CM-S, CM-T |
 | Host side | CM-H1 to CM-H4 |
-| Components | `ExportDialog`, `CommentsPanel`, `CommentThread`, `CommentMarker`, `ZoomControl`, `FindBar`, `PropertiesDialog` in `@kition/tessera/ui`; `useExport`, `useComments`, `fileMenu`, `clipboardItems` in `@kition/sdk/editor` |
+| Components | `ExportDialog`, `CommentsPanel`, `CommentThread`, `CommentMarker`, `ZoomControl`, `FindBar`, `PropertiesDialog` in `@kition/tessera/ui`; `useExport`, `useComments`, `fileMenu`, `clipboardItems`, `useFind`, `useProperties` and the editor frame in `@kition/sdk/editor` |
 | Related | [`KitFiles`](files.md) (how bytes reach a file), [`KitModel`](model.md) M23 (where comment threads are stored), [`KitPointer`](pointer.md) (pointer tools), [kit editors](../kits/ui.md) |
 
 ## 1. Why
@@ -75,23 +75,52 @@ the function.
 | --- | --- | --- | --- |
 | `file.inspect` | Reads the structure of the whole file | | All |
 | `file.render` | Renders a picture for an agent | `target`, `scale`, `maxSize` | All |
-| `file.export` | Writes the file's content in another format (section 4) | `format`, `path`, `pages`, `ids`, `scale`, `quality`, `background`, format parameters | Kits with `exports` |
+| `file.export` | Writes the file's content in another format (section 4) | `format`, `path`, `pages`, `ids`, `perObject`, `scale` or `dpi`, `quality`, `background`, format parameters | Kits with `exports` |
 | `file.saveCopy` | Writes a copy in the kit's own format; the open document stays where it is | `path` | Kits that offer it |
 | `file.print` | Prints | `pages`, `copies` | Kits with pages |
 | `file.properties` | Reads the file's facts (size, pages, counts) and reads or sets its metadata | `set` | All |
 | `file.import` | Brings another file's content into this one | `path` | Kits that offer it |
-| `comment.add` | Starts a thread | `body`, `anchor` (default: the selection) | Kits with comments |
-| `comment.reply` | Adds a comment to a thread | `id`, `body` | Kits with comments |
-| `comment.edit` | Changes a comment's text | `id`, `comment`, `body` | Kits with comments |
+| `comment.add` | Starts a thread | `body`, `anchor` (default: the selection); MAY take `author` and `name` (CM-C5) | Kits with comments |
+| `comment.reply` | Adds a comment to a thread | `id`, `body`; MAY take `author` and `name` | Kits with comments |
+| `comment.edit` | Changes a comment's text | `id`, `comment`, `body`; MAY take `author` and `name` | Kits with comments |
 | `comment.resolve` | Resolves or reopens a thread | `id`, `resolved` (default `true`) | Kits with comments |
 | `comment.delete` | Deletes one comment, or the thread when `comment` is absent | `id`, `comment` | Kits with comments |
 | `comment.move` | Gives a thread another anchor | `id`, `anchor` | Kits with comments |
-| `comment.list` | Lists threads with their comments and anchors | `resolved`, `author` | Kits with comments |
+| `comment.list` | Lists threads with their comments and anchors; the editor shows its comments button when the engine has it | `resolved`, `author` | Kits with comments |
 | `comment.goto`, `comment.next`, `comment.previous` | Shows a thread's anchor and selects the thread | `id` | Kits with comments |
-| `view.comments` | Shows or hides the comments panel | `value` | Kits with comments |
+| `view.comments` | Shows or hides the comments panel. The editor frame holds the panel and toggles it; an engine MAY have the command, and then answers it for agents | `value` | Kits with comments (MAY) |
 | `view.zoomIn`, `view.zoomOut`, `view.zoomToFit`, `view.zoomToActual`, `view.zoom` | Zoom | `view.zoom`: `percent` | Kits with a zoomable view |
-| `edit.find`, `edit.replace` | Find and replace in text | `text`, `replacement`, `matchCase`, `wholeWord`, `all` | Kits with text |
+| `edit.find`, `edit.replace` | Find and replace in text | `text`, `replacement`, `matchCase`, `wholeWord`, `all`; `edit.find` also `backward` (the previous match) | Kits with text |
 | `edit.undo`, `edit.redo`, `edit.cut`, `edit.copy`, `edit.paste`, `edit.delete`, `edit.duplicate`, `edit.selectAll`, `edit.deselectAll` | Editing | | All that edit |
+
+### 3.1 Results and conventions
+
+What the common commands answer and how they say what applies, so a kit's engine works with the
+shared editor without reading its source:
+
+- **A parameter's formats** (CM-F3): a sentence `Formats: png, jpg.` in the parameter's
+  description, at its start or after another sentence; without one the parameter applies to every
+  format.
+- **`format` decided by the path** (CM-F2): a `format` that is not required says in its
+  description "Without it the path's extension decides."
+- **`file.export` without `path`** answers the file: its bytes in base64 under the field
+  `agent.export.data` of the manifest names (or `data`), with `name` or `extension`; several files
+  as the engine's outputs (`outputs`, taken with `takeOutput`, [`KitFiles`](files.md) E16).
+- **A long export** (CM-F5, CM-F13) answers `{ "job": <id> }` instead; the engine module then has
+  `exportStep(job, ms)`, which works for at most `ms` milliseconds and answers `{ finished,
+  progress?, phrase?, result?, error? }` (`progress` from 0 to 1; `result` what a short export
+  answers), and `exportCancel(job)`, which stops it; both are listed in the manifest's `extras`. A
+  call with `path` finishes before it answers.
+- **`file.print` without `path`** answers the pages as PDF bytes, as `file.export` answers a file;
+  the editor hands them to the host's print (CM-F15).
+- **`file.properties` without parameters** answers `{ facts, metadata }`: `facts` a list of
+  `{ label, value }` (or an object of them), `metadata` an object of strings a person may change;
+  with `set` (an object of the changed metadata) it changes them.
+- **`comment.list`** answers the threads, `[{ id, anchor, resolved, orphaned?, comments: [{ id,
+  author, name?, body, created, edited? }] }]` (or `{ threads: [...] }`); `orphaned: true` marks
+  a thread whose place is gone (CM-C4).
+- **`edit.find` and `edit.replace`** answer `{ count, current }`: how many matches, and the one
+  shown now, from 1.
 
 ## 4. File output (CM-F)
 
@@ -107,7 +136,7 @@ the function.
 
 | Parameter | Type | Meaning |
 | --- | --- | --- |
-| `format` | string, required | An extension listed in the manifest's `exports` |
+| `format` | string, required unless `path` decides | An extension listed in the manifest's `exports`. When `path` is given and its extension names one of the kit's formats, `format` MAY be left out and the extension decides; the parameter's description then says "Without it the path's extension decides." |
 | `path` | string | Where to write. Absent: the bytes are returned to the caller (the editor passes them to the host; a headless caller receives them) |
 | `pages` | string | A range such as `1-3,5` over the kit's pages, slides, sheets or artboards. Absent: all |
 | `ids` | string[] | Only these objects |
@@ -124,9 +153,10 @@ the function.
   format. The editor shows a field only for the formats it names. A
   parameter that does not apply to the chosen `format` is refused, not
   ignored.
-- **CM-F4** The manifest's `exports` is the one list of formats: every entry
-  names `file.export` as its command, and the formats the editor offers, the
-  values `format` accepts, and `exports` are equal.
+- **CM-F4** The manifest's `exports` is the one list of formats: the formats
+  the editor offers, the values `format` accepts, and `exports` are equal. An
+  entry names no command (the manifest's K5): every format is written by
+  `file.export`, and `agent.export.command`, when present, is `file.export`.
 - **CM-F5** An export that can take longer than a second reports progress
   (a fraction and a phrase for the current step) and stops when cancelled,
   through the same notification and the same cancel in every kit.
@@ -247,7 +277,8 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-S2** Zoom is `ZoomControl` at the right end of the status bar: zoom
   out, a slider, zoom in, and the percentage, which opens a menu (Fit, Fit
   Width where it applies, Actual Size, presets) and accepts a typed value.
-  Mod+0 fits, Mod+1 is actual size, Mod+= and Mod+- zoom. A view inside the
+  Mod+0 fits, Mod+= and Mod+- zoom; Actual Size has no key (the menu, and
+  `view.zoomToActual`). A view inside the
   editor that zooms on its own (a monitor, a preview) MAY have a control of
   its own.
 - **CM-S3** Every editor has the status bar of the editor frame.
@@ -263,7 +294,7 @@ author, a time, a text, replies, and whether it is resolved.
   row for Replace that opens on demand. Mod+F finds; Mod+Alt+F replaces
   (Ctrl+H also, off macOS); Enter goes to the next match, Shift+Enter to the
   previous.
-- **CM-S8** Mod+K opens the command palette of the editor frame. Preferences,
+- **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Preferences,
   when a kit has them, are Mod+comma. The list of keyboard shortcuts is in
   the frame's More menu and is generated from the kit's commands.
 - **CM-S9** Panels a person navigates with (pages, outline, layers, project)
@@ -288,6 +319,15 @@ author, a time, a text, replies, and whether it is resolved.
 | `edit.find` | Find… | `search` | Mod+F |
 | `edit.replace` | Replace… | `replace` | Mod+Alt+F |
 
+- **CM-T4** The keys of CM-T1, CM-S2, CM-S7 and CM-S8 are defaults. When a
+  command of the kit binds the same key on the platform the editor runs on
+  (Mod is Cmd on a Mac and Ctrl elsewhere), the kit's command keeps the key
+  and the shared action has no key in that kit; its menu row, its button and
+  the list of shortcuts still reach it, and the list shows it without a key.
+  The editor decides this from the kit's command list at run time; no
+  `commonExempt` entry is needed. A command whose id is the shared action
+  itself (`edit.find` on Mod+F) is no clash. `check-common` reports such keys
+  as information, and the shared editor test does not press them.
 - **CM-T2** "Export" means writing another format. "Save As" means the same
   format in another place and belongs to the host. "Save a Copy" writes the
   kit's own format and leaves the document where it is. An editor does not

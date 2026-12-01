@@ -19,6 +19,8 @@ import { usePrint } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
 import { CommandPalette, ShortcutsDialog, useFind, useProperties, type FrameKey } from '../shellHabits'
+import { cededKeys, sharedShortcutLabel, SHARED_KEYS } from '../sharedKeys'
+import { shortcutMatches } from '../engine/kitShortcuts'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
 import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
@@ -379,48 +381,55 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   useEffect(() => (findAvailable && finder.replaces ? opens?.('edit.replace', () => showFind(true)) : undefined), [findAvailable, finder.replaces, opens, showFind])
   useEffect(() => (propertiesAvailable ? opens?.('file.properties', () => void openProperties()) : undefined), [opens, openProperties, propertiesAvailable])
   const t = editor.t
+  // The shared actions' keys (CM-T4): a key a command of the kit binds on this platform stays the
+  // kit's, and that action has no key here (its row, its button and the list of shortcuts reach it).
+  const mac = isMac()
+  const { hiddenCommands, ctrlShortcuts, zoomKeys = 'commands' } = shell
+  const ceded = useMemo(() => cededKeys(editor.commands, { mac, ctrl: ctrlShortcuts, hidden: hiddenCommands }), [ctrlShortcuts, editor.commands, hiddenCommands, mac])
+  /** Which shared actions this kit has, by the shared key's id. */
+  const has: Record<string, boolean> = {
+    palette: true,
+    export: exportAvailable,
+    print: printAvailable,
+    newComment: startsComments,
+    find: findAvailable,
+    replace: findAvailable && finder.replaces,
+    replaceH: findAvailable && finder.replaces,
+    fit: Boolean(shell.canvas) && zoomKeys !== 'none',
+    zoomIn: Boolean(shell.canvas) && zoomKeys !== 'none',
+    zoomOut: Boolean(shell.canvas) && zoomKeys !== 'none',
+  }
+  // With `zoomKeys: 'frame'` the kit gives the zoom keys to the frame itself.
+  const cededHere = (id: string) => ceded.has(id) && !(zoomKeys === 'frame' && (id === 'fit' || id === 'zoomIn' || id === 'zoomOut'))
   const frameKeys = useMemo<FrameKey[]>(
-    () => [
-      { label: t('commandPalette'), shortcut: 'Cmd+K' },
-      ...(exportAvailable ? [{ label: t('commonExport'), shortcut: 'Cmd+Shift+E' }] : []),
-      ...(printAvailable ? [{ label: t('commonPrint'), shortcut: 'Cmd+P' }] : []),
-      ...(startsComments ? [{ label: t('commonNewComment'), shortcut: 'Cmd+Alt+M' }] : []),
-      ...(findAvailable ? [{ label: t('commonFind'), shortcut: 'Cmd+F' }] : []),
-      ...(findAvailable && finder.replaces ? [{ label: t('commonReplace'), shortcut: 'Cmd+Alt+F' }] : []),
-      ...(shell.canvas ? [{ label: t('fit'), shortcut: 'Cmd+0' }, { label: t('zoomIn'), shortcut: 'Cmd+=' }, { label: t('zoomOut'), shortcut: 'Cmd+-' }] : []),
-    ],
-    [exportAvailable, findAvailable, finder.replaces, printAvailable, shell.canvas, startsComments, t],
+    () =>
+      SHARED_KEYS.filter((key) => has[key.id] && !(key.offMac && mac)).map((key) => {
+        const holder = cededHere(key.id) ? ceded.get(key.id) : undefined
+        return { label: t(key.label), shortcut: sharedShortcutLabel(key, mac), ...(holder ? { ceded: editor.phrase(holder.title || holder.id) } : {}) }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ceded, editor.phrase, mac, t, zoomKeys, ...Object.values(has)],
   )
+  /** The shared keys this kit's commands hold, for the shared editor test (`data-ceded-keys`). */
+  const cededList = SHARED_KEYS.filter((key) => has[key.id] && cededHere(key.id) && !(key.offMac && mac)).map((key) => key.shortcut).join(' ')
   // The list of shortcuts is in More once the kit's commands have keys (CM-S8).
   const keyed = editor.commands.some((command) => Boolean(command.shortcut))
   const kitKeys = shell.onKeyDown
+  const sharedActions: Record<string, () => void> = {
+    palette: () => setPalette(true),
+    export: openExport,
+    print: () => void print(),
+    newComment: startNew,
+    find: () => showFind(false),
+    replace: () => showFind(true),
+    replaceH: () => showFind(true),
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const mod = isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
-    const key = event.key.toLowerCase()
-    if (mod && !event.altKey && !event.shiftKey && key === 'k') {
-      setPalette(true)
-      return true
-    }
-    if (findAvailable && mod && !event.shiftKey && event.code === 'KeyF') {
-      showFind(event.altKey)
-      return true
-    }
-    // Ctrl+H replaces too, off a Mac (CM-S7).
-    if (findAvailable && !isMac() && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key === 'h') {
-      showFind(true)
-      return true
-    }
-    // With Alt a Mac types another character (µ for M): the key's place says which it is.
-    if (mod && event.altKey && !event.shiftKey && event.code === 'KeyM' && startsComments) {
-      startNew()
-      return true
-    }
-    if (mod && event.shiftKey && !event.altKey && key === 'e' && exportAvailable) {
-      openExport()
-      return true
-    }
-    if (mod && !event.shiftKey && !event.altKey && key === 'p' && printAvailable) {
-      void print()
+    for (const key of SHARED_KEYS) {
+      const act = sharedActions[key.id]
+      if (!act || !has[key.id] || cededHere(key.id) || (key.offMac && mac)) continue
+      if (!shortcutMatches(key.shortcut, event, mac)) continue
+      act()
       return true
     }
     return kitKeys?.(event) ?? false
@@ -499,7 +508,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     <FrameModeContext.Provider value={mode}>
       <FrameDisplayContext.Provider value={display}>
       <FrameCommentsContext.Provider value={comments}>
-      <ShellFrame {...shell} onKeyDown={onKeyDown} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly }}>
+      <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
           {sidebar}

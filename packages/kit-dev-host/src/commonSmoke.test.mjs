@@ -23,6 +23,7 @@ function fakeFrame(counts) {
       if (state === 'visible' && !counts[selector]) throw new Error(`${selector} does not show`)
     },
     focus: async () => undefined,
+    getAttribute: async () => counts.ceded ?? null,
     press: async (keys) => void pressed.push(keys),
     click: async () => undefined,
     locator: (inner) => locator(`${selector} ${inner}`),
@@ -52,7 +53,16 @@ describe('checkCommonEditor', () => {
       ['export-buttons', true],
       ['palette-key', true],
     ])
-    expect(pressed).toEqual(['Control+Shift+KeyE', 'Control+KeyK', 'Escape'])
+    expect(pressed).toEqual(['Control+Shift+KeyE', 'Control+Shift+KeyP', 'Escape'])
+  })
+
+  it('does not press a key the kit command holds (CM-T4)', async () => {
+    const { frame, pressed } = fakeFrame({ ceded: 'Cmd+Shift+P Cmd+Shift+E', '.kui-app': 1, '.kui-app .kui-status-bar': 1, '.kui-frame-top [data-kit-ui-id="command:file.export"]': 1, '[data-testid$="-export-dialog"]': 1, '[data-testid$="-export-dialog"] [data-testid$="-export-dialog-format"] button, [data-testid$="-export-dialog-format"] option': 1 })
+    const results = await checkCommonEditor(frame, { exports: 1 })
+    expect(results.find((result) => result.step === 'palette-key')).toEqual({ step: 'palette-key', ok: true, detail: "CM-S8: Cmd+Shift+P is the kit's own command's (CM-T4)" })
+    expect(results.find((result) => result.step === 'export-key')?.ok).toBe(true)
+    expect(results.find((result) => result.step === 'export-dialog')?.ok).toBe(true)
+    expect(pressed).toEqual([])
   })
 
   it('fails a step the frame does not meet', async () => {

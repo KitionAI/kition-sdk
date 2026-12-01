@@ -254,7 +254,7 @@ export function paletteMatches<T extends { id: string; title: string; label: str
 const PALETTE_ROWS = 60
 
 /**
- * The command palette of the editor frame (CM-S8, Mod+K): every command of the kit's menus, found
+ * The command palette of the editor frame (CM-S8, Mod+Shift+P by default): every command of the kit's menus, found
  * by what is typed; Up and Down choose, Enter runs it (a command that needs values opens its
  * dialog), Escape closes. A command that cannot run now is listed, muted, and passed over.
  */
@@ -293,11 +293,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 }
 
 /** A key the frame binds itself (CM-F9, CM-C7, CM-S2, CM-S7, CM-S8), for the list of shortcuts. */
-export type FrameKey = { label: string; shortcut: string }
+export type FrameKey = { label: string; shortcut: string; /** The kit's command that holds the key (CM-T4): the action has no key here. */ ceded?: string }
 
 /** The kit's commands with keys, by menu, then the frame's own keys (CM-S8): the list of shortcuts. */
 export function shortcutGroups(commands: readonly KitCommand[], phrase: (english: string) => string, frame: readonly FrameKey[], frameTitle: string) {
-  const groups = new Map<string, Array<{ label: string; shortcuts: string[] }>>()
+  const groups = new Map<string, Array<{ label: string; shortcuts: string[]; ceded?: string }>>()
   for (const command of commands) {
     const keys = [command.shortcut, ...(command.moreShortcuts ?? [])].filter((key): key is string => typeof key === 'string' && key.length > 0)
     if (!keys.length || !command.title) continue
@@ -307,7 +307,7 @@ export function shortcutGroups(commands: readonly KitCommand[], phrase: (english
     groups.set(menu, rows)
   }
   const out = [...groups].map(([title, rows]) => ({ title, rows }))
-  if (frame.length) out.push({ title: frameTitle, rows: frame.map((key) => ({ label: key.label, shortcuts: [key.shortcut] })) })
+  if (frame.length) out.push({ title: frameTitle, rows: frame.map((key) => ({ label: key.label, shortcuts: key.ceded ? [] : [key.shortcut], ...(key.ceded ? { ceded: key.ceded } : {}) })) })
   return out
 }
 
@@ -325,7 +325,7 @@ export function ShortcutsDialog({ frame, onClose }: { frame: readonly FrameKey[]
               {group.rows.map((row) => (
                 <div key={row.label} className="kui-shortcuts-row" data-testid={`${testId}-shortcut`}>
                   <dt>{row.label}</dt>
-                  <dd>{row.shortcuts.map((key) => <kbd key={key}>{key}</kbd>)}</dd>
+                  <dd>{row.ceded ? <span className="kui-muted">{t('keyCeded', { command: row.ceded })}</span> : row.shortcuts.map((key) => <kbd key={key}>{key}</kbd>)}</dd>
                 </div>
               ))}
             </dl>

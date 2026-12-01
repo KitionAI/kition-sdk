@@ -23,10 +23,12 @@
 // - file-menu (CM-S1): the File menu's shared rows are in the order of CM-S1.
 // - comments-button, comments-key (CM-C7, CM-C10): with `comments`, the top bar has the comments
 //   button and Mod+Alt+M opens the comments panel with a new thread's field.
-// - palette-key (CM-S8): Mod+K opens the command palette; Escape closes it.
+// - palette-key (CM-S8): Mod+Shift+P opens the command palette; Escape closes it.
 // - find-key (CM-S7): with `find`, Mod+F opens the find bar at the top of the content.
-// - zoom (CM-S2): with `zoom`, the status bar has the zoom control, and Mod+1 shows 100%.
-// The checks read only what the frame draws (Kit UI ids and test id suffixes), never a kit's own.
+// - zoom (CM-S2): with `zoom`, the status bar has the zoom control.
+// A shared key a command of the kit holds (CM-T4; the frame names them in `.kui-app`'s
+// `data-ceded-keys`) is not pressed: its step passes as ceded. The checks read only what the frame
+// draws (Kit UI ids and test id suffixes), never a kit's own.
 
 /** The File menu's shared rows in the order of CM-S1, in English and Chinese. */
 export const FILE_MENU_ORDER = [
@@ -64,6 +66,12 @@ async function modifier(frame) {
   return (await frame.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'
 }
 
+/** The shared keys the kit's own commands hold here (CM-T4), as the frame names them. */
+async function cededKeys(frame) {
+  const named = await frame.locator('.kui-app').first().getAttribute('data-ceded-keys').catch(() => null)
+  return new Set((named ?? '').split(' ').filter(Boolean))
+}
+
 /** Presses `keys` with the editor holding the keyboard. */
 async function press(frame, keys) {
   await frame.locator('.kui-app').first().focus()
@@ -92,15 +100,29 @@ export async function checkCommonEditor(frame, expect = {}) {
   const step = (name, ok, detail = '') => results.push({ step: name, ok, detail })
   const mod = await modifier(frame)
   await frame.locator('.kui-app').first().waitFor({ state: 'attached', timeout: 10000 })
+  const ceded = await cededKeys(frame)
+  /** A step whose key a command of the kit holds passes as ceded, without pressing it. */
+  const cededStep = (name, shortcut, rule) => {
+    if (!ceded.has(shortcut)) return false
+    step(name, true, `${rule}: ${shortcut} is the kit's own command's (CM-T4)`)
+    return true
+  }
 
   step('status-bar', (await frame.locator('.kui-app .kui-status-bar').count()) > 0, 'CM-S3: the frame draws a status bar')
 
   const exportButton = frame.locator('.kui-frame-top [data-kit-ui-id="command:file.export"]')
   if (expect.exports) {
     step('export-button', (await exportButton.count()) === 1, 'CM-F9: one export button in the top bar')
-    await press(frame, `${mod}+Shift+KeyE`)
-    const opened = await shows(frame, '[data-testid$="-export-dialog"]')
-    step('export-key', opened, 'CM-F9: Mod+Shift+E opens the export dialog')
+    let opened = false
+    if (!cededStep('export-key', 'Cmd+Shift+E', 'CM-F9')) {
+      await press(frame, `${mod}+Shift+KeyE`)
+      opened = await shows(frame, '[data-testid$="-export-dialog"]')
+      step('export-key', opened, 'CM-F9: Mod+Shift+E opens the export dialog')
+    }
+    if (!opened) {
+      await exportButton.first().click()
+      opened = await shows(frame, '[data-testid$="-export-dialog"]')
+    }
     if (opened) {
       const dialog = frame.locator('[data-testid$="-export-dialog"]').first()
       const formats = await dialog.locator('[data-testid$="-export-dialog-format"] button, [data-testid$="-export-dialog-format"] option').count()
@@ -128,16 +150,20 @@ export async function checkCommonEditor(frame, expect = {}) {
 
   if (expect.comments) {
     step('comments-button', (await frame.locator('.kui-frame-top [data-kit-ui-id="command:view.comments"]').count()) === 1, 'CM-C10: the comments button in the top bar')
-    await press(frame, `${mod}+Alt+KeyM`)
-    step('comments-key', await shows(frame, '[data-testid$="-comments-panel"] textarea'), 'CM-C7: Mod+Alt+M opens the panel with a new thread')
+    if (!cededStep('comments-key', 'Cmd+Alt+M', 'CM-C7')) {
+      await press(frame, `${mod}+Alt+KeyM`)
+      step('comments-key', await shows(frame, '[data-testid$="-comments-panel"] textarea'), 'CM-C7: Mod+Alt+M opens the panel with a new thread')
+    }
   }
 
-  await press(frame, `${mod}+KeyK`)
-  const palette = await shows(frame, '[data-testid$="-palette"]')
-  step('palette-key', palette, 'CM-S8: Mod+K opens the command palette')
-  if (palette) await frame.locator('[data-testid$="-palette-field"]').first().press('Escape')
+  if (!cededStep('palette-key', 'Cmd+Shift+P', 'CM-S8')) {
+    await press(frame, `${mod}+Shift+KeyP`)
+    const palette = await shows(frame, '[data-testid$="-palette"]')
+    step('palette-key', palette, 'CM-S8: Mod+Shift+P opens the command palette')
+    if (palette) await frame.locator('[data-testid$="-palette-field"]').first().press('Escape')
+  }
 
-  if (expect.find) {
+  if (expect.find && !cededStep('find-key', 'Cmd+F', 'CM-S7')) {
     await press(frame, `${mod}+KeyF`)
     step('find-key', await shows(frame, '.kui-find-host [data-testid$="-find-bar"]'), 'CM-S7: Mod+F opens the find bar')
     if (await frame.locator('[data-testid$="-find-bar-close"]').count()) await frame.locator('[data-testid$="-find-bar-close"]').first().click()
@@ -145,10 +171,7 @@ export async function checkCommonEditor(frame, expect = {}) {
 
   if (expect.zoom) {
     const zoom = frame.locator('.kui-status-bar .kui-zoom')
-    step('zoom', (await zoom.count()) > 0, 'CM-S2: the zoom control is in the status bar')
-    await press(frame, `${mod}+Digit1`)
-    const percent = await zoom.locator('input').first().inputValue({ timeout: 2000 }).catch(() => '')
-    step('zoom-actual', /^100\s*%?$/.test(percent.trim()), `CM-S2: Mod+1 shows ${percent || 'nothing'}`)
+    step('zoom', (await zoom.count()) > 0 && (await zoom.locator('input').count()) > 0, 'CM-S2: the zoom control, with its typed percentage, is in the status bar')
   }
   return results
 }
