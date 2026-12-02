@@ -64,7 +64,9 @@ const frame = $('viewer-frame')
 const viewerPane = $('viewer')
 const fallback = $('fallback')
 
+let opening = 0
 async function open(name: string) {
+  const attempt = ++opening
   viewer?.destroy()
   viewer = null
   relay?.abort()
@@ -85,22 +87,25 @@ async function open(name: string) {
       kits,
       storage,
       identity: { user: () => ({ id: 'dev:reader', name: 'Reader' }) },
-      ...(protect ? { display: { permissions: { download: false, export: false, share: false }, watermark: { text: 'Confidential · Reader' } } } : {}),
+      ...(protect ? { display: { permissions: { download: false, export: false, share: false, copy: false }, watermark: { text: 'Confidential · Reader' } } } : {}),
     })
-    if (openName !== name) return opened.destroy()
+    if (attempt !== opening) return opened.destroy()
     viewer = opened
     relayTo(name, opened)
     await opened.ready()
-    if (openName === name) viewerPane.dataset.ready = 'true'
+    if (attempt === opening) viewerPane.dataset.ready = 'true'
   } catch (error) {
-    if (openName !== name) return
+    if (attempt !== opening) return
     const code = error instanceof EmbedError ? error.code : 'failed'
     viewerPane.dataset.error = code
     frame.replaceChildren()
     fallback.hidden = false
-    $('fallback-text').textContent = code === 'unsupported-file' ? `No viewer opens ${name}. Download it instead.` : `${name} could not be shown: ${error instanceof Error ? error.message : String(error)}`
-    $<HTMLAnchorElement>('download').href = fileUrl(name)
-    $<HTMLAnchorElement>('download').download = name
+    $('fallback-text').textContent = code === 'unsupported-file' ? `No viewer opens ${name}.${protect ? '' : ' Download it instead.'}` : `${name} could not be shown: ${error instanceof Error ? error.message : String(error)}`
+    const download = $<HTMLAnchorElement>('download')
+    download.hidden = protect
+    if (protect) download.removeAttribute('href')
+    else download.href = fileUrl(name)
+    download.download = name
   }
 }
 

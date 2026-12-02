@@ -168,6 +168,37 @@ test('a file no kit opens is refused as unsupported-file and offered as a downlo
   await expect(page.getByTestId('download')).toHaveAttribute('href', '/api/files/Notes.txt')
 })
 
+test('the preview switch remounts with the host display settings and keeps the assistant reading (EM33)', async ({ page }) => {
+  // Inspect what the host actually sends to the published kit on its private UI port.
+  await page.addInitScript(() => {
+    window.addEventListener('message', event => {
+      if (event.data?.kitionKitUi !== 1) return
+      event.ports[0]?.addEventListener('message', ({ data }) => {
+        if (data.method === 'ui/initialize') {
+          const { permissions, watermark } = data.params.document
+          document.documentElement.dataset.receivedDisplay = JSON.stringify({ permissions, watermark })
+        }
+      })
+    })
+  })
+  await openApp(page)
+  const name = 'release-plan.md'
+  const kit = await openFile(page, name)
+  const received = kit.locator('html')
+  await expect(received).toHaveAttribute('data-received-display', '{}')
+  await page.getByTestId('protect').check()
+  const expected = { permissions: { download: false, export: false, share: false, copy: false }, watermark: { text: 'Confidential · Reader' } }
+  await expect.poll(async () => JSON.parse(await received.getAttribute('data-received-display') ?? '{}')).toEqual(expected)
+  await expect(page.getByTestId('viewer')).toHaveAttribute('data-ready', 'true')
+  const read = await mcp(page, name, 'tools/call', { name: 'note_inspect', arguments: { path: name, preview: false } })
+  expect(read.result.isError).toBe(false)
+  await page.locator('[data-file="Notes.txt"]').click()
+  await expect(page.getByTestId('fallback-text')).toHaveText('No viewer opens Notes.txt.')
+  await expect(page.getByTestId('download')).toBeHidden()
+  await page.getByTestId('protect').uncheck()
+  await expect(page.getByTestId('download')).toHaveAttribute('href', '/api/files/Notes.txt')
+})
+
 test('a protected preview takes nothing out through the page: an export makes no file', async ({ page }) => {
   await openApp(page)
   await page.getByTestId('protect').check()
