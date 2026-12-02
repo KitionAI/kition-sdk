@@ -146,7 +146,7 @@ export function CustomizeDialog({ catalog, personal, labels, onSave, onClose }: 
         </>
       }
     >
-      <input className="kui-field kui-customize-search" type="search" placeholder={labels.search} aria-label={labels.search} value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input data-shell-field="" className="kui-field kui-customize-search" type="search" placeholder={labels.search} aria-label={labels.search} value={query} onChange={(event) => setQuery(event.target.value)} />
       <ul className="kui-customize-tree" data-testid="kit-customize-tree">
         {tree.map((node) => row(node, false))}
       </ul>

@@ -607,3 +607,32 @@ describe('kit controls in the shared frame', () => {
     expect(byTestId('k-palette')).not.toBeNull()
   })
 })
+
+it('removes engine and kit-provided clipboard rows when the host withholds copy (EM33)', () => {
+  const { editor } = fakeEditor([command('edit.cut'), command('edit.paste')])
+  editor.host.permissions.copy = false
+  render(
+    <KitEditorProvider editor={editor}>
+      <ContextMenu at={{ x: 10, y: 10 }} onClose={() => undefined} testId="menu">
+        {clipboardItems({ copy: { onSelect: vi.fn() } })}
+      </ContextMenu>
+    </KitEditorProvider>,
+  )
+  const rows = [...document.querySelectorAll('[data-testid="menu"] [role="menuitem"]')]
+  expect(rows.map(row => row.getAttribute('data-kit-ui-id'))).toEqual(['command:edit.paste'])
+})
+
+it('keeps document text out of the native Find field with copy disabled (EM33)', () => {
+  localStorage.clear()
+  const { editor } = fakeEditor([command('edit.find')])
+  editor.host.permissions.copy = false
+  const selectionText = vi.fn(() => 'Document selection')
+  render(
+    <KitEditorProvider editor={editor}>
+      <EditorFrame tabs={[]} findOptions={{ selectionText }}><div /></EditorFrame>
+    </KitEditorProvider>,
+  )
+  key({ key: 'f', code: 'KeyF', ctrlKey: true })
+  expect((byTestId('k-find-bar-input') as HTMLInputElement).value).toBe('')
+  expect(selectionText).not.toHaveBeenCalled()
+})

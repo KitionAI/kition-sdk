@@ -220,3 +220,31 @@ describe("a commenter's read-only editor", () => {
     expect(container.textContent).toContain('commentOnlyRefused')
   })
 })
+
+it('refuses the person’s withheld commands before any opener, query or engine call (EM33)', async () => {
+  const connection = host(false)
+  connection.permissions = { export: false, download: false, copy: false, share: true }
+  const ids = ['edit.copy', 'edit.cut', 'file.download', 'file.export', 'file.print', 'file.saveCopy']
+  const opened = session()
+  opened.doc!.commands = async () => ids.map(id => command(id, false))
+  let editor!: KitEditor
+  function Probe() {
+    editor = useKitEditorState(opened, connection, t, 'k')
+    return null
+  }
+  render(<Probe />)
+  await act(async () => undefined)
+  const open = vi.fn()
+  for (const id of ids) {
+    expect(editor.byId.has(id)).toBe(true)
+    editor.opens!(id, open)
+    expect(editor.enabled(id)).toBe(false)
+    editor.ask(id)
+    expect(await editor.run(id)).toBeNull()
+    expect(await editor.run(id, {})).toBeNull()
+    expect(await editor.query(id)).toBeNull()
+  }
+  expect(open).not.toHaveBeenCalled()
+  expect(opened.run).not.toHaveBeenCalled()
+  expect(opened.doc!.execute).not.toHaveBeenCalled()
+})
