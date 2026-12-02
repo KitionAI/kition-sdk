@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it } from 'vitest'
+import { JSDOM } from 'jsdom'
+import { describe, expect, it, vi } from 'vitest'
 import { watchPage } from './watchPage.mjs'
 
 /** A fake Playwright browser, context and page: EventEmitters whose close() emits as Playwright's do. */
@@ -128,6 +129,55 @@ describe('watchPage', () => {
 })
 
 describe('runModeSmoke', () => {
+  it.each([
+    { mode: 'menus', extra: '', failures: 0 },
+    { mode: 'classic', extra: '', failures: 5 },
+    { mode: 'menus', extra: '<button class="kui-mode-button"></button>', failures: 5 },
+    { mode: 'menus', extra: '<div class="kui-ribbon-body"></div>', failures: 5 },
+  ])('checks a File-only fixture in every mode and width ($mode, $extra)', async ({ mode, extra, failures }) => {
+    const { runModeSmoke } = await import('./modeSmoke.mjs')
+    const browser = fakeBrowser()
+    const document = new JSDOM(`
+      <div class="kui-app" data-mode="${mode}"><div class="kui-frame-top" data-menus-only>
+        <button class="kui-menu-bar-item" data-kit-ui-id="menu:File">File</button>
+      </div>${extra}</div>
+    `).window.document
+    const visits = []
+    browser.newContext = async ({ viewport }) => {
+      const page = browser.newPage()
+      page.goto = async (url) => visits.push([new URL(url).searchParams.get('modes'), viewport.width])
+      page.waitForFunction = page.waitForTimeout = async () => {}
+      page.$ = async () => ({ contentFrame: async () => ({
+        waitForFunction: async () => {},
+        evaluate: async () => document.querySelector('.kui-app').dataset.mode,
+      }) })
+      page.frameLocator = () => ({
+        locator: (selector) => ({
+          first: () => ({ waitFor: async () => {
+            if (!document.querySelector(selector)) throw new Error('no matching element')
+          } }),
+          count: async () => document.querySelectorAll(selector).length,
+          click: async () => { throw new Error(`unexpected click on ${selector}`) },
+        }),
+      })
+      const context = page.context()
+      context.newPage = async () => page
+      return context
+    }
+    const server = { listen: async () => {}, close: async () => {}, httpServer: { address: () => ({ port: 5173 }) } }
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const exitCode = process.exitCode
+    try {
+      await runModeSmoke({ kit: 'kit.table', browser: { launch: async () => browser }, createServer: async () => server })
+      expect(visits).toEqual([['menus', 1440], ['classic', 1440], ['menus,classic', 1440], ['classic,menus', 1165], ['classic,menus', 749]])
+      expect(log.mock.calls.flat().filter((line) => line.startsWith('FAIL'))).toHaveLength(failures)
+      expect(process.exitCode).toBe(failures ? 1 : exitCode)
+    } finally {
+      process.exitCode = exitCode
+      log.mockRestore()
+    }
+  })
+
   it('watches its pages: a page that crashes while opening prints the step', async () => {
     const { runModeSmoke } = await import('./modeSmoke.mjs')
     const browser = fakeBrowser()

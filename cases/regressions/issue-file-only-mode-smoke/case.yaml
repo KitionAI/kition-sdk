@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-file-only-mode-smoke
+feature: sdk.editor.display-modes
+intent: >-
+  The mode smoke checks Menus, the absence of a mode switch and the empty command area for a File-only editor under every host mode and at both editor widths.
+layer: gate
+source:
+  kind: synthetic
+  from: KitCommon round 8 regression tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/watchPage.test.mjs, -t, runModeSmoke]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

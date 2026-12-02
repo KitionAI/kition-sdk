@@ -1037,6 +1037,59 @@ describe('mountKit with files', () => {
     await vi.waitFor(() => expect(connection.files!.grants()).toEqual([]))
   })
 
+  it.each([true, false])('files/reveal accepts only a path this frame exported (file grants: %s)', async (withFiles) => {
+    let kit!: KitSidePeer
+    let capabilities: string[] = []
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', (init) => {
+        capabilities = init.capabilities
+        return { kit: { id: 'kit.pdf', version: '1' }, capabilities: [] }
+      })
+    })
+    const revealExport = vi.fn(async () => true)
+    const reveal = vi.fn(async () => true)
+    const connection = await mountKit(frame, {
+      origin: 'http://127.0.0.1:3000', host: { name: 'Test host', version: '1' },
+      document: { path: 'source.pdf', name: 'source.pdf' }, theme, locale: 'en-US', shortcuts: [],
+      handlers: handlers({ revealExport, write: ({ path, mode }) => ({ path: mode === 'export' ? 'Copy 2.pdf' : path, version: 'v2' }) }),
+      files: withFiles ? { kit: 'kit.pdf', principal: 'alice', reveal,
+        manifest: { create: ['pdf'] },
+        storage: {
+          stat: () => null,
+          read: async () => { throw new Error('no file to read') },
+          list: () => [],
+          child: (_, name) => name,
+          commit: async () => ({ version: 'v1' }),
+        },
+      } : undefined,
+    })
+    try {
+      expect(capabilities).toContain('files-reveal')
+      expect(capabilities.includes('files')).toBe(withFiles)
+      await kit.request('host/write', { path: 'source.pdf', mode: 'save', bytes: new ArrayBuffer(0) })
+      const { path } = await kit.request('host/write', { path: 'Copy.pdf', mode: 'export', bytes: new ArrayBuffer(0) })
+      for (const target of [{ path: 'source.pdf' }, { path: 'Copy.pdf' }, { handle: 'unknown' }]) {
+        await expect(kit.request('files/reveal', target)).rejects.toMatchObject({ data: { reason: 'file-not-granted' } })
+      }
+      expect(reveal).not.toHaveBeenCalled()
+      expect(revealExport).not.toHaveBeenCalled()
+      expect(await kit.request('files/reveal', { path })).toEqual({ revealed: true })
+      if (withFiles) {
+        expect(reveal).toHaveBeenCalledWith({ path: 'Copy 2.pdf' })
+        const { handle } = await kit.request('files/create', { suggestedName: 'Picked.pdf' })
+        await kit.request('files/write', { handle, bytes: new ArrayBuffer(0), offset: 0, final: true })
+        expect(await kit.request('files/reveal', { handle })).toEqual({ revealed: true })
+        expect(reveal).toHaveBeenLastCalledWith({ ref: 'Picked.pdf' })
+      } else expect(revealExport).toHaveBeenCalledWith('Copy 2.pdf')
+      vi.stubGlobal('navigator', { userActivation: { isActive: false } })
+      await expect(kit.request('files/reveal', { path })).rejects.toMatchObject({ data: { reason: 'no-gesture' } })
+    } finally {
+      vi.unstubAllGlobals()
+      connection.close()
+    }
+  })
+
   it('serves no files/* without the files option', async () => {
     let kit: KitSidePeer | null = null
     let capabilities: string[] = []
@@ -1050,6 +1103,8 @@ describe('mountKit with files', () => {
     const connection = await mountKit(frame, { origin: 'http://127.0.0.1:3000', host: { name: 'Test host', version: '1' }, document: { path: 'a.pdf', name: 'a.pdf' }, theme, locale: 'en-US', shortcuts: [], handlers: handlers() })
     expect(capabilities).not.toContain('files')
     expect(connection.files).toBeNull()
+    expect(capabilities).not.toContain('files-reveal')
+    await expect(kit!.request('files/reveal', { path: 'a.pdf' })).rejects.toMatchObject({ code: -32601 })
     await expect(kit!.request('files/create', { suggestedName: 'x.pdf' })).rejects.toMatchObject({ code: -32601 })
     connection.close()
   })

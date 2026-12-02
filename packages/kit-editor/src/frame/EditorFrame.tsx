@@ -563,7 +563,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
 
   const top = (
     <>
-      <div className="kui-frame-top" data-testid={`${testId}-top-bar`}>
+      <div className="kui-frame-top" data-menus-only={onlyMenus || undefined} data-testid={`${testId}-top-bar`}>
         {title ? <div className="kui-frame-title">{title}</div> : null}
         {mode === 'menus' ? <MenusStrip tabs={shown} menus={menus} /> : <TabStrip tabs={shown} active={activeId} onTab={choose} />}
         <div className="kui-ribbon-end">

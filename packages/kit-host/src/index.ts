@@ -73,7 +73,7 @@ import {
   type KitHostServices,
   type KitShownThread,
 } from '@kition/kit-ui-protocol'
-import { FILES_METHODS, filesCapabilities, openFileSession, type KitFileSession, type KitFilesOptions } from './files'
+import { FILES_METHODS, filesCapabilities, openFileSession, serveReveal, type KitFileSession, type KitFilesOptions } from './files'
 
 export { KIT_UI_PROTOCOL, KitRpcError, LEASE_HELD_REASON }
 export { fileErrorReason, hostRequestErrorReason, isGeneratePurpose, ACTION_ERROR_REASONS, GENERATE_ERROR_REASONS, GENERATE_PURPOSES, KITION_HOST_ACTIONS } from '@kition/kit-ui-protocol'
@@ -103,6 +103,8 @@ export type KitHostHandlers = {
   read: (params: Params<'host/read'>) => Result<'host/read'>
   stamp: (params: Params<'host/stamp'>) => Result<'host/stamp'>
   write: (params: Params<'host/write'>) => Result<'host/write'>
+  /** Shows a path this frame exported when it has no KitFiles session (CM-H2). */
+  revealExport?: (path: string) => Promise<boolean>
   pick?: (params: Params<'host/pick'>) => Result<'host/pick'>
   openAgent?: (params: Params<'host/openAgent'>) => void | Promise<void>
   /**
@@ -298,8 +300,8 @@ export type MountOptions = {
   handlers: KitHostHandlers
   /**
    * Serves KitFiles 1.2 (`files/*`, protocol section 7g): the host's storage, the kit manifest's
-   * `files` lists, its picker and printer. Lists `files`, and `files-pick` and `print` when it
-   * has them. Each kit document the frame loads gets its own grant table, ended with it.
+   * `files` lists and its optional picker, opener, reveal and print handlers. Each kit document
+   * the frame loads gets its own grant table, ended with it.
    */
   files?: KitFilesOptions
   /** How long the kit may take to open the document. */
@@ -483,6 +485,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   capabilities.push(...services.map(([id]) => `${HOST_SERVICE_CAPABILITY_PREFIX}${id}`))
   if (handlers.comments) capabilities.push('comment-anchors')
   if (options.files) capabilities.push(...filesCapabilities(options.files))
+  else if (handlers.revealExport) capabilities.push('files-reveal')
   const timeout = options.timeoutMs ?? 120_000
 
   /** One attempt: a channel to the kit document that announced itself as `id`. */
@@ -493,7 +496,17 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
     let kitId: string | null = null
     peer.handle('host/read', (params) => handlers.read(params))
     peer.handle('host/stamp', (params) => handlers.stamp(params))
-    peer.handle('host/write', (params) => handlers.write(params))
+    // Only the actual path of a successful export on this port can be revealed.
+    const exportedPaths = new Set<string>()
+    const exportedPath = (path: string) => {
+      if (!exportedPaths.has(path)) refuse('file-not-granted', 'this frame did not export that file')
+      return path
+    }
+    peer.handle('host/write', async (params) => {
+      const written = await handlers.write(params)
+      if (params.mode === 'export' && capabilities.includes('files-reveal')) exportedPaths.add(written.path)
+      return written
+    })
     peer.handle('host/pick', (params) => (handlers.pick ? handlers.pick(params) : unsupported('host/pick')))
     peer.handle('host/openAgent', async (params) => {
       if (!handlers.openAgent) unsupported('host/openAgent')
@@ -631,8 +644,15 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       if (!checked) throw new KitRpcError(-32602, 'links/pick needs a purpose and at least one extension without the dot')
       return { links: pickedLinks(options.document.path, checked, (await handlers.pickLinks(checked)) ?? []) }
     })
-    const files = options.files ? openFileSession({ ...options.files, readOnly, revoked: (handles) => peer.notify('files/revoked', { handles }) }) : null
+    const reveal = options.files?.reveal
+    const files = options.files ? openFileSession({
+      ...options.files,
+      readOnly,
+      reveal: reveal && ((target) => reveal('path' in target ? { path: exportedPath(target.path) } : target)),
+      revoked: (handles) => peer.notify('files/revoked', { handles }),
+    }) : null
     if (files) for (const method of FILES_METHODS) peer.handle(method, (params) => files.serve(method, params as never))
+    else if (handlers.revealExport) peer.handle('files/reveal', (params) => serveReveal(params, (path) => handlers.revealExport!(exportedPath(path))))
     peer.on('document/schema', (params) => {
       const report = parseSchemaReport(params)
       if (report) handlers.schema?.(report)

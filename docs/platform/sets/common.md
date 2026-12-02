@@ -323,7 +323,9 @@ author, a time, a text, replies, and whether it is resolved.
   field go through the past queries, kept per kit; Escape closes the bar,
   from the bar and from the content. Opening it again with no selected text
   shows, by the kit's choice, the last query selected (the default) or an
-  empty field (the last query then first in the history). The keys follow
+  empty field (the last query then first in the history). Clearing the query
+  or closing the bar clears the match highlight, including one the kit draws
+  through `findOptions.onMatch`. The keys follow
   CM-T4.
 - **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Mod+comma
   is the host's (its own preferences); a kit's preferences have no shared
@@ -375,8 +377,11 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-H1** A host that lets a person choose where a file is saved serves the
   save dialog of [`KitFiles`](files.md); the export dialog's "Choose…" uses
   it and is absent without it.
-- **CM-H2** A host that can reveal a written file says so; the "Show" action
-  of CM-F12 uses it.
+- **CM-H2** A host that can show a written file advertises `files-reveal`.
+  The “Show” action of CM-F12 sends `files/reveal` with the committed file
+  handle or the path a successful `host/write` export returned to that
+  frame. The host selects the file and answers `{ revealed: true }`, or
+  `{ revealed: false }` if the file is gone.
 - **CM-H3** A host gives the person's identity and display name for comments.
   A single-user host gives the name the person set, not a placeholder.
 - **CM-H4** A host that prints serves `KitFiles` printing; without it the

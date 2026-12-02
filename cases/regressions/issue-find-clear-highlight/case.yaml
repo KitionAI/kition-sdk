@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-find-clear-highlight
+feature: sdk.editor.shell-habits
+intent: >-
+  A kit can clear its find highlight when the query empties or the bar closes, even if the engine still has an answer pending.
+layer: gate
+source:
+  kind: synthetic
+  from: KitCommon round 8 regression tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/shellHabits.test.tsx, -t, clears the kit highlight]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

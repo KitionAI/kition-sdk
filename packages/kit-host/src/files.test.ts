@@ -78,6 +78,35 @@ describe('openFileSession', () => {
     expect(files.grants()).toHaveLength(1)
   })
 
+  it('files/reveal passes only a committed file grant to the host, for creates and replacements', async () => {
+    const { storage, files: disk } = workspace({ 'out/Old.pdf': 'old' })
+    let gesture = true
+    const reveal = vi.fn<NonNullable<KitFilesOptions['reveal']>>(async target => disk.has('ref' in target ? target.ref : target.path))
+    const files = session(storage, { reveal, gesture: () => gesture })
+    expect(files.capabilities).toContain('files-reveal')
+    const created = await files.serve('files/create', { suggestedName: 'New.pdf' })
+    const replaced = await files.grant('out/Old.pdf', ['write'], { flow: 'agent', approved: true })
+    for (const [grant, path] of [[created, 'talks/New.pdf'], [replaced, 'out/Old.pdf']] as const) {
+      const target = { handle: grant.handle }
+      await files.serve('files/write', { ...target, bytes: encode('a'), offset: 0 })
+      expect(await refused(files.serve('files/reveal', target))).toBe('file-not-granted')
+      await files.serve('files/write', { ...target, bytes: encode('b'), offset: 1, expected: grant.version ?? undefined, final: true })
+      expect(await files.serve('files/reveal', target)).toEqual({ revealed: true })
+      expect(reveal).toHaveBeenLastCalledWith({ ref: path })
+      disk.delete(path)
+      expect(await files.serve('files/reveal', target)).toEqual({ revealed: false })
+      await files.revoke([grant.handle])
+      expect(await refused(files.serve('files/reveal', target))).toBe('file-not-granted')
+    }
+    reveal.mockClear()
+    expect(await refused(files.serve('files/reveal', { handle: 'unknown' }))).toBe('file-not-granted')
+    expect(await refused(files.serve('files/reveal', { handle: created.handle, path: 'New.pdf' }))).toBe(-32602)
+    gesture = false
+    expect(await refused(files.serve('files/reveal', { path: 'New.pdf' }))).toBe('no-gesture')
+    expect(reveal).not.toHaveBeenCalled()
+    expect(await refused(session(storage).serve('files/reveal', { path: 'New.pdf' }))).toBe('unsupported')
+  })
+
   it('files/pick: grants what the person chose, with the rights the mode needs', async () => {
     const { storage } = workspace({ 'in/a.pdf': 'A', 'in/b.png': 'B', 'in/notes.txt': 'N', 'talks/Old.pdf': 'old' })
     const answers = [['in/a.pdf', 'in/notes.txt'], ['in'], ['talks/New.pdf'], ['talks/Old.pdf'], []]

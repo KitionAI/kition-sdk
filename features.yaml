@@ -807,6 +807,7 @@ features:
       - regressions/issue-escape-keeps-held-gesture
       - regressions/issue-line-row-one-button
       - regressions/issue-no-tabs-mode-button
+      - regressions/issue-file-only-mode-smoke
       - regressions/issue-ribbon-repeats-undo
       - regressions/issue-text-tool-takes-every-escape
     since: "2026-11-16"
@@ -2496,6 +2497,7 @@ features:
     gap: Kition Desktop does not serve files/openDocument yet (its own lane); a folder parameter a command reads is not lent to a web engine (only files are).
     cases:
       - sdk.editor.files-by-hand/bytes-through-host
+      - regressions/issue-host-export-reveal
     since: "2026-11-28"
   - id: sdk.editor.pdf-everything-by-hand
     title: "The editor keeps up with a hand on long paged documents: a click count goes on to a quadruple and a quintuple click and takes the system's own count; a scroll into pages not drawn yet moves at once over a placeholder; a command names what it changed after it ran; a context menu's submenu holds a colour grid"
@@ -2653,7 +2655,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/sharedKeys.ts, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
-    cases: [sdk.editor.shell-habits/frame-habits]
+    cases: [sdk.editor.shell-habits/frame-habits, regressions/issue-find-clear-highlight]
     since: "2026-12-01"
   - id: sdk.model.axis-moves
     title: Hosts and kits move held grid rectangles by the same endpoint rule

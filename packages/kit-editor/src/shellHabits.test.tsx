@@ -405,6 +405,29 @@ describe('round 6: find context, keys in fields, menus-only frames, fact labels'
     expect(found!.query).toBe('')
   })
 
+  it('clears the kit highlight when the query empties or the bar closes, even with a find in flight', async () => {
+    const onMatch = vi.fn()
+    const fake = fakeEditor(FIND, () => ({ count: 1, current: 1 }))
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} findOptions={{ onMatch }}><div /></EditorFrame></KitEditorProvider>)
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    const input = byTestId('k-find-bar-input') as HTMLInputElement
+    type(input, 'delta')
+    await wait(300)
+    expect(onMatch).toHaveBeenLastCalledWith({ count: 1, current: 1 }, { count: 1, current: 1 })
+
+    for (const dismiss of [() => type(input, ''), () => key({ key: 'Escape', code: 'Escape' })]) {
+      let finish!: (answer: string) => void
+      fake.run.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve }))
+      type(input, 'river')
+      await wait(300)
+      onMatch.mockClear()
+      dismiss()
+      expect(onMatch).toHaveBeenLastCalledWith(null, { count: null, current: null })
+      await act(async () => finish('{"count":2,"current":1}'))
+      expect(onMatch).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it("runs the kit's frame keys, in fields only when it asks, and the shared keys from the frame's own fields", () => {
     const fake = fakeEditor(FIND)
     const location = vi.fn()
@@ -443,6 +466,7 @@ describe('round 6: find context, keys in fields, menus-only frames, fact labels'
     )
     expect(document.querySelector('.kui-app')?.getAttribute('data-mode')).toBe('menus')
     expect(byTestId('k-mode')).toBeNull()
+    expect(document.querySelector('.kui-frame-top[data-menus-only]')).not.toBeNull()
     expect(document.querySelector('.kui-ribbon-body')).toBeNull()
     expect(document.querySelector('[data-kit-ui-id="menu:File"]')).not.toBeNull()
   })

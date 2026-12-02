@@ -39,6 +39,24 @@ What a host that runs kit engines guarantees. `@kition/sdk/embed` implements it 
 - **H9** A host SHOULD let a person create files a kit declares in `creates`
   and start from files a kit declares in `imports`.
 
+## Show an exported file
+
+The export notice offers “Show” when the frame receives the `files-reveal`
+capability. With `mountKit`, supply the callback that selects the file in
+your file tree or the system file manager. Return `true` when selected and
+`false` when the file is gone.
+
+- With file grants, set `files.reveal(target)`. A handle reaches it as
+  `{ ref }` after a successful final write through that handle. For an export
+  through `host/write`, the callback receives `{ path }`.
+- For a frame without file grants, set `handlers.revealExport(path)`.
+  This advertises `files-reveal` on its own.
+
+`mountKit` checks the person's gesture and accepts only paths that
+`handlers.write` returned for successful exports on that connection.
+Hosts that call `openFileSession` directly check those paths in their
+`reveal` callback. See [KitCommon CM-H2](../sets/common.md#8-the-host).
+
 ## Agent-ready hosts
 
 A host that claims the Agent-ready profile ([`KitAgent 1.4`](../sets/agent.md)

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-host-export-reveal
+feature: sdk.editor.files-by-hand
+intent: >-
+  Show reaches the host for a committed file handle or the actual path this frame exported, including when it has no grant session.
+layer: gate
+source:
+  kind: synthetic
+  from: KitCommon round 8 regression tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/files.test.ts, packages/kit-host/src/index.test.ts, -t, files/reveal]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

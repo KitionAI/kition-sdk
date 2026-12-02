@@ -87,8 +87,8 @@ export type FindOptionsOfKit = {
   reopen?: 'keep' | 'empty'
   /**
    * Hears every answer of `edit.find` and `edit.replace` (`match`, with `count` and `current`), and
-   * `null` when the bar closes: for a kit that shows the match itself (a native text box, whose
-   * selection the browser does not draw while the find field has the keyboard).
+   * `null` when the query becomes empty or the bar closes. A kit can draw its own highlight
+   * while the find field has the keyboard.
    */
   onMatch?: (match: FindAnswer | null, at: { count: number | null; current: number | null }) => void
   /** The bar opened or closed. */
@@ -201,14 +201,23 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     [kitId],
   )
 
+  // A command already with the engine may answer after the highlight was cleared.
+  const matchGeneration = useRef(0)
+  const clearMatch = useCallback(() => {
+    matchGeneration.current += 1
+    if (pause.current) clearTimeout(pause.current)
+    pause.current = null
+    setMatch(null)
+    latest.current.onMatch?.(null, { count: null, current: null })
+  }, [])
+
   const find = useCallback(
     async (id: 'edit.find' | 'edit.replace', text: string, extra: Record<string, unknown> = {}, now: FindOptions = options) => {
-      if (!text) {
-        setMatch(null)
-        return
-      }
+      if (!text) return
+      const generation = matchGeneration.current
       try {
         const answer = parseAnswer(await session.run(id, { text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra }))
+        if (generation !== matchGeneration.current) return
         setMatch(answer)
         latest.current.onMatch?.(answer, { count: typeof answer.count === 'number' ? answer.count : null, current: typeof answer.current === 'number' ? answer.current : null })
       } catch (error) {
@@ -233,10 +242,12 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
 
   const setQuery = useCallback(
     (next: string) => {
+      if (!next && latestQuery.current) clearMatch()
+      latestQuery.current = next
       setQueryState(next)
-      findSoon(next)
+      if (next) findSoon(next)
     },
-    [findSoon],
+    [clearMatch, findSoon],
   )
 
   const show = useCallback(
@@ -244,13 +255,13 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       if (!available) return
       const given = seed ?? latest.current.selectionText?.() ?? undefined
       if (given) {
+        latestQuery.current = given
         setQueryState(given)
         void find('edit.find', given)
       } else if (latest.current.reopen === 'empty' && !openRef.current) {
         // Opening (not open already) with nothing to seed: an empty field; the last query is in the history.
         if (latestQuery.current) remember(latestQuery.current)
-        setQueryState('')
-        setMatch(null)
+        setQuery('')
       }
       setReplaceOpen(replace && replaces)
       setOpen(true)
@@ -258,12 +269,12 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       handle.current?.focus(true)
       if (replace && replaces) setTimeout(() => handle.current?.focusReplace(), 0)
     },
-    [available, find, remember, replaces, setOpen],
+    [available, find, remember, replaces, setOpen, setQuery],
   )
   const close = useCallback(() => {
     setOpen(false)
-    latest.current.onMatch?.(null, { count: null, current: null })
-  }, [setOpen])
+    clearMatch()
+  }, [clearMatch, setOpen])
   const next = useCallback(() => {
     const text = latestQuery.current
     if (!text) return

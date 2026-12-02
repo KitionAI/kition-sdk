@@ -275,7 +275,8 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   - `findOptions={{ selectionText, reopen, onMatch, onOpenChange }}` on the frame: Mod+F puts the
     selected text in the field; with nothing selected the field shows the last query (`reopen:
     'keep'`, the default) or is empty (`'empty'`). `onMatch(match, { count, current })` hears every
-    answer, and `null` when the bar closes. `useFrameFind()` gives any part of the kit inside the
+    answer. When the query becomes empty or the bar closes, the frame calls
+    `onMatch(null, { count: null, current: null })` so the kit can clear its highlight. `useFrameFind()` gives any part of the kit inside the
     frame the same find: `match`, `count`, `current`, `show`, `close`, `next`, `previous`,
     `setQuery` (`''` clears it).
   - **A match in a native text box** (`<textarea>`, `<input>`): while the find field has the
@@ -308,7 +309,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     `copies` first), then prints.
   - A kit whose tabs are all menus (a File menu alone, Table's) and that declares no
     `ui.display` opens in Menus with no command area and no mode button: pass
-    `tabs={[fileTab(editor)]}` and nothing sits between the top bar and the body.
+    `tabs={[fileTab(editor)]}`. The mode smoke checks this layout even when the host requests Classic.
   - `fileTab(editor, { own })` is the File menu tab: id `File` (Kit UI id `menu:File` in every
     locale), the shared label; `own` rows may be submenus (`{ label, rows }`).
   - `shortcuts` on the frame adds the kit's tool letters and gestures to the list of shortcuts

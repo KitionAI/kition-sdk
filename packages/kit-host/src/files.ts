@@ -16,6 +16,7 @@ import {
   type KitFilesOpenDocumentParams,
   type KitFilesPickParams,
   type KitFilesPrintParams,
+  type KitFilesRevealParams,
   type KitFilesWriteParams,
   type KitToHost,
 } from '@kition/kit-ui-protocol'
@@ -93,6 +94,8 @@ export type KitFilesOptions = {
   manifest?: KitFilesManifest
   /** The host's picker (capability `files-pick`): answers the references the person chose, none when they cancel. */
   pick?: (params: KitFilesPickParams) => Promise<KitFileRef[]>
+  /** Shows an export path or the host reference of a file committed through a handle. */
+  reveal?: (target: { path: string } | { ref: KitFileRef }) => Promise<boolean>
   /** The system's print dialog (capability `print`): answers whether the person printed. */
   print?: (job: { bytes: Uint8Array; title: string }) => Promise<boolean>
   /**
@@ -166,9 +169,9 @@ export async function unusedName(name: string, taken: (candidate: string) => boo
   throw fileError('io-error', 'no unused name is left for this file')
 }
 
-/** The capabilities a host with `options` lists (`ui/initialize`): `files`, and `files-pick`, `files-open` and `print` for what it has. */
-export function filesCapabilities(options: Pick<KitFilesOptions, 'pick' | 'print' | 'openDocument'>) {
-  return ['files', ...(options.pick ? ['files-pick'] : []), ...(options.openDocument ? ['files-open'] : []), ...(options.print ? ['print'] : [])]
+/** The capabilities a host with `options` lists (`ui/initialize`): `files`, and `files-pick`, `files-open`, `files-reveal` and `print` for what it has. */
+export function filesCapabilities(options: Pick<KitFilesOptions, 'pick' | 'print' | 'openDocument' | 'reveal'>) {
+  return ['files', ...(options.pick ? ['files-pick'] : []), ...(options.openDocument ? ['files-open'] : []), ...(options.reveal ? ['files-reveal'] : []), ...(options.print ? ['print'] : [])]
 }
 
 /** A fresh handle: 128 random bits (FA1). */
@@ -181,6 +184,36 @@ function mintHandle() {
 const defaultName = (ref: KitFileRef) => ref.split(/[\\/]/).filter(Boolean).pop() ?? ref
 const defaultGesture = () => (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
 const normalize = (list: readonly string[] | undefined) => (list ?? []).map((item) => item.replace(/^\./, '').toLowerCase())
+
+/** Storage failures become `io-error` with a message that names no path; refusals pass through. */
+const guarded = async <T>(run: () => Promise<T> | T): Promise<T> => {
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof KitRpcError) throw error
+    throw fileError('io-error', 'the host could not reach the file')
+  }
+}
+
+/** Dispatch the two reveal targets under the same gesture and error rules (CM-H2). */
+export async function serveReveal(
+  params: KitFilesRevealParams,
+  revealPath: ((path: string) => Promise<boolean>) | undefined,
+  revealHandle?: (handle: string) => Promise<boolean>,
+  gesture = defaultGesture,
+): Promise<{ revealed: boolean }> {
+  if (!revealPath) throw fileError('unsupported', 'this host cannot reveal files')
+  if (!gesture()) throw fileError('no-gesture', "files/reveal needs a person's gesture in the kit")
+  if (params && typeof params === 'object') {
+    if ('path' in params && typeof params.path === 'string' && !('handle' in params))
+      return { revealed: await guarded(() => revealPath(params.path)) }
+    if ('handle' in params && typeof params.handle === 'string' && !('path' in params)) {
+      if (!revealHandle) throw fileError('file-not-granted', 'this session has no file grants')
+      return { revealed: await guarded(() => revealHandle(params.handle)) }
+    }
+  }
+  throw badParams('reveal takes a path or a handle')
+}
 
 /** Staging in memory: the chunks, joined when the write commits, and kept when a commit fails. */
 function memoryStaging(storage: KitFilesStorage, ref: () => KitFileRef, mode: () => KitFileCommitMode): KitFileStaging {
@@ -213,7 +246,7 @@ type Grant = KitFileGrant & {
   mime?: string
   version: string | null
   size?: number
-  /** A `create` handle committed (FA9). */
+  /** A write through this handle committed (FA9, CM-H2). */
   committed: boolean
   staging: KitFileStaging | null
   staged: number
@@ -226,7 +259,7 @@ type Grant = KitFileGrant & {
 export type KitFileSession = {
   /** This session's id (FA1). */
   id: string
-  /** The capabilities to list in `ui/initialize`: `files`, and `files-pick`, `files-open` and `print` when the host has them. */
+  /** The capabilities to list in `ui/initialize`: `files`, and `files-pick`, `files-open`, `files-reveal` and `print` when the host has them. */
   capabilities: string[]
   /**
    * Grants a handle on a file the host chose (an agent's `file` parameter, A28; a drop): the same
@@ -246,8 +279,8 @@ export type KitFileSession = {
   end: () => Promise<void>
 }
 
-export type FilesMethod = 'files/pick' | 'files/create' | 'files/stat' | 'files/read' | 'files/list' | 'files/write' | 'files/release' | 'files/print' | 'files/openDocument'
-export const FILES_METHODS: FilesMethod[] = ['files/pick', 'files/create', 'files/stat', 'files/read', 'files/list', 'files/write', 'files/release', 'files/print', 'files/openDocument']
+export type FilesMethod = 'files/pick' | 'files/create' | 'files/stat' | 'files/read' | 'files/list' | 'files/write' | 'files/release' | 'files/reveal' | 'files/print' | 'files/openDocument'
+export const FILES_METHODS: FilesMethod[] = ['files/pick', 'files/create', 'files/stat', 'files/read', 'files/list', 'files/write', 'files/release', 'files/reveal', 'files/print', 'files/openDocument']
 
 /**
  * Opens one kit session's grant table. `readOnly` is the document's (UI-K7, FA17); `revoked` tells
@@ -311,16 +344,6 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     if (right && !grant.rights.includes(right)) throw fileError('file-not-granted', `this handle has no ${right} right`)
     if (kind && grant.kind !== kind) throw fileError('file-not-granted', `this handle is not a ${kind}`)
     return grant
-  }
-
-  /** Storage failures become `io-error` with a message that names no path; refusals pass through. */
-  const guarded = async <T>(run: () => Promise<T> | T): Promise<T> => {
-    try {
-      return await run()
-    } catch (error) {
-      if (error instanceof KitRpcError) throw error
-      throw fileError('io-error', 'the host could not reach the file')
-    }
   }
 
   const drop = async (grant: Grant) => {
@@ -454,7 +477,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     grant.staged = 0
     grant.expected = null
     grant.version = committed.version
-    if (creating) grant.committed = true
+    grant.committed = true
     return { version: committed.version }
   }
 
@@ -564,6 +587,11 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     'files/list': list,
     'files/write': write,
     'files/release': release,
+    'files/reveal': (params) => serveReveal(params, options.reveal && ((path) => options.reveal!({ path })), (handle) => {
+      const grant = granted(handle, undefined, 'file')
+      if (!grant.committed) throw fileError('file-not-granted', 'no write through this handle committed')
+      return options.reveal!({ ref: grant.ref })
+    }, gesture),
     'files/print': print,
     'files/openDocument': openDocument,
   }

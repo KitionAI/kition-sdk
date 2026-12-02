@@ -16,7 +16,7 @@
 // to Menus). With KUI_SHOTS set to a folder it saves `<kit>-classic-<width>.png` there.
 //
 // An editor whose tabs come from the engine's commands draws them a moment after the file opens:
-// each step waits for the frame's tabs (up to 5 s) before reading the mode. An editor without tabs
+// each step waits for the frame's tabs (up to 5 s) before reading the mode. An editor without tabs or with only menus and no declared display mode
 // shows Menus whatever mode is chosen, and no mode button; the smoke expects that of it.
 //
 // Prints PASS or FAIL per step; sets a failing exit code when a step failed. Each page is watched
@@ -26,10 +26,10 @@
 import { mkdir } from 'node:fs/promises'
 import { watchPage } from './watchPage.mjs'
 
-/** Whether the kit's frame draws tabs (or menus), waiting up to 5 s for tabs built from the engine's commands. */
-async function hasTabs(frame) {
+/** Wait for tabs that support Classic, including those built after the engine opens. */
+async function hasRibbonTabs(frame) {
   try {
-    await frame.locator('.kui-frame-top [role="tab"], .kui-frame-top .kui-menu-bar-item').first().waitFor({ state: 'attached', timeout: 5000 })
+    await frame.locator('.kui-frame-top:not([data-menus-only]) :is([role="tab"], .kui-menu-bar-item)').first().waitFor({ state: 'attached', timeout: 5000 })
     return true
   } catch {
     return false
@@ -65,9 +65,13 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
     await page.goto(`${origin}/dev.html?modes=${modes}&locale=${locale}`)
     await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90000 })
     const frame = page.frameLocator('#kit')
-    return { context, page, frame, errors, watch, tabs: await hasTabs(frame) }
+    return { context, page, frame, errors, watch, tabs: await hasRibbonTabs(frame) }
   }
-  const close = async ({ context, watch }, name) => {
+  const close = async ({ context, watch, frame, tabs }, name) => {
+    if (!tabs) {
+      step(`${name}: no mode button`, (await frame.locator('.kui-mode-button').count()) === 0)
+      step(`${name}: no ribbon command area`, (await frame.locator('.kui-ribbon-body').count()) === 0)
+    }
     watch.step(`${name}: close the context`)
     await context.close()
     watch.stop()
@@ -75,10 +79,10 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
   try {
     for (const mode of ['menus', 'classic']) {
       const opened = await open(mode, 1440, mode)
-      // Without tabs every mode draws as Menus.
+      // Without ribbon tabs every mode draws as Menus.
       const expected = opened.tabs ? mode : 'menus'
       const shown = await modeOnce(opened.page, expected)
-      step(`${mode}: shows ${expected}${opened.tabs ? '' : ' (no tabs)'}`, shown === expected, shown ?? 'no frame')
+      step(`${mode}: shows ${expected}${opened.tabs ? '' : ' (no ribbon tabs)'}`, shown === expected, shown ?? 'no frame')
       step(`${mode}: no page errors`, opened.errors.length === 0, opened.errors.join('; '))
       await close(opened, mode)
     }
@@ -94,7 +98,7 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
           const shown = await modeOnce(page, mode)
           step(`mode menu: choosing ${mode} shows it`, shown === mode, shown ?? 'no frame')
         }
-      } else step('mode menu: an editor without tabs shows no mode button', (await modeButton.count()) === 0)
+      } else step('mode menu: an editor without ribbon tabs shows Menus', (await modeOnce(page, 'menus')) === 'menus')
       step('mode menu: no page errors', opened.errors.length === 0, opened.errors.join('; '))
       await close(opened, 'mode menu')
     }
@@ -107,7 +111,7 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
       await page.waitForTimeout(800)
       const shown = await modeOnce(page, tabs ? 'classic' : 'menus')
       if (tabs) step(`classic ${width}: Classic fits (the ribbon gives way, the frame does not step down)`, shown === 'classic', shown ?? 'no frame')
-      else step(`classic ${width}: an editor without tabs shows Menus`, shown === 'menus', shown ?? 'no frame')
+      else step(`classic ${width}: an editor without ribbon tabs shows Menus`, shown === 'menus', shown ?? 'no frame')
       if (shots) await page.screenshot({ path: `${shots}/${kit}-classic-${width}.png` })
       step(`classic ${width}: no page errors`, opened.errors.length === 0, opened.errors.join('; '))
       await close(opened, `classic ${width}`)
