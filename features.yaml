@@ -2655,6 +2655,14 @@ features:
     paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/sharedKeys.ts, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
     cases: [sdk.editor.shell-habits/frame-habits]
     since: "2026-12-01"
+  - id: sdk.model.axis-moves
+    title: Hosts and kits move held grid rectangles by the same endpoint rule
+    dimension: [collab]
+    priority: P0
+    status: has
+    paths: [crates/kition-kit/src/axis.rs, packages/kit-ui-protocol/src/axisMoves.ts, packages/kit-host/src/index.ts]
+    cases: [sdk.model.axis-moves/held-grid]
+    since: "2026-12-01"
   - id: sdk.model.live-co-editing
     title: Live replicas carry local edits over an ordered log
     dimension: [collab, data-safety]

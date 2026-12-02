@@ -1,0 +1,16 @@
+format: 1
+id: sdk.model.axis-moves/held-grid
+feature: sdk.model.axis-moves
+intent: >-
+  Rust and web consumers move the two occupied endpoints on the named sheet and axis.
+  A deleted endpoint falls on the preceding cell. An empty interval releases its lease.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: held grid ranges, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: axis_moves }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-ui-protocol/src/axisMoves.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"
