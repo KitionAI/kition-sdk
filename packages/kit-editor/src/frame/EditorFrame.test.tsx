@@ -7,7 +7,7 @@ import { CommandButton, CommandTab, KitEditorProvider, ToolButton, type KitEdito
 import { RibbonButton, RibbonFitContext, RibbonGroup } from '@kition/tessera/ui'
 import { DrawingFormatGroup, DrawingInsertGroup } from '../drawing'
 import { InkGroup } from '../ink'
-import { EMPTY_UI_CONFIG, type UiConfig } from '../uiConfig'
+import { EMPTY_UI_CONFIG, uiState, type UiConfig } from '../uiConfig'
 import { createUiStore } from '../uiStore'
 import type { KitCommand } from '../engine/kitModule'
 import { EditorFrame, ribbonFitAt, ribbonFitSteps, useFrameDisplay, useFrameMode, type EditorFrameProps } from './EditorFrame'
@@ -216,6 +216,32 @@ describe('EditorFrame tabs', () => {
     render(frame(fakeEditor({ display: 'menus' }), tabs))
     click(byTestId('k-menu-File'))
     expect(document.querySelector('.kui-popover [data-testid="k-download"] svg')).toBeNull()
+  })
+
+  it('takes menu tabs off the bar too when the host hides tab:* (no toolbar), and keeps their commands', () => {
+    const tabs = catalogTabs([
+      { path: ['File'], label: 'Export', command: 'file.export' },
+      { path: ['View'], label: 'Fit', command: 'x' },
+    ])
+    for (const display of ['menus', 'classic'] as const) {
+      render(frame(fakeEditor({ display, config: { hide: ['tab:*'] } }), tabs))
+      expect(document.querySelector('[data-kit-ui-id="menu:File"], [data-kit-ui-id="menu:View"]')).toBeNull()
+      act(() => roots.pop()?.unmount())
+    }
+    // Hidden as a tab, not refused as a menu: the commands still run (a key, the agent).
+    expect(uiState({ ...EMPTY_UI_CONFIG, hide: ['tab:*'] }, 'command:x', ['View']).denied).toBe(false)
+    render(frame(fakeEditor({ display: 'menus', config: { hide: ['tab:View'] } }), tabs))
+    expect(document.querySelector('[data-kit-ui-id="menu:View"]')).toBeNull()
+    expect(document.querySelector('[data-kit-ui-id="menu:File"]')).not.toBeNull()
+  })
+
+  it('draws no tool options in a read-only document, as it draws no tool rail', () => {
+    render(frame(fakeEditor(), [HOME, VIEW], { options: <span data-testid="tool-options" />, rail: <span data-testid="tool-rail" /> }))
+    expect(byTestId('tool-options')).not.toBeNull()
+    act(() => roots.pop()?.unmount())
+    render(frame(fakeEditor({ readOnly: true }), [HOME, VIEW], { options: <span data-testid="tool-options" />, rail: <span data-testid="tool-rail" /> }))
+    expect(byTestId('tool-options')).toBeNull()
+    expect(byTestId('tool-rail')).toBeNull()
   })
 
   it('moves off a hidden active tab, and draws no command area when every tab is hidden', () => {

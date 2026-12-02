@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Package | `@kition/sdk/embed` 0.1.1, in the Kition SDK 0.1.1 ([getting the SDK](../getting-the-sdk.md)) |
-| Capability set | [`KitEmbed 1.3`](../sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), and EM31 (1.8); every member a minor version added is optional, so an older page works unchanged |
+| Capability set | [`KitEmbed 1.3`](../sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), EM31 (1.8), and EM32 (1.9); every member a minor version added is optional, so an older page works unchanged |
 | Protocols | [Kit UI protocol](ui-protocol.md) `kition-kit-ui/1` to the kit |
 | License | Apache-2.0 |
 
@@ -105,7 +105,8 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `kit` | `EmbedKit` | The kit package to show |
+| `kit` | `EmbedKit` | The kit package to show; give it or `kits` |
+| `kits` | `EmbedKitRoute[]` (1.9) | Instead of `kit`: the page's kit packages, of which the first that lists the file name's extension shows the file (EM32). A file none of them opens rejects `mount` with `EmbedError` `unsupported-file` |
 | `file` | `EmbedFile` | The document |
 | `storage` | `StorageProvider` | Where the page keeps documents |
 | `identity` | `IdentityProvider`, optional | Who the person is, who others are, and what the person may do |
@@ -125,6 +126,11 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
   (a relative URL resolves against the page); `entry` the UI entry inside the
   package, `index.html` by default. A frame that turns out to hold another
   kit fails `ready()`.
+- **`EmbedKitRoute`** (1.9) `{ id, url, entry?, schema?, extensions }`: an
+  `EmbedKit` with the file extensions it opens, written with their dot
+  (`['.docx']`), as the embed server's `kits` are. `kitForFile(name, kits)`
+  answers the one that opens `name`, or `null`; `fileExtension(name)` the
+  extension it compares (`Plan.MD` gives `.md`, `README` gives `''`).
 - **`EmbedFile`** `{ id, name? }`: the page's id for the document, and the
   file name the kit sees. The kit picks the format from the name's extension.
   Without `name` (1.1), `storage.info(id)` names the file before the kit
@@ -145,8 +151,9 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
   - `hide`, `disable`, `add`, `personal`: as the protocol defines them.
     `hide` and `disable` refuse a command on every path; `add` places the
     page's own buttons (pressed: the `action` event).
-  - `toolbar: 'none'` hides the ribbon tabs (`tab:*`); `'full'`, the
-    default, hides nothing.
+  - `toolbar: 'none'` hides the ribbon tabs (`tab:*`), and the menu tabs
+    (File, View) a kit draws in their place; their commands still run (keys,
+    the agent). `'full'`, the default, hides nothing.
   - `panels: string[]`: the only panels to show, by `panel:` id or name
     (`comments`); once the kit has opened, the embed lists its elements
     (`ui/elements`) and hides its other panels.
@@ -265,7 +272,7 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 | Event | Value | When |
 | --- | --- | --- |
 | `saved` | `{ version }` | The document was written to the storage |
-| `changed` | `{ dirty, revision, title, by: 'person' \| 'agent' \| 'system', originLabel? }` | The document changed: an edit, an undo, a save. (1.8) `by: 'system'` is the page's own change (`commands.run` with `origin: 'system'`), with the `originLabel` it ran under |
+| `changed` | `{ dirty, revision, title, by: 'person' \| 'agent' \| 'system', originLabel? }` | The document changed: an edit, an undo, a save. (1.8) `by: 'system'` is the page's own change (`commands.run` with `origin: 'system'`), with the `originLabel` it ran under. (1.9) Not emitted in view mode, where the document cannot change, nor when it would repeat the last one |
 | `error` | `Error` | Something failed after the editor opened: the kit reopening |
 | `conflict` | `EmbedConflictError` | A save was refused: the file changed elsewhere since the editor read it (the storage's `write` threw `EmbedConflictError`); nothing was overwritten |
 | `notify` | `{ level: 'info' \| 'success' \| 'warning' \| 'error'; message; description? }` | A message the kit asks the page to show (UI protocol `host/notify`) |
@@ -278,10 +285,41 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 
 A listener that throws is logged and does not stop the others.
 
+### `KitionViewer.mount(element, options): Promise<EmbedViewer>` (1.9)
+
+The short form of `mount` for pages that preview files (EM32): the file opens
+read-only (`permissions: { mode: 'view' }`) without the kit's ribbon tabs
+(`ui: { toolbar: 'none' }`), in the first of `kits` that opens its
+extension. It rejects with `EmbedError` `unsupported-file` when none does.
+
+| `EmbedViewerOptions` member | Type | Meaning |
+| --- | --- | --- |
+| `file` | `{ id, name }` | The document; `name` picks the kit |
+| `kits` | `EmbedKitRoute[]` | The page's kit packages |
+| `storage` | `EmbedViewerStorage`: `{ read, stamp }` | `read` and `stamp` as in `StorageProvider`; nothing is written |
+| `identity` | `IdentityProvider`, optional | Who the person is (the principal of the agent's reads) |
+| `locale`, `theme`, `timeoutMs` | optional | As in `EmbedOptions` |
+| `display` | `EmbedDisplay`, optional | What the person may take out of the document (`permissions: { download, export, share }`, `export` covering Print) and the watermark the kit draws (`watermark: { text }`) |
+
+| `EmbedViewer` member | Meaning |
+| --- | --- |
+| `kit` | The `EmbedKitRoute` that opened the file |
+| `mode` | Always `view` |
+| `ready()`, `setTheme(theme)`, `setLocale(locale)`, `destroy()` | As the editor's |
+| `on(event, listener)` | `error`, `notify`, `newerKit` |
+| `check()` | The kit's diagnostics on the document |
+| `agentPort({ principal?, label? })` | The open document as an MCP server for the page's agent (EM18) with no draft: it reads with `<prefix>_inspect`, `_query` and `_check`; every write answers `read-only` |
+
+There is no `save`, `draft`, `commands`, `document`, `modelPort` or
+`configure`. To let a person edit, mount the file again with
+`KitionEmbed.mount`.
+
 ### Errors
 
 - **`EmbedError`** extends `Error`, with `code`:
   - `conflict`: see `EmbedConflictError`.
+  - `unsupported-file` (1.9): no listed kit opens the file (`kits`,
+    `KitionViewer.mount`).
 - **`EmbedConflictError`** extends `EmbedError` (`code` `conflict`), with
   `fileId` and optional `currentVersion`. The page's `StorageProvider.write`
   throws it: `new EmbedConflictError(fileId, currentVersion?)`.

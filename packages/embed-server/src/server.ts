@@ -3,7 +3,8 @@
  * Node `http` request handler.
  *
  * - `GET /v1/open?token=ko1…` verifies the integrator's open token (D-U1) and answers the editor
- *   page with a session (D-U2).
+ *   page with a session (D-U2). `&toolbar=none` shows the document without the kit's ribbon
+ *   tabs: a choice of interface, not a permission, so it is not part of the signed token.
  * - `GET /v1/file`, `GET /v1/file/stamp`, `PUT /v1/file`, `GET|PUT /v1/replica` (bearer: the
  *   session) read and write through the integrator's signed callbacks (D-U3), under the token's
  *   permissions (D-U4).
@@ -100,7 +101,8 @@ export function createEmbedServer(config: EmbedServerConfig) {
     return call(url, { method, headers: { ...headers, ...signed }, ...(payload ? { body: payload as BodyInit } : {}) })
   }
 
-  async function open(token: string | null, response: ServerResponse) {
+  async function open(token: string | null, toolbar: string | null, response: ServerResponse) {
+    if (toolbar !== null && toolbar !== 'none' && toolbar !== 'full') throw new Refusal(400, 'toolbar is none or full')
     if (!token) throw new Refusal(400, 'no token')
     let claims
     try {
@@ -121,7 +123,7 @@ export function createEmbedServer(config: EmbedServerConfig) {
     if (!kit) throw new Refusal(415, `no kit opens ${ext || 'this file'}`)
     const session: Session = { ...probe, version: head.headers.get(VERSION_HEADER) ?? claims.version, kit: kit.id, exp: now() + (config.sessionTtl ?? 8 * 3600) }
     const nonce = randomBytes(16).toString('base64')
-    const html = editorPage({ session: makeSession(config.secret, session), claims: session, kitUrl: new URL(kit.path, config.kitsUrl).href, embedModule: '/assets/embed/index.js', nonce, title: name })
+    const html = editorPage({ session: makeSession(config.secret, session), claims: session, kitUrl: new URL(kit.path, config.kitsUrl).href, toolbar: toolbar === 'none' ? 'none' : 'full', embedModule: '/assets/embed/index.js', nonce, title: name })
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
@@ -204,7 +206,7 @@ export function createEmbedServer(config: EmbedServerConfig) {
   return async function handle(request: IncomingMessage, response: ServerResponse) {
     try {
       const url = new URL(request.url ?? '/', 'http://service')
-      if (request.method === 'GET' && url.pathname === '/v1/open') return await open(url.searchParams.get('token'), response)
+      if (request.method === 'GET' && url.pathname === '/v1/open') return await open(url.searchParams.get('token'), url.searchParams.get('toolbar'), response)
       if (url.pathname.startsWith('/v1/')) return await file(request, response, url.pathname)
       if (request.method === 'GET' && url.pathname.startsWith('/assets/embed/')) return await asset(url.pathname, response)
       throw new Refusal(404, 'not found')

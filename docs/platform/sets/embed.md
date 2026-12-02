@@ -1,4 +1,4 @@
-# `KitEmbed 1.8`: a kit editor in any web page
+# `KitEmbed 1.9`: a kit editor in any web page
 
 For integrators who put a kit's editor into their own web page, with their own storage and users. The SDK package is `@kition/sdk/embed`.
 
@@ -6,7 +6,7 @@ For integrators who put a kit's editor into their own web page, with their own s
 the page brings its storage and identity, the embed is the Kit UI protocol
 ([ui-protocol.md](../reference/ui-protocol.md)) host. The reference implementation is
 `@kition/sdk/embed`, which serves `KitEmbed 1.3` and, of the later
-versions, EM25's opening, EM28, EM29, EM30 and EM31; [the embed reference](../reference/embed.md)
+versions, EM25's opening, EM28, EM29, EM30, EM31 and EM32; [the embed reference](../reference/embed.md)
 documents it member by member, with every option, provider member, editor
 member, and event and its TypeScript type. EM1 to EM5 are `KitEmbed 1.0`; `KitEmbed 1.1` adds EM7 to
 EM12, `KitEmbed 1.2` adds EM13 and EM14, `KitEmbed 1.3` adds
@@ -16,6 +16,7 @@ opening; of these only EM25's `open` and `openUrl` are implemented), and
 `KitEmbed 1.6` adds EM28 (the page's shortcuts), and `KitEmbed 1.7` adds EM29
 and EM30 (the page's services and comment threads the page keeps), and
 `KitEmbed 1.8` adds EM31 (the page's own change through the open editor),
+and `KitEmbed 1.9` adds EM32 (the kit picked by the file's name, and the viewer),
 every new provider member and option optional, so an older page works
 unchanged with a newer embed.
 
@@ -73,7 +74,8 @@ unchanged with a newer embed.
   `othersReadOnly`.
 - **EM10** (1.1) The `ui` option is the UI protocol's configuration
   ([Kit UI protocol](../reference/ui-protocol.md) section 9: `hide`, `disable`, `add`, `personal`) with `toolbar: 'none'`
-  (hides `tab:*`), `panels` (the only panels shown, the others hidden from
+  (hides `tab:*`: the ribbon tabs, and the menu tabs a kit draws in their place,
+  without refusing the commands in them), `panels` (the only panels shown, the others hidden from
   the kit's `ui/elements`), and `customize` (serves `host/customize` and hands
   the person's hides to the page); `editor.configure(ui)` replaces it with
   `ui/configure`.
@@ -250,6 +252,40 @@ unchanged with a newer embed.
   cannot keep a change out of its undo history refuses it (reason
   `unsupported`) and changes nothing. Only the page sends it: the agent port
   (`agentPort`) never does, whatever its caller passes.
+
+- **EM32** (1.9) *The kit picked by the file's name, and the viewer.*
+  `mount` MAY take `kits`, the page's kit packages as `[{ id, url, entry?,
+  schema?, extensions }]`, instead of `kit` (giving both is an error):
+  the first package whose `extensions` lists the file name's extension
+  shows the file. Extensions are written with their dot and compared in
+  lowercase (`.docx`); the extension is the name's last `.` and what
+  follows, none for a name that starts with its only dot. The file name
+  is `file.name`, or `info(fileId).name` (EM7) when the page gives none.
+  When no package lists the extension, `mount` rejects with an
+  `EmbedError` whose `code` is `unsupported-file`, before it makes a
+  frame, so the page can offer the file as a download. The same
+  `kitForFile(name, kits)` answers the package, or `null`, without
+  mounting. `KitionViewer.mount(element, { file, kits, storage,
+  identity?, locale?, theme?, display?, timeoutMs? })` is the short form
+  for pages that preview files: `file.name` is required, and the editor is
+  always opened with `permissions: { mode: 'view' }` (EM9) and `ui: {
+  toolbar: 'none' }` (EM10). Its storage has only `read` and `stamp`: the
+  viewer never calls a write, gives the kit no `create` (exports make no
+  files) and keeps no replica. It answers a viewer with `kit` (the package
+  that opened the file), `mode` (`view`), `ready`, `on` (`error`,
+  `notify`, `newerKit`), `setTheme`, `setLocale`, `check`, `agentPort({
+  principal?, label? })` and `destroy`; it has no `save`, `draft`,
+  `commands`, `document`, `modelPort` or `configure`. Its agent port is
+  EM18's with no draft: the agent reads with `<prefix>_inspect`,
+  `_query` and `_check`, and every write, with or without `draft`, is
+  refused with `read-only`; its `initialize` instructions say the
+  document is open read-only. For a person who may not edit, the agent
+  port answers `read-only` to a draft as well, whether or not the kit
+  keeps drafts. In view mode the editor emits no `changed` (the document
+  cannot change; a kit's report of a selection or a scroll is none), and in
+  any mode no `changed` that repeats the last one. There is no switch from
+  viewing to editing in place: a page that lets the person edit mounts
+  again with the mode they may have.
 
 `commands` stays the quick automation surface; the object model reaches an
 embedded editor through `modelPort` and `document` ([`KitObjectModel 1.0`](object-model.md)).

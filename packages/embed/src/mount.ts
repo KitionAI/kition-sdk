@@ -14,9 +14,10 @@ import { blobBackedReplicas } from './blobs'
 import type { CommentReader } from './comments'
 import { createHandlers, toArrayBuffer, type NamedFile } from './handlers'
 import { EmbedError } from './errors'
+import { routeKit } from './kitRoutes'
 import { fetchPackageSchema, kitSchemaLoader } from './schemas'
 import { kitTheme } from './theme'
-import type { EmbedCommand, EmbedCommentThread, EmbedEditor, EmbedEvents, EmbedModelPort, EmbedOptions, EmbedServices, EmbedShownThread, EmbedUi, EmbedUser, PermissionMode } from './types'
+import type { EmbedCommand, EmbedKit, EmbedCommentThread, EmbedEditor, EmbedEvents, EmbedModelPort, EmbedOptions, EmbedServices, EmbedShownThread, EmbedUi, EmbedUser, PermissionMode } from './types'
 import { People, kitUiConfig, strictestMode } from './ui'
 import { EMBED_VERSION } from './version'
 
@@ -44,7 +45,7 @@ function toError(error: unknown) {
 }
 
 /** The kit package's origin, its base URL (with its trailing `/`), and the UI entry in it. */
-export function kitLocation(kit: EmbedOptions['kit'], base = globalThis.location?.href) {
+export function kitLocation(kit: EmbedKit, base = globalThis.location?.href) {
   const url = new URL(kit.url, base)
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`the kit URL ${kit.url} is not http(s)`)
   url.search = ''
@@ -81,13 +82,22 @@ function displayOf(display: EmbedOptions['display']) {
 }
 
 export async function mountEmbed(element: HTMLElement, options: EmbedOptions, dependencies: EmbedDependencies = DEFAULT_DEPENDENCIES): Promise<EmbedEditor> {
-  const { kit } = options
-  const { origin, base, entry } = kitLocation(kit)
+  if (options.kit && options.kits) throw new TypeError('give the kit or the kits, not both')
+  if (!options.kit && !options.kits) throw new TypeError('give the kit, or the kits to pick it from by the file name')
   if (!options.storage.stamp && !options.storage.info) throw new Error('the storage needs stamp or info')
   if (!options.file.name && !options.storage.info) throw new Error('the file needs a name, or the storage info to name it')
   const storage = options.storage
   // The document's name comes from the page, or from `storage.info` before the kit opens.
   let file: NamedFile = { id: options.file.id, name: options.file.name ?? '' }
+  // With `kits` (EM32), the file's name picks the kit, so a name `storage.info` gives is read first.
+  let named: string | null = null
+  if (options.kits && !file.name) {
+    const info = await storage.info!(file.id)
+    if (!info?.name) throw new Error(`the storage has no file ${file.id}`)
+    named = info.name
+  }
+  const kit = options.kit ?? routeKit(file.name || named!, options.kits!)
+  const { origin, base, entry } = kitLocation(kit)
   const people = new People(options.identity)
 
   const listeners = new Map<keyof EmbedEvents, Set<(value: never) => void>>()
@@ -181,7 +191,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           readOnly,
           version,
           onSaved: (saved) => emit('saved', { version: saved }),
-          onChanged: (change) => emit('changed', change),
+          // A viewer's document cannot change: what a kit reports while it is shown (a selection,
+          // a scroll moving its revision) is no change of the document.
+          onChanged: (change) => openMode !== 'view' && emit('changed', change),
           onNotify: (notice) => emit('notify', notice),
           onConflict: (error) => emit('conflict', error),
         }),
@@ -272,7 +284,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   /** The threads the page keeps, as last shown (EM30). */
   let shownThreads: EmbedShownThread[] | null = null
   const ready = (async () => {
-    if (!options.file.name) {
+    if (named) file = { id: file.id, name: named }
+    else if (!options.file.name) {
       const info = await storage.info!(file.id)
       if (!info?.name) throw new Error(`the storage has no file ${file.id}`)
       file = { id: file.id, name: info.name }

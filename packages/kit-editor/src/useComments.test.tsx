@@ -137,6 +137,30 @@ describe('threadsOf', () => {
 })
 
 describe('comments in the editor frame (CM-C)', () => {
+  it('shows no comments button to a person who may not comment on a document without threads, and shows it once there are some', async () => {
+    const viewer = (list: unknown) => {
+      const fake = fakeEditor({ list })
+      const host = (fake.editor as unknown as { host: { readOnly: boolean; init: { document: { comments: { canComment: boolean } } } } }).host
+      host.readOnly = true
+      host.init.document.comments.canComment = false
+      return fake
+    }
+    render(frame(viewer([]).editor))
+    await flush()
+    expect(byTestId('k-comments')).toBeNull()
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    render(frame(viewer(LIST).editor))
+    await flush()
+    expect(byTestId('k-comments')?.textContent).toBe('2')
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    // Who may comment sees the button on a document without threads, to start one.
+    render(frame(fakeEditor({ list: [] }).editor))
+    await flush()
+    expect(byTestId('k-comments')).not.toBeNull()
+  })
+
   it('shows the comments button with the open threads, toggles the panel, and registers its commands', async () => {
     const fake = fakeEditor()
     render(frame(fake.editor))

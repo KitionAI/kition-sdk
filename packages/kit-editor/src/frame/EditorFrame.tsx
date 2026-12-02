@@ -530,7 +530,9 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   }, [add, phrase, tabs])
   const menus = useVisibleMenus(allTabs)
   const shown = allTabs.filter((item) => {
-    if (ui.state(tabUiId(item)).hidden || (readOnly && !item.view)) return false
+    // A menu tab answers to its menu's id (`menu:File`) and also to `tab:<id>` (section 9): hiding
+    // `tab:*` (no toolbar) takes it off the bar without refusing the commands in it.
+    if (ui.state(tabUiId(item)).hidden || (item.menu && ui.state(`tab:${item.id}`).hidden) || (readOnly && !item.view)) return false
     if (!item.menu || item.ribbon) return true
     return (menus.get(item.id)?.length ?? 0) > 0 || (item.menu.before?.length ?? 0) > 0 || ui.buttons(`menu:${item.id}`).length > 0
   })
@@ -581,7 +583,8 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
         </div>
       </div>
       {mode === 'classic' && active ? <CommandArea tab={active} nodes={menus.get(active.id) ?? []} panel={commandPanel} measure={fit.measure} /> : null}
-      {options ? <ToolOptionsBar>{options}</ToolOptionsBar> : null}
+      {/* A read-only document has no tools (the rail is not drawn either), so no tool options. */}
+      {options && !readOnly ? <ToolOptionsBar>{options}</ToolOptionsBar> : null}
     </>
   )
   return (

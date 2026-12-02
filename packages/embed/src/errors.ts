@@ -3,9 +3,10 @@ export class EmbedError extends Error {
   constructor(
     /**
      * `conflict`: see `EmbedConflictError`; `unsupported`: the kit does not offer it (drafts);
-     * `read-only`: the person may not do it; `no-draft`: there is no draft to merge or discard.
+     * `read-only`: the person may not do it; `no-draft`: there is no draft to merge or discard;
+     * `unsupported-file` (`KitionViewer.mount`, EM32): no listed kit opens the file.
      */
-    readonly code: 'conflict' | 'unsupported' | 'read-only' | 'no-draft',
+    readonly code: 'conflict' | 'unsupported' | 'read-only' | 'no-draft' | 'unsupported-file',
     message: string,
   ) {
     super(message)

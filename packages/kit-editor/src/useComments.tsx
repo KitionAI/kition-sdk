@@ -63,7 +63,11 @@ export type CommentsOptions = {
 
 /** What `useComments` answers: the threads, the person, the actions, and the props of Tessera's comment components. */
 export type CommentsController = {
-  /** The engine lists threads (`comment.list`): the frame shows its comments button and panel. */
+  /**
+   * The engine lists threads (`comment.list`) and there is something to show: the person may
+   * comment, or the document (or the host) has threads. The frame shows its comments button and
+   * panel then; a viewer of a document without comments gets neither.
+   */
   available: boolean
   threads: readonly CommentThreadData[]
   /** The host's own threads to mark (`comments/show`), when it keeps them (`comment-anchors`). */
@@ -157,7 +161,6 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   latest.current = options
   const state = ui.state('command:comment.list')
   const listed = editor.byId.has('comment.list')
-  const available = listed && !state.hidden
   const access = host.init?.document?.comments
   const me = access?.me ?? null
   const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
@@ -374,6 +377,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
 
   const openCount = threads.filter((thread) => !thread.resolved).length
   const toggle = useCallback(() => setShown((value) => !value), [])
+  const available = listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
   return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
 }
 

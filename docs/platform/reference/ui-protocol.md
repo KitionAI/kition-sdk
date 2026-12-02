@@ -1532,7 +1532,7 @@ that does not.
 | `menu:` | `menu:Filter`, `menu:Filter/Blur` | An engine menu path, joined with `/` |
 | `tool:` | `tool:Brush` | A tool |
 | `panel:` | `panel:layers` | A panel |
-| `tab:` | `tab:insert` | A ribbon tab |
+| `tab:` | `tab:insert` | A tab of the editor's frame: a ribbon tab, or a menu tab, whose own id is its menu's (`menu:File`) and which `tab:File` hides from the bar too |
 | `group:` | `group:insert/media` | A ribbon group, `<tab>/<group>` |
 | `action:` | `action:undo`, `action:redo`, `action:agent`, `action:mode`, `action:save`, `action:more` | The document actions |
 | `control:` | `control:colors` | Any other element a kit draws |

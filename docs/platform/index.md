@@ -65,7 +65,7 @@ on its own, implemented by one SDK package, and tested on its own.
 | [`KitHostActions 1.0`](sets/host-actions.md) | Print to a printer the person chooses in the kit's own dialog, run a command before a document closes, sign with the system's identities, mail, scan, convert other kits' files to PDF, and read an administrator's defaults, where Kition Desktop serves them, with a fallback for each | `@kition/sdk/editor`, `@kition/sdk/dev-host` |
 | [`KitLinks 1.0`](sets/links.md) | Let a document link other files: read linked files, show pictures of other kits' files, open files and web addresses in the host, list backlinks, and keep links working when files move | `@kition/sdk/host`, `@kition/sdk/editor`, headless executables |
 | [`KitPointer 1.0`](sets/pointer.md) | Know what every kit's pointer tools do with a gesture, what the person selected, and which object a point in a preview shows | `@kition/sdk/editor`, `@kition/sdk/dev-host` |
-| [`KitEmbed 1.8`](sets/embed.md) | Put a kit's editor in a web page with your storage and users | `@kition/sdk/embed` |
+| [`KitEmbed 1.9`](sets/embed.md) | Put a kit's editor, or a read-only viewer of many kinds of file, in a web page with your storage and users | `@kition/sdk/embed` |
 | [`KitObjectModel 1.0`](sets/object-model.md) | Read and edit a document from code, in a page or Node | `@kition/sdk/script` |
 | [`KitCollab 1.3`](sets/collab.md) | Co-editing over the open sync protocol; provided by Kition One, not by the SDK's ways in | `@kition/sdk/sync` (protocol client and types only) |
 | [`KitExtensions 1.0`](sets/extensions.md) | Add commands and panels to kit editors | `@kition/sdk/extensions` |

@@ -206,6 +206,15 @@ describe('capabilities', () => {
     handlers.changed({ dirty: true, revision: 3, title: 'Launch', by: 'agent' })
     expect(onChanged).toHaveBeenCalledWith({ dirty: true, revision: 3, title: 'Launch', by: 'agent' })
   })
+
+  it('does not report a change again that only repeats the last one (a selection, a scroll)', () => {
+    const { handlers, onChanged } = setUp({ readOnly: true })
+    for (let index = 0; index < 5; index += 1) handlers.changed({ dirty: false, revision: 0, title: 'Launch', by: 'person' })
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    handlers.changed({ dirty: true, revision: 1, title: 'Launch', by: 'person' })
+    handlers.changed({ dirty: false, revision: 1, title: 'Launch', by: 'person' })
+    expect(onChanged).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe('view state (Kit UI protocol section 7n)', () => {

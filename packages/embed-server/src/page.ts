@@ -5,13 +5,13 @@
  */
 import type { Session } from './session'
 
-export type PageOptions = { session: string; claims: Session; kitUrl: string; embedModule: string; nonce: string; title: string }
+export type PageOptions = { session: string; claims: Session; kitUrl: string; embedModule: string; nonce: string; title: string; toolbar?: 'full' | 'none' }
 
 /** JSON safe inside `<script>`: no `<` that could close it. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
-export function editorPage({ session, claims, kitUrl, embedModule, nonce, title }: PageOptions) {
+export function editorPage({ session, claims, kitUrl, embedModule, nonce, title, toolbar = 'full' }: PageOptions) {
   const { perms } = claims
   const config = {
     session,
@@ -20,6 +20,7 @@ export function editorPage({ session, claims, kitUrl, embedModule, nonce, title 
     user: { id: claims.sub, name: claims.name || claims.sub },
     mode: perms.edit ? 'edit' : perms.comment ? 'comment' : 'view',
     display: { permissions: { download: perms.download, export: perms.export, share: perms.share }, watermark: claims.watermark },
+    toolbar,
   }
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>
@@ -80,6 +81,7 @@ const editor = await KitionEmbed.mount(document.getElementById('editor'), {
   identity: { user: () => config.user },
   permissions: { mode: config.mode },
   display: config.display,
+  ui: { toolbar: config.toolbar },
 })
 editor.on('saved', (saved) => parent.postMessage({ kitionDocument: 1, event: 'saved', version: saved.version }, '*'))
 await editor.ready()

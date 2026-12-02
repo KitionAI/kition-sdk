@@ -121,6 +121,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     return written.version
   }
 
+  let lastChange: string | null = null
   const handlers: KitHostHandlers = {
     read: async ({ path, offset, length }) => {
       ownDocument(path)
@@ -151,7 +152,14 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       const created = await storage.create(name, data)
       return { path: created.name ?? name, version: created.version ?? '' }
     },
-    changed: (state) => files.onChanged(state),
+    // `changed` tells of a change of the document (dirty, revision, title, who): a kit's report
+    // that repeats the last one (a selection, a scroll) is not passed on.
+    changed: (state) => {
+      const key = JSON.stringify(state)
+      if (key === lastChange) return
+      lastChange = key
+      files.onChanged(state)
+    },
     notify: ({ level, title, description, color }) => files.onNotify?.({ level, message: title, ...(description ? { description } : {}), ...(color ? { color } : {}) }),
   }
   // Opening (EM25): offered only for the callbacks the page has, and only from a gesture (OP1, OP6).

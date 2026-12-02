@@ -101,11 +101,11 @@ async function setUp() {
     return signOpenToken({ iss: 'acme.app', aud: 'docs-test', tenant: 'acme', sub: 'u-ann', name: 'Ann', file: 'res-1', version: 'v1', doc_key: 'g1', perms: EDIT, watermark: { text: 'Ann · Acme' }, iat: now, exp: now + 300, ...overrides } as never, 'k1', key.privateKey)
   }
   /** Opens the editor page; answers the page and the session it carries. */
-  const open = async (tokenText: string) => {
-    const response = await fetch(`${service.url}/v1/open?token=${encodeURIComponent(tokenText)}`)
+  const open = async (tokenText: string, query = '') => {
+    const response = await fetch(`${service.url}/v1/open?token=${encodeURIComponent(tokenText)}${query}`)
     const html = await response.text()
     const config = /<script type="application\/json" id="kition-config">(.*?)<\/script>/s.exec(html)?.[1]
-    return { response, html, config: config ? (JSON.parse(config) as { session: string; kit: { id: string; url: string }; mode: string; display: unknown; user: unknown; file: unknown }) : null }
+    return { response, html, config: config ? (JSON.parse(config) as { session: string; kit: { id: string; url: string }; mode: string; display: unknown; user: unknown; file: unknown; toolbar: string }) : null }
   }
   return { service, fake, token, open, key }
 }
@@ -172,6 +172,15 @@ describe('the embed server (URL embedding, L8)', () => {
     expect((await fetch(`${service.url}/v1/file`)).status).toBe(401)
     const tampered = config!.session.replace(/\.[^.]+$/, `.${Buffer.alloc(32).toString('base64url')}`)
     expect((await fetch(`${service.url}/v1/file`, { headers: { authorization: `Bearer ${tampered}` } })).status).toBe(401)
+  })
+
+  it('shows a viewer without the kit`s ribbon tabs when the page asks for toolbar=none, and refuses other values', async () => {
+    const { open, token } = await setUp()
+    const viewer = await open(await token({ perms: VIEW, watermark: null }), '&toolbar=none')
+    expect(viewer.config).toMatchObject({ mode: 'view', toolbar: 'none' })
+    expect(viewer.html).toContain('ui: { toolbar: config.toolbar }')
+    expect((await open(await token())).config!.toolbar).toBe('full')
+    expect((await open(await token(), '&toolbar=hidden')).response.status).toBe(400)
   })
 
   it('serves the embed module, and nothing outside its directory', async () => {

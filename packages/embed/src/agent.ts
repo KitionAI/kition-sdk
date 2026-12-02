@@ -237,8 +237,9 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
   }
 
   async function draftEditor(connection: KitConnection) {
-    if (!connection.capabilities.includes('draft')) throw new ToolError('unsupported', `the ${prefix} editor keeps no drafts; edit live with \`draft: false\` if the page allows it`)
+    // A person who may not edit gets `read-only` whatever the kit keeps: the agent edits no more than they do.
     if (!host.editable()) throw new ToolError('read-only', 'the document is open read-only here, so it has no draft')
+    if (!connection.capabilities.includes('draft')) throw new ToolError('unsupported', `the ${prefix} editor keeps no drafts; edit live with \`draft: false\` if the page allows it`)
     return connection
   }
 
@@ -455,7 +456,9 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'kition-embed', title: 'Kition editor in the page', version: host.version },
-          instructions: `The person has \`${host.path()}\` open in a ${prefix} editor in their page. Call ${name('inspect')} first, find commands with ${name('commands')}, then edit with ${name('run')}${draftByDefault ? ' (your edits go to a draft: call ' + name('draft_ready') + ' when it is done; the person merges it)' : ''}. After editing, call ${name('check')} and fix the errors it reports. Failed calls answer \`error.code\`.`,
+          instructions: host.editable()
+            ? `The person has \`${host.path()}\` open in a ${prefix} editor in their page. Call ${name('inspect')} first, find commands with ${name('commands')}, then edit with ${name('run')}${draftByDefault ? ' (your edits go to a draft: call ' + name('draft_ready') + ' when it is done; the person merges it)' : ''}. After editing, call ${name('check')} and fix the errors it reports. Failed calls answer \`error.code\`.`
+            : `The person has \`${host.path()}\` open read-only in their page, and so do you: read it with ${name('inspect')} and answer from what it holds. It cannot be changed here: every write answers \`read-only\`. Failed calls answer \`error.code\`.`,
         })
       }
       case 'ping':

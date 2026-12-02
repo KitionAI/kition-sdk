@@ -31,6 +31,13 @@ export type EmbedKit = {
 }
 
 /**
+ * A kit package the page hosts, with the file extensions it opens (`KitEmbed 1.9`, EM32), for
+ * `mount`'s and `KitionViewer.mount`'s `kits`: written with their dot (`['.docx']`), as the embed
+ * server's `kits` are. The first package that lists a file's extension opens it.
+ */
+export type EmbedKitRoute = EmbedKit & { extensions: string[] }
+
+/**
  * The document: the integrator's id for it, and the file name the kit sees (its format comes from
  * it). `name` may be left out when the storage answers `info`, which then names the file.
  */
@@ -174,7 +181,14 @@ export type EmbedUi = KitUiConfig & {
 }
 
 export type EmbedOptions = {
-  kit: EmbedKit
+  /** The kit that shows the file. Give it or `kits`, not both. */
+  kit?: EmbedKit
+  /**
+   * The page's kit packages (`KitEmbed 1.9`, EM32): the first that lists the file name's extension
+   * shows it (`kitForFile`); a file none of them opens is refused with `EmbedError`
+   * `unsupported-file`. Give it or `kit`, not both.
+   */
+  kits?: EmbedKitRoute[]
   file: EmbedFile
   storage: StorageProvider
   /** Who the person is: the author of their comments, and what they may do. */
@@ -258,7 +272,10 @@ export type EmbedAction = { id: string; document: { path: string; dirty: boolean
 export type EmbedEvents = {
   /** The document was written to the storage. */
   saved: { version: string }
-  /** The document changed (an edit, an undo, a save). */
+  /**
+   * The document changed (an edit, an undo, a save). Not emitted in view mode, where it cannot
+   * change, nor for a report that repeats the last one (`KitEmbed 1.9`, EM32).
+   */
   changed: DocumentChange
   /** Something failed after the editor opened. */
   error: Error
@@ -395,5 +412,58 @@ export type EmbedEditor = {
     locate: (anchors: EmbedCommentAnchor[]) => Promise<boolean[]>
   }
   /** Closes the editor and removes its frame; unsaved edits are dropped. */
+  destroy: () => void
+}
+
+
+/** What a viewer reads of the integrator's storage: the file and its version, nothing written. */
+export type EmbedViewerStorage = {
+  read: (fileId: string) => Promise<StoredFile>
+  /** The file's current version without its bytes; `null` if it is gone. */
+  stamp: (fileId: string) => Promise<string | null>
+}
+
+/** `KitionViewer.mount`'s options (EM32). Read-only and without the kit's ribbon tabs, always. */
+export type EmbedViewerOptions = {
+  /** The document: its name picks the kit, by its extension. */
+  file: { id: string; name: string }
+  /** The kit packages the page hosts; the first that lists the file's extension opens it. */
+  kits: EmbedKitRoute[]
+  storage: EmbedViewerStorage
+  /** Who the person is (the principal of the agent's reads). */
+  identity?: IdentityProvider
+  /** A BCP 47 tag; the browser's language by default. */
+  locale?: string
+  theme?: EmbedTheme
+  /** What the person may take out of the document, and the watermark the kit draws. */
+  display?: EmbedDisplay
+  /** How long the kit may take to open the document; two minutes by default. */
+  timeoutMs?: number
+}
+
+/** The events a viewer emits: the ones of `EmbedEvents` that a read-only document has. */
+export type EmbedViewerEvents = Pick<EmbedEvents, 'error' | 'notify' | 'newerKit'>
+
+/** `viewer.agentPort`'s options: who the agent reads for, and its label. There is no draft. */
+export type EmbedViewerAgentPortOptions = Pick<AgentPortOptions, 'principal' | 'label'>
+
+/** A document open read-only (`KitionViewer.mount`, EM32): no save, no draft, no commands. */
+export type EmbedViewer = {
+  /** The kit that opened the file. */
+  readonly kit: EmbedKitRoute
+  readonly mode: 'view'
+  /** Resolves when the kit has rendered the document; rejects when it could not open it. */
+  ready: () => Promise<void>
+  on: <E extends keyof EmbedViewerEvents>(event: E, listener: (value: EmbedViewerEvents[E]) => void) => () => void
+  setTheme: (theme: EmbedTheme) => void
+  setLocale: (locale: string) => void
+  /** The kit's diagnostics on the document, errors first; none from a kit that does not check. */
+  check: () => Promise<KitDiagnostic[]>
+  /**
+   * The open document as an MCP server for the page's agent (EM18): it reads with
+   * `<prefix>_inspect`, `_query` and `_check`; every write is refused with `read-only`.
+   */
+  agentPort: (options?: EmbedViewerAgentPortOptions) => AgentPort
+  /** Closes the viewer and removes its frame. */
   destroy: () => void
 }

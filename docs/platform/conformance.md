@@ -23,7 +23,7 @@ tests.
 | `KitHostActions 1.0` | Kits, hosts | A kit's flow test through `@kition/sdk/dev-host` with every fallback and with the actions scripted; hosts HA1–HA15 ([`KitHostActions 1.0`](sets/host-actions.md) section 10) |
 | `KitLinks 1.0` | Kits, hosts, embeds, agent harnesses | See [KitLinks conformance](#kitlinks-10) below |
 | `KitPointer 1.0` | Kits (canvas and DOM editors), hosts | See [KitPointer conformance](#kitpointer-10) below |
-| `KitEmbed 1.8` | Hosts (`@kition/sdk/embed`) | EM1–EM31, driven in Chromium and WebKit through the Kit UI protocol |
+| `KitEmbed 1.9` | Hosts (`@kition/sdk/embed`) | EM1–EM32, driven in Chromium and WebKit through the Kit UI protocol |
 | `KitObjectModel 1.0` | Kits, hosts | OM rules over every transport the implementation offers |
 | `KitCollab 1.3` | Sync servers | The sync protocol's rules; not applicable until Kition One's collaboration is redesigned ([`KitCollab`](sets/collab.md)) |
 | `KitExtensions 1.0` | Hosts | EX rules, with the example extension |

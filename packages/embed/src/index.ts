@@ -5,12 +5,14 @@
  * Framework-free.
  */
 import { mountEmbed } from './mount'
-import type { EmbedEditor, EmbedOptions } from './types'
+import type { EmbedEditor, EmbedOptions, EmbedViewer, EmbedViewerOptions } from './types'
+import { mountViewer } from './viewer'
 
 export { relayAgentPort } from './agent'
 export { EmbedConflictError, EmbedError } from './errors'
 export { EMBED_CAPABILITY_SETS, FRAME_ALLOW, FRAME_SANDBOX } from './mount'
 export { EMBED_VERSION } from './version'
+export { fileExtension, kitForFile } from './kitRoutes'
 export type * from './types'
 
 export const KitionEmbed = {
@@ -19,4 +21,13 @@ export const KitionEmbed = {
    * it shows the document.
    */
   mount: (element: HTMLElement, options: EmbedOptions): Promise<EmbedEditor> => mountEmbed(element, options),
+}
+
+export const KitionViewer = {
+  /**
+   * Shows `options.file` read-only and without the kit's ribbon tabs, in the first of
+   * `options.kits` that opens its extension (EM32); rejects with `EmbedError` `unsupported-file`
+   * when none does.
+   */
+  mount: (element: HTMLElement, options: EmbedViewerOptions): Promise<EmbedViewer> => mountViewer(element, options),
 }
