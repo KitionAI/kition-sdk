@@ -34,6 +34,7 @@ next to people in the ways in below (see [People and agents together](#people-an
 | Way in | Where it runs | What you use | Guide |
 | --- | --- | --- | --- |
 | **Embed** (client side) | the editor in your web page, its engine as WebAssembly in the browser; files in your storage, people from your identity system | `@kition/sdk/embed` | [embed.md](embed.md) |
+| **Viewer** (client side, read-only) | one call in your web page previews many kinds of file (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.md`, …): the kit is picked by the file's name, read-only, without a toolbar; your assistant can read the document and cannot change it | `KitionViewer` of `@kition/sdk/embed` | [viewer.md](viewer.md) |
 | **URL** (server-rendered page) | your server mints a signed iframe URL for one person and one file; the embed server shows the editor and reads and writes the file through HTTP callbacks to your server | `@kition/sdk/embed/server` | [url.md](url.md) |
 | **Server / headless** | no page: open, edit, render and save on your servers, from any language as JSON lines or from Node with the Script API | `kition serve`, `@kition/sdk/script/node` | [headless.md](headless.md), [hosts.md](hosts.md), [script.md](script.md) |
 | **Command line** (local runtime) | `kition`, a small program that installs kits on demand and runs them for agents and host applications | `kition kit install`, `kition mcp`, `kition serve`, `kition gateway`, `kition agent add` | [cli.md](cli.md), [agent.md](agent.md), [gateway-page.md](gateway-page.md) |

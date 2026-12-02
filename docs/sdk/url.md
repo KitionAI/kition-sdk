@@ -85,6 +85,25 @@ default), and drops the token from its address.
 | `download`, `export`, `share` | Shows Download, Export and Print, Share only when true |
 | `watermark` | Drawn over the document |
 
+### A read-only viewer
+
+For a person who only previews the file (an attachment in an OA or CRM record), sign the token
+with `perms` all `false` except what they may take out, and add `&toolbar=none` to the URL:
+
+```ts
+const token = await signOpenToken({ /* as above */ perms: { edit: false, comment: false, download: false, share: false, export: false }, watermark: { text: 'Ann · Confidential' } }, 'acme-1', privateKey)
+const src = `https://docs.example.com/v1/open?token=${encodeURIComponent(token)}&toolbar=none`
+```
+
+- The editor opens view only, and the embed server refuses every write of the session (`403`).
+- `toolbar=none` shows the document without the kit's ribbon tabs (`full`, the default, shows
+  them; another value answers `400`). It is a choice of interface, not a permission, so it is not
+  in the signed token.
+- The file's name picks the kit from `kits`; a file no listed kit opens answers `415`, so link it
+  as a download instead.
+- Asking an assistant about the document needs the viewer in your own page
+  (`KitionViewer.mount`, [viewer.md](viewer.md)): the URL page has no channel to your agent.
+
 ## 3. Answer the callbacks
 
 The embed server calls, under your `callbackUrl`:

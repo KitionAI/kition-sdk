@@ -30,6 +30,65 @@ const editor = await KitionEmbed.mount(element, {
   severity, target, message, fix? }`, errors first); `editor.check({ draft: true })` checks the
   agent's draft.
 
+## Two modes: an editor, or a read-only viewer with your assistant
+
+One integration shows a file in two ways, and your permissions decide which one a person gets.
+
+| | **Editor** | **Viewer** |
+| --- | --- | --- |
+| The person | edits the document | reads it, and asks your assistant about it |
+| Mode | `edit`, the default | `view`: the stricter of `permissions` and `identity.permissions(fileId)` |
+| Interface | the kit's full toolbar, the default | `ui: { toolbar: 'none' }`: the document without the kit's ribbon tabs |
+| Your agent (`agentPort`) | reads and edits: a draft the person reviews, or live | reads only: every write is refused with `read-only`, and there is no draft |
+| Your storage | `read`, `stamp`, `write`, `create` | `read` and `stamp`: saves are refused |
+
+Give `kits`, the kit packages you host with the extensions each opens, instead of one `kit`: the
+file's name picks the package, and your permission check picks the mode per person and file. The
+same file then opens as an editor for people who may edit it and as a viewer for everyone else.
+How much interface to show is a separate setting (`ui`).
+
+```ts
+import { KitionEmbed, type EmbedKitRoute } from '@kition/sdk/embed'
+
+const kits: EmbedKitRoute[] = [
+  { id: 'kit.doc', url: 'https://kits.example.com/doc-ui/', extensions: ['.docx'] },
+  { id: 'kit.sheet', url: 'https://kits.example.com/sheet-ui/', extensions: ['.xlsx', '.xls', '.csv'] },
+  { id: 'kit.note', url: 'https://kits.example.com/note-ui/', extensions: ['.md'] },
+]
+
+const file = { id: 'offer-17', name: 'Offer.docx' }
+const mode = (await mayEdit(me, file.id)) ? 'edit' : 'view' // your permissions
+const editor = await KitionEmbed.mount(element, {
+  kits,
+  file,
+  storage,
+  identity: { user: () => me },
+  permissions: { mode },
+  ui: { toolbar: mode === 'view' ? 'none' : 'full' }, // a viewer without the ribbon tabs
+})
+```
+
+- `identity.permissions(fileId)` may decide the mode instead; the stricter of it and
+  `permissions` applies, and `editor.mode` tells which one the person got. There is no switch from viewing to editing in
+  place: to let a person edit, destroy the viewer and mount the file again with their new mode.
+- A file no listed kit opens rejects `mount` with `EmbedError` `unsupported-file`; offer a
+  download instead. `kitForFile(name, kits)` answers the same question before you mount.
+- For pages that only preview files, `KitionViewer.mount` is the short form: view mode and no
+  toolbar are fixed, its storage needs only `read` and `stamp`, and its handle has no `save`,
+  draft or commands ([viewer.md](viewer.md)).
+- In a viewer that `KitionEmbed.mount` opened, an export still becomes a new file through
+  `storage.create` when you give it; `KitionViewer` gives the kit none, so nothing is written.
+- The chat is your page's: a panel next to the viewer, your model on your server. The agent port
+  gives that model the document: `<prefix>_inspect` (the document as JSON and a picture of it),
+  and, where the kit offers them, `<prefix>_query` (its objects) and `<prefix>_check` (what the
+  kit finds wrong with it). Relay it to your server with `relayAgentPort(editor.agentPort(),
+  transport)`.
+- In a viewer the agent cannot change the document, whatever the model answers: `<prefix>_run`
+  and a `<prefix>_batch` that writes are refused with `read-only`, with or without a draft.
+
+Example: [examples/viewer-chat](../../examples/viewer-chat) is a page with attachments, a viewer
+and a chat panel; its server relays the assistant to the open viewer.
+
 ## Links, web addresses, and your shortcuts
 
 A kit opens no window itself. Give the storage provider the callbacks and the kit offers what they
