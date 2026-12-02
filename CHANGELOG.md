@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Live exports can carry ordered row and column moves alongside their rebased changes. Hosts
+  and grid editors share the half-open rectangle rule for moving leases and open edits.
+
 - The default document and session Wasm macros now forward live exports and
   touched-object queries to the kit's replica. Thread lease helpers accept
   `{ permission: 'comment' }` for editors and people with comment access.

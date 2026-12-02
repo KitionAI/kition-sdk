@@ -616,8 +616,8 @@ before the person edits. A session without this negotiation uses section 7 as be
 | Host to kit | Parameters | Result |
 | --- | --- | --- |
 | `replica/liveStart` | `{ seq }` | `{}` |
-| `replica/liveExport` | `{}` | `{ changes, blobs }` |
-| `replica/liveReceive` | `{ seq, changes, blobs }` | `{ damage }` |
+| `replica/liveExport` | `{}` | `{ changes, blobs, axisMoves? }` |
+| `replica/liveReceive` | `{ seq, changes, blobs, axisMoves? }` | `{ damage }` |
 | `replica/liveAccept` | `{ seq, changes }` | `{}` |
 
 - **UI-RL1** The sequence is a nonnegative safe integer counting server batches. Start takes the
@@ -634,6 +634,42 @@ before the person edits. A session without this negotiation uses section 7 as be
 - **UI-RL4** The host sends the same accepted batch to each other editor once. A gap, wrong base
   or mismatched acknowledgement refuses the update. Undo and redo use the engine's existing
   commands and produce new pending changes.
+
+- **UI-RL5** A grid kit can describe the structural edits in an export with `axisMoves`, an
+  array in execution order. Omission or an empty list means the batch moves no ranges.
+  Each entry has the following shape.
+
+  ```ts
+  { scope: string, axis: 'rows' | 'columns', at: number, count: number, kind: 'insert' | 'delete' }
+  ```
+
+  `scope` is the sheet's durable object id. `at` is a zero-based position immediately before
+  this operation, after all preceding moves in this batch. `count` is positive. Positions,
+  counts and exclusive limits fit unsigned 32-bit integers. An insert precedes the cell at
+  `at`. A delete removes `[at, at + count)`.
+- **UI-RL6** The host keeps the exported bytes, blobs and moves together through submission
+  and retry. At the agreed head it applies the moves in order to other sessions' range leases
+  on the named sheet. It commits the resulting table and the batch as one operation. A bad
+  move or overflow refuses the whole submission. A retry of an accepted submission returns
+  its original sequence and moves the table only once. A stale writer receives the missing
+  batches and takes a fresh export. The host forwards the saved list with each
+  `replica/liveReceive` and broadcasts the resulting lease table.
+- **UI-RL7** Kits and hosts move a half-open rectangle with `moveRectangle(rect, move)` in
+  `@kition/sdk/protocol` or `@kition/sdk/host`, or `kition_kit::axis::move_rectangle` in Rust.
+  Only the named axis on the matching sheet moves. For an interval `[s, e)`, map the occupied
+  cells `s` and `e - 1` independently. The result is `[max(0, first), last + 1)`.
+
+  | Occupied cell `i` before the move | Position after the move |
+  | --- | --- |
+  | `i < at` | `i` |
+  | Insert and `i >= at` | `i + count` |
+  | Delete and `i >= at + count` | `i - count` |
+  | Delete and `at <= i < at + count` | `at - 1` |
+
+  Release an empty rectangle (`null` in JavaScript, `None` in Rust). For example, deleting
+  `[0, 6)` empties `[2, 6)`. Deleting `[1, 7)` covers the same cells and maps both endpoints
+  to cell zero, leaving `[0, 1)`. A kit moves its held ranges and open cell editor once after
+  receiving the batch. A lease-table notification replaces its displayed table.
 
 ## 7a. Object model (capability `model`)
 

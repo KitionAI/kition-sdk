@@ -307,6 +307,41 @@ The native `KitSession` methods use snake case and `u64` server sequences. Headl
 nothing pending returns zero bytes. The Rust replica's direct export returns an empty KDM
 change list. See Kit UI protocol section 7 and data model rules L1–L9.
 
+#### Row and column edits
+
+A grid kit implements `KitDocument::live_axis_moves(changes: &[u8]) -> Result<Vec<AxisMove>, String>`.
+The SDK calls this associated function with the exact nonempty KDM bytes it just exported.
+Make it deterministic from those bytes. Walk the transactions and their operations in order,
+including operations produced by undo, redo or repair. Emit the durable sheet id, axis, position,
+count and kind for each structural edit. In a grid that represents rows as a list on each sheet,
+a list insertion's owner is the sheet id and its index is the row position. Ordinary cell writes
+yield an empty list. Kits with the default implementation omit the field.
+
+The live replica rewrites pending transactions on receive and drops an accepted prefix on
+acknowledgement. Deriving the list at export therefore sees the new positions, drops cancelled
+edits and describes only the remaining suffix. A host retains the entire export for an uncertain
+retry, even if the person has typed more. The version-1 KDM bytes carry the same transaction format.
+
+`KitSession::export_live_batch::<D>()` returns the changes and moves. Native session documents can
+apply them with `KitSessionDocument::receive_live_batch(seq, &batch)`. The document macro adds
+`exportLiveBatch()` to its Wasm class and headless adds the optional JSON array `axisMoves` to
+`model.liveExport` and `model.liveReceive`. The editor worker calls the batch export once.
+
+For engine-owned edit state, implement `KitDocument::remote_axis_moves(&mut self, moves: &[AxisMove])`.
+For page-owned state, supply `remoteAxisMoves(moves)` to `useKitSession`. The editor calls the engine
+hook after applying the batch and restoring editor state, then calls the page hook before refresh.
+Move each anchor in the layer that owns it. Apply moves to coordinates at the batch's agreed base.
+A kit that displays speculative structure can also resolve the edited cell by its durable row and
+column identities in the rebased view. Keep the input buffer, caret and composition attached to
+the surviving cell. When releasing a moved lease, send its current scope.
+
+The grid fixture uses `KITION_KIT_MOCK_SCHEMA=grid`. Create a `Line` in `root.rows` or
+`root.columns` with `model.batch`, then delete it by id. Enable `liveEditing` or `?live=1`
+on the development host to submit an export with `devHost.submitLive(after, sessionId, batch)`.
+Use `null` for the mounted editor. Simulated leases can carry a `sessionId` to distinguish tabs
+of the same principal. The fixture's range lease scope encodes
+`{type:"range",sheet,rows:[start,end],cols:[start,end]}` as JSON.
+
 ### Object ids touched by ordered batches
 
 `Replica::touched_objects(&self, batches: &[Vec<u8>])` and the same method on

@@ -1,0 +1,21 @@
+format: 1
+id: sdk.model.live-co-editing/axis-moves
+feature: sdk.model.live-co-editing
+intent: >-
+  Grid moves describe exactly the ordered export after rebase, retry or prefix acceptance.
+  The host applies each accepted move once to other sessions' leases. The editor follows
+  the held cell and its in-place draft with the same half-open endpoint rule.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: ordered grid edits and range leases, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: axis_moves }
+  - cargo-test: { package: kition-kit, test: model, filter: grid_moves_describe_only_the_rebased_export_and_accepted_prefix }
+  - cargo-test: { package: kition-headless, filter: headless_grid_moves_follow_only_successfully_received_batches }
+  - cargo-test: { package: kition-kit-mock, test: live_grid }
+  - exec: { cmd: [wasm-pack, test, --node, crates/kition-kit, --test, model] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-ui-protocol/src/axisMoves.test.ts, packages/kit-editor/src/engine/kitEngine.draft.test.ts, packages/kit-dev-host/src/collaboration.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-01"
