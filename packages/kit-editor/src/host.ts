@@ -2,6 +2,7 @@
  * The kit's side of the Kit UI protocol (Kition platform docs/platform/reference/ui-protocol.md): wait for the host's port, take
  * `ui/initialize`, and offer the host's file calls as a `KitHost` the engine hooks use.
  */
+import { guardFrameOutput } from './display'
 import { historyAuthors } from './historyAuthors'
 import {
   KIT_UI_PROTOCOL,
@@ -275,6 +276,8 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           // Malformed params (no object) configure nothing rather than throw.
           peer.on('ui/configure', (params) => ui.replace(parseUiConfig(params?.ui)))
           document.documentElement.lang = init.locale
+          const permissions = parseDocumentPermissions(init.document.permissions)
+          const restoreOutput = guardFrameOutput(permissions)
           const shortcuts = init.shortcuts
           const onKey = (key: KeyboardEvent) => {
             if (composingKey(key) || !shortcuts.some((shortcut) => matchesShortcut(shortcut, key, isMac()))) return
@@ -291,14 +294,14 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             peer,
             init,
             files,
-            kitFiles: createFilesClient(peer, init.capabilities),
-            hostActions: createHostActionsClient(peer, init.capabilities),
+            kitFiles: createFilesClient(peer, init.capabilities, permissions.export),
+            hostActions: createHostActionsClient(peer, permissions.export ? init.capabilities : init.capabilities.filter((cap) => !cap.startsWith('action:print.'))),
             replica,
             ...(init.document.readOnly && init.capabilities.includes('history-authors') && kit.capabilities?.includes('history-authors')
               ? { historyAuthors: historyAuthors(peer) } : {}),
             readOnly: init.document.readOnly === true,
             view: parseKitView(init.document.view),
-            permissions: parseDocumentPermissions(init.document.permissions),
+            permissions,
             watermark: parseWatermark(init.document.watermark),
             onReveal: (listener) =>
               peer.on('document/reveal', (params) => {
@@ -320,6 +323,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             changed: (state) => peer.notify('document/changed', state),
             notify: (notice) => peer.notify('host/notify', notice),
             exportFile: async (path, bytes) => {
+              if (!permissions.export) throw new KitRpcError(-32000, 'Export is disabled for this document', { reason: 'not-allowed' })
               const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
               const result = await peer.request('host/write', { path, bytes: copy, mode: 'export' }, { transfer: true })
               if (typeof result?.path !== 'string' || !result.path.trim()) {
@@ -360,6 +364,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
                 return { found: checked.map((anchor) => (anchor ? found[next++] === true : false)) }
               }),
             close: () => {
+              restoreOutput()
               window.removeEventListener('keydown', onKey, true)
               peer.close()
             },

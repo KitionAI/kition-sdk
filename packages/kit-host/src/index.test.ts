@@ -88,6 +88,40 @@ describe('the Kit UI protocol', () => {
 })
 
 describe('mountKit', () => {
+  it('refuses a restricted kit output on the receiving port before invoking the host (EM33)', async () => {
+    let kit!: KitSidePeer
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', () => ({ kit: { id: 'kit.test', version: '1' }, capabilities: [] }))
+    })
+    const write = vi.fn(async ({ path }) => ({ path, version: 'v2' }))
+    const pick = vi.fn(async () => [])
+    const print = vi.fn(async () => true)
+    const connection = await mountKit(frame, {
+      origin: 'http://127.0.0.1:3000', host: { name: 'Test', version: '1' }, theme, locale: 'en-US', shortcuts: [],
+      files: { kit: 'kit.test', principal: 'reader', pick, print, storage: { stat: () => null, read: vi.fn(), list: () => [], child: vi.fn(), commit: vi.fn() } },
+      document: { path: 'a', name: 'a', permissions: { download: true, export: false, share: false } },
+      handlers: handlers({ write, actions: { 'print.submit': vi.fn() } }),
+    })
+    try {
+      const refused = { data: { reason: 'not-allowed' } }
+      await expect(kit.request('host/write', { path: 'out', mode: 'export', bytes: new ArrayBuffer(1) })).rejects.toMatchObject(refused)
+      await expect(kit.request('host/action', { id: 'print.submit', params: {} })).rejects.toMatchObject(refused)
+      await expect(kit.request('host/write', { path: 'out', mode: 'create', bytes: new ArrayBuffer(1) })).rejects.toMatchObject(refused)
+      await expect(kit.request('files/pick', { purpose: 'Export', mode: 'save', accept: ['pdf'] })).rejects.toMatchObject(refused)
+      await expect(kit.request('files/create', { suggestedName: 'x.pdf' })).rejects.toMatchObject(refused)
+      await expect(kit.request('files/write', { handle: 'x', offset: 0, bytes: new ArrayBuffer(1) })).rejects.toMatchObject(refused)
+      await expect(kit.request('files/print', { title: 'x', handle: 'x' })).rejects.toMatchObject(refused)
+      expect(pick).not.toHaveBeenCalled()
+      expect(print).not.toHaveBeenCalled()
+      expect(write).not.toHaveBeenCalled()
+      await expect(kit.request('host/write', { path: 'a', mode: 'save', bytes: new ArrayBuffer(1) })).resolves.toMatchObject({ version: 'v2' })
+    } finally {
+      connection.close()
+      kit.close()
+    }
+  })
+
   it('hands the kit its port, initializes it, and serves its file calls', async () => {
     let kit: KitSidePeer | null = null
     let handshake: unknown

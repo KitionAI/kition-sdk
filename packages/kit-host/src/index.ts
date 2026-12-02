@@ -14,6 +14,7 @@ import {
   isOpenableUrl,
   isReady,
   linkPathFrom,
+  parseDocumentPermissions,
   parseLinksPickParams,
   parseOpenParams,
   parsePresence,
@@ -478,13 +479,14 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   if (readOnly) capabilities.push('history-authors')
   if (handlers.pickLinks && !readOnly) capabilities.push('links-pick')
   if (handlers.fetchImage && !readOnly) capabilities.push('fetch-image')
-  const actions = Object.entries(handlers.actions ?? {}).filter(([, run]) => typeof run === 'function')
+  const permissions = parseDocumentPermissions(options.document.permissions)
+  const actions = Object.entries(handlers.actions ?? {}).filter(([id, run]) => typeof run === 'function' && (permissions.export || !id.startsWith('print.')))
   capabilities.push(...actions.map(([id]) => `${HOST_ACTION_CAPABILITY_PREFIX}${id}`))
   // Only what the document's permissions allow is offered and served (UI-V4).
   const services = Object.entries(handlers.services ?? {}).filter(([id, run]) => typeof run === 'function' && (HOST_SERVICES as readonly string[]).includes(id) && serviceAllowed(id as KitHostService, options.document))
   capabilities.push(...services.map(([id]) => `${HOST_SERVICE_CAPABILITY_PREFIX}${id}`))
   if (handlers.comments) capabilities.push('comment-anchors')
-  if (options.files) capabilities.push(...filesCapabilities(options.files))
+  if (options.files) capabilities.push(...filesCapabilities(options.files).filter((cap) => permissions.export || cap !== 'print'))
   else if (handlers.revealExport) capabilities.push('files-reveal')
   const timeout = options.timeoutMs ?? 120_000
 
@@ -503,6 +505,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       return path
     }
     peer.handle('host/write', async (params) => {
+      if (!permissions.export && params.mode !== 'save') refuse('not-allowed', 'Export is disabled for this document')
       const written = await handlers.write(params)
       if (params.mode === 'export' && capabilities.includes('files-reveal') && typeof written?.path === 'string' && written.path.trim()) exportedPaths.add(written.path)
       return written
@@ -651,7 +654,12 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       reveal: reveal && ((target) => reveal('path' in target ? { path: exportedPath(target.path) } : target)),
       revoked: (handles) => peer.notify('files/revoked', { handles }),
     }) : null
-    if (files) for (const method of FILES_METHODS) peer.handle(method, (params) => files.serve(method, params as never))
+    if (files) for (const method of FILES_METHODS) peer.handle(method, (params) => {
+      if (!permissions.export && (method === 'files/create' || method === 'files/write' || method === 'files/print' || (method === 'files/pick' && (params as { mode?: string } | null)?.mode === 'save'))) {
+        refuse('not-allowed', 'Export is disabled for this document')
+      }
+      return files.serve(method, params as never)
+    })
     else if (handlers.revealExport) peer.handle('files/reveal', (params) => serveReveal(params, (path) => handlers.revealExport!(exportedPath(path))))
     peer.on('document/schema', (params) => {
       const report = parseSchemaReport(params)

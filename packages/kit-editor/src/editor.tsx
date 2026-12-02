@@ -8,6 +8,7 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsLeftIcon as ChevronsLeft, ChevronsRightIcon as ChevronsRight, EllipsisIcon as MoreHorizontal, Redo2Icon as Redo2, SaveIcon as Save, SparklesIcon as Sparkles, Undo2Icon as Undo2, type IconComponent } from '@kition/tessera/icons/react'
 import { matchesShortcut, type KitUiElement } from '@kition/kit-ui-protocol'
 import { Button, ICON_STROKE, IconButton, MenuButton, MenuItem, MenuSeparator, menuKeyDown, OverflowStrip, RibbonButton, RibbonFitContext, FULL_RIBBON_FIT, RibbonGroup, StatusBar, lineSize, StatusSpacer, Toaster, ZoomControl, toast, StringsProvider, type RibbonButtonProps, type ZoomControlProps } from '@kition/tessera/ui'
+import { withheldCommand } from './display'
 import { commandIcon, toolIcon } from './toolIcons'
 import { CommandDialog, needsParams, type CommandDialogOptions } from './CommandDialog'
 import { fileParams, pickFileParam, runWithFiles, type KitFileParam } from './fileParams'
@@ -822,6 +823,7 @@ export function useKitEditorState<T>(
    * ribbon drawn before the engine answers) waits for it, and answers null only if it fails to open.
    */
   const query = useCallback(async <R,>(id: string, params: Record<string, unknown> = {}): Promise<R | null> => {
+    if (withheldCommand(id, host.permissions)) return null
     if (!latest.current.doc && !latest.current.failure) await new Promise<void>((go) => opening.current.push(go))
     const open = latest.current.doc
     if (!open) return null
@@ -857,6 +859,7 @@ export function useKitEditorState<T>(
     /** `options.inOrder`: run from inside `session.inOrder`'s work (`runWhenEnabled`). */
     async (id: string, params?: Record<string, unknown>, options?: KitRunOptions) => {
       // Run without parameters (a menu row, the palette, a key): the editor's own dialog, if any.
+      if (withheldCommand(id, host.permissions)) return null
       const opener = params === undefined ? openers.current.get(id) : undefined
       if (opener) {
         opener()
@@ -937,14 +940,14 @@ export function useKitEditorState<T>(
   const enabledWith = useCallback(
     (id: string, off: ReadonlySet<string>) => {
       const command = byId.get(id)
-      if (!command || uiState(ui, `command:${id}`, command.menu).denied) return false
+      if (!command || withheldCommand(id, host.permissions) || uiState(ui, `command:${id}`, command.menu).denied) return false
       const own = history ? HISTORY_COMMANDS[id] : undefined
       if (own) return own === 'undo' ? canUndo : canRedo
       if (off.has(id) || refused(command)) return false
       const step = readOnly ? commenterHistory(id, comments) : null
       return step === null || (step === 'undo' ? canUndo : canRedo)
     },
-    [byId, canRedo, canUndo, comments, history, readOnly, refused, ui],
+    [byId, canRedo, canUndo, comments, history, host, readOnly, refused, ui],
   )
   const enabled = useCallback((id: string) => enabledWith(id, disabled), [disabled, enabledWith])
   /**
@@ -987,6 +990,7 @@ export function useKitEditorState<T>(
   /** Opens a command's parameters dialog even when none are required (a link's address), with `values` set; a denied command is refused instead. */
   const ask = useCallback(
     (id: string, values?: Record<string, unknown>) => {
+      if (withheldCommand(id, host.permissions)) return
       const opener = values === undefined ? openers.current.get(id) : undefined
       if (opener) opener()
       else if (uiState(host.ui.get(), `command:${id}`, byId.get(id)?.menu).denied) void run(id, values ?? {})
@@ -1038,7 +1042,7 @@ export function KitEditorProvider({ editor, tools = null, children }: { editor: 
       hide: null,
       renderButtons: (place, as) => <HostButtons place={place} as={as} />,
       // A commenter sees what they can run, not a document of disabled edits.
-      sessionHidden: comments.size ? (id) => hiddenForCommenter(byId.get(id) ?? { id }, comments) : undefined,
+      sessionHidden: (id) => withheldCommand(id, host.permissions) || (comments.size > 0 && hiddenForCommenter(byId.get(id) ?? { id }, comments)),
     }),
     [byId, comments, declared, host],
   )

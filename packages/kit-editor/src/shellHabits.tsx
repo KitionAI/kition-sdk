@@ -31,10 +31,11 @@ export type ClipboardRows = { cut?: ClipboardRow; copy?: ClipboardRow; paste?: C
 
 function ClipboardRowsOf({ rows }: { rows: ClipboardRows }) {
   const { byId, t, testId } = useKitEditor()
+  const ui = useUi()
   type Shown = { row: (typeof CLIPBOARD_ROWS)[number]; own: Exclude<ClipboardRow, boolean> | null }
   const shown = CLIPBOARD_ROWS.flatMap((row): Shown[] => {
     const given = rows[row.when]
-    if (given === false) return []
+    if (given === false || ui.state(`command:${row.id}`).hidden) return []
     if (given && typeof given === 'object') return [{ row, own: given }]
     return byId.has(row.id) ? [{ row, own: null }] : []
   })
@@ -270,7 +271,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
   const show = useCallback(
     (replace = false, seed?: string) => {
       if (!available) return
-      const given = seed ?? latest.current.selectionText?.() ?? undefined
+      const given = editor.host.permissions?.copy === false ? undefined : seed ?? latest.current.selectionText?.()
       if (given) {
         latestQuery.current = given
         setQueryState(given)
@@ -286,7 +287,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       handle.current?.focus(true)
       if (replace && replaces) setTimeout(() => handle.current?.focusReplace(), 0)
     },
-    [available, find, remember, replaces, setOpen, setQuery],
+    [available, editor.host.permissions, find, remember, replaces, setOpen, setQuery],
   )
   const close = useCallback(() => {
     setOpen(false)
@@ -561,7 +562,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   }
   return (
     <Dialog title={t('commandPalette')} onClose={onClose} testId={`${testId}-palette`} actions={<Button onClick={onClose}>{t('cancel')}</Button>}>
-      <TextInput ref={field} size="xs" autoFocus value={typed} placeholder={t('commandPaletteHint')} aria-label={t('commandPalette')} onChange={(event) => setTyped(event.target.value)} data-testid={`${testId}-palette-field`} />
+      <TextInput data-shell-field="" ref={field} size="xs" autoFocus value={typed} placeholder={t('commandPaletteHint')} aria-label={t('commandPalette')} onChange={(event) => setTyped(event.target.value)} data-testid={`${testId}-palette-field`} />
       <SuggestionList
         id={`${testId}-palette-list`}
         label={t('commandPalette')}

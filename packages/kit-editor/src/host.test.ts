@@ -157,6 +157,57 @@ describe('connectHost', () => {
     hostPeer.close()
   })
 
+  it('blocks document output before kit listeners and restores the frame on close (EM33)', async () => {
+    const clipboard = { writeText: vi.fn(), write: vi.fn() }
+    const original = { ...clipboard }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard })
+    const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '1' }, ['files', 'print', 'action:print.submit'], undefined, {
+      permissions: { download: false, export: false, copy: false, share: false },
+    })
+    const connection = await connectionPromise
+    connection.opened()
+    await initPromise
+    const sink = document.createElement('textarea')
+    const search = document.createElement('input')
+    const bar = document.createElement('div')
+    bar.className = 'kui-find-host'
+    bar.append(search)
+    document.body.append(sink, bar)
+    const listener = vi.fn()
+    sink.addEventListener('copy', listener)
+    const fire = (at: Element, type: string) => at.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))
+    const refused = { data: { reason: 'not-allowed' } }
+    try {
+      for (const type of ['copy', 'cut', 'dragstart']) {
+        expect(fire(sink, type)).toBe(false)
+        expect(fire(search, type)).toBe(true)
+      }
+      expect(listener).not.toHaveBeenCalled()
+      for (const key of ['c', 'x', 'p', 'E']) {
+        for (const modifier of ['metaKey', 'ctrlKey']) {
+          expect(sink.dispatchEvent(new KeyboardEvent('keydown', { key, [modifier]: true, shiftKey: key === 'E', bubbles: true, cancelable: true }))).toBe(false)
+        }
+      }
+      await expect(navigator.clipboard.writeText('document')).rejects.toMatchObject({ name: 'NotAllowedError' })
+      await expect(navigator.clipboard.write([])).rejects.toMatchObject({ name: 'NotAllowedError' })
+      expect(original.writeText).not.toHaveBeenCalled()
+      expect(original.write).not.toHaveBeenCalled()
+      await expect(connection.exportFile('out.pdf', new Uint8Array())).rejects.toMatchObject(refused)
+      await expect(connection.kitFiles.saveBytes({ purpose: 'export', bytes: new Uint8Array(), suggestedName: 'out.pdf' })).rejects.toMatchObject(refused)
+      await expect(connection.kitFiles.print({ title: '', bytes: new Uint8Array() })).rejects.toMatchObject(refused)
+      expect(connection.kitFiles.canPrint).toBe(false)
+      expect(connection.hostActions.has('print.submit')).toBe(false)
+    } finally {
+      connection.close()
+      hostPeer.close()
+      bar.remove()
+      sink.remove()
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+    expect(clipboard).toEqual(original)
+    expect(fire(document.body, 'copy')).toBe(true)
+  })
+
   it('allows everything and draws no watermark when the host withholds nothing', async () => {
     const { connectionPromise } = connectForTest({ id: 'kit.test', version: '2' }, [])
     const connection = await connectionPromise

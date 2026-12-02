@@ -8,6 +8,7 @@ import { CommandDialog } from './CommandDialog'
 import type { KitCommand } from './engine/kitModule'
 import { useKitEditor, type KitEditor } from './editor'
 import { exportedFiles, notifyWritten, writeExportedFiles } from './useExport'
+import { withheldCommand } from './display'
 import { fileParams } from './fileParams'
 import { extensionOf } from './files'
 import { useUi } from './uiContext'
@@ -61,8 +62,8 @@ const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?
 export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu = 'File', own = [], hidden }: FileMenuOptions = {}): MenuRow[] {
   const ceded = cededKeys([...editor.byId.values()], { mac: isMac() })
   const has = (id: string) => {
-    if (!editor.byId.has(id) || hidden?.(id)) return false
-    if (id === 'file.export') return (editor.host.exports?.length ?? 0) > 0 && editor.host.permissions?.export !== false
+    if (!editor.byId.has(id) || hidden?.(id) || withheldCommand(id, editor.host.permissions)) return false
+    if (id === 'file.export') return (editor.host.exports?.length ?? 0) > 0
     if (id === 'file.print') return editor.host.kitFiles?.canPrint === true
     return true
   }
@@ -70,7 +71,7 @@ export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu 
   for (const group of GROUPS) {
     const items: MenuRow[] =
       group === 'own'
-        ? own.flatMap((row) => ownRows(row, [menu]))
+        ? own.flatMap((row) => ownRows(row, [menu])).filter((row) => !withheldCommand(row.command, editor.host.permissions))
         : group.filter((row) => has(row.id)).map((row) => ({ path: [menu], label: editor.t(row.label), command: row.id, ...(row.shortcut && !(row.key && ceded.has(row.key)) ? { shortcut: row.shortcut } : {}) }))
     if (!items.length) continue
     if (rows.length) rows.push({ path: [menu], label: '---', command: '---' })
@@ -102,7 +103,7 @@ export function useSaveCopy(options?: SaveCopyOptions) {
   const busy = useRef(false)
   const state = ui.state('command:file.saveCopy')
   useEffect(() => {
-    if (!opens || !command || options === false) return
+    if (!opens || !command || options === false || withheldCommand(command.id, host.permissions)) return
     const copy = async () => {
       if (busy.current || state.hidden || state.disabled) return
       if (typeof options === 'function') return options()
@@ -149,12 +150,12 @@ export function usePrint(hidden?: (command: string) => boolean) {
   const editor = useKitEditor()
   const { host } = editor
   const command = editor.byId.get('file.print')
-  const available = command !== undefined && host.kitFiles?.canPrint === true && !hidden?.('file.print')
+  const available = host.permissions?.export !== false && command !== undefined && host.kitFiles?.canPrint === true && !hidden?.('file.print')
   const [asking, setAsking] = useState(false)
   const print = useCallback(
     async (params: Record<string, unknown> = {}) => {
       const doc = editor.session.doc
-      if (!doc) return false
+      if (!available || !doc) return false
       const title = (host.init.document.path.split('/').pop() ?? '').replace(/\.[^.]+$/, '')
       try {
         const text = await editor.session.run('file.print', params)
@@ -166,7 +167,7 @@ export function usePrint(hidden?: (command: string) => boolean) {
         return false
       }
     },
-    [editor, host],
+    [available, editor, host],
   )
   /** The print options: `file.print`'s parameters but `path`, `pages` and `copies` first. */
   const options = useMemo(() => {
@@ -178,9 +179,10 @@ export function usePrint(hidden?: (command: string) => boolean) {
   }, [command])
   /** File ▸ Print…, Mod+P: the options first when the command has any, else straight to the host. */
   const open = useCallback(() => {
+    if (!available) return
     if (options) setAsking(true)
     else void print()
-  }, [options, print])
+  }, [available, options, print])
   const { t } = editor
   const dialog =
     asking && options

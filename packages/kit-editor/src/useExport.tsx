@@ -385,7 +385,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
     if (refused) running.current?.abort()
   }, [refused])
 
-  const denied = state.denied
+  const denied = state.denied || host.permissions?.export === false
   const open = useCallback((start: { format?: string; scope?: string; values?: Record<string, unknown> } = {}) => {
     if (!formats.length || denied) return
     const stored = readStored(kit)

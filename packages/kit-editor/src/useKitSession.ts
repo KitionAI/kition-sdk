@@ -4,6 +4,7 @@
  * (`document/changed`) and of the open (`ui/initialize`), and the Kit AI bridge (`ai/*`) served
  * from the live engine, so an agent's edits repaint here and join the undo history.
  */
+import { withheldCommand } from './display'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
@@ -733,6 +734,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     }
   }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, path, readOnly, run, skipUnchanged, strings])
 
+  const personRun = useCallback<typeof run>((command, ...args) => {
+    if (withheldCommand(command, host.permissions)) return Promise.reject(notAllowed(command))
+    return run(command, ...args)
+  }, [host, run])
+
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
-  return { ...session, run, editedBy, comments }
+  return { ...session, run: personRun, editedBy, comments }
 }

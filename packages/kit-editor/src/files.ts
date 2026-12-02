@@ -6,7 +6,7 @@
  * as a file the person names), `saveFiles` (several files into a folder the person chooses), and
  * `openDocument` (bytes as a new document of the host, in a new tab).
  */
-import type { KitFileStat, KitFilesPickParams, KitSidePeer } from '@kition/kit-ui-protocol'
+import { KitRpcError, type KitFileStat, type KitFilesPickParams, type KitSidePeer } from '@kition/kit-ui-protocol'
 
 /** A file the person chose, read whole (`pickBytes`): its display name (untrusted text), type, bytes, and the handle it was read through. */
 export type KitPickedBytes = { name: string; mime?: string; bytes: Uint8Array; handle: string; version: string }
@@ -96,9 +96,13 @@ export const extensionOf = (name: string) => {
 const toBuffer = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
 
 /** The `files/*` client on a kit's connection; `capabilities` are the host's (`ui/initialize`). */
-export function createFilesClient(peer: KitSidePeer, capabilities: readonly string[]): KitFilesClient {
+export function createFilesClient(peer: KitSidePeer, capabilities: readonly string[], allowExport = true): KitFilesClient {
+  const requireExport = () => {
+    if (!allowExport) throw new KitRpcError(-32000, 'Export is disabled for this document', { reason: 'not-allowed' })
+  }
   const stat = (handle: string) => peer.request('files/stat', { handle })
   const write: KitFilesClient['write'] = async (handle, bytes, options = {}) => {
+    requireExport()
     const size = Math.max(1, options.chunkBytes ?? FILE_CHUNK_BYTES)
     let offset = 0
     for (;;) {
@@ -114,11 +118,17 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
   const client: KitFilesClient = {
     served: capabilities.includes('files'),
     canPick: capabilities.includes('files-pick'),
-    canPrint: capabilities.includes('print'),
+    canPrint: allowExport && capabilities.includes('print'),
     canOpen: capabilities.includes('files-open'),
     canReveal: capabilities.includes('files-reveal'),
-    pick: async (params) => (await peer.request('files/pick', params)).files,
-    create: (suggestedName, options = {}) => peer.request('files/create', { suggestedName, ...options }),
+    pick: async (params) => {
+      if (params.mode === 'save') requireExport()
+      return (await peer.request('files/pick', params)).files
+    },
+    create: async (suggestedName, options = {}) => {
+      requireExport()
+      return peer.request('files/create', { suggestedName, ...options })
+    },
     stat,
     read: (handle, range = {}) => peer.request('files/read', { handle, ...range }),
     readAll: async (handle) => {
@@ -146,10 +156,12 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
       if (handles.length) await peer.request('files/release', { handles })
     },
     print: async (source) => {
+      requireExport()
       const params = 'handle' in source ? { handle: source.handle, title: source.title } : { bytes: toBuffer(source.bytes), mime: 'application/pdf' as const, title: source.title }
       return (await peer.request('files/print', params, { transfer: true })).printed === true
     },
     writeOutputs: async (outputs, takeOutput, options = {}) => {
+      requireExport()
       const written: KitFileStat[] = []
       for (const output of outputs) {
         const target = options.targets?.[output.id]
@@ -187,6 +199,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
       return { ...target, version, size: bytes.byteLength }
     },
     saveFiles: async (files, { purpose }) => {
+      requireExport()
       let folder: KitFileStat | undefined
       if (client.canPick) {
         const accept = [...new Set(files.map((file) => extensionOf(file.suggestedName)).filter(Boolean))]

@@ -65,11 +65,11 @@ export function lendLocation(url: string | URL | null | undefined, base = global
   return { root: root.href, folder: '' }
 }
 
-function createFrame(src: string, title: string) {
+function createFrame(src: string, title: string, permissions?: KitDocumentInit['permissions']) {
   const frame = document.createElement('iframe')
   frame.title = title
-  frame.setAttribute('sandbox', FRAME_SANDBOX)
-  frame.setAttribute('allow', FRAME_ALLOW)
+  frame.setAttribute('sandbox', permissions?.download === false ? FRAME_SANDBOX.replace(' allow-downloads', '') : FRAME_SANDBOX)
+  frame.setAttribute('allow', permissions?.copy === false ? FRAME_ALLOW.replace('clipboard-write', "clipboard-write 'none'") : FRAME_ALLOW)
   frame.style.cssText = 'display:block;width:100%;height:100%;border:0'
   frame.src = src
   return frame
@@ -151,7 +151,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const abandon = new AbortController()
     opening = abandon
     // The kit starts loading while the document is read; it announces itself when ready.
-    const next = createFrame(entry, file.name)
+    const next = createFrame(entry, file.name, options.display?.permissions)
     frame = next
     element.append(next)
     const read = await storage.read(file.id)

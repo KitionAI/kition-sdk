@@ -186,6 +186,15 @@ describe('KitEmbed 1.9: KitionViewer (EM32)', () => {
     open.destroy()
   })
 
+  it('removes browser download and clipboard write grants for a restricted frame (EM33)', async () => {
+    const { element, viewer } = setUp('Plan.md', { display: { permissions: { copy: false, download: false, export: true, share: true } } })
+    const open = await viewer
+    const frame = element.querySelector('iframe')!
+    expect(frame.getAttribute('sandbox')!.split(' ')).not.toContain('allow-downloads')
+    expect(frame.getAttribute('allow')).toContain("clipboard-write 'none'")
+    open.destroy()
+  })
+
   it('passes what the person may take out, and the watermark, to the kit', async () => {
     const { viewer: pending, mounted } = setUp('Plan.md', { display: { permissions: { download: false, export: false, share: false }, watermark: { text: 'Confidential' } } })
     await (await pending).ready()
