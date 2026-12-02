@@ -203,6 +203,9 @@ shared editor without reading its source:
   the file. A failed export shows "Export failed: {reason}" and leaves the
   dialog open with its values. Export results are not reported in a status
   bar or inline.
+  For a fallback `host/write`, success requires the host to return the path it wrote.
+  An empty or missing path gives the shared reason “The host did not write {path}.”
+  Here `{path}` is the requested destination.
 - **CM-F13** While an export runs, the dialog shows its progress and, for a
   command that can be cancelled, a Stop button.
 - **CM-F14** Raster scale is shown as `1×`, `2×`, `3×` and a custom value;
@@ -257,6 +260,9 @@ author, a time, a text, replies, and whether it is resolved.
   context menu's "New Comment", the Insert menu (and, in a ribbon, Insert and
   Review), and Mod+Alt+M. A canvas editor also has a comment tool (key C)
   that starts a thread where the person clicks.
+  A kit whose host owns the composer can pass `commentOptions.onNew`. The frame
+  reads `selectionAnchor()` on each New Comment action and passes the anchor to
+  the callback. Dismissing the host composer is quiet.
 - **CM-C8** Anchors are marked by `CommentMarker`, in the variant of the
   anchor's kind, not of the kit: a round pin with the author's initial (a
   count when several share a place) for points and objects; a tint with a
@@ -367,6 +373,13 @@ author, a time, a text, replies, and whether it is resolved.
   `commonExempt` entry is needed. A command whose id is the shared action
   itself (`edit.find` on Mod+F) is no clash. `check-common` reports such keys
   as information, and the shared editor test does not press them.
+  For the command palette, the engine shortcut or `ui.keys` declares who owns
+  Mod+Shift+P. The kit declares its other entry in editor code. CM-T4 looks in
+  production `web/src` for the use of `show` on `useFramePalette()` or its
+  returned controller, including a callback forwarded by ref, or for a rendered
+  `CommandPalette` imported from `@kition/sdk/editor`. A menu label or an
+  unused import alone leaves the palette reported as unreachable. A kit's editor
+  test can exercise the row itself.
 - **CM-T2** "Export" means writing another format. "Save As" means the same
   format in another place and belongs to the host. "Save a Copy" writes the
   kit's own format and leaves the document where it is. An editor does not

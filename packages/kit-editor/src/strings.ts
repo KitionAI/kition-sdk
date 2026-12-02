@@ -4,6 +4,12 @@
  */
 export type Catalog = Record<string, string>
 
+/** Shared with the host connection, which can export before the editor mounts. */
+export const HOST_WRITE_CATALOGS = {
+  'en-US': { commonWriteMissingPath: 'The host did not write {path}.' },
+  'zh-CN': { commonWriteMissingPath: '宿主未写入 {path}。' },
+}
+
 export function createStrings(catalogs: Record<string, Catalog>, locale: string) {
   const chain = [locale, locale.split('-')[0], 'en-US'].map((tag) => catalogs[tag] ?? Object.entries(catalogs).find(([key]) => key.split('-')[0] === tag)?.[1]).filter((catalog): catalog is Catalog => Boolean(catalog))
   return (key: string, values?: Record<string, string | number>) => {

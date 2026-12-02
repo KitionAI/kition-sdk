@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-empty-export-destination
+feature: sdk.editor.export
+intent: A fallback host write must name the committed file before an export can show success. The person can retry a refused write from the same dialog.
+layer: gate
+dimension: function
+source: { kind: issue, from: "Layout export host write, kc-sdk10", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"

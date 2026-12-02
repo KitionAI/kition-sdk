@@ -1090,6 +1090,28 @@ describe('mountKit with files', () => {
     }
   })
 
+  it('passes a missing write destination to the editor without granting Show', async () => {
+    let kit!: KitSidePeer
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', () => ({ kit: { id: 'kit.test', version: '1' }, capabilities: [] }))
+    })
+    const revealExport = vi.fn(async () => true)
+    const connection = await mountKit(frame, {
+      origin: 'http://127.0.0.1:3000', host: { name: 'Test host', version: '1' },
+      document: { path: 'source.pdf', name: 'source.pdf' }, theme, locale: 'en-US', shortcuts: [],
+      handlers: handlers({ write: vi.fn().mockResolvedValue(null), revealExport }),
+    })
+    try {
+      const path = 'Copy.pdf'
+      expect(await kit.request('host/write', { path, mode: 'export', bytes: new ArrayBuffer(0) })).toBeNull()
+      await expect(kit.request('files/reveal', { path })).rejects.toMatchObject({ data: { reason: 'file-not-granted' } })
+      expect(revealExport).not.toHaveBeenCalled()
+    } finally {
+      connection.close()
+    }
+  })
+
   it('serves no files/* without the files option', async () => {
     let kit: KitSidePeer | null = null
     let capabilities: string[] = []

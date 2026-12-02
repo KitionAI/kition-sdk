@@ -173,7 +173,9 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   `data`, `base64`, `dataBase64`), named by `name` or the document's name and `extension`. The
   files go beside the document through KitFiles create and write when the host serves files,
   using the output MIME type or the manifest's MIME type for its extension. Other hosts use
-  `host.exportFile`. Choose… writes to the destination the person picks (the
+  `host.exportFile`. It resolves to the path the host actually wrote. A reply with
+  an empty or missing path leaves the dialog open with “The host did not write {path}.”
+  Choose… writes to the destination the person picks (the
   host's save dialog, or a folder when `perObject` is on; only when the host lists `files-pick`).
   The notice is "Exported {name}" or "Exported {count} files", with Show when the host lists
   `files-reveal`; a failure stays in the dialog. The last values are kept per kit. A kit without
@@ -203,7 +205,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   open threads) in the top bar when the engine answers `comment.list`, and Tessera's
   `CommentsPanel` on the right while it is on; `view.comments` run without parameters toggles it.
   Mod+Alt+M, the panel's New Comment and `comment.add` run without parameters (a context menu's
-  New Comment) open the panel with a new thread's field; sending it runs `comment.add` with
+  New Comment) normally open the panel with a new thread's field; sending it runs `comment.add` with
   `body` and no `anchor`, which is the selection. The threads are `comment.list`'s answer (`[{ id,
   anchor, resolved, orphaned?, comments: [{ id, author, name?, body, created, edited? }] }]` or
   `{ threads }`), read again when the threads or anchors may have changed; a thread with `orphaned: true`, or whose anchor
@@ -348,6 +350,10 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     kit's commands and its `kit:` menu rows' keys. `useFrameShortcuts().show()` opens the list of
     shortcuts from the kit's own Help row. A kit that keeps Mod+Shift+P opens the palette from
     its own menu or key with `useFramePalette()?.show()`. Both hooks return null outside the frame.
+    For a menu row inside the frame, read `const palette = useFramePalette()` in the
+    component and use `onSelect: () => palette?.show()`. CM-T4 recognizes this use
+    in editor source, including a ref that forwards it to the File menu. A Help row
+    that renders the SDK's `CommandPalette` also counts.
     The shortcut list shows the bindings that hold now (no command in
     `hiddenCommands`, none the host hides or denies). Print… and Properties… follow
     `hiddenCommands` too; `fileMenu({ hidden })` leaves their rows out.
@@ -357,6 +363,12 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     that changes for thread edits and changes to their anchors, including remote edits and undo.
     The frame coalesces reads during typing and waits for a drag to settle. A host that owns the
     comment UI can set `commentOptions.panel` to `false` to keep Mod+Alt+M for the kit.
+    To give New Comment to the host composer, supply `selectionAnchor` and
+    `onNew: (anchor) => host.service('comment.create', { anchor })` when the host
+    offers that service and owns the composer. Mod+Alt+M and a parameterless
+    `comment.add` then open it directly, even with `panel: false`. The panel's
+    New Comment button uses the same callback. A null selection does nothing.
+    Cancellation is quiet and other failures go through the editor's error reporter.
     The frame panel has the Kit UI id `panel:comments`. Put co-editing marks in
     `commentOptions.overlay` to draw them over the panel while open. `commentOptions` passes `filters`, `unreadIds`, `sort`, `searchable`, `people`,
     `renderReactions`, `renderMentions` and `onActivate` to Tessera's components, and `markers:

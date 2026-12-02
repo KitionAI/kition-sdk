@@ -26,7 +26,7 @@ export type CommentAnchor = KitCommentAnchor
 export type CommentsOptions = {
   /** A value from the kit's inspected state that changes when threads or anchors can change. */
   revisionKey?: string | number
-  /** Hide the frame's button, panel and New Comment binding when the kit or host owns them. */
+  /** Hide the frame's button and panel. With onNew the frame still binds New Comment. */
   panel?: boolean
   /** Drawn over the panel, for example for co-editors' selections in comment text. */
   overlay?: ReactNode
@@ -36,6 +36,8 @@ export type CommentsOptions = {
    * thread goes on the selection the engine knows (`comment.add` without `anchor`).
    */
   selectionAnchor?: () => CommentAnchor | null | Promise<CommentAnchor | null>
+  /** Open the host's new-comment composer directly with the current selectionAnchor. */
+  onNew?: (anchor: CommentAnchor) => void | Promise<unknown>
   /** The marker variant of an anchor (CM-C8): `pin` for points and objects (the default), `range` for text, `cell` for cells. */
   markerVariant?: (anchor: CommentAnchor) => CommentMarkerProps['variant']
   /** When a comment was written, for people; Tessera's `formatCommentTime` by default. */
@@ -89,7 +91,7 @@ export type CommentsController = {
   selected: string | null
   /** Selects a thread and shows its anchor (`comment.goto`). */
   select: (thread: string | null) => void
-  /** Starts a thread on the selection (CM-C7: New Comment, Mod+Alt+M): the panel opens with the new thread's field. */
+  /** Starts a thread on the selection (CM-C7) through onNew or the panel's new-thread field. */
   startNew: () => void
   /**
    * Why New Comment cannot start a thread here, or null: the engine's `comment.add` requires an
@@ -177,7 +179,9 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
   // `comment.add` that needs a place it cannot take from the selection (CM-C7).
   const addSchema = (editor.byId.get('comment.add')?.schema ?? {}) as Record<string, { required?: boolean }>
-  const newDisabledReason = canComment && addSchema.anchor?.required === true && !options.selectionAnchor ? t('commentNeedsPlace') : null
+  const newDisabledReason = canComment && (options.onNew || addSchema.anchor?.required === true) && !options.selectionAnchor ? t('commentNeedsPlace') : null
+  const newState = ui.state('command:comment.add')
+  const canStart = canComment && !newState.hidden && !newState.denied
 
   const [threads, setThreads] = useState<readonly CommentThreadData[]>(NO_THREADS)
   const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
@@ -265,20 +269,28 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     [editor, host, keeps, run, t],
   )
 
-  const startNew = useCallback(() => {
-    if (!canComment) return
+  const startNew = useCallback(async () => {
+    if (!canStart) return
     if (newDisabledReason) {
       toast.info(newDisabledReason)
       return
     }
-    setShown(true)
-    const known = latest.current.selectionAnchor?.()
-    // The field shows at once; the selection's label follows when the kit answers it.
-    setNewThread({})
-    void Promise.resolve(known).then((anchor) => {
+    const { onNew, selectionAnchor } = latest.current
+    try {
+      if (onNew) {
+        const anchor = await selectionAnchor?.()
+        if (anchor) await onNew(anchor)
+        return
+      }
+      setShown(true)
+      // The field shows at once; the selection's label follows when the kit answers it.
+      setNewThread({})
+      const anchor = await selectionAnchor?.()
       if (anchor) setNewThread((current) => (current ? (anchor as PanelAnchor) : current))
-    })
-  }, [canComment, newDisabledReason])
+    } catch (error) {
+      if (!cancelled(error)) editor.report(t('commandFailed'), error)
+    }
+  }, [canStart, editor, newDisabledReason, t])
 
   const reply = useCallback((thread: string, body: string) => run('comment.reply', { id: thread, body }), [run])
   const edit = useCallback((thread: string, comment: string, body: string) => run('comment.edit', { id: thread, comment, body }), [run])
@@ -296,7 +308,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       canComment,
       selected,
       onSelect: (thread) => select(thread),
-      ...(canComment && !newDisabledReason ? { onNew: startNew } : {}),
+      ...(canStart && !newDisabledReason ? { onNew: startNew } : {}),
       ...(options.canEdit ? { canEdit: options.canEdit } : {}),
       ...(options.canDelete ? { canDelete: options.canDelete } : {}),
       ...(options.threadActions ? { threadActions: options.threadActions } : {}),
@@ -324,7 +336,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, options.renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, options.renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(

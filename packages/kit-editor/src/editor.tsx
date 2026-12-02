@@ -13,7 +13,7 @@ import { CommandDialog, needsParams, type CommandDialogOptions } from './Command
 import { fileParams, pickFileParam, runWithFiles, type KitFileParam } from './fileParams'
 import { TextSink } from './TextSink'
 import type { KitWheelZoom } from './engine/KitCanvas'
-import { createStrings, type Catalog } from './strings'
+import { createStrings, HOST_WRITE_CATALOGS, type Catalog } from './strings'
 import type { Phrases } from './phrases'
 import { composingKey, isMac, type HostConnection } from './host'
 import type { useKitSession } from './useKitSession'
@@ -40,6 +40,7 @@ export type Strings = (key: string, values?: Record<string, string | number>) =>
 /** The shell's own strings; a kit's catalogs may override any of them. */
 export const KIT_UI_CATALOGS: Record<string, Catalog> = {
   'en-US': {
+    ...HOST_WRITE_CATALOGS['en-US'],
     undo: 'Undo',
     redo: 'Redo',
     askAgent: 'Ask Agent',
@@ -337,6 +338,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     factUnits: 'Units',
   },
   'zh-CN': {
+    ...HOST_WRITE_CATALOGS['zh-CN'],
     undo: '撤销',
     redo: '重做',
     askAgent: '询问 Agent',

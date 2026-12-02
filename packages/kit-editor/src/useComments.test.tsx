@@ -9,7 +9,7 @@ import { createStrings } from './strings'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import type { KitCommand } from './engine/kitModule'
-import { orphansOf, threadsOf, useFrameComments } from './useComments'
+import { orphansOf, threadsOf, useFrameComments, type CommentAnchor } from './useComments'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -229,6 +229,48 @@ describe('comments in the editor frame (CM-C)', () => {
 })
 
 describe('comment options of the kit', () => {
+  it.each([true, false])('opens a host composer on the current selection with panel=%s', async (panel) => {
+    const fake = fakeEditor({ commentAnchors: true, services: ['comment.create'] })
+    const selectionAnchor = vi.fn().mockResolvedValueOnce({ ids: ['p1'] }).mockResolvedValueOnce({ page: 's2' }).mockResolvedValueOnce(null)
+    const onNew = (anchor: CommentAnchor) => fake.editor.host.service('comment.create', { anchor })
+    render(<KitEditorProvider editor={fake.editor}>
+      <EditorFrame tabs={[]} commentOptions={{ panel, selectionAnchor, onNew }}><Markers /></EditorFrame>
+    </KitEditorProvider>)
+    const open = vi.mocked(fake.editor.opens).mock.calls.find(([id]) => id === 'comment.add')?.[1]
+    expect(open).toBeTypeOf('function')
+    await act(async () => open!())
+    const key = () => act(async () => {
+      document.querySelector('.kui-app')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true, bubbles: true }))
+    })
+    await key()
+    await key()
+    expect(selectionAnchor).toHaveBeenCalledTimes(3)
+    expect(fake.hostService.mock.calls).toEqual([['comment.create', { anchor: { ids: ['p1'] } }], ['comment.create', { anchor: { page: 's2' } }]])
+    expect(byTestId('k-comments-panel')).toBeNull()
+    expect(fake.run).not.toHaveBeenCalled()
+  })
+
+  it('dismisses a cancelled new composer and reports a real failure once', async () => {
+    const fake = fakeEditor({ list: [] })
+    const error = new Error('Could not open the composer')
+    const onNew = vi.fn().mockRejectedValueOnce({ data: { reason: 'cancelled' } }).mockRejectedValueOnce(error)
+    render(<KitEditorProvider editor={fake.editor}>
+      <EditorFrame tabs={[]} commentOptions={{ selectionAnchor: () => ({ page: 's1' }), onNew }}><Markers /></EditorFrame>
+    </KitEditorProvider>)
+    click(byTestId('k-comments'))
+    const newRow = [...byTestId('k-comments-panel')!.querySelectorAll('button')].find((item) => item.textContent === 'New Comment')
+    expect(newRow).toBeDefined()
+    click(newRow!)
+    await flush()
+    expect(onNew).toHaveBeenCalledTimes(1)
+    expect(fake.editor.report).not.toHaveBeenCalled()
+    click(newRow!)
+    await flush()
+    expect(vi.mocked(fake.editor.report).mock.calls).toEqual([['The command failed', error]])
+    expect(byTestId('k-comments-panel')?.querySelector('textarea')).toBeNull()
+    expect(fake.run).not.toHaveBeenCalled()
+  })
+
   it('passes the kit policy through, and disables New Comment with a reason when comment.add needs a place nobody gives', async () => {
     const needsPlace = COMMENT_COMMANDS.map((item) => (item.id === 'comment.add' ? command('comment.add', { body: { type: 'string' }, anchor: { type: 'json', required: true } }) : item))
     const fake = fakeEditor({ commands: needsPlace })

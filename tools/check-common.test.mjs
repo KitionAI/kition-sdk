@@ -124,6 +124,30 @@ describe('check-common', () => {
     expect(messages).toContain('Find… has no key and no other entry in this kit: a person cannot reach it')
   })
 
+  it.each([
+    ['inline hook', 'const row = { onSelect: () => useFramePalette()?.show() }'],
+    ['menu callback', 'const commands = useFramePalette(); const row = { onSelect: commands?.show }'],
+    ['forwarded action', 'const palette = useFramePalette(); useImperativeHandle(ref, () => ({ show: () => palette?.show() }))'],
+    ['palette dialog', 'function Dialog() { return <CommandPalette onClose={close} /> }'],
+  ])('recognizes a palette entry in editor source (%s)', async (_, source) => {
+    const dir = kit({ manifest: { ui: { keys: ['Cmd+Shift+P'] } }, files: {
+      'web/src/Commands.tsx': "import { CommandPalette, useFramePalette } from '@kition/sdk/editor'\n" + source,
+    } })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-T4').messages).toEqual([
+      "Cmd+Shift+P is the kit's kit:Cmd+Shift+P (every platform): the command palette has no key in this kit",
+    ])
+  })
+
+  it('still reports a missing palette entry for unused hooks, examples and tests', async () => {
+    const dir = kit({ commands: [...BASE, { ...command('change.track'), shortcut: 'Cmd+Shift+P' }], files: {
+      'web/src/App.tsx': "import { CommandPalette, useFramePalette } from '@kition/sdk/editor'\nconst p = useFramePalette(); other.show(); // p.show()\nconst help = '<CommandPalette />'",
+      'web/src/App.test.tsx': 'const p = useFramePalette(); p.show()',
+    } })
+    const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-T4').messages).toContain('The command palette has no key and no other entry in this kit: a person cannot reach it')
+  })
+
   it('leaves a product of its own alone, still flags a fixed copy, reads ui.keys, warns on quality and default authors (round 7)', async () => {
     const dir = kit({
       manifest: { commonOwn: [{ command: 'file.exportFrame', reason: 'Puts a frame into the project' }, { command: 'file.exportPng', reason: 'Quick' }], ui: { keys: [{ key: 'Cmd+Shift+P', platform: 'mac' }] } },

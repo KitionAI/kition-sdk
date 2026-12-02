@@ -504,7 +504,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
     }
     peer.handle('host/write', async (params) => {
       const written = await handlers.write(params)
-      if (params.mode === 'export' && capabilities.includes('files-reveal')) exportedPaths.add(written.path)
+      if (params.mode === 'export' && capabilities.includes('files-reveal') && typeof written?.path === 'string' && written.path.trim()) exportedPaths.add(written.path)
       return written
     })
     peer.handle('host/pick', (params) => (handlers.pick ? handlers.pick(params) : unsupported('host/pick')))

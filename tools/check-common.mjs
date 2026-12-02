@@ -151,14 +151,14 @@ export function cededSharedKeys(commands, own = []) {
  * The shared actions a kit leaves with no entry at all (CM-T4): every default key ceded and no
  * other way in. The frame gives Export… its button, New Comment the panel's button, Find Next and
  * Find Previous Enter and Shift+Enter in the bar, and zoom the status bar's control; the palette
- * has only its key; Find… and Replace… have a menu row when the command has a menu path.
+ * can be opened by the kit's editor. Find… and Replace… have a menu row when the command has a menu path.
  */
-export function unreachableActions(commands, ceded) {
+export function unreachableActions(commands, ceded, paletteEntry = false) {
   const keysOf = (label) => SHARED_KEYS.filter((key) => key.label === label)
   const allCeded = (label) => keysOf(label).every((key) => ceded.some((item) => item.shortcut === (key.offMac ? 'Ctrl+H' : key.shortcut)))
   const hasRow = (id) => commands.some((command) => command.id === id && Array.isArray(command.menu) && command.menu.length > 0)
   const out = []
-  if (allCeded('the command palette')) out.push('The command palette')
+  if (allCeded('the command palette') && !paletteEntry) out.push('The command palette')
   if (commands.some((command) => command.id === 'edit.find') && allCeded('Find…') && !hasRow('edit.find')) out.push('Find…')
   if (commands.some((command) => command.id === 'edit.replace') && allCeded('Replace…') && !hasRow('edit.replace')) out.push('Replace…')
   return out
@@ -292,6 +292,27 @@ function ownClipboardRows(repo) {
     const text = fs.readFileSync(file, 'utf8')
     if (!/<ContextMenu\b/.test(text) || /\bclipboardItems\(/.test(text)) return
     if (/['"`](edit\.(cut|copy|paste))['"`]|label=\{?['"`](Cut|Copy|Paste)['"`]/.test(text)) found.push(`web/src/${relative}`)
+  })
+  return found
+}
+
+/** CM-T4 counts the palette opener the kit wires in editor source, including one forwarded to a menu by ref. */
+function hasPaletteEntry(repo) {
+  let found = false
+  walk(path.join(repo, 'web', 'src'), (file) => {
+    if (found) return
+    const source = fs.readFileSync(file, 'utf8')
+    if (!source.includes('useFramePalette') && !source.includes('CommandPalette')) return
+    // Ignore examples in comments and strings. Keep the SDK import's module name for JSX below.
+    const code = source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+      (token) => /^['"]@kition\/sdk\/editor['"]$/.test(token) ? token : ' ')
+    if (/\buseFramePalette\s*\(\s*\)\s*\??\.\s*show\b/.test(code)
+      || (/<CommandPalette\b/.test(code) && /\bimport\s*\{[^}]*\bCommandPalette\b[^}]*\}\s*from\s*['"]@kition\/sdk\/editor['"]/.test(code))) {
+      found = true
+      return
+    }
+    const controllers = new Set([...code.matchAll(/\b(?:const|let)\s+([\w$]+)\s*=\s*useFramePalette\s*\(\s*\)/g)].map((match) => match[1]))
+    found = [...code.matchAll(/([\w$]+)\s*\??\.\s*show\b/g)].some((match) => controllers.has(match[1]))
   })
   return found
 }
@@ -478,7 +499,8 @@ export async function checkCommon(repo, options = {}) {
     const ceded = cededSharedKeys(commands, Array.isArray(manifest.ui?.keys) ? manifest.ui.keys : [])
     note('CM-T4', ceded.length ? 'info' : 'pass')
     for (const key of ceded) note('CM-T4', 'info', `${key.shortcut} is the kit's ${key.command} (${key.platforms}): ${key.label} has no key in this kit`)
-    for (const label of unreachableActions(commands, ceded)) note('CM-T4', 'info', `${label} has no key and no other entry in this kit: a person cannot reach it`)
+    const paletteEntry = ceded.some((key) => key.label === 'the command palette') && hasPaletteEntry(repo)
+    for (const label of unreachableActions(commands, ceded, paletteEntry)) note('CM-T4', 'info', `${label} has no key and no other entry in this kit: a person cannot reach it`)
   }
 
   // CM3: no kit-local copy of a shared component (each under the rule of its action).

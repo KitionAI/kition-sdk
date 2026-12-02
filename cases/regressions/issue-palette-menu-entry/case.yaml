@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-palette-menu-entry
+feature: sdk.common.checker
+intent: CM-T4 recognizes an editor palette opener while reporting which kit command owns its default shortcut.
+layer: gate
+dimension: function
+source: { kind: issue, from: "Doc File and Layout Help palette rows, kc-sdk10", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/check-common.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"

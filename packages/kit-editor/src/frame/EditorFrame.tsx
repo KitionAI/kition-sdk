@@ -399,7 +399,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const comments = useComments(commentOptions)
   const commentsAvailable = comments.available
   const { startNew, toggle: toggleComments } = comments
-  const startsComments = commentsAvailable && comments.canComment
+  const startsComments = (commentsAvailable || Boolean(commentOptions?.onNew)) && comments.canComment
   useEffect(() => (commentsAvailable ? opens?.('view.comments', toggleComments) : undefined), [commentsAvailable, opens, toggleComments])
   useEffect(() => (startsComments ? opens?.('comment.add', startNew) : undefined), [opens, startNew, startsComments])
   // Find (CM-S7), Properties (CM-S10), the command palette and the list of shortcuts (CM-S8).

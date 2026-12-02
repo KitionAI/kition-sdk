@@ -38,6 +38,7 @@ import { createHostActionsClient, type KitHostActionsClient } from './hostAction
 import { parseUiConfig } from './uiConfig'
 import { createUiStore, type UiStore } from './uiStore'
 import { kitPresence } from './presence'
+import { createStrings, HOST_WRITE_CATALOGS } from './strings'
 import type { KitUiDeclaration } from './uiCatalog'
 
 export type { InitializeParams, KitTheme }
@@ -320,7 +321,12 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             notify: (notice) => peer.notify('host/notify', notice),
             exportFile: async (path, bytes) => {
               const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-              return (await peer.request('host/write', { path, bytes: copy, mode: 'export' }, { transfer: true })).path
+              const result = await peer.request('host/write', { path, bytes: copy, mode: 'export' }, { transfer: true })
+              if (typeof result?.path !== 'string' || !result.path.trim()) {
+                const t = createStrings(HOST_WRITE_CATALOGS, document.documentElement.lang)
+                throw new Error(t('commonWriteMissingPath', { path }))
+              }
+              return result.path
             },
             openAgent: async (prompt) => {
               await peer.request('host/openAgent', prompt ? { prompt } : {})

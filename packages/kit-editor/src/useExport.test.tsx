@@ -3,12 +3,13 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from '@kition/tessera/ui'
+import { KIT_UI_PROTOCOL, KitPeer, type HostPeer } from '@kition/kit-ui-protocol'
 import { KIT_UI_CATALOGS, KitEditorProvider, useKitEditorState, type KitEditor, type KitSession } from './editor'
 import { EditorFrame } from './frame/EditorFrame'
 import { createStrings } from './strings'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
-import type { HostConnection } from './host'
+import { connectHost, type HostConnection } from './host'
 import type { KitCommand } from './engine/kitModule'
 import { exportFields, exportParams, exportedFiles, parameterFormats, useExport as useExportHook, type ExportOptions } from './useExport'
 import { fileMenu } from './fileMenu'
@@ -217,6 +218,44 @@ describe('the export dialog in the editor frame (CM-F)', () => {
     expect(show).toBeDefined()
     click(show!)
     expect((fake.editor.host.kitFiles as unknown as { reveal: ReturnType<typeof vi.fn> }).reveal).toHaveBeenCalledWith({ path: 'plans/Plan.png' })
+  })
+
+  it('refuses an export when host/write names no file, then uses the committed name on retry', async () => {
+    const fake = fakeEditor({ capabilities: ['files-reveal'] })
+    const channel = new MessageChannel()
+    const peer = new KitPeer(channel.port1, 'h') as HostPeer
+    const connecting = connectHost(fake.editor.host.kit)
+    window.dispatchEvent(new MessageEvent('message', { source: window, data: { kitionKitUi: 1, protocol: KIT_UI_PROTOCOL }, ports: [channel.port2] }))
+    const ready = peer.request('ui/initialize', {
+      protocol: KIT_UI_PROTOCOL, host: { name: 'host', version: '1' },
+      document: { path: 'plans/Plan.kboard', name: 'Plan.kboard' },
+      theme: { colorScheme: 'light', tokens: {} }, locale: 'en-US', shortcuts: [], capabilities: ['files-reveal'],
+    })
+    const connection = await connecting
+    connection.opened()
+    await ready
+    try {
+      fake.editor.host.exportFile = connection.exportFile
+      let answer: unknown
+      peer.handle('host/write', () => answer as { path: string; version: string })
+      render(frame(fake.editor))
+      click(byTestId('k-export'))
+      for (answer of [{ path: '' }, {}, null, { path: '   ' }, { path: 7 }]) {
+        click(byTestId('k-export-dialog-export'))
+        await flush()
+        expect(byTestId('k-export-dialog-error')?.textContent).toBe('Export failed: The host did not write plans/Plan.png.')
+        expect(document.body.textContent).not.toContain('Exported')
+        expect(document.body.textContent).not.toContain('Show')
+      }
+      answer = { path: 'plans/Plan 2.png', version: 'v1' }
+      click(byTestId('k-export-dialog-export'))
+      await flush()
+      expect(byTestId('k-export-dialog')).toBeNull()
+      expect(document.body.textContent).toContain('Exported Plan 2.png')
+    } finally {
+      connection.close()
+      peer.close()
+    }
   })
 
   it('keeps the dialog and its values open on a failure (CM-F12)', async () => {
