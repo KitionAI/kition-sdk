@@ -148,14 +148,15 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   unknown, allowed to comment unless `readOnly`, and others' threads as
   writable.
 - `document.permissions`, when present, is
-  `{ download, export, share }`: what the person may take out of the
+  `{ download, export, share, copy? }`: what the person may take out of the
   document, from the host's open token ([managed-collab.md](../managed-collab.md)
   OT5). A kit hides its Download, Export and Print (`export`), and Share
-  controls whose flag is not `true`. Absent, all are allowed. These are
-  display permissions; the host enforces them for the bytes it serves.
+  controls whose flag is not `true`. Copy is allowed unless explicitly `false` (UI-K9).
+  When the permissions object is absent, all are allowed. The host
+  enforces access to the bytes it serves.
 - `document.watermark`, when present, is `{ text }` (at
-  most 256 characters, no control characters): the kit draws it faint and
-  repeated over its canvas, in every mode, previews and prints included.
+  most 256 characters, no control characters). The shell draws the text faintly and repeatedly
+  over the document in every mode, including previews and shell print jobs (UI-K9).
   `null` or absent: none. kit-editor's `HostConnection` has both, checked
   (`permissions`, `watermark`; `@kition/sdk/protocol`'s
   `parseDocumentPermissions` and `parseWatermark`).
@@ -489,7 +490,8 @@ for the host's locales; it falls back to `en-US`.
   panels, and `ai/run` (`-32000`, `error.data` `{ reason: "read-only",
   command, step? }`). `ai/commands` lists the commands that edit with
   `enabled: false`. Viewing still works: zooming, scrolling, moving between
-  pages, selecting and copying, and playback. Canvas tools follow their role
+  pages, selecting, copying when permitted, and playback. The shell draws the
+  engine’s selection outline in read-only mode, without editing handles. Canvas tools follow their role
   ([`KitPointer 1.0`](../sets/pointer.md) PT2): tools
   that do not change the document (`select`, `text-select`, `hand`, `zoom`,
   and `custom` tools declared `mutates: false`) keep working, in canvas and
@@ -519,6 +521,17 @@ for the host's locales; it falls back to `en-US`.
   address with `host/openUrl` (section 7i), and writes files only through
   `host/write` and `files/*`; a host MAY frame kits without
   `allow-popups`, `allow-downloads`, and `allow-top-navigation`.
+
+- **UI-K9** The shell draws the host watermark as a repeated, rotated, theme-aware overlay
+  over the document area in every mode and on every page of its print job. Input passes
+  through the overlay. The mark deters redistribution and leaves the original file intact.
+  The shell hides and refuses withheld download, export
+  and print actions, including their keyboard shortcuts. A host MUST refuse restricted
+  export and print requests on its receiving port. With `copy: false`, the connected frame
+  captures copy, cut and drag-out of document content, removes its Copy and Cut commands and
+  refuses clipboard writes. Native editing in shell fields still works. Screenshots remain
+  possible, and the host's agent port retains its document access. When the host hides every
+  panel, the frame allocates no space for the panel slots.
 
 ## 6. Host obligations
 

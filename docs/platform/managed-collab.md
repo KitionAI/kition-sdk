@@ -57,7 +57,7 @@ never re-serialize, so key order is the signer's (signers in the SDK sort keys).
 | `version` | string, 1..128 | The host content revision this session opens |
 | `doc_key` | string, 1..128, `[A-Za-z0-9._-]` | The co-editing generation (section 1.3) |
 | `perms` | object | `{ edit, comment, download, share, export }`, all booleans |
-| `watermark` | `null` or `{ text }`, text ≤ 256 | What the kit host draws over the editor |
+| `watermark` | `null` or `{ text }`, text ≤ 256 | Text the shared shell draws over the document |
 | `iat`, `exp` | seconds | `exp - iat` in 1..3600; `iat` at most 60 s ahead |
 | `jti` | string, optional | For the host's own audit |
 
@@ -100,10 +100,8 @@ Rules:
   built into the host takes revocations in-process (`App::revoke_open`, for the server a host
   runs itself); the call answers how many connections closed.
 - **OT5** Download, export, share and watermark are *display* permissions the
-  kit host enforces in its UI (hiding Export, Print, Download, the share
-  button; drawing the watermark). They are not a security boundary against a
-  person who can read the document; the host's own HTTP routes enforce them
-  for bytes it serves.
+  host passes to the kit. The shared shell draws the watermark and hides withheld
+  actions. The host enforces access to the bytes it serves on its own HTTP routes.
 
 ### 1.2 Libraries
 

@@ -113,6 +113,7 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 | `locale` | `string`, optional | A BCP 47 tag; the browser's language by default |
 | `theme` | `EmbedTheme`, optional | Light with the default tokens by default |
 | `permissions` | `EmbedPermissions`, optional | `{ mode: 'edit' }` by default. The stricter of it and `identity.permissions` applies |
+| `display` | `EmbedDisplay`, optional | The document watermark and its download, export (including print), share and copy permissions (EM33). Copy defaults to allowed. |
 | `ui` | `EmbedUi`, optional (1.1) | What the kit's editor shows and allows; everything by default |
 | `timeoutMs` | `number`, optional | How long the kit may take to open the document; two minutes by default |
 | `model` | `boolean`, optional | Lets the page edit the document through the object model (`editor.modelPort()`, `@kition/sdk/script`): the kit keeps a replica, in memory when `storage` has no `replica` store |
@@ -299,7 +300,7 @@ extension. It rejects with `EmbedError` `unsupported-file` when none does.
 | `storage` | `EmbedViewerStorage`: `{ read, stamp }` | `read` and `stamp` as in `StorageProvider`; nothing is written |
 | `identity` | `IdentityProvider`, optional | Who the person is (the principal of the agent's reads) |
 | `locale`, `theme`, `timeoutMs` | optional | As in `EmbedOptions` |
-| `display` | `EmbedDisplay`, optional | What the person may take out of the document (`permissions: { download, export, share }`, `export` covering Print) and the watermark the kit draws (`watermark: { text }`) |
+| `display` | `EmbedDisplay`, optional | What the person may take out of the document (`permissions: { download, export, share, copy? }`, `export` covering Print and `copy` defaulting to allowed) and the watermark the shell draws (`watermark: { text }`) |
 
 | `EmbedViewer` member | Meaning |
 | --- | --- |
@@ -454,6 +455,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self';
   packages from the page's origin. `allow-forms` (1.1) lets the kit's forms
   submit (kit-editor's comment composer is one); without
   `allow-top-navigation` they can only reach the frame itself.
+  With `download: false`, the embed removes `allow-downloads`. With `copy: false`,
+  the frame policy sets `clipboard-write 'none'` (EM33).
   `KitEmbed 1.5` (EM4) drops `allow-downloads` and `allow-popups`, because
   kits never open windows or start downloads (UI-K8); this release still
   grants them, and the next one removes them.

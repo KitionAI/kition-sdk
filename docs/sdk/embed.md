@@ -76,8 +76,8 @@ const editor = await KitionEmbed.mount(element, {
 - For pages that only preview files, `KitionViewer.mount` is the short form: view mode and no
   toolbar are fixed, its storage needs only `read` and `stamp`, and its handle has no `save`,
   draft or commands ([viewer.md](viewer.md)).
-- In a viewer that `KitionEmbed.mount` opened, an export still becomes a new file through
-  `storage.create` when you give it; `KitionViewer` gives the kit none, so nothing is written.
+- An allowed export in `KitionEmbed.mount` can create a file through `storage.create`.
+  `KitionViewer` supplies read-only storage.
 - The chat is your page's: a panel next to the viewer, your model on your server. The agent port
   gives that model the document: `<prefix>_inspect` (the document as JSON and a picture of it),
   and, where the kit offers them, `<prefix>_query` (its objects) and `<prefix>_check` (what the
@@ -89,6 +89,17 @@ const editor = await KitionEmbed.mount(element, {
   it can load objects or run one reading command followed by loads. Reads use the open document
   without saving or opening a draft. Writes and commands without a read declaration answer
   `read-only`, including when the agent asks for a draft.
+
+### Display permissions
+
+Pass `display: { permissions: { download: false, export: false, share: false, copy: false },
+watermark: { text: 'Reader · Confidential' } }` to either mount. Export includes print. Copy
+defaults to allowed. With it off, the connected frame blocks clipboard writes, copy, cut and
+drag-out of document content. Users can still edit the shell’s search text, take screenshots,
+and ask the host’s assistant to read the attachment. The repeated watermark is a deterrent
+drawn on the page and included in the shell’s print job. Protect the original file at the host’s storage endpoint.
+
+Use `ui: { panels: [] }` on an embed to reclaim the space of both panel columns.
 
 Example: [examples/viewer-chat](../../examples/viewer-chat) is a page with attachments, a viewer
 and a chat panel; its server relays the assistant to the open viewer.

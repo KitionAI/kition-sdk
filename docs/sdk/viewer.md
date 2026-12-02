@@ -54,23 +54,33 @@ try {
 
 ### What a viewer may take out
 
-`display` says what the person may take out of the document and the watermark the kit draws. A
-contract previewed with a watermark and no download, export or print:
+Use `display` to mark a contract with the reader’s name and withhold download, export, print and copy.
 
 ```ts
 await KitionViewer.mount(element, {
   file, kits, storage,
   display: {
-    permissions: { download: false, export: false, share: false }, // export covers Print too
+    permissions: { download: false, export: false, share: false, copy: false },
     watermark: { text: `${user.name} · Confidential` },
   },
 })
 ```
 
-These are display permissions: the kit hides the controls, and does not stop a person who can
-read the document from copying it. The kits do not all honour them yet: of the kits tested below,
-none draws the watermark, and Note still offers its exports in a viewer (the viewer still writes
-no file from them).
+The shell draws the watermark over the document in every mode and repeats it on every page
+sent to the host printer. The mark is a visual deterrent. Anyone with the original file
+still has its unmarked bytes. Enforce access in your storage and download endpoints.
+If the shell cannot mark a print PDF, it reports a print failure and withholds the job.
+
+| Setting | Effect |
+| --- | --- |
+| `export: false` | Removes the shell’s export and print commands and shortcuts. The host refuses export writes and print requests. |
+| `download: false` | Removes the frame’s browser download grant and the shell’s download and Save a Copy commands. |
+| `copy: false` | Blocks copying, cutting and dragging content out of the frame, including clipboard writes by the connected kit. The shell’s search field still supports native text editing. Omit `copy` to allow it. |
+
+A reader can still take screenshots. The host’s assistant can still read through the agent port.
+A read-only canvas can show the engine’s selection outline without edit handles. With
+`KitionEmbed.mount`, `ui.panels: []` gives the panel columns’ space back to the document.
+Kits acquire these shell behaviors when their editor package is rebuilt with the updated shell.
 
 ## The files it opens
 

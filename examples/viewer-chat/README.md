@@ -9,6 +9,12 @@ pnpm example:viewer        # builds @kition/sdk/embed, then serves http://127.0.
 pnpm test:viewer:e2e       # the end-to-end test, in Chromium
 ```
 
+Select **Restricted preview** to remount the attachment with a reader watermark and withhold
+download, export, print and copy. The assistant can still read the open file. The page also
+hides its fallback download for unsupported files. The example checks the settings sent to
+the installed kit. Rendering the mark and enforcing the in-frame controls require a kit built
+with the updated shared shell.
+
 The kit packages come from `KITION_KITS_DIR`, by default the sibling Kition checkout's
 `public/kits` (`<kit>-ui/` folders). Without it, fetch the five this page opens from npm:
 

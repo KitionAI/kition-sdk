@@ -6,7 +6,7 @@ For integrators who put a kit's editor into their own web page, with their own s
 the page brings its storage and identity, the embed is the Kit UI protocol
 ([ui-protocol.md](../reference/ui-protocol.md)) host. The reference implementation is
 `@kition/sdk/embed`, which serves `KitEmbed 1.3` and, of the later
-versions, EM25's opening, EM28, EM29, EM30, EM31 and EM32; [the embed reference](../reference/embed.md)
+versions, EM25's opening, EM28, EM29, EM30, EM31, EM32 and EM33; [the embed reference](../reference/embed.md)
 documents it member by member, with every option, provider member, editor
 member, and event and its TypeScript type. EM1 to EM5 are `KitEmbed 1.0`; `KitEmbed 1.1` adds EM7 to
 EM12, `KitEmbed 1.2` adds EM13 and EM14, `KitEmbed 1.3` adds
@@ -290,6 +290,15 @@ unchanged with a newer embed.
   any mode no `changed` that repeats the last one. There is no switch from
   viewing to editing in place: a page that lets the person edit mounts
   again with the mode they may have.
+
+- **EM33** A page MAY pass `display.permissions` and `display.watermark` to either mount.
+  The embed sends them as `document.permissions` and `document.watermark` (UI-K9).
+  `copy` is optional and defaults to allowed. The shell draws the watermark over the
+  document. `export: false` withholds export and print in the shell and on the host port.
+  `download: false` removes the browser download grant. `copy: false` removes the clipboard
+  write grant and blocks document copy, cut and drag-out in the connected shell. The
+  host’s assistant retains access through its agent port. An empty `ui.panels` list hides
+  both panel slots from the first frame.
 
 `commands` stays the quick automation surface; the object model reaches an
 embedded editor through `modelPort` and `document` ([`KitObjectModel 1.0`](object-model.md)).
