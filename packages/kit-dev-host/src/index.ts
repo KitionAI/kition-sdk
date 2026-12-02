@@ -235,6 +235,8 @@ export type DevHost = {
   grants: KitFileGrant[]
   /** Every `files/*` request the editor sent, as it sent it. */
   fileRequests: Array<{ method: string; params: unknown }>
+  /** File names requested by host/write (export mode) and files/create, before the host chooses a destination. */
+  exportNames: string[]
   /** Every print: its title and the PDF's size. `printAnswer` is what the print dialog answers. */
   prints: Array<{ title: string; size: number }>
   printAnswer: boolean
@@ -365,6 +367,7 @@ export function startDevHost(options: DevHostOptions = {}) {
   const pickParam = search.get('pick')
   const pickMode: 'chooser' | 'first' = pickParam === 'chooser' || pickParam === 'first' ? pickParam : (options.pick ?? (navigator.webdriver ? 'first' : 'chooser'))
   const hostPickAnswers: ScriptedHostPick[] = []
+  const exportNames: string[] = []
   const hostPicks: Array<{ purpose: string; accept: string[] }> = []
   const frame = document.getElementById('kit') as HTMLIFrameElement
   const status = document.getElementById('status') as HTMLElement
@@ -536,6 +539,7 @@ export function startDevHost(options: DevHostOptions = {}) {
           },
           stamp: ({ path: wanted }) => ({ version: files.has(wanted) ? String(files.get(wanted)!.version) : null }),
           write: ({ path: wanted, bytes, mode }) => {
+            if (mode === 'export') exportNames.push(wanted.split('/').pop() ?? wanted)
             let target = wanted
             if (mode !== 'save') for (let number = 2; files.has(target); number += 1) target = wanted.replace(/(\.[^./]+)?$/, ` ${number}$1`)
             const version = (files.get(target)?.version ?? 0) + 1
@@ -634,7 +638,10 @@ export function startDevHost(options: DevHostOptions = {}) {
                 },
                 openDocument: (opened: KitOpenedDocument) => openDocument(opened),
                 log: (grant: KitFileGrant) => void grants.push(grant),
-                trace: (method: string, params: unknown) => void fileRequests.push({ method, params }),
+                trace: (method: string, params: unknown) => {
+                  fileRequests.push({ method, params })
+                  if (method === 'files/create') exportNames.push((params as { suggestedName: string }).suggestedName)
+                },
               },
             }
           : {}),
@@ -744,6 +751,7 @@ export function startDevHost(options: DevHostOptions = {}) {
     folders,
     scriptHostPick: (...answers) => void hostPickAnswers.push(...answers),
     hostPicks,
+    exportNames,
     scriptPick: (...answers) => void picks.push(...answers),
     grants,
     fileRequests,

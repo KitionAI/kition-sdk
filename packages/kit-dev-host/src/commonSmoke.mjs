@@ -19,7 +19,7 @@
 // - status-bar (CM-S3): the frame's status bar is there.
 // - export-button, export-key, export-dialog (CM-F7 to CM-F9): with `exports`, the top bar has the
 //   export button, Mod+Shift+E opens the export dialog, it offers `exports` formats, Cancel comes
-//   before Export, and Escape closes it; without, there is no export button.
+//   before Export and a typed file name reaches the host. Without exports there is no export button.
 // - file-menu (CM-S1): the File menu's shared rows are in the order of CM-S1.
 // - comments-button, comments-key (CM-C7, CM-C10): with `comments`, the top bar has the comments
 //   button and Mod+Alt+M opens the comments panel with a new thread's field.
@@ -88,6 +88,27 @@ async function shows(frame, selector, timeout = 2000) {
   }
 }
 
+/** Exercise the file name through the export button and inspect the requests received by the host. */
+async function checkExportName(frame, dialog) {
+  const input = dialog.locator('input[data-testid$="-export-dialog-file-name"]')
+  if (!(await input.isVisible())) return { ok: false, detail: 'missing file name field' }
+  const extension = await input.evaluate(element => {
+    const id = element.getAttribute('aria-describedby')?.split(' ')[0]
+    return id ? element.ownerDocument.getElementById(id)?.textContent : null
+  })
+  const page = frame.page?.() ?? frame
+  const before = await page.evaluate(() => window.devHost?.exportNames?.length)
+  if (before === undefined) return { ok: false, detail: 'the host did not expose export requests' }
+  const stem = 'Common export'
+  await input.fill(stem)
+  await dialog.locator('[data-testid$="-export-dialog-export"]').click()
+  await dialog.waitFor({ state: 'hidden', timeout: 30000 })
+  const names = await page.evaluate(start => window.devHost.exportNames.slice(start), before)
+  const expected = stem + extension
+  const ok = names.length === 1 ? names[0] === expected : names.length > 1 && names.every(name => name.startsWith(stem) && /^[. _-]/.test(name.slice(stem.length)))
+  return { ok, detail: `typed ${expected}, host received ${names.join(', ') || 'no file name'}` }
+}
+
 /**
  * Runs the checks on the editor in `frame` (a Playwright Frame or Page); answers each step.
  * @param {any} frame
@@ -129,14 +150,17 @@ export async function checkCommonEditor(frame, expect = {}) {
     if (opened) {
       const dialog = frame.locator('[data-testid$="-export-dialog"]').first()
       const formats = await dialog.locator('[data-testid$="-export-dialog-format"] button, [data-testid$="-export-dialog-format"] option').count()
-      step('export-dialog', formats === expect.exports, `CM-F4: ${formats} formats offered, ${expect.exports} in exports`)
       const order = await dialog.evaluate((element) => {
         const cancel = element.querySelector('[data-testid$="-export-dialog-cancel"]')
         const exporting = element.querySelector('[data-testid$="-export-dialog-export"]')
         return cancel && exporting ? Boolean(cancel.compareDocumentPosition(exporting) & Node.DOCUMENT_POSITION_FOLLOWING) : false
       })
+      const name = await checkExportName(frame, dialog).catch(error => ({ ok: false, detail: String(error) }))
+      step('export-dialog', formats === expect.exports && name.ok, `CM-F4, CM-F11: ${formats} formats offered, ${expect.exports} in exports; ${name.detail}`)
       step('export-buttons', order, 'CM-F8, CM-S5: Cancel comes before Export')
-      await frame.locator('[data-testid$="-export-dialog-cancel"]').first().click()
+      if (await dialog.isVisible()) await dialog.locator('[data-testid$="-export-dialog-cancel"]').click()
+    } else {
+      step('export-dialog', false, 'CM-F7: the export dialog did not open')
     }
   } else {
     step('export-button', (await exportButton.count()) === 0, 'CM-F9: no export button without exports')

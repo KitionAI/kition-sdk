@@ -64,7 +64,9 @@ export type ExportOptions = {
    * Values per format, applied when the person picks that format for the parameters it has no
    * value for; and a choice value the new format's field does not offer goes back to its default.
    */
-  formatDefaults?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  formatDefaults?: ExportDialogProps['formatDefaults']
+  /** Named sizes for the combined width and height control. */
+  sizePresets?: Extract<ExportField, { kind: 'size' }>['presets']
   /** A picture of the result for the values (with its pixel and byte size), beside the rows. */
   preview?: (value: ExportValue, scope: string | undefined) => ExportPreview | undefined
   /**
@@ -109,28 +111,36 @@ const humanize = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').r
  * dialog can draw, in the schema's order, limited to the formats of `exports`. `dpi` without
  * `scale` shows as the scale row (with `ppi`), and `scale` written as `dpi` on export.
  */
-export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, options: { formats: readonly string[]; overrides?: Readonly<Record<string, Partial<ExportField> | null>>; ppi?: number; phrase?: (english: string) => string }): ExportField[] {
+export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, options: { formats: readonly string[]; overrides?: Readonly<Record<string, Partial<ExportField> | null>>; sizePresets?: ExportOptions['sizePresets']; ppi?: number; phrase?: (english: string) => string }): ExportField[] {
   const schema = (command?.schema ?? {}) as Record<string, SchemaNode>
   const phrase = options.phrase ?? ((english: string) => english)
   const fields: ExportField[] = []
   const numeric = (node: SchemaNode | undefined) => node?.type === 'number' || node?.type === 'integer'
   // `width` and `height` together are one size field, its two values linked (Tessera's `size`).
-  const sized = numeric(schema.width) && numeric(schema.height)
+  const appliesTo = (node: SchemaNode | undefined, format: string) => parameterFormats(node?.description)?.includes(format) ?? true
+  const sized = numeric(schema.width) && numeric(schema.height) && options.formats.every(format => appliesTo(schema.width, format) === appliesTo(schema.height, format))
   for (const [name, node] of Object.entries(schema)) {
     if (ROW_PARAMETERS.has(name) || !node || typeof node !== 'object') continue
     if (name === 'dpi' && 'scale' in schema) continue
     if (sized && name === 'height') continue
+    const named = parameterFormats(node.description)
+    const formats = named ? named.filter((format) => options.formats.includes(format)) : undefined
+    if (formats && !formats.length) continue
     if (sized && name === 'width') {
       const both = { width: schema.width!.default, height: schema.height!.default }
       const override = options.overrides?.size
       if (override === null) continue
-      const made = { name: 'size', label: phrase('Size'), kind: 'size', widthName: 'width', heightName: 'height', ...(both.width !== undefined && both.height !== undefined ? { default: both } : {}), ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}) } as ExportField
+      const made: ExportField = {
+        name: 'size', label: phrase('Size'), kind: 'size', widthName: 'width', heightName: 'height',
+        ...(formats ? { formats } : {}),
+        ...(options.sizePresets ? { presets: options.sizePresets } : {}),
+        ...(both.width !== undefined && both.height !== undefined ? { default: both } : {}),
+        ...(node.minimum !== undefined ? { min: node.minimum } : {}),
+        ...(node.maximum !== undefined ? { max: node.maximum } : {}),
+      }
       fields.push(override ? ({ ...made, ...override } as ExportField) : made)
       continue
     }
-    const named = parameterFormats(node.description)
-    const formats = named ? named.filter((format) => options.formats.includes(format)) : undefined
-    if (formats && !formats.length) continue
     const base = { name: name === 'dpi' ? 'scale' : name, label: phrase(node.title ?? humanize(name === 'dpi' ? 'scale' : name)), ...(formats ? { formats } : {}), ...(node.default !== undefined ? { default: node.default } : {}) }
     const limits = { ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}) }
     let field: ExportField | null = null
@@ -160,9 +170,9 @@ export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, op
  * command that takes `dpi` and not `scale`.
  */
 export function exportParams(value: ExportValue, options: { fields: readonly ExportField[]; scope?: ExportScopeOption; command?: Pick<KitCommand, 'schema'>; ppi?: number }): Record<string, unknown> {
-  const params: Record<string, unknown> = { format: value.format }
+  const params: Record<string, unknown> = {}
   if (options.scope?.range && typeof value.pages === 'string' && value.pages.trim()) params.pages = value.pages.trim()
-  Object.assign(params, options.scope?.params?.() ?? {})
+  Object.assign(params, options.scope?.params?.(), { format: value.format })
   // What the dialog shows is what it sends: a field's value, or the default it shows (CM-F7),
   // but nothing for an optional field left unset.
   const schema = (options.command?.schema ?? {}) as Record<string, SchemaNode>
@@ -187,6 +197,15 @@ export function exportParams(value: ExportValue, options: { fields: readonly Exp
   if ('scale' in params && !('scale' in schema) && 'dpi' in schema) {
     params.dpi = Number(params.scale) * (options.ppi ?? 72)
     delete params.scale
+  }
+  // A kit can supply fields and scope parameters itself. Enforce CM-F3 on their command names too.
+  if (options.command?.schema) {
+    for (const name of Object.keys(params)) {
+      if (name === 'format') continue
+      const node = schema[name]
+      const formats = parameterFormats(node?.description)
+      if (name === 'path' || !node || (formats && !formats.includes(value.format))) delete params[name]
+    }
   }
   return params
 }
@@ -341,7 +360,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
     })
   }, [exports, options.formatLabels])
   const overrides = typeof options.fields === 'function' ? undefined : options.fields
-  const made = useMemo(() => exportFields(command, { formats: formats.map((format) => format.id), overrides, ppi: options.ppi, phrase }), [command, formats, overrides, options.ppi, phrase])
+  const made = useMemo(() => exportFields(command, { formats: formats.map((format) => format.id), overrides, sizePresets: options.sizePresets, ppi: options.ppi, phrase }), [command, formats, overrides, options.sizePresets, options.ppi, phrase])
   const fieldsOf = options.fields
   /** The fields for these values and this scope: the kit's function of them, or the fields made. */
   const fieldsFor = useCallback((value: ExportValue, scope: string | undefined) => (typeof fieldsOf === 'function' ? fieldsOf(value, scope, made) : made), [fieldsOf, made])
@@ -354,6 +373,8 @@ export function useExport(options: ExportOptions = {}): ExportController {
   /** The scopes offered for a format: those without `formats`, and those that name it. */
   const scopesFor = (format: string) => allScopes.filter((item) => !item.formats || item.formats.includes(format))
   const scopes = scopesFor(value.format)
+  const clearedChoices = useRef(new Set<string>())
+  const editedStem = useRef<string | undefined>(undefined)
   const [destination, setDestination] = useState<Destination>(null)
   const [stoppable, setStoppable] = useState(false)
   const running = useRef<AbortController | null>(null)
@@ -376,6 +397,8 @@ export function useExport(options: ExportOptions = {}): ExportController {
     const wanted = start.scope ?? stored?.scope ?? (typeof kitDefault === 'function' ? kitDefault() : kitDefault)
     setScope(scopes.find((item) => item.id === wanted && !item.disabled)?.id ?? scopes.find((item) => !item.disabled)?.id)
     setStatus({ status: 'idle' })
+    clearedChoices.current.clear()
+    editedStem.current = undefined
     setDestination(null)
     setOpen(true)
   }, [denied, formats, kit])
@@ -385,26 +408,33 @@ export function useExport(options: ExportOptions = {}): ExportController {
     setOpen(false)
   }, [])
 
-  const baseName = () => latest.current.baseName?.(value, scope) ?? documentBase(host.init.document.path)
+  const documentStem = documentBase(host.init.document.name || host.init.document.path)
+  const baseName = isOpen ? options.baseName?.(value, scope) || documentStem : documentStem
 
   /** Choose… (CM-F11, CM-H1): the host's save dialog for one file, a folder for one file per object. */
   const choose = async () => {
     const several = value.perObject === true
     const format = formats.find((item) => item.id === value.format)
     try {
-      const [picked] = await host.kitFiles.pick(several ? { purpose: t('commonExport'), mode: 'folder', accept: format ? [format.extension] : [] } : { purpose: t('commonExport'), mode: 'save', accept: format ? [format.extension] : [], suggestedName: `${baseName()}.${format?.extension ?? value.format}` })
+      const [picked] = await host.kitFiles.pick(several ? { purpose: t('commonExport'), mode: 'folder', accept: format ? [format.extension] : [] } : { purpose: t('commonExport'), mode: 'save', accept: format ? [format.extension] : [], suggestedName: `${editedStem.current ?? baseName}.${format?.extension ?? value.format}` })
       if (picked) setDestination({ kind: several ? 'folder' : 'file', stat: picked })
     } catch (error) {
       setStatus({ status: 'error', reason: reasonOf(error) })
     }
   }
 
-  const exportNow = async () => {
+  const exportNow = async ({ fileName, ...submitted }: ExportValue) => {
     if (running.current || !available) return
     const controller = new AbortController()
     running.current = controller
     const chosen = scopes.find((item) => item.id === scope)
-    const params = exportParams(value, { fields: fieldsFor(value, scope), scope: chosen, command, ppi: latest.current.ppi })
+    // A choice the dialog cleared shows an empty row. Do not restore its field default when
+    // translating the submitted values to command parameters.
+    const fields = fieldsFor(value, scope).filter(field => {
+      if (field.kind !== 'choice' || field.name in submitted) return true
+      return !(field.name in value || clearedChoices.current.has(field.name))
+    })
+    const params = exportParams(submitted, { fields, scope: chosen, command, ppi: latest.current.ppi })
     const own = latest.current.run
     setStoppable(own !== undefined)
     setStatus({ status: 'running', progress: null })
@@ -414,11 +444,23 @@ export function useExport(options: ExportOptions = {}): ExportController {
       setStatus({ status: 'running', progress: now.fraction, ...(now.phrase ? { phrase: now.phrase } : {}) })
     }
     try {
-      const files = own ? await own(params, { signal: controller.signal, progress, editor }) : await runEngineExport(editor, params, { signal: controller.signal, progress, baseName: baseName() })
+      const files = own ? await own(params, { signal: controller.signal, progress, editor }) : await runEngineExport(editor, params, { signal: controller.signal, progress, baseName })
       if (controller.signal.aborted) throw abortError()
       if (!files.length) throw new Error('the export made no file')
-      const written = await writeExportedFiles(host, files, destination)
-      writeKitStore(kit, STORE_NAME, { value, ...(scope ? { scope } : {}) })
+      const named = files.map(file => {
+        if (files.length === 1 && fileName) {
+          // Some engines return a different output type. Keep its extension on an unedited suggestion.
+          const extension = extensionOf(file.name)
+          const name = !editedStem.current && extension && extension !== submitted.format ? `${baseName}.${extension}` : fileName
+          return { ...file, name }
+        }
+        if (!editedStem.current || !fileName) return file
+        const prefix = [baseName, documentStem].find(stem => file.name.startsWith(stem) && /^[. _-]/.test(file.name.slice(stem.length)))
+        const suffix = prefix ? file.name.slice(prefix.length) : `-${file.name}`
+        return { ...file, name: fileName.slice(0, -(submitted.format.length + 1)) + suffix }
+      })
+      const written = await writeExportedFiles(host, named, destination)
+      writeKitStore(kit, STORE_NAME, { value: submitted, ...(scope ? { scope } : {}) })
       running.current = null
       setOpen(false)
       setStatus({ status: 'idle' })
@@ -441,18 +483,13 @@ export function useExport(options: ExportOptions = {}): ExportController {
         scopes={scopes}
         scope={scope}
         onScopeChange={setScope}
-        fields={fieldsOf && typeof fieldsOf === 'function' ? (now: ExportValue, at: string | undefined) => fieldsOf(now, at, made) : made}
+        fields={fieldsFor}
+        formatDefaults={options.formatDefaults}
         value={value}
-        onChange={(changed) => {
-          let next = changed
-          if (changed.format !== value.format) {
-            // A new format: its own values for what is unset, and a choice it does not offer reset.
-            const adjusted: ExportValue = { ...(latest.current.formatDefaults?.[changed.format] ?? {}), ...changed }
-            const now = fieldsFor(adjusted, scope)
-            for (const field of now) {
-              if (field.kind === 'choice' && adjusted[field.name] !== undefined && !field.options.some((option) => option.value === String(adjusted[field.name]))) delete adjusted[field.name]
-            }
-            next = adjusted
+        onChange={(next) => {
+          if (next.format !== value.format) {
+            const inputs = { ...options.formatDefaults?.[next.format], ...value }
+            clearedChoices.current = new Set(Object.keys(inputs).filter(name => !(name in next)))
           }
           setValue(next)
           // A scope the new format does not offer gives way to the first it does.
@@ -461,9 +498,14 @@ export function useExport(options: ExportOptions = {}): ExportController {
           if (status.status === 'error') setStatus({ status: 'idle' })
         }}
         preview={options.preview?.(value, scope)}
-        destination={{ label: destination ? destination.stat.name : t('exportDocumentFolder'), ...(host.kitFiles?.canPick ? { onChoose: () => void choose() } : {}) }}
+        destination={{
+          label: destination ? destination.stat.name : t('exportDocumentFolder'),
+          suggestedName: `${baseName}.${value.format}`,
+          onFileNameChange: stem => { editedStem.current = stem },
+          ...(host.kitFiles?.canPick ? { onChoose: () => void choose() } : {}),
+        }}
         state={status}
-        onExport={() => void exportNow()}
+        onExport={exportNow}
         {...(status.status === 'running' && stoppable ? { onStop: stop } : {})}
         onClose={close}
         {...(options.extraActions ? { extraActions: options.extraActions } : {})}

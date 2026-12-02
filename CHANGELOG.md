@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Kit editors suggest an editable export name, accept named size presets, and submit the
+  selected format's validated fields. The common editor smoke checks the name received by the host.
+
 - Live exports can carry ordered row and column moves alongside their rebased changes. Hosts
   and grid editors share the half-open rectangle rule for moving leases and open edits.
 

@@ -39,7 +39,7 @@ Two principles follow.
   engine: it takes data and callbacks, so it is usable without the SDK.
   `@kition/sdk/editor` connects it to the kit's commands, the host and the
   notices. A kit supplies data.
-- **The editor is a form over the command.** Every option a person can set in
+- **The editor is a form over the command.** Every content option a person can set in
   one of these dialogs is a parameter of the command, with the same name.
   What the editor does on "Export" is one call of `file.export`; a headless
   call with the same parameters produces the same bytes.
@@ -164,7 +164,9 @@ shared editor without reading its source:
   in a sentence of its own: `Formats: png, jpg.` (the word `Formats:` at the
   start of the description or of a sentence in it, then extensions of
   `exports`, separated by commas). A parameter without one applies to every
-  format. The editor shows a field only for the formats it names. A
+  format. The editor shows a field only for the formats it names. On a format change the dialog keeps valid choices, applies the kit's
+  valid format defaults and clears the rest. The editor sends only the parameters the chosen
+  format takes, including those supplied by the scope. A
   parameter that does not apply to the chosen `format` is refused, not
   ignored.
 - **CM-F4** The manifest's `exports` is the one list of formats: the formats
@@ -180,14 +182,14 @@ shared editor without reading its source:
 ### 4.2 The editor
 
 - **CM-F7** The editor's export interface is `ExportDialog`, opened by
-  `file.export` without parameters. Every option it shows is a parameter of
+  `file.export` without parameters. Every content option it shows is a parameter of
   `file.export`; pressing Export calls `file.export` once per file with the
   shown values. The kit MUST NOT export from another dialog, panel, menu of
   formats, or one-press button with fixed values.
 - **CM-F8** The dialog's rows are, from the top: format; scope (the whole
   file, the current page, the selection, a range: those the kit has, named
   with the kit's own nouns; a scope MAY apply to some formats only, such as
-  the whole file only for a format that holds several pages); the chosen format's options; destination. A
+  the whole file only for a format that holds several pages); the chosen format's options; destination with an editable file name. A
   preview with the result's pixel size and byte size is on the left when the
   kit supplies one. The buttons are Cancel, then Export.
 - **CM-F9** There are two entries, both opening the same dialog: the row
@@ -197,12 +199,16 @@ shared editor without reading its source:
 - **CM-F10** The dialog keeps the person's last values per kit and offers
   them next time.
 - **CM-F11** The destination is the document's folder unless the person
-  chooses another through the host's save dialog (CM-H1).
+  chooses another through the host's save dialog (CM-H1). The dialog suggests the document
+  stem or the kit's suggested stem. The extension follows the format. The edited name goes
+  to the host as the requested destination. Several outputs retain their individual suffixes
+  and extensions after the edited stem. A host-selected name takes precedence.
 - **CM-F12** A finished export shows one notice, "Exported {name}" (or
   "Exported {count} files"), with the action "Show" when the host can reveal
   the file. A failed export shows "Export failed: {reason}" and leaves the
   dialog open with its values. Export results are not reported in a status
   bar or inline.
+  For one file, the notice uses the name the host actually wrote.
   For a fallback `host/write`, success requires the host to return the path it wrote.
   An empty or missing path gives the shared reason “The host did not write {path}.”
   Here `{path}` is the requested destination.
@@ -414,6 +420,6 @@ A kit conforms to `KitCommon 1.0` when:
    of the kit's own in its editor source (CM3).
 3. The shared editor test of `@kition/sdk/editor` passes on the kit's sample
    document: the entries, rows, order, buttons, notices and keys of CM-F,
-   CM-C and CM-S.
+   CM-C and CM-S. For a kit with exports, it types a file name and checks the host's request.
 4. For each format, `file.export` called headless with the dialog's values
    writes the bytes the editor wrote.

@@ -16,6 +16,13 @@ describe('fileMenuOutOfOrder (CM-S1)', () => {
 /** A frame that has only the given selectors, each with a count, and records the keys pressed. */
 function fakeFrame(counts) {
   const pressed = []
+  let typed
+  let open = true
+  const host = { exportNames: [] }
+  const hostPage = { evaluate: (fn, arg) => {
+    vi.stubGlobal('window', { devHost: host })
+    try { return fn(arg) } finally { vi.unstubAllGlobals() }
+  } }
   const locator = (selector) => ({
     first: () => locator(selector),
     count: async () => counts[selector] ?? 0,
@@ -25,13 +32,20 @@ function fakeFrame(counts) {
     focus: async () => undefined,
     getAttribute: async () => counts.ceded ?? null,
     press: async (keys) => void pressed.push(keys),
-    click: async () => undefined,
+    isVisible: async () => selector.endsWith('-file-name"]') ? counts.nameField !== false : open,
+    fill: async value => { typed = value },
+    click: async () => {
+      if (selector.endsWith('-dialog-export"]')) {
+        host.exportNames.push(counts.received ?? typed + '.png')
+        open = false
+      }
+    },
     locator: (inner) => locator(`${selector} ${inner}`),
-    evaluate: async () => true,
+    evaluate: async () => selector.endsWith('-file-name"]') ? '.png' : true,
     evaluateAll: async () => [],
     inputValue: async () => '100%',
   })
-  return { pressed, frame: { evaluate: vi.fn(async () => false), locator } }
+  return { pressed, frame: { page: () => hostPage, evaluate: vi.fn(async () => false), locator } }
 }
 
 describe('checkCommonEditor', () => {
@@ -69,5 +83,14 @@ describe('checkCommonEditor', () => {
     const { frame } = fakeFrame({ '.kui-app': 1, '.kui-frame-top [data-kit-ui-id="command:file.export"]': 1 })
     const results = await checkCommonEditor(frame, {})
     expect(results.filter((result) => !result.ok).map((result) => result.step)).toEqual(['status-bar', 'export-button', 'palette-key'])
+  })
+})
+
+describe('the common export file name check', () => {
+  it.each([{ nameField: false }, { received: 'Wrong.png' }, { received: 'Common export.pdf' }])('fails when the field or the host name is wrong', async extra => {
+    const { frame } = fakeFrame({ '.kui-app': 1, '[data-testid$="-export-dialog"]': 1,
+      '[data-testid$="-export-dialog"] [data-testid$="-export-dialog-format"] button, [data-testid$="-export-dialog-format"] option': 1, ...extra })
+    const results = await checkCommonEditor(frame, { exports: 1 })
+    expect(results.find(item => item.step === 'export-dialog')?.ok).toBe(false)
   })
 })

@@ -278,3 +278,15 @@ describe('startDevHost', () => {
     expect(mounted.calls[0]!.options.files).toBeUndefined()
   })
 })
+
+it('records the requested export names before the host resolves collisions', async () => {
+  page()
+  startDevHost({ kitFiles: { create: ['png'] } })
+  await window.devHost.open('plans/Plan.test', new ArrayBuffer(1))
+  const { handlers, files } = mounted.calls[0]!.options
+  const params = { mode: 'export' as const, path: 'plans/Proof.png', bytes: new ArrayBuffer(1) }
+  await handlers.write(params)
+  expect((await handlers.write(params)).path).toBe('plans/Proof 2.png')
+  files!.trace!('files/create', { suggestedName: 'Page.png' })
+  expect(window.devHost.exportNames).toEqual(['Proof.png', 'Proof.png', 'Page.png'])
+})

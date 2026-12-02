@@ -552,3 +552,111 @@ describe('working-format copies and KitFiles destinations', () => {
     expect(fake.editor.host.kitFiles.reveal).toHaveBeenCalledWith({ handle: 'Plan.PNG' })
   })
 })
+
+describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)', () => {
+  const nameInput = () => byTestId('k-export-dialog-file-name') as HTMLInputElement
+  function typeName(value: string) {
+    const input = nameInput()
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it('offers the document name, writes the typed name beside its path and reports the host name', async () => {
+    const fake = fakeEditor({ answer: async () => JSON.stringify({ name: 'engine.png', data: btoa('PNG') }) })
+    fake.editor.host.init.document.name = 'Page.v2.kboard'
+    fake.exportFile.mockResolvedValue('plans/Chosen 2.png')
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    expect(nameInput().value).toBe('Page.v2')
+    typeName('Chosen')
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.run.mock.calls).toEqual([['file.export', { format: 'png' }]])
+    expect(fake.exportFile.mock.calls.map(([path]) => path)).toEqual(['plans/Chosen.png'])
+    expect(document.body.textContent).toContain('Exported Chosen 2.png')
+    click(byTestId('k-export'))
+    expect(nameInput().value).toBe('Page.v2')
+  })
+
+  it('offers the kit name, updates the save suggestion and writes the picked handle', async () => {
+    const fake = fakeEditor({ capabilities: ['files-pick'] })
+    const pick = vi.fn().mockResolvedValue([{ handle: 'chosen', name: 'Final.pdf', rights: ['write'], version: 'v2' }])
+    const write = vi.fn()
+    Object.assign(fake.editor.host.kitFiles, { pick, write })
+    render(frame(fake.editor, { baseName: () => 'Art.v2' }))
+    click(byTestId('k-export'))
+    expect(nameInput().value).toBe('Art.v2')
+    typeName('Draft.v3')
+    click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: 'Draft.v3.pdf' }))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(write).toHaveBeenCalledWith('chosen', expect.any(Uint8Array), { expected: 'v2' })
+    expect(document.body.textContent).toContain('Exported Final.pdf')
+  })
+
+  it('preserves each output suffix and extension on KitFiles create', async () => {
+    const outputs = ['Plan-1.png', 'Plan-2.png', 'Notes.txt'].map((suggestedName, index) => ({ id: String(index), suggestedName }))
+    const fake = fakeEditor({ answer: async () => JSON.stringify({ outputs }) })
+    vi.mocked(fake.editor.session.doc!.takeOutput).mockResolvedValue(new Uint8Array([1]))
+    const create = vi.fn(async (name: string) => ({ name, handle: name }))
+    Object.assign(fake.editor.host.kitFiles, { served: true, create, write: vi.fn() })
+    render(frame(fake.editor, { baseName: () => 'Artboards' }))
+    click(byTestId('k-export'))
+    typeName('Release.v2')
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(create.mock.calls.map(([name]) => name)).toEqual(['Release.v2-1.png', 'Release.v2-2.png', 'Release.v2-Notes.txt'])
+    expect(document.body.textContent).toContain('Exported 3 files')
+  })
+
+  const raster = { type: 'integer', description: 'Formats: png.' }
+  const schema = command('file.export', { format: { type: 'string' }, width: raster, height: raster, pages: { type: 'string', description: 'Formats: png.' }, mode: { type: 'string', enum: ['bitmap', 'vector'] } })
+  it('sends the selected size preset as two numeric parameters', async () => {
+    const fake = fakeEditor({ commands: [schema] })
+    render(frame(fake.editor, { sizePresets: [{ id: 'wide', label: 'Wide', width: 1280, height: 720 }] }))
+    click(byTestId('k-export'))
+    const select = byTestId('k-export-dialog-field-size-preset') as HTMLSelectElement
+    expect(select.textContent).toContain('Wide')
+    act(() => { select.value = 'wide'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.run.mock.calls).toEqual([['file.export', { format: 'png', width: 1280, height: 720 }]])
+  })
+
+  it('leaves a choice cleared when its previous value and the new format default are invalid', async () => {
+    const fake = fakeEditor({ commands: [schema] })
+    render(frame(fake.editor, {
+      formatDefaults: { png: { mode: 'bitmap' }, pdf: { mode: 'unavailable' } },
+      fields: (value, _scope, fields) => fields.map(field => field.kind === 'choice'
+        ? { ...field, default: 'vector', options: field.options.filter(opt => value.format === 'png' || opt.value === 'vector') }
+        : field),
+    }))
+    click(byTestId('k-export'))
+    click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
+    expect((byTestId('k-export-dialog-field-mode') as HTMLSelectElement).value).toBe('')
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.run.mock.calls).toEqual([['file.export', { format: 'pdf' }]])
+  })
+
+  it('uses the dialog format default and omits unsupported scope and size parameters', async () => {
+    const fake = fakeEditor({ commands: [schema] })
+    render(frame(fake.editor, {
+      formatDefaults: { png: { width: 800, height: 600, mode: 'bitmap' }, pdf: { mode: 'vector', width: 300 } },
+      scopes: [{ id: 'current', label: 'Current', params: () => ({ pages: '2' }) }],
+      fields: (value, _scope, fields) => fields.map(field => field.kind === 'choice' ? { ...field, options: field.options.filter(opt => opt.value === (value.format === 'pdf' ? 'vector' : 'bitmap')) } : field),
+    }))
+    click(byTestId('k-export'))
+    click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
+    expect(byTestId('k-export-dialog-field-size-width-input')).toBeNull()
+    expect((byTestId('k-export-dialog-field-mode') as HTMLSelectElement).value).toBe('vector')
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.run.mock.calls).toEqual([['file.export', { format: 'pdf', mode: 'vector' }]])
+  })
+})

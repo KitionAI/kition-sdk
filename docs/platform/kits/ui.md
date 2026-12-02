@@ -171,13 +171,17 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   `dpi = scale × ppi`. Export calls `file.export` without `path` and reads the answer: the
   engine's outputs (E16, several files), or one file in base64 under `agent.export.data` (or
   `data`, `base64`, `dataBase64`), named by `name` or the document's name and `extension`. The
-  files go beside the document through KitFiles create and write when the host serves files,
+  destination row suggests the document stem or the kit's `exportOptions.baseName(value, scope)`.
+  A typed stem follows the selected format's extension and goes to the host. For example, typing
+  `Proof` changes `Plan-1.png` and `Plan-2.png` to `Proof-1.png` and `Proof-2.png`. An output
+  with its own name, such as `Notes.txt`, becomes `Proof-Notes.txt`.
+  The files go beside the document through KitFiles create and write when the host serves files,
   using the output MIME type or the manifest's MIME type for its extension. Other hosts use
   `host.exportFile`. It resolves to the path the host actually wrote. A reply with
   an empty or missing path leaves the dialog open with “The host did not write {path}.”
   Choose… writes to the destination the person picks (the
   host's save dialog, or a folder when `perObject` is on; only when the host lists `files-pick`).
-  The notice is "Exported {name}" or "Exported {count} files", with Show when the host lists
+  The notice uses the name returned by the host. It reads "Exported {name}" or "Exported {count} files", with Show when the host lists
   `files-reveal`; a failure stays in the dialog. The last values are kept per kit. A kit without
   the frame uses `useExport(options)` (it answers `open` and the `dialog` to render) and
   `ExportButton`.
@@ -271,6 +275,8 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   - A kit's browser test runs the shared editor test on its sample document
     (`@kition/sdk/dev-host/common-smoke`: `checkCommonEditor(frame, { exports, comments, find,
     zoom })` in its own Playwright test, or `runCommonSmoke` through its development host).
+    For a kit with exports, the smoke types a name, exports the sample and checks the development
+    host's `exportNames` for the names requested through `host/write` or `files/create`.
 
 - **U14** *Keys the kit keeps* (CM-T4). The shared keys (Mod+Shift+P the palette, Mod+Shift+E
   Export…, Mod+P Print…, Mod+Alt+M New Comment, Mod+F Find…, Mod+Alt+F and Ctrl+H off a Mac
@@ -376,12 +382,14 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     carries `renderThread`, the thread beside the marker. The comment box sends on Mod+Enter.
   - Export: `exportOptions.defaultScope` may be a function (of the selection),
     `extraActions` draws buttons beside Export, `formatDefaults` gives each format's own values (a
-    choice the new format does not offer returns to its default); `useExport().open({ format,
+    valid choice survives a format change, and an invalid one uses a valid format default or clears); `useExport().open({ format,
     scope, values })` starts the dialog there. A schema's `width` and `height` are one `size`
     field; a numeric `enum` is a choice whose value goes back as a number; a number with no default
     may be cleared. A running export stops, and writes nothing, when the host hides or denies
-    `file.export`. Tessera's `size` field has no presets: a kit offers named sizes through
-    `extraActions` or `formatDefaults`.
+    `file.export`. Pass named sizes with `exportOptions.sizePresets`, for example
+    `[{ id: 'wide', label: 'Wide', width: 1280, height: 720 }]`. Selecting Wide sends numeric
+    `width` and `height`. Editing either dimension selects Custom. The frame passes
+    `formatDefaults` to Tessera and submits the fields for the selected format (CM-F3).
   - Zoom: the frame draws the status bar's zoom control only when it is given `zoom` (with
     `canvas`); `zoomControl` passes `sliderMin`, `sliderMax` and `sliderWidth`.
 
