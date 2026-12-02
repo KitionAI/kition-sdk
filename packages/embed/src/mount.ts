@@ -244,7 +244,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   /** Sends the kit the page's UI configuration, after listing its panels when `ui.panels` names the ones to keep. */
   async function applyUi(target: KitConnection) {
-    if (ui?.panels) elements = await target.elements().catch(() => [])
+    if (ui?.panels?.length) elements = await target.elements().catch(() => [])
     if (connection !== target) return
     target.configure(kitUiConfig(ui, elements, personal) ?? {})
   }

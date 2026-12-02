@@ -26,7 +26,8 @@ export function kitUiConfig(ui: EmbedUi | undefined, elements: KitUiElement[] | 
   if (!ui && !personal) return undefined
   const hide = [...(ui?.hide ?? [])]
   if (ui?.toolbar === 'none') hide.push('tab:*')
-  if (ui?.panels && elements) {
+  if (ui?.panels?.length === 0) hide.push('panel:*')
+  else if (ui?.panels && elements) {
     const kept = new Set(ui.panels.map(panelId))
     for (const element of elements) if (element.kind === 'panel' && !kept.has(element.id)) hide.push(element.id)
   }

@@ -598,6 +598,17 @@ describe('the host display settings (EM33)', () => {
     expect(tile?.textContent).toBe('<Reader> · Confidential')
     expect(tile?.getAttribute('transform')).toContain('rotate')
     expect(tile?.closest('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(tile?.closest('svg')?.getAttribute('pointer-events')).toBe('none')
+    expect(container.querySelector('.kui-watermark rect')?.getAttribute('fill')).toBe(`url(#${tile?.parentElement?.id})`)
+  })
+
+  it('collapses the slots when the last declared panel is hidden by name', () => {
+    const editor = fakeEditor({ config: { hide: ['panel:layers'], personal: ['panel:objects'] } })
+    editor.host.declaration = { panels: [{ id: 'panel:layers', label: 'Layers' }, { id: 'panel:objects', label: 'Objects' }] }
+    render(frame(editor, [VIEW], { panels: <aside /> }))
+    expect(container.querySelector('aside')).toBeNull()
+    act(() => editor.host.ui.replace({ ...EMPTY_UI_CONFIG, hide: ['panel:layers'] }))
+    expect(container.querySelector('aside')).not.toBeNull()
   })
 
   it('removes both panel slots when the host hides every panel, and restores them on configure', () => {

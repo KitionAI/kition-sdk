@@ -8,7 +8,7 @@
  * buttons draw small, then buttons draw their icons alone, then groups collapse to one button each
  * from the end (`ribbonFitAt`).
  */
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { CatalogNode } from '../catalogMenus'
 import { DropPanel } from '@kition/tessera/ui'
 import { DocumentActions, ShellFrame, ToolOptionsBar, useKitEditor, type ShellProps } from '../editor'
@@ -379,6 +379,25 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
+function Watermark({ text }: { text: string }) {
+  const pattern = useId()
+  // Keep long labels legible on narrow pages. Each tile contains the complete label.
+  const lines = text.match(/[\s\S]{1,16}/gu) ?? [text]
+  const height = Math.max(132, lines.length * 20 + 100)
+  return (
+    <svg className="kui-watermark" aria-hidden="true" focusable="false" pointerEvents="none">
+      <defs>
+        <pattern id={pattern} width="320" height={height} patternUnits="userSpaceOnUse">
+          <text transform={`translate(160 ${height / 2}) rotate(-24)`} textAnchor="middle" fill="currentColor" fontSize="15">
+            {lines.map((line, i) => <tspan key={i} x="0" y={(i - (lines.length - 1) / 2) * 18}>{line}</tspan>)}
+          </text>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${pattern})`} />
+    </svg>
+  )
+}
+
 export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, saveCopy, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, ownKeys = NO_OWN_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
@@ -518,6 +537,8 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   const ui = useUi()
   const root = useRef<HTMLDivElement>(null)
   const commandPanel = useRef<HTMLDivElement>(null)
+  const declaredPanels = host.declaration?.panels
+  const hidePanels = ui.state('panel:*').hidden || Boolean(declaredPanels?.length && declaredPanels.every(panel => ui.state(panel.id).hidden))
   const readOnly = host.readOnly === true
   const touch = useTouchDensity()
 
@@ -602,12 +623,13 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
       <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} fieldKeys={fieldKeys} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
-          {sidebar}
+          {!hidePanels && sidebar}
           <div className="kui-frame-main">
             {children}
+            {host.watermark && <Watermark text={host.watermark.text} />}
             {finder.bar ? <div className="kui-find-host">{finder.bar}</div> : null}
           </div>
-          {panels}
+          {!hidePanels && panels}
           {commentsAvailable && comments.shown ? (
             <fieldset className="kui-frame-comments" data-kit-ui-id="panel:comments" disabled={ui.state('panel:comments').disabled}>
               <CommentsPanel {...comments.panelProps} />

@@ -141,6 +141,10 @@ describe('KitEmbed 1.1', () => {
     expect(kitUiConfig({ personal: { hide: ['menu:Filter'] } }, null, null)).toEqual({ personal: { hide: ['menu:Filter'] } })
   })
 
+  it('hides every panel at initialization with an empty allowlist (EM33)', () => {
+    expect(kitUiConfig({ panels: [] }, null, null)).toEqual({ hide: ['panel:*'] })
+  })
+
   it('passes the display modes through to the kit', () => {
     expect(kitUiConfig({ modes: { allowed: ['menus', 'classic'], default: 'menus' } }, null, null)).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'menus' } })
   })
