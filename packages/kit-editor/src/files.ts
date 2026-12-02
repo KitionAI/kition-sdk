@@ -79,8 +79,8 @@ export type KitFilesClient = {
    */
   openDocument: (source: { bytes: Uint8Array; name: string; mime?: string } | { handle: string }, options?: { placement?: 'tab' | 'window' }) => Promise<boolean>
   /**
-   * Shows a written file where the person keeps their files, selected (`files/reveal`): the path
-   * `exportFile` answered, or a handle; from a gesture. Answers whether it showed it.
+   * Shows a written file or its chosen export folder (`files/reveal`) from a gesture.
+   * Pass the path returned by `exportFile`, the committed file handle, or the folder handle used to create it.
    */
   reveal: (target: { path: string } | { handle: string }) => Promise<boolean>
   /** Hears `files/revoked`: the host revoked handles, or they expired (FA4). Answers an unsubscribe. */

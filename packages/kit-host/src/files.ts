@@ -94,7 +94,7 @@ export type KitFilesOptions = {
   manifest?: KitFilesManifest
   /** The host's picker (capability `files-pick`): answers the references the person chose, none when they cancel. */
   pick?: (params: KitFilesPickParams) => Promise<KitFileRef[]>
-  /** Shows an export path or the host reference of a file committed through a handle. */
+  /** Shows an export path, a committed file, or the folder its grant wrote into. */
   reveal?: (target: { path: string } | { ref: KitFileRef }) => Promise<boolean>
   /** The system's print dialog (capability `print`): answers whether the person printed. */
   print?: (job: { bytes: Uint8Array; title: string }) => Promise<boolean>
@@ -239,14 +239,14 @@ function memoryStaging(storage: KitFilesStorage, ref: () => KitFileRef, mode: ()
 
 type Grant = KitFileGrant & {
   ref: KitFileRef
-  /** Where a `create` handle's file goes (`null`: beside the document), for a name taken meanwhile. */
-  folder: KitFileRef | null
+  /** The grant this file was created under. Null creates beside the document. */
+  folder: Grant | null
   /** For a folder: the extensions its listed files may have. For a file: unused. */
   accept: string[]
   mime?: string
   version: string | null
   size?: number
-  /** A write through this handle committed (FA9, CM-H2). */
+  /** A write to this file or into this folder committed (FA9, CM-H2). */
   committed: boolean
   staging: KitFileStaging | null
   staged: number
@@ -308,7 +308,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     rights: [...grant.rights],
   })
 
-  const add = (ref: KitFileRef, entry: KitFileEntry | null, rights: KitFileRight[], flow: KitFileGrantFlow, extra: { accept?: string[]; name?: string; mime?: string; folder?: KitFileRef | null } = {}) => {
+  const add = (ref: KitFileRef, entry: KitFileEntry | null, rights: KitFileRight[], flow: KitFileGrantFlow, extra: { accept?: string[]; name?: string; mime?: string; folder?: Grant | null } = {}) => {
     const grant: Grant = {
       handle: mintHandle(),
       session: id,
@@ -420,7 +420,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     const suggested = sanitizeFileName(params.suggestedName)
     checkCreate(suggested)
     const { name, ref } = await guarded(() => freeRef(folder?.ref ?? null, suggested))
-    return stat(add(ref, null, ['create'], 'create', { name, folder: folder?.ref ?? null, mime: typeof params.mime === 'string' ? params.mime : undefined }))
+    return stat(add(ref, null, ['create'], 'create', { name, folder, mime: typeof params.mime === 'string' ? params.mime : undefined }))
   }
 
   const read = async ({ handle, offset, length }: { handle: string; offset?: number; length?: number }) => {
@@ -478,6 +478,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     grant.expected = null
     grant.version = committed.version
     grant.committed = true
+    if (grant.folder) grant.folder.committed = true
     return { version: committed.version }
   }
 
@@ -493,7 +494,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
       } catch (error) {
         const conflict = error instanceof KitRpcError && (error.data as { reason?: string } | undefined)?.reason === 'conflict'
         if (!creating || !conflict || grant.flow !== 'create' || storage.stage || attempt >= 8) throw error
-        const next = await guarded(() => freeRef(grant.folder, grant.name))
+        const next = await guarded(() => freeRef(grant.folder?.ref ?? null, grant.name))
         grant.ref = next.ref
         grant.name = next.name
       }
@@ -588,7 +589,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     'files/write': write,
     'files/release': release,
     'files/reveal': (params) => serveReveal(params, options.reveal && ((path) => options.reveal!({ path })), (handle) => {
-      const grant = granted(handle, undefined, 'file')
+      const grant = granted(handle)
       if (!grant.committed) throw fileError('file-not-granted', 'no write through this handle committed')
       return options.reveal!({ ref: grant.ref })
     }, gesture),

@@ -48,7 +48,7 @@ export type ExportRun = (params: Record<string, unknown>, context: { signal: Abo
 export type ExportScopeOption = ExportScope & {
   /** The formats this scope is offered for (the whole document only for a format that holds several pages); absent: every format. */
   formats?: readonly string[]
-  /** The parameters this scope adds to `file.export` when Export is pressed (`{ pages: '3' }`, `{ ids: [...] }`). A `range` scope adds `pages` itself. */
+  /** The parameters of this scope (`{ pages: '3' }`, `{ ids: [...] }`). A `range` scope adds `pages` itself. */
   params?: () => Record<string, unknown>
 }
 
@@ -82,6 +82,8 @@ export type ExportOptions = {
   formatLabels?: Readonly<Record<string, string>>
   /** The file's name without its extension; the document's by default. */
   baseName?: (value: ExportValue, scope: string | undefined) => string
+  /** Whether these dialog values and scope write several files (for example a frame sequence). Choose then picks a folder. */
+  multipleFiles?: (value: ExportValue, scope: string | undefined) => boolean
   /** Runs the export in the kit's own way (a kit whose engine is not asked step by step). */
   run?: ExportRun
 }
@@ -305,11 +307,12 @@ export async function writeExportedFiles(host: KitEditor['host'], files: readonl
   return written
 }
 
-export function notifyWritten(editor: KitEditor, files: WrittenFile[], label = 'exported') {
+export function notifyWritten(editor: KitEditor, files: WrittenFile[], label = 'exported', folder?: KitFileStat) {
   const first = files[0]
   const { host, t } = editor
-  const show = host.kitFiles?.canReveal ? { action: { label: t('exportShow'), onClick: () => void host.kitFiles.reveal(first.reveal).catch(() => undefined) } } : {}
-  toast.success(files.length === 1 ? t(label, { name: first.name }) : t('exportedMany', { count: files.length }), show)
+  const target = folder ? { handle: folder.handle } : first.reveal
+  const show = host.kitFiles?.canReveal ? { action: { label: t('exportShow'), onClick: () => void host.kitFiles.reveal(target).catch(() => undefined) } } : {}
+  toast.success(files.length === 1 ? t(label, { name: first.name }) : t('exportedMany', { count: files.length }), { ...show, description: folder?.name })
 }
 
 /** The last values per kit (CM-F10), as stored: a format, the scope, and the field values. */
@@ -376,6 +379,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
   const clearedChoices = useRef(new Set<string>())
   const editedStem = useRef<string | undefined>(undefined)
   const [destination, setDestination] = useState<Destination>(null)
+  const [unexpectedBatch, setUnexpectedBatch] = useState<{ value: ExportValue; scope?: string }>()
   const [stoppable, setStoppable] = useState(false)
   const running = useRef<AbortController | null>(null)
   useEffect(() => () => running.current?.abort(), [])
@@ -411,15 +415,43 @@ export function useExport(options: ExportOptions = {}): ExportController {
   const documentStem = documentBase(host.init.document.name || host.init.document.path)
   const baseName = isOpen ? options.baseName?.(value, scope) || documentStem : documentStem
 
-  /** Choose… (CM-F11, CM-H1): the host's save dialog for one file, a folder for one file per object. */
+  const canChoose = isOpen && available && host.kitFiles?.canPick
+  const chosen = scopes.find(item => item.id === scope)
+  const needsFolder = unexpectedBatch?.value === value && unexpectedBatch.scope === scope
+  // Keep a choice the dialog cleared empty when resolving the picker and the engine parameters.
+  const paramsFor = (submitted: ExportValue) => {
+    const fields = fieldsFor(value, scope).filter(field => {
+      if (field.kind !== 'choice' || field.name in submitted) return true
+      return !(field.name in value || clearedChoices.current.has(field.name))
+    })
+    return exportParams(submitted, { fields, scope: chosen, command, ppi: options.ppi })
+  }
+  const hasPerObject = command?.schema && 'perObject' in command.schema
+  const pickerParams = canChoose && (hasPerObject || options.multipleFiles) ? paramsFor(value) : {}
+  const perObject = hasPerObject ? pickerParams.perObject : value.perObject
+  const several = canChoose && (needsFolder || perObject === true || options.multipleFiles?.({ ...pickerParams, ...value }, scope) === true)
+  const saveFormat = several ? undefined : value.format
+  const pickRequest = useRef(0)
+  // A picked file is specific to its format. A folder can serve any multi-file export.
+  useEffect(() => {
+    setDestination(null)
+    return () => { pickRequest.current++ }
+  }, [canChoose, saveFormat])
+
+  /** Choose… (CM-F11, CM-H1): pick during the gesture, before the engine produces the files. */
   const choose = async () => {
-    const several = value.perObject === true
-    const format = formats.find((item) => item.id === value.format)
+    const request = ++pickRequest.current
+    const purpose = t('commonExport')
     try {
-      const [picked] = await host.kitFiles.pick(several ? { purpose: t('commonExport'), mode: 'folder', accept: format ? [format.extension] : [] } : { purpose: t('commonExport'), mode: 'save', accept: format ? [format.extension] : [], suggestedName: `${editedStem.current ?? baseName}.${format?.extension ?? value.format}` })
-      if (picked) setDestination({ kind: several ? 'folder' : 'file', stat: picked })
+      const [picked] = await host.kitFiles.pick(several
+        ? { purpose, mode: 'folder', accept: [] }
+        : { purpose, mode: 'save', accept: [value.format], suggestedName: `${editedStem.current ?? baseName}.${value.format}` })
+      if (picked && request === pickRequest.current) {
+        setDestination({ kind: several ? 'folder' : 'file', stat: picked })
+        setStatus(current => current.status === 'error' ? { status: 'idle' } : current)
+      }
     } catch (error) {
-      setStatus({ status: 'error', reason: reasonOf(error) })
+      if (request === pickRequest.current) setStatus({ status: 'error', reason: reasonOf(error) })
     }
   }
 
@@ -427,14 +459,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
     if (running.current || !available) return
     const controller = new AbortController()
     running.current = controller
-    const chosen = scopes.find((item) => item.id === scope)
-    // A choice the dialog cleared shows an empty row. Do not restore its field default when
-    // translating the submitted values to command parameters.
-    const fields = fieldsFor(value, scope).filter(field => {
-      if (field.kind !== 'choice' || field.name in submitted) return true
-      return !(field.name in value || clearedChoices.current.has(field.name))
-    })
-    const params = exportParams(submitted, { fields, scope: chosen, command, ppi: latest.current.ppi })
+    const params = paramsFor(submitted)
     const own = latest.current.run
     setStoppable(own !== undefined)
     setStatus({ status: 'running', progress: null })
@@ -447,6 +472,10 @@ export function useExport(options: ExportOptions = {}): ExportController {
       const files = own ? await own(params, { signal: controller.signal, progress, editor }) : await runEngineExport(editor, params, { signal: controller.signal, progress, baseName })
       if (controller.signal.aborted) throw abortError()
       if (!files.length) throw new Error('the export made no file')
+      if (destination?.kind === 'file' && files.length > 1) {
+        setUnexpectedBatch({ value, scope })
+        throw new Error(t('commonExportChooseFolder'))
+      }
       const named = files.map(file => {
         if (files.length === 1 && fileName) {
           // Some engines return a different output type. Keep its extension on an unedited suggestion.
@@ -464,7 +493,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
       running.current = null
       setOpen(false)
       setStatus({ status: 'idle' })
-      notifyWritten(editor, written)
+      notifyWritten(editor, written, 'exported', destination?.kind === 'folder' ? destination.stat : undefined)
     } catch (error) {
       running.current = null
       if (isAbort(error) || controller.signal.aborted) setStatus({ status: 'idle' })
@@ -505,6 +534,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
           ...(host.kitFiles?.canPick ? { onChoose: () => void choose() } : {}),
         }}
         state={status}
+        exportDisabled={canChoose && needsFolder && destination?.kind !== 'folder'}
         onExport={exportNow}
         {...(status.status === 'running' && stoppable ? { onStop: stop } : {})}
         onClose={close}

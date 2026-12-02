@@ -199,16 +199,20 @@ shared editor without reading its source:
 - **CM-F10** The dialog keeps the person's last values per kit and offers
   them next time.
 - **CM-F11** The destination is the document's folder unless the person
-  chooses another through the host's save dialog (CM-H1). The dialog suggests the document
+  chooses another through the host picker (CM-H1). Choose… asks for a file for a single
+  output and a folder for several. The kit declares multi-file scopes and sequences from the
+  current export options. The frame also recognizes `perObject`. Every output goes in the
+  picked folder. The dialog suggests the document
   stem or the kit's suggested stem. The extension follows the format. The edited name goes
   to the host as the requested destination. Several outputs retain their individual suffixes
-  and extensions after the edited stem. A host-selected name takes precedence.
+  and extensions after the edited stem. A name picked for a single file takes precedence.
 - **CM-F12** A finished export shows one notice, "Exported {name}" (or
   "Exported {count} files"), with the action "Show" when the host can reveal
   the file. A failed export shows "Export failed: {reason}" and leaves the
   dialog open with its values. Export results are not reported in a status
   bar or inline.
   For one file, the notice uses the name the host actually wrote.
+  When the person chose a folder, the notice names the folder and Show reveals it.
   For a fallback `host/write`, success requires the host to return the path it wrote.
   An empty or missing path gives the shared reason “The host did not write {path}.”
   Here `{path}` is the requested destination.
@@ -395,14 +399,13 @@ author, a time, a text, replies, and whether it is resolved.
 
 ## 8. The host
 
-- **CM-H1** A host that lets a person choose where a file is saved serves the
-  save dialog of [`KitFiles`](files.md); the export dialog's "Choose…" uses
-  it and is absent without it.
+- **CM-H1** The export dialog offers "Choose…" when the host serves the
+  KitFiles picker. It uses save mode for one file and folder mode for several.
 - **CM-H2** A host that can show a written file advertises `files-reveal`.
   The “Show” action of CM-F12 sends `files/reveal` with the committed file
-  handle or the path a successful `host/write` export returned to that
-  frame. The host selects the file and answers `{ revealed: true }`, or
-  `{ revealed: false }` if the file is gone.
+  handle, the folder handle used to create the committed output, or the path a successful
+  `host/write` export returned to that frame. The host selects the target and answers
+  `{ revealed: true }`, or `{ revealed: false }` if it is gone.
 - **CM-H3** A host gives the person's identity and display name for comments.
   A single-user host gives the name the person set, not a placeholder.
 - **CM-H4** A host that prints serves `KitFiles` printing; without it the

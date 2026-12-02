@@ -95,6 +95,8 @@ A handle is granted through one of four flows.
   picker answers `unsupported`; a host lists the capability `files-pick`
   when it has one, and a kit hides the features that need a picker when it
   is missing.
+  For a multi-file export, Choose… uses `mode: "folder"` with an empty
+  `accept` list. Each `files/create` names the chosen folder handle (FA7).
 - **FA7** `files/create` params: `{ suggestedName, mime?, folder? }`, where
   `folder` is a folder handle with right `create`. Without `folder`, the host
   creates beside the document. The host MUST pick an unused name (`Report
@@ -308,7 +310,8 @@ The methods of sections 3 to 5 are Kit UI protocol requests from kit to host
 `ui/initialize`, and `files-pick`, `files-open`, `files-reveal`, and `print` when it has a
 picker, opens documents, shows a file it wrote where the person keeps their files
 (`files/reveal`, `{ path }` as `host/write` answered an export or `{ handle }`, answered
-`{ revealed }`), and prints.
+`{ revealed }`), and prints. Show can also reveal the chosen export folder by
+handle once a file created through that folder grant has committed.
 
 ### 8.2 Kit Process Protocol (headless)
 
@@ -377,7 +380,7 @@ reason.
 | `files` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/stat`, `read`, `list`, `write`, `create`, `release`, and sends `files/revoked` |
 | `files-pick` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/pick` |
 | `files-open` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/openDocument` (FA19) |
-| `files-reveal` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/reveal`: shows a written file in the host's file tree or the system's file manager (`KitCommon` CM-H2) |
+| `files-reveal` | Host, Kit UI `ui/initialize` `capabilities` | Shows a written file or its chosen export folder in the host's file tree or the system's file manager (`KitCommon` CM-H2) |
 | `print` | Host, Kit UI `ui/initialize` `capabilities` | Serves `files/print` |
 | `storage`, `storage.print` | Host, Kit Process Protocol `kit.initialize` param `hostServices` | Serves `storage.*` (always) and `storage.print` |
 | `files` | Kit, manifest `capabilities` (K15) | Uses this set; declares `files` lists |

@@ -285,6 +285,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     mode_classic: 'Classic',
     // KitCommon 1.0 (CM-T1): one label per action in every kit.
     commonExport: 'Export…',
+    commonExportChooseFolder: 'This export produced several files. Choose a folder for them.',
     commonSaveCopy: 'Save a Copy…',
     commonFindAll: 'Find All',
     commonCopySaved: 'Saved a copy as {name}',
@@ -582,6 +583,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     mode_menus: '菜单',
     mode_classic: '经典',
     commonExport: '导出…',
+    commonExportChooseFolder: '此次导出生成了多个文件。请选择一个文件夹。',
     commonSaveCopy: '保存副本…',
     commonFindAll: '查找全部',
     commonCopySaved: '副本已保存为 {name}',

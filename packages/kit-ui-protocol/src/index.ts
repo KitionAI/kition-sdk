@@ -511,7 +511,7 @@ export type KitFilesPrintParams = { bytes: ArrayBuffer; mime: 'application/pdf';
  * in a new tab (`tab`, the default) or window. `name` is the title it opens under, untrusted text;
  * its extension picks the kit that opens it.
  */
-/** `files/reveal`: the path `host/write` answered (mode `export`), or a file handle. */
+/** `files/reveal`: the path returned by an export write, a committed file handle, or the folder handle used to create it. */
 export type KitFilesRevealParams = { path: string } | { handle: string }
 export type KitFilesOpenDocumentParams = ({ bytes: ArrayBuffer; name: string; mime?: string } | { handle: string }) & { placement?: 'tab' | 'window' }
 

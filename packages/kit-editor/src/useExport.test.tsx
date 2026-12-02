@@ -614,6 +614,157 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     expect(document.body.textContent).toContain('Exported 3 files')
   })
 
+  const scopeOptions: ExportOptions = {
+    scopes: [{ id: 'current', label: 'Current page' }, { id: 'all', label: 'All pages' }],
+    multipleFiles: (value, scope) => value.format === 'png' && scope === 'all',
+  }
+  const pageOutputs = ['Plan-01.png', 'Plan-02.png'].map((name, index) => ({ name, bytes: new Uint8Array([index + 1]) }))
+
+  it('creates every named output in the picked folder and reveals that folder from the notice', async () => {
+    const fake = fakeEditor({ capabilities: ['files-pick', 'files-reveal'] })
+    const pickedFile = { handle: 'file', name: 'First.png', rights: ['create'] }
+    const folder = { handle: 'folder', name: 'Proof sheets', rights: ['read', 'create'] }
+    const pick = vi.fn().mockResolvedValueOnce([pickedFile]).mockResolvedValueOnce([folder])
+    const create = vi.fn(async (name: string) => ({ name, handle: 'child-' + name }))
+    const write = vi.fn()
+    Object.assign(fake.editor.host.kitFiles, { served: true, pick, create, write })
+    render(frame(fake.editor, { ...scopeOptions, run: async () => pageOutputs }))
+    click(byTestId('k-export'))
+    typeName('Release.v2')
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith({ mode: 'save', purpose: 'Export…', accept: ['png'], suggestedName: 'Release.v2.png' })
+    click(document.querySelector('[data-testid="k-export-dialog-scope"] button:nth-child(2)'))
+    expect(byTestId('k-export-dialog')?.textContent).toContain('The document’s folder')
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith({ mode: 'folder', purpose: 'Export…', accept: [] })
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(create.mock.calls).toEqual([['Release.v2-01.png', { folder: 'folder' }], ['Release.v2-02.png', { folder: 'folder' }]])
+    expect(write.mock.calls.map(([id, bytes]) => [id, [...bytes]])).toEqual([['child-Release.v2-01.png', [1]], ['child-Release.v2-02.png', [2]]])
+    expect(fake.exportFile).not.toHaveBeenCalled()
+    expect(byTestId('k-export-dialog')).toBeNull()
+    expect(document.body.textContent).toContain('Exported 2 files')
+    expect(document.body.textContent).toContain('Proof sheets')
+    click([...document.querySelectorAll('button')].find(button => button.textContent === 'Show')!)
+    expect(fake.editor.host.kitFiles.reveal).toHaveBeenCalledWith({ handle: 'folder' })
+  })
+
+  it('chooses a folder for a frame sequence or perObject and a file for a single frame', async () => {
+    const commandWithSpan = command('file.export', {
+      timeSpan: { type: 'string', enum: ['workArea', 'frame'] },
+      perObject: { type: 'boolean', default: false },
+    })
+    const fake = fakeEditor({ capabilities: ['files-pick'], commands: [commandWithSpan] })
+    const pick = vi.fn().mockResolvedValue([{ handle: 'folder', name: 'Frames', rights: ['create'] }])
+    Object.assign(fake.editor.host.kitFiles, { pick })
+    render(frame(fake.editor, {
+      formatDefaults: { png: { timeSpan: 'workArea' } },
+      multipleFiles: value => value.format === 'png' && value.timeSpan === 'workArea',
+    }))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'folder' }))
+    const span = byTestId('k-export-dialog-field-timeSpan') as HTMLSelectElement
+    act(() => { span.value = 'frame'; span.dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(byTestId('k-export-dialog')?.textContent).toContain('The document’s folder')
+    pick.mockResolvedValue([])
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'save', suggestedName: 'Plan.png' }))
+    click(byTestId('k-export-dialog-field-perObject'))
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'folder' }))
+  })
+
+  it('writes all named outputs beside the document on a host without a picker and reveals its first returned path', async () => {
+    const fake = fakeEditor({ capabilities: ['files-reveal'] })
+    const channel = new MessageChannel()
+    const peer = new KitPeer(channel.port1, 'h') as HostPeer
+    const connecting = connectHost(fake.editor.host.kit)
+    window.dispatchEvent(new MessageEvent('message', { source: window, data: { kitionKitUi: 1, protocol: KIT_UI_PROTOCOL }, ports: [channel.port2] }))
+    const ready = peer.request('ui/initialize', {
+      protocol: KIT_UI_PROTOCOL, host: { name: 'host', version: '1' },
+      document: { path: 'plans/Plan.kboard', name: 'Plan.kboard' },
+      theme: { colorScheme: 'light', tokens: {} }, locale: 'en-US', shortcuts: [], capabilities: ['files-reveal'],
+    })
+    const connection = await connecting
+    connection.opened()
+    await ready
+    try {
+      const writes: unknown[] = []
+      peer.handle('host/write', ({ path, bytes, mode }) => {
+        writes.push([mode, path, [...new Uint8Array(bytes)]])
+        return { path: writes.length === 1 ? 'plans/Release-01 2.png' : path, version: 'v1' }
+      })
+      fake.exportFile.mockImplementation(connection.exportFile)
+      render(frame(fake.editor, { ...scopeOptions, defaultScope: 'all', run: async () => pageOutputs }))
+      click(byTestId('k-export'))
+      expect(byTestId('k-export-dialog-choose')).toBeNull()
+      typeName('Release')
+      click(byTestId('k-export-dialog-export'))
+      await flush()
+      expect(fake.exportFile.mock.calls.map(([path, bytes]) => [path, [...bytes]])).toEqual([['plans/Release-01.png', [1]], ['plans/Release-02.png', [2]]])
+      expect(writes).toEqual([['export', 'plans/Release-01.png', [1]], ['export', 'plans/Release-02.png', [2]]])
+      expect(document.body.textContent).toContain('Exported 2 files')
+      click([...document.querySelectorAll('button')].find(button => button.textContent === 'Show')!)
+      expect(fake.editor.host.kitFiles.reveal).toHaveBeenCalledWith({ path: 'plans/Release-01 2.png' })
+    } finally {
+      connection.close()
+      peer.close()
+    }
+  })
+
+  it('keeps all files together if the engine returns more outputs than the picked file can hold', async () => {
+    const fake = fakeEditor({ capabilities: ['files-pick'] })
+    const pick = vi.fn().mockResolvedValueOnce([{ handle: 'file', name: 'First.png', rights: ['create'] }])
+      .mockResolvedValueOnce([{ handle: 'folder', name: 'Pictures', rights: ['read', 'create'] }])
+    const write = vi.fn()
+    const create = vi.fn(async (name: string) => ({ name, handle: name }))
+    Object.assign(fake.editor.host.kitFiles, { served: true, pick, create, write })
+    render(frame(fake.editor, { run: async () => pageOutputs }))
+    click(byTestId('k-export'))
+    typeName('Proof')
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(write).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    expect(fake.exportFile).not.toHaveBeenCalled()
+    expect(byTestId('k-export-dialog-error')?.textContent).toContain('Choose a folder')
+    expect(nameInput().value).toBe('Proof')
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'folder' }))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(create.mock.calls).toEqual([['Proof-01.png', { folder: 'folder' }], ['Proof-02.png', { folder: 'folder' }]])
+    expect(byTestId('k-export-dialog')).toBeNull()
+  })
+
+  it('uses the displayed span default for a sequence and drops a late folder pick after a format change', async () => {
+    const span = command('file.export', { timeSpan: { type: 'string', enum: ['entire', 'frame'], default: 'entire' } })
+    const fake = fakeEditor({ capabilities: ['files-pick'], commands: [span] })
+    const folder = { handle: 'folder', name: 'Frames', rights: ['read', 'create'] }
+    let finishPick!: (files: typeof folder[]) => void
+    const pick = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finishPick = resolve })).mockResolvedValueOnce([])
+    Object.assign(fake.editor.host.kitFiles, { pick })
+    render(frame(fake.editor, { multipleFiles: value => value.format === 'png' && value.timeSpan === 'entire' }))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-choose'))
+    expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'folder' }))
+    click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
+    await act(async () => finishPick([folder]))
+    expect(byTestId('k-export-dialog')?.textContent).toContain('The document’s folder')
+    click(byTestId('k-export-dialog-choose'))
+    await flush()
+    expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'save', suggestedName: 'Plan.pdf' }))
+  })
+
   const raster = { type: 'integer', description: 'Formats: png.' }
   const schema = command('file.export', { format: { type: 'string' }, width: raster, height: raster, pages: { type: 'string', description: 'Formats: png.' }, mode: { type: 'string', enum: ['bitmap', 'vector'] } })
   it('sends the selected size preset as two numeric parameters', async () => {

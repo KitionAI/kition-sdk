@@ -39,15 +39,16 @@ What a host that runs kit engines guarantees. `@kition/sdk/embed` implements it 
 - **H9** A host SHOULD let a person create files a kit declares in `creates`
   and start from files a kit declares in `imports`.
 
-## Show an exported file
+## Show an exported file or folder
 
 The export notice offers “Show” when the frame receives the `files-reveal`
-capability. With `mountKit`, supply the callback that selects the file in
+capability. With `mountKit`, supply the callback that selects the file or folder in
 your file tree or the system file manager. Return `true` when selected and
-`false` when the file is gone.
+`false` when it is gone.
 
 - With file grants, set `files.reveal(target)`. A handle reaches it as
-  `{ ref }` after a successful final write through that handle. For an export
+  `{ ref }` after a successful final write to the file or into the folder
+  through that grant. For an export
   through `host/write`, the callback receives `{ path }`.
 - For a frame without file grants, set `handlers.revealExport(path)`.
   This advertises `files-reveal` on its own.

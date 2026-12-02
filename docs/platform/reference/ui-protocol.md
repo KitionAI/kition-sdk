@@ -983,7 +983,7 @@ lists in `kit.json` (K15). `bytes` are `ArrayBuffer`s; `stat` is
 | `files/release` | kit to host, `files` | `{ handles }` | `{}` |
 | `files/print` | kit to host, `print` | `{ bytes, mime: "application/pdf", title }` or `{ handle, title }` | `{ printed }` |
 | `files/openDocument` | kit to host, `files-open` | `{ bytes, name, mime?, placement? }` or `{ handle, placement? }` | `{ opened }` |
-| `files/reveal` | kit to host, `files-reveal` | `{ path }` (as `host/write` answered an export) or `{ handle }` | `{ revealed }`, false when the file is gone |
+| `files/reveal` | kit to host, `files-reveal` | `{ path }` from a successful `host/write` export or `{ handle }` for a committed file or the folder grant used to create it | `{ revealed }`, false when the target is gone |
 | `files/revoked` | host to kit (notification) | `{ handles }` | |
 
 - The rules are those of `KitFiles 1.2`: handles (FA1 to FA5), grants (FA6

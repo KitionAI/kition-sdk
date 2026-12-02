@@ -107,6 +107,26 @@ describe('openFileSession', () => {
     expect(await refused(session(storage).serve('files/reveal', { path: 'New.pdf' }))).toBe('unsupported')
   })
 
+  it('files/reveal shows the picked folder once a file commits through that folder grant', async () => {
+    const { storage } = workspace({ 'out/old.png': 'old' })
+    const reveal = vi.fn(async () => true)
+    const files = session(storage, { pick: async () => ['out'], reveal })
+    const pick = { purpose: 'Export', mode: 'folder' as const, accept: [] }
+    const [folder] = (await files.serve('files/pick', pick)).files
+    const [otherGrant] = (await files.serve('files/pick', pick)).files
+    const target = { handle: folder!.handle }
+    const child = await files.serve('files/create', { suggestedName: 'Frame-1.png', folder: target.handle })
+    await files.serve('files/write', { handle: child.handle, bytes: encode('a'), offset: 0 })
+    expect(await refused(files.serve('files/reveal', target))).toBe('file-not-granted')
+    await files.serve('files/write', { handle: child.handle, bytes: encode('b'), offset: 1, final: true })
+    await files.serve('files/release', { handles: [child.handle] })
+    expect(await refused(files.serve('files/reveal', { handle: otherGrant!.handle }))).toBe('file-not-granted')
+    expect(await files.serve('files/reveal', target)).toEqual({ revealed: true })
+    expect(reveal.mock.calls).toEqual([[{ ref: 'out' }]])
+    await files.revoke([target.handle])
+    expect(await refused(files.serve('files/reveal', target))).toBe('file-not-granted')
+  })
+
   it('files/pick: grants what the person chose, with the rights the mode needs', async () => {
     const { storage } = workspace({ 'in/a.pdf': 'A', 'in/b.png': 'B', 'in/notes.txt': 'N', 'talks/Old.pdf': 'old' })
     const answers = [['in/a.pdf', 'in/notes.txt'], ['in'], ['talks/New.pdf'], ['talks/Old.pdf'], []]

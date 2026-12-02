@@ -179,10 +179,19 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   using the output MIME type or the manifest's MIME type for its extension. Other hosts use
   `host.exportFile`. It resolves to the path the host actually wrote. A reply with
   an empty or missing path leaves the dialog open with “The host did not write {path}.”
-  Choose… writes to the destination the person picks (the
-  host's save dialog, or a folder when `perObject` is on; only when the host lists `files-pick`).
-  The notice uses the name returned by the host. It reads "Exported {name}" or "Exported {count} files", with Show when the host lists
-  `files-reveal`; a failure stays in the dialog. The last values are kept per kit. A kit without
+  On a host with `files-pick`, Choose… asks for a file for a single output. It asks for a
+  folder when `perObject` is on or the kit's optional `exportOptions.multipleFiles(value, scope)`
+  returns true. Use the same output count as the export, including the selected format, range
+  or time span. For example, a table kit that writes one file per table can supply
+  `multipleFiles: (_, scope) => scope === 'all' && tables.length > 1`. A sequence exporter
+  can check the picture format and the number of frames in the span. Folder picking uses
+  the kit's `files.folders` permission. Each output goes to `files/create` with that folder's
+  handle and its own name. Changing between a file and a folder clears the old destination.
+  If a kit returns several files after a single file was picked, the frame keeps the dialog
+  open and asks for a folder before writing any output.
+  The notice uses the name returned by the host for one file or the count for several.
+  When the person picked a folder, the notice also names it and Show reveals it on a host
+  with `files-reveal`. A failure stays in the dialog. The last values are kept per kit. A kit without
   the frame uses `useExport(options)` (it answers `open` and the `dialog` to render) and
   `ExportButton`.
 - **U11a** *Long exports.* An export that takes longer than a second answers `{ "job": <id> }`

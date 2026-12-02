@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-export-scope-folder
+feature: sdk.editor.export
+intent: Choose sends every file from a multi-file scope, frame sequence or per-object export to the picked folder. The notice names and reveals that folder after the write. Single-file picks and path-based exports keep their destinations.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitCommon CM-F11, CM-F12 and CM-H2, kc-sdk12", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx, packages/kit-host/src/files.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"
