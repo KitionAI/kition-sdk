@@ -284,6 +284,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     // KitCommon 1.0 (CM-T1): one label per action in every kit.
     commonExport: 'Export…',
     commonSaveCopy: 'Save a Copy…',
+    commonFindAll: 'Find All',
+    commonCopySaved: 'Saved a copy as {name}',
     commonPrint: 'Print…',
     commonProperties: 'Properties…',
     commonNewComment: 'New Comment',
@@ -578,6 +580,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     mode_classic: '经典',
     commonExport: '导出…',
     commonSaveCopy: '保存副本…',
+    commonFindAll: '查找全部',
+    commonCopySaved: '副本已保存为 {name}',
     commonPrint: '打印…',
     commonProperties: '属性…',
     commonNewComment: '新建批注',
@@ -1448,6 +1452,8 @@ const ZOOM_STEP = 1.25
  * even where the engine has them; by default it answers only those the engine does not have.
  */
 export type ZoomControlOptions = {
+  /** False for a view without a page to fit. Omits Fit and its frame shortcut. */
+  fit?: boolean
   presets?: readonly number[]
   min?: number
   max?: number
@@ -1665,6 +1671,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
   // The frame answers a zoom command only where the engine has none, or the kit asks it to
   // (`zoomControl.commands: 'frame'`); a call with parameters always reaches the engine.
   const frameZoom = zoomControl?.commands === 'frame'
+  const canFit = zoomControl?.fit !== false
   const engineZoom = ['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual'].filter((id) => editor.byId.has(id) && !frameZoom).join(',')
   const actualRef = useRef(zoomControl?.onActualSize)
   actualRef.current = zoomControl?.onActualSize
@@ -1679,10 +1686,10 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
     }
     const engine = new Set(engineZoom.split(','))
     const removals = Object.entries(answers)
-      .filter(([id]) => !engine.has(id))
+      .filter(([id]) => !engine.has(id) && (id !== 'view.zoomToFit' || canFit))
       .map(([id, answer]) => opens(id, answer))
     return () => removals.forEach((remove) => remove())
-  }, [canvas, engineZoom, hasCanvas, opens])
+  }, [canFit, canvas, engineZoom, hasCanvas, opens])
   const rootRef = useRef<HTMLDivElement | null>(null)
   const frameRoot = useRef(frame?.ref)
   frameRoot.current = frame?.ref
@@ -1802,7 +1809,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
     const shortcut = commandForShortcut(hiddenCommands ? editor.commands.filter((item) => !hiddenCommands(item.id)) : editor.commands, event, isMac(), ctrlShortcuts)
     // The zoom keys (CM-S2): Mod+0 fits, Mod+= and Mod+- zoom, unless a command of the kit holds
     // the key (CM-T4; `zoomKeys`).
-    const zoomKey = command && !event.altKey && (key === '0' || key === '=' || key === '+' || key === '-')
+    const zoomKey = command && !event.altKey && ((canFit && key === '0') || key === '=' || key === '+' || key === '-')
     if (canvas?.current && zoomKey && (zoomKeys === 'frame' || (zoomKeys === 'commands' && !shortcut))) {
       event.preventDefault()
       if (key === '0') {
@@ -1893,7 +1900,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
               <ZoomControl
                 zoom={zoom}
                 onZoom={(value) => canvas.current?.zoomTo(value)}
-                onFit={() => (onFit ? onFit() : canvas.current?.fit())}
+                {...(canFit ? { onFit: () => (onFit ? onFit() : canvas.current?.fit()) } : {})}
                 {...(onFitWidth ? { onFitWidth } : {})}
                 onActualSize={() => (zoomControl?.onActualSize ? zoomControl.onActualSize() : canvas.current?.zoomTo(1))}
                 {...(zoomControl?.presets ? { presets: zoomControl.presets } : {})}

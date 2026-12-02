@@ -89,7 +89,8 @@ export class TypingDocument {
     return doc
   }
 
-  setCosts(host, tool) {
+  setCosts(host, tool, comments) {
+    this.comments = comments
     this.hostCost = Number(host) || 0
     this.toolCost = Number(tool) || 0
   }
@@ -108,10 +109,12 @@ export class TypingDocument {
   }
 
   commands() {
-    return JSON.stringify(COMMANDS.map((command) => (command.id === 'mark.put' ? { ...command, enabled: this.armed } : command)))
+    const shared = this.comments ? ['comment.list', 'comment.add', 'edit.find', 'file.properties', 'view.zoom'].map((id) => ({ id, title: id, enabled: true, mutates: id === 'comment.add' })) : []
+    return JSON.stringify([...COMMANDS, ...shared].map((command) => (command.id === 'mark.put' ? { ...command, enabled: this.armed } : command)))
   }
 
   execute(command, params) {
+    if (command === 'comment.list') return '[]'
     if (command === 'text.read') return JSON.stringify({ text: this.text, anchor: this.anchor, focus: this.focus, opened: this.opened, changes: this.changes })
     if (command === 'keys.read') return JSON.stringify({ keys: this.keys })
     if (command === 'mark.arm') {
@@ -163,7 +166,10 @@ export class TypingDocument {
     return this.answer()
   }
 
-  pointer() {
+  pointer(event) {
+    if (this.comments && JSON.parse(event).action === 'down') {
+      this.anchor = this.focus = (this.focus + 1) % (this.text.length + 1)
+    }
     spend(this.toolCost)
     return this.answer()
   }

@@ -296,6 +296,7 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-S2** Zoom is `ZoomControl` at the right end of the status bar: zoom
   out, a slider, zoom in, and the percentage, which opens a menu (Fit, Fit
   Width where it applies, Actual Size, presets) and accepts a typed value.
+  A kit with no page to fit can omit Fit and its key with `zoomControl.fit: false`.
   Mod+0 fits, Mod+= and Mod+- zoom; Actual Size has no key (the menu, and
   `view.zoomToActual`). A view inside the
   editor that zooms on its own (a monitor, a preview) MAY have a control of
@@ -330,7 +331,8 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Mod+comma
   is the host's (its own preferences); a kit's preferences have no shared
   key. The list of keyboard shortcuts is in the frame's More menu (a kit's
-  own Help row may open it too) and is generated from the bindings that hold
+  own Help row may open it too). When the kit keeps the palette key, its menu can open the
+  palette with `useFramePalette()?.show()`. The list of shortcuts is generated from the bindings that hold
   in the kit now: no command the kit or the host hides or denies.
 - **CM-S9** Panels a person navigates with (pages, outline, layers, project)
   are on the left; properties and comments are on the right.

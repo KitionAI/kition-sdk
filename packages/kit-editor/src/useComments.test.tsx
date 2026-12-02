@@ -304,3 +304,80 @@ describe('comments, round 7', () => {
     expect(comments!.panelProps.filters).toEqual(['open', 'mine'])
   })
 })
+
+describe('comment ownership and invalidation', () => {
+  it('reads on a new thread or anchor key, and never without a list command', async () => {
+    const fake = fakeEditor()
+    const none = fakeEditor({ commands: [] })
+    const view = (key: number) => <><KitEditorProvider editor={fake.editor}>
+      <EditorFrame tabs={[]} commentOptions={{ revisionKey: key }}><Markers /></EditorFrame>
+    </KitEditorProvider>{frame(none.editor)}</>
+    render(view(0))
+    await flush()
+    for (const revision of [2, 3, 4]) {
+      Object.assign(fake.editor.session.change, { revision })
+      act(() => roots[0].render(view(0)))
+    }
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 160)))
+    expect(fake.query).toHaveBeenCalledTimes(1)
+    act(() => roots[0].render(view(1)))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 160)))
+    expect(fake.query).toHaveBeenCalledTimes(2)
+    expect(none.query).not.toHaveBeenCalled()
+  })
+
+  it('leaves a host-owned panel and New Comment shortcut to the kit', async () => {
+    const fake = fakeEditor({ commentAnchors: true })
+    const kitKey = vi.fn(() => true)
+    render(<KitEditorProvider editor={fake.editor}>
+      <EditorFrame tabs={[]} commentOptions={{ panel: false }} onKeyDown={kitKey}><Markers /></EditorFrame>
+    </KitEditorProvider>)
+    await flush()
+    act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true, bubbles: true })))
+    expect(kitKey).toHaveBeenCalledTimes(1)
+    expect(fake.editor.opens).not.toHaveBeenCalledWith('comment.add', expect.any(Function))
+    expect(byTestId('k-comments')).toBeNull()
+    expect(byTestId('k-comments-panel')).toBeNull()
+  })
+
+  it('places the overlay inside the named panel and removes it on close', async () => {
+    const fake = fakeEditor()
+    render(<KitEditorProvider editor={fake.editor}>
+      <EditorFrame tabs={[]} commentOptions={{ overlay: <span data-testid="presence" /> }}><Markers /></EditorFrame>
+    </KitEditorProvider>)
+    await flush()
+    click(byTestId('k-comments'))
+    const panel = document.querySelector('[data-kit-ui-id="panel:comments"]')
+    expect(panel?.contains(byTestId('k-comments-panel'))).toBe(true)
+    expect(panel?.contains(byTestId('presence'))).toBe(true)
+    click(byTestId('k-comments'))
+    expect(byTestId('presence')).toBeNull()
+  })
+
+  it('treats a cancelled host creation or command as a dismissed prompt', async () => {
+    const commands = COMMENT_COMMANDS.map((item) => item.id === 'comment.reply'
+      ? command(item.id, { ...item.schema, author: { type: 'string' }, name: { type: 'string' } })
+      : item)
+    const fake = fakeEditor({ commands, commentAnchors: true, services: ['comment.create'] })
+    let comments: ReturnType<typeof useFrameComments> = null
+    function Reader() {
+      comments = useFrameComments()
+      return null
+    }
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]}><Reader /></EditorFrame></KitEditorProvider>)
+    const cancel = { data: { reason: 'cancelled' } }
+    fake.hostService.mockRejectedValueOnce(cancel)
+    fake.run.mockRejectedValueOnce(cancel)
+    await act(async () => {
+      await comments!.add('A', { ids: ['p1'] })
+      await comments!.reply('t1', 'B')
+    })
+    expect(fake.hostService).toHaveBeenCalledTimes(1)
+    expect(fake.run).toHaveBeenCalledWith('comment.reply', { id: 't1', body: 'B', author: 'user:me', name: 'Robin' })
+    expect(fake.editor.report).not.toHaveBeenCalled()
+    const error = { data: { reason: 'failed' } }
+    fake.run.mockRejectedValueOnce(error)
+    await act(async () => comments!.reply('t1', 'B'))
+    expect(fake.editor.report).toHaveBeenCalledWith('The command failed', error)
+  })
+})

@@ -445,3 +445,71 @@ describe('export, round 7', () => {
     expect(fake.exportFile).not.toHaveBeenCalled()
   })
 })
+
+describe('working-format copies and KitFiles destinations', () => {
+  function opener(fake: Fake) {
+    const call = fake.opens.mock.calls.find(([id]) => id === 'file.saveCopy')
+    expect(call).toBeDefined()
+    return call![1] as () => Promise<void>
+  }
+
+  it('asks for the working-format name before running, writes the returned bytes and reveals the copy', async () => {
+    const copy = command('file.saveCopy', { path: { type: 'file', access: 'create', accept: ['kboard'] } })
+    const fake = fakeEditor({ commands: [copy], exports: [], capabilities: ['files-pick', 'files-reveal'], answer: async () => JSON.stringify({ data: btoa('copy') }) })
+    fake.editor.host.init.document.name = 'Imported.board'
+    const target = { handle: 'target', name: 'Second.kboard', version: 'v1', rights: ['write'] }
+    const pick = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([target])
+    const write = vi.fn()
+    Object.assign(fake.editor.host.kitFiles, { pick, write })
+    render(frame(fake.editor))
+    await act(async () => opener(fake)())
+    expect(fake.run).not.toHaveBeenCalled()
+    await act(async () => opener(fake)())
+    expect(pick).toHaveBeenCalledWith({ mode: 'save', purpose: 'Save a Copy…', suggestedName: 'Imported.kboard', accept: ['kboard'] })
+    expect(fake.run.mock.calls).toEqual([['file.saveCopy', {}]])
+    expect(write.mock.calls.map(([id, bytes, options]) => [id, text(bytes), options])).toEqual([['target', 'copy', { expected: 'v1' }]])
+    expect(document.body.textContent).toContain('Saved a copy as Second.kboard')
+    click([...document.querySelectorAll('button')].find((button) => button.textContent === 'Show')!)
+    expect(fake.editor.host.kitFiles.reveal).toHaveBeenCalledWith({ handle: 'target' })
+    expect(fake.exportFile).not.toHaveBeenCalled()
+  })
+
+  it('takes the output of a copy command requiring a path, with a kit-defined working extension', async () => {
+    const copy = command('file.saveCopy', { path: { type: 'string', required: true } })
+    const fake = fakeEditor({ commands: [copy], exports: [], answer: async () => JSON.stringify({ outputs: [{ id: 'out', suggestedName: 'Plan.work' }] }) })
+    const bytes = new Uint8Array([1, 2, 3])
+    vi.mocked(fake.editor.session.doc!.takeOutput).mockResolvedValue(bytes)
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} saveCopy={{ extension: 'work' }}><div /></EditorFrame></KitEditorProvider>)
+    await act(async () => opener(fake)())
+    expect(fake.run).toHaveBeenCalledWith('file.saveCopy', { path: 'Plan.work' })
+    expect(fake.exportFile).toHaveBeenCalledWith('plans/Plan.work', bytes)
+  })
+
+  it('runs the kit override for Save a Copy', async () => {
+    const save = vi.fn()
+    const fake = fakeEditor({ commands: [command('file.saveCopy')] })
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} saveCopy={save}><div /></EditorFrame></KitEditorProvider>)
+    await act(async () => opener(fake)())
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(fake.run).not.toHaveBeenCalled()
+  })
+
+  it('creates each export beside the document with its type and reveals the handle', async () => {
+    const fake = fakeEditor({ capabilities: ['files-reveal'] })
+    Object.assign(fake.editor.host, { exports: [{ extension: 'png', mime: 'image/png' }] })
+    const create = vi.fn(async (name: string) => ({ name: 'New ' + name, handle: name }))
+    const write = vi.fn()
+    Object.assign(fake.editor.host.kitFiles, { served: true, create, write })
+    const files = [{ name: 'Plan.PNG', bytes: new Uint8Array([1]) }, { name: 'Notes.txt', bytes: new Uint8Array([2]), mime: 'text/plain' }]
+    render(frame(fake.editor, { run: async () => files }))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(create.mock.calls).toEqual([['Plan.PNG', { mime: 'image/png' }], ['Notes.txt', { mime: 'text/plain' }]])
+    expect(write.mock.calls.map(([id, bytes]) => [id, [...bytes]])).toEqual([['Plan.PNG', [1]], ['Notes.txt', [2]]])
+    expect(fake.exportFile).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Exported 2 files')
+    click([...document.querySelectorAll('button')].find((button) => button.textContent === 'Show')!)
+    expect(fake.editor.host.kitFiles.reveal).toHaveBeenCalledWith({ handle: 'Plan.PNG' })
+  })
+})

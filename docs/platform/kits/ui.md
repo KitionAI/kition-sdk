@@ -171,7 +171,9 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   `dpi = scale × ppi`. Export calls `file.export` without `path` and reads the answer: the
   engine's outputs (E16, several files), or one file in base64 under `agent.export.data` (or
   `data`, `base64`, `dataBase64`), named by `name` or the document's name and `extension`. The
-  files go beside the document (`host.exportFile`), or where the person chose with Choose… (the
+  files go beside the document through KitFiles create and write when the host serves files,
+  using the output MIME type or the manifest's MIME type for its extension. Other hosts use
+  `host.exportFile`. Choose… writes to the destination the person picks (the
   host's save dialog, or a folder when `perObject` is on; only when the host lists `files-pick`).
   The notice is "Exported {name}" or "Exported {count} files", with Show when the host lists
   `files-reveal`; a failure stays in the dialog. The last values are kept per kit. A kit without
@@ -190,6 +192,12 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
 - **U11b** *File menu.* `fileMenu(editor, { own })` answers the File menu's rows in the order of
   CM-S1 with the shared labels (CM-T1, in the host's locale): only the rows whose command the
   engine has; Export… needs `exports`, Print… a host that prints.
+  Save a Copy… opens the host's save picker when available, then writes the bytes or outputs
+  of `file.saveCopy` and shows a notice with the chosen name. Without a picker it writes beside
+  the document. The suggested name combines the document name with the first extension accepted
+  by the command's `path`, falling back to the document extension. A kit can supply its working
+  extension with `saveCopy={{ extension: 'xlsx' }}`, pass a callback for its own flow, or pass
+  `saveCopy={false}` when it registers its own opener.
 
 - **U12** *Comments.* `EditorFrame` shows the comments button (`message-square`, the number of
   open threads) in the top bar when the engine answers `comment.list`, and Tessera's
@@ -198,7 +206,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   New Comment) open the panel with a new thread's field; sending it runs `comment.add` with
   `body` and no `anchor`, which is the selection. The threads are `comment.list`'s answer (`[{ id,
   anchor, resolved, orphaned?, comments: [{ id, author, name?, body, created, edited? }] }]` or
-  `{ threads }`), read again after every change; a thread with `orphaned: true`, or whose anchor
+  `{ threads }`), read again when the threads or anchors may have changed; a thread with `orphaned: true`, or whose anchor
   names no place, is listed with its quote and label (CM-C4); reply, edit, resolve, reopen and delete run `comment.reply`,
   `comment.edit`, `comment.resolve` and `comment.delete`, and choosing a thread runs
   `comment.goto`. The author is the host's (`document.comments.me` and `name`): a command whose
@@ -279,6 +287,11 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     `onMatch(null, { count: null, current: null })` so the kit can clear its highlight. `useFrameFind()` gives any part of the kit inside the
     frame the same find: `match`, `count`, `current`, `show`, `close`, `next`, `previous`,
     `setQuery` (`''` clears it).
+  - `findOptions.options` accepts a node or a render function for a row below the search fields.
+    `params()` supplies the current extra parameters to every find and replace. For example, a
+    sheet can pass `params: () => ({ within, lookIn, wholeCell })`. The optional
+    `onFindAll(query, params)` adds Find All and receives those options with `matchCase` and
+    `wholeWord`. Pressing Enter consumes a pending find-as-you-type.
   - **A match in a native text box** (`<textarea>`, `<input>`): while the find field has the
     keyboard the browser does not draw the selection of another text box, so a kit whose content
     is one draws the match itself from `onMatch`. Recommended: a mirror overlay, a `<div>` behind
@@ -297,7 +310,8 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     pauses (250 ms), not while an input method composes.
   - `zoomControl={{ presets, min, max, step, onActualSize, testIds, commands }}` on the frame (with
     `onFit`, `onFitWidth`): the status bar's control; a typed zoom gives the keyboard back to the
-    document. **Which zoom calls the frame answers:** a command run without parameters (a menu
+    document. A kit with no page to fit sets `zoomControl.fit` to `false` to omit the Fit menu
+    entry and release Mod+0. **Which zoom calls the frame answers:** a command run without parameters (a menu
     row, the palette, a key) whose id is `view.zoomIn`, `view.zoomOut`, `view.zoomToFit` or
     `view.zoomToActual` drives the frame's canvas only when the engine does not have that command,
     or the kit passes `zoomControl.commands: 'frame'`. A call with parameters (even `{}`, from the
@@ -332,11 +346,19 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   - Keys: `ownKeys` (from kit.json `ui.keys`) are the keys the kit's own editor code handles;
     the frame cedes the shared ones among them, for the running platform, as it does for the
     kit's commands and its `kit:` menu rows' keys. `useFrameShortcuts().show()` opens the list of
-    shortcuts from the kit's own Help row; the list shows the bindings that hold now (no command in
+    shortcuts from the kit's own Help row. A kit that keeps Mod+Shift+P opens the palette from
+    its own menu or key with `useFramePalette()?.show()`. Both hooks return null outside the frame.
+    The shortcut list shows the bindings that hold now (no command in
     `hiddenCommands`, none the host hides or denies). Print… and Properties… follow
     `hiddenCommands` too; `fileMenu({ hidden })` leaves their rows out.
-  - Comments: `comment.list` is read again once the document's changes pause, never during a
-    drag. `commentOptions` passes `filters`, `unreadIds`, `sort`, `searchable`, `people`,
+  - The frame reads threads when the document opens and when its replica version changes. For
+    engines without a replica it follows the engine revision. When that revision also tracks view
+    changes, pass a string or number such as `commentOptions={{ revisionKey: state.commentsKey }}`
+    that changes for thread edits and changes to their anchors, including remote edits and undo.
+    The frame coalesces reads during typing and waits for a drag to settle. A host that owns the
+    comment UI can set `commentOptions.panel` to `false` to keep Mod+Alt+M for the kit.
+    The frame panel has the Kit UI id `panel:comments`. Put co-editing marks in
+    `commentOptions.overlay` to draw them over the panel while open. `commentOptions` passes `filters`, `unreadIds`, `sort`, `searchable`, `people`,
     `renderReactions`, `renderMentions` and `onActivate` to Tessera's components, and `markers:
     'kit'` keeps the panel as it is when a marker is pressed: `markerProps(id, { rects })` then
     carries `renderThread`, the thread beside the marker. The comment box sends on Mod+Enter.

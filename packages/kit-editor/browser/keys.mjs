@@ -23,6 +23,7 @@
  *
  * `node keys.mjs [chromium|webkit|all] [rounds]` (default: all, 6).
  */
+import { clickMessages } from './clickMessages.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from '@playwright/test'
@@ -158,6 +159,11 @@ let failures = 0
 const browsers = which === 'all' ? ['chromium', 'webkit'] : [which]
 for (const name of browsers) {
   const browser = await (name === 'webkit' ? webkit : chromium).launch()
+  await clickMessages(browser, origin)
+  if (process.argv[3] === 'click') {
+    await browser.close()
+    continue
+  }
   const frameProblems = await frameKeys(browser)
   if (frameProblems.length) {
     failures += 1

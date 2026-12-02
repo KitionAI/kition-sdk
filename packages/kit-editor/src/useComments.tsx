@@ -4,7 +4,7 @@
  *
  * - The threads are what `comment.list` answers (KitModel M23): `[{ id, anchor, resolved,
  *   orphaned?, comments: [{ id, author, name?, body, created, edited? }] }]`, or `{ threads: [...] }`,
- *   read again after every change of the document.
+ *   read again when their contents or anchors may have changed.
  * - The actions run the common commands: `comment.add` (`body`, `anchor`; without `anchor` the
  *   selection), `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`,
  *   `comment.move`, `comment.goto`. The person's identity is the host's (`document.comments`'s `me`
@@ -13,7 +13,7 @@
  *   threads go to it as the `comment.create` service, and a press on one of its markers tells it
  *   (`comments/activated`).
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MessageSquareIcon } from '@kition/tessera/icons/react'
 import { Button, CommentThread, ICON_STROKE, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
 import type { KitCommentAnchor, KitShownThread } from '@kition/kit-ui-protocol'
@@ -24,6 +24,12 @@ import { useUi } from './uiContext'
 export type CommentAnchor = KitCommentAnchor
 
 export type CommentsOptions = {
+  /** A value from the kit's inspected state that changes when threads or anchors can change. */
+  revisionKey?: string | number
+  /** Hide the frame's button, panel and New Comment binding when the kit or host owns them. */
+  panel?: boolean
+  /** Drawn over the panel, for example for co-editors' selections in comment text. */
+  overlay?: ReactNode
   /**
    * The anchor of the selection, for the label of a new thread's field and for a host that keeps
    * threads (its `comment.create` needs one); `null` when nothing is selected. Without it a new
@@ -110,6 +116,11 @@ export type CommentsController = {
   markerProps: (thread: string, extra?: Partial<CommentMarkerProps>) => CommentMarkerProps | null
 }
 
+function cancelled(error: unknown) {
+  const refusal = error as { data?: { reason?: string }; reason?: string } | null
+  return (refusal?.data?.reason ?? refusal?.reason) === 'cancelled'
+}
+
 const NO_THREADS: readonly CommentThreadData[] = []
 /** How long the document's changes pause before the threads are read again, ms. */
 const COMMENTS_PAUSE_MS = 120
@@ -171,29 +182,33 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const [threads, setThreads] = useState<readonly CommentThreadData[]>(NO_THREADS)
   const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
-  /** The tick the threads were last read for: a new one (an action of the panel) reads at once. */
-  const lastTick = useRef(-1)
-  const revision = session.change?.revision
+  // The replica version travels with inspect and stays put when only the view changes.
+  const doc = session.doc
+  const revision = options.revisionKey ?? session.info?.replica?.join(',') ?? session.info?.revision ?? session.change?.revision
+  const read = useRef<{ doc: typeof doc; revision: typeof revision; tick: number } | null>(null)
   // A drag's steps (`change.gesture`) never re-read the threads; its release does, once.
   const gesture = session.change?.gesture === true
-  const query = editor.query
+  const query = useRef(editor.query)
+  query.current = editor.query
   useEffect(() => {
-    if (!listed || !session.doc || gesture) return undefined
+    if (!listed || !doc || gesture) return
+    const previous = read.current
+    if (previous?.doc === doc && previous.revision === revision && previous.tick === tick) return
     let stale = false
     // Changes in a quick row (typing) read the threads once they pause.
     const timer = setTimeout(() => {
-      void query<unknown>('comment.list', {}).then((answer) => {
+      void query.current<unknown>('comment.list', {}).then((answer) => {
         if (stale) return
+        read.current = { doc, revision, tick }
         setThreads(answer === null ? NO_THREADS : threadsOf(answer))
         setOrphans(orphansOf(answer))
       })
-    }, tick === lastTick.current ? COMMENTS_PAUSE_MS : 0)
-    lastTick.current = tick
+    }, previous?.doc === doc && tick === previous.tick ? COMMENTS_PAUSE_MS : 0)
     return () => {
       stale = true
       clearTimeout(timer)
     }
-  }, [gesture, listed, query, revision, session.doc, tick])
+  }, [doc, gesture, listed, revision, tick])
   const refresh = useCallback(() => setTick((value) => value + 1), [])
 
   // A host that keeps threads itself: its threads to mark, the whole list each time.
@@ -213,7 +228,8 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       try {
         await session.run(id, { ...params, ...who })
       } catch (error) {
-        editor.report(t('commandFailed'), error)
+        if (!cancelled(error)) editor.report(t('commandFailed'), error)
+        return
       }
       setTick((value) => value + 1)
     },
@@ -240,7 +256,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         try {
           await host.service('comment.create', { anchor: at, text: body })
         } catch (error) {
-          editor.report(t('commandFailed'), error)
+          if (!cancelled(error)) editor.report(t('commandFailed'), error)
         }
         return
       }
@@ -357,7 +373,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         selected: selected === id,
         onPress: () => {
           // With `markers: 'kit'` the marker shows the thread itself; the panel stays as it is.
-          if (latest.current.markers !== 'kit') setShown(true)
+          if (latest.current.panel !== false && latest.current.markers !== 'kit') setShown(true)
           select(id)
         },
         ...(latest.current.markers === 'kit' && own
@@ -377,7 +393,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
 
   const openCount = threads.filter((thread) => !thread.resolved).length
   const toggle = useCallback(() => setShown((value) => !value), [])
-  const available = listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
+  const available = options.panel !== false && !ui.state('panel:comments').hidden && listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
   return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
 }
 

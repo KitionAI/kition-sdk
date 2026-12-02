@@ -813,3 +813,31 @@ body {
   outline: 1px solid var(--kit-danger);
   outline-offset: -1px;
 }
+
+.kui-frame-comments {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.kui-find-extended {
+  display: grid;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--kit-surface);
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-control);
+  box-shadow: var(--kit-shadow-card);
+}
+
+.kui-find-extended > .kui-find-bar {
+  position: static;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}

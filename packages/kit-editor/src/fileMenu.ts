@@ -3,11 +3,14 @@
  * shared labels, from what the kit has; and printing through the host (CM-F15, CM-H4). New, Open,
  * Save, Save As, Close and recent files are the host's and never rows here.
  */
-import { createElement, useCallback, useMemo, useState } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CommandDialog } from './CommandDialog'
 import type { KitCommand } from './engine/kitModule'
 import { useKitEditor, type KitEditor } from './editor'
-import { exportedFiles } from './useExport'
+import { exportedFiles, notifyWritten, writeExportedFiles } from './useExport'
+import { fileParams } from './fileParams'
+import { extensionOf } from './files'
+import { useUi } from './uiContext'
 import { isMac } from './host'
 import { cededKeys } from './sharedKeys'
 import type { MenuRow } from './uiCatalog'
@@ -83,6 +86,56 @@ export function fileMenu(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, { menu 
 export function fileTab(editor: Pick<KitEditor, 'byId' | 'host' | 't'>, options: Omit<FileMenuOptions, 'menu'> & Omit<MenuTree, 'rows'> = {}): FrameTab {
   const { own, ...tree } = options
   return { id: 'File', label: editor.t('commonFile'), menu: { ...tree, rows: fileMenu(editor, { menu: 'File', ...(own ? { own } : {}), ...(tree.hidden ? { hidden: (command: string) => tree.hidden!({ path: ['File'], label: command, command }) } : {}) }) } }
+}
+
+/** The working-format extension, or the kit's own Save a Copy action. */
+export type SaveCopyOptions = { extension?: string } | (() => void) | false
+
+/** File ▸ Save a Copy uses the same host writer and reveal action as export. */
+export function useSaveCopy(options?: SaveCopyOptions) {
+  const editor = useKitEditor()
+  const ui = useUi()
+  const { host, opens } = editor
+  const command = editor.byId.get('file.saveCopy')
+  const latest = useRef(editor)
+  latest.current = editor
+  const busy = useRef(false)
+  const state = ui.state('command:file.saveCopy')
+  useEffect(() => {
+    if (!opens || !command || options === false) return
+    const copy = async () => {
+      if (busy.current || state.hidden || state.disabled) return
+      if (typeof options === 'function') return options()
+      const editor = latest.current
+      const doc = editor.session.doc
+      if (!doc) return
+      busy.current = true
+      try {
+        const name = host.init.document.name || host.init.document.path.split('/').pop() || 'Untitled'
+        const path = fileParams(command).find((param) => param.name === 'path')
+        const extension = options?.extension ?? path?.accept[0] ?? extensionOf(name)
+        const baseName = name.replace(/\.[^.]+$/, '') || name
+        const suggestedName = extension ? baseName + '.' + extension : baseName
+        const picked = host.kitFiles?.canPick
+          ? (await host.kitFiles.pick({ mode: 'save', purpose: editor.t('commonSaveCopy'), suggestedName, accept: extension ? [extension] : [] }))[0]
+          : null
+        if ((host.kitFiles?.canPick && !picked) || latest.current.session.doc !== doc) return
+        // A required path names the output in engine memory. The host writes the chosen handle.
+        const schema = command.schema as { path?: { required?: boolean } } | null
+        const params = schema?.path?.required ? { path: picked?.name ?? suggestedName } : {}
+        const answer = await editor.session.run(command.id, params)
+        if (answer === null) return
+        const files = await exportedFiles(JSON.parse(answer), { format: extension, baseName, dataField: host.exportData, takeOutput: (id) => doc.takeOutput(id) })
+        const written = await writeExportedFiles(host, files, picked ? { kind: 'file', stat: picked } : null)
+        notifyWritten(editor, written, 'commonCopySaved')
+      } catch (error) {
+        editor.report(editor.t('saveFailed'), error)
+      } finally {
+        busy.current = false
+      }
+    }
+    return opens(command.id, copy)
+  }, [command, host, opens, options, state.disabled, state.hidden])
 }
 
 /**

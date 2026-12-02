@@ -36,7 +36,7 @@ const manifest: KitModuleManifest = {
   module: 'typing_engine',
   documentClass: 'TypingDocument',
   runtime: 'ts-worker',
-  setup: [{ method: 'setCosts', args: [Number(costs.get('hostCost') ?? 0), Number(costs.get('toolCost') ?? 0)] }],
+  setup: [{ method: 'setCosts', args: [Number(costs.get('hostCost') ?? 0), Number(costs.get('toolCost') ?? 0), costs.has('comments')] }],
 }
 
 const describe = (info: KitEngineInfo) => info.inspected

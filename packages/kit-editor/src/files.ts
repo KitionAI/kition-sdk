@@ -88,7 +88,7 @@ export type KitFilesClient = {
 }
 
 /** A name's extension, lower case, without the dot; empty when it has none. */
-const extensionOf = (name: string) => {
+export const extensionOf = (name: string) => {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }

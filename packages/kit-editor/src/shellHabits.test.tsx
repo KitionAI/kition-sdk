@@ -548,3 +548,62 @@ describe('own keys per platform (CM-T4)', () => {
     expect([...cededKeys([], { mac: false, own }).keys()]).toEqual(['findNext'])
   })
 })
+
+describe('kit controls in the shared frame', () => {
+  it('reads the kit options for each action and finds once on type then Enter', async () => {
+    const fake = fakeEditor([command('edit.find'), command('edit.replace')])
+    const onFindAll = vi.fn()
+    let within = 'sheet'
+    render(<KitEditorProvider editor={fake.editor}>
+      <EditorFrame tabs={[]} findOptions={{
+        options: () => <button data-testid="scope" onClick={() => { within = 'workbook' }}>Workbook</button>,
+        params: () => ({ within }),
+        onFindAll,
+      }}><div /></EditorFrame>
+    </KitEditorProvider>)
+    key({ key: 'h', code: 'KeyH', ctrlKey: true })
+    const field = byTestId('k-find-bar-input') as HTMLInputElement
+    type(field, 'Q3')
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)))
+    expect(fake.run.mock.calls).toEqual([['edit.find', { text: 'Q3', matchCase: false, wholeWord: false, within: 'sheet' }]])
+    click(byTestId('scope'))
+    type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'Q4')
+    click(byTestId('k-find-bar-replace-all'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.replace', { text: 'Q3', replacement: 'Q4', all: true, matchCase: false, wholeWord: false, within: 'workbook' })
+    click([...document.querySelectorAll('button')].find((button) => button.textContent === 'Find All')!)
+    expect(onFindAll).toHaveBeenCalledWith('Q3', { matchCase: false, wholeWord: false, within: 'workbook' })
+  })
+
+  it('omits Fit from the menu, frame commands and keys when the kit has no page to fit', () => {
+    const { editor } = fakeEditor([])
+    const fit = vi.fn()
+    const canvas = { current: { fit, zoomBy: vi.fn() } as unknown as KitCanvasHandle }
+    render(<KitEditorProvider editor={editor}>
+      <EditorFrame tabs={[]} canvas={canvas} zoom={1} zoomControl={{ fit: false }}><div /></EditorFrame>
+    </KitEditorProvider>)
+    key({ key: '0', ctrlKey: true })
+    expect(fit).not.toHaveBeenCalled()
+    expect(editor.opens).not.toHaveBeenCalledWith('view.zoomToFit', expect.any(Function))
+    click(byTestId('kit-zoom-menu'))
+    expect(byTestId('kit-zoom-menu-actual')).not.toBeNull()
+    expect(byTestId('kit-zoom-menu-fit')).toBeNull()
+  })
+
+  it('opens the palette from the kit when its shortcut is ceded', async () => {
+    const { useFramePalette } = await import('./index')
+    const { editor } = fakeEditor([])
+    function Menu() {
+      const palette = useFramePalette()
+      return <button data-testid="palette-row" onClick={palette?.show}>Commands</button>
+    }
+    render(<KitEditorProvider editor={editor}>
+      <EditorFrame tabs={[]} ownKeys={['Cmd+Shift+P']}><Menu /></EditorFrame>
+    </KitEditorProvider>)
+    key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    expect(byTestId('k-palette')).toBeNull()
+    click(byTestId('palette-row'))
+    expect(byTestId('k-palette')).not.toBeNull()
+  })
+})

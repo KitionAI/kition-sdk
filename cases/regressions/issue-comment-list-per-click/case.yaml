@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-comment-list-per-click
+feature: sdk.editor.comments
+intent: A selection click in the dev host costs at most five worker requests and never asks for comments, whether the frame panel is open or closed.
+layer: gate
+dimension: performance
+source: { kind: issue, from: "Doc roundtrips-per-event and Sheet selection clicks, kc-sdk9", license: owned }
+input: []
+steps:
+  - exec: { cmd: [node, packages/kit-editor/browser/keys.mjs, all, click] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-01"

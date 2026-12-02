@@ -24,6 +24,7 @@ import { ExportDialog, IconButton, readKitStore, toast, writeKitStore, type Expo
 import type { KitFileStat } from '@kition/kit-ui-protocol'
 import { useKitEditor, type KitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
+import { extensionOf } from './files'
 import { outputsOf } from './fileParams'
 import { useUi } from './uiContext'
 
@@ -215,7 +216,7 @@ export async function exportedFiles(answer: unknown, options: { format: string; 
   const field = [options.dataField, ...DATA_FIELDS].find((name): name is string => !!name && typeof record[name] === 'string')
   if (!field) throw new Error('the export answered no file')
   const extension = typeof record.extension === 'string' && record.extension ? record.extension : options.format
-  const name = typeof record.name === 'string' && record.name ? record.name : `${options.baseName}.${extension}`
+  const name = typeof record.name === 'string' && record.name ? record.name : [options.baseName, extension].filter(Boolean).join('.')
   return [{ name, bytes: fromBase64(record[field] as string), ...(typeof record.mime === 'string' ? { mime: record.mime } : {}) }]
 }
 
@@ -260,6 +261,37 @@ type Destination = { kind: 'file' | 'folder'; stat: KitFileStat } | null
 
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '')
 const documentBase = (path: string) => (path.split('/').pop() ?? path).replace(/\.[^.]+$/, '') || 'Untitled'
+
+type WrittenFile = { name: string; reveal: { path: string } | { handle: string } }
+
+/** Write the bytes from an export or a working-format copy to the host's destination. */
+export async function writeExportedFiles(host: KitEditor['host'], files: readonly ExportedFile[], destination: Destination): Promise<WrittenFile[]> {
+  const written: WrittenFile[] = []
+  for (const [index, file] of files.entries()) {
+    const picked = destination?.kind === 'file' && index === 0 ? destination.stat : null
+    if (picked || destination?.kind === 'folder' || host.kitFiles?.served) {
+      const mime = file.mime ?? host.exports?.find((entry) => entry.extension.toLowerCase() === extensionOf(file.name))?.mime
+      const target = picked ?? await host.kitFiles.create(file.name, {
+        ...(mime ? { mime } : {}),
+        ...(destination?.kind === 'folder' ? { folder: destination.stat.handle } : {}),
+      })
+      const expected = picked?.rights.includes('write') ? picked.version : null
+      await host.kitFiles.write(target.handle, file.bytes, expected != null ? { expected } : undefined)
+      written.push({ name: target.name, reveal: { handle: target.handle } })
+    } else {
+      const path = await host.exportFile(folderOf(host.init.document.path) + file.name, file.bytes)
+      written.push({ name: path.split('/').pop() ?? path, reveal: { path } })
+    }
+  }
+  return written
+}
+
+export function notifyWritten(editor: KitEditor, files: WrittenFile[], label = 'exported') {
+  const first = files[0]
+  const { host, t } = editor
+  const show = host.kitFiles?.canReveal ? { action: { label: t('exportShow'), onClick: () => void host.kitFiles.reveal(first.reveal).catch(() => undefined) } } : {}
+  toast.success(files.length === 1 ? t(label, { name: first.name }) : t('exportedMany', { count: files.length }), show)
+}
 
 /** The last values per kit (CM-F10), as stored: a format, the scope, and the field values. */
 function readStored(kit: string): { value: ExportValue; scope?: string } | undefined {
@@ -367,27 +399,6 @@ export function useExport(options: ExportOptions = {}): ExportController {
     }
   }
 
-  /** Writes the files where they go, and answers what to name in the notice and to reveal. */
-  const write = async (files: readonly ExportedFile[]) => {
-    const written: Array<{ name: string; reveal: { path: string } | { handle: string } }> = []
-    for (const [index, file] of files.entries()) {
-      if (destination?.kind === 'file' && index === 0) {
-        const target = destination.stat
-        const replace = target.rights.includes('write') && target.version !== null
-        await host.kitFiles.write(target.handle, file.bytes, replace ? { expected: target.version! } : {})
-        written.push({ name: target.name, reveal: { handle: target.handle } })
-      } else if (destination?.kind === 'folder') {
-        const target = await host.kitFiles.create(file.name, { ...(file.mime ? { mime: file.mime } : {}), folder: destination.stat.handle })
-        await host.kitFiles.write(target.handle, file.bytes)
-        written.push({ name: target.name, reveal: { handle: target.handle } })
-      } else {
-        const path = await host.exportFile(folderOf(host.init.document.path) + file.name, file.bytes)
-        written.push({ name: path.split('/').pop() ?? path, reveal: { path } })
-      }
-    }
-    return written
-  }
-
   const exportNow = async () => {
     if (running.current || !available) return
     const controller = new AbortController()
@@ -406,14 +417,12 @@ export function useExport(options: ExportOptions = {}): ExportController {
       const files = own ? await own(params, { signal: controller.signal, progress, editor }) : await runEngineExport(editor, params, { signal: controller.signal, progress, baseName: baseName() })
       if (controller.signal.aborted) throw abortError()
       if (!files.length) throw new Error('the export made no file')
-      const written = await write(files)
+      const written = await writeExportedFiles(host, files, destination)
       writeKitStore(kit, STORE_NAME, { value, ...(scope ? { scope } : {}) })
       running.current = null
       setOpen(false)
       setStatus({ status: 'idle' })
-      const first = written[0]
-      const show = host.kitFiles?.canReveal ? { action: { label: t('exportShow'), onClick: () => void host.kitFiles.reveal(first.reveal).catch(() => undefined) } } : {}
-      toast.success(written.length === 1 ? t('exported', { name: first.name }) : t('exportedMany', { count: written.length }), show)
+      notifyWritten(editor, written)
     } catch (error) {
       running.current = null
       if (isAbort(error) || controller.signal.aborted) setStatus({ status: 'idle' })

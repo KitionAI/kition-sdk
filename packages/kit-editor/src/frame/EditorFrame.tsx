@@ -15,10 +15,10 @@ import { DocumentActions, ShellFrame, ToolOptionsBar, useKitEditor, type ShellPr
 import { HostButtons } from '../HostButtons'
 import { isMac } from '../host'
 import { ExportButton, useExport, type ExportOptions } from '../useExport'
-import { usePrint } from '../fileMenu'
+import { usePrint, useSaveCopy, type SaveCopyOptions } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
-import { CommandPalette, FrameFindContext, FrameShortcutsContext, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey, type PropertiesOptions } from '../shellHabits'
+import { CommandPalette, FrameFindContext, FramePaletteContext, FrameShortcutsContext, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey, type PropertiesOptions } from '../shellHabits'
 import { ConfirmProvider } from '@kition/tessera/ui'
 import { cededKeys, sharedShortcutLabel, SHARED_KEYS, type KitOwnKey } from '../sharedKeys'
 import { shortcutMatches } from '../engine/kitShortcuts'
@@ -79,6 +79,8 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
    * File menu's Export…), and prints on Mod+P when the host prints.
    */
   exportOptions?: ExportOptions
+  /** Configure the working extension, supply a kit action, or set false for a separately registered opener. */
+  saveCopy?: SaveCopyOptions
   /**
    * The kit's comments (KitCommon CM-C): the selection's anchor and the markers' variant. The frame
    * shows the comments button (with the number of open threads) when the engine lists threads
@@ -377,12 +379,13 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, ownKeys = NO_OWN_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, saveCopy, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, ownKeys = NO_OWN_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
   // open the export dialog and print through the host; the keys are the frame's.
   const exporter = useExport(exportOptions)
+  useSaveCopy(saveCopy)
   const printer = usePrint(shell.hiddenCommands)
   const { opens } = editor
   const exportAvailable = exporter.available
@@ -433,7 +436,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
     findNextF3: findAvailable && finder.query !== '',
     findPrevious: findAvailable && finder.query !== '',
     findPreviousF3: findAvailable && finder.query !== '',
-    fit: Boolean(shell.canvas) && zoomKeys !== 'none',
+    fit: shell.zoomControl?.fit !== false && Boolean(shell.canvas) && zoomKeys !== 'none',
     zoomIn: Boolean(shell.canvas) && zoomKeys !== 'none',
     zoomOut: Boolean(shell.canvas) && zoomKeys !== 'none',
   }
@@ -450,12 +453,13 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   )
   /** The shared keys this kit's commands hold, for the shared editor test (`data-ceded-keys`). */
   const cededList = SHARED_KEYS.filter((key) => has[key.id] && cededHere(key.id) && !(key.offMac && mac)).map((key) => key.shortcut).join(' ')
+  const paletteControl = useMemo(() => ({ show: () => setPalette(true) }), [])
   const shortcutsControl = useMemo(() => ({ show: () => setShortcuts(true) }), [])
   // The list of shortcuts is in More once the kit's commands have keys (CM-S8).
   const keyed = editor.commands.some((command) => Boolean(command.shortcut))
   const kitKeys = shell.onKeyDown
   const sharedActions: Record<string, () => void> = {
-    palette: () => setPalette(true),
+    palette: paletteControl.show,
     export: openExport,
     print,
     newComment: startNew,
@@ -592,6 +596,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
       <FrameDisplayContext.Provider value={display}>
       <FrameCommentsContext.Provider value={comments}>
       <FrameFindContext.Provider value={finder}>
+      <FramePaletteContext.Provider value={paletteControl}>
       <FrameShortcutsContext.Provider value={shortcutsControl}>
       <ConfirmProvider>
       <ShellFrame {...shell} zoomKeys={zoomKeys} onKeyDown={onKeyDown} fieldKeys={fieldKeys} statusBar={statusBar} top={top} frame={{ ref: root, mode, chosen: display.chosen, touch, viewOnly: readOnly, ceded: cededList }}>
@@ -603,7 +608,12 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
             {finder.bar ? <div className="kui-find-host">{finder.bar}</div> : null}
           </div>
           {panels}
-          {commentsAvailable && comments.shown ? <CommentsPanel {...comments.panelProps} /> : null}
+          {commentsAvailable && comments.shown ? (
+            <fieldset className="kui-frame-comments" data-kit-ui-id="panel:comments" disabled={ui.state('panel:comments').disabled}>
+              <CommentsPanel {...comments.panelProps} />
+              {commentOptions.overlay}
+            </fieldset>
+          ) : null}
         </div>
         {exporter.dialog}
         {properties.dialog}
@@ -613,6 +623,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
       </ShellFrame>
       </ConfirmProvider>
       </FrameShortcutsContext.Provider>
+      </FramePaletteContext.Provider>
       </FrameFindContext.Provider>
       </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>

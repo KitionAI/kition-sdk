@@ -77,6 +77,12 @@ const parseAnswer = (text: string | null): FindAnswer => {
 }
 
 export type FindOptionsOfKit = {
+  /** Kit-specific controls in the find bar, evaluated while the bar is open. */
+  options?: ReactNode | (() => ReactNode)
+  /** Extra engine parameters, read at the time of each find or replace. */
+  params?: () => Record<string, unknown>
+  /** Find every match for this query using the current options. */
+  onFindAll?: (query: string, params: Record<string, unknown>) => void
   /** The selected text, which Mod+F puts in the find field; none, `reopen` decides. */
   selectionText?: () => string | undefined | null
   /**
@@ -125,6 +131,13 @@ export type FindState = {
   current: number | null
   /** `edit.find`'s last answer, whole (the kit's own keys too); null before one. */
   match: FindAnswer | null
+}
+
+export const FramePaletteContext = createContext<{ show: () => void } | null>(null)
+
+/** Opens the frame's command palette from a kit menu or key. Null outside the frame. */
+export function useFramePalette() {
+  return useContext(FramePaletteContext)
 }
 
 export const FrameFindContext = createContext<FindController | null>(null)
@@ -203,20 +216,24 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
 
   // A command already with the engine may answer after the highlight was cleared.
   const matchGeneration = useRef(0)
+  const cancelPending = useCallback(() => {
+    if (pause.current !== null) clearTimeout(pause.current)
+    pause.current = null
+  }, [])
   const clearMatch = useCallback(() => {
     matchGeneration.current += 1
-    if (pause.current) clearTimeout(pause.current)
-    pause.current = null
+    cancelPending()
     setMatch(null)
     latest.current.onMatch?.(null, { count: null, current: null })
-  }, [])
+  }, [cancelPending])
 
   const find = useCallback(
     async (id: 'edit.find' | 'edit.replace', text: string, extra: Record<string, unknown> = {}, now: FindOptions = options) => {
+      cancelPending()
       if (!text) return
       const generation = matchGeneration.current
       try {
-        const answer = parseAnswer(await session.run(id, { text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra }))
+        const answer = parseAnswer(await session.run(id, { ...latest.current.params?.(), text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra }))
         if (generation !== matchGeneration.current) return
         setMatch(answer)
         latest.current.onMatch?.(answer, { count: typeof answer.count === 'number' ? answer.count : null, current: typeof answer.current === 'number' ? answer.current : null })
@@ -224,7 +241,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
         editor.report(t('commandFailed'), error)
       }
     },
-    [editor, options, session, t],
+    [cancelPending, editor, options, session, t],
   )
 
   /** Finds `text` once typing pauses, and not while an input method composes it. */
@@ -301,7 +318,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     [findSoon],
   )
 
-  const bar = open ? (
+  const commonBar = open ? (
     <FindBar
       query={query}
       onQueryChange={setQuery}
@@ -340,6 +357,18 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       testId={`${editor.testId}-find-bar`}
     />
   ) : null
+  const bar = open && (kit.options != null || kit.onFindAll) ? (
+    <div className="kui-find-extended">
+      {commonBar}
+      <div className="kui-find-row">
+        {typeof kit.options === 'function' ? kit.options() : kit.options}
+        {kit.onFindAll && <Button disabled={!query} onClick={() => {
+          cancelPending()
+          kit.onFindAll?.(query, { ...kit.params?.(), ...options })
+        }}>{t('commonFindAll')}</Button>}
+      </div>
+    </div>
+  ) : commonBar
   const count = typeof match?.count === 'number' ? match.count : null
   const current = typeof match?.current === 'number' ? match.current : null
   return { available, replaces, open, show, close, next, previous, query, setQuery, count, current, match, bar }
