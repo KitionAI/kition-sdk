@@ -1943,11 +1943,21 @@ features:
       - packages/embed-server/src/page.ts
       - packages/kit-editor/src/frame/EditorFrame.tsx
       - packages/kit-editor/src/useComments.tsx
+      - packages/kit-editor/src/display.ts
+      - packages/kit-editor/src/print/**
+      - packages/kit-editor/src/watermarkTile.ts
+      - packages/kit-editor/src/styles.css
+      - packages/kit-editor/src/engine/engineTools.ts
+      - packages/kit-editor/src/fileMenu.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-ui-protocol/src/index.ts
       - examples/viewer-chat/**
       - tools/viewer-formats.mjs
       - docs/sdk/viewer.md
     cases:
       - sdk.embed.viewer/mount
+      - sdk.embed.viewer/display-in-frame
       - sdk.embed.viewer/e2e
       - sdk.embed.viewer/assistant
       - sdk.embed.viewer/url-toolbar

@@ -18,7 +18,7 @@ export const binaryBytes = (s: string) => Uint8Array.from(s, char => char.charCo
 
 class Reader {
   constructor(readonly text: string, public at = 0) {}
-  skip() {
+  skipWhitespaceAndComments() {
     while (this.at < this.text.length) {
       if (this.text[this.at] === '%') {
         while (this.at < this.text.length && !/[\r\n]/.test(this.text[this.at])) this.at++
@@ -27,7 +27,7 @@ class Reader {
     }
   }
   token(): string {
-    this.skip()
+    this.skipWhitespaceAndComments()
     const start = this.at
     if (start >= this.text.length) throw invalid()
     const first = this.text[this.at++]
@@ -64,20 +64,20 @@ class Reader {
     }
     if (token === '[') {
       const array = []
-      this.skip()
+      this.skipWhitespaceAndComments()
       while (this.text[this.at] !== ']') {
         array.push(this.value(depth + 1))
-        this.skip()
+        this.skipWhitespaceAndComments()
       }
       this.at++
       return array
     }
     if (/^\d+$/.test(token)) {
       const next = this.at
-      this.skip()
+      this.skipWhitespaceAndComments()
       if (/\d/.test(this.text[this.at] ?? '')) {
         const generation = this.token()
-        this.skip()
+        this.skipWhitespaceAndComments()
         if (/^\d+$/.test(generation) && this.text[this.at] === 'R') {
           this.at++
           return token + ' ' + generation + ' R'

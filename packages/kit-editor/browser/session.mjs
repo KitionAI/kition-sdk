@@ -83,6 +83,7 @@ export async function typingSession(page, origin) {
 
 // Run on the sources under Vite's development server.
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const { viewerDisplay } = await import('./display.mjs')
   const { chromium, webkit } = await import('@playwright/test')
   const { createServer } = await import('vite')
   const here = path.dirname(fileURLToPath(import.meta.url))
@@ -105,6 +106,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     try {
       console.log(`PASS ${name}: ${(await typingSession(page, origin)).join(', ')}`)
+      await viewerDisplay(page, origin, sdk)
+      console.log(`PASS ${name}: restricted viewer display`)
     } catch (error) {
       failures += 1
       console.log(`FAIL ${name}: ${error instanceof Error ? error.stack : String(error)}`)

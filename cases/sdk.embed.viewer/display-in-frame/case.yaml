@@ -1,0 +1,17 @@
+format: 1
+id: sdk.embed.viewer/display-in-frame
+feature: sdk.embed.viewer
+intent: >-
+  The shared viewer frame keeps its watermark over the document through scrolling, zoom,
+  resizing and a theme change. The underlying canvas receives clicks and refuses document copy.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: sdk-v2 EM33, license: owned }
+input: []
+steps:
+  - exec: { cmd: [node, packages/kit-editor/browser/session.mjs, all] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+requires: [chromium, webkit]
+timeout_s: 60
+since: "2026-12-02"

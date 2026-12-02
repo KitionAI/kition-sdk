@@ -1,0 +1,47 @@
+// EM33: exercise the checkout's shared shell with a host that supplies the viewer settings.
+import assert from 'node:assert/strict'
+import { expect } from '@playwright/test'
+
+export async function viewerDisplay(page, origin, sdk) {
+  // Only the host page is synthetic. The embed, frame, engine and theme are served by Vite.
+  const url = new URL('display-test.html', origin).href
+  await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<main style="position:fixed;inset:0"></main>' }))
+  await page.goto(url)
+  await page.evaluate(async ({ sdk, origin }) => {
+    const { KitionViewer } = await import('/@fs/' + sdk + '/packages/embed/src/index.ts')
+    const viewer = await KitionViewer.mount(document.querySelector('main'), {
+      file: { id: 'sample', name: 'Sample.typing' },
+      kits: [{ id: 'kit.typing', url: origin, extensions: ['.typing'] }],
+      storage: {
+        read: async () => ({ bytes: new TextEncoder().encode('Sample').buffer, version: '1' }),
+        stamp: async () => '1',
+      },
+      display: { permissions: { copy: false, export: false, download: false, share: false }, watermark: { text: 'Reader · 机密' } },
+    })
+    await viewer.ready()
+    window.viewer = viewer
+  }, { sdk, origin })
+  const frame = page.frameLocator('iframe')
+  const watermark = frame.locator('.kui-watermark')
+  const main = frame.locator('.kui-frame-main')
+  const surface = frame.locator('.kui-canvas-surface')
+  await surface.waitFor()
+  const checkArea = async () => {
+    assert.deepEqual(await watermark.boundingBox(), await main.boundingBox())
+    assert.equal(await watermark.locator('pattern text').textContent(), 'Reader · 机密')
+    assert.equal(await surface.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el
+    }), true, 'the canvas receives input through the mark')
+  }
+  await checkArea()
+  await surface.hover()
+  await page.mouse.wheel(0, 120)
+  await main.press('Control+=')
+  await page.setViewportSize({ width: 760, height: 580 })
+  await checkArea()
+  await page.evaluate(() => window.viewer.setTheme({ colorScheme: 'dark', tokens: { '--kit-text': '#ccddee' } }))
+  await expect(watermark).toHaveCSS('color', 'rgb(204, 221, 238)')
+  assert.equal(await surface.evaluate(el => el.dispatchEvent(new Event('copy', { bubbles: true, cancelable: true }))), false)
+  await page.evaluate(() => window.viewer.destroy())
+}
