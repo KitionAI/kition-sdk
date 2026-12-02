@@ -432,9 +432,9 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
   // The accent is the kit's brand (`--kit-primary`, set by `applyTheme`) unless the kit sets its own.
   const accent = useThemeAccent()
   const style = useMemo(() => {
-    const resolved = resolveOverlayStyle(overlayStyle)
+    const resolved = resolveOverlayStyle(viewer ? { ...overlayStyle, marquee: { ...overlayStyle?.marquee, fillOpacity: 0 } } : overlayStyle)
     return accent && !overlayStyle?.accent ? { ...resolved, accent } : resolved
-  }, [accent, overlayStyle])
+  }, [accent, overlayStyle, viewer])
   // Drawn once per frame: a kit's decoration that still draws them over `KitDocumentCanvas`'s own does not draw them again.
   const quiet = options.quietAnswers === true
   const loud = useMemo(

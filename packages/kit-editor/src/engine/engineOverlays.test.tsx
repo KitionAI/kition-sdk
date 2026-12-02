@@ -147,16 +147,17 @@ describe('useEngineTools', () => {
 
   it.each([false, true])('draws only the passive selection on refresh and zoom (quietAnswers %s, UI-K7)', async quietAnswers => {
     let revision = 1
+    let marqueeOnly = false
     const calls: string[] = []
     const tool = (async (name: string) => {
       calls.push(name)
       if (name === 'tools') return []
       return { requests: [], cursor: 'move', busy: false, wantsText: true,
-        overlays: [anchor, { kind: 'handle', x: 1, y: 2, color: [0, 0, 0, 255] }, { kind: 'path', d: `M0 0L${revision} 1Z`, color: [0, 0, 0, 255], width: 1, dashed: false }] }
+        overlays: marqueeOnly ? [marquee] : [anchor, { kind: 'handle', x: 1, y: 2, color: [0, 0, 0, 255] }, { kind: 'path', d: `M0 0L${revision} 1Z`, color: [0, 0, 0, 255], width: 1, dashed: false }] }
     }) as Parameters<typeof useEngineTools>[0]
     let current!: ReturnType<typeof useEngineTools>
     function Probe({ ready }: { ready: boolean }) {
-      current = useEngineTools(tool, ready, { revision, damage: null }, { initial: 'select', quietAnswers })
+      current = useEngineTools(tool, ready, { revision, damage: null }, { initial: 'select', quietAnswers, overlayStyle: { marquee: { stroke: '#0b57d0', fillOpacity: 0.8 } } })
       return null
     }
     const root = createRoot(document.createElement('div'))
@@ -175,6 +176,11 @@ describe('useEngineTools', () => {
     current.decorate!(context, toScreen, view)
     expect(log).toHaveLength(1)
     expect(log[0]).toMatch(/^stroke\(/)
+    marqueeOnly = true
+    await act(async () => current.refresh())
+    const next = recorder()
+    current.decorate!(next.context, toScreen, view)
+    expect(next.log).toEqual(['fillRect(0,0,20,10) fill #5645d4 a0', 'strokeRect(0.5,0.5,20,10) stroke #0b57d0 w1 dash[4,3]'])
   })
 
   it('asks the tool state again when the view zooms, at the new zoom', async () => {
