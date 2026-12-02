@@ -1717,11 +1717,18 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             }
             "model.liveStart" | "model.liveReceive" | "model.liveAccept" => {
                 let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("a live sequence is an unsigned integer"))?;
+                let mut moves = Vec::<kition_kit::axis::AxisMove>::new();
                 let request = if method == "model.liveStart" {
                     LiveRequest::Start(seq)
                 } else {
                     let changes = base64_param(&params, "changes")?.ok_or_else(|| RpcError::invalid_params("missing live changes"))?;
                     if method == "model.liveReceive" {
+                        if let Some(value) = params.get("axisMoves") {
+                            moves = serde_json::from_value(value.clone()).map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                            for movement in &moves {
+                                movement.validate().map_err(RpcError::invalid_params)?;
+                            }
+                        }
                         if let Some(blobs) = base64_param(&params, "blobs")? {
                             add_blobs(&mut open.doc, &blobs).map_err(RpcError::invalid_params)?;
                         }
@@ -1731,6 +1738,9 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     }
                 };
                 request.through(|key| import(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
+                if !moves.is_empty() {
+                    open.doc.remote_axis_moves(&moves);
+                }
                 Ok(json!({}))
             }
             "model.export" | "model.liveExport" => {
@@ -1748,6 +1758,12 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     blobs_since(&mut open.doc, &since).map_err(RpcError::internal)?
                 };
                 let mut answer = json!({ "changes": base64::encode(&changes) });
+                if method == "model.liveExport" {
+                    let batch = kition_kit::session::LiveExport::from_changes::<D>(changes).map_err(|e| RpcError::internal(e.to_string()))?;
+                    if !batch.axis_moves.is_empty() {
+                        answer["axisMoves"] = json!(batch.axis_moves);
+                    }
+                }
                 if !blobs.is_empty() {
                     answer["blobs"] = Value::String(base64::encode(&blobs));
                 }

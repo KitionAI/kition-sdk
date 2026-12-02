@@ -43,6 +43,7 @@ pub use kition_kdm as kdm;
 use serde::Serialize;
 use serde_json::Value;
 
+pub mod axis;
 pub mod diagnostics;
 pub mod dispatch;
 pub mod failure;
@@ -640,6 +641,14 @@ pub type ValueLimits = kdm::batch::ValueLimits;
 /// One open document of a kit's engine. Errors are plain messages; they never panic, because a
 /// panic stops the worker the document lives in.
 pub trait KitDocument: Sized {
+    /// Describes the structural edits in exactly these exported transactions, in execution order.
+    /// A grid kit derives this solely from the bytes, including any rewritten positions.
+    fn live_axis_moves(_changes: &[u8]) -> Result<Vec<axis::AxisMove>, String> {
+        Ok(Vec::new())
+    }
+
+    /// An ordered remote batch was applied. Update transient held ranges and open edit anchors.
+    fn remote_axis_moves(&mut self, _moves: &[axis::AxisMove]) {}
     /// Complete objects computed from the current document, using their public ids.
     /// Required only when the schema declares projected types; never mutate the replica here.
     #[cfg(feature = "session")]
@@ -996,14 +1005,14 @@ pub use wasm_bindgen;
 #[macro_export]
 #[cfg(not(all(target_arch = "wasm32", feature = "session")))]
 macro_rules! __export_live_replica {
-    ($js_name:literal) => {};
+    ($document:ident, $js_name:literal) => {};
 }
 
 #[doc(hidden)]
 #[macro_export]
 #[cfg(all(target_arch = "wasm32", feature = "session"))]
 macro_rules! __export_live_replica {
-    ($js_name:literal) => {
+    ($document:ident, $js_name:literal) => {
         impl $crate::session::NoReplicaPort for WebDocument {}
 
         #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
@@ -1029,6 +1038,17 @@ macro_rules! __export_live_replica {
                 #[allow(unused_imports)]
                 use $crate::session::NoReplicaPort as _;
                 $crate::kdm::live_port::LiveRequest::Export.through(|key| self.export_changes(key), JsError::new)
+            }
+
+            #[wasm_bindgen(js_name = exportLiveBatch)]
+            pub fn export_live_batch(&mut self) -> Result<JsValue, JsError> {
+                let changes = self.export_live()?;
+                $crate::session::LiveExport::from_changes::<$document>(changes).map_err(|e| JsError::new(&e.to_string()))?.into_js()
+            }
+
+            #[wasm_bindgen(js_name = remoteAxisMoves)]
+            pub fn remote_axis_moves(&mut self, json: &str) -> Result<(), JsError> {
+                $crate::session::__remote_axis_moves(&mut self.0, json).map_err(|e| JsError::new(&e))
             }
 
             #[wasm_bindgen(js_name = acceptLive)]
@@ -1092,7 +1112,7 @@ macro_rules! __export_kit_document_paste {
             #[wasm_bindgen(js_name = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             pub struct WebDocument(pub(crate) $document);
 
-            $crate::__export_live_replica!($js_name);
+            $crate::__export_live_replica!($document, $js_name);
 
             #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             impl WebDocument {

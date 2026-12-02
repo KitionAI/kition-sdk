@@ -16,6 +16,16 @@ pub fn __live_receive<D: KitDocument>(doc: &D, seq: u64, bytes: &[u8]) -> kition
     kition_kdm::live_port::LiveRequest::Receive(seq, bytes.to_vec(), repair)
 }
 
+#[doc(hidden)]
+pub fn __remote_axis_moves<D: KitDocument>(doc: &mut D, json: &str) -> Result<(), String> {
+    let moves: Vec<crate::axis::AxisMove> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    for movement in &moves {
+        movement.validate()?;
+    }
+    doc.remote_axis_moves(&moves);
+    Ok(())
+}
+
 /// Contract-one documents can use the same export macro without a replica. In a contract-two
 /// class its inherent import_changes and export_changes methods take precedence.
 #[cfg(target_arch = "wasm32")]
@@ -46,6 +56,19 @@ pub trait KitSessionDocument: KitDocument {
 
     /// Runs a command as `origin`; contract 1's `execute` is this with the host's person.
     fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String>;
+
+    /// Applies one remote envelope through this document's import hooks, then follows its axes.
+    fn receive_live_batch(&mut self, seq: u64, batch: &super::LiveExport) -> Result<Damage, String> {
+        for movement in &batch.axis_moves {
+            movement.validate()?;
+        }
+        let request = __live_receive(self, seq, &batch.changes);
+        let damage = request.through(|key| self.import_changes(key), str::to_owned)?;
+        if !batch.axis_moves.is_empty() {
+            self.remote_axis_moves(&batch.axis_moves);
+        }
+        Ok(damage)
+    }
 
     fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage, String> {
         Ok(self.session_mut().import_changes(bytes)?)

@@ -10,10 +10,14 @@ use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel, KitS
 use kition_kit::{KitCommand, KitDocument};
 use serde_json::{Map, Value, json};
 
+#[path = "../../kition-kit-mock/src/grid_moves.rs"]
+mod grid_moves;
+
 const SCHEMA: &str = r#"{
   "kdm": 1, "kit": "kit.notes", "schemaVersion": 1, "root": "Board",
   "types": {
-    "Board": { "fields": { "title": { "kind": "string" }, "notes": { "kind": "list", "of": "Note" } } },
+    "Board": { "fields": { "title": { "kind": "string" }, "notes": { "kind": "list", "of": "Note" },
+      "rows": { "kind": "list", "of": "Note" }, "columns": { "kind": "list", "of": "Note" } } },
     "Note": { "fields": { "body": { "kind": "text" }, "done": { "kind": "boolean", "optional": true }, "opacity": { "kind": "number", "optional": true } } }
   }
 }"#;
@@ -122,6 +126,14 @@ fn open() -> NotesDocument {
 }
 
 impl KitDocument for NotesDocument {
+    fn live_axis_moves(changes: &[u8]) -> Result<Vec<kition_kit::axis::AxisMove>, String> {
+        grid_moves::live_axis_moves(changes)
+    }
+
+    fn remote_axis_moves(&mut self, moves: &[kition_kit::axis::AxisMove]) {
+        self.2 = grid_moves::moved_editor_state(&self.2, moves).unwrap();
+    }
+
     fn projected_objects(&self) -> Result<Vec<kition_kit::kdm::projection::ProjectedObject>, String> {
         let replica = self.0.replica();
         if !replica.schema().types.contains_key("Line") {
@@ -1019,4 +1031,68 @@ fn touched_objects_leaves_the_open_session_at_its_preview_version() {
     let objects = preview.touched_objects(&[changes]).unwrap();
     assert_eq!(objects, [std::collections::BTreeSet::from([note])]);
     assert_eq!(preview.snapshot().unwrap(), snapshot);
+}
+
+#[test]
+fn grid_moves_describe_only_the_rebased_export_and_accepted_prefix() {
+    use kition_kit::axis::{Axis, AxisMove, MoveKind};
+    let mut local = open().0;
+    let grid = board(local.replica());
+    let edit = |session: &mut KitSession<Notes>, field: &str, index: usize, insert: bool| {
+        session
+            .execute(&Origin::person("grid"), |_, tx| {
+                if insert {
+                    let row = tx.create("Note", Map::new())?;
+                    tx.list_insert(&grid, field, index, &row)?;
+                } else {
+                    tx.list_remove(&grid, field, index)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    };
+    edit(&mut local, "rows", 0, true);
+    let mut remote = local.fork(ActorId::random(), Box::new(MemoryBlobs::default())).unwrap();
+    local.start_live(0).unwrap();
+    remote.start_live(0).unwrap();
+    let export = |s: &KitSession<Notes>| s.export_live_batch::<NotesDocument>().unwrap();
+    let movement = |axis, at, kind| AxisMove { scope: grid.to_string(), axis, at, count: 1, kind };
+
+    // Delete the original row while a peer inserts a new first row.
+    edit(&mut local, "rows", 0, false);
+    let old = export(&local);
+    assert_eq!(old.axis_moves, [movement(Axis::Rows, 0, MoveKind::Delete)]);
+    edit(&mut remote, "rows", 0, true);
+    let incoming = export(&remote);
+    remote.accept_live(1, &incoming.changes).unwrap();
+    local.receive_live(1, &incoming.changes).unwrap();
+    assert!(local.accept_live(2, &old.changes).is_err());
+    let prefix = export(&local);
+    assert_ne!(prefix.changes, old.changes);
+    assert_eq!(prefix.axis_moves, [movement(Axis::Rows, 1, MoveKind::Delete)]);
+    assert_eq!(prefix, export(&local));
+
+    edit(&mut local, "columns", 0, true);
+    edit(&mut local, "rows", 0, true);
+    let suffix_moves = [movement(Axis::Columns, 0, MoveKind::Insert), movement(Axis::Rows, 0, MoveKind::Insert)];
+    assert_eq!(export(&local).axis_moves, [prefix.axis_moves.as_slice(), &suffix_moves].concat());
+    remote.receive_live(2, &prefix.changes).unwrap();
+    local.accept_live(2, &prefix.changes).unwrap();
+    let suffix = export(&local);
+    assert_eq!(suffix.axis_moves, suffix_moves);
+    remote.receive_live(3, &suffix.changes).unwrap();
+    local.accept_live(3, &suffix.changes).unwrap();
+    assert!(export(&local).changes.is_empty());
+    assert!(export(&local).axis_moves.is_empty());
+    assert_eq!(local.snapshot().unwrap(), remote.snapshot().unwrap());
+
+    // Both editors remove the same line. Rebase cancels the local occurrence and its move.
+    edit(&mut local, "rows", 0, false);
+    edit(&mut remote, "rows", 0, false);
+    let same_row = export(&remote);
+    remote.accept_live(4, &same_row.changes).unwrap();
+    local.receive_live(4, &same_row.changes).unwrap();
+    assert!(export(&local).changes.is_empty());
+    assert!(export(&local).axis_moves.is_empty());
+    assert_eq!(local.snapshot().unwrap(), remote.snapshot().unwrap());
 }

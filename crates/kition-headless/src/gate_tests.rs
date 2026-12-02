@@ -14,10 +14,7 @@ use kition_kit::session::{KitSession, KitSessionDocument};
 use super::*;
 use crate::test_support::lent_turn;
 
-mod notes {
-    #![allow(dead_code)]
-    include!("../../kition-kit/tests/model.rs");
-}
+use crate::tests::notes;
 
 /// The notes kit of `kition-kit`'s tests, with commands an agent may not run: one that names a
 /// file by its parameter's name (no schema), one that names it by type, and one its manifest leaves

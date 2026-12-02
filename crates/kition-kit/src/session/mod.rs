@@ -31,8 +31,8 @@ pub use web::NoReplicaPort;
 #[doc(hidden)]
 pub use web::{
     __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
-    __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __redo, __restore_state, __schema_version, __snapshot, __undo,
-    __version,
+    __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __redo, __remote_axis_moves, __restore_state, __schema_version,
+    __snapshot, __undo, __version,
 };
 
 /// A failure of a kit session: the KDM's, or the kit's own message.
@@ -71,6 +71,38 @@ impl From<KitError> for String {
 }
 
 pub type Result<T, E = KitError> = std::result::Result<T, E>;
+
+/// The exact bytes to submit together with their kit-defined structural edits.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LiveExport {
+    pub changes: Vec<u8>,
+    pub axis_moves: Vec<crate::axis::AxisMove>,
+}
+
+impl LiveExport {
+    pub fn from_changes<D: crate::KitDocument>(changes: Vec<u8>) -> Result<Self> {
+        let axis_moves = if changes.is_empty() { Vec::new() } else { D::live_axis_moves(&changes)? };
+        for movement in &axis_moves {
+            movement.validate()?;
+        }
+        Ok(Self { changes, axis_moves })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[doc(hidden)]
+    pub fn into_js(self) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsError> {
+        use js_sys::{JSON, Object, Reflect, Uint8Array};
+        use wasm_bindgen::{JsError, JsValue};
+        let batch = Object::new();
+        let error = |_| JsError::new("could not encode live export");
+        Reflect::set(&batch, &"changes".into(), &Uint8Array::from(self.changes.as_slice())).map_err(error)?;
+        if !self.axis_moves.is_empty() {
+            let json = serde_json::to_string(&self.axis_moves).map_err(|e| JsError::new(&e.to_string()))?;
+            Reflect::set(&batch, &"axisMoves".into(), &JSON::parse(&json).map_err(error)?).map_err(error)?;
+        }
+        Ok(JsValue::from(batch))
+    }
+}
 
 /// A KDM `blob` field's value: `{ "hash": "<sha256 hex>", "mime": "...", "size": n }`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -359,6 +391,12 @@ impl<M: KitModel> KitSession<M> {
 
     pub fn export_live(&self) -> Result<Vec<u8>> {
         Ok(self.replica.export_live()?)
+    }
+
+    /// The port uses zero bytes to signal an empty suffix.
+    pub fn export_live_batch<D: KitSessionDocument<Model = M>>(&self) -> Result<LiveExport> {
+        let changes = LiveRequest::Export.through(|key| self.export_changes(&Version::decode(key)?), |e| KitError::new(e))?;
+        LiveExport::from_changes::<D>(changes)
     }
 
     pub fn accept_live(&mut self, seq: u64, changes: &[u8]) -> Result<()> {

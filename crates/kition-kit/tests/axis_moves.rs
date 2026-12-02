@@ -13,6 +13,7 @@ fn maps_occupied_endpoints_on_the_named_axis() {
         (1, 3, Delete, Some([0, 3])),
         (4, 8, Delete, Some([2, 4])),
         (0, 6, Delete, None),
+        (1, 6, Delete, Some([0, 1])),
     ] {
         let m = AxisMove { scope: "a".into(), axis: Axis::Rows, at, count, kind };
         assert_eq!(move_rectangle(&rect, &m).unwrap(), rows.map(|rows| CellRect { rows, ..rect.clone() }));

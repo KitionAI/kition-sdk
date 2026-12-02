@@ -684,7 +684,7 @@ fn recognises_file_parameters_in_the_kit_notation() {
 }
 
 /// The object-model toy kit of `kition-kit`'s tests: a board of notes on a `KitSession`.
-mod notes {
+pub(super) mod notes {
     #![allow(dead_code)]
     include!("../../kition-kit/tests/model.rs");
 }
@@ -2124,4 +2124,35 @@ fn touched_objects_reads_ordered_batches_through_the_open_documents_export_port(
     assert_eq!(sets, json!({"objects":[[board.to_string()]]}));
     assert!(kit.model("model.touchedObjects", read(json!([base64::encode(&bytes), "bWFsZm9ybWVk"]))).is_err());
     assert_eq!(kit.model("model.version", document).unwrap()["version"], base64::encode(&version.encode()));
+}
+
+#[test]
+fn headless_grid_moves_follow_only_successfully_received_batches() {
+    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    use kition_kit::session::KitSessionDocument;
+    let seed = notes::NotesDocument::create("grid.notes", 1, 1).unwrap();
+    let open = json!({"name":"grid.notes","snapshot":base64::encode(&seed.session().snapshot().unwrap())});
+    let sheet = seed.session().replica().root_id().unwrap().to_string();
+    let writer = kit.model("model.open", open.clone()).unwrap()["documentId"].as_str().unwrap().to_owned();
+    let reader = kit.model("model.open", open).unwrap()["documentId"].as_str().unwrap().to_owned();
+    for id in [&writer, &reader] {
+        kit.model("model.liveStart", json!({"documentId":id,"seq":0})).unwrap();
+    }
+    let b2 = json!({"scope":sheet,"rows":[1,2],"cols":[1,2]});
+    let state = json!({"held":b2,"editRange":b2,"draft":"unfinished","caret":2});
+    kit.context_restore(&reader, &state).unwrap();
+    kit.model("model.batch", json!({"documentId":writer,"ops":[{"op":"create","type":"Note","in":"root.rows"}]})).unwrap();
+    let mut batch = kit.model("model.liveExport", json!({"documentId":writer})).unwrap();
+    assert_eq!(batch["axisMoves"], json!([{"scope":sheet,"axis":"rows","kind":"insert","at":0,"count":1}]));
+    batch["documentId"] = json!(reader);
+    batch["seq"] = json!(1);
+    let mut invalid = batch.clone();
+    invalid["axisMoves"][0]["count"] = json!(0);
+    assert!(kit.model("model.liveReceive", invalid).is_err());
+    assert_eq!(kit.context_get(&reader).unwrap(), state);
+    kit.model("model.liveReceive", batch.clone()).unwrap();
+    assert!(kit.model("model.liveReceive", batch).is_err());
+    let b3 = json!({"scope":sheet,"rows":[2,3],"cols":[1,2]});
+    assert_eq!(kit.context_get(&reader).unwrap(), json!({"held":b3,"editRange":b3,"draft":"unfinished","caret":2}));
+    assert_eq!(kit.model("model.liveExport", json!({"documentId":reader})).unwrap(), json!({"changes":""}));
 }
