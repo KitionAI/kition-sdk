@@ -9,9 +9,9 @@ use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx, Version}
 
 use kition_kit_process_protocol::framing::{self, write_frame_async};
 
-use crate::deck;
 use crate::space::{self, SPACE};
 use crate::tracks::{self, TRACKS};
+use crate::{deck, grid_moves};
 use kition_kit_process_protocol::launch::{REQUEST_TIMEOUT, Surface};
 use kition_kit_process_protocol::methods::{self, HostServiceMethod, NotificationMethod, RequestMethod};
 use kition_kit_process_protocol::transport::BoxWriter;
@@ -109,6 +109,13 @@ const SCHEMA_TOOL_IDS: &str = r#"{
   }
 }"#;
 
+/// The mock grid edits ordered lines with ordinary model.batch list operations.
+const GRID_SCHEMA: &str = r#"{
+  "kdm":1, "kit":"kit.mock", "schemaVersion":1, "root":"Note",
+  "types":{"Note":{"fields":{"text":{"kind":"text"},"rows":{"kind":"list","of":"Line"},"columns":{"kind":"list","of":"Line"}}},
+           "Line":{"fields":{}}}
+}"#;
+
 /// Whether documents have an object model: not when `KITION_KIT_MOCK_SCHEMA=none`, which stands
 /// in for a kit without one (every `model.*` request is not found).
 static MODEL: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SCHEMA").map_or(true, |value| value.trim() != "none"));
@@ -168,6 +175,7 @@ fn schema_text() -> &'static str {
         return tracks::schema();
     }
     match std::env::var("KITION_KIT_MOCK_SCHEMA").as_deref().map(str::trim) {
+        Ok("grid") => GRID_SCHEMA,
         Ok("every-kind") => SCHEMA_EVERY_KIND,
         Ok("tool-ids") => SCHEMA_TOOL_IDS,
         _ => SCHEMA,
@@ -361,6 +369,8 @@ struct Document {
     /// `shape.write` writes upper case. Editor state no call context sets: `mode.set` sets it, and
     /// `context.get` and `context.restore` keep it.
     mode: String,
+    /// Transient held cell and open edit in the grid fixture.
+    grid_view: Value,
 }
 
 /// A document's replica as a batch runs on it: no commands, and no writes when read-only.
@@ -554,6 +564,50 @@ impl Document {
                 .map_err(internal)?;
         }
         Ok(replica)
+    }
+
+    fn live_grid(&mut self, method: &str, params: &Value) -> Handled {
+        let invalid = |e: kition_kdm::KdmError| RpcError::invalid_params(e.to_string());
+        if method == "model.liveExport" {
+            let replica = self.model()?;
+            let bytes = kition_kdm::live_port::LiveRequest::Export
+                .through(|key| replica.export_changes(&Version::decode(key)?), |s| kition_kdm::KdmError::Encoding(s.into()))
+                .map_err(invalid)?;
+            let mut batch = json!({"changes":base64::encode(&bytes)});
+            if !bytes.is_empty() {
+                let moves = grid_moves::live_axis_moves(&bytes).map_err(RpcError::internal)?;
+                if !moves.is_empty() {
+                    batch["axisMoves"] = json!(moves);
+                }
+            }
+            return Ok(batch);
+        }
+        let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("missing sequence"))?;
+        if method == "model.liveStart" {
+            self.model()?.start_live(seq).map_err(invalid)?;
+        } else {
+            let changes = params["changes"].as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("missing changes"))?;
+            if method == "model.liveReceive" {
+                let moves = params
+                    .get("axisMoves")
+                    .map(|value| serde_json::from_value::<Vec<kition_kit::axis::AxisMove>>(value.clone()))
+                    .transpose()
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?
+                    .unwrap_or_default();
+                for movement in &moves {
+                    movement.validate().map_err(RpcError::invalid_params)?;
+                }
+                let next_view = grid_moves::moved_editor_state(&self.grid_view, &moves).map_err(RpcError::invalid_params)?;
+                let replica = self.model()?;
+                replica.receive_live(seq, &changes).map_err(invalid)?;
+                let root = replica.root_id().ok_or_else(|| RpcError::internal("missing grid"))?;
+                self.text = replica.text(&root, "text").map_err(invalid)?;
+                self.grid_view = next_view;
+            } else {
+                self.model()?.accept_live(seq, &changes).map_err(invalid)?;
+            }
+        }
+        Ok(json!({}))
     }
 
     /// Runs a batch; answers whether the text changed, and the batch's answer.
@@ -1013,6 +1067,10 @@ impl Kit {
             }
             "file.fork" if *FILE_REPLICA => self.fork(parse(params)?),
             method if method.starts_with("model.") && !*MODEL => Err(RpcError::method_not_found(method)),
+            "model.liveStart" | "model.liveExport" | "model.liveReceive" | "model.liveAccept" if schema_text() == GRID_SCHEMA => {
+                let id = document_param(&params)?;
+                self.with_document(&id, |document| document.live_grid(method, &params))
+            }
             "model.import" if *FILE_REPLICA => {
                 let id = document_param(&params)?;
                 let changes = params["changes"].as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("changes is base64 KDM"))?;
@@ -1070,6 +1128,7 @@ impl Kit {
                     selection: Vec::new(),
                     playhead: 0.0,
                     mode: "normal".to_owned(),
+                    grid_view: Value::Null,
                 };
                 let answer = json!({ "documentId": document.id });
                 state.documents.push(document);
@@ -1363,6 +1422,7 @@ impl Kit {
             selection: Vec::new(),
             playhead: 0.0,
             mode: "normal".to_owned(),
+            grid_view: Value::Null,
         };
         let document_state = document.state();
         state.documents.push(document);
@@ -2011,6 +2071,11 @@ impl Kit {
         }
         let id = document_param(params)?;
         self.with_document(&id, |document| match method {
+            "context.get" if schema_text() == GRID_SCHEMA => Ok(json!({"state": document.grid_view})),
+            "context.restore" if schema_text() == GRID_SCHEMA => {
+                document.grid_view = grid_moves::moved_editor_state(&params["state"], &[]).map_err(RpcError::invalid_params)?;
+                Ok(json!({}))
+            }
             "context.get" if *TIMELINE => Ok(json!({ "state": { "sequence": document.current, "playhead": document.playhead } })),
             "context.restore" if *TIMELINE => {
                 let state = &params["state"];
@@ -2176,6 +2241,7 @@ impl Kit {
                                 selection: source.selection.clone(),
                                 playhead: source.playhead,
                                 mode: source.mode.clone(),
+                                grid_view: source.grid_view.clone(),
                             },
                             before,
                         ))
