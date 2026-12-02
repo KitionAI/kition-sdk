@@ -179,6 +179,13 @@ describe('KitEmbed 1.9: KitionViewer (EM32)', () => {
     await expect(mountEmbed(element, { kits: KITS, file: { id: 'f1', name: 'Contract.doc' }, storage }, { mountKit: vi.fn(kit.mountKit) })).rejects.toMatchObject({ code: 'unsupported-file' })
   })
 
+  it('passes an explicit copy refusal to the viewer frame (EM33)', async () => {
+    const { viewer, mounted } = setUp('Plan.md', { display: { permissions: { copy: false, download: true, export: true, share: true } } })
+    const open = await viewer
+    expect(mounted().document.permissions?.copy).toBe(false)
+    open.destroy()
+  })
+
   it('passes what the person may take out, and the watermark, to the kit', async () => {
     const { viewer: pending, mounted } = setUp('Plan.md', { display: { permissions: { download: false, export: false, share: false }, watermark: { text: 'Confidential' } } })
     await (await pending).ready()

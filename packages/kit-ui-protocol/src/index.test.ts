@@ -123,6 +123,11 @@ describe('document permissions and watermark (managed co-editing D2)', () => {
     expect(parseDocumentPermissions('all')).toEqual({ download: false, export: false, share: false })
   })
 
+  it('keeps copy optional for older hosts and accepts an explicit switch (EM33)', () => {
+    for (const copy of [true, false]) expect(parseDocumentPermissions({ copy }).copy).toBe(copy)
+    expect(parseDocumentPermissions({}).copy).toBeUndefined()
+  })
+
   it('draws a checked watermark or none', () => {
     expect(parseWatermark({ text: ' Ann ' })).toEqual({ text: 'Ann' })
     expect(parseWatermark(null)).toBeNull()

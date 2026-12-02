@@ -149,27 +149,27 @@ export type KitDocumentInit = {
    * Display permissions, not a security boundary: the host enforces them for bytes it serves.
    */
   permissions?: KitDocumentPermissions
-  /** Text the kit draws over its canvas, faint and repeated; absent: none. */
+  /** Text the shell draws over the document, faint and repeated; absent: none. */
   watermark?: KitWatermark | null
 }
 
 /** `document.permissions`: `export` covers Print too. */
-export type KitDocumentPermissions = { download: boolean; export: boolean; share: boolean }
+export type KitDocumentPermissions = { download: boolean; export: boolean; share: boolean; copy?: boolean }
 /** `document.watermark`: at most `WATERMARK_TEXT_LIMIT` characters, no control characters. */
 export type KitWatermark = { text: string }
 export const WATERMARK_TEXT_LIMIT = 256
 
-/** `document.permissions` as a kit reads it: absent, everything is allowed; present, only the flags that are `true`. */
+/** `document.permissions` as a kit reads it: absent, everything is allowed; present, download/export/share require `true` and copy defaults to allowed. */
 export function parseDocumentPermissions(value: unknown): KitDocumentPermissions {
   if (value === undefined || value === null) return { download: true, export: true, share: true }
   const record = typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-  return { download: record.download === true, export: record.export === true, share: record.share === true }
+  return { download: record.download === true, export: record.export === true, share: record.share === true, ...(typeof record.copy === 'boolean' ? { copy: record.copy } : {}) }
 }
 
 // eslint-disable-next-line no-control-regex
 const WATERMARK_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 
-/** `document.watermark` as a kit draws it: its text trimmed, or `null` for none or a malformed one. */
+/** `document.watermark` as the shell draws it: its text trimmed, or `null` for none or a malformed one. */
 export function parseWatermark(value: unknown): KitWatermark | null {
   const text = value && typeof value === 'object' ? (value as { text?: unknown }).text : undefined
   if (typeof text !== 'string') return null

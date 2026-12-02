@@ -5,7 +5,7 @@
  */
 import type { CommentAnchor, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
-import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredReplica } from '@kition/kit-ui-protocol'
+import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredReplica } from '@kition/kit-ui-protocol'
 // The object model, bundled with the editor and loaded only by `editor.document()`.
 import type { ModelDocument } from '../../script/src/document'
 import type { CommandMap, ModelObject } from '../../script/src/proxy'
@@ -202,7 +202,7 @@ export type EmbedOptions = {
   /** How long the kit may take to open the document; two minutes by default. */
   timeoutMs?: number
   /**
-   * What the kit lets the person take out of the document and the watermark it draws (Kit UI
+   * What the kit lets the person take out of the document and the watermark the shell draws (Kit UI
    * `document.permissions`, `document.watermark`), for a page that decided them
    * itself (the embed server, from its open token).
    */
@@ -241,7 +241,7 @@ export type EmbedCommentAnchor = KitCommentAnchor
 export type EmbedShortcut = KitNotifications['host/shortcut']
 
 /** `EmbedOptions.display`: absent members leave the kit's defaults (everything allowed, no watermark). */
-export type EmbedDisplay = { permissions?: { download: boolean; export: boolean; share: boolean }; watermark?: { text: string } | null }
+export type EmbedDisplay = { permissions?: KitDocumentPermissions; watermark?: { text: string } | null }
 
 /**
  * A change of the document, and who made it: the person, the agent, or (`KitEmbed 1.8`, EM31) the
@@ -435,7 +435,7 @@ export type EmbedViewerOptions = {
   /** A BCP 47 tag; the browser's language by default. */
   locale?: string
   theme?: EmbedTheme
-  /** What the person may take out of the document, and the watermark the kit draws. */
+  /** What the person may take out of the document, and the watermark the shell draws. */
   display?: EmbedDisplay
   /** How long the kit may take to open the document; two minutes by default. */
   timeoutMs?: number
