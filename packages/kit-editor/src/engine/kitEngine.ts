@@ -1,4 +1,5 @@
 import type { KitCommand, KitModuleManifest, KitModuleReplica, KitSavedReplica } from './kitModule'
+import type { LiveExport } from '@kition/kit-ui-protocol'
 import type { LentFiles } from './lentFiles'
 import type { RasterPins } from './rasterViewport'
 import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type ModelBatchResult, type RestoreOrigin } from '@kition/kit-ui-protocol'
@@ -102,7 +103,7 @@ export type KitEngineRequest =
   | { method: 'touchedObjects'; batches: ArrayBuffer[] }
   | { method: 'liveExport' }
   | { method: 'liveStart'; seq: number }
-  | { method: 'liveReceive'; seq: number; changes: ArrayBuffer; blobs: ArrayBuffer }
+  | ({ method: 'liveReceive'; seq: number } & LiveExport)
   | { method: 'liveAccept'; seq: number; changes: ArrayBuffer }
   | { method: 'replicaDocId' }
   | { method: 'replicaMerge'; changes: ArrayBuffer; blobs: ArrayBuffer; origin: Origin }
@@ -346,7 +347,7 @@ export class KitEngine {
   }
 
   async liveExport() {
-    return (await this.call({ method: 'liveExport' })) as { changes: ArrayBuffer; blobs: ArrayBuffer }
+    return await this.call({ method: 'liveExport' }) as LiveExport
   }
 
   async liveUpdate(request: Extract<KitEngineRequest, { method: 'liveStart' | 'liveReceive' | 'liveAccept' }>) {

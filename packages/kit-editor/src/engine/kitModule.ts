@@ -4,6 +4,7 @@
  * worker, one client, and one document hook serve every kit.
  */
 
+import type { AxisMove } from '@kition/kit-ui-protocol'
 import { LazyFonts, type AddFont } from './lazyFonts'
 
 /** One engine command, as the editor's menus and shortcuts show it. */
@@ -158,6 +159,8 @@ export interface KitModuleDocument {
   startLive?(seq: bigint): void
   touchedObjects?(batches: Uint8Array[]): string
   exportLive?(): Uint8Array
+  exportLiveBatch?(): { changes: Uint8Array; axisMoves?: AxisMove[] }
+  remoteAxisMoves?(movesJson: string): void
   receiveLive?(seq: bigint, changes: Uint8Array): string
   acceptLive?(seq: bigint, changes: Uint8Array): void
   /**

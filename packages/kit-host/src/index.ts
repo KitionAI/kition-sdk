@@ -18,6 +18,8 @@ import {
   parseOpenParams,
   parsePresence,
   parseSchemaReport,
+  type AxisMove,
+  type LiveExport,
   type AiRunParams,
   type AiRunResult,
   type AiStep,
@@ -80,6 +82,7 @@ export type { FilesMethod, KitFileCommitMode, KitFileEntry, KitFileGrant, KitFil
 export type { KitFileErrorReason, KitFileRight, KitFileStat, KitFilesOpenDocumentParams, KitFilesPickParams } from '@kition/kit-ui-protocol'
 export type { KitActionErrorReason, KitActionParams, KitActionResult, KitionHostActionId, KitionHostActions, KitDigestHash, KitDigestSignature, KitDuplex, KitPrinter, KitPrinterOptions, KitPrintSubmitParams, KitScanner, KitScanParams, KitSigningIdentity, KitDefinedGeneratePurpose, KitGenerateErrorReason, KitGenerateMessage, KitGenerateParams, KitGeneratePart, KitGeneratePurpose, KitGenerateResult } from '@kition/kit-ui-protocol'
 export type { KitView, KitHistoryAuthor } from '@kition/kit-ui-protocol'
+export { moveRectangle, type AxisMove, type CellRect, type LiveExport } from '@kition/kit-ui-protocol'
 export { colourOf, personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
@@ -389,8 +392,8 @@ export type KitConnection = {
   /** Available when both parties negotiated live-editing. */
   live?: {
     start(seq: number): Promise<void>
-    export(): Promise<{ changes: ArrayBuffer; blobs: ArrayBuffer }>
-    receive(seq: number, changes: ArrayBuffer, blobs: ArrayBuffer): Promise<{ damage: unknown }>
+    export(): Promise<LiveExport>
+    receive(seq: number, changes: ArrayBuffer, blobs: ArrayBuffer, axisMoves?: AxisMove[]): Promise<{ damage: unknown }>
     accept(seq: number, changes: ArrayBuffer): Promise<void>
   }
   /** The document's KDM replica, when the kit declares the `replica` capability. */
@@ -793,7 +796,8 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
     ...(offered.includes('live-editing') && info.capabilities.includes('live-editing') ? { live: {
       start: async (seq: number) => { await peer.request('replica/liveStart', { seq }) },
       export: () => peer.request('replica/liveExport', {}),
-      receive: (seq: number, changes: ArrayBuffer, blobs: ArrayBuffer) => peer.request('replica/liveReceive', { seq, changes, blobs }),
+      receive: (seq: number, changes: ArrayBuffer, blobs: ArrayBuffer, axisMoves?: AxisMove[]) =>
+        peer.request('replica/liveReceive', { seq, changes, blobs, ...(axisMoves && { axisMoves }) }),
       accept: async (seq: number, changes: ArrayBuffer) => { await peer.request('replica/liveAccept', { seq, changes }) },
     } } : {}),
     replica: {

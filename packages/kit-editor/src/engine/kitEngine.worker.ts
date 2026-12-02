@@ -7,6 +7,7 @@
  */
 import { createKitModuleDocument, forkKitModuleReplica, kitModuleCommands, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleReplica } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitModelChanges, KitToolMethod } from './kitEngine'
+import { checkAxisMoves } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
@@ -180,7 +181,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
 /** The replica's version when followed and made: asking an engine without one would make it. */
 function replicaVersion(open: KitModuleDocument) {
@@ -855,9 +856,17 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const open = opened()
       if (!supportsLive(open)) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the engine has no live replica')
       if (request.method === 'liveExport') {
-        const changes = open.exportLive()
+        const { changes, axisMoves } = open.exportLiveBatch?.() ?? { changes: open.exportLive() }
+        if (axisMoves !== undefined) checkAxisMoves(axisMoves)
+        if (!changes.length && axisMoves?.length) throw new Error('empty live batch has axis moves')
         const blobs = changes.length && (open.blobsSince || open.blobs) ? replicaBlobsSince(open, new Uint8Array()) : new Uint8Array()
-        return { value: { changes: changes.buffer, blobs: blobs.buffer }, transfer: [changes.buffer, blobs.buffer] }
+        // Transfer just the exported spans. An engine can reuse either backing buffer on retry.
+        const batch = {
+          changes: new Uint8Array(changes).buffer,
+          blobs: new Uint8Array(blobs).buffer,
+          ...(axisMoves?.length && { axisMoves }),
+        }
+        return { value: batch, transfer: [batch.changes, batch.blobs] }
       }
       if (!Number.isSafeInteger(request.seq) || request.seq < 0) throw new KitParamsError('invalid live sequence', [{ path: 'seq', message: 'expected a nonnegative safe integer' }])
       const seq = BigInt(request.seq)
@@ -865,6 +874,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       if (request.method === 'liveStart') open.startLive(seq)
       else if (request.method === 'liveAccept') open.acceptLive(seq, new Uint8Array(request.changes))
       else {
+        if (request.axisMoves !== undefined) checkAxisMoves(request.axisMoves)
         if (request.blobs.byteLength) member(open, 'addBlobs')(new Uint8Array(request.blobs))
         let saved: string | undefined
         try {
@@ -874,6 +884,11 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
         // The kit understands the positions in its saved selection and how its content moved.
         if (saved && saved !== 'null') {
           try { open.restoreEditorState?.(saved) } catch { /* Its selected object may have been deleted. */ }
+        }
+        if (request.axisMoves?.length) {
+          // A view hook runs after commit. Its failure must not ask the host to replay the batch.
+          try { open.remoteAxisMoves?.(JSON.stringify(request.axisMoves)) }
+          catch (error) { console.warn('[kit] could not move the engine’s remote edit anchors', error) }
         }
         schema = readSchema(open) ?? schema
       }

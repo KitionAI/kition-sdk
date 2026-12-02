@@ -115,6 +115,8 @@ function matching(commands: readonly KitCommand[], query: string) {
  */
 /** A kit's own choices for its session. */
 export type KitSessionOptions = {
+  /** Reposition page-owned held ranges and in-place edit overlays after remote structural edits. */
+  remoteAxisMoves?: KitDocumentOptions['remoteAxisMoves']
   /**
    * An `ai/run` step that moves neither the engine's revision nor its `inspect()` (an agent
    * selecting) refreshes the editor without repainting the canvas (`KitRunOptions.skipUnchangedPaint`).
@@ -198,7 +200,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   const commentList = manifest.commentCommands
   const declaredComments = useMemo(() => commentCommands(commentList, true), [commentList])
   const comments = useMemo(() => canComment ? declaredComments : new Set<string>(), [canComment, declaredComments])
-  const session = useKitDocument(host.files, manifest, path, true, describe, { readOnly, canComment, followFile: options.followFile, viewState: options.viewState, quietGestures: options.quietGestures })
+  const session = useKitDocument(host.files, manifest, path, true, describe, { readOnly, canComment, followFile: options.followFile, viewState: options.viewState, quietGestures: options.quietGestures, remoteAxisMoves: options.remoteAxisMoves })
   const { doc, failure } = session
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
   // editor's own refreshes (a view-only command refreshes the editor without changing the document).

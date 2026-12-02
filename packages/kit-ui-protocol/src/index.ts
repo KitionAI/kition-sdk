@@ -4,6 +4,8 @@
  * their end of the channel. Framework-free; no dependencies.
  */
 
+import type { LiveExport } from './axisMoves'
+export { checkAxisMoves, isAxisMove, isCellRect, moveRectangle, type AxisMove, type CellRect, type LiveExport } from './axisMoves'
 export { colourOf, opaqueColor, PERSON_COLORS, personColor } from './personColor'
 
 export const KIT_UI_PROTOCOL = 'kition-kit-ui/1'
@@ -1007,8 +1009,10 @@ export type HostToKit = {
   'history/clearAuthors': [Record<string, never>, Record<string, never>]
   'replica/touchedObjects': [{ batches: ArrayBuffer[] }, { objects: string[][] }]
   'replica/liveStart': [{ seq: number }, Record<string, never>]
-  'replica/liveExport': [Record<string, never>, { changes: ArrayBuffer; blobs: ArrayBuffer }]
-  'replica/liveReceive': [{ seq: number; changes: ArrayBuffer; blobs: ArrayBuffer }, { damage: unknown }]
+  /** Ordered structural edits accompany exactly these bytes, including on retry. */
+  'replica/liveExport': [Record<string, never>, LiveExport]
+  /** Deliver the accepted move list once with its batch. */
+  'replica/liveReceive': [{ seq: number } & LiveExport, { damage: unknown }]
   'replica/liveAccept': [{ seq: number; changes: ArrayBuffer }, Record<string, never>]
   'replica/version': [Record<string, never>, { version: ArrayBuffer }]
   'replica/export': [{ since: ArrayBuffer }, { changes: ArrayBuffer; blobs: ArrayBuffer }]

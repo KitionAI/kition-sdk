@@ -8,7 +8,7 @@ import type { RasterRect } from './rasterViewport'
 import { replicaToOpen, writeWithReplica } from './replica'
 import { ReadOnlyError } from './readOnly'
 import type { Origin } from '@kition/kdm'
-import type { RestoreOrigin } from '@kition/kit-ui-protocol'
+import type { AxisMove, RestoreOrigin } from '@kition/kit-ui-protocol'
 
 /**
  * One or more edits the canvas has not been handed yet: `revision` moves by one with each refresh,
@@ -183,6 +183,8 @@ export function orderCommands(tool: object, order: CommandOrder): () => void {
 
 /** How a document follows its file and its stored replica (`useKitDocument`). */
 export type KitDocumentOptions = {
+  /** Move anchors owned by the page after a successful remote batch and before repaint. */
+  remoteAxisMoves?: (moves: readonly AxisMove[]) => void
   readOnly?: boolean
   canComment?: boolean
   /**
@@ -510,6 +512,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** The commands the engine refuses now, asked after the tool events still waiting (`ordered`), as `run` is. */
   const disabledCommands = useCallback(async () => ordered(async () => (docRef.current ? docRef.current.disabledCommands() : [])), [ordered])
 
+  const remoteMoves = useRef(options.remoteAxisMoves)
+  remoteMoves.current = options.remoteAxisMoves
+
   /**
    * Writes the document back to its workspace file. The bytes are taken after the commands and
    * tool events still on their way (`ordered`), so they hold everything done before Save.
@@ -574,7 +579,13 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       liveUpdate: (request: Parameters<KitEngine['liveUpdate']>[0]) => ordered(async () => {
         const open = opened()
         const damage = await open.liveUpdate(request)
-        if (docRef.current === open) refresh()
+        if (docRef.current === open) {
+          if (request.method === 'liveReceive' && request.axisMoves?.length) {
+            try { remoteMoves.current?.(request.axisMoves) }
+            catch (error) { console.warn('[kit] could not move the page’s remote edit anchors', error) }
+          }
+          refresh()
+        }
         return damage
       }, true),
       version: () => opened().replicaVersion(),

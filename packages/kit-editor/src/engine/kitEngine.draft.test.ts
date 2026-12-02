@@ -7,6 +7,7 @@
  * still opens and edits; the features are refused as unsupported.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { moveRectangle, type AxisMove, type CellRect, type LiveExport } from '@kition/kit-ui-protocol'
 import type { KitModuleDocument, KitModuleManifest, KitModuleReplica } from './kitModule'
 import { KitModelError } from './kitModel'
 
@@ -180,6 +181,40 @@ describe('opening with the stored replica (UI-R1)', () => {
 })
 
 describe('ordered live editing', () => {
+  it('delivers the captured row move to the held cell and open edit after restoring editor state', async () => {
+    const move: AxisMove = { scope: 'sheet-a', axis: 'rows', kind: 'insert', at: 0, count: 1 }
+    const b2: CellRect = { scope: 'sheet-a', rows: [1, 2], cols: [1, 2] }
+    let state = { held: b2, editing: b2, draft: 'uncommitted', caret: 4 }
+    const remoteAxisMoves = vi.fn((json: string) => {
+      for (const m of JSON.parse(json) as AxisMove[]) {
+        state = { ...state, held: moveRectangle(state.held, m)!, editing: moveRectangle(state.editing, m)! }
+      }
+    })
+    const captured = new Uint8Array([99, 3, 4, 99]).subarray(1, 3)
+    const media = new Uint8Array([11, 12])
+    engine({
+      blobs: () => media, addBlobs: () => {},
+      exportChanges: () => new Uint8Array(), importChanges: () => 'null',
+      startLive: () => {}, exportLive: () => { throw new Error('second export') }, acceptLive: () => {},
+      exportLiveBatch: () => ({ changes: captured, axisMoves: [move] }),
+      receiveLive: (seq) => { if (seq !== 1n) throw new Error('stale'); return 'null' },
+      editorState: () => JSON.stringify(state), restoreEditorState: json => { state = JSON.parse(json) },
+      remoteAxisMoves,
+    })
+    await open()
+    const exported = await handle({ method: 'liveExport' })
+    const batch = structuredClone(exported.value, { transfer: exported.transfer ?? [] }) as LiveExport
+    expect([...new Uint8Array(batch.blobs)]).toEqual([11, 12])
+    expect((await handle({ method: 'liveExport' })).value).toEqual(batch)
+    expect([...new Uint8Array(batch.changes)]).toEqual([3, 4])
+    expect(batch.axisMoves).toEqual([move])
+    await expect(handle({ method: 'liveReceive', seq: 2, ...batch })).rejects.toThrow('stale')
+    expect(remoteAxisMoves).not.toHaveBeenCalled()
+    await handle({ method: 'liveReceive', seq: 1, ...batch })
+    const b3 = { ...b2, rows: [2, 3] }
+    expect(state).toEqual({ held: b3, editing: b3, draft: 'uncommitted', caret: 4 })
+  })
+
   it('passes the submitted prefix and media, and restores the selection with the kit after a remote change', async () => {
     const events: unknown[] = []
     const { doc, calls } = engine({
