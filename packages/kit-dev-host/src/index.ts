@@ -69,8 +69,9 @@
  * own (origin `save`, `agent`, ...); `restoreCheckpoint` restores one as the host's "restore this
  * version" does (`replica/restore`).
  */
-import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitLease, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
-import { DevCollaboration } from './devCollaboration'
+import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
+import type { LiveExport } from '@kition/kit-ui-protocol'
+import { DevCollaboration, type DevPeerLease } from './devCollaboration'
 import { checkNoPaths, type PathLeak } from './checkNoPaths'
 import { base64, DevHistory, type DevCheckpointRecord } from './history'
 import { memoryFilesStorage, type MemoryFile } from './memoryFiles'
@@ -130,6 +131,8 @@ export type DevHostOptions = {
   presence?: boolean
   /** Serve leases from the simulated collaborators (also ?leases=1). */
   leases?: boolean
+  /** Offer an ordered in-memory log and grid leases on the mounted document (?live=1). */
+  liveEditing?: boolean
   /**
    * The kit manifest's `files` lists (K15): serves KitFiles 1.2 (`files/*`) under them, opening a
    * document the kit made in a new tab of this page (`files/openDocument`, capability `files-open`).
@@ -215,7 +218,9 @@ export type DevHost = {
    * Plays the other people in the document: sends them as `presence/peers` (the whole list) and
    * again to each editor opened after (with presence served).
    */
-  setPeers: (peers: KitPeerPresenceInput[], leases?: KitLease[]) => void
+  setPeers: (peers: KitPeerPresenceInput[], leases?: DevPeerLease[]) => void
+  /** Submit against the given head. null identifies the mounted editor, another id a simulated peer. */
+  submitLive: (after: number, author: string | null, batch: LiveExport) => Promise<number>
   /** Every `document/schema` the editor sent: a newer kit edited the document. */
   schemas: KitSchemaReport[]
   /** Empty folders in the workspace (KitFiles), beside the folders the files' paths make. */
@@ -371,7 +376,8 @@ export function startDevHost(options: DevHostOptions = {}) {
   const servesPresence = options.presence === true || new URLSearchParams(location.search).get('presence') === '1'
   const presences: KitPresence[] = []
   const schemas: KitSchemaReport[] = []
-  const servesLeases = options.leases === true || search.get('leases') === '1'
+  const servesLive = options.liveEditing === true || search.get('live') === '1'
+  const servesLeases = servesLive || options.leases === true || search.get('leases') === '1'
   const collaboration = new DevCollaboration()
   let leaseSession: ReturnType<DevCollaboration['session']> | undefined
   const folders = new Set<string>()
@@ -389,7 +395,7 @@ export function startDevHost(options: DevHostOptions = {}) {
   const linkPickAnswers: ScriptedLinkPick[] = []
   const linkPicks: KitLinksPickParams[] = []
   const servesCheckpoints = options.checkpoints === true || search.get('checkpoints') === '1'
-  const servesReplica = servesCheckpoints || options.replica === true || search.get('replica') === '1'
+  const servesReplica = servesLive || servesCheckpoints || options.replica === true || search.get('replica') === '1'
   const servesViewState = options.viewState === true || search.get('view-state') === '1'
   const history = new DevHistory()
   let documentPath = ''
@@ -519,6 +525,7 @@ export function startDevHost(options: DevHostOptions = {}) {
         locale: new URLSearchParams(location.search).get('locale') ?? navigator.language,
         shortcuts: ['Cmd+W', 'Cmd+N', 'Cmd+O', 'Cmd+,'],
         ui: current(),
+        liveEditing: servesLive,
         handlers: {
           read: ({ path: wanted, offset, length }) => {
             const found = files.get(wanted)
@@ -632,6 +639,7 @@ export function startDevHost(options: DevHostOptions = {}) {
             }
           : {}),
       })
+      if (connection.live) await connection.live.start(0)
       if (servesPresence && collaboration.peers.length) connection.peersChanged(collaboration.peers)
       status.textContent = `${path} open in ${connection.kit.id} ${connection.kit.version}`
     } catch (error) {
@@ -728,6 +736,10 @@ export function startDevHost(options: DevHostOptions = {}) {
     setScheme,
     presences,
     setPeers,
+    submitLive: async (after, author, batch) => {
+      if (!leaseSession || !connection?.live) throw new Error('no live document is open')
+      return leaseSession.submitLive(connection.live, after, author, batch)
+    },
     schemas,
     folders,
     scriptHostPick: (...answers) => void hostPickAnswers.push(...answers),

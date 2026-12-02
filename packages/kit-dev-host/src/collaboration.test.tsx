@@ -2,7 +2,7 @@
 import { act, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { KIT_UI_PROTOCOL, KitPeer, isHello, type KitSidePeer } from '@kition/kit-ui-protocol'
+import { KIT_UI_PROTOCOL, KitPeer, isHello, moveRectangle, type AxisMove, type CellRect, type KitLease, type KitSidePeer } from '@kition/kit-ui-protocol'
 import { CollaborationMarks } from '../../kit-editor/src/CollaborationOverlay'
 import { historyAuthors, useHistoryAuthors } from '../../kit-editor/src/historyAuthors'
 import { usePresence } from '../../kit-editor/src/presence'
@@ -132,6 +132,78 @@ it('shows, replaces and clears version outlines through the read-only dev host c
     window.devHost.connection()?.close()
     side?.close()
     window.history.replaceState(null, '', previousUrl)
+    document.body.replaceChildren()
+  }
+})
+
+it('commits opaque grid batches with other sessions’ ranges and delivers each accepted move once', async () => {
+  document.body.innerHTML = '<header><span id="status"></span></header><iframe id="kit"></iframe>'
+  const original: CellRect = { scope: 'sheet-id', rows: [1, 2], cols: [1, 2] }
+  const scope = (row: number, sheet = original.scope) => JSON.stringify({ type: 'range', sheet, rows: [row, row + 1], cols: [1, 2] })
+  const move: AxisMove = { axis: 'rows', scope: original.scope, kind: 'insert', at: 0, count: 1 }
+  const batch = { changes: new Uint8Array([244, 0, 255]).buffer, blobs: new ArrayBuffer(0), axisMoves: [move] }
+  const edit = { range: original as CellRect | null, draft: '未', caret: 1 }
+  let own: CellRect | null = original
+  let cursor = -1
+  let side!: KitSidePeer
+  const frame = {
+    postMessage(data: unknown, origin: string, ports?: MessagePort[]) {
+      if (isHello(data)) {
+        const ready = new MessageEvent('message', { origin, data: { kitionKitUi: 1, ready: KIT_UI_PROTOCOL, id: 'grid' } })
+        Object.defineProperty(ready, 'source', { value: frame })
+        queueMicrotask(() => window.dispatchEvent(ready))
+      } else if (ports?.[0]) {
+        side = new KitPeer(ports[0], 'k')
+        side.handle('ui/initialize', init => {
+          expect(init.capabilities).toContain('live-editing')
+          return { kit: { id: 'kit.grid', version: '1' }, capabilities: ['replica', 'live-editing', 'lease'] }
+        })
+        side.handle('replica/liveStart', ({ seq }) => { cursor = seq; return {} })
+        side.handle('replica/liveExport', () => batch)
+        side.handle('replica/liveAccept', ({ seq }) => { expect(seq).toBe(cursor + 1); cursor = seq; return {} })
+        side.handle('replica/liveReceive', ({ seq, axisMoves }) => {
+          expect(seq).toBe(cursor + 1)
+          for (const m of axisMoves ?? []) {
+            if (own) own = moveRectangle(own, m)
+            if (edit.range) edit.range = moveRectangle(edit.range, m)
+          }
+          cursor = seq
+          return { damage: null }
+        })
+      }
+    },
+  }
+  Object.defineProperty(document.querySelector('#kit'), 'contentWindow', { value: frame })
+  startDevHost({ liveEditing: true })
+  const peer = (id: string, at: string): KitLease => ({ scope: at, holder: { principalId: id, name: id, self: false } })
+  try {
+    await window.devHost.open('grid.test', new ArrayBuffer(0))
+    const dev = window.devHost
+    await side.request('host/leaseAcquire', { scope: scope(1) })
+    dev.setPeers([], [{ ...peer('same-person', scope(4)), sessionId: 'peer' }, { ...peer('same-person', scope(6)), sessionId: 'second-tab' }, peer('other', scope(1, 'elsewhere'))])
+    const list = async () => (await side.request('host/leases', {})).leases.map(l => l.scope)
+    expect(await dev.submitLive(0, 'peer', batch)).toBe(1)
+    expect(await dev.submitLive(0, 'peer', batch)).toBe(1)
+    expect(await list()).toEqual([scope(4), scope(7), scope(1, 'elsewhere'), scope(2)])
+    expect(edit).toEqual({ range: { ...original, rows: [2, 3] }, caret: 1, draft: '未' })
+    expect(own).toEqual(edit.range)
+    await expect(dev.submitLive(0, 'peer', { ...batch, axisMoves: [] })).rejects.toThrow('stale')
+    // Failure on the second move leaves both the table and the log at head 1.
+    const overflow = { ...move, count: 0xffffffff }
+    await expect(dev.submitLive(1, 'peer', { ...batch, axisMoves: [move, overflow] })).rejects.toThrow()
+    expect(await list()).toEqual([scope(4), scope(7), scope(1, 'elsewhere'), scope(2)])
+    const outgoing = await dev.connection()!.live!.export()
+    expect(outgoing.axisMoves).toEqual([move])
+    await dev.submitLive(1, null, outgoing)
+    expect(await list()).toEqual([scope(5), scope(8), scope(1, 'elsewhere'), scope(2)])
+    await dev.submitLive(2, 'peer', { ...batch, axisMoves: [{ ...move, kind: 'delete', count: 5 }] })
+    expect(own).toBeNull()
+    expect(edit.range).toBeNull()
+    expect(await list()).toEqual([scope(5), scope(3), scope(1, 'elsewhere')])
+    expect(cursor).toBe(3)
+  } finally {
+    window.devHost.connection()?.close()
+    side?.close()
     document.body.replaceChildren()
   }
 })
