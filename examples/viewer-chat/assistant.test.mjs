@@ -1,7 +1,7 @@
 // The viewer example's assistant without a browser: a fake open document (the tools a viewer's
 // agent port answers) and, for the model, a fake chat-completions server on loopback. No real model.
 import http from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAssistant, matchingPassages, mockAssistant, modelAssistant, passagesOf } from './assistant.mjs'
 
 const BODY = '# Release plan\n\n1. Feature freeze on 26 January.\n2. Two weeks of beta.\n\n- [ ] Support team trained on deposits\n'
@@ -84,6 +84,28 @@ describe('the Mock AI', () => {
 })
 
 describe('a model behind an OpenAI-compatible endpoint (a fake one)', () => {
+  it('offers catalogue discovery and reads a cell when the port advertises a read-only run', async () => {
+    const tools = ['sheet_inspect', 'sheet_commands', 'sheet_run'].map((name) => ({ name, annotations: { readOnlyHint: true } }))
+    const document = {
+      tools: async () => tools,
+      call: vi.fn(async (name) => ({ content: [{ type: 'text', text: name === 'sheet_commands' ? 'cell.get' : 'Invoice 418' }] })),
+    }
+    const fetch = async (_url, request) => {
+      const { messages, tools: offered } = JSON.parse(request.body)
+      expect(offered.map((tool) => tool.function.name)).toEqual(tools.map((tool) => tool.name))
+      const last = messages.at(-1)
+      const command = last.content === 'cell.get'
+      const message = last.content === 'Invoice 418' ? { content: last.content } : { tool_calls: [{
+        id: command ? 'read' : 'discover',
+        function: { name: command ? 'sheet_run' : 'sheet_commands', arguments: JSON.stringify(command ? { steps: [{ command: 'cell.get', params: { cell: 'F3' } }] } : { query: 'cell' }) },
+      }] }
+      return { ok: true, json: async () => ({ choices: [{ message }] }) }
+    }
+    const answer = await modelAssistant({ fetch, model: 'fake' }).answer({ question: 'Which invoice?', document, path: 'Invoice.xlsx' })
+    expect(answer.answer).toBe('Invoice 418')
+    expect(document.call).toHaveBeenCalledWith('sheet_run', { path: 'Invoice.xlsx', steps: [{ command: 'cell.get', params: { cell: 'F3' } }] })
+  })
+
   it('offers only the read tools, refuses the others itself, and answers from what the tools read', async () => {
     const model = await fakeModel()
     const document = fakeDocument()

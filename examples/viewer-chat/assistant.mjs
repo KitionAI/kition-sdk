@@ -1,6 +1,6 @@
 /**
  * The viewer example's assistant. It answers a question about the open document from what the
- * viewer's agent port lets it read (`<prefix>_inspect`, `_query`, `_check`); it cannot change the
+ * viewer's agent port lets it read, including the kit's declared reading commands. It cannot change the
  * document, and says so when asked to.
  *
  * `createAssistant()` picks one of two:
@@ -18,7 +18,7 @@
  * examples/agent-mcp/mcp-client.mjs's `connectHttp` gives over the relay.
  */
 
-/** Read tools the model is offered: never `_run`, `_batch`, or the draft tools. */
+/** Reads available on every version of the viewer's port. */
 const READ_TOOLS = /_(inspect|query|check)$/
 
 /** The tool's text, images left out, at most `limit` characters. */
@@ -184,9 +184,10 @@ export function modelAssistant({ url, key, model, fetch: call = fetch, rounds = 
     async answer({ question, document, path }) {
       const used = []
       const { tools } = await prefixOf(document)
-      const offered = tools.filter((tool) => READ_TOOLS.test(tool.name) && tool.annotations?.readOnlyHint !== false)
+      const readsCommands = tools.some((tool) => tool.name.endsWith('_run') && tool.annotations?.readOnlyHint === true)
+      const offered = tools.filter((tool) => (READ_TOOLS.test(tool.name) || (readsCommands && /_(commands|run)$/.test(tool.name))) && tool.annotations?.readOnlyHint !== false)
       const messages = [
-        { role: 'system', content: `You answer questions about the file ${path}, open read-only in the person's viewer. Read it with the tools, then answer briefly from what it holds. You cannot change it.` },
+        { role: 'system', content: `You answer questions about the file ${path}, open read-only in the person's viewer. Read it with the tools, then answer briefly from what it holds. ${readsCommands ? 'Find reading commands with the commands tool and use the run tool for details such as page text or cell values.' : ''}` },
         { role: 'user', content: question },
       ]
       for (let round = 0; round < rounds; round += 1) {

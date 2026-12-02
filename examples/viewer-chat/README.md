@@ -38,7 +38,8 @@ VIEWER_AI_URL=https://api.openai.com/v1/chat/completions VIEWER_AI_KEY=... VIEWE
 ```
 
 `modelAssistant` in `assistant.mjs` then runs a short tool loop over `fetch`, offering the model
-only the read tools (`_inspect`, `_query`, `_check`). Put your own model there in your product.
+the read tools (`_inspect`, `_query`, `_check`). When the viewer advertises a read-only `_run`,
+the model can also discover commands with `_commands` and run them to read page text or cell values.
 
 A real integrator authenticates both sides of the relay and relays only to the page of the person
 who asked; this example trusts loopback.

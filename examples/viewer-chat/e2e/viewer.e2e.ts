@@ -102,6 +102,43 @@ test('the Mock AI answers from what the viewer reads, and says it is no model', 
   }
 })
 
+test('the assistant reads an invoice cell through both command tools', async ({ page }) => {
+  const path = 'print-shop-invoice.xlsx'
+  await openApp(page)
+  await openFile(page, path)
+  const before = await stored(page, path)
+  const listed = await mcp(page, path, 'tools/call', { name: 'sheet_commands', arguments: { path, query: 'cell.get' } })
+  expect(listed.result.structuredContent).toMatchObject({ commands: expect.arrayContaining([expect.objectContaining({ id: 'cell.get', mutates: false })]) })
+  const params = { cell: 'F3' }
+  for (const [name, args] of [['sheet_run', { steps: [{ command: 'cell.get', params }] }], ['sheet_batch', { ops: [{ op: 'command', id: 'cell.get', params }] }]] as const) {
+    const read = await mcp(page, path, 'tools/call', { name, arguments: { path, ...args } })
+    expect(read.result.isError).toBe(false)
+    expect(JSON.stringify(read.result.structuredContent)).toContain('INV-2027-0418')
+    expect(read.result.structuredContent).toMatchObject({ saved: false })
+  }
+  expect(await stored(page, path)).toEqual(before)
+})
+
+test('the assistant extracts text beyond the first twelve PDF pages', async ({ page, context }) => {
+  const path = 'quarterly-report.pdf'
+  const source = await context.newPage()
+  const last = 'The thirteenth page confirms delivery on Friday.'
+  await source.setContent(Array.from({ length: 13 }, (_, i) =>
+    `<p style="break-before: page; font-variant-ligatures: none">${i === 12 ? last : `Quarterly report page ${i + 1}`}</p>`).join(''))
+  const bytes = await source.pdf()
+  await source.close()
+  await page.route(`**/api/files/${path}`, (route) => route.fulfill({ body: bytes, contentType: 'application/pdf', headers: { 'x-file-version': '1' } }))
+  await openApp(page)
+  await openFile(page, path)
+  const inspected = await mcp(page, path, 'tools/call', { name: 'pdf_inspect', arguments: { path, preview: false } })
+  expect(inspected.result.isError).toBe(false)
+  expect(JSON.stringify(inspected.result.structuredContent)).not.toContain(last)
+  const read = await mcp(page, path, 'tools/call', { name: 'pdf_run', arguments: { path, steps: [{ command: 'text.extract', params: { pages: [13] } }] } })
+  expect(read.result.isError).toBe(false)
+  expect(JSON.stringify(read.result.structuredContent)).toContain(last)
+  expect(read.result.structuredContent).toMatchObject({ saved: false })
+})
+
 test('a write from the assistant is refused as read-only, and the files keep their bytes and versions', async ({ page }) => {
   await openApp(page)
   for (const file of FILES) {
