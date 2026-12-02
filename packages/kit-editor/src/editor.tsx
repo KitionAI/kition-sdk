@@ -1022,7 +1022,7 @@ export function KitEditorProvider({ editor, tools = null, children }: { editor: 
   // A read-only document denies every engine tool: the canvas keeps the hand.
   const readOnly = host.readOnly === true
   useLayoutEffect(() => {
-    setDenied?.((id) => readOnly || uiState(config, `tool:${id}`).denied)
+    setDenied?.((id) => readOnly || uiState(config, `tool:${id}`).denied, readOnly)
   }, [config, readOnly, setDenied])
   const declared = useMemo(() => declaredIds(host.declaration), [host])
   const doc = useRef(session.doc)

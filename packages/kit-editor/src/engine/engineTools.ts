@@ -152,6 +152,8 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
   const [tools, setTools] = useState<EngineToolInfo[]>([])
   const [chosen, setChosen] = useState(options.initial)
   const [denied, setDeniedState] = useState<ToolDenied>(() => NONE_DENIED)
+  const [viewer, setViewer] = useState(false)
+  const viewerRef = useRef(false)
   const [response, setResponse] = useState<EngineToolResponse | null>(null)
   /** Whether the latest overlays animate, kept apart from them under `quietAnswers`. */
   const [quietAnimated, setQuietAnimated] = useState(false)
@@ -179,7 +181,7 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
     if (tools.length && active !== chosen) setChosen(active)
   }
   // Host tools stay with the host; the shared hand stands in when the kit has none of its own.
-  const hostTool = options.hostTools?.[active] ?? (active === HAND_TOOL.id && !tools.some((item) => item.id === active) ? HAND_TOOL : undefined)
+  const hostTool = viewer ? HAND_TOOL : options.hostTools?.[active] ?? (active === HAND_TOOL.id && !tools.some((item) => item.id === active) ? HAND_TOOL : undefined)
   activeChoice.current = active
   const hostIds = useRef(new Set<string>())
   hostIds.current = new Set(Object.keys(options.hostTools ?? {}))
@@ -195,7 +197,11 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
     setChosen(id)
   }, [])
   /** The UI configuration's check, given by `KitEditorProvider`. */
-  const setDenied = useCallback((check: ToolDenied) => setDeniedState(() => check), [])
+  const setDenied = useCallback((check: ToolDenied, readOnly = false) => {
+    viewerRef.current = readOnly
+    setViewer(readOnly)
+    setDeniedState(() => check)
+  }, [])
   const zoom = useRef(1)
   const last = useRef<{ x: number; y: number } | null>(null)
 
@@ -226,6 +232,12 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
 
   const answer = useCallback((next: EngineToolResponse | null, selection?: number) => {
     if (!next || !mounted.current) return
+    // Read the selection from toolState without activating an editing tool or its requests.
+    if (viewerRef.current) next = {
+      requests: NO_REQUESTS,
+      overlays: next.overlays.filter(item => item.kind === 'path' || item.kind === 'marquee' || item.kind === 'ants'),
+      cursor: 'default', busy: false, wantsText: false,
+    }
     latestResponse.current = next
     if (latest.current.quietAnswers) {
       const shown = { ...next, requests: NO_REQUESTS, overlays: NO_OVERLAYS }
@@ -350,7 +362,7 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
       engineSelection.current = null
       return
     }
-    if (hostActive) return
+    if (hostActive || viewerRef.current) return
     const acknowledged = engineSelection.current
     engineSelection.current = null
     if (acknowledged?.id === active && acknowledged.serial === selection) return
@@ -359,14 +371,15 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
     send('selectTool', locked === undefined ? [active, zoom.current] : [active, zoom.current, locked], true, false, selection)
   }, [active, hostActive, ready, selection, send])
 
+  const showEngineState = viewer || !hostActive
   // After any change (an undo, a menu command) the overlays follow the selection. Not after each
   // step of a drag (`change.gesture`): its own answers carry them, and the release asks once.
   useEffect(() => {
-    if (!ready || hostActive || change.gesture) return
+    if (!ready || !showEngineState || change.gesture) return
     const at = last.current ?? { x: 0, y: 0 }
     send('toolState', [at.x, at.y, '{}', zoom.current], false, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per change
-  }, [change.revision, ready])
+  }, [change.revision, ready, showEngineState])
 
   const pointer = useCallback((action: string, at: KitPointer, viewZoom: number, settled: boolean, coalesce = false, keep = false) => {
     zoom.current = viewZoom
@@ -414,7 +427,8 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
   }, [active, contextMenus, enqueue, hostTool, pointer, pump, response?.cursor, send])
 
   const overlays = response?.overlays
-  const { overlayStyle, drawOverlay } = options
+  const { overlayStyle } = options
+  const drawOverlay = viewer ? undefined : options.drawOverlay
   // The accent is the kit's brand (`--kit-primary`, set by `applyTheme`) unless the kit sets its own.
   const accent = useThemeAccent()
   const style = useMemo(() => {
@@ -424,23 +438,23 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
   // Drawn once per frame: a kit's decoration that still draws them over `KitDocumentCanvas`'s own does not draw them again.
   const quiet = options.quietAnswers === true
   const loud = useMemo(
-    () => (!quiet && overlays?.length && !hostTool ? drawnOnce(drawEngineOverlays(overlays, style, drawOverlay)) : null),
-    [drawOverlay, hostTool, overlays, quiet, style],
+    () => (!quiet && overlays?.length && showEngineState ? drawnOnce(drawEngineOverlays(overlays, style, drawOverlay)) : null),
+    [drawOverlay, showEngineState, overlays, quiet, style],
   )
   // Under `quietAnswers`: one drawing of whatever the latest answer's overlays are.
   const still = useMemo(
     () =>
-      quiet && !hostTool
+      quiet && showEngineState
         ? drawnOnce((context, toScreen, raster) => {
             const shown = latestResponse.current?.overlays
             if (shown?.length) drawEngineOverlays(shown, style, drawOverlay)(context, toScreen, raster)
           })
         : null,
-    [drawOverlay, hostTool, quiet, style],
+    [drawOverlay, showEngineState, quiet, style],
   )
   const decorate = quiet ? still : loud
   // Marching ants move: the canvas redraws the overlays on a timer while they are shown, only then.
-  const animated = !hostTool && (quiet ? quietAnimated : overlaysAnimate(overlays))
+  const animated = showEngineState && (quiet ? quietAnimated : overlaysAnimate(overlays))
   /** The latest answer and each one as it comes (the canvas redraws on them under `quietAnswers`). */
   const answers = useMemo<EngineToolAnswers>(
     () => ({
@@ -516,10 +530,10 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
 
   /** Asks the active tool for its state again, after something outside it ran (a command line entry). */
   const refresh = useCallback(() => {
-    if (hostActive) return
+    if (!showEngineState) return
     const at = last.current ?? { x: 0, y: 0 }
     send('toolState', [at.x, at.y, '{}', zoom.current], false, true)
-  }, [hostActive, send])
+  }, [showEngineState, send])
 
   /**
    * The view's zoom, from the canvas: when it changed, the active tool's state is asked again at
@@ -529,10 +543,10 @@ export function useEngineTools(tool: ToolCall, ready: boolean, change: KitChange
   const viewZoom = useCallback((next: number) => {
     if (!Number.isFinite(next) || next <= 0 || Math.abs(next - zoom.current) < 1e-9) return
     zoom.current = next
-    if (!ready || hostActive || !latestResponse.current) return
+    if (!ready || !showEngineState || !latestResponse.current) return
     const at = last.current ?? { x: 0, y: 0 }
     send('toolState', [at.x, at.y, '{}', next], false, true)
-  }, [hostActive, ready, send])
+  }, [showEngineState, ready, send])
 
   /** Typed text for the active tool (from a focused field, so input methods compose). */
   const typeText = useCallback((text: string) => {
