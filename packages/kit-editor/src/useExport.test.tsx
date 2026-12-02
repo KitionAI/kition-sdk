@@ -666,3 +666,62 @@ it('omits every withheld file action even when the host has a printer and an exp
   editor.host.permissions = { download: false, export: false, share: true }
   expect(fileMenu(editor)).toEqual([])
 })
+
+/** Two pages share inherited resources and a content stream. The second has a different origin and size. */
+function twoPagePrintJob() {
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 600 800] /Resources << /Font << >> >> >>',
+    '<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [-10 0 290 200] /Rotate 90 /Contents [5 0 R] >>',
+    '<< /Length 3 >>\nstream\nq Q\nendstream',
+  ]
+  const entries = ['0000000000 65535 f ']
+  let pdf = '%PDF-1.7\n'
+  for (const [i, body] of bodies.entries()) {
+    entries.push(String(pdf.length).padStart(10, '0') + ' 00000 n ')
+    pdf += (i + 1) + ' 0 obj\n' + body + '\nendobj\n'
+  }
+  return pdf + 'xref\n0 6\n' + entries.join('\n') + '\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n'
+}
+
+it('prints the host watermark over every page while preserving page content and geometry (EM33)', async () => {
+  const source = twoPagePrintJob()
+  const fake = fakeEditor({ commands: [command('file.print')], capabilities: ['print'], answer: async () => JSON.stringify({ data: btoa(source) }) })
+  const label = 'Reader · 机密'
+  fake.editor.host.watermark = { text: label }
+  const context = {
+    scale: vi.fn(), translate: vi.fn(), rotate: vi.fn(), fillText: vi.fn(),
+    getImageData: () => ({ data: new Uint8Array([0, 0, 0, 255]) }),
+  }
+  const drawing = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  try {
+    render(frame(fake.editor))
+    act(() => void document.querySelector('.kui-app')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ctrlKey: true, bubbles: true })))
+    await vi.waitFor(() => expect(fake.print).toHaveBeenCalledTimes(1))
+    const output = text(fake.print.mock.calls[0][0].bytes)
+    expect(output.startsWith(source)).toBe(true)
+    const update = output.slice(source.length)
+    expect(context.fillText).toHaveBeenCalledWith(label, 0, 0)
+    expect(update).toContain('/PatternType 1')
+    expect(update).toContain('0 0 600 800 re f')
+    expect(update).toContain('-10 0 300 200 re f')
+    expect(update).toContain('/Rotate 90')
+    expect(update.match(/\/Contents \[ \d+ 0 R 5 0 R \d+ 0 R \]/g)).toHaveLength(2)
+    expect(update.match(/\/Resources << \/Font <<\s*>> \/Pattern << \/KitionWatermark /g)).toHaveLength(2)
+    for (const match of update.matchAll(/^(\d+) 1\n(\d{10}) 00000 n/gm)) {
+      expect(output.slice(Number(match[2]))).toMatch(new RegExp('^' + match[1] + ' 0 obj'))
+    }
+  } finally {
+    drawing.mockRestore()
+  }
+})
+
+it('withholds the print job if its pages cannot be marked (EM33)', async () => {
+  const fake = fakeEditor({ commands: [command('file.print')], capabilities: ['print'], answer: async () => JSON.stringify({ data: btoa('%PDF') }) })
+  fake.editor.host.watermark = { text: 'Reader' }
+  render(frame(fake.editor))
+  act(() => void document.querySelector('.kui-app')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ctrlKey: true, bubbles: true })))
+  await vi.waitFor(() => expect(fake.editor.report).toHaveBeenCalled())
+  expect(fake.print).not.toHaveBeenCalled()
+})

@@ -9,6 +9,7 @@
  * from the end (`ribbonFitAt`).
  */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { watermarkTile } from '../watermarkTile'
 import type { CatalogNode } from '../catalogMenus'
 import { DropPanel } from '@kition/tessera/ui'
 import { DocumentActions, ShellFrame, ToolOptionsBar, useKitEditor, type ShellProps } from '../editor'
@@ -382,14 +383,13 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
 function Watermark({ text }: { text: string }) {
   const pattern = useId()
   // Keep long labels legible on narrow pages. Each tile contains the complete label.
-  const lines = text.match(/[\s\S]{1,16}/gu) ?? [text]
-  const height = Math.max(132, lines.length * 20 + 100)
+  const { lines, width, height, angle, fontSize, lineHeight } = watermarkTile(text)
   return (
     <svg className="kui-watermark" aria-hidden="true" focusable="false" pointerEvents="none">
       <defs>
-        <pattern id={pattern} width="320" height={height} patternUnits="userSpaceOnUse">
-          <text transform={`translate(160 ${height / 2}) rotate(-24)`} textAnchor="middle" fill="currentColor" fontSize="15">
-            {lines.map((line, i) => <tspan key={i} x="0" y={(i - (lines.length - 1) / 2) * 18}>{line}</tspan>)}
+        <pattern id={pattern} width={width} height={height} patternUnits="userSpaceOnUse">
+          <text transform={`translate(${width / 2} ${height / 2}) rotate(${angle})`} textAnchor="middle" fill="currentColor" fontSize={fontSize}>
+            {lines.map((line, i) => <tspan key={i} x="0" y={(i - (lines.length - 1) / 2) * lineHeight}>{line}</tspan>)}
           </text>
         </pattern>
       </defs>

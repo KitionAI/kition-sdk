@@ -161,7 +161,10 @@ export function usePrint(hidden?: (command: string) => boolean) {
         const text = await editor.session.run('file.print', params)
         if (text === null) return false
         const [file] = await exportedFiles(JSON.parse(text), { format: 'pdf', baseName: title, dataField: host.exportData, takeOutput: (id) => doc.takeOutput(id) })
-        return await host.kitFiles.print({ bytes: file.bytes, title })
+        const bytes = host.watermark
+          ? await (await import('./print/watermark')).watermarkPrintPdf(file.bytes, host.watermark.text)
+          : file.bytes
+        return await host.kitFiles.print({ bytes, title })
       } catch (error) {
         editor.report(editor.t('printFailed'), error)
         return false
