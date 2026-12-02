@@ -128,12 +128,16 @@ What the assistant can do:
 
 | It can | It cannot |
 | --- | --- |
-| Read the document: `<prefix>_inspect` (the document as JSON and a picture of it) | Change the document: `<prefix>_run` and a `<prefix>_batch` that writes answer `read-only` |
+| Read the document with `<prefix>_inspect` (JSON and a picture) | Change it with a command or a model operation. Writes answer `read-only` |
+| Discover reading commands with `<prefix>_commands` and call them with `<prefix>_run`, or run one in a `<prefix>_batch` with optional object loads | Run commands without an explicit `mutates: false` declaration, or use Undo or Redo |
 | Read its objects: `<prefix>_query`, where the kit has an object model | Make a draft for the person to merge: a viewer has none |
 | List what the kit finds wrong: `<prefix>_check`, where the kit checks | Open another file |
 
-`<prefix>` is the kit's name (`doc_inspect`, `sheet_query`). Offer your model only the read tools;
-the viewer refuses the others anyway, whatever the model answers.
+`<prefix>` is the kit's name. For example, find `cell.get` with `sheet_commands` and pass
+`steps: [{ command: 'cell.get', params: { cell: 'F3' } }]` to `sheet_run`. For PDF, use
+`pdf_run` with `text.extract` and a `pages` array to read beyond the initial preview.
+The port checks every step before running any. Reads use the live document without saving or
+opening a draft, even when a call asks for one.
 
 [examples/viewer-chat](../../examples/viewer-chat) is a page with attachments, a viewer and a chat
 panel. Its assistant is a Mock AI that answers from what the viewer reads, with no model and no

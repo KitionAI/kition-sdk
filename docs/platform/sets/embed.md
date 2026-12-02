@@ -276,12 +276,16 @@ unchanged with a newer embed.
   `notify`, `newerKit`), `setTheme`, `setLocale`, `check`, `agentPort({
   principal?, label? })` and `destroy`; it has no `save`, `draft`,
   `commands`, `document`, `modelPort` or `configure`. Its agent port is
-  EM18's with no draft: the agent reads with `<prefix>_inspect`,
-  `_query` and `_check`, and every write, with or without `draft`, is
-  refused with `read-only`; its `initialize` instructions say the
-  document is open read-only. For a person who may not edit, the agent
-  port answers `read-only` to a draft as well, whether or not the kit
-  keeps drafts. In view mode the editor emits no `changed` (the document
+  EM18's with no draft. In both `view` and `comment`, the agent reads with
+  `<prefix>_inspect`, `_query`, `_check` and the kit's reading commands.
+  `_commands` lists available commands explicitly declared `mutates: false`
+  by the kit. Undo and Redo always count as edits. `_run` checks all its
+  steps before running any. A `_batch` may load objects or run one reading
+  command followed by loads (OM4a). These calls read the live document
+  without saving or opening a draft, even with `save: true` or `draft: true`.
+  Writes, commands without a read declaration and draft operations answer
+  `read-only`. The port's `initialize` instructions explain command discovery,
+  reads and write refusals. In view mode the editor emits no `changed` (the document
   cannot change; a kit's report of a selection or a scroll is none), and in
   any mode no `changed` that repeats the last one. There is no switch from
   viewing to editing in place: a page that lets the person edit mounts

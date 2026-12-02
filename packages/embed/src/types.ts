@@ -461,7 +461,8 @@ export type EmbedViewer = {
   check: () => Promise<KitDiagnostic[]>
   /**
    * The open document as an MCP server for the page's agent (EM18): it reads with
-   * `<prefix>_inspect`, `_query` and `_check`; every write is refused with `read-only`.
+   * `<prefix>_inspect`, `_query`, `_check` and the reading commands listed by `_commands`.
+   * Run those with `_run` or a single-command `_batch`. Writes and undeclared commands answer `read-only`.
    */
   agentPort: (options?: EmbedViewerAgentPortOptions) => AgentPort
   /** Closes the viewer and removes its frame. */

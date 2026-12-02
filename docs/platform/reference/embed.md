@@ -308,7 +308,7 @@ extension. It rejects with `EmbedError` `unsupported-file` when none does.
 | `ready()`, `setTheme(theme)`, `setLocale(locale)`, `destroy()` | As the editor's |
 | `on(event, listener)` | `error`, `notify`, `newerKit` |
 | `check()` | The kit's diagnostics on the document |
-| `agentPort({ principal?, label? })` | The open document as an MCP server for the page's agent (EM18) with no draft: it reads with `<prefix>_inspect`, `_query` and `_check`; every write answers `read-only` |
+| `agentPort({ principal?, label? })` | Serves the open document over MCP (EM18, EM32). The agent reads with `<prefix>_inspect`, `_query`, `_check` and the reading commands listed by `_commands`. It runs those with `_run` or a single-command `_batch`. Writes and undeclared commands answer `read-only`. |
 
 There is no `save`, `draft`, `commands`, `document`, `modelPort` or
 `configure`. To let a person edit, mount the file again with

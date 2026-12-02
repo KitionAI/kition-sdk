@@ -83,8 +83,12 @@ const editor = await KitionEmbed.mount(element, {
   and, where the kit offers them, `<prefix>_query` (its objects) and `<prefix>_check` (what the
   kit finds wrong with it). Relay it to your server with `relayAgentPort(editor.agentPort(),
   transport)`.
-- In a viewer the agent cannot change the document, whatever the model answers: `<prefix>_run`
-  and a `<prefix>_batch` that writes are refused with `read-only`, with or without a draft.
+- In `view` and `comment`, `<prefix>_commands` lists available reading commands. A command needs
+  an explicit `mutates: false` in the kit's catalogue. Undo and Redo always count as edits.
+  `<prefix>_run` checks every step before running any. Where the kit offers `<prefix>_batch`,
+  it can load objects or run one reading command followed by loads. Reads use the open document
+  without saving or opening a draft. Writes and commands without a read declaration answer
+  `read-only`, including when the agent asks for a draft.
 
 Example: [examples/viewer-chat](../../examples/viewer-chat) is a page with attachments, a viewer
 and a chat panel; its server relays the assistant to the open viewer.
