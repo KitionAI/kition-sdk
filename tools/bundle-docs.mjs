@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /** The examples the guide links to, as the repository tracks them (no builds, no node_modules). */
-export const SHIPPED_EXAMPLES = ['agent-mcp', 'embed-app', 'hosts', 'sdk-scripts']
+export const SHIPPED_EXAMPLES = ['agent-mcp', 'embed-app', 'hosts', 'sdk-scripts', 'viewer-chat']
 
 /**
  * The repository's files the bundle carries as they are, by their path in the repository, which is

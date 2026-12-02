@@ -1926,6 +1926,33 @@ features:
     cases:
       - regressions/issue-7
     since: "2026-11-16"
+  - id: sdk.embed.viewer
+    title: One call previews many kinds of file read-only and without a toolbar, the kit picked by the file's name, and the page's assistant reads the document but cannot change it; the same kits list lets one mount open an editor or a viewer by the person's permissions (KitEmbed EM32)
+    dimension: [function, ai, security]
+    priority: P0
+    status: has
+    paths:
+      - packages/embed/src/viewer.ts
+      - packages/embed/src/kitRoutes.ts
+      - packages/embed/src/mount.ts
+      - packages/embed/src/handlers.ts
+      - packages/embed/src/agent.ts
+      - packages/embed/src/types.ts
+      - packages/embed/test/viewer.test.ts
+      - packages/embed-server/src/server.ts
+      - packages/embed-server/src/page.ts
+      - packages/kit-editor/src/frame/EditorFrame.tsx
+      - packages/kit-editor/src/useComments.tsx
+      - examples/viewer-chat/**
+      - tools/viewer-formats.mjs
+      - docs/sdk/viewer.md
+    cases:
+      - sdk.embed.viewer/mount
+      - sdk.embed.viewer/e2e
+      - sdk.embed.viewer/assistant
+      - sdk.embed.viewer/url-toolbar
+      - sdk.embed.viewer/shell
+    since: "2026-12-01"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)
     dimension: [function, ai]

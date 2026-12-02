@@ -1,0 +1,20 @@
+format: 1
+id: sdk.embed.viewer/assistant
+feature: sdk.embed.viewer
+intent: The viewer example's assistant answers from the open document without a model by default (Mock AI), passes a change request on so the viewer's read-only refusal shows, and with an OpenAI-compatible endpoint configured offers the model only the read tools; tested against a fake local server, never a real model.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: examples/viewer-chat/assistant.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, examples/viewer-chat/assistant.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"
+timeout_s: 60

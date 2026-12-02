@@ -1,0 +1,24 @@
+format: 1
+id: sdk.embed.viewer/shell
+feature: sdk.embed.viewer
+intent: >-
+  The kits' shared editor shell looks like a viewer in view mode with no toolbar: hiding tab:* also
+  takes menu tabs off the bar without refusing their commands, a read-only document draws no tool
+  options, and a person who may not comment sees no comments button on a document without threads.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/frame/EditorFrame.test.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/frame/EditorFrame.test.tsx, -t, "menu tabs off the bar|no tool options"]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, -t, "no comments button"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"
+timeout_s: 60

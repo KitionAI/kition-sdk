@@ -1,0 +1,26 @@
+format: 1
+id: sdk.embed.viewer/e2e
+feature: sdk.embed.viewer
+intent: >-
+  With the real Doc, Sheet, Slide, PDF and Note kit packages in Chromium, the viewer example opens
+  a .docx, .xlsx, .pptx, .pdf and .md read-only in the kit each name picks, with none of the ribbon
+  tabs the same kit shows with its toolbar; the Mock AI answers a question with words drawn from
+  the document; every write from the assistant's side is refused with read-only and each file keeps
+  its bytes and version; a .txt is refused as unsupported-file and offered as a download; a
+  protected preview's export makes no file.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: examples/viewer-chat/e2e/viewer.e2e.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, -c, examples/viewer-chat/playwright.config.ts]
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium]
+since: "2026-12-01"
+timeout_s: 600

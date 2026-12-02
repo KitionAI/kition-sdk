@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@kition/sdk/embed": ["../../packages/embed/src/index.ts"]
+    }
+  },
+  "include": ["src", "e2e", "playwright.config.ts", "vite.config.ts"]
+}

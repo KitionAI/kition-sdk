@@ -1,0 +1,19 @@
+format: 1
+id: sdk.embed.viewer/mount
+feature: sdk.embed.viewer
+intent: KitionViewer.mount picks the first listed kit that opens the file's extension, opens it read-only without ribbon tabs, never writes to the storage, refuses every agent write as read-only with or without a draft, emits no changed event in view mode, and refuses a file no kit opens as unsupported-file before making a frame; KitionEmbed.mount takes the same kits list, so the person's permissions decide editor or viewer (EM32).
+layer: gate
+source:
+  kind: synthetic
+  from: packages/embed/test/viewer.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/embed/test/viewer.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"
+timeout_s: 60

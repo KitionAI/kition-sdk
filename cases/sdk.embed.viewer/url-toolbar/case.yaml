@@ -1,0 +1,19 @@
+format: 1
+id: sdk.embed.viewer/url-toolbar
+feature: sdk.embed.viewer
+intent: The embed server's editor page shows the document without the kit's ribbon tabs when the URL asks for toolbar=none (not part of the signed token), shows them by default, and refuses any other toolbar value.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/embed-server/test/service.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/embed-server/test/service.test.ts, -t, toolbar=none]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"
+timeout_s: 60

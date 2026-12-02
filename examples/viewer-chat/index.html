@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kition Viewer example</title>
+  </head>
+  <body>
+    <header class="bar">
+      <strong class="brand">Kition Viewer example</strong>
+      <span class="hint">Attachments open read-only, without a toolbar; ask the assistant about the open one.</span>
+      <label class="protect"><input type="checkbox" data-testid="protect" /> Protected preview (watermark, no download, export or print)</label>
+    </header>
+    <div class="layout">
+      <aside class="card side">
+        <h2>Attachments</h2>
+        <ul class="files" data-testid="files"></ul>
+      </aside>
+      <main class="card viewer" data-testid="viewer">
+        <header><span class="title" data-testid="viewer-title">Choose a file</span><span class="kit" data-testid="viewer-kit"></span></header>
+        <div class="frame" data-testid="viewer-frame"></div>
+        <div class="fallback" data-testid="fallback" hidden>
+          <p data-testid="fallback-text"></p>
+          <a class="button" data-testid="download" download>Download</a>
+        </div>
+      </main>
+      <aside class="card chat" data-testid="chat">
+        <header>
+          <strong>Assistant</strong>
+          <span class="badge" data-testid="assistant-badge"></span>
+        </header>
+        <p class="note" data-testid="assistant-note"></p>
+        <ol class="messages" data-testid="messages"></ol>
+        <div class="presets" data-testid="presets">
+          <button type="button" class="button secondary small" data-question="What is this document about?">What is it about?</button>
+          <button type="button" class="button secondary small" data-question="Please delete the first paragraph.">Ask it to change the file</button>
+        </div>
+        <form class="ask" data-testid="ask">
+          <input name="question" data-testid="question" placeholder="Ask about the open file…" autocomplete="off" />
+          <button class="button" data-testid="send">Ask</button>
+        </form>
+      </aside>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
