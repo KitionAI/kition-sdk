@@ -588,3 +588,24 @@ describe('EditorFrame display mode fit', () => {
     expect(app().dataset.mode).toBe('classic')
   })
 })
+
+describe('the host display settings (EM33)', () => {
+  it.each([false, true])('draws the watermark over the document (readOnly %s)', (readOnly) => {
+    const editor = fakeEditor({ readOnly })
+    editor.host.watermark = { text: '<Reader> · Confidential' }
+    render(frame(editor))
+    const tile = container.querySelector('.kui-frame-main pattern text')
+    expect(tile?.textContent).toBe('<Reader> · Confidential')
+    expect(tile?.getAttribute('transform')).toContain('rotate')
+    expect(tile?.closest('svg')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('removes both panel slots when the host hides every panel, and restores them on configure', () => {
+    const editor = fakeEditor({ config: { hide: ['panel:*'] } })
+    const slot = <aside data-testid="panel-column" />
+    render(frame(editor, [VIEW], { sidebar: slot, panels: slot }))
+    expect(container.querySelectorAll('aside')).toHaveLength(0)
+    act(() => editor.host.ui.replace(EMPTY_UI_CONFIG))
+    expect(container.querySelectorAll('aside')).toHaveLength(2)
+  })
+})

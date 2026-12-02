@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-viewer-display
+feature: sdk.embed.viewer
+intent: >-
+  The host's display settings govern the frame's watermark, clipboard, print and export
+  paths. Viewers see their selection and gain the space of hidden panels.
+layer: gate
+dimension: security
+source: { kind: issue, from: sdk-v2, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor, packages/kit-ui-protocol, packages/kit-host, packages/embed] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-02"

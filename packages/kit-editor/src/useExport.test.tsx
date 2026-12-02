@@ -660,3 +660,9 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     expect(fake.run.mock.calls).toEqual([['file.export', { format: 'pdf', mode: 'vector' }]])
   })
 })
+
+it('omits every withheld file action even when the host has a printer and an export writer (EM33)', () => {
+  const { editor } = fakeEditor({ commands: [EXPORT, command('file.print'), command('file.saveCopy')], capabilities: ['print'] })
+  editor.host.permissions = { download: false, export: false, share: true }
+  expect(fileMenu(editor)).toEqual([])
+})
