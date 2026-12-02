@@ -204,11 +204,17 @@ describe('KitEmbed 1.3', () => {
     const result = { id: note.ensure().note, text: note.text() }
     const step = { command: read.id, params: { start: 0 } }
 
+    for (const tool of (await port.tools()).filter((tool) => ['note_run', 'note_batch'].includes(tool.name))) {
+      expect(tool.annotations.readOnlyHint).toBe(true)
+      expect(tool.inputSchema.properties).not.toHaveProperty('draft')
+      expect(tool.inputSchema.properties).not.toHaveProperty('save')
+    }
     const ran = await call(port, 'note_run', { path, steps: [step], draft: true, save: true })
     expect(ran.structuredContent).toMatchObject({ completed: [{ command: read.id, changed: false, result }], saved: false })
     expect(run).toHaveBeenCalledWith([step], false)
-    const batch = await call(port, 'note_batch', { path, ops: [{ op: 'command', id: read.id, ref: '$note' }], load: [{ target: '$note' }] })
+    const batch = await call(port, 'note_batch', { path, ops: [{ op: 'command', id: read.id, ref: '$note', on: [result.id], at: { time: 0 }, params: step.params }], load: [{ target: '$note' }] })
     expect(batch.structuredContent).toMatchObject({ results: [result], loaded: [{ fields: { body: result.text } }], refs: { $note: result.id }, saved: false })
+    expect(run).toHaveBeenLastCalledWith([{ ...step, context: { on: [result.id], time: 0 } }], false)
     expect(note.batches.every((batch) => (batch.ops as unknown[]).length === 0)).toBe(true)
     run.mockClear()
     for (const id of ['note.append', 'note.legacy', 'file.hidden', 'edit.undo', 'file.unknown']) {

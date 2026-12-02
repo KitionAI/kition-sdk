@@ -148,6 +148,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
 
   async function tools(): Promise<AgentTool[]> {
     const connection = await host.opened()
+    const editable = host.editable()
     const has = (capability: string) => connection.capabilities.includes(capability)
     const tool = (suffix: string, title: string, description: string, properties: Args, required: string[], writes: boolean): AgentTool => ({
       name: name(suffix),
@@ -162,14 +163,14 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       tool(
         'run',
         'Run commands',
-        `Edit the document by running commands in order; each step is one undoable command. With \`draft\`, the steps edit your draft (never saved); call ${name('draft_ready')} when it is done.`,
+        editable ? `Edit the document by running commands in order; each step is one undoable command. With \`draft\`, the steps edit your draft (never saved); call ${name('draft_ready')} when it is done.`
+          : `Read the open document with commands from ${name('commands')}. Each step returns its result. Writes answer \`read-only\`.`,
         {
           steps: { type: 'array', minItems: 1, maxItems: MAX_STEPS, items: { type: 'object', properties: { command: { type: 'string', description: `A command id from ${name('commands')}.` }, params: { type: 'object', description: 'Command parameters.' } }, required: ['command'] } },
-          save: { type: 'boolean', description: 'Save the file after the steps. Defaults to true; a draft is never saved.' },
-          draft: draftProperty,
+          ...(editable ? { save: { type: 'boolean', description: 'Save the file after the steps. Defaults to true; a draft is never saved.' }, draft: draftProperty } : {}),
         },
         ['steps'],
-        true,
+        editable,
       ),
     ]
     if (has('draft')) {
@@ -197,8 +198,9 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         ),
         tool(
           'batch',
-          'Edit objects',
-          `Edit the document through its object model: one model/batch of \`ops\` as one undoable step, then \`load\` reads objects back. Failures answer \`error.code\` and the op's \`index\`.`,
+          editable ? 'Edit objects' : 'Read objects',
+          editable ? `Edit the document through its object model: one model/batch of \`ops\` as one undoable step, then \`load\` reads objects back. Failures answer \`error.code\` and the op's \`index\`.`
+            : `Run one reading command from ${name('commands')} as { op: 'command', id, params? }, or pass empty ops. Use load to read objects. Writes answer \`read-only\`.`,
           {
             ops: { type: 'array', maxItems: 200, items: {
               type: 'object',
@@ -209,11 +211,10 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
               required: ['op'],
             } },
             load: { type: 'array', items: { type: 'object', properties: { target: { type: 'string' }, fields: { type: 'array', items: { type: 'string' } } }, required: ['target'] } },
-            save: { type: 'boolean', description: 'Save the file after the batch. Defaults to true; a draft is never saved.' },
-            draft: draftProperty,
+            ...(editable ? { save: { type: 'boolean', description: 'Save the file after the batch. Defaults to true; a draft is never saved.' }, draft: draftProperty } : {}),
           },
           ['ops'],
-          true,
+          editable,
         ),
       )
     }
@@ -247,9 +248,19 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     return connection.capabilities.includes('draft') ? connection.draft.state() : { state: 'none', revision: null }
   }
 
-  /** Writes the agent may make live, when the page lets it edit live at all. */
-  function liveWrite() {
-    if (!host.editable()) throw new ToolError('read-only', 'the document is open read-only here: it cannot be edited')
+  // A commenter's own Undo and Redo can be enabled even when the kit labels them non-mutating.
+  function readingCommand(command: Args) {
+    return typeof command.id === 'string' && command.mutates === false && command.enabled !== false
+      && !['edit.undo', 'edit.redo', 'edit.undoMany', 'edit.undoStep', 'edit.redoStep'].includes(command.id)
+  }
+
+  /** Check the whole run against the current catalogue before the first step reaches the worker. */
+  async function requireReads(connection: KitConnection, ids: unknown[]) {
+    const query = ids.length === 1 && typeof ids[0] === 'string' ? ids[0] : ''
+    const catalogue = await connection.ai.commands(query).catch(() => [])
+    const reads = new Set(catalogue.filter(readingCommand).map((command) => command.id))
+    const index = ids.findIndex((id) => !reads.has(id))
+    if (index >= 0) throw new ToolError('read-only', `Step ${index} has no available reading command in the kit's catalogue.`, index)
   }
 
   async function preview(connection: KitConnection, draft: boolean, path: string) {
@@ -277,6 +288,35 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     }
   }
 
+  /** The shell guards ai/run against replica changes. Its model/batch accepts only loads in a viewer. */
+  async function readBatchCommand(connection: KitConnection, op: Args, loads: Args[]) {
+    const at = op.at as AiStep['context'] | undefined
+    const context: NonNullable<AiStep['context']> = {}
+    if (op.on !== undefined) context.on = op.on as typeof context.on
+    if (at?.part !== undefined) context.part = at.part
+    if (at?.time !== undefined) context.time = at.time
+    const step: AiStep = {
+      command: String(op.id),
+      ...(op.params === undefined ? {} : { params: op.params as Args }),
+      ...(Object.keys(context).length ? { context } : {}),
+    }
+    const answer = await connection.ai.run([step], false).catch((error) => {
+      const failure = fromKit(error, '', 'command-failed')
+      throw new ToolError(failure.code, failure.message, 0)
+    })
+    const result = answer.completed[0].result
+    let refs: Record<string, string> = {}
+    if (typeof op.ref === 'string') {
+      const id = typeof result === 'string' ? result : (result as Args | null)?.id
+      if (typeof id !== 'string') throw new ToolError('invalid-op', 'A bound command must return its object id.', 0)
+      const [bound] = await load(connection, false, [{ target: id, fields: [] }])
+      refs = { [op.ref]: bound.id }
+    }
+    const entries = loads.map((entry) => typeof entry.target === 'string' && Object.hasOwn(refs, entry.target)
+      ? { ...entry, target: refs[entry.target] } : entry)
+    return { refs, results: [result], loaded: entries.length ? await load(connection, false, entries) : [] }
+  }
+
   const calls: Record<string, (args: Args) => Promise<Output>> = {
     async inspect(args) {
       const path = checkPath(args)
@@ -298,7 +338,8 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     async commands(args) {
       checkPath(args)
       const query = String(args.query ?? '')
-      const found = await (await host.opened()).ai.commands(query).catch((error) => Promise.reject(fromKit(error, '')))
+      const catalogue = await (await host.opened()).ai.commands(query).catch((error) => Promise.reject(fromKit(error, '')))
+      const found = host.editable() ? catalogue : catalogue.filter(readingCommand)
       const listed = found.slice(0, MAX_COMMANDS)
       const summary = found.length > listed.length ? `${found.length} commands match \`${query}\`; showing ${listed.length}. Use more specific keywords.` : `${found.length} commands match \`${query}\``
       return { summary, output: { commands: listed, total: found.length } }
@@ -312,7 +353,9 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       if (index >= 0) throw new ToolError('invalid-params', `step ${index} has no \`command\``, index)
       const plain = steps.map((step) => ({ command: String(step.command), ...(step.params && typeof step.params === 'object' ? { params: step.params as Args } : {}) }))
       const connection = await host.opened()
-      if (wantsDraft(args)) {
+      const editable = host.editable()
+      if (!editable) await requireReads(connection, plain.map((step) => step.command))
+      if (editable && wantsDraft(args)) {
         await draftEditor(connection)
         const answer = await connection.ai.run(plain, false, { draft: true }).catch((error) => Promise.reject(fromKit(error, 'on the draft: ', 'command-failed')))
         return {
@@ -321,8 +364,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
           previews: await preview(connection, true, path),
         }
       }
-      liveWrite()
-      const save = args.save !== false
+      const save = editable && args.save !== false
       const answer = await connection.ai.run(plain, save).catch((error) => Promise.reject(fromKit(error, 'in the page\'s editor: ', 'command-failed')))
       return { summary: `Ran ${answer.completed.length} commands on \`${path}\` in the page's editor (${answer.saved ? 'saved' : 'not saved'}).`, output: { ...answer, live: true }, previews: await preview(connection, false, path) }
     },
@@ -386,6 +428,13 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       if (!ops) throw new ToolError('invalid-params', '`ops` is an array of operations')
       if (!loads) throw new ToolError('invalid-params', '`load` is an array of `{ target, fields? }`')
       if (!ops.length && !loads.length) throw new ToolError('invalid-params', `\`ops\` is empty: give at least one operation (to only read, use ${name('query')})`)
+      const connection = await host.opened()
+      const editable = host.editable()
+      if (!editable && ops.length) {
+        const write = ops.findIndex((op) => op?.op !== 'command')
+        if (write >= 0) throw new ToolError('read-only', 'The document is open read-only. Only reading commands and loads are allowed.', write)
+        await requireReads(connection, ops.map((op) => op.id))
+      }
       // A batch's runs of operations and its commands are separate changes of the document
       // (KitObjectModel OM4), and in the page's editor only undo could take a command back: a
       // command among other operations is refused before anything runs, as kition-kits-mcp
@@ -396,10 +445,12 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
           `this batch runs a command among other operations, and \`${path}\` is open in its editor, where only undo could take the command back; a batch is one change, so nothing was run. Run the command with ${name('run')} (its steps are all or nothing) and the other operations in their own ${name('batch')}.`,
         )
       }
-      const connection = await host.opened()
-      const draft = wantsDraft(args)
+      if (!editable && ops.length) {
+        const output = await readBatchCommand(connection, ops[0], loads)
+        return { summary: `Read ${path} with ${ops[0].id}.`, output: { ...output, live: true, saved: false } }
+      }
+      const draft = editable && wantsDraft(args)
       if (draft) await draftEditor(connection)
-      else if (ops.length) liveWrite()
       await modelTarget(connection, draft)
       let answer
       try {
@@ -458,7 +509,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
           serverInfo: { name: 'kition-embed', title: 'Kition editor in the page', version: host.version },
           instructions: host.editable()
             ? `The person has \`${host.path()}\` open in a ${prefix} editor in their page. Call ${name('inspect')} first, find commands with ${name('commands')}, then edit with ${name('run')}${draftByDefault ? ' (your edits go to a draft: call ' + name('draft_ready') + ' when it is done; the person merges it)' : ''}. After editing, call ${name('check')} and fix the errors it reports. Failed calls answer \`error.code\`.`
-            : `The person has \`${host.path()}\` open read-only in their page, and so do you: read it with ${name('inspect')} and answer from what it holds. It cannot be changed here: every write answers \`read-only\`. Failed calls answer \`error.code\`.`,
+            : `The person has \`${host.path()}\` open read-only. Inspect it with ${name('inspect')}, find reading commands with ${name('commands')}, and run them with ${name('run')}. Reads use the open document. Writes and undeclared commands answer \`read-only\`.`,
         })
       }
       case 'ping':
