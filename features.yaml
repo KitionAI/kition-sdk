@@ -1952,6 +1952,7 @@ features:
       - sdk.embed.viewer/assistant
       - sdk.embed.viewer/url-toolbar
       - sdk.embed.viewer/shell
+      - regressions/issue-viewer-read-commands
     since: "2026-12-01"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)

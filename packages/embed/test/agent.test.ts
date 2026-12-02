@@ -179,6 +179,57 @@ describe('KitEmbed 1.3', () => {
     expect(ran.structuredContent.error.code).toBe('unsupported')
   })
 
+  it.each(['view', 'comment'] as const)('uses declared read commands without changing anything in %s mode (EM32)', async (mode) => {
+    const { files, kit, editor } = setUp({ permissions: { mode } }, ['ai', 'draft', 'model', 'replica'])
+    const opened = await editor
+    await opened.ready()
+    const note = kit.last()
+    const { ai, replica } = note.connection
+    const path = 'Notes.note'
+    const port = opened.agentPort()
+    const read = { id: 'file.text', enabled: true, mutates: false }
+    vi.spyOn(ai, 'commands').mockResolvedValue([
+      { id: 'note.append', mutates: true }, { id: 'note.legacy' }, { id: 'file.hidden', enabled: false, mutates: false },
+      { id: 'edit.undo', enabled: true, mutates: false }, read,
+    ])
+    const run = vi.spyOn(ai, 'run')
+    const version = await replica.version()
+    const stored = await files.storage.read('f1')
+    const write = vi.spyOn(files.storage, 'write')
+    const changed = vi.fn()
+    const draft = vi.fn()
+    opened.on('changed', changed)
+    opened.on('draft', draft)
+    note.ensure().body = 'Meeting on Friday'
+    const result = { id: note.ensure().note, text: note.text() }
+    const step = { command: read.id, params: { start: 0 } }
+
+    const ran = await call(port, 'note_run', { path, steps: [step], draft: true, save: true })
+    expect(ran.structuredContent).toMatchObject({ completed: [{ command: read.id, changed: false, result }], saved: false })
+    expect(run).toHaveBeenCalledWith([step], false)
+    const batch = await call(port, 'note_batch', { path, ops: [{ op: 'command', id: read.id, ref: '$note' }], load: [{ target: '$note' }] })
+    expect(batch.structuredContent).toMatchObject({ results: [result], loaded: [{ fields: { body: result.text } }], refs: { $note: result.id }, saved: false })
+    expect(note.batches.every((batch) => (batch.ops as unknown[]).length === 0)).toBe(true)
+    run.mockClear()
+    for (const id of ['note.append', 'note.legacy', 'file.hidden', 'edit.undo', 'file.unknown']) {
+      expect((await call(port, 'note_run', { path, steps: [step, { command: id }], draft: false })).structuredContent.error).toMatchObject({ code: 'read-only', index: 1 })
+      expect((await call(port, 'note_batch', { path, ops: [{ op: 'command', id }] })).structuredContent.error).toMatchObject({ code: 'read-only' })
+    }
+    expect((await call(port, 'note_batch', { path, ops: [{ op: 'command', id: read.id }, { op: 'delete', target: 'root' }] })).structuredContent.error.code).toBe('read-only')
+    expect(run).not.toHaveBeenCalled()
+    expect((await call(port, 'note_commands', { path, query: '' })).structuredContent).toEqual({ commands: [read], total: 1 })
+    const init = await port.handle({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(init?.result).toMatchObject({ instructions: expect.stringMatching(/note_commands.*note_run.*read-only/) })
+    expect(await opened.draft.state()).toMatchObject({ state: 'none' })
+    expect(draft).not.toHaveBeenCalled()
+    expect(note.text()).toBe('Meeting on Friday')
+    expect(await replica.version()).toEqual(version)
+    expect(note.dirty).toBe(false)
+    expect(changed).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    expect(await files.storage.read('f1')).toEqual(stored)
+  })
+
   it('refuses a batch that runs a command among other operations before anything runs (KHP A16, A18)', async () => {
     const { editor, kit } = setUp({}, ['ai', 'replica', 'draft', 'check', 'model'])
     const opened = await editor

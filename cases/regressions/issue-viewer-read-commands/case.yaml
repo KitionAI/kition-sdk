@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-viewer-read-commands
+feature: sdk.embed.viewer
+intent: >-
+  In view and comment mode the agent can discover and run declared reading commands, including
+  a batch command. Reads and refused writes leave the document clean, open no draft and write
+  nothing. The engine worker takes back a command that was declared a read but changed the replica.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: sdk-v1, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-02"

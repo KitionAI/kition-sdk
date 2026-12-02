@@ -279,6 +279,19 @@ describe('the engine worker, read-only', () => {
     expect(state.dirty).toBe(false)
   })
 
+  it.each(['viewer', 'commenter'] as const)('undoes an agent command misdeclared as a read for a %s (EM32)', async (role) => {
+    const { text, state } = kdmDocument()
+    const doc = fake.doc as KitModuleDocument
+    doc.commands = () => JSON.stringify([{ id: 'text.insert', title: 'Insert', enabled: true, mutates: false }])
+    doc.executeAs = (command, params) => doc.execute(command, params)
+    await openAs(role)
+    const error = await refusal(handle({ method: 'execute', command: 'text.insert', params: {}, origin: { kind: 'agent', principal: 'reader' } }))
+    expect(error).toMatchObject({ reason: 'read-only' })
+    expect(state.ran).toEqual(['text.insert'])
+    expect(state.undone).toBe(1)
+    expect(text()).toBe('Hello')
+  })
+
   it('without a replica, undoes and refuses an allowed command that made the document unsaved', async () => {
     const state = fakeDocument({ replica: false, dirties: ['view.rulers', 'edit.undo'] })
     await open(true)

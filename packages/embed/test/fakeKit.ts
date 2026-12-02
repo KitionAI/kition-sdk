@@ -179,6 +179,7 @@ export class FakeEditor {
             return { completed, saved: false }
           }
           const completed = steps.map((step) => {
+            if (step.command === 'file.text') return { command: step.command, changed: false, result: { id: editor.ensure().note, text: editor.text() } }
             editor.edit(String(step.params?.text ?? ''))
             return { command: step.command, changed: true, result: { text: editor.text() } }
           })
