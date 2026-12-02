@@ -27,3 +27,12 @@ fn maps_occupied_endpoints_on_the_named_axis() {
     m.count = 0;
     assert!(move_rectangle(&rect, &m).is_err());
 }
+
+#[test]
+fn empty_or_invalid_intervals_are_distinct_from_a_collapsed_cell() {
+    let rect = CellRect { scope: "a".into(), rows: [2, 5], cols: [1, 2] };
+    let movement = AxisMove { scope: "a".into(), axis: Axis::Columns, at: 1, count: 1, kind: MoveKind::Delete };
+    assert_eq!(move_rectangle(&rect, &movement).unwrap(), Some(CellRect { cols: [0, 1], ..rect.clone() }));
+    assert_eq!(move_rectangle(&CellRect { rows: [2, 2], ..rect.clone() }, &movement).unwrap(), None);
+    assert!(move_rectangle(&CellRect { cols: [2, 1], ..rect }, &movement).is_err());
+}

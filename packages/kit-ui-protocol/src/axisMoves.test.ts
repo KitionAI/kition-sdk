@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { moveRectangle, type AxisMove, type CellRect } from './index'
+import { checkAxisMoves, moveRectangle, type AxisMove, type CellRect } from './index'
 
 it('moves the first and last occupied cell on the requested sheet and axis', () => {
   const rect: CellRect = { scope: 'sheet-a', rows: [2, 6], cols: [1, 3] }
@@ -21,3 +21,12 @@ it('moves the first and last occupied cell on the requested sheet and axis', () 
   expect(rect.rows).toEqual([2, 6])
 })
 
+it('releases an empty axis and rejects malformed coordinates and sparse move lists', () => {
+  const rect: CellRect = { scope: 'a', rows: [2, 5], cols: [1, 2] }
+  const move: AxisMove = { scope: 'a', axis: 'columns', kind: 'delete', at: 1, count: 1 }
+  expect(moveRectangle(rect, move)).toEqual({ ...rect, cols: [0, 1] })
+  expect(moveRectangle({ ...rect, rows: [2, 2] }, move)).toBeNull()
+  expect(() => moveRectangle({ ...rect, cols: [2, 1] }, move)).toThrow()
+  expect(() => moveRectangle(rect, { ...move, at: 0.5 })).toThrow()
+  expect(() => checkAxisMoves(Array(1))).toThrow()
+})
