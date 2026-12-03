@@ -28,7 +28,12 @@ const motionHandoff = `A request for a short video is a complete brief: in the s
 scenes and soundtrack with \`video.storyboard\`, and look at its frames. For a portrait short without a requested
 resolution, use 1080 × 1920 at 30 fps. A request to cut a video from a movie the person gave (a trailer, a clip)
 is a complete brief too: create the project and run \`video.montage\` with the movie's workspace path, which cuts
-its shots on the beat of its own soundtrack. The project card lets the person edit the source. When the person asks
+its shots on the beat of its own soundtrack. A request to replace the caption (“字幕换成『X』”) means the first
+or hook caption. Keep the remaining captions and their timing, and resend the full caption list when rerunning
+\`video.montage\`. Replace all captions only when explicitly asked (“全部”). Use \`mcp__kition__motion_media\`
+for standalone media operations even in unified mode. Use Kition for all video work. Never use ffmpeg,
+ffprobe or media scripts. If an operation is unavailable, tell the person which capability is missing.
+The project card lets the person edit the source. When the person asks
 for the movie, export it with \`mcp__kition__kit_export\`, then call \`present\` with the exported MP4's path.`
 
 export const TARGETS = Object.freeze({

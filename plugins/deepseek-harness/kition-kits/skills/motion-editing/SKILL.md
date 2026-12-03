@@ -15,7 +15,12 @@ A request for a short video is a complete brief: in the same turn, create the ed
 scenes and soundtrack with `video.storyboard`, and look at its frames. For a portrait short without a requested
 resolution, use 1080 × 1920 at 30 fps. A request to cut a video from a movie the person gave (a trailer, a clip)
 is a complete brief too: create the project and run `video.montage` with the movie's workspace path, which cuts
-its shots on the beat of its own soundtrack. The project card lets the person edit the source. When the person asks
+its shots on the beat of its own soundtrack. A request to replace the caption (“字幕换成『X』”) means the first
+or hook caption. Keep the remaining captions and their timing, and resend the full caption list when rerunning
+`video.montage`. Replace all captions only when explicitly asked (“全部”). Use `mcp__kition__motion_media`
+for standalone media operations even in unified mode. Use Kition for all video work. Never use ffmpeg,
+ffprobe or media scripts. If an operation is unavailable, tell the person which capability is missing.
+The project card lets the person edit the source. When the person asks
 for the movie, export it with `mcp__kition__kit_export`, then call `present` with the exported MP4's path.
 
 # Motion kit
@@ -105,9 +110,38 @@ Keep captions to two to four short lines in the person's language; `title` opens
 striking shot and `end` closes it on the last bar. `pace` (`slow`, `medium`, `fast`) or `beatsPerCut` sets how
 often it cuts; `musicFrom` picks the stretch of soundtrack (source seconds), `ranges` and `avoid` limit which
 parts of the movie are used. The answer lists each cut (source time, score, crop) and the captions' layers.
-To change copy or pace, run `video.montage` again with the same `footage` and the new fields: it rebuilds its
-own layers. `footage.analyze` lists a movie's shots and its beat without changing the project. Use the
-movie's path in `footage`, not an item id, so the analysis runs once outside the editor.
+For a request to replace the caption, such as “字幕换成『X』”, change the main or hook caption.
+Preserve the remaining captions, their order, the title and the closing line. If the title itself serves
+as the hook caption, change that title. Replace every caption only when the person explicitly asks for
+all of them (“全部”). To increase the pace at the same time, resubmit the previous `video.montage` step
+with the full caption list and the revised pace. Read the current text layers first if you need to recover
+the original copy. For a single text edit at the existing pace, use `layer.setText`.
+
+`footage.analyze` lists a movie's shots and beat. Give `video.montage` the movie's workspace path so
+the kit can analyze it natively.
+
+## Media files
+
+Use Kition for video work, including inspection and delivery checks. Never run ffmpeg, ffprobe, PyAV,
+Swift or Python media scripts. If the installed kit lacks a requested operation, tell the person which
+capability is missing. Use `motion_media` on a workspace file without creating a project. For example,
+`{"command":"frame","file":"clip.mp4","params":{"time":2.5},"output":"frame.png"}` saves one picture.
+At the command line, `kition media probe clip.mp4` prints JSON and
+`kition media contact-sheet clip.mp4 --params '{"count":12,"columns":4}' --output sheet.png`
+writes the grid. Within a project, use the following steps through `motion_run`.
+
+| Task | Motion command |
+|---|---|
+| Read the container, codecs, dimensions, frame rate, duration and audio tracks | `media.probe` with `file` |
+| Grab a PNG at an exact time | `media.contactSheet` with `file`, `times: [2.5]` and `columns: 1` |
+| Sample a movie as a PNG grid | `media.contactSheet` with `file`, `count`, `columns` and tile `width` |
+| Read loudness, silence intervals, tempo and beats | `media.audioReport` with `file` |
+| Decode an audio interval to WAV at a chosen sample rate | `media.decodeAudio` with `file`, `sampleRate`, `channels`, `from` and `to` |
+| Transcode to MP4, WebM, MOV or WAV | `media.transcode` with `file` and `format` |
+| Export an interval | `media.trim` with `file`, `from` and `to` in source seconds |
+| Join clips in the order supplied | `media.concat` with `files` and `format` |
+| Repackage compatible tracks without encoding | `media.remux` with `file` and target `format` |
+| Measure the distance from each picture cut to the nearest soundtrack beat | `media.cutsOnBeat` with `file` and optional `tolerance` in seconds |
 
 ## Tools
 
