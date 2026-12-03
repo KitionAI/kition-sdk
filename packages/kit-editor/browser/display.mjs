@@ -43,5 +43,9 @@ export async function viewerDisplay(page, origin, sdk) {
   await page.evaluate(() => window.viewer.setTheme({ colorScheme: 'dark', tokens: { '--kit-text': '#ccddee' } }))
   await expect(watermark).toHaveCSS('color', 'rgb(204, 221, 238)')
   assert.equal(await surface.evaluate(el => el.dispatchEvent(new Event('copy', { bubbles: true, cancelable: true }))), false)
+  // sdk-v3 UI-K7: a right-click that no menu takes shows no browser menu in the viewer.
+  const rightClick = el => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+  assert.equal(await frame.locator('.kui-frame-top').evaluate(rightClick), false, 'the top bar shows no browser menu')
+  assert.equal(await main.evaluate(rightClick), false, 'the document area shows no browser menu')
   await page.evaluate(() => window.viewer.destroy())
 }
