@@ -1,7 +1,8 @@
 /**
- * The File menu of every kit (KitCommon 1.0, CM-S1, CM-T1): its rows in one order, with the
- * shared labels, from what the kit has; and printing through the host (CM-F15, CM-H4). New, Open,
- * Save, Save As, Close and recent files are the host's and never rows here.
+ * The File menu's kit rows (KitCommon 1.0, CM-S1, CM-T1): in one order, with the shared labels,
+ * from what the kit has; and printing through the host (CM-F15, CM-H4). The frame draws them with
+ * the host's rows (New, Open, Rename, Move, Show in Finder, Delete: host services) and the save
+ * state (`frame/FileMenu.tsx`). Save, Save As, Close and recent files are the host's alone.
  */
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CommandDialog } from './CommandDialog'
@@ -39,11 +40,9 @@ export type FileMenuOptions = {
 const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?: string; key?: string }> | 'own'> = [
   [{ id: 'file.newFromTemplate', label: 'commonNewFromTemplate' }],
   [
+    { id: 'file.saveCopy', label: 'commonSaveCopy' },
     { id: 'file.import', label: 'commonImport' },
     { id: 'file.place', label: 'commonPlace' },
-  ],
-  [
-    { id: 'file.saveCopy', label: 'commonSaveCopy' },
     { id: 'file.export', label: 'commonExport', shortcut: 'Cmd+Shift+E', key: 'export' },
     { id: 'file.print', label: 'commonPrint', shortcut: 'Cmd+P', key: 'print' },
   ],
@@ -53,7 +52,7 @@ const GROUPS: ReadonlyArray<ReadonlyArray<{ id: string; label: string; shortcut?
 
 /**
  * The File menu's rows (CM-S1) for `editor`, as a menu catalog (`catalogTabs`, a tab's `menu.rows`,
- * or `defineKitUi`'s `menus`): New from Template…; Import…, Place…; Save a Copy…, Export…,
+ * or `defineKitUi`'s `menus`): New from Template…; Save a Copy…, Import…, Place…, Export…,
  * Print…; the kit's own rows; Properties…, each group apart. A row is there when the engine has
  * its command; Export… also needs the manifest's `exports`, Print… a host that prints (CM-H4).
  * The labels are the shared strings in the host's locale (CM-T1); a row shows its shared key unless

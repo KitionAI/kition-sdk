@@ -20,19 +20,22 @@ const command = (id: string, menu: string[]): KitCommand => ({ id, title: id, de
 const row = (path: string[], label: string, id: string, shortcut: string | null = null): MenuRow => ({ path, label, shortcut, command: id })
 const sep = (path: string[]): MenuRow => ({ path, label: '---', shortcut: null, command: '---' })
 
-/** Two menus, a submenu at the place of its first row, and a submenu three levels deep. */
+/**
+ * Two menus, a submenu at the place of its first row, and a submenu three levels deep. Not File,
+ * which draws its rows in its own groups (`FileMenuNodes`, tested in `frame/FileMenu.test.tsx`).
+ */
 const CATALOG: MenuRow[] = [
-  row(['File'], 'Open…', 'file.open', 'Cmd+O'),
-  sep(['File']),
-  row(['File', 'Export'], 'Export As…', 'file.export.exportAs'),
-  row(['File'], 'Print…', 'file.print'),
-  row(['File', 'Export'], 'Quick Export', 'file.export.quick'),
+  row(['Document'], 'Open…', 'file.open', 'Cmd+O'),
+  sep(['Document']),
+  row(['Document', 'Export'], 'Export As…', 'file.export.exportAs'),
+  row(['Document'], 'Print…', 'file.print'),
+  row(['Document', 'Export'], 'Quick Export', 'file.export.quick'),
   row(['Layer'], 'New Layer', 'layer.new'),
   row(['Layer', 'Object Layers'], 'Convert', 'layer.objectLayers.convert'),
   row(['Layer', 'Object Layers', 'Stack Mode'], 'Median', 'layer.stackMode.median'),
 ]
 
-const ENGINE = [command('file.open', ['File']), command('file.export.exportAs', ['File', 'Export']), command('file.print', ['File']), command('layer.new', ['Layer']), command('layer.stackMode.median', ['Layer'])]
+const ENGINE = [command('file.open', ['Document']), command('file.export.exportAs', ['Document', 'Export']), command('file.print', ['Document']), command('layer.new', ['Layer']), command('layer.stackMode.median', ['Layer'])]
 
 let container: HTMLDivElement
 let roots: Root[] = []
@@ -60,7 +63,7 @@ function fakeEditor(ui: UiStore, commands: KitCommand[] = ENGINE) {
   const byId = new Map(commands.map((item) => [item.id, item]))
   return {
     session: { doc: { info: { canUndo: true, canRedo: false, dirty: false, revision: 1 } }, dirty: false, saving: false, editedBy: null },
-    host: { ui, kit: { id: 'kit.test', version: '1' }, display: 'menus', init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: {}, peer: { handle() {} }, openAgent: vi.fn() },
+    host: { ui, kit: { id: 'kit.test', version: '1' }, display: 'menus', init: { locale: 'en-US', capabilities: [], shortcuts: [], document: { path: 'a' } }, declaration: {}, peer: { handle() {} }, openAgent: vi.fn() },
     commands,
     byId,
     enabled: (id: string) => byId.has(id),
@@ -120,8 +123,8 @@ const shape = (nodes: readonly CatalogNode[]): unknown[] => nodes.map((node) => 
 describe('catalogMenuTree', () => {
   it('keeps catalog order, puts a submenu where its first row is, and nests to any depth', () => {
     const tree = catalogMenuTree(CATALOG, () => true)
-    expect(tree.map((menu) => menu.label)).toEqual(['File', 'Layer'])
-    expect(shape(tree[0].children)).toEqual(['file.open', '---', { 'File/Export': ['file.export.exportAs', 'file.export.quick'] }, 'file.print'])
+    expect(tree.map((menu) => menu.label)).toEqual(['Document', 'Layer'])
+    expect(shape(tree[0].children)).toEqual(['file.open', '---', { 'Document/Export': ['file.export.exportAs', 'file.export.quick'] }, 'file.print'])
     expect(shape(tree[1].children)).toEqual(['layer.new', { 'Layer/Object Layers': ['layer.objectLayers.convert', { 'Layer/Object Layers/Stack Mode': ['layer.stackMode.median'] }] }])
   })
 
@@ -147,20 +150,20 @@ describe('catalog menu tabs', () => {
     const editor = fakeEditor(store())
     render(app(editor, <Catalog catalog={CATALOG} />))
     const bar = byTestId('k-menu-bar')
-    expect([...(bar?.querySelectorAll('.kui-menu-bar-item') ?? [])].map((item) => item.getAttribute('data-kit-ui-id'))).toEqual(['menu:File', 'menu:Layer'])
+    expect([...(bar?.querySelectorAll('.kui-menu-bar-item') ?? [])].map((item) => item.getAttribute('data-kit-ui-id'))).toEqual(['menu:Document', 'menu:Layer'])
     // The bar's name is the shell's string, in the page's language (the fake editor's `t` answers the key).
     expect(bar?.getAttribute('aria-label')).toBe('menuBar')
     // …which reads "Menu" in en-US and "菜单" in zh-CN.
     expect(createKitStrings({}, 'en-US')('menuBar')).toBe('Menu')
     expect(createKitStrings({}, 'zh-CN')('menuBar')).toBe('菜单')
 
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     const file = document.querySelector('.kui-popover')
-    expect(rows(file)).toEqual(['command:file.open', '---', 'menu:File/Export', 'command:file.print'])
+    expect(rows(file)).toEqual(['command:file.open', '---', 'menu:Document/Export', 'command:file.print'])
     const open = byUiId('command:file.open')
     expect(open?.textContent).toContain('Ouvrir…')
     expect(open?.querySelector('kbd')?.textContent).toBe('Cmd+O')
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
 
     click(byTestId('k-menu-Layer'))
     hover(byUiId('menu:Layer/Object Layers'))
@@ -177,9 +180,9 @@ describe('catalog menu tabs', () => {
   })
 
   it('does not draw a row or a submenu the host hides, nor the separators they leave', () => {
-    const ui = store({ hide: ['command:file.open', 'menu:File/Export'] })
+    const ui = store({ hide: ['command:file.open', 'menu:Document/Export'] })
     render(app(fakeEditor(ui), <Catalog catalog={CATALOG} />))
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     expect(rows(document.querySelector('.kui-popover'))).toEqual(['command:file.print'])
     expect(byUiId('command:file.open')).toBeNull()
   })
@@ -248,18 +251,18 @@ describe('catalog menu tabs', () => {
     const calls = hidden.mock.calls.length
     expect(calls).toBeGreaterThan(0)
     act(() => root.render(app(editor, <Catalog catalog={CATALOG} hidden={hidden} />)))
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     expect(hidden.mock.calls.length).toBe(calls)
   })
 
   it("draws the host's buttons in menus and submenus, and a menu only they fill", () => {
     const action = vi.fn()
-    const ui = store({ add: [{ id: 'mail', place: 'menu:File/Export', label: { 'en-US': 'Mail it' } }, { id: 'share', place: 'menu:Share', label: { 'en-US': 'Share it' } }] }, action)
+    const ui = store({ add: [{ id: 'mail', place: 'menu:Document/Export', label: { 'en-US': 'Mail it' } }, { id: 'share', place: 'menu:Share', label: { 'en-US': 'Share it' } }] }, action)
     render(app(fakeEditor(ui), <Catalog catalog={CATALOG} />))
-    click(byTestId('k-menu-File'))
-    hover(byUiId('menu:File/Export'))
+    click(byTestId('k-menu-Document'))
+    hover(byUiId('menu:Document/Export'))
     expect(byUiId('host:mail')).not.toBeNull()
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     click(byTestId('k-menu-Share'))
     click(byUiId('host:share'))
     expect(action).toHaveBeenCalledWith(expect.objectContaining({ id: 'share' }))
@@ -284,14 +287,14 @@ describe('menu keys', () => {
         </EditorFrame>
       </KitEditorProvider>,
     )
-    const trigger = byTestId('k-menu-File')!
+    const trigger = byTestId('k-menu-Document')!
     act(() => trigger.focus())
     click(trigger)
     // The menu takes the focus at its first row.
     expect(focused()).toBe('command:file.open')
     // Down passes the separator and stops on the submenu's row (it takes the focus).
     press('ArrowDown')
-    expect(focused()).toBe('menu:File/Export')
+    expect(focused()).toBe('menu:Document/Export')
     expect(byUiId('command:file.export.exportAs')).toBeNull()
     // Right opens the submenu and moves into it; Down stays inside it (one step, not two).
     press('ArrowRight')
@@ -301,11 +304,11 @@ describe('menu keys', () => {
     // Escape closes only the submenu and returns to its row; Left does too.
     press('Escape')
     expect(byUiId('command:file.export.exportAs')).toBeNull()
-    expect(focused()).toBe('menu:File/Export')
+    expect(focused()).toBe('menu:Document/Export')
     press('Enter')
     expect(focused()).toBe('command:file.export.exportAs')
     press('ArrowLeft')
-    expect(focused()).toBe('menu:File/Export')
+    expect(focused()).toBe('menu:Document/Export')
     press('ArrowDown')
     expect(focused()).toBe('command:file.print')
     // None of the menu's keys reached the editor's shortcuts.
@@ -341,7 +344,7 @@ describe('menu placement', () => {
   })
 
   /**
-   * A 1000 × 700 window (jsdom has no layout): the File button's box, a submenu row at `rowTop`
+   * A 1000 × 700 window (jsdom has no layout): the Document button's box, a submenu row at `rowTop`
    * ending at `rowRight`, and a flyout `height()` tall (its content) and `width` wide.
    */
   function layout({ rowTop, rowRight = 200, height, width = 200, innerWidth = 1000 }: { rowTop: number; rowRight?: number; height: () => number; width?: number; innerWidth?: number }) {
@@ -368,15 +371,15 @@ describe('menu placement', () => {
 
   function openExport() {
     render(app(fakeEditor(store()), <Catalog catalog={CATALOG} />))
-    click(byTestId('k-menu-File'))
-    hover(byUiId('menu:File/Export')?.parentElement ?? null)
+    click(byTestId('k-menu-Document'))
+    hover(byUiId('menu:Document/Export')?.parentElement ?? null)
     return document.querySelector('.kui-submenu-popover') as HTMLElement
   }
 
   it("fills the room below a menu's button and scrolls, its bottom 8 px inside the window", () => {
     layout({ rowTop: 100, height: () => 100 })
     render(app(fakeEditor(store()), <Catalog catalog={CATALOG} />))
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     const menu = document.querySelector('.kui-popover') as HTMLElement
     // The button ends at 40; the menu starts 4 px below: 700 − 44 − 8.
     expect([menu.style.top, menu.style.maxHeight]).toEqual(['44px', '648px'])
@@ -424,7 +427,7 @@ describe('onCommand', () => {
     const editor = fakeEditor(store(), [...ENGINE.filter((item) => item.id !== 'layer.new'), needs])
     const onCommand = vi.fn()
     render(app(editor, <Catalog catalog={CATALOG} onCommand={onCommand} />))
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     click(byUiId('command:file.print'))
     expect(onCommand).toHaveBeenCalledWith('file.print')
     expect(editor.run).not.toHaveBeenCalled()
@@ -437,7 +440,7 @@ describe('onCommand', () => {
   it('runs engine rows through the editor when unset', () => {
     const editor = fakeEditor(store())
     render(app(editor, <Catalog catalog={CATALOG} />))
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Document'))
     click(byUiId('command:file.print'))
     expect(editor.run).toHaveBeenCalledWith('file.print', undefined)
   })

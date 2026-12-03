@@ -30,7 +30,14 @@ afterEach(() => {
   for (const root of roots) act(() => root.unmount())
   roots = []
   container?.remove()
+  localStorage.clear()
 })
+
+/**
+ * A viewer opens in Menus; the person chose Classic, whose ribbon starts with Undo and Redo. A
+ * frame of menu tabs alone offers Menus only, so a viewing tab with a ribbon of its own comes first.
+ */
+const chooseClassic = () => localStorage.setItem('kui.mode.kit.test', 'classic')
 
 function render(node: ReactNode) {
   container = document.createElement('div')
@@ -45,6 +52,7 @@ const t = (key: string) => key
 
 /** The engine's Edit menu as a tab; a read-only document shows only viewing tabs, so it is marked as one. */
 const EDIT_TABS = commandMenuTabs(COMMANDS, { order: ['Edit'], view: ['Edit'] })
+const CLASSIC_TABS: readonly FrameTab[] = [{ id: 'view', label: 'View', view: true, ribbon: <span /> }, ...EDIT_TABS]
 
 const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 
@@ -134,23 +142,29 @@ describe('a read-only editor', () => {
   })
 
   it('draws View only instead of Undo, Redo, and Save, and Cmd+S does not save', async () => {
-    const { editor } = await editorFor(true)
+    chooseClassic()
+    const { editor } = await editorFor(true, undefined, null, undefined, undefined, CLASSIC_TABS)
+    expect(document.querySelector('.kui-ribbon-panel')).not.toBeNull()
     expect(byTestId('k-view-only')?.textContent).toBe('viewOnly')
     expect(byTestId('k-undo')).toBeNull()
     expect(byTestId('k-redo')).toBeNull()
     expect(byTestId('k-save')).toBeNull()
+    expect(byTestId('k-save-state')).toBeNull()
     act(() => {
       document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true }))
     })
     expect(editor().session.save).not.toHaveBeenCalled()
   })
 
-  it('an editable one draws Undo, Redo, and Save and no View only mark', async () => {
-    const { editor, viewOnly } = await editorFor(false)
+  it('an editable one draws Undo, Redo (first in the ribbon), and Save and no View only mark', async () => {
+    const { editor, viewOnly } = await editorFor(false, undefined, null, undefined, undefined, CLASSIC_TABS)
     expect(viewOnly()).toBe(false)
     expect(byTestId('k-view-only')).toBeNull()
-    expect(byTestId('k-undo')).not.toBeNull()
+    expect(byTestId('k-undo')?.closest('.kui-ribbon-panel [data-ribbon-group="history"]')).not.toBeNull()
+    expect(byTestId('k-redo')?.closest('.kui-ribbon-panel [data-ribbon-group="history"]')).not.toBeNull()
+    // The document has unsaved changes: the top bar offers Save.
     expect(byTestId('k-save')).not.toBeNull()
+    expect(byTestId('k-save-state')).toBeNull()
     expect(editor().enabled('slide.new')).toBe(true)
   })
 
@@ -201,12 +215,14 @@ describe("a commenter's read-only editor", () => {
 
   it('draws Can comment with Undo and Redo, and no Save', async () => {
     const run = vi.fn(async () => null)
-    await editorFor(true, run, null, COMMENTS, { canUndo: true, canRedo: false })
+    chooseClassic()
+    await editorFor(true, run, null, COMMENTS, { canUndo: true, canRedo: false }, CLASSIC_TABS)
     expect(byTestId('k-view-only')?.textContent).toBe('commentOnly')
     expect(byTestId('k-view-only')?.dataset.commentOnly).toBe('true')
     expect((byTestId('k-undo') as HTMLButtonElement | null)?.disabled).toBe(false)
     expect((byTestId('k-redo') as HTMLButtonElement | null)?.disabled).toBe(true)
     expect(byTestId('k-save')).toBeNull()
+    expect(byTestId('k-save-state')).toBeNull()
     await act(async () => byTestId('k-undo')?.click())
     expect(run).toHaveBeenCalledWith('edit.undo', {})
   })

@@ -12,10 +12,10 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { watermarkTile } from '../watermarkTile'
 import type { CatalogNode } from '../catalogMenus'
 import { DropPanel } from '@kition/tessera/ui'
-import { DocumentActions, ShellFrame, ToolOptionsBar, useKitEditor, type ShellProps } from '../editor'
+import { DocumentActions, HistoryGroup, ShellFrame, ToolOptionsBar, useKitEditor, type ShellProps } from '../editor'
 import { HostButtons } from '../HostButtons'
 import { isMac } from '../host'
-import { ExportButton, useExport, type ExportOptions } from '../useExport'
+import { useExport, type ExportOptions } from '../useExport'
 import { usePrint, useSaveCopy, type SaveCopyOptions } from '../fileMenu'
 import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
@@ -28,7 +28,8 @@ import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
 import { MenuNodes, useVisibleMenus } from './MenuNodes'
 import { MenuRibbon } from './MenuRibbon'
-import { ModeButton } from './ModeButton'
+import { ModeMenuItems } from './ModeButton'
+import { FileMenuNodes, FrameFileContext, type FrameFile } from './FileMenu'
 import { tabUiId, type FrameTab } from './menus'
 import type { DisplayMode } from './modes'
 import { useDisplayMode, useStepDown, useTouchDensity, type DisplayModeState } from './useFrameLayout'
@@ -158,7 +159,7 @@ export function fitTabs(ids: readonly string[], widths: ReadonlyMap<string, numb
  * The tabs in Classic. A tab shows whole or not at all: those the bar cannot hold
  * move under a More tabs button at its end (the selected tab always shows, in its place).
  */
-function TabStrip({ tabs, active, onTab }: { tabs: readonly FrameTab[]; active: string | null; onTab: (id: string) => void }) {
+function TabStrip({ tabs, active, onTab, menus }: { tabs: readonly FrameTab[]; active: string | null; onTab: (id: string) => void; menus: ReadonlyMap<string, CatalogNode[]> }) {
   const { t } = useKitEditor()
   const bar = useRef<HTMLDivElement>(null)
   // Each tab's width by id and label, measured while it shows; `null` shows every tab.
@@ -199,11 +200,26 @@ function TabStrip({ tabs, active, onTab }: { tabs: readonly FrameTab[]; active: 
   return (
     <div ref={bar} className="kui-frame-tabs">
       <div className="kui-ribbon-tabs" role="tablist">
-        {tabs.map((tab) => (
-          <button key={tab.id} type="button" role="tab" className="kui-ribbon-tab" aria-selected={tab.id === active} hidden={shown !== null && !shown.has(tab.id)} onClick={() => onTab(tab.id)} data-tab={tab.id} data-testid={`ribbon-tab-${tab.id}`} data-kit-ui-id={tabUiId(tab)}>
-            {tab.label}
-          </button>
-        ))}
+        {tabs.map((tab) =>
+          // File opens its menu, as Word's and Google Docs' do; it is not a ribbon.
+          isFileMenu(tab) ? (
+            <MenuButton
+              key={tab.id}
+              trigger={({ toggle, open }) => (
+                <button type="button" className="kui-ribbon-tab kui-file-tab" aria-haspopup="menu" aria-expanded={open} hidden={shown !== null && !shown.has(tab.id)} onClick={toggle} data-tab={tab.id} data-testid={`ribbon-tab-${tab.id}`} data-kit-ui-id={tabUiId(tab)}>
+                  {tab.label}
+                </button>
+              )}
+            >
+              <FileMenuNodes tree={tab.menu!} nodes={menus.get(tab.id) ?? []} />
+              <HostButtons place={`menu:${tab.id}`} as="menu" />
+            </MenuButton>
+          ) : (
+            <button key={tab.id} type="button" role="tab" className="kui-ribbon-tab" aria-selected={tab.id === active} hidden={shown !== null && !shown.has(tab.id)} onClick={() => onTab(tab.id)} data-tab={tab.id} data-testid={`ribbon-tab-${tab.id}`} data-kit-ui-id={tabUiId(tab)}>
+              {tab.label}
+            </button>
+          ),
+        )}
       </div>
       {hidden.length > 0 ? (
         <MenuButton
@@ -221,6 +237,11 @@ function TabStrip({ tabs, active, onTab }: { tabs: readonly FrameTab[]; active: 
       ) : null}
     </div>
   )
+}
+
+/** The File tab drawn as the File menu: a menu tab named File, without a ribbon of its own. */
+function isFileMenu(tab: FrameTab) {
+  return tab.id === 'File' && Boolean(tab.menu) && !tab.ribbon
 }
 
 function sameTabs(a: Set<string> | null, b: Set<string> | null) {
@@ -270,7 +291,7 @@ function MenusStrip({ tabs, menus }: { tabs: readonly FrameTab[]; menus: Readonl
                 </button>
               )}
             >
-              <MenuNodes tree={tab.menu} nodes={menus.get(tab.id) ?? []} />
+              {isFileMenu(tab) ? <FileMenuNodes tree={tab.menu} nodes={menus.get(tab.id) ?? []} /> : <MenuNodes tree={tab.menu} nodes={menus.get(tab.id) ?? []} />}
               <HostButtons place={`menu:${tab.id}`} as="menu" />
             </MenuButton>
           ) : (
@@ -374,7 +395,10 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   return (
     <OverflowStrip className="kui-ribbon-body" panelClassName="kui-ribbon-panel" role="tabpanel" resetKey={tab.id} labels={{ start: t('ribbonScrollStart'), end: t('ribbonScrollEnd') }} testId="ribbon-scroll" panelRef={panel}>
       <fieldset className="kui-element" disabled={ui.state(tabUiId(tab)).disabled}>
-        <RibbonFitContext.Provider value={fit}>{content}</RibbonFitContext.Provider>
+        <RibbonFitContext.Provider value={fit}>
+          <HistoryGroup />
+          {content}
+        </RibbonFitContext.Provider>
       </fieldset>
     </OverflowStrip>
   )
@@ -586,23 +610,36 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   }, [activeId, onTab, tab])
 
   const fit = useStepDown(root, display.chosen, activeId ?? '', display.allowed)
+  // File ▸ Export ▸ lists the manifest's formats, labelled as the export dialog labels them.
+  const formatLabels = exportOptions.formatLabels
+  const fileContext = useMemo<FrameFile>(
+    () => ({
+      formats: (host.exports ?? []).map((entry) => {
+        const id = entry.extension.toLowerCase()
+        return { id, label: formatLabels?.[id] ?? id.toUpperCase() }
+      }),
+      openExport: (format) => openExport(format ? { format } : {}),
+      exportAvailable,
+    }),
+    [exportAvailable, formatLabels, host.exports, openExport],
+  )
   const mode = fit.effective
 
   const top = (
     <>
       <div className="kui-frame-top" data-menus-only={onlyMenus || undefined} data-testid={`${testId}-top-bar`}>
         {title ? <div className="kui-frame-title">{title}</div> : null}
-        {mode === 'menus' ? <MenusStrip tabs={shown} menus={menus} /> : <TabStrip tabs={shown} active={activeId} onTab={choose} />}
+        {mode === 'menus' ? <MenusStrip tabs={shown} menus={menus} /> : <TabStrip tabs={shown} active={activeId} onTab={choose} menus={menus} />}
         <div className="kui-ribbon-end">
           <DocumentActions
             before={
               <>
                 {actions}
-                {exportAvailable ? <ExportButton onClick={openExport} /> : null}
                 {commentsAvailable ? <CommentsButton comments={comments} /> : null}
               </>
             }
-            mode={<ModeButton display={display} shown={mode} />}
+            // Only when there are rows: an element, even one that draws nothing, would draw an empty More.
+            mode={display.allowed.length > 1 && !ui.state('action:mode').hidden ? <ModeMenuItems display={display} shown={mode} /> : undefined}
             more={keyed ? <MenuItem label={t('keyboardShortcuts')} onSelect={() => setShortcuts(true)} testId={`${testId}-shortcuts-open`} /> : null}
           />
         </div>
@@ -614,6 +651,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
   )
   return (
     <FrameModeContext.Provider value={mode}>
+      <FrameFileContext.Provider value={fileContext}>
       <FrameDisplayContext.Provider value={display}>
       <FrameCommentsContext.Provider value={comments}>
       <FrameFindContext.Provider value={finder}>
@@ -649,6 +687,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
       </FrameFindContext.Provider>
       </FrameCommentsContext.Provider>
       </FrameDisplayContext.Provider>
+      </FrameFileContext.Provider>
     </FrameModeContext.Provider>
   )
 }

@@ -17,9 +17,11 @@
 //
 // What it checks, each a step that passes or fails with what it found:
 // - status-bar (CM-S3): the frame's status bar is there.
-// - export-button, export-key, export-dialog (CM-F7 to CM-F9): with `exports`, the top bar has the
-//   export button, Mod+Shift+E opens the export dialog, it offers `exports` formats, Cancel comes
-//   before Export and a typed file name reaches the host. Without exports there is no export button.
+// - export-menu, export-key, export-dialog (CM-F7 to CM-F9): with `exports`, the File menu has
+//   Export (one row, or Export ▸ by format) and the top bar no export button of its own, Mod+Shift+E
+//   opens the export dialog (or, when a kit's command holds that key, File ▸ Export does), it offers
+//   `exports` formats, Cancel comes before Export and a typed file name reaches the host. Without
+//   exports there is no Export, in the File menu or the top bar.
 // - file-menu (CM-S1): the File menu's shared rows are in the order of CM-S1.
 // - comments-button, comments-key (CM-C7, CM-C10): with `comments`, the top bar has the comments
 //   button and Mod+Alt+M opens the comments panel with a new thread's field.
@@ -33,10 +35,11 @@
 /** The File menu's shared rows in the order of CM-S1, in English and Chinese. */
 export const FILE_MENU_ORDER = [
   ['New from Template…', '从模板新建…'],
+  ['Save a Copy…', '保存副本…'],
   ['Import…', '导入…'],
   ['Place…', '置入…'],
-  ['Save a Copy…', '保存副本…'],
-  ['Export…', '导出…'],
+  // A row, or the submenu of the formats when there are several.
+  ['Export…', '导出…', 'Export', '导出'],
   ['Print…', '打印…'],
   ['Properties…', '属性…'],
 ]
@@ -88,7 +91,38 @@ async function shows(frame, selector, timeout = 2000) {
   }
 }
 
-/** Exercise the file name through the export button and inspect the requests received by the host. */
+/** The File menu's button by its Kit UI id (`menu:File` in every locale), in Menus and in Classic. */
+const FILE_MENU = '.kui-frame-top [data-kit-ui-id="menu:File"]'
+/** File ▸ Export: the submenu of the formats, or the one Export… row. */
+const FILE_EXPORT = '.kui-popover [data-testid$="-file-export-menu"], .kui-popover [data-kit-ui-id="command:file.export"]'
+/** An export button of the top bar's own (the frame draws none: Export is in the File menu). */
+const TOP_BAR_EXPORT = '.kui-ribbon-end [data-kit-ui-id="command:file.export"]'
+
+/** Opens the File menu; answers whether there is one. */
+async function openFileMenu(frame) {
+  const button = frame.locator(FILE_MENU).first()
+  if ((await button.count()) === 0) return false
+  await button.click()
+  return true
+}
+
+/** Closes an open menu. */
+async function closeMenu(frame) {
+  await frame.locator('.kui-app').first().press('Escape')
+}
+
+/** Opens the export dialog through File ▸ Export (More Export Options… when Export lists the formats). */
+async function exportFromFileMenu(frame) {
+  if (!(await openFileMenu(frame))) return
+  const entry = frame.locator(FILE_EXPORT).first()
+  if ((await entry.count()) === 0) return closeMenu(frame)
+  if ((await entry.getAttribute('aria-haspopup')) === 'menu') {
+    await entry.hover()
+    await frame.locator('.kui-popover [data-testid$="-file-export-more"]').first().click()
+  } else await entry.click()
+}
+
+/** Exercise the file name through the export dialog and inspect the requests received by the host. */
 async function checkExportName(frame, dialog) {
   const input = dialog.locator('input[data-testid$="-export-dialog-file-name"]')
   if (!(await input.isVisible())) return { ok: false, detail: 'missing file name field' }
@@ -134,9 +168,13 @@ export async function checkCommonEditor(frame, expect = {}) {
 
   step('status-bar', (await frame.locator('.kui-app .kui-status-bar').count()) > 0, 'CM-S3: the frame draws a status bar')
 
-  const exportButton = frame.locator('.kui-frame-top [data-kit-ui-id="command:file.export"]')
+  // Export is in the File menu (CM-F9, CM-S1); the top bar has no button of its own for it.
+  const topBarExport = await frame.locator(TOP_BAR_EXPORT).count()
+  const fileOpened = await openFileMenu(frame)
+  const fileMenuExport = fileOpened ? await frame.locator(FILE_EXPORT).count() : 0
+  if (fileOpened) await closeMenu(frame)
   if (expect.exports) {
-    step('export-button', (await exportButton.count()) === 1, 'CM-F9: one export button in the top bar')
+    step('export-menu', fileMenuExport === 1 && topBarExport === 0, `CM-F9: File ▸ Export ${fileMenuExport === 1 ? 'is there' : `found ${fileMenuExport} times`}; ${topBarExport} export buttons in the top bar`)
     let opened = false
     if (!cededStep('export-key', 'Cmd+Shift+E', 'CM-F9')) {
       await press(frame, `${mod}+Shift+KeyE`)
@@ -144,7 +182,7 @@ export async function checkCommonEditor(frame, expect = {}) {
       step('export-key', opened, 'CM-F9: Mod+Shift+E opens the export dialog')
     }
     if (!opened) {
-      await exportButton.first().click()
+      await exportFromFileMenu(frame)
       opened = await shows(frame, '[data-testid$="-export-dialog"]')
     }
     if (opened) {
@@ -163,20 +201,18 @@ export async function checkCommonEditor(frame, expect = {}) {
       step('export-dialog', false, 'CM-F7: the export dialog did not open')
     }
   } else {
-    step('export-button', (await exportButton.count()) === 0, 'CM-F9: no export button without exports')
+    step('export-menu', fileMenuExport === 0 && topBarExport === 0, 'CM-F9: no Export, in the File menu or the top bar, without exports')
   }
 
-  // The File menu by its Kit UI id (`menu:File` in every locale): a menu in Menus, the tab's
-  // command grid in Classic.
-  const fileMenu = frame.locator('.kui-frame-top [data-kit-ui-id="menu:File"]').first()
-  if ((await fileMenu.count()) > 0) {
-    await fileMenu.click()
+  // The File menu by its Kit UI id (`menu:File` in every locale): a drop-down menu in Menus and
+  // in Classic (a ribbon's command grid for an older frame).
+  if (await openFileMenu(frame)) {
     const menuRows = frame.locator('.kui-popover [role="menuitem"]')
     const rows = (await menuRows.count()) > 0 ? menuRows : frame.locator('.kui-ribbon-panel [data-kit-ui-id^="command:file."]')
     const labels = await rows.evaluateAll((items) => items.map((row) => (row.getAttribute('aria-label') ?? row.querySelector('.kui-menu-label')?.textContent ?? row.textContent ?? '').trim()))
     const wrong = fileMenuOutOfOrder(labels.map((label) => label.replace(/(Cmd|Ctrl|⌘|⇧|⌥).*$/, '').trim()))
     step('file-menu', wrong === null, wrong ? `CM-S1: "${wrong[1]}" comes after "${wrong[0]}"` : 'CM-S1: the shared rows are in order')
-    await frame.locator('.kui-app').first().press('Escape')
+    await closeMenu(frame)
   }
 
   if (expect.comments) {

@@ -12,7 +12,8 @@ import { createUiStore } from './uiStore'
 import { connectHost, type HostConnection } from './host'
 import type { KitCommand } from './engine/kitModule'
 import { exportFields, exportParams, exportedFiles, parameterFormats, useExport as useExportHook, type ExportOptions } from './useExport'
-import { fileMenu } from './fileMenu'
+import { fileMenu, fileTab } from './fileMenu'
+import type { FrameTab } from './frame/menus'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -130,7 +131,7 @@ function fakeEditor({ answer = async () => JSON.stringify({ data: btoa('PNG'), e
       exports,
       exportData: null,
       permissions: { download: true, export: true, share: true },
-      init: { locale: 'en-US', capabilities, document: { path: 'plans/Plan.kboard' } },
+      init: { locale: 'en-US', capabilities, shortcuts: [], document: { path: 'plans/Plan.kboard' } },
       declaration: null,
       peer: { handle() {} },
       exportFile,
@@ -157,31 +158,49 @@ function fakeEditor({ answer = async () => JSON.stringify({ data: btoa('PNG'), e
   return { editor, run, invoke, exportFile, opens, print }
 }
 
-function frame(editor: KitEditor, exportOptions?: ExportOptions) {
+function frame(editor: KitEditor, exportOptions?: ExportOptions, tabs: readonly FrameTab[] = []) {
   return (
     <KitEditorProvider editor={editor}>
-      <EditorFrame tabs={[]} exportOptions={exportOptions}>
+      <EditorFrame tabs={tabs} exportOptions={exportOptions}>
         <div />
       </EditorFrame>
     </KitEditorProvider>
   )
 }
 
+/** Opens the export dialog as a person does without the File menu: Mod+Shift+E (the frame's own key for file.export). */
+const openExport = () => act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', code: 'KeyE', ctrlKey: true, shiftKey: true, bubbles: true })))
+/** Points at a submenu row, which opens its flyout. */
+const hover = (element: Element | null) => act(() => void element?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })))
+const pressedFormat = () => document.querySelector('[data-testid="k-export-dialog-format"] [aria-pressed="true"], [data-testid="k-export-dialog-format"] [aria-checked="true"]')?.textContent
+
 describe('the export dialog in the editor frame (CM-F)', () => {
-  it('shows the export button when the manifest has exports, and registers file.export to open the dialog', () => {
+  it('offers File ▸ Export ▸ each format when the manifest has exports, and registers file.export to open the dialog', () => {
     const fake = fakeEditor()
-    render(frame(fake.editor))
-    const button = byTestId('k-export')
-    expect(button?.getAttribute('aria-label')).toBe('Export…')
+    render(frame(fake.editor, undefined, [fileTab(fake.editor)]))
+    // No export button of its own in the top bar: Export is in the File menu.
+    expect(byTestId('k-export')).toBeNull()
     expect(fake.opens).toHaveBeenCalledWith('file.export', expect.any(Function))
-    click(button)
+    click(byTestId('k-menu-File'))
+    const menu = byTestId('k-file-export-menu')
+    expect(menu?.textContent).toContain('Export')
+    hover(menu)
+    expect(byTestId('k-file-export-png')?.textContent).toContain('PNG…')
+    expect(byTestId('k-file-export-pdf')?.textContent).toContain('PDF…')
+    expect(byTestId('k-file-export-more')?.textContent).toContain('More Export Options…')
+    click(byTestId('k-file-export-pdf'))
     expect(byTestId('k-export-dialog')).not.toBeNull()
+    expect(pressedFormat()).toBe('PDF')
   })
 
-  it('has no export button without exports', () => {
-    const fake = fakeEditor({ exports: [] })
-    render(frame(fake.editor))
+  it('has no File ▸ Export without exports', () => {
+    const fake = fakeEditor({ exports: [], commands: [EXPORT, command('file.properties')] })
+    render(frame(fake.editor, undefined, [fileTab(fake.editor)]))
     expect(byTestId('k-export')).toBeNull()
+    click(byTestId('k-menu-File'))
+    expect(document.querySelector('.kui-popover [data-kit-ui-id="command:file.properties"]')).not.toBeNull()
+    expect(byTestId('k-file-export-menu')).toBeNull()
+    expect(document.querySelector('[data-kit-ui-id="command:file.export"]')).toBeNull()
     expect(fake.opens).not.toHaveBeenCalledWith('file.export', expect.any(Function))
   })
 
@@ -194,7 +213,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
   it('exports beside the document, says so once, and offers the values next time (CM-F10, CM-F12)', async () => {
     const fake = fakeEditor()
     render(frame(fake.editor, { scopes: [{ id: 'all', label: 'All pages' }, { id: 'current', label: 'This page', params: () => ({ pages: '2' }) }] }))
-    click(byTestId('k-export'))
+    openExport()
     click(document.querySelector('[data-testid="k-export-dialog-scope"] button:nth-child(2)'))
     click(byTestId('k-export-dialog-export'))
     await flush()
@@ -204,14 +223,14 @@ describe('the export dialog in the editor frame (CM-F)', () => {
     expect(document.body.textContent).toContain('Exported Plan.png')
     expect(document.body.textContent).not.toContain('Show')
     expect(JSON.parse(localStorage.getItem('kit:kit.test:export') ?? localStorage.getItem(Object.keys(localStorage).find((key) => key.includes('export')) ?? '') ?? 'null')).toMatchObject({ value: { format: 'png' }, scope: 'current' })
-    click(byTestId('k-export'))
+    openExport()
     expect(document.querySelector('[data-testid="k-export-dialog-scope"] [aria-pressed="true"], [data-testid="k-export-dialog-scope"] [aria-checked="true"]')?.textContent).toBe('This page')
   })
 
   it('offers Show when the host can reveal the file', async () => {
     const fake = fakeEditor({ capabilities: ['files-reveal'] })
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     const show = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Show')
@@ -239,7 +258,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
       let answer: unknown
       peer.handle('host/write', () => answer as { path: string; version: string })
       render(frame(fake.editor))
-      click(byTestId('k-export'))
+      openExport()
       for (answer of [{ path: '' }, {}, null, { path: '   ' }, { path: 7 }]) {
         click(byTestId('k-export-dialog-export'))
         await flush()
@@ -265,7 +284,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
       },
     })
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     expect(byTestId('k-export-dialog')).not.toBeNull()
@@ -276,7 +295,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
   it('shows the progress of a long export and stops it (CM-F5, CM-F13)', async () => {
     const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 7 }) })
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     expect(fake.invoke).toHaveBeenCalledWith('exportStep', 7, 150)
@@ -296,7 +315,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
       return JSON.stringify({ finished: true, progress: 1, result: { data: btoa('MP4'), extension: 'mp4' } })
     })
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     expect(fake.exportFile.mock.calls.map(([path, bytes]) => [path, text(bytes)])).toEqual([['plans/Plan.mp4', 'MP4']])
@@ -310,7 +329,7 @@ describe('the export dialog in the editor frame (CM-F)', () => {
       return files
     })
     render(frame(fake.editor, { run }))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     expect(run).toHaveBeenCalledWith({ format: 'png' }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
@@ -333,7 +352,7 @@ describe('fileMenu (CM-S1)', () => {
   it('lists the rows the kit has in the fixed order, the groups apart, with the shared labels', () => {
     const commands = ['file.properties', 'file.print', 'file.export', 'file.import', 'file.saveCopy', 'file.newFromTemplate'].map((id) => command(id))
     const { editor } = fakeEditor({ commands, capabilities: ['print'] })
-    expect(fileMenu(editor, { own: [{ label: 'Render Queue', command: 'render.queue' }] }).map((row) => row.label)).toEqual(['New from Template…', '---', 'Import…', '---', 'Save a Copy…', 'Export…', 'Print…', '---', 'Render Queue', '---', 'Properties…'])
+    expect(fileMenu(editor, { own: [{ label: 'Render Queue', command: 'render.queue' }] }).map((row) => row.label)).toEqual(['New from Template…', '---', 'Save a Copy…', 'Import…', 'Export…', 'Print…', '---', 'Render Queue', '---', 'Properties…'])
     expect(fileMenu(editor).find((row) => row.command === 'file.export')?.shortcut).toBe('Cmd+Shift+E')
   })
 
@@ -396,7 +415,7 @@ describe('round of the pilot kits (export, print, File menu, strings)', () => {
     const fake = fakeEditor()
     const fields = vi.fn((value: { format: string }, _scope: string | undefined, made: readonly unknown[]) => (value.format === 'pdf' ? [] : made))
     render(frame(fake.editor, { scopes: [{ id: 'page', label: 'This page' }, { id: 'all', label: 'All pages', formats: ['pdf'] }], fields: fields as never }))
-    click(byTestId('k-export'))
+    openExport()
     expect(document.querySelector('[data-testid="k-export-dialog-scope"]')).toBeNull()
     click([...document.querySelectorAll('[data-testid="k-export-dialog-format"] button')].find((button) => button.textContent === 'PDF')!)
     expect([...document.querySelectorAll('[data-testid="k-export-dialog-scope"] button')].map((button) => button.textContent)).toEqual(['This page', 'All pages'])
@@ -474,7 +493,7 @@ describe('export, round 7', () => {
   it('stops a running export and writes nothing when the host denies file.export meanwhile', async () => {
     const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 1 }) })
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     act(() => (fake.editor.host as unknown as { ui: { replace: (config: unknown) => void } }).ui.replace({ ...EMPTY_UI_CONFIG, disable: ['command:file.export'] }))
@@ -541,7 +560,7 @@ describe('working-format copies and KitFiles destinations', () => {
     Object.assign(fake.editor.host.kitFiles, { served: true, create, write })
     const files = [{ name: 'Plan.PNG', bytes: new Uint8Array([1]) }, { name: 'Notes.txt', bytes: new Uint8Array([2]), mime: 'text/plain' }]
     render(frame(fake.editor, { run: async () => files }))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     expect(create.mock.calls).toEqual([['Plan.PNG', { mime: 'image/png' }], ['Notes.txt', { mime: 'text/plain' }]])
@@ -568,7 +587,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     fake.editor.host.init.document.name = 'Page.v2.kboard'
     fake.exportFile.mockResolvedValue('plans/Chosen 2.png')
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     expect(nameInput().value).toBe('Page.v2')
     typeName('Chosen')
     click(byTestId('k-export-dialog-export'))
@@ -576,7 +595,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     expect(fake.run.mock.calls).toEqual([['file.export', { format: 'png' }]])
     expect(fake.exportFile.mock.calls.map(([path]) => path)).toEqual(['plans/Chosen.png'])
     expect(document.body.textContent).toContain('Exported Chosen 2.png')
-    click(byTestId('k-export'))
+    openExport()
     expect(nameInput().value).toBe('Page.v2')
   })
 
@@ -586,7 +605,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     const write = vi.fn()
     Object.assign(fake.editor.host.kitFiles, { pick, write })
     render(frame(fake.editor, { baseName: () => 'Art.v2' }))
-    click(byTestId('k-export'))
+    openExport()
     expect(nameInput().value).toBe('Art.v2')
     typeName('Draft.v3')
     click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
@@ -606,7 +625,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     const create = vi.fn(async (name: string) => ({ name, handle: name }))
     Object.assign(fake.editor.host.kitFiles, { served: true, create, write: vi.fn() })
     render(frame(fake.editor, { baseName: () => 'Artboards' }))
-    click(byTestId('k-export'))
+    openExport()
     typeName('Release.v2')
     click(byTestId('k-export-dialog-export'))
     await flush()
@@ -629,7 +648,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     const write = vi.fn()
     Object.assign(fake.editor.host.kitFiles, { served: true, pick, create, write })
     render(frame(fake.editor, { ...scopeOptions, run: async () => pageOutputs }))
-    click(byTestId('k-export'))
+    openExport()
     typeName('Release.v2')
     click(byTestId('k-export-dialog-choose'))
     await flush()
@@ -663,7 +682,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
       formatDefaults: { png: { timeSpan: 'workArea' } },
       multipleFiles: value => value.format === 'png' && value.timeSpan === 'workArea',
     }))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-choose'))
     await flush()
     expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'folder' }))
@@ -702,7 +721,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
       })
       fake.exportFile.mockImplementation(connection.exportFile)
       render(frame(fake.editor, { ...scopeOptions, defaultScope: 'all', run: async () => pageOutputs }))
-      click(byTestId('k-export'))
+      openExport()
       expect(byTestId('k-export-dialog-choose')).toBeNull()
       typeName('Release')
       click(byTestId('k-export-dialog-export'))
@@ -726,7 +745,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     const create = vi.fn(async (name: string) => ({ name, handle: name }))
     Object.assign(fake.editor.host.kitFiles, { served: true, pick, create, write })
     render(frame(fake.editor, { run: async () => pageOutputs }))
-    click(byTestId('k-export'))
+    openExport()
     typeName('Proof')
     click(byTestId('k-export-dialog-choose'))
     await flush()
@@ -754,7 +773,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     const pick = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finishPick = resolve })).mockResolvedValueOnce([])
     Object.assign(fake.editor.host.kitFiles, { pick })
     render(frame(fake.editor, { multipleFiles: value => value.format === 'png' && value.timeSpan === 'entire' }))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-choose'))
     expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'folder' }))
     click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
@@ -770,7 +789,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
   it('sends the selected size preset as two numeric parameters', async () => {
     const fake = fakeEditor({ commands: [schema] })
     render(frame(fake.editor, { sizePresets: [{ id: 'wide', label: 'Wide', width: 1280, height: 720 }] }))
-    click(byTestId('k-export'))
+    openExport()
     const select = byTestId('k-export-dialog-field-size-preset') as HTMLSelectElement
     expect(select.textContent).toContain('Wide')
     act(() => { select.value = 'wide'; select.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -787,7 +806,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
         ? { ...field, default: 'vector', options: field.options.filter(opt => value.format === 'png' || opt.value === 'vector') }
         : field),
     }))
-    click(byTestId('k-export'))
+    openExport()
     click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
     expect((byTestId('k-export-dialog-field-mode') as HTMLSelectElement).value).toBe('')
     click(byTestId('k-export-dialog-export'))
@@ -802,7 +821,7 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
       scopes: [{ id: 'current', label: 'Current', params: () => ({ pages: '2' }) }],
       fields: (value, _scope, fields) => fields.map(field => field.kind === 'choice' ? { ...field, options: field.options.filter(opt => opt.value === (value.format === 'pdf' ? 'vector' : 'bitmap')) } : field),
     }))
-    click(byTestId('k-export'))
+    openExport()
     click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
     expect(byTestId('k-export-dialog-field-size-width-input')).toBeNull()
     expect((byTestId('k-export-dialog-field-mode') as HTMLSelectElement).value).toBe('vector')
@@ -881,7 +900,7 @@ describe('export, round 13: the stopped notice (CM-F5)', () => {
   it('says the export stopped and wrote nothing when the person stops it, and keeps the dialog and its values', async () => {
     const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 3 }) })
     render(frame(fake.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     click(byTestId('k-export-dialog-stop'))
@@ -903,7 +922,7 @@ describe('export, round 13: the stopped notice (CM-F5)', () => {
       context.signal.addEventListener('abort', () => reject(context.signal.reason))
     }))
     render(frame(own.editor, { run }))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     click(byTestId('k-export-dialog-stop'))
@@ -916,7 +935,7 @@ describe('export, round 13: the stopped notice (CM-F5)', () => {
 
     const denied = fakeEditor({ answer: async () => JSON.stringify({ job: 4 }) })
     render(frame(denied.editor))
-    click(byTestId('k-export'))
+    openExport()
     click(byTestId('k-export-dialog-export'))
     await flush()
     act(() => (denied.editor.host as unknown as { ui: { replace: (config: unknown) => void } }).ui.replace({ ...EMPTY_UI_CONFIG, disable: ['command:file.export'] }))

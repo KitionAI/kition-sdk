@@ -104,7 +104,101 @@ body {
   margin-left: 12px;
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+
+/* Every control of the document actions is one size, as one tool surface (product UI: Toolbars). */
+.kui-ribbon-end :is(.kui-button, .kui-icon-button) {
+  height: 28px;
+}
+
+.kui-ribbon-end .kui-icon-button {
+  width: 28px;
+}
+
+.kui-action-separator {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--kit-border);
+}
+
+/* Saved, or Saving…: a quiet state where Save was; Save comes back while there are unsaved changes. */
+.kui-save-state {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  padding: 0 6px;
+  color: var(--kit-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.kui-save-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kit-success, #3aa86b);
+}
+
+.kui-save-state[data-state='saving'] .kui-save-dot {
+  background: var(--kit-text-muted);
+}
+
+.kui-ribbon-end .kui-save-button {
+  color: var(--kit-text);
+  border: 1px solid var(--kit-border);
+}
+
+/* Ask Agent: the bar's one emphasized action, soft purple rather than a filled button. */
+.kui-ribbon-end .kui-agent-button {
+  background: var(--kit-primary-soft);
+  color: var(--kit-primary);
+  font-weight: 500;
+}
+
+.kui-ribbon-end .kui-agent-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kit-primary-soft) 80%, var(--kit-primary) 20%);
+}
+
+/* Undo and Redo, first in Classic's ribbon, stacked as Office's. */
+.kui-history-group {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 8px 0 2px;
+  margin-right: 4px;
+  border-right: 1px solid var(--kit-border);
+}
+
+/* The File menu's first line: where the document is kept and whether it is saved. */
+.kui-file-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -4px 4px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card, 10px) var(--kit-radius-card, 10px) 0 0;
+  background: color-mix(in srgb, var(--kit-success, #3aa86b) 8%, var(--kit-surface));
+  color: var(--kit-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.kui-file-status svg {
+  color: var(--kit-success, #3aa86b);
+}
+
+.kui-file-status[data-state='unsaved'] {
+  background: var(--kit-surface-muted);
+}
+
+.kui-file-status[data-state='unsaved'] svg,
+.kui-file-status[data-state='saving'] svg {
+  color: var(--kit-text-muted);
 }
 
 .kui-ribbon-body {
@@ -514,7 +608,8 @@ body {
   flex: none;
   height: var(--kui-bar-height);
   padding: 0 8px;
-  background: var(--kit-surface-muted);
+  /* The document's own surface, so a host's active tab above (on the same surface) runs into it. */
+  background: var(--kit-surface);
 }
 
 /*

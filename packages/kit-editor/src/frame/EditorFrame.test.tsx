@@ -58,7 +58,7 @@ function fakeEditor({ config = {}, display = 'classic', readOnly = false }: { co
   const ui = createUiStore({ ...EMPTY_UI_CONFIG, ...config }, null, () => undefined)
   return {
     session: { doc: { info: { canUndo: true, canRedo: false, dirty: false, revision: 1 } }, dirty: false, saving: false, editedBy: null },
-    host: { ui, kit: { id: 'kit.test', version: '1' }, display, readOnly, init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: null, peer: { handle() {} }, openAgent: vi.fn() },
+    host: { ui, kit: { id: 'kit.test', version: '1' }, display, readOnly, init: { locale: 'en-US', capabilities: [], shortcuts: [], document: { path: 'a' } }, declaration: null, peer: { handle() {} }, openAgent: vi.fn() },
     commands: COMMANDS,
     canUndo: true,
     canRedo: false,
@@ -113,6 +113,8 @@ function frame(editor: KitEditor, tabs: readonly FrameTab[] = [HOME, VIEW], prop
   )
 }
 
+/** The width the tests give Classic's Undo and Redo group (`HistoryGroup`), which never collapses. */
+const HISTORY = 60
 const app = () => document.querySelector('.kui-app') as HTMLElement
 const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const click = (element: Element | null) => act(() => void element?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
@@ -122,10 +124,11 @@ describe('EditorFrame modes', () => {
   it("opens in the kit's default mode and keeps the person's choice per kit", () => {
     render(frame(fakeEditor({ display: 'menus' })))
     expect(app().dataset.mode).toBe('menus')
-    click(byTestId('k-mode'))
+    click(byTestId('k-more'))
     click(byTestId('k-mode-classic'))
     expect(app().dataset.mode).toBe('classic')
-    expect(labels('.kui-ribbon-panel')).toEqual(['Paste', 'Cut', 'x'])
+    // Undo and Redo first (HistoryGroup), then the tab's ribbon.
+    expect(labels('.kui-ribbon-panel')).toEqual(['undo', 'redo', 'Paste', 'Cut', 'x'])
     expect(localStorage.getItem('kui.mode.kit.test')).toBe('classic')
     act(() => roots.pop()?.unmount())
     render(frame(fakeEditor({ display: 'menus' })))
@@ -135,7 +138,7 @@ describe('EditorFrame modes', () => {
   it('opens in Classic when neither the person, the host nor the kit names a mode, and offers two', () => {
     render(frame(fakeEditor({ display: null })))
     expect(app().dataset.mode).toBe('classic')
-    click(byTestId('k-mode'))
+    click(byTestId('k-more'))
     expect([...document.querySelectorAll('.kui-popover [data-testid^="k-mode-"]')].map((item) => item.getAttribute('data-testid'))).toEqual(['k-mode-menus', 'k-mode-classic'])
   })
 
@@ -144,27 +147,53 @@ describe('EditorFrame modes', () => {
     localStorage.setItem('kui.mode.kit.test', 'line')
     render(frame(fakeEditor({ config: { modes: { allowed: ['menus', 'classic'], default: 'classic' } } })))
     expect(app().dataset.mode).toBe('classic')
-    click(byTestId('k-mode'))
+    click(byTestId('k-more'))
     expect(['menus', 'line', 'classic', 'focus'].map((mode) => byTestId(`k-mode-${mode}`) !== null)).toEqual([true, false, true, false])
   })
 
-  it('draws no mode button when the host allows one mode or hides the button', () => {
-    render(frame(fakeEditor({ config: { modes: { allowed: ['classic'], default: null } } })))
-    expect(byTestId('k-mode')).toBeNull()
-    act(() => roots.pop()?.unmount())
-    render(frame(fakeEditor({ config: { hide: ['action:mode'] } })))
-    expect(byTestId('k-mode')).toBeNull()
+  it('lists the modes in More under a heading, the chosen one checked, apart from Customize', () => {
+    const editor = fakeEditor({ display: 'menus' })
+    const customize = createUiStore(EMPTY_UI_CONFIG, async () => undefined, () => undefined)
+    Object.assign(editor.host, { ui: customize, declaration: {} })
+    render(frame(editor))
+    click(byTestId('k-more'))
+    const menu = document.querySelector('.kui-popover')!
+    const children = [...menu.children].map((child) => (child.classList.contains('kui-menu-separator') ? '---' : child.getAttribute('data-testid')))
+    expect(children).toEqual(['k-mode', 'k-mode-menus', 'k-mode-classic', '---', 'k-customize'])
+    expect(byTestId('k-mode')?.textContent).toBe('modeMenu')
+    expect(['menus', 'classic'].map((mode) => byTestId(`k-mode-${mode}`)?.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    click(byTestId('k-mode-classic'))
+    expect(app().dataset.mode).toBe('classic')
+    click(byTestId('k-more'))
+    expect(['menus', 'classic'].map((mode) => byTestId(`k-mode-${mode}`)?.getAttribute('aria-checked'))).toEqual(['false', 'true'])
   })
 
-  it('steps down to fit the window and back, marking the step on the mode button', () => {
+  it('draws no mode rows in More when the host allows one mode or hides them', () => {
+    render(frame(fakeEditor({ config: { modes: { allowed: ['classic'], default: null } } })))
+    click(byTestId('k-more'))
+    expect(byTestId('k-mode')).toBeNull()
+    expect(document.querySelector('[data-testid^="k-mode-"]')).toBeNull()
+    act(() => roots.pop()?.unmount())
+    render(frame(fakeEditor({ config: { hide: ['action:mode'] } })))
+    click(byTestId('k-more'))
+    expect(byTestId('k-mode')).toBeNull()
+    expect(document.querySelector('[data-testid^="k-mode-"]')).toBeNull()
+  })
+
+  it("steps down to fit the window and back, marking the step on More's mode rows", () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
     render(frame(fakeEditor({ display: 'classic' })))
     resizeFrame(600)
     expect(app().dataset.mode).toBe('menus')
     expect(app().dataset.chosenMode).toBe('classic')
+    click(byTestId('k-more'))
     expect(byTestId('k-mode')?.dataset.stepped).toBe('true')
+    expect(byTestId('k-mode-classic')?.getAttribute('aria-checked')).toBe('true')
+    click(byTestId('k-more'))
     resizeFrame(1024)
     expect(app().dataset.mode).toBe('classic')
+    click(byTestId('k-more'))
+    expect(byTestId('k-mode')).not.toBeNull()
     expect(byTestId('k-mode')?.dataset.stepped).toBeUndefined()
   })
 })
@@ -184,7 +213,7 @@ describe('EditorFrame tabs', () => {
   })
 
   it('gives a menu tab without a ribbon one built from its rows', () => {
-    // Undo is a row here too; the ribbon leaves it to the top bar.
+    // Undo is a row here too; the ribbon leaves it to its first group (HistoryGroup).
     const editor = fakeEditor({ display: 'classic' })
     render(frame(editor, catalogTabs([...EDIT_MENU[0].menu!.rows, { path: ['Edit'], label: 'Paste', command: 'edit.paste' }])))
     const button = document.querySelector('.kui-ribbon-panel [data-testid="k-cmd-edit.paste"]') as HTMLElement
@@ -193,12 +222,33 @@ describe('EditorFrame tabs', () => {
     expect(editor.run).toHaveBeenCalledWith('edit.paste')
   })
 
-  it("leaves Undo and Redo out of a generated ribbon while the top bar draws them, and keeps them in the menu", () => {
+  it("draws Undo and Redo as Classic's first ribbon group on every tab, following the history, and none in Menus", () => {
+    const editor = fakeEditor({ display: 'classic' })
+    render(frame(editor))
+    const first = () => document.querySelector('.kui-ribbon-panel fieldset > *')
+    expect(first()?.getAttribute('data-ribbon-group')).toBe('history')
+    expect([...first()!.querySelectorAll('[data-testid]')].map((button) => button.getAttribute('data-testid'))).toEqual(['k-undo', 'k-redo'])
+    expect((byTestId('k-undo') as HTMLButtonElement).disabled).toBe(false)
+    expect((byTestId('k-redo') as HTMLButtonElement).disabled).toBe(true)
+    click(byTestId('k-undo'))
+    expect(editor.run).toHaveBeenCalledWith('edit.undo', {})
+    click(byTestId('ribbon-tab-view'))
+    expect(first()?.getAttribute('data-ribbon-group')).toBe('history')
+    // The top bar has neither.
+    expect(document.querySelector('.kui-ribbon-end [data-testid="k-undo"], .kui-ribbon-end [data-testid="k-redo"]')).toBeNull()
+    act(() => roots.pop()?.unmount())
+    render(frame(fakeEditor({ display: 'menus' })))
+    expect(byTestId('k-undo')).toBeNull()
+    expect(byTestId('k-redo')).toBeNull()
+  })
+
+  it("leaves Undo and Redo out of a generated ribbon while its first group draws them, and keeps them in the menu", () => {
     const rows = ['undo', 'redo', 'paste'].map((id) => ({ path: ['Edit'], label: id, command: `edit.${id}` }))
     render(frame(fakeEditor({ display: 'classic' }), catalogTabs(rows)))
     expect(document.querySelector('.kui-ribbon-panel [data-testid="k-cmd-edit.undo"], .kui-ribbon-panel [data-testid="k-cmd-edit.redo"]')).toBeNull()
     expect(document.querySelector('.kui-ribbon-panel [data-testid="k-cmd-edit.paste"]')).not.toBeNull()
     expect(byTestId('k-undo')).not.toBeNull()
+    expect(byTestId('k-undo')?.closest('.kui-ribbon-panel [data-ribbon-group="history"]')).not.toBeNull()
     act(() => roots.pop()?.unmount())
     render(frame(fakeEditor({ display: 'menus' }), catalogTabs(rows)))
     click(byTestId('k-menu-Edit'))
@@ -206,15 +256,24 @@ describe('EditorFrame tabs', () => {
   })
 
   it("draws a kit's before action without an icon of its own with a command icon in the ribbon, and none in the menu", () => {
+    // File is a menu in both modes, so the ribbon's case is another menu tab's (Insert).
     const onSelect = vi.fn()
-    const tabs = catalogTabs([{ path: ['File'], label: 'Export', command: 'file.export' }], { before: { File: [{ label: 'Download', onSelect, testId: 'k-download' }] } })
+    const tabs = catalogTabs([{ path: ['Insert'], label: 'Paste', command: 'edit.paste' }], { before: { Insert: [{ label: 'Download', onSelect, testId: 'k-download' }] } })
     render(frame(fakeEditor({ display: 'classic' }), tabs))
     expect(byTestId('k-download')?.querySelector('svg')).not.toBeNull()
     click(byTestId('k-download'))
     expect(onSelect).toHaveBeenCalled()
     act(() => roots.pop()?.unmount())
     render(frame(fakeEditor({ display: 'menus' }), tabs))
-    click(byTestId('k-menu-File'))
+    click(byTestId('k-menu-Insert'))
+    expect(byTestId('k-download')).not.toBeNull()
+    expect(document.querySelector('.kui-popover [data-testid="k-download"] svg')).toBeNull()
+    act(() => roots.pop()?.unmount())
+    // File's before action, in Classic's File menu: no icon either.
+    const file = catalogTabs([{ path: ['File'], label: 'Export', command: 'file.export' }], { before: { File: [{ label: 'Download', onSelect, testId: 'k-download' }] } })
+    render(frame(fakeEditor({ display: 'classic' }), file))
+    click(byTestId('ribbon-tab-File'))
+    expect(byTestId('k-download')).not.toBeNull()
     expect(document.querySelector('.kui-popover [data-testid="k-download"] svg')).toBeNull()
   })
 
@@ -377,7 +436,7 @@ describe('EditorFrame touch and the shown mode', () => {
       </KitEditorProvider>,
     )
     expect(seen.at(-1)).toBe('classic')
-    click(byTestId('k-mode'))
+    click(byTestId('k-more'))
     click(byTestId('k-mode-menus'))
     expect(app().dataset.mode).toBe('menus')
     expect(seen.at(-1)).toBe('menus')
@@ -477,9 +536,12 @@ describe('EditorFrame display mode fit', () => {
     expect(ribbonFitSteps(2)).toBe(5)
   })
 
-  /** A ribbon panel and frame `room` wide: each group drawn whole needs 500 px, a collapsed one 380. */
+  /**
+   * A ribbon panel and frame `room` wide: each group drawn whole needs 500 px, a collapsed one 380;
+   * Undo and Redo, the first group (`HistoryGroup`), always 60.
+   */
   function ribbonRoom(room: number) {
-    const needed = (panel: HTMLElement) => [...panel.querySelectorAll('[data-ribbon-group]')].reduce((sum, group) => sum + (group.classList.contains('kui-ribbon-group-collapsed') ? 380 : 500), 0)
+    const needed = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>('[data-ribbon-group]')].reduce((sum, group) => sum + (group.dataset.ribbonGroup === 'history' ? HISTORY : group.classList.contains('kui-ribbon-group-collapsed') ? 380 : 500), 0)
     const spies = [
       vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
         return this.classList.contains('kui-ribbon-panel') ? Math.max(room, needed(this)) : 0
@@ -496,10 +558,10 @@ describe('EditorFrame display mode fit', () => {
 
   it('keeps Classic where its ribbon fits once groups collapse, and steps down only when even collapsed it does not', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-    let restore = ribbonRoom(900)
+    let restore = ribbonRoom(900 + HISTORY)
     try {
       render(frame(fakeEditor({ display: 'classic' }), [HOME, VIEW], { defaultTab: 'home' }))
-      resizeFrame(900)
+      resizeFrame(900 + HISTORY)
       expect(app().dataset.mode).toBe('classic')
       expect(byTestId('kui-ribbon-collapsed-Font')).not.toBeNull()
       expect(document.querySelector('[data-ribbon-group="Clipboard"]')?.classList.contains('kui-ribbon-group-collapsed')).toBe(false)
@@ -507,9 +569,9 @@ describe('EditorFrame display mode fit', () => {
       expect(byTestId('kui-ribbon-collapsed-panel-Font')?.querySelector('[data-testid="k-cmd-x"]')).not.toBeNull()
       act(() => roots.pop()?.unmount())
       restore()
-      restore = ribbonRoom(740)
+      restore = ribbonRoom(740 + HISTORY)
       render(frame(fakeEditor({ display: 'classic' }), [HOME, VIEW], { defaultTab: 'home' }))
-      resizeFrame(740)
+      resizeFrame(740 + HISTORY)
       expect(app().dataset.chosenMode).toBe('classic')
       expect(app().dataset.mode).toBe('menus')
     } finally {
@@ -519,15 +581,15 @@ describe('EditorFrame display mode fit', () => {
 
   it("gives a menu tab's generated groups their first row's icon, which a collapsed group shows", () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-    // Two groups: 1000 px whole, 760 collapsed; the ribbon has 800.
-    const restore = ribbonRoom(800)
+    // Two groups: 1000 px whole, 760 collapsed, and Undo and Redo; the ribbon has 800 besides those.
+    const restore = ribbonRoom(800 + HISTORY)
     try {
       render(frame(fakeEditor({ display: 'classic' }), catalogTabs([
         { path: ['Edit'], label: 'Paste', command: 'edit.paste' },
         ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ path: ['Edit'], label: id, command: `edit.${id}` })),
         { path: ['Edit', 'More'], label: 'Special', command: 'edit.special' },
       ])))
-      resizeFrame(800)
+      resizeFrame(800 + HISTORY)
       expect(app().dataset.mode).toBe('classic')
       // The group's own icon, then the chevron.
       expect(byTestId('kui-ribbon-collapsed-menu:Edit/More')?.querySelectorAll('svg').length).toBe(2)
@@ -538,10 +600,11 @@ describe('EditorFrame display mode fit', () => {
 
   it('starts the ribbon again from whole when its groups change size by anything but its own steps (the styles arriving)', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-    // Unstyled, a group drawn whole is 600 px and a collapsed one 380; styled, 300 and 200.
+    // Unstyled, a group drawn whole is 600 px and a collapsed one 380; styled, 300 and 200. Undo and Redo take 60.
     let whole = 600
     const collapsed = () => (whole === 600 ? 380 : 200)
-    const needed = (panel: HTMLElement) => [...panel.querySelectorAll('[data-ribbon-group]')].reduce((sum, group) => sum + (group.classList.contains('kui-ribbon-group-collapsed') ? collapsed() : whole), 0)
+    const width = (group: HTMLElement) => (group.dataset.ribbonGroup === 'history' ? HISTORY : group.classList.contains('kui-ribbon-group-collapsed') ? collapsed() : whole)
+    const needed = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>('[data-ribbon-group]')].reduce((sum, group) => sum + width(group), 0)
     const spies = [
       vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
         return this.classList.contains('kui-ribbon-panel') ? Math.max(900, needed(this)) : 0
@@ -554,7 +617,7 @@ describe('EditorFrame display mode fit', () => {
       }),
       vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
         if (!this.hasAttribute('data-ribbon-group')) return 0
-        return this.classList.contains('kui-ribbon-group-collapsed') ? collapsed() : whole
+        return width(this)
       }),
     ]
     try {
@@ -580,12 +643,16 @@ describe('EditorFrame display mode fit', () => {
     ])
     render(frame(fakeEditor({ display: 'classic' }), tabs))
     expect(byTestId('ribbon-tab-Edit')?.getAttribute('aria-selected')).toBe('true')
-    expect(byTestId('ribbon-tab-File')?.getAttribute('aria-selected')).toBe('false')
+    // File is not a tab to select in Classic: it opens the File menu.
+    expect(byTestId('ribbon-tab-File')?.getAttribute('aria-selected')).toBeNull()
+    expect(byTestId('ribbon-tab-File')?.getAttribute('aria-haspopup')).toBe('menu')
+    expect(document.querySelector('.kui-ribbon-panel [data-kit-ui-id="menu:File"]')).toBeNull()
   })
 
   it('shows Menus and no mode control in a frame without tabs, where both modes draw the same', () => {
     render(frame(fakeEditor({ display: 'classic' }), []))
     expect(app().dataset.mode).toBe('menus')
+    click(byTestId('k-more'))
     expect(byTestId('k-mode')).toBeNull()
     expect(document.querySelector('.kui-mode-button, [data-kit-ui-id="action:mode"]')).toBeNull()
   })

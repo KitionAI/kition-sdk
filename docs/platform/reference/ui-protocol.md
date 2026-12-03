@@ -1328,6 +1328,12 @@ permissions, so the same kit behaves as a native part of every host.
 | `access.request` | `{ perm: "edit" \| "comment" }` | `{ requested }` |
 | `editor.close` | `{}` | `{ closed }` |
 | `comment.create` | `{ anchor, text? }` | `{ thread \| null }`, the host's thread id |
+| `file.new` | `{}` | `{ done }`: the host's new-document flow (File ▸ New) |
+| `file.open` | `{}` | `{ done }`: the host's open dialog or quick open (File ▸ Open…) |
+| `file.move` | `{}` | `{ done }`: the host asks where and moves the document (File ▸ Move to…) |
+| `file.reveal` | `{}` | `{ done }`: the document in the system's file manager (File ▸ Show in Finder) |
+| `file.history` | `{}` | `{ done }`: the host's version history of the document (File ▸ Version History) |
+| `file.delete` | `{}` | `{ done }`: the host confirms, deletes the document and closes its editor (File ▸ Delete) |
 
 - **UI-V1** A host lists each service it serves as the capability
   `service:<id>`. A kit sends `host/service` only for a listed service and
@@ -1342,14 +1348,15 @@ permissions, so the same kit behaves as a native part of every host.
 - **UI-V4** A host offers (`service:<id>`) and serves a service only when the
   document's permissions allow it: `comment.create`, `people.mention` and
   `people.notify` need comment rights (not `readOnly`, or
-  `document.comments.canComment`); `file.pick`, `image.insert` and
-  `file.rename` need edit rights; `file.saveAs` needs `download` or `export`;
-  `share.open` needs `share`; `access.request` and `editor.close` need
-  nothing. `@kition/sdk/protocol`'s `serviceAllowed` is the rule, and
+  `document.comments.canComment`); `file.pick`, `image.insert`,
+  `file.rename`, `file.move` and `file.delete` need edit rights; `file.saveAs`
+  needs `download` or `export`; `share.open` needs `share`; `access.request`,
+  `editor.close`, `file.new`, `file.open`, `file.reveal` and `file.history`
+  need nothing. `@kition/sdk/protocol`'s `serviceAllowed` is the rule, and
   `mountKit` applies it to the capabilities it lists and to every request.
 - **UI-V5** A host treats every service request as unsolicited, whatever the
-  kit says about a gesture: it confirms `file.rename` and `file.saveAs` in its
-  own dialog (the kit's `name` is a suggestion), sends `people.notify` only
+  kit says about a gesture: it confirms `file.rename`, `file.saveAs` and `file.delete`
+  in its own dialog (the kit's `name` is a suggestion), sends `people.notify` only
   after the person confirms it or as part of a comment they posted, and
   rate-limits `people.mention` and `people.notify` per person.
 - **UI-V6** Ids, quotes, labels, comment text and messages are plain text: a

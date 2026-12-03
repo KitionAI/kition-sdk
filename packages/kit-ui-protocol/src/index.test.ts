@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { serviceAllowed, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isGeneratePurpose, linkPathFrom, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, serviceAllowed, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isGeneratePurpose, linkPathFrom, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -168,6 +168,15 @@ describe('host services and comment anchors (D4)', () => {
     expect(parseServiceParams({ service: 'window.open', params: {} })).toBeNull()
     expect(parseServiceParams({ service: 'comment.create', params: { anchor: { ids: ['p'] }, text: 'hi' } })).not.toBeNull()
   })
+
+  it("takes no params for the File menu's host services, dropping whatever is sent (CM-S1)", () => {
+    for (const service of ['file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete']) {
+      expect(HOST_SERVICES, service).toContain(service)
+      expect(parseServiceParams({ service, params: {} }), service).toEqual({ service, params: {} })
+      expect(parseServiceParams({ service, params: { path: '/etc/passwd', anything: 1 } }), service).toEqual({ service, params: {} })
+    }
+    expect(parseServiceParams({ service: 'file.copy', params: {} })).toBeNull()
+  })
 })
 
 describe('host services and the document`s permissions (UI-V3, UI-V4)', () => {
@@ -184,6 +193,16 @@ describe('host services and the document`s permissions (UI-V3, UI-V4)', () => {
     expect(serviceAllowed('share.open', commenter)).toBe(true)
     expect(serviceAllowed('file.rename', editor)).toBe(true)
     expect(serviceAllowed('share.open', editor)).toBe(true)
+  })
+
+  it("allows File's Move and Delete with edit rights only, and New, Open, Show and Version History to anyone (CM-S1)", () => {
+    const viewer = { readOnly: true, permissions: { download: false, export: false, share: false } }
+    const commenter = { readOnly: true, comments: { canComment: true }, permissions: { download: true, export: true, share: true } }
+    const editor = { readOnly: false }
+    const files = ['file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete'] as const
+    expect(files.filter((id) => serviceAllowed(id, viewer))).toEqual(['file.new', 'file.open', 'file.reveal', 'file.history'])
+    expect(files.filter((id) => serviceAllowed(id, commenter))).toEqual(['file.new', 'file.open', 'file.reveal', 'file.history'])
+    expect(files.filter((id) => serviceAllowed(id, editor))).toEqual([...files])
   })
 
   it('refuses control and bidirectional formatting characters in what hosts show', () => {

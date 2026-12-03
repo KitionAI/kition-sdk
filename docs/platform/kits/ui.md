@@ -100,8 +100,8 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
   version only after the worker answered, so an edit made while it waits is still sent.
   `@kition/sdk/editor`'s `WorkerRelay` does this; kits SHOULD use it rather than their own.
 
-- **U10b** *Kit-owned undo.* The frame's Undo and Redo (top bar, Edit menu,
-  shortcuts) show and run the engine's history unless the kit gives its own: a kit whose
+- **U10b** *Kit-owned undo.* The frame's Undo and Redo (Edit menu, shortcuts,
+  the first group of Classic's ribbon) show and run the engine's history unless the kit gives its own: a kit whose
   steps live in more than its engine (a page replica next to the engine's, U10a) passes
   `useKitEditorState`'s `history` option (`KitHistory`: `canUndo`, `canRedo`, `undo`,
   `redo`, `subscribe`), and the frame runs that history under the host's configuration
@@ -138,9 +138,9 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
 The actions every kit shares ([`KitCommon 1.0`](../sets/common.md)) are drawn by Tessera's
 components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog of its own.
 
-- **U11** *File output.* `EditorFrame` shows the export button (`file-output`, "Export…") in the
-  top bar when the manifest has `exports`, opens the export dialog on Mod+Shift+E and when
-  `file.export` runs without parameters (the File menu's row), and prints on Mod+P when the
+- **U11** *File output.* `EditorFrame` offers File ▸ Export (one row per format of the manifest's
+  `exports` then More Export Options…, or "Export…" for one; KitCommon CM-S1, CM-F9; no button in the top bar), opens the
+  export dialog on Mod+Shift+E and when `file.export` runs without parameters, and prints on Mod+P when the
   engine has `file.print` and the host prints. The kit passes its manifest's `exports` (and
   `agent.export.data`) to `connectHost`, and its scopes, preview and field overrides to the frame:
 
@@ -359,7 +359,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   - Print (CM-F15): a `file.print` with parameters besides `path` asks for them first (`pages` and
     `copies` first), then prints.
   - A kit whose tabs are all menus (a File menu alone, Table's) and that declares no
-    `ui.display` opens in Menus with no command area and no mode button: pass
+    `ui.display` opens in Menus with no command area and no display mode rows in More: pass
     `tabs={[fileTab(editor)]}`. The mode smoke checks this layout even when the host requests Classic.
   - `fileTab(editor, { own })` is the File menu tab: id `File` (Kit UI id `menu:File` in every
     locale), the shared label; `own` rows may be submenus (`{ label, rows }`).

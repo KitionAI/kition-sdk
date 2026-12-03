@@ -9,6 +9,7 @@ import { useUi, warnUndeclared } from '../uiContext'
 import { buttonsAt, uiState, type UiConfig } from '../uiConfig'
 import { KIT_COMMAND_PREFIX, catalogRowId, type MenuRow } from '../uiCatalog'
 import { catalogMenuTree, type CatalogNode } from '../catalogMenus'
+import { commandIcon } from '../toolIcons'
 import type { FrameTab, MenuTree } from './menus'
 
 /**
@@ -25,8 +26,9 @@ function KitRow({ row, checked, onKitCommand }: { row: MenuRow; checked?: boolea
   return <MenuItem label={phrase(row.label)} shortcut={row.shortcut} disabled={state.disabled} checked={checked} onSelect={() => !state.denied && onKitCommand?.(row.command)} testId={`${testId}-${id.replace(':', '-')}`} uiId={id} />
 }
 
-export function Nodes({ nodes, checked, onKitCommand, onCommand }: { nodes: readonly CatalogNode[]; checked?: MenuTree['checked']; onKitCommand?: (command: string) => void; onCommand?: (command: string) => void }) {
-  const { phrase } = useKitEditor()
+/** `icons`: each engine row shows its command's icon (the File menu, whose rows all have one). */
+export function Nodes({ nodes, checked, onKitCommand, onCommand, icons }: { nodes: readonly CatalogNode[]; checked?: MenuTree['checked']; onKitCommand?: (command: string) => void; onCommand?: (command: string) => void; icons?: boolean }) {
+  const { phrase, byId } = useKitEditor()
   return (
     <>
       {nodes.map((node, index) => {
@@ -34,7 +36,7 @@ export function Nodes({ nodes, checked, onKitCommand, onCommand }: { nodes: read
         if (node.kind === 'submenu')
           return (
             <SubMenu key={`menu:${node.path}`} label={node.label} path={node.path}>
-              <Nodes nodes={node.children} checked={checked} onKitCommand={onKitCommand} onCommand={onCommand} />
+              <Nodes nodes={node.children} checked={checked} onKitCommand={onKitCommand} onCommand={onCommand} icons={icons} />
             </SubMenu>
           )
         const { row } = node
@@ -42,7 +44,7 @@ export function Nodes({ nodes, checked, onKitCommand, onCommand }: { nodes: read
         if (row.command.startsWith(KIT_COMMAND_PREFIX)) return <KitRow key={key} row={row} checked={checked?.(row.command)} onKitCommand={onKitCommand} />
         // A row the engine lacks is drawn disabled (`enabled` is false for a command it does not
         // know); a read-only document leaves it out (`useVisibleMenus`).
-        return <CommandItem key={key} command={row.command} path={row.path} label={phrase(row.label)} shortcut={row.shortcut ?? undefined} checked={checked?.(row.command)} onRun={onCommand} />
+        return <CommandItem key={key} command={row.command} path={row.path} label={phrase(row.label)} icon={icons ? commandIcon(byId.get(row.command) ?? { id: row.command, title: row.label }) : undefined} shortcut={row.shortcut ?? undefined} checked={checked?.(row.command)} onRun={onCommand} />
       })}
     </>
   )

@@ -303,6 +303,26 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     commonFind: 'Find…',
     commonReplace: 'Replace…',
     commonNewFromTemplate: 'New from Template…',
+    // The File menu's host rows and status (CM-S1).
+    fileNew: 'New',
+    fileNewDocument: 'New Document',
+    fileOpen: 'Open…',
+    fileShare: 'Share…',
+    fileRename: 'Rename…',
+    fileMove: 'Move to…',
+    fileRevealMac: 'Show in Finder',
+    fileRevealOther: 'Show in File Explorer',
+    fileHistory: 'Version History',
+    fileDelete: 'Delete',
+    fileExportMenu: 'Export',
+    fileExportAs: '{format}…',
+    fileExportMore: 'More Export Options…',
+    fileSavedIn: 'Saved to {folder}',
+    fileSavedHere: 'All changes saved',
+    fileUnsaved: 'Unsaved changes',
+    fileSaving: 'Saving…',
+    statusSaved: 'Saved',
+    statusSaving: 'Saving…',
     commonImport: 'Import…',
     commonPlace: 'Place…',
     exported: 'Exported {name}',
@@ -608,6 +628,25 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     commonFind: '查找…',
     commonReplace: '替换…',
     commonNewFromTemplate: '从模板新建…',
+    fileNew: '新建',
+    fileNewDocument: '新建文档',
+    fileOpen: '打开…',
+    fileShare: '共享…',
+    fileRename: '重命名…',
+    fileMove: '移动到…',
+    fileRevealMac: '在访达中显示',
+    fileRevealOther: '在文件资源管理器中显示',
+    fileHistory: '版本历史记录',
+    fileDelete: '删除',
+    fileExportMenu: '导出',
+    fileExportAs: '{format}…',
+    fileExportMore: '更多导出选项…',
+    fileSavedIn: '已保存到 {folder}',
+    fileSavedHere: '所有更改已保存',
+    fileUnsaved: '有未保存的更改',
+    fileSaving: '正在保存…',
+    statusSaved: '已保存',
+    statusSaving: '正在保存…',
     commonImport: '导入…',
     commonPlace: '置入…',
     exported: '已导出 {name}',
@@ -1610,14 +1649,22 @@ export function useHistoryState() {
   return { undo: one('undo', 'edit.undo', editor.canUndo), redo: one('redo', 'edit.redo', editor.canRedo), readOnly, commenting }
 }
 
-/** The host's buttons, Undo, Redo, Ask Agent (when the host has an agent), the mode button, Save, and More (Customize). @internal */
+/**
+ * The top bar's document actions, quiet to loud: the kit's own (comments), the host's buttons, the
+ * save state (Saved, Saving…, or Save while there are unsaved changes), Ask Agent (when the host has
+ * an agent), and More (the display mode, Customize, the kit's rows). Undo and Redo are not here:
+ * they are in the Edit menu, on their keys, and first in Classic's ribbon (`HistoryGroup`).
+ * @internal
+ */
 export function DocumentActions({ before, mode, more }: { before?: ReactNode; mode?: ReactNode; more?: ReactNode }) {
   const editor = useKitEditor()
   const ui = useUi()
   const { session, host, t, testId } = editor
   const { dirty } = session
   const state = (id: string) => ui.state(`action:${id}`)
-  const { undo, redo, readOnly, commenting } = useHistoryState()
+  const { readOnly, commenting } = useHistoryState()
+  const agent = host.init.capabilities.includes('agent') && !state('agent').hidden
+  const save = !state('save').hidden && !readOnly
   return (
     <>
       {before}
@@ -1627,28 +1674,48 @@ export function DocumentActions({ before, mode, more }: { before?: ReactNode; mo
           {t(commenting ? 'commentOnly' : 'viewOnly')}
         </span>
       ) : null}
-      {undo.hidden ? null : <IconButton icon={Undo2} label={t('undo')} disabled={undo.disabled} onClick={() => void editor.run('edit.undo', {})} data-testid={`${testId}-undo`} data-kit-ui-id="action:undo" />}
-      {redo.hidden ? null : <IconButton icon={Redo2} label={t('redo')} disabled={redo.disabled} onClick={() => void editor.run('edit.redo', {})} data-testid={`${testId}-redo`} data-kit-ui-id="action:redo" />}
-      {host.init.capabilities.includes('agent') && !state('agent').hidden ? (
-        <Button variant="ghost" disabled={state('agent').disabled} onClick={() => void host.openAgent()} data-testid={`${testId}-ask-agent`} data-kit-ui-id="action:agent">
+      {save || agent ? <span className="kui-action-separator" aria-hidden="true" /> : null}
+      {save && (!dirty || session.saving) ? (
+        <span className="kui-save-state" role="status" data-state={session.saving ? 'saving' : 'saved'} data-testid={`${testId}-save-state`}>
+          <span className="kui-save-dot" aria-hidden="true" />
+          {t(session.saving ? 'statusSaving' : 'statusSaved')}
+        </span>
+      ) : null}
+      {save && dirty && !session.saving ? (
+        <Button variant="ghost" className="kui-save-button" disabled={state('save').disabled} onClick={() => void editor.save()} data-testid={`${testId}-save`} data-kit-ui-id="action:save">
+          <Save size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          {t('save')}
+        </Button>
+      ) : null}
+      {agent ? (
+        <Button variant="ghost" className="kui-agent-button" disabled={state('agent').disabled} onClick={() => void host.openAgent()} data-testid={`${testId}-ask-agent`} data-kit-ui-id="action:agent">
           <Sparkles size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
           {t('askAgent')}
         </Button>
       ) : null}
-      {mode}
-      {state('save').hidden || readOnly ? null : (
-        <Button variant="primary" disabled={!dirty || session.saving || state('save').disabled} onClick={() => void editor.save()} data-testid={`${testId}-save`} data-kit-ui-id="action:save">
-          <Save size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          {t('save')}
-        </Button>
-      )}
-      {(ui.openCustomize || more) && !state('more').hidden ? (
+      {(ui.openCustomize || more || mode) && !state('more').hidden ? (
         <MenuButton align="end" trigger={({ toggle, open }) => <IconButton icon={MoreHorizontal} label={t('more')} pressed={open} disabled={state('more').disabled} onClick={toggle} data-testid={`${testId}-more`} data-kit-ui-id="action:more" />}>
+          {mode}
+          {mode && (more || ui.openCustomize) ? <MenuSeparator /> : null}
           {more}
           {ui.openCustomize ? <MenuItem label={t('customize')} onSelect={() => ui.openCustomize?.()} testId={`${testId}-customize`} uiId="action:more" /> : null}
         </MenuButton>
       ) : null}
     </>
+  )
+}
+
+/** Undo and Redo, the first group of Classic's ribbon (as Office's). @internal */
+export function HistoryGroup() {
+  const editor = useKitEditor()
+  const { t, testId } = editor
+  const { undo, redo } = useHistoryState()
+  if (undo.hidden && redo.hidden) return null
+  return (
+    <div className="kui-history-group" data-ribbon-group="history">
+      {undo.hidden ? null : <IconButton icon={Undo2} label={t('undo')} disabled={undo.disabled} onClick={() => void editor.run('edit.undo', {})} data-testid={`${testId}-undo`} data-kit-ui-id="action:undo" />}
+      {redo.hidden ? null : <IconButton icon={Redo2} label={t('redo')} disabled={redo.disabled} onClick={() => void editor.run('edit.redo', {})} data-testid={`${testId}-redo`} data-kit-ui-id="action:redo" />}
+    </div>
   )
 }
 
@@ -2038,7 +2105,7 @@ export function commandMenuTree(commands: readonly KitCommand[], order: readonly
  * that is not a menu bar's (a panel menu's Font Size) names its own `uiId` (and `testId`), which
  * also places the host's buttons.
  */
-export function SubMenu({ label, path, children, uiId, testId }: { label: string; path: string; children: ReactNode; uiId?: string; testId?: string }) {
+export function SubMenu({ label, path, children, uiId, testId, icon: Icon }: { label: string; path: string; children: ReactNode; uiId?: string; testId?: string; icon?: IconComponent }) {
   const id = uiId ?? `menu:${path}`
   const { phrase } = useKitEditor()
   const row = useRef<HTMLDivElement>(null)
@@ -2114,7 +2181,7 @@ export function SubMenu({ label, path, children, uiId, testId }: { label: string
           open()
         }}
       >
-        <span style={{ width: 15 }} />
+        {Icon ? <Icon size={15} strokeWidth={ICON_STROKE} aria-hidden="true" /> : <span style={{ width: 15 }} />}
         <span>{phrase(label)}</span>
         <ChevronRight size={13} strokeWidth={ICON_STROKE} aria-hidden="true" style={{ marginLeft: 'auto', opacity: 0.6 }} />
       </div>

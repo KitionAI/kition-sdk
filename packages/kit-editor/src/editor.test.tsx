@@ -159,11 +159,49 @@ describe('DocumentActions', () => {
     expect(editor.save).not.toHaveBeenCalled()
   })
 
-  it('Undo follows its command: hidden with its menu, disabled with the command', () => {
-    render(app(fakeEditor(store({ hide: ['menu:Edit'] })), null))
+  it('shows the save state while saved or saving, and the Save button only while there are unsaved changes', () => {
+    const saved = fakeEditor(store())
+    Object.assign(saved.session, { dirty: false })
+    render(app(saved, null))
+    expect(byTestId('k-save')).toBeNull()
+    expect([byTestId('k-save-state')?.dataset.state, byTestId('k-save-state')?.textContent, byTestId('k-save-state')?.getAttribute('role')]).toEqual(['saved', 'statusSaved', 'status'])
+    act(() => roots.pop()?.unmount())
+    const saving = fakeEditor(store())
+    Object.assign(saving.session, { dirty: true, saving: true })
+    render(app(saving, null))
+    expect(byTestId('k-save')).toBeNull()
+    expect([byTestId('k-save-state')?.dataset.state, byTestId('k-save-state')?.textContent]).toEqual(['saving', 'statusSaving'])
+    act(() => roots.pop()?.unmount())
+    const unsaved = fakeEditor(store())
+    render(app(unsaved, null))
+    expect(byTestId('k-save-state')).toBeNull()
+    expect((byTestId('k-save') as HTMLButtonElement).disabled).toBe(false)
+    click(byTestId('k-save'))
+    expect(unsaved.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('orders the top bar quiet to loud: host buttons, a separator, the save state, Ask Agent, More; no Undo, Redo, Export or mode button', () => {
+    const editor = fakeEditor(store({ add: [{ id: 'keep', place: 'action', label: { 'en-US': 'Keep' } }] }, async () => undefined), COMMANDS, {}, 'menus')
+    Object.assign(editor.host.init, { capabilities: ['agent'] })
+    render(app(editor, null, null, commandMenuTabs(COMMANDS, { order: ['Edit', 'Help'] })))
+    const end = document.querySelector('.kui-ribbon-end')!
+    const order = [...end.querySelectorAll('[data-kit-ui-id="host:keep"], .kui-action-separator, [data-testid="k-save"], [data-testid="k-save-state"], [data-testid="k-ask-agent"], [data-testid="k-more"]')].map((element) => element.getAttribute('data-testid') ?? element.getAttribute('data-kit-ui-id') ?? element.className)
+    expect(order).toEqual(['host:keep', 'kui-action-separator', 'k-save', 'k-ask-agent', 'k-more'])
+    for (const id of ['k-undo', 'k-redo', 'k-export']) expect(end.querySelector(`[data-testid="${id}"]`), id).toBeNull()
+    expect(end.querySelector('.kui-mode-button, [data-kit-ui-id="action:mode"]')).toBeNull()
+    // Menus has no ribbon: Undo and Redo are the Edit menu's rows.
+    expect(byTestId('k-undo')).toBeNull()
+    click(byTestId('k-menu-Edit'))
+    expect(document.querySelector('.kui-popover [data-kit-ui-id="command:edit.undo"]')).not.toBeNull()
+  })
+
+  it("Undo follows its command: hidden with its menu, disabled with the command (Classic's first ribbon group)", () => {
+    const tabs = commandMenuTabs(COMMANDS, { order: ['Edit', 'Help'] })
+    render(app(fakeEditor(store({ hide: ['menu:Edit'] }), COMMANDS, {}, 'classic'), null, null, tabs))
+    expect(document.querySelector('.kui-ribbon-panel')).not.toBeNull()
     expect(byTestId('k-undo')).toBeNull()
     act(() => roots.pop()?.unmount())
-    render(app(fakeEditor(store({ disable: ['command:edit.undo'] })), null))
+    render(app(fakeEditor(store({ disable: ['command:edit.undo'] }), COMMANDS, {}, 'classic'), null, null, tabs))
     expect((byTestId('k-undo') as HTMLButtonElement).disabled).toBe(true)
   })
 })
@@ -1033,13 +1071,15 @@ describe('a kit’s own undo history (KitEditorOptions.history)', () => {
       editedBy: null,
       run,
     } as unknown as KitSession<unknown>
-    const host = { ui, kit: { id: 'kit.test', version: '1' }, display: 'menus', init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: {}, peer: { handle() {} } } as unknown as HostConnection
+    // Classic, whose first ribbon group is Undo and Redo.
+    const host = { ui, kit: { id: 'kit.test', version: '1' }, display: 'classic', init: { locale: 'en-US', capabilities: [], document: { path: 'a' } }, declaration: {}, peer: { handle() {} } } as unknown as HostConnection
+    const tabs: FrameTab[] = [{ id: 'home', label: 'Home', ribbon: <span /> }]
     let editor!: KitEditor
     function Probe() {
       editor = useKitEditorState(session, host, (key) => key, 'k', undefined, undefined, { history })
       return (
         <KitEditorProvider editor={editor}>
-          <EditorFrame tabs={[]}>{null}</EditorFrame>
+          <EditorFrame tabs={tabs}>{null}</EditorFrame>
         </KitEditorProvider>
       )
     }

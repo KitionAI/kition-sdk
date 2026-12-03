@@ -530,6 +530,20 @@ export function startDevHost(options: DevHostOptions = {}) {
         ui: current(),
         liveEditing: servesLive,
         handlers: {
+          // `?file-services=1`: Kition Desktop's File rows (CM-S1; no version history or sharing, which Kition One serves). Each only says in the status what a host would do.
+          ...(new URLSearchParams(location.search).get('file-services') === '1'
+            ? {
+                services: Object.fromEntries(
+                  (['file.new', 'file.open', 'file.move', 'file.reveal', 'file.delete', 'file.rename'] as const).map((id) => [
+                    id,
+                    () => {
+                      status.textContent = `host service ${id}`
+                      return id === 'file.rename' ? { name: null } : { done: true }
+                    },
+                  ]),
+                ),
+              }
+            : {}),
           read: ({ path: wanted, offset, length }) => {
             const found = files.get(wanted)
             if (!found) throw new Error(`${wanted} is not in the workspace`)

@@ -1,39 +1,33 @@
 /**
- * The display mode button (`action:mode`): the chosen mode's icon, marked when the frame stepped
- * down to fit; its menu lists the allowed modes, the chosen one checked. A menu rather than a
- * toggle: its rows name both modes, and while Classic is chosen but Menus shows to fit, the button
- * still says which mode is chosen. A frame without tabs draws the same in both modes and shows no
- * button.
+ * The display modes (`action:mode`) as rows of the top bar's More menu: each allowed mode, the
+ * chosen one checked. A frame without tabs draws the same in both modes and shows no rows.
  */
 import { MenuIcon as Menu, PanelTopIcon as PanelTop, type IconComponent } from '@kition/tessera/icons/react'
+import { MenuItem } from '@kition/tessera/ui'
 import { useKitEditor } from '../editor'
-import { ICON_STROKE, MenuButton, MenuItem } from '@kition/tessera/ui'
 import { useUi } from '../uiContext'
 import type { DisplayMode } from './modes'
 import type { DisplayModeState } from './useFrameLayout'
 
 const MODE_ICONS: Record<DisplayMode, IconComponent> = { menus: Menu, classic: PanelTop }
 
-export function ModeButton({ display, shown }: { display: DisplayModeState; shown: DisplayMode }) {
+/**
+ * The display modes as rows of the top bar's More menu (`action:mode`): each allowed mode, the
+ * chosen one checked; while the frame steps down to fit, the row of the mode shown says so.
+ */
+export function ModeMenuItems({ display, shown }: { display: DisplayModeState; shown: DisplayMode }) {
   const { t, testId } = useKitEditor()
   const ui = useUi()
   const state = ui.state('action:mode')
   if (state.hidden || display.allowed.length < 2) return null
-  const Icon = MODE_ICONS[display.chosen]
-  const stepped = shown !== display.chosen
-  const label = stepped ? t('modeStepped', { mode: t(`mode_${display.chosen}`), shown: t(`mode_${shown}`) }) : t('modeButton', { mode: t(`mode_${display.chosen}`) })
   return (
-    <MenuButton
-      align="end"
-      trigger={({ toggle, open }) => (
-        <button type="button" className="kui-icon-button kui-mode-button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} data-stepped={stepped || undefined} disabled={state.disabled} onClick={toggle} data-testid={`${testId}-mode`} data-kit-ui-id="action:mode">
-          <Icon size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </button>
-      )}
-    >
+    <>
+      <div className="kui-menu-heading" role="presentation" data-testid={`${testId}-mode`} data-stepped={shown !== display.chosen || undefined}>
+        {t('modeMenu')}
+      </div>
       {display.allowed.map((mode) => (
-        <MenuItem key={mode} icon={MODE_ICONS[mode]} label={t(`mode_${mode}`)} checked={mode === display.chosen} onSelect={() => display.choose(mode)} testId={`${testId}-mode-${mode}`} uiId="action:mode" />
+        <MenuItem key={mode} icon={MODE_ICONS[mode]} label={t(`mode_${mode}`)} checked={mode === display.chosen} disabled={state.disabled} onSelect={() => display.choose(mode)} testId={`${testId}-mode-${mode}`} uiId="action:mode" />
       ))}
-    </MenuButton>
+    </>
   )
 }

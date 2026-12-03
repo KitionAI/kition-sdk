@@ -133,6 +133,9 @@ describe('runModeSmoke', () => {
     { mode: 'menus', extra: '', failures: 0 },
     { mode: 'classic', extra: '', failures: 5 },
     { mode: 'menus', extra: '<button class="kui-mode-button"></button>', failures: 5 },
+    // The display mode rows in the top bar's More menu (opened and closed again to count them).
+    { mode: 'menus', extra: '<button data-kit-ui-id="action:more" data-testid="k-more"></button><div class="kui-popover"><button data-testid="k-mode-menus"></button><button data-testid="k-mode-classic"></button></div>', failures: 5 },
+    { mode: 'menus', extra: '<button data-kit-ui-id="action:more" data-testid="k-more"></button><div class="kui-popover"><button data-testid="k-customize"></button></div>', failures: 0 },
     { mode: 'menus', extra: '<div class="kui-ribbon-body"></div>', failures: 5 },
   ])('checks a File-only fixture in every mode and width ($mode, $extra)', async ({ mode, extra, failures }) => {
     const { runModeSmoke } = await import('./modeSmoke.mjs')
@@ -157,7 +160,10 @@ describe('runModeSmoke', () => {
             if (!document.querySelector(selector)) throw new Error('no matching element')
           } }),
           count: async () => document.querySelectorAll(selector).length,
-          click: async () => { throw new Error(`unexpected click on ${selector}`) },
+          // Only More opens (to count its mode rows); the fixture has nothing else to click.
+          click: async () => {
+            if (!selector.includes('action:more')) throw new Error(`unexpected click on ${selector}`)
+          },
         }),
       })
       const context = page.context()

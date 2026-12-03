@@ -654,7 +654,7 @@ export type KitionHostActions = {
  * each service it serves as the capability `service:<id>`.
  */
 export const HOST_SERVICE_CAPABILITY_PREFIX = 'service:'
-export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create'] as const
+export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete'] as const
 export type KitHostService = (typeof HOST_SERVICES)[number]
 
 /** A person the host lets this person see (`people.mention`). */
@@ -672,6 +672,18 @@ export type KitHostServices = {
   'access.request': [{ perm: 'edit' | 'comment' }, { requested: boolean }]
   'editor.close': [Record<string, never>, { closed: boolean }]
   'comment.create': [{ anchor: KitCommentAnchor; text?: string }, { thread: string | null }]
+  /** File ▸ New: the host's new-document flow (CM-S1); `done` is false when the person cancelled. */
+  'file.new': [Record<string, never>, { done: boolean }]
+  /** File ▸ Open…: the host's open dialog or quick open (CM-S1). */
+  'file.open': [Record<string, never>, { done: boolean }]
+  /** File ▸ Move to…: the host asks where and moves the document (CM-S1). */
+  'file.move': [Record<string, never>, { done: boolean }]
+  /** File ▸ Show in Finder / Explorer: the host shows the document in the system's file manager (CM-S1). */
+  'file.reveal': [Record<string, never>, { done: boolean }]
+  /** File ▸ Version history: the host opens the document's history (CM-S1). */
+  'file.history': [Record<string, never>, { done: boolean }]
+  /** File ▸ Delete: the host confirms, deletes the document and closes the editor (CM-S1). */
+  'file.delete': [Record<string, never>, { done: boolean }]
 }
 export type KitServiceParams<S extends KitHostService = KitHostService> = { [K in S]: { service: K; params: KitHostServices[K][0] } }[S]
 export type KitServiceResult<S extends KitHostService = KitHostService> = KitHostServices[S][1]
@@ -683,7 +695,8 @@ export type KitServiceErrorReason = (typeof SERVICE_ERROR_REASONS)[number]
 /**
  * Which services a document's permissions allow (UI-V4): comments, mentions and notices need
  * comment rights, inserting and renaming need edit rights, save-as needs download or export,
- * sharing needs share; requesting access and closing need nothing.
+ * sharing needs share; moving and deleting the file need edit rights; requesting access,
+ * closing, and the host's new, open, reveal and history need nothing.
  */
 export function serviceAllowed(service: KitHostService, document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown }) {
   const edit = document.readOnly !== true
@@ -697,6 +710,8 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
     case 'file.pick':
     case 'image.insert':
     case 'file.rename':
+    case 'file.move':
+    case 'file.delete':
       return edit
     case 'file.saveAs':
       return take.download || take.export
@@ -704,6 +719,10 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
       return take.share
     case 'access.request':
     case 'editor.close':
+    case 'file.new':
+    case 'file.open':
+    case 'file.reveal':
+    case 'file.history':
       return true
   }
 }
@@ -819,6 +838,12 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
     }
     case 'share.open':
     case 'editor.close':
+    case 'file.new':
+    case 'file.open':
+    case 'file.move':
+    case 'file.reveal':
+    case 'file.history':
+    case 'file.delete':
       return { service, params: {} } as KitServiceParams
     case 'file.rename':
       return optionalString('name') ? ({ service, params } as KitServiceParams) : null

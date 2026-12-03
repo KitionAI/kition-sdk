@@ -192,10 +192,11 @@ shared editor without reading its source:
   the whole file only for a format that holds several pages); the chosen format's options; destination with an editable file name. A
   preview with the result's pixel size and byte size is on the left when the
   kit supplies one. The buttons are Cancel, then Export.
-- **CM-F9** There are two entries, both opening the same dialog: the row
-  "Export…" in the File menu (CM-S1), and the export button the editor frame
-  shows in the top bar when the manifest has `exports`. The shortcut is
-  Mod+Shift+E. A kit does not place export buttons of its own.
+- **CM-F9** The dialog has one entry, File ▸ Export (CM-S1): with several
+  formats, a row per format opens the dialog on that format and More Export
+  Options… opens it on the last values; with one format, the row "Export…".
+  The shortcut is Mod+Shift+E. The top bar has no export button, and a kit
+  does not place export buttons of its own.
 - **CM-F10** The dialog keeps the person's last values per kit and offers
   them next time.
 - **CM-F11** The destination is the document's folder unless the person
@@ -302,18 +303,24 @@ author, a time, a text, replies, and whether it is resolved.
 
 ## 6. Shell habits (CM-S)
 
-- **CM-S1** Every editor has a File menu (a File tab in a ribbon). Its rows
-  are in this order; a row the kit does not have is absent; rows of the kit's
-  own go only in the fourth group. New, Open, Save, Save As, Close and recent
-  files belong to the host.
+- **CM-S1** Every editor has a File menu (in Classic too it opens as a menu,
+  not a ribbon), ordered as Word's and Google Docs' are. A row the kit or the
+  host does not have is absent; rows of the kit's own go only in their group.
 
-| Group | Rows | Id |
+| Group | Rows | From |
 | --- | --- | --- |
-| New | New from Template… | `file.newFromTemplate` |
-| In | Import…, Place… | `file.import`, `file.place` |
-| Out | Save a Copy…, Export…, Print… | `file.saveCopy`, `file.export`, `file.print` |
-| The kit's own | For example a render queue, a package command | The kit's ids |
+| Status | Where the document is kept and whether it is saved ("Saved to {folder}", or "All changes saved" for a document at the top of its workspace; "Unsaved changes"; "Saving…") | the frame |
+| New | New (a submenu of New Document and New from Template… when there are both), Open… | host services `file.new`, `file.open`; `file.newFromTemplate` |
+| Out | Save a Copy…, Import…, Place…, Export ▸ (one row per format, then More Export Options…; a single format is one row "Export…"), Print… | `file.saveCopy`, `file.import`, `file.place`, `file.export`, `file.print` |
+| The file | Share…, Rename…, Move to…, Show in Finder (Show in File Explorer off a Mac), Version History, Delete | host services `share.open`, `file.rename`, `file.move`, `file.reveal`, `file.history`, `file.delete` |
+| The kit's own | For example a render queue, a package command, line endings | the kit's ids |
 | About the file | Properties… | `file.properties` |
+
+  Every row has an icon; Delete is drawn in the danger color. A host shows a
+  row of the file group only for what it really has: Kition Desktop has no
+  sharing and no version history, Kition One has both. Save and Save As
+  belong to the host and are never rows; the top bar shows the save state
+  (CM-S11).
 
 - **CM-S2** Zoom is `ZoomControl` at the right end of the status bar: zoom
   out, a slider, zoom in, and the percentage, which opens a menu (Fit, Fit
@@ -369,6 +376,15 @@ author, a time, a text, replies, and whether it is resolved.
   are on the left; properties and comments are on the right.
 - **CM-S10** "Properties…" opens `PropertiesDialog`: the facts of the file
   and the metadata a person may change, from `file.properties`.
+- **CM-S11** The top bar is one quiet tool surface on the document's own
+  surface (white), so a host's active tab above it runs into it. After the
+  menus or tabs, its right end holds, in order: the kit's actions (Comments),
+  the host's buttons, the save state, Ask Agent (when the host has an agent),
+  and More. Every control there is 28 px. The save state is "Saved" or
+  "Saving…" in quiet text; while there are unsaved changes, Save shows in its
+  place. Undo and Redo are not in the top bar: they are in the Edit menu, on
+  their keys, and the first group of Classic's ribbon. The display mode is
+  chosen in More, above Keyboard Shortcuts and Customize.
 
 ## 7. Words, icons and keys (CM-T)
 

@@ -1,8 +1,8 @@
 // A smoke test of a kit's editor in each display mode (kit-editor's EditorFrame), through the kit's
 // development host. For Menus and Classic it opens dev.html with only that mode allowed
 // (`?modes=<mode>`), checks the frame shows that mode, and reports page errors. With both allowed
-// (`?modes=menus,classic`) it then chooses Classic and Menus from the mode button's menu and checks
-// each shows. The kit passes Playwright's browser type and Vite's createServer (it has them
+// (`?modes=menus,classic`) it then chooses Classic and Menus from the mode rows of the top bar's More
+// menu and checks each shows. The kit passes Playwright's browser type and Vite's createServer (it has them
 // installed):
 //
 //   import { chromium, webkit } from 'playwright'
@@ -17,7 +17,7 @@
 //
 // An editor whose tabs come from the engine's commands draws them a moment after the file opens:
 // each step waits for the frame's tabs (up to 5 s) before reading the mode. An editor without tabs or with only menus and no declared display mode
-// shows Menus whatever mode is chosen, and no mode button; the smoke expects that of it.
+// shows Menus whatever mode is chosen, and no mode rows in More; the smoke expects that of it.
 //
 // Prints PASS or FAIL per step; sets a failing exit code when a step failed. Each page is watched
 // with watchPage (./watchPage.mjs): a crash, or a close the smoke did not make, prints the step
@@ -34,6 +34,19 @@ async function hasRibbonTabs(frame) {
   } catch {
     return false
   }
+}
+
+/** The top bar's More button (`action:more`), which holds the display mode rows. */
+const moreButton = (frame) => frame.locator('[data-kit-ui-id="action:more"][data-testid$="-more"]')
+
+/** The mode rows in the top bar's More menu: opens it, counts them, and closes it again. */
+async function modeRows(frame) {
+  const more = moreButton(frame)
+  if ((await more.count()) === 0) return 0
+  await more.click()
+  const rows = await frame.locator('.kui-popover [data-testid$="-mode-menus"], .kui-popover [data-testid$="-mode-classic"]').count()
+  await more.click()
+  return rows
 }
 
 /** The frame's shown mode once it is `wanted` (or after 3 s, whatever it is then). */
@@ -70,6 +83,7 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
   const close = async ({ context, watch, frame, tabs }, name) => {
     if (!tabs) {
       step(`${name}: no mode button`, (await frame.locator('.kui-mode-button').count()) === 0)
+      step(`${name}: no mode rows in More`, (await modeRows(frame)) === 0)
       step(`${name}: no ribbon command area`, (await frame.locator('.kui-ribbon-body').count()) === 0)
     }
     watch.step(`${name}: close the context`)
@@ -89,12 +103,11 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
     {
       const opened = await open('menus,classic', 1440, 'mode menu')
       const { page, frame } = opened
-      const modeButton = frame.locator('.kui-mode-button')
       if (opened.tabs) {
         for (const mode of ['classic', 'menus']) {
           opened.watch.step(`mode menu: choose ${mode}`)
-          await modeButton.click()
-          await frame.locator(`[data-testid$="-mode-${mode}"]`).click()
+          await moreButton(frame).click()
+          await frame.locator(`.kui-popover [data-testid$="-mode-${mode}"]`).click()
           const shown = await modeOnce(page, mode)
           step(`mode menu: choosing ${mode} shows it`, shown === mode, shown ?? 'no frame')
         }
