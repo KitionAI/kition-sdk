@@ -172,7 +172,7 @@
       "noun": "motion graphics project",
       "fileTypes": ".kmotion",
       "reports": "its active composition, layers, and their keyframe times",
-      "covers": "make short videos from a prompt, animate titles, add a beat and export MP4",
+      "covers": "make short videos from a prompt, cut a movie the person gave (a trailer, a clip) into a beat-synced vertical edit with captions, animate titles, add a beat and export MP4",
       "queries": "`outer glow`, `gradient ramp`, or `text preset`",
       "example": "layer.newSolid"
     },
@@ -204,11 +204,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "timeline",
-      "binary"
-    ],
-    "leases": [],
+    "leases": ["composition", "layer", "property", "item"],
     "serverValidation": false
   },
   "objectModel": {
