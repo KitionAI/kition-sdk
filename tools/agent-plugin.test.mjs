@@ -51,9 +51,10 @@ describe('kit skills', () => {
     expect(fast).toContain('"command":"video.storyboard"')
     expect(fast).toContain('"frames":8')
     expect(footage).toContain('"command":"video.montage"')
-    expect(footage).toContain('export the cut in the same turn')
-    expect(footage).toContain('returned revision as `basis`')
-    expect(footage).not.toMatch(/"command":"(?:media\.|footage\.analyze|video\.storyboard)|"preview":true/)
+    expect(footage).toMatch(/"command":"footage\.analyze"[\s\S]*"command":"video\.montage"[\s\S]*motion_export/)
+    expect(footage).toContain('present the returned MP4 in this turn')
+    expect(footage).toContain('"basis":"<returned revision>"')
+    expect(footage).not.toMatch(/"command":"(?:media\.|video\.storyboard)|motion_inspect|"preview":true/)
   })
 
   it("match their kit's guide (skipped where the kit repositories aren't checked out)", () => {

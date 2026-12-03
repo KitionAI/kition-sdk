@@ -9,26 +9,25 @@ and mattes and for type that reads poorly on video, and export the active compos
 
 ## Cutting a video from footage
 
-To cut a movie from supplied footage, create the editable project, then run one `video.montage` step.
-Motion imports the source, finds usable shots, cuts on its soundtrack's beat and reframes each shot.
-Use the source file's workspace path. A new project is 30 fps. For example, for a 15-second portrait cut:
+When the person gives a movie to edit, complete the cut in this turn. Create the project, then
+immediately call `motion_run` with the source's workspace path and the revision returned by create.
+Run `footage.analyze` followed by `video.montage` in the same call. Motion measures the source,
+chooses the shots, cuts on the soundtrack's beats and frames the subject. Write a hook and at
+least one supporting caption in the person's language when the brief leaves the copy to you.
 
 ```json
 motion_create {"path":"Cut.kmotion","size":{"width":1080,"height":1920}}
-motion_run {"path":"Cut.kmotion","steps":[
+motion_run {"path":"Cut.kmotion","basis":"<returned revision>","steps":[
+  {"command":"footage.analyze","params":{"file":"source.mp4"}},
   {"command":"video.montage","params":{"file":"source.mp4","duration":15,"title":"On the move",
     "captions":["Into the light","Nearly there"],"end":"Home"}}
 ]}
+motion_export {"path":"Cut.kmotion","format":"mp4","to":"Cut.mp4"}
 ```
 
-Use the project path that create returned. If a write requires an initial `basis`, get the
-`revision` with one `motion_inspect` without a preview. Pass the returned revision as `basis` on
-the next edit. Never inspect images of the source or render frames from the cut to choose shots.
-Skip probes, contact sheets, storyboards and separate `footage.analyze` calls for this workflow.
-
-For a requested movie, export the cut in the same turn with `motion_export` and present the returned
-MP4 path. A project-only request ends with the editable project. Use Kition for all media operations.
-Use `motion_media` for a separately requested media operation. If a capability is missing, say which one.
+Use the path create returned and its revision directly. These steps supply the shot choice and
+edit receipt. Export and present the returned MP4 in this turn. For an explicitly project-only
+brief, deliver the saved project. Use `motion_media` for separately requested media operations.
 
 Keep two to four short captions in the person's language. The receipt gives the opening title,
 caption text and timing, closing line and editable layer IDs. A singular caption replacement
