@@ -499,8 +499,17 @@ for the host's locales; it falls back to `en-US`.
   editing gestures of a non-mutating tool (Delete, dragging a selected
   object, cut, paste). The kit offers no Save, Undo, or Redo, writes
   nothing with `host/write`, creates no file except exports (`files/create`,
-  FA17), and refuses `document/save`. Replica imports (section 7) still apply, so the document
-  shows other people's edits; the kit's replica gains no local changes.
+  FA17), and refuses `document/save`. Its command palette and its Customize
+  list name only what may run in the session (no edit, no Save, no Undo or
+  Redo, no tool); its menus leave out Undo and Redo and the rows of commands
+  the engine lacks, and may show its other edits disabled; File Properties
+  shows the metadata as text, not as fields; and a right-click that no menu
+  takes shows nothing (a text field keeps the browser's menu). A command its
+  kit flags `mutates` is refused whatever its family, except the families
+  that only change what the person sees (zoom, the playhead, playback) while
+  a kit still flags those as edits; a selection command flagged `mutates`
+  (one that writes a mask or a layer) is refused. Replica imports (section 7)
+  still apply, so the document shows other people's edits; the kit's replica gains no local changes.
   `@kition/sdk/editor` implements this in its engine worker, which every engine
   call passes, by the rules it exports as `READ_ONLY_RULES`. (Those rules
   refuse every engine-tool event today, `pointer`, `toolKey`, and
@@ -512,8 +521,11 @@ for the host's locales; it falls back to `en-US`.
   enabled. The worker undoes and refuses (`read-only`) a comment command
   whose change touches anything but `CommentThread` and `Comment` objects
   ([`KitModel 1.0`](../sets/model.md) M23). The rest stays as for a viewer: no Save,
-  Undo, Redo, or mutating canvas tools other than those whose every effect
-  is a comment command (PT2), and nothing unsaved; the comments replicate.
+  no Undo or Redo except of their own comment commands (shown only to a
+  commenter whose kit lists comment commands, which the worker counts as
+  steps; a kit that lists none offers a commenter no Undo or Redo), no
+  mutating canvas tools other than those whose every effect is a comment
+  command (PT2), and nothing unsaved; the comments replicate.
 
 - **UI-K8** The kit MUST NOT open windows or tabs
   (`window.open`, links with a `target`), navigate the top window, or start
