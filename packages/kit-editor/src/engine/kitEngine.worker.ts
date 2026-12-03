@@ -53,6 +53,29 @@ type PremisePlan = { doc: KitModuleDocument; step: number; beforeState: unknown;
 const premisePlans = new Map<string, PremisePlan>()
 let nextPremisePlan = 0
 let reopenForPlan: ((source: KitModuleDocument) => KitModuleDocument) | undefined
+/**
+ * Live editing's blob cursor: the replica version whose blobs every receiver already holds (the
+ * version live editing started at, then the version of each batch the host accepted), or `null`
+ * before live editing starts. A batch carries only the blobs added since it; a receiver that joins
+ * later gets the earlier ones from its checkpoint or seed.
+ */
+let liveBlobsSince: Uint8Array | null = null
+/** The batches exported since the last accepted one and the replica version each was taken at. */
+let liveExported: { changes: Uint8Array; version: Uint8Array }[] = []
+
+function resetLiveBlobs() {
+  liveBlobsSince = null
+  liveExported = []
+}
+
+/** The replica's version for the live blob cursor, or `null` when the engine has none. */
+function liveVersion(open: KitModuleDocument): Uint8Array | null {
+  return typeof open.version === 'function' && typeof open.blobsSince === 'function' ? new Uint8Array(open.version()) : null
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
 
 function clearPremisePlans() {
   for (const plan of premisePlans.values()) plan.doc.free()
@@ -646,6 +669,7 @@ function closedResult(value: unknown): boolean {
 function finishClosed(open: KitModuleDocument, result: unknown) {
   open.free()
   doc = null
+  resetLiveBlobs()
   infoMade = null
   infoSent = null
   clearPremisePlans()
@@ -676,6 +700,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc?.free()
       followReplica = request.replica?.follow ?? false
       doc = openWithStored(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.replica?.stored ?? null)
+      resetLiveBlobs()
       reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
       docName = request.name
       // Another document: none of the last one's info is its.
@@ -693,6 +718,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc?.free()
       followReplica = false
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
+      resetLiveBlobs()
       reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
       docName = request.name
       // Another document: none of the last one's info is its.
@@ -859,7 +885,11 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
         const { changes, axisMoves } = open.exportLiveBatch?.() ?? { changes: open.exportLive() }
         if (axisMoves !== undefined) checkAxisMoves(axisMoves)
         if (!changes.length && axisMoves?.length) throw new Error('empty live batch has axis moves')
-        const blobs = changes.length && (open.blobsSince || open.blobs) ? replicaBlobsSince(open, new Uint8Array()) : new Uint8Array()
+        // Only the blobs added since the last accepted batch (or the start of live editing): an
+        // exact retry of an unaccepted batch carries the same ones, as its cursor has not moved.
+        const blobs = changes.length && (open.blobsSince || open.blobs) ? replicaBlobsSince(open, liveBlobsSince ?? new Uint8Array()) : new Uint8Array()
+        const version = changes.length && liveBlobsSince ? liveVersion(open) : null
+        if (version) liveExported = [...liveExported.slice(-15), { changes: new Uint8Array(changes), version }]
         // Transfer just the exported spans. An engine can reuse either backing buffer on retry.
         const batch = {
           changes: new Uint8Array(changes).buffer,
@@ -871,8 +901,21 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       if (!Number.isSafeInteger(request.seq) || request.seq < 0) throw new KitParamsError('invalid live sequence', [{ path: 'seq', message: 'expected a nonnegative safe integer' }])
       const seq = BigInt(request.seq)
       let damage: unknown = null
-      if (request.method === 'liveStart') open.startLive(seq)
-      else if (request.method === 'liveAccept') open.acceptLive(seq, new Uint8Array(request.changes))
+      if (request.method === 'liveStart') {
+        open.startLive(seq)
+        // A repeated start at the same sequence keeps the cursor: its pending blobs are still unsent.
+        liveBlobsSince ??= liveVersion(open)
+      } else if (request.method === 'liveAccept') {
+        const accepted = new Uint8Array(request.changes)
+        open.acceptLive(seq, accepted)
+        // Receivers now hold the blobs sent with the batch these bytes were exported in.
+        let at = liveExported.length - 1
+        while (at >= 0 && !sameBytes(liveExported[at]!.changes, accepted)) at--
+        if (at >= 0) {
+          liveBlobsSince = liveExported[at]!.version
+          liveExported = liveExported.slice(at + 1)
+        }
+      }
       else {
         if (request.axisMoves !== undefined) checkAxisMoves(request.axisMoves)
         if (request.blobs.byteLength) member(open, 'addBlobs')(new Uint8Array(request.blobs))

@@ -241,6 +241,48 @@ describe('ordered live editing', () => {
     delete doc.startLive
     await expect(handle({ method: 'liveStart', seq: 0 })).rejects.toThrow('no live replica')
   })
+
+  it('sends with each batch only the blobs added since the last accepted batch', async () => {
+    // A replica whose version is its edit count; the base file's blob (9) came with the seed and
+    // is never logged, a picture's blob is logged at the edit that added it.
+    const edits: Array<number | null> = []
+    let agreed = 0
+    const since = vi.fn((version: Uint8Array) => new Uint8Array(version.length
+      ? edits.slice(version[0]).filter((blob): blob is number => blob !== null)
+      : [9, ...edits.filter((blob): blob is number => blob !== null)]))
+    engine({
+      version: () => new Uint8Array([edits.length]),
+      blobsSince: since, blobs: () => new Uint8Array([9, ...edits.filter((blob): blob is number => blob !== null)]),
+      addBlobs: () => {}, exportChanges: () => new Uint8Array(), importChanges: () => 'null',
+      startLive: () => {}, receiveLive: () => 'null',
+      exportLive: () => edits.length > agreed ? new Uint8Array([agreed, edits.length]) : new Uint8Array(),
+      acceptLive: (_seq, bytes) => { agreed = bytes[1]! },
+    })
+    await open()
+    await handle({ method: 'liveStart', seq: 0 })
+    const batch = async () => {
+      const exported = await handle({ method: 'liveExport' })
+      const { changes, blobs } = exported.value as LiveExport
+      return { changes, blobs: [...new Uint8Array(blobs)] }
+    }
+
+    edits.push(null)
+    const first = await batch()
+    expect(first.blobs).toEqual([])
+    await handle({ method: 'liveAccept', seq: 1, changes: first.changes })
+
+    edits.push(42)
+    const second = await batch()
+    expect(second.blobs).toEqual([42])
+    // An exact retry before the host accepted it carries the same blob.
+    expect((await batch()).blobs).toEqual([42])
+    await handle({ method: 'liveAccept', seq: 2, changes: second.changes })
+
+    edits.push(null)
+    const third = await batch()
+    expect(third.blobs).toEqual([])
+    expect(since).not.toHaveBeenCalledWith(new Uint8Array())
+  })
 })
 
 it('queries ordered batch bytes without importing them or detaching the caller’s buffers', async () => {
