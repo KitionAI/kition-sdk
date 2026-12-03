@@ -71,6 +71,13 @@ pub(super) fn params(export: &KitExport, format: &str, options: Option<&Value>) 
     Ok(params)
 }
 
+/// The export parameters aimed at `comp`. (Indexing a `Map` by a key it lacks panics, which
+/// dropped the gateway's connection mid-call: insert instead.)
+fn on_comp(mut params: Map<String, Value>, comp: Value) -> Map<String, Value> {
+    params.insert("comp".into(), comp);
+    params
+}
+
 /// The exported file from the command's answer: base64 in `export.data`.
 pub(super) fn decode(export: &KitExport, answer: Option<&Value>) -> Result<Vec<u8>, KitToolError> {
     let data = answer
@@ -143,9 +150,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             None
         };
         if let Some((view, comp)) = native {
-            let mut settings = params;
-            settings["comp"] = comp;
-            let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, settings).await?;
+            let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, on_comp(params, comp)).await?;
             (decode(export, executed.result.as_ref())?, false, false)
         } else {
             let answer = kits
@@ -266,5 +271,19 @@ mod tests {
         let free = |to: &str| free_name(to, |candidate| taken.contains(&candidate));
         assert_eq!(free("out/Other.png"), "out/Other.png");
         assert_eq!(free("out/Screen.png"), "out/Screen 3.png");
+    }
+}
+
+#[cfg(test)]
+mod comp_tests {
+    use super::*;
+
+    #[test]
+    fn a_native_movie_export_names_the_editors_composition() {
+        // A DeepSeek Harness real-model run (2026-12-02) lost the connection here on every export.
+        let params = Map::from_iter([("format".to_owned(), json!("mp4"))]);
+        let aimed = on_comp(params, json!(3));
+        assert_eq!(aimed.get("comp"), Some(&json!(3)));
+        assert_eq!(aimed.get("format"), Some(&json!("mp4")));
     }
 }
