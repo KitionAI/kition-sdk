@@ -223,7 +223,7 @@ describe('connectHost', () => {
   })
 
   it('asks the host only for the services it lists, and relays comment anchors (D4)', async () => {
-    const { hostPeer, connectionPromise } = connectForTest({ id: 'kit.doc', version: '2' }, ['service:people.mention', 'comment-anchors'])
+    const { hostPeer, connectionPromise } = connectForTest({ id: 'kit.doc', version: '2', capabilities: ['ai', 'comment-anchors'] }, ['service:people.mention', 'comment-anchors'])
     const connection = await connectionPromise
     hostPeer.handle('host/service', (params) => ({ people: [{ id: 'u1', name: `found ${(params.params as { query: string }).query}` }] }) as never)
     expect(connection.hasService('people.mention')).toBe(true)
@@ -242,6 +242,26 @@ describe('connectHost', () => {
     hostPeer.on('comments/activated', (params) => activated.push(params))
     connection.activateComment('t1')
     await vi.waitFor(() => expect(activated).toEqual([{ id: 't1' }]))
+  })
+
+  it('marks host comment threads only when both the host and the kit list comment-anchors (D4)', async () => {
+    const cases: Array<[string[] | undefined, string[], boolean]> = [
+      [['ai', 'comment-anchors'], ['comment-anchors'], true],
+      // The host keeps threads, but the kit keeps them in its document (no `comment-anchors`).
+      [['ai', 'replica'], ['comment-anchors'], false],
+      [undefined, ['comment-anchors'], false],
+      // The kit anchors host threads, but this host keeps none.
+      [['ai', 'comment-anchors'], [], false],
+    ]
+    for (const [kitCapabilities, hostCapabilities, expected] of cases) {
+      const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.doc', version: '2', ...(kitCapabilities && { capabilities: kitCapabilities }) }, hostCapabilities)
+      const connection = await connectionPromise
+      connection.opened()
+      await initPromise
+      expect(connection.commentAnchors, `kit ${kitCapabilities}, host ${hostCapabilities}`).toBe(expected)
+      connection.close()
+      hostPeer.close()
+    }
   })
 
   it('opens at no view by default, and hears checked reveals', async () => {

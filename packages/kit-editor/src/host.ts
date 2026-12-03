@@ -140,7 +140,7 @@ export type HostConnection = {
    * no version of its own (UI-V2).
    */
   service: <S extends KitHostService>(service: S, params: KitHostServices[S][0]) => Promise<KitHostServices[S][1]>
-  /** The host keeps comment threads itself and marks them through the kit (capability `comment-anchors`). */
+  /** The host keeps comment threads itself and marks them through the kit: both the host and the kit list the capability `comment-anchors`. */
   commentAnchors: boolean
   /** Hears the host's threads to mark (`comments/show`), checked: the whole list each time. Answers an unsubscribe. */
   onComments: (listener: (threads: KitShownThread[]) => void) => () => void
@@ -343,7 +343,9 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
               const transfer = service === 'file.saveAs'
               return (await peer.request('host/service', { service, params } as never, transfer ? { transfer: true } : undefined)) as never
             },
-            commentAnchors: init.capabilities.includes('comment-anchors'),
+            // Both sides: the host keeps threads itself and the kit declares it anchors them; a kit
+            // that keeps threads in its document (M23) keeps doing so with such a host.
+            commentAnchors: init.capabilities.includes('comment-anchors') && (kit.capabilities ?? []).includes('comment-anchors'),
             onComments: (listener) =>
               peer.on('comments/show', (params) => {
                 const threads = Array.isArray(params?.threads) ? params.threads : []
