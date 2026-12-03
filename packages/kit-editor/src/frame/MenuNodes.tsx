@@ -40,7 +40,8 @@ export function Nodes({ nodes, checked, onKitCommand, onCommand }: { nodes: read
         const { row } = node
         const key = `${row.command}@${index}`
         if (row.command.startsWith(KIT_COMMAND_PREFIX)) return <KitRow key={key} row={row} checked={checked?.(row.command)} onKitCommand={onKitCommand} />
-        // A row the engine lacks is drawn disabled: `enabled` is false for a command it does not know.
+        // A row the engine lacks is drawn disabled (`enabled` is false for a command it does not
+        // know); a read-only document leaves it out (`useVisibleMenus`).
         return <CommandItem key={key} command={row.command} path={row.path} label={phrase(row.label)} shortcut={row.shortcut ?? undefined} checked={checked?.(row.command)} onRun={onCommand} />
       })}
     </>
@@ -58,16 +59,19 @@ export function MenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly Cat
   )
 }
 
-type Built = { hidden: MenuTree['hidden']; config: UiConfig; byId: unknown; sessionHidden: unknown; nodes: CatalogNode[] }
+type Built = { hidden: MenuTree['hidden']; config: UiConfig; byId: unknown; sessionHidden: unknown; readOnly: boolean; nodes: CatalogNode[] }
 
 /**
  * Each menu tab's rows that are drawn: not hidden by the kit (`hidden`), the host, the person
- * (under the catalog's menus or the engine's own), or the session (a commenter's edits). A submenu
- * left empty stays when the host has buttons for it. A menu is built again only when its rows,
- * `hidden`, the configuration, or the commands change.
+ * (under the catalog's menus or the engine's own), or the session (the history in a read-only
+ * document, a commenter's edits). A read-only document also leaves out the rows of commands the
+ * engine lacks, once it listed its commands. A submenu left empty stays when the host has buttons
+ * for it. A menu is built again only when its rows, `hidden`, the configuration, or the commands
+ * change.
  */
 export function useVisibleMenus(tabs: readonly FrameTab[]): ReadonlyMap<string, CatalogNode[]> {
-  const { byId } = useKitEditor()
+  const { byId, host } = useKitEditor()
+  const readOnly = host.readOnly === true
   const { config, sessionHidden } = useUi()
   const built = useRef(new WeakMap<readonly MenuRow[], Built>())
   return useMemo(() => {
@@ -77,20 +81,20 @@ export function useVisibleMenus(tabs: readonly FrameTab[]): ReadonlyMap<string, 
       if (!tab.menu) continue
       const { rows, hidden } = tab.menu
       const known = built.current.get(rows)
-      if (known && known.hidden === hidden && known.config === config && known.byId === byId && known.sessionHidden === sessionHidden) {
+      if (known && known.hidden === hidden && known.config === config && known.byId === byId && known.sessionHidden === sessionHidden && known.readOnly === readOnly) {
         out.set(tab.id, known.nodes)
         continue
       }
       const visible = (row: MenuRow) => {
         if (hidden?.(row)) return false
-        if (!row.command.startsWith(KIT_COMMAND_PREFIX) && sessionHidden(row.command)) return false
+        if (!row.command.startsWith(KIT_COMMAND_PREFIX) && (sessionHidden(row.command) || (readOnly && byId.size > 0 && !byId.has(row.command)))) return false
         const id = catalogRowId(row.command)
         return !uiState(config, id, row.path).hidden && !uiState(config, id, byId.get(row.command)?.menu ?? []).hidden
       }
       const nodes = catalogMenuTree(rows, visible, keepEmpty).find((menu) => menu.label === tab.id)?.children ?? []
-      built.current.set(rows, { hidden, config, byId, sessionHidden, nodes })
+      built.current.set(rows, { hidden, config, byId, sessionHidden, readOnly, nodes })
       out.set(tab.id, nodes)
     }
     return out
-  }, [byId, config, sessionHidden, tabs])
+  }, [byId, config, readOnly, sessionHidden, tabs])
 }

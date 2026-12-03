@@ -1502,6 +1502,15 @@ export function isField(target: EventTarget | null) {
   return target instanceof HTMLSelectElement || (target instanceof HTMLTextAreaElement && !target.classList.contains('kui-text-sink'))
 }
 
+/**
+ * A right-click in a read-only document that no menu of the shell or the kit took (each prevents
+ * the default when it opens) shows nothing: the browser's own menu would offer what a viewer may
+ * not use there. A field that takes text keeps the browser's menu (copy, look up).
+ */
+function quietContextMenu(event: MouseEvent<HTMLDivElement>) {
+  if (!isField(event.target)) event.preventDefault()
+}
+
 export type ShellProps = {
   status?: ReactNode
   statusEnd?: ReactNode
@@ -1767,7 +1776,17 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
     }
   }
   const catalog = useRef(() => [] as KitUiElement[])
-  catalog.current = () => buildCatalog({ commands: editor.commands, declaration: editor.host.declaration, engineTools: tools?.tools ?? [], agent: editor.host.init.capabilities.includes('agent'), t, phrase: editor.phrase, config: { ...ui.store.get(), personal: [] } })
+  catalog.current = () => {
+    const elements = buildCatalog({ commands: editor.commands, declaration: editor.host.declaration, engineTools: tools?.tools ?? [], agent: editor.host.init.capabilities.includes('agent'), t, phrase: editor.phrase, config: { ...ui.store.get(), personal: [] } })
+    if (editor.host.readOnly !== true) return elements
+    // A read-only document lists what it offers (UI-K7): no edit, no Save, Undo and Redo only for a commenter.
+    const comments = editor.comments ?? NO_COMMENTS
+    const offered = (id: string) => {
+      const command = editor.byId.get(id)
+      return command !== undefined && !refusedReadOnly(command, comments)
+    }
+    return readOnlyElements(elements, offered, comments.size > 0)
+  }
   const { store } = ui
   // Customize and Hide need the host to keep personal hides and the kit to declare its UI.
   const customizable = store.customizable && editor.host.declaration !== null
@@ -1887,6 +1906,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         data-ceded-keys={frame?.ceded || undefined}
         data-ready={session.doc && editor.commands.length ? 'true' : undefined}
         onKeyDown={keyDown}
+        onContextMenu={editor.host.readOnly === true ? quietContextMenu : undefined}
         tabIndex={-1}
       >
         {top}

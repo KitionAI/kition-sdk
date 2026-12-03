@@ -108,3 +108,27 @@ export function buildCatalog({ commands, declaration, engineTools, agent, t, phr
   for (const item of DOCUMENT_ACTIONS) if (agent || item.id !== 'action:agent') add(item.id, 'action', t(item.label), null)
   return out
 }
+
+/**
+ * The elements a read-only session offers (UI-K7), which Customize lists: no engine command it
+ * does not offer (`offered`: one the read-only rules refuse, one the engine lacks), no tool (a
+ * read-only document draws no tool rail), no Save, Undo and Redo only where the session may undo
+ * (`history`: a commenter's own comments), and no menu left without the elements it held.
+ */
+export function readOnlyElements(elements: readonly KitUiElement[], offered: (command: string) => boolean, history: boolean): KitUiElement[] {
+  const kept = elements.filter((element) => {
+    if (element.kind === 'tool' || element.id === 'action:save') return false
+    if (element.id === 'action:undo' || element.id === 'action:redo') return history
+    return !element.id.startsWith('command:') || offered(element.id.slice('command:'.length))
+  })
+  // A menu whose every element went goes too, from the deepest up.
+  const held = (list: readonly KitUiElement[]) => new Set(list.flatMap((element) => (element.parent === null ? [] : [element.parent])))
+  const hadChildren = held(elements)
+  let out = kept
+  for (;;) {
+    const parents = held(out)
+    const next = out.filter((element) => element.kind !== 'menu' || !hadChildren.has(element.id) || parents.has(element.id))
+    if (next.length === out.length) return next
+    out = next
+  }
+}

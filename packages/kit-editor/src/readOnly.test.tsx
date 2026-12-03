@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KitEditorProvider, useKitEditorState, useReadOnly, type KitEditor, type KitSession, type KitTools } from './editor'
 import { EditorFrame } from './frame/EditorFrame'
-import { commandMenuTabs, type FrameTab } from './frame/menus'
+import { catalogTabs, commandMenuTabs, type FrameTab } from './frame/menus'
 import { Toaster } from '@kition/tessera/ui'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
@@ -247,4 +247,127 @@ it('refuses the person’s withheld commands before any opener, query or engine 
   expect(open).not.toHaveBeenCalled()
   expect(opened.run).not.toHaveBeenCalled()
   expect(opened.doc!.execute).not.toHaveBeenCalled()
+})
+
+describe('what a read-only document offers in the shell (sdk-v3)', () => {
+  const VIEWER: ReadonlySet<string> = new Set()
+  const COMMENTER: ReadonlySet<string> = new Set(['comment.add'])
+  const key = (init: KeyboardEventInit) => act(() => void document.querySelector('.kui-app')?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+  const paletteRows = () => [...document.querySelectorAll('[data-testid="k-palette-item"]')].map((row) => (row as HTMLElement).dataset.command)
+  const rightClick = (target: Element | null) => target!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+
+  /** A frame over `commands`, read-only unless `editable`, with Customize when `customize`. */
+  async function frameWith(commands: KitCommand[], { comments, editable = false, customize = false, tabs = [], run, children = null }: { comments?: ReadonlySet<string>; editable?: boolean; customize?: boolean; tabs?: readonly FrameTab[]; run?: ReturnType<typeof vi.fn>; children?: ReactNode } = {}) {
+    const opened = session(run as never, comments)
+    opened.doc!.commands = async () => commands
+    const connection = host(!editable)
+    if (customize) {
+      ;(connection as { ui: unknown }).ui = createUiStore(EMPTY_UI_CONFIG, async () => undefined, () => undefined)
+      ;(connection as { declaration: unknown }).declaration = { tools: [{ id: 'tool:brush', label: 'brush' }] }
+    }
+    let editor!: KitEditor
+    function Probe() {
+      editor = useKitEditorState(opened, connection, t, 'k')
+      return (
+        <KitEditorProvider editor={editor}>
+          <EditorFrame tabs={tabs}>{children}</EditorFrame>
+        </KitEditorProvider>
+      )
+    }
+    render(<Probe />)
+    await act(async () => undefined)
+    return () => editor
+  }
+
+  it("lists a viewer's palette without edits, Undo or Redo, and a commenter's with their comments' history", async () => {
+    const commands = [...COMMANDS, command('select.edgeRefine', true), command('select.rect', false)]
+    await frameWith(commands, { comments: VIEWER })
+    key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    expect(paletteRows()).toEqual(['slide.go', 'view.zoomIn', 'select.rect'])
+    act(() => roots.pop()?.unmount())
+    await frameWith(commands, { comments: COMMENTER })
+    key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    expect(paletteRows()).toEqual(['slide.go', 'view.zoomIn', 'edit.undo', 'comment.add', 'edit.redo', 'select.rect'])
+    act(() => roots.pop()?.unmount())
+    // An editable document lists them all.
+    await frameWith(commands, { editable: true })
+    key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    expect(paletteRows()).toEqual(commands.map((item) => item.id))
+  })
+
+  it("leaves Undo and Redo out of a viewer's menus, and keeps them for a commenter", async () => {
+    await frameWith(COMMANDS, { comments: VIEWER, tabs: EDIT_TABS })
+    act(() => byTestId('k-menu-Edit')?.click())
+    const row = (id: string) => document.querySelector(`[data-kit-ui-id="command:${id}"]`)
+    expect(row('edit.undo')).toBeNull()
+    expect(row('edit.redo')).toBeNull()
+    expect((row('slide.new') as HTMLButtonElement | null)?.disabled).toBe(true)
+    act(() => roots.pop()?.unmount())
+    await frameWith(COMMANDS, { comments: COMMENTER, tabs: EDIT_TABS })
+    act(() => byTestId('k-menu-Edit')?.click())
+    expect(row('edit.undo')).not.toBeNull()
+    expect(row('edit.redo')).not.toBeNull()
+  })
+
+  it('leaves out the menu rows of commands the engine lacks, which an editable document greys', async () => {
+    const tabs = catalogTabs(
+      [
+        { path: ['Window'], label: 'Arrange', command: 'window.arrange' },
+        { path: ['Window'], label: 'Go', command: 'slide.go' },
+      ],
+      { view: ['Window'] },
+    )
+    await frameWith(COMMANDS, { tabs })
+    act(() => byTestId('k-menu-Window')?.click())
+    expect(document.querySelector('[data-kit-ui-id="command:window.arrange"]')).toBeNull()
+    expect(document.querySelector('[data-kit-ui-id="command:slide.go"]')).not.toBeNull()
+    act(() => roots.pop()?.unmount())
+    await frameWith(COMMANDS, { tabs, editable: true })
+    act(() => byTestId('k-menu-Window')?.click())
+    expect((document.querySelector('[data-kit-ui-id="command:window.arrange"]') as HTMLButtonElement | null)?.disabled).toBe(true)
+  })
+
+  it('lists in Customize only what the session offers: no edit, tool, Save, Undo or Redo for a viewer', async () => {
+    const listed = () => [...document.querySelectorAll('[data-testid="kit-customize-tree"] input[data-element]')].map((input) => (input as HTMLElement).dataset.element)
+    const openCustomize = () => {
+      act(() => byTestId('k-more')?.click())
+      act(() => byTestId('k-customize')?.click())
+    }
+    await frameWith(COMMANDS, { comments: VIEWER, customize: true })
+    openCustomize()
+    expect(listed()).toEqual(['menu:Edit', 'command:slide.go', 'command:view.zoomIn', 'action:mode'])
+    act(() => roots.pop()?.unmount())
+    await frameWith(COMMANDS, { comments: COMMENTER, customize: true })
+    openCustomize()
+    expect(listed()).toEqual(['menu:Edit', 'command:slide.go', 'command:view.zoomIn', 'command:edit.undo', 'command:comment.add', 'command:edit.redo', 'action:undo', 'action:redo', 'action:mode'])
+    act(() => roots.pop()?.unmount())
+    // An editable document lists every element.
+    await frameWith(COMMANDS, { editable: true, customize: true })
+    openCustomize()
+    expect(listed()).toEqual(expect.arrayContaining(['command:slide.new', 'command:edit.undo', 'tool:brush', 'action:undo', 'action:redo', 'action:save']))
+  })
+
+  it('shows the file properties as plain text, with no field to type in', async () => {
+    const run = vi.fn(async (id: string) => (id === 'file.properties' ? JSON.stringify({ facts: { pages: 4 }, metadata: { title: 'Plan', description: '' } }) : null))
+    const commands = [command('file.properties', false, { set: { type: 'json' } })]
+    const editor = await frameWith(commands, { run })
+    await act(async () => void (await editor().run('file.properties')))
+    const dialog = byTestId('k-properties')
+    expect(dialog?.textContent).toContain('Plan')
+    expect(dialog?.querySelector('input, textarea')).toBeNull()
+    expect(byTestId('k-properties-save')).toBeNull()
+    act(() => roots.pop()?.unmount())
+    const editable = await frameWith(commands, { run, editable: true })
+    await act(async () => void (await editable().run('file.properties')))
+    expect(byTestId('k-properties')?.querySelector('input')?.value).toBe('Plan')
+  })
+
+  it("shows no browser menu on a right-click no menu took, and keeps a text field's", async () => {
+    await frameWith(COMMANDS, { children: <input data-testid="field" /> })
+    expect(rightClick(byTestId('k-top-bar'))).toBe(false)
+    expect(rightClick(byTestId('field'))).toBe(true)
+    act(() => roots.pop()?.unmount())
+    await frameWith(COMMANDS, { editable: true })
+    expect(rightClick(byTestId('k-top-bar'))).toBe(true)
+  })
 })

@@ -9,6 +9,7 @@ import { Button, Choice, Dialog, FindBar, MenuItem, MenuSeparator, PropertiesDia
 import { isMac } from './host'
 import { CommandItem, useKitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
+import { refusedReadOnly } from './engine/readOnly'
 import { useUi } from './uiContext'
 
 /** The clipboard rows of a context menu (CM-S4), in their order, with their commands. */
@@ -620,7 +621,8 @@ export type PropertiesController = {
 /**
  * The file's properties (CM-S10): Tessera's `PropertiesDialog` over `file.properties`. Without
  * parameters the command answers `{ facts, metadata }`; Save runs it with `set`, the changed
- * metadata. A read-only document shows the facts and the metadata, and changes nothing.
+ * metadata. A read-only document shows the facts and the metadata that has a value, all as plain
+ * text (no field, no Save), and changes nothing.
  */
 export function useProperties(options: PropertiesOptions = {}, hidden?: (command: string) => boolean): PropertiesController {
   const editor = useKitEditor()
@@ -669,10 +671,11 @@ export function useProperties(options: PropertiesOptions = {}, hidden?: (command
     }
   }
 
+  // A read-only document shows its metadata as plain text among the facts, with no field to type in.
   const dialog = read ? (
     <PropertiesDialog
-      facts={read.facts}
-      fields={readOnly ? read.fields.map((field) => ({ ...field, readOnly: true })) : read.fields}
+      facts={readOnly ? [...read.facts, ...read.fields.filter((field) => read.value[field.name]).map((field) => ({ label: field.label, value: read.value[field.name] }))] : read.facts}
+      fields={readOnly ? [] : read.fields}
       value={value}
       onChange={setValue}
       {...(readOnly ? {} : { onSave: () => void save() })}
@@ -720,10 +723,14 @@ function sharedLabel(command: Pick<KitCommand, 'id' | 'title'>, phrase: (english
 /** How many commands the palette shows at once (typing narrows it). */
 const PALETTE_ROWS = 60
 
+const NO_COMMENTS: ReadonlySet<string> = new Set()
+
 /**
  * The command palette of the editor frame (CM-S8, Mod+Shift+P by default): every command of the kit's menus, found
  * by what is typed; Up and Down choose, Enter runs it (a command that needs values opens its
- * dialog), Escape closes. A command that cannot run now is listed, muted, and passed over.
+ * dialog), Escape closes. A command that cannot run now is listed, muted, and passed over. A
+ * read-only document's palette lists only what may run there (UI-K7): no edit, and no Undo or
+ * Redo but a commenter's.
  */
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const editor = useKitEditor()
@@ -731,7 +738,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t, phrase, enabled, commands, testId } = editor
   const [typed, setTyped] = useState('')
   const field = useRef<HTMLInputElement>(null)
-  const named = useMemo(() => commands.filter((command) => command.menu?.length && command.title && !ui.state(`command:${command.id}`).hidden).map((command) => ({ id: command.id, title: command.title, label: sharedLabel(command, phrase, t), shortcut: command.shortcut })), [commands, phrase, t, ui])
+  const readOnly = editor.host.readOnly === true
+  const comments = editor.comments ?? NO_COMMENTS
+  const named = useMemo(
+    () =>
+      commands
+        .filter((command) => command.menu?.length && command.title && !ui.state(`command:${command.id}`).hidden && !(readOnly && refusedReadOnly(command, comments)))
+        .map((command) => ({ id: command.id, title: command.title, label: sharedLabel(command, phrase, t), shortcut: command.shortcut })),
+    [commands, comments, phrase, readOnly, t, ui],
+  )
   const found = paletteMatches(named, typed).slice(0, PALETTE_ROWS)
   const run = (id: string) => {
     if (!enabled(id)) return
