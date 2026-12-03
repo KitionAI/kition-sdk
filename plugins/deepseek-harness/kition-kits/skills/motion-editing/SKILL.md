@@ -1,6 +1,6 @@
 ---
 name: motion-editing
-description: "Create, inspect, edit and check a motion graphics project (.kmotion) with the Kition Motion kit's tools: make short videos from a prompt, animate titles, add a beat and export MP4. Use when the user asks to make, read, change, review or fix .kmotion files in this project."
+description: "Create, inspect, edit and check a motion graphics project (.kmotion) with the Kition Motion kit's tools: make short videos from a prompt, cut a movie the person gave (a trailer, a clip) into a beat-synced vertical edit with captions, animate titles, add a beat and export MP4. Use when the user asks to make, read, change, review or fix .kmotion files in this project."
 ---
 
 <!-- Generated from kition-motion agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
