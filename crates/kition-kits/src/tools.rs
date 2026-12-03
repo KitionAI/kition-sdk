@@ -3247,6 +3247,7 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
     // by create_at, including a collision suffix, so the editor can take over this journal.
     let file = kits.resolve(&written)?;
     outside::remember(&file, Some(&view.summary));
+    outside::served(&file, served(kits, &written).await);
     output["revision"] = json!(kits.inner.journals.revision(&file.display().to_string()));
     Ok(KitToolOutput::new(format!("Created `{written}`: {}", view.summary), output))
 }
