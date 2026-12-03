@@ -37,8 +37,8 @@ For detailed object changes request `changes: "all"` on the run.
 ## One prompt to a short video
 
 A request such as "make a 15-second vertical video about our product" is a complete brief: do not ask questions
-first. In the same turn, create the project, compose the storyboard and look at its frames, then reply with what
-you made. For a vertical short without a requested resolution, create the project at 1080 × 1920 and 30 fps
+first. In the same turn, create the project, compose the storyboard and check its scene receipt. For a movie,
+export and present the returned path. For a vertical short without a requested resolution, create the project at 1080 × 1920 and 30 fps
 (720 × 1280 only for an explicitly requested preview); for landscape use 1920 × 1080. Write short copy in the
 user's language: a hook of two to eight characters, then always one `stat` scene with a big number or a
 before-and-after change (`1 句话 → 15 秒`), then what the product does (a `list` lands one item per beat), then the
@@ -55,8 +55,10 @@ motion_run {"path":"Intro.kmotion","steps":[
     {"component":"outro","text":"Kition","subtitle":"Start with an idea"}
   ]}}
 ]}
-motion_inspect {"path":"Intro.kmotion","preview":true,"target":{"range":[0,15],"frames":8}}
+motion_export {"path":"Intro.kmotion","format":"mp4","to":"Intro.mp4"}
 ```
+
+For an explicit frame review, request `motion_inspect` with `preview: true` and `target: {"range":[0,15],"frames":8}`.
 
 <!-- extended-guide -->
 
