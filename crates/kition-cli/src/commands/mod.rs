@@ -5,6 +5,7 @@ pub mod doctor;
 pub mod gateway;
 pub mod help;
 pub mod kit;
+pub mod media;
 pub mod progress;
 
 use std::collections::BTreeMap;

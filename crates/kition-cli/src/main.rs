@@ -37,6 +37,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("kit") => kit::run(rest),
+        Some("media") => commands::media::run(rest),
         Some("agent") => agent::run(rest),
         Some("doctor") => doctor::run(rest),
         Some("mcp") => mcp(rest.to_vec()),

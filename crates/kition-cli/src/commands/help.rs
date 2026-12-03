@@ -22,6 +22,9 @@ agents:
   kition agent remove <agent>              remove that registration
   kition agent list                        the agents that have kition registered
 
+media:
+  kition media <operation> FILE            inspect or transform a media file with Motion
+
 servers:
   kition mcp [--workspace <folder>]        the kits' MCP server on stdio (default: this folder)
   kition serve --workspace <folder>        the Kits Service API on stdio
@@ -238,6 +241,21 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["agent", "add"] => AGENT_ADD,
         ["agent", "remove"] => AGENT_REMOVE,
         ["agent", "list"] => AGENT_LIST,
+        ["media"] => {
+            "usage: kition media <operation> FILE [--output PATH] [--params JSON]
+
+Operations: probe, frame, contact-sheet, audio-report, decode-audio, cuts-on-beat,
+            transcode, remux, trim, concat
+
+Reads local files with the installed Motion kit. The result on stdout is JSON.
+Use --output to write a new PNG, WAV, movie or JSON file. Supply extra source files
+for concat in params.files, after FILE in playback order.
+
+  kition media frame input.mov --params '{\"time\":1.5}' --output still.png
+  kition media trim input.mp4 --params '{\"from\":1,\"to\":3}' --output excerpt.mp4
+  kition media concat first.mp4 --params '{\"files\":[\"second.mp4\"]}' --output joined.mp4
+"
+        }
         ["doctor"] => DOCTOR,
         ["gateway"] => GATEWAY,
         _ => return None,
@@ -252,6 +270,7 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
     ("serve", &[]),
     ("gateway", &[]),
     ("doctor", &[]),
+    ("media", &[]),
 ];
 
 /// Prints the usage of `kition <path>`.
