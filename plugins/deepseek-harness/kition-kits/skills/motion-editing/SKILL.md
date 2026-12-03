@@ -11,11 +11,10 @@ extension (`motion_run` is `mcp__kition__kit_run`, `motion_check` is `mcp__kitio
 With KITION_KITS_UNIFIED=false they are `mcp__kition__motion_<action>`. Paths are relative to the
 workspace folder.
 
-The kit's file is the result: it is written in its own format, so it needs no conversion, Python
-script or `office_render` / `office_convert` step. Look at it with
-`mcp__kition__kit_inspect` (`preview: true` returns pictures) and check it with
-`mcp__kition__kit_check`. Do not call `present` for it: the card at the end of the turn shows the
-person the file, its pictures and its state.
+A request for a short video is a complete brief: in the same turn, create the editable project, compose its
+scenes and soundtrack with `video.storyboard`, and look at its frames. For a portrait short without a requested
+resolution, use 1080 × 1920 at 30 fps. The project card lets the person edit the source. When the person asks
+for the movie, export it with `mcp__kition__kit_export`, then call `present` with the exported MP4's path.
 
 # Motion kit
 
@@ -28,23 +27,47 @@ and mattes and for type that reads poorly on video, and export the active compos
 
 ## One prompt to a short video
 
-For a vertical short without a requested resolution, create the project at 540 × 960 and 24 fps. Use the requested dimensions for an explicit delivery specification. Give the storyboard short copy in the user's language. Motion measures each scene, animates it and generates its soundtrack. For a 15-second vertical introduction, run these steps together in the same turn that creates the project. An empty project is the starting point. Finish the storyboard and inspect its frames before replying.
+A request such as "make a 15-second vertical video about our product" is a complete brief: do not ask questions
+first. In the same turn, create the project, compose the storyboard and look at its frames, then reply with what
+you made. For a vertical short without a requested resolution, create the project at 1080 × 1920 and 30 fps
+(720 × 1280 only for an explicitly requested preview); for landscape use 1920 × 1080. Write short copy in the
+user's language: a hook of two to eight characters, then always one `stat` scene with a big number or a
+before-and-after change (`1 句话 → 15 秒`), then what the product does (a `list` lands one item per beat), then the
+brand wordmark with a call to action.
 
 ```json
+motion_create {"path":"Intro.kmotion","size":{"width":1080,"height":1920}}
 motion_run {"path":"Intro.kmotion","steps":[
-  {"command":"comp.settings","params":{"width":540,"height":960,"frameRate":24}},
-  {"command":"video.storyboard","params":{"duration":15,"theme":"midnight","bpm":120,"scenes":[
-    {"component":"hook","text":"One prompt. One video."},
-    {"component":"stat","text":"15 seconds","subtitle":"From a prompt to a finished video"},
-    {"component":"list","text":"Create with words","items":["Write a document","Design slides","Animate a story"]},
+  {"command":"comp.settings","params":{"frameRate":30,"duration":15}},
+  {"command":"video.storyboard","params":{"duration":15,"theme":"midnight","bpm":128,"scenes":[
+    {"component":"hook","text":"One prompt. One video.","accent":"One prompt."},
+    {"component":"stat","text":"1 prompt → 15 seconds","subtitle":"From an idea to a finished video"},
+    {"component":"list","text":"Create with words","items":["Documents","Slides","Video"]},
     {"component":"outro","text":"Kition","subtitle":"Start with an idea"}
   ]}}
 ]}
+motion_inspect {"path":"Intro.kmotion","preview":true,"target":{"range":[0,15],"frames":8}}
 ```
 
-Use `hook`, `title`, `list` (one to four items), `stat` (a number in the headline), `quote`, `cta` or `outro`. Choose `midnight` for a dark palette, `paper` for light, or `signal` for bold. For a promo, open on a short hook, show a meaningful number or before-and-after change, then close on the brand wordmark with a specific call to action in its subtitle. Use the full composition range for export. For landscape use 960 × 540. Shorten copy when the requested runtime leaves too little reading time. To add a single component, use `video.scene` with the same scene fields, theme, start and duration in seconds.
+Components: `hook` (big headline whose letters pop in one by one), `title`, `list` (one to four items that land
+on successive beats, then a highlight steps through them), `stat` (counts up the largest number in the headline,
+so `1 句话 → 15 秒` climbs to 15), `quote`, `cta` and `outro`. `accent` names the headline words drawn and
+underlined in the theme's accent colour; a hook without it accents its first word (at most three Chinese
+letters). Themes: `midnight` (dark), `paper` (light), `signal` (bold). Every scene moves: a punch-in on each cut,
+a steady camera push, and a pulse on the beat. Motion measures and wraps the copy (no Chinese letter is left
+alone on a line), chooses fonts that cover it, cuts on the beat grid and generates a music bed with whooshes.
 
-For a title edit, use `layer.setText` with the headline id returned in `scenes`. To change the pace and copy together, resubmit the storyboard with the revised scenes, a higher BPM and `replace: true`. Check with `motion_check` and inspect frames across the timeline. Export and present the resulting MP4. For an existing full-HD project, a half-resolution MP4 is suitable for a quick share when the user leaves the resolution open. Set `options.scale` to 0.5 for that export.
+Timing is fitted, never refused: leave out scene durations and Motion gives each scene its reading time and
+shares out the rest. A scene given less time than its copy needs is lengthened, and the others give the time
+back, so the total stays as asked. The answer's `warnings` lists each change; shorten the copy named there if
+the pace matters. To add a single component, use `video.scene` with the same scene fields, theme, start and
+duration in seconds.
+
+To change copy or pace, resubmit the storyboard with the revised scenes, a higher BPM for a faster rhythm and
+`replace: true`; it rebuilds only the generated scenes. A single headline can also change with `layer.setText`
+on the headline id returned in `scenes`. Check with `motion_check` and inspect frames across the timeline.
+
+To deliver, export the whole composition at its full size and present the MP4:
 
 ```json
 motion_export {"path":"Intro.kmotion","format":"mp4","to":"Intro.mp4"}

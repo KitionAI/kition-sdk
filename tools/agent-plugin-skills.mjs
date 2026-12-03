@@ -24,6 +24,11 @@ import { PUBLISHED_KITS } from './published-kits.mjs'
 export const KITS = PUBLISHED_KITS
 
 /** Each harness's plugin folder, and the paragraph that names the tools as it shows them. */
+const motionHandoff = `A request for a short video is a complete brief: in the same turn, create the editable project, compose its
+scenes and soundtrack with \`video.storyboard\`, and look at its frames. For a portrait short without a requested
+resolution, use 1080 × 1920 at 30 fps. The project card lets the person edit the source. When the person asks
+for the movie, export it with \`mcp__kition__kit_export\`, then call \`present\` with the exported MP4's path.`
+
 export const TARGETS = Object.freeze({
   'claude-code': {
     plugin: 'plugins/claude-code/kition-kits',
@@ -40,7 +45,7 @@ extension (\`${prefix}_run\` is \`mcp__kition__kit_run\`, \`${prefix}_check\` is
 With KITION_KITS_UNIFIED=false they are \`mcp__kition__${prefix}_<action>\`. Paths are relative to the
 workspace folder.
 
-${conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
+${prefix === 'motion' ? motionHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
 script or \`office_render\` / \`office_convert\` step. Look at it with
 \`mcp__kition__kit_inspect\` (\`preview: true\` returns pictures) and check it with
 \`mcp__kition__kit_check\`. Do not call \`present\` for it: the card at the end of the turn shows the
