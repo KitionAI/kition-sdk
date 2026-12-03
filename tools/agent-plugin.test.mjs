@@ -39,6 +39,23 @@ describe('kit skills', () => {
     expect(dsh.endsWith('# Slide\n')).toBe(true)
   })
 
+  it('ships both video recipes up front and the complete Motion guide on demand', () => {
+    const folder = path.join(root, TARGETS['deepseek-harness'].plugin, 'skills/motion-editing')
+    const fast = fs.readFileSync(path.join(folder, 'SKILL.md'), 'utf8')
+    const guide = fs.readFileSync(path.join(folder, 'references/guide.md'), 'utf8')
+    const footage = fast.slice(fast.indexOf('## Cutting a video'), fast.indexOf('## One prompt'))
+    expect(fast.length).toBeLessThan(6000)
+    expect(fast).toContain('`references/guide.md`')
+    expect(guide.length).toBeGreaterThan(fast.length)
+    expect(guide).toContain('## Media files')
+    expect(fast).toContain('"command":"video.storyboard"')
+    expect(fast).toContain('"frames":8')
+    expect(footage).toContain('"command":"video.montage"')
+    expect(footage).toContain('export the cut in the same turn')
+    expect(footage).toContain('returned revision as `basis`')
+    expect(footage).not.toMatch(/"command":"(?:media\.|footage\.analyze|video\.storyboard)|"preview":true/)
+  })
+
   it("match their kit's guide (skipped where the kit repositories aren't checked out)", () => {
     expect(() => execFileSync(process.execPath, [path.join(root, 'tools/agent-plugin-skills.mjs'), '--check'], { stdio: 'pipe' })).not.toThrow()
   })

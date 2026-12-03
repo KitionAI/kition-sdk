@@ -19,6 +19,37 @@ solid, text and shape layers, apply effects, layer styles and text animation pre
 keyframes, move cameras, build transitions, check the project for missing footage, broken parents
 and mattes and for type that reads poorly on video, and export the active composition to MP4 or the kit's other formats.
 
+## Cutting a video from footage
+
+To cut a movie from supplied footage, create the editable project, then run one `video.montage` step.
+Motion imports the source, finds usable shots, cuts on its soundtrack's beat and reframes each shot.
+Use the source file's workspace path. A new project is 30 fps. For example, for a 15-second portrait cut:
+
+```json
+motion_create {"path":"Cut.kmotion","size":{"width":1080,"height":1920}}
+motion_run {"path":"Cut.kmotion","steps":[
+  {"command":"video.montage","params":{"file":"source.mp4","duration":15,"title":"On the move",
+    "captions":["Into the light","Nearly there"],"end":"Home"}}
+]}
+```
+
+Use the project path that create returned. If a write requires an initial `basis`, get the
+`revision` with one `motion_inspect` without a preview. Pass the returned revision as `basis` on
+the next edit. Never inspect images of the source or render frames from the cut to choose shots.
+Skip probes, contact sheets, storyboards and separate `footage.analyze` calls for this workflow.
+
+For a requested movie, export the cut in the same turn with `motion_export` and present the returned
+MP4 path. A project-only request ends with the editable project. Use Kition for all media operations.
+Use `motion_media` for a separately requested media operation. If a capability is missing, say which one.
+
+Keep two to four short captions in the person's language. The receipt gives the opening title,
+caption text and timing, closing line and editable layer IDs. A singular caption replacement
+changes the hook (the title when it serves as the hook). Use `layer.setText` with its layer ID for
+a text-only edit. To change the pace too, rerun the montage with the original file, title, complete
+caption list and closing line, changing only the requested text and pace (`slow`, `medium` or `fast`).
+Preserve timing with `{text, at: start, duration: end - start}` from each caption in the receipt. Replace all captions only on an explicit request for all.
+For detailed object changes request `changes: "all"` on the run.
+
 ## One prompt to a short video
 
 A request such as "make a 15-second vertical video about our product" is a complete brief: do not ask questions
@@ -42,6 +73,10 @@ motion_run {"path":"Intro.kmotion","steps":[
 ]}
 motion_inspect {"path":"Intro.kmotion","preview":true,"target":{"range":[0,15],"frames":8}}
 ```
+
+<!-- extended-guide -->
+
+## Storyboard components and timing
 
 Components: `hook` (big headline whose letters pop in one by one), `title`, `list` (one to four items that land
 on successive beats, then a highlight steps through them), `stat` (counts up the largest number in the headline,
@@ -67,45 +102,14 @@ To change copy or pace, resubmit the storyboard with the revised scenes, a highe
 `replace: true`; it rebuilds only the generated scenes. A single headline can also change with `layer.setText`
 on the headline id returned in `scenes`. Check with `motion_check` and inspect frames across the timeline.
 
-To deliver, export the whole composition at its full size and present the MP4:
+When delivering a movie, export the whole composition at its full size and present the returned path.
 
 ```json
 motion_export {"path":"Intro.kmotion","format":"mp4","to":"Intro.mp4"}
 ```
 
-## Cutting a video from footage
-
-A request to cut a short from a movie the person gave (a trailer, a clip, recorded footage), such as "cut a
-15-second vertical beat edit from this trailer", is a complete brief. Create the project at 1080 × 1920 and
-30 fps and run `video.montage` with the movie's workspace path: it imports the movie, plays an unbroken stretch
-of its own soundtrack starting on a bar line, cuts the strongest shots on its beats in the movie's order (never
-black frames, fades, plain title cards or text burned into the picture), reframes each shot to the frame (a
-vertical crop follows faces and detail and always covers the frame, with a punch-in on the cut and a slow
-push), and sets the captions in the bundled Chinese faces with a soft shade behind them, broken between phrases.
-
-```json
-motion_create {"path":"Trailer cut.kmotion","size":{"width":1080,"height":1920}}
-motion_run {"path":"Trailer cut.kmotion","steps":[
-  {"command":"comp.settings","params":{"frameRate":30,"duration":15}},
-  {"command":"video.montage","params":{"footage":"trailer.mp4","duration":15,"title":"Your Name",
-    "captions":["Who are you?","Find me"],"end":"Your Name"}}
-]}
-motion_inspect {"path":"Trailer cut.kmotion","preview":true,"target":{"range":[0,15],"frames":8}}
-```
-
-Keep captions to two to four short lines in the person's language; `title` opens the edit over its most
-striking shot and `end` closes it on the last bar. `pace` (`slow`, `medium`, `fast`) or `beatsPerCut` sets how
-often it cuts; `musicFrom` picks the stretch of soundtrack (source seconds), `ranges` and `avoid` limit which
-parts of the movie are used. The answer lists each cut (source time, score, crop) and the captions' layers.
-For a request to replace the caption, such as “字幕换成『X』”, change the main or hook caption.
-Preserve the remaining captions, their order, the title and the closing line. If the title itself serves
-as the hook caption, change that title. Replace every caption only when the person explicitly asks for
-all of them (“全部”). To increase the pace at the same time, resubmit the previous `video.montage` step
-with the full caption list and the revised pace. Read the current text layers first if you need to recover
-the original copy. For a single text edit at the existing pace, use `layer.setText`.
-
-`footage.analyze` lists a movie's shots and beat. Give `video.montage` the movie's workspace path so
-the kit can analyze it natively.
+For more control over a montage, `beatsPerCut` sets how often it cuts, `musicFrom` selects a stretch
+of soundtrack in source seconds, and `ranges` and `avoid` limit which parts of the movie it uses.
 
 ## Media files
 
@@ -377,7 +381,7 @@ words|characters|lines` overrides it).
 - [`light.sheen`](/kits/motion/commands/light.sheen/) `{layer, start?, frames?: 32, angle?: 115,
   width?: 2, soft?: 0.14, core?: 0.5, color?, ease?: swift}`: one specular band swept once across
   the layer, clipped to its alpha (two CC Light Sweep effects driven by a Sheen Progress slider).
-  Use it at most once or twice a film, on a resting hero element over a dark background.
+  Use it at most once or twice per video, on a resting hero element over a dark background.
 - [`layer.liftShadow`](/kits/motion/commands/layer.liftShadow/) `{layer, elevation?: 3, to?,
   start?, frames?: 18, keys?: [[s, e]…]}`: an Elevation slider drives a contact shadow (opacity
   12 %/(1 + e/24)) and an ambient one (8 % + 22 %·min(e, 64)/64); key elevation 3 → 56 to lift a

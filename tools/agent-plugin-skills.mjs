@@ -24,17 +24,7 @@ import { PUBLISHED_KITS } from './published-kits.mjs'
 export const KITS = PUBLISHED_KITS
 
 /** Each harness's plugin folder, and the paragraph that names the tools as it shows them. */
-const motionHandoff = `A request for a short video is a complete brief: in the same turn, create the editable project, compose its
-scenes and soundtrack with \`video.storyboard\`, and look at its frames. For a portrait short without a requested
-resolution, use 1080 × 1920 at 30 fps. A request to cut a video from a movie the person gave (a trailer, a clip)
-is a complete brief too: create the project and run \`video.montage\` with the movie's workspace path, which cuts
-its shots on the beat of its own soundtrack. A request to replace the caption (“字幕换成『X』”) means the first
-or hook caption. Keep the remaining captions and their timing, and resend the full caption list when rerunning
-\`video.montage\`. Replace all captions only when explicitly asked (“全部”). Use \`mcp__kition__motion_media\`
-for standalone media operations even in unified mode. Use Kition for all video work. Never use ffmpeg,
-ffprobe or media scripts. If an operation is unavailable, tell the person which capability is missing.
-The project card lets the person edit the source. When the person asks
-for the movie, export it with \`mcp__kition__kit_export\`, then call \`present\` with the exported MP4's path.`
+const motionHandoff = 'Use `mcp__kition__motion_media` for standalone media operations even in unified mode. Use Kition for all video work. Never use ffmpeg, ffprobe or media scripts. For a requested movie, call `mcp__kition__kit_export` and then `present` with the exported path. The project card provides the editable source.'
 
 export const TARGETS = Object.freeze({
   'claude-code': {
@@ -141,7 +131,12 @@ export function skill(kit, manifest, guide, target = 'claude-code') {
     `Use when the user asks to make, read, change, review or fix ${types} files in this project.` +
     (conversion ? ` ${conversion}` : '') +
     (conversion && target === 'deepseek-harness' ? ' Use kit_export and present the exported file.' : '')
-  const body = guide.replace(/^\s+/, '').replace(/\s+$/, '')
+  let body = guide.trim()
+  if (kit === 'motion' && target === 'deepseek-harness') {
+    const end = body.indexOf('<!-- extended-guide -->')
+    if (end < 0) throw new Error('Motion guide is missing its extended-guide boundary')
+    body = body.slice(0, end).trimEnd() + '\n\nFor other editing commands and advanced options, read the relevant section of `references/guide.md` in this skill’s base directory.'
+  }
   return `---
 name: ${kit}-editing
 description: ${JSON.stringify(description)}
@@ -208,16 +203,19 @@ function main() {
     }
     const skillsDir = path.resolve(option('--skills') ?? path.join(root, TARGETS[name].plugin, 'skills'))
     for (const { kit, manifest, guide } of kits) {
-      const text = skill(kit, manifest, guide, name)
-      const out = path.join(skillsDir, `${kit}-editing`, 'SKILL.md')
-      const current = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : null
-      if (current === text) continue
-      if (check) {
-        differ.push(path.relative(root, out))
-      } else {
-        fs.mkdirSync(path.dirname(out), { recursive: true })
-        fs.writeFileSync(out, text)
-        console.log(`wrote ${path.relative(root, out)}`)
+      const folder = path.join(skillsDir, `${kit}-editing`)
+      const files = [['SKILL.md', skill(kit, manifest, guide, name)]]
+      if (kit === 'motion' && name === 'deepseek-harness') files.push(['references/guide.md', guide])
+      for (const [file, text] of files) {
+        const out = path.join(folder, file)
+        const current = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : null
+        if (current === text) continue
+        if (check) differ.push(path.relative(root, out))
+        else {
+          fs.mkdirSync(path.dirname(out), { recursive: true })
+          fs.writeFileSync(out, text)
+          console.log(`wrote ${path.relative(root, out)}`)
+        }
       }
     }
     // Skills of kits no longer in the list.
