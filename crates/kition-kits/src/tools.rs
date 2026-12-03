@@ -3508,7 +3508,13 @@ async fn with_native_analyses(kits: &KitManager, kit: &KitDefinition, path: &str
     for step in &mut out {
         let Some(footage) = native_analysis_path(step) else { continue };
         let Ok(view) = kits.open(Caller::Agent, path).await else { continue };
-        let request = Map::from_iter([("footage".to_owned(), json!(footage)), ("full".to_owned(), Value::Bool(true))]);
+        let mut request = Map::from_iter([("footage".to_owned(), json!(footage)), ("full".to_owned(), Value::Bool(true))]);
+        if step["command"] == "video.montage" && step["params"].get("ranges").is_none() && step["params"].get("avoid").is_none() {
+            request.insert("montageDuration".to_owned(), step["params"].get("duration").cloned().unwrap_or(json!(15)));
+            if let Some(comp) = step["params"].get("comp") {
+                request.insert("comp".to_owned(), comp.clone());
+            }
+        }
         let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "footage.analyze", request).await else { continue };
         if let Some(analysis) = executed.result.as_ref().and_then(|answer| answer.get("analysis")).cloned()
             && let Some(params) = step.get_mut("params").and_then(Value::as_object_mut)
