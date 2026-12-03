@@ -51,9 +51,15 @@ motion_inspect {"path":"Intro.kmotion","preview":true,"target":{"range":[0,15],"
 
 Components: `hook` (big headline whose letters pop in one by one), `title`, `list` (one to four items that land
 on successive beats, then a highlight steps through them), `stat` (counts up the largest number in the headline,
-so `1 句话 → 15 秒` climbs to 15), `quote`, `cta` and `outro`. `accent` names the headline words drawn and
+so `1 句话 → 15 秒` climbs to 15; `from` sets where it starts, so `还剩 3 秒` with `from: 30` counts down), `quote`, `cta`, `outro`, `burst` and `panels` (below). `accent` names the headline words drawn and
 underlined in the theme's accent colour; a hook without it accents its first word (at most three Chinese
-letters). Themes: `midnight` (dark), `paper` (light), `signal` (bold). Every scene moves: a punch-in on each cut,
+letters). Themes: `midnight` (dark), `paper` (light), `signal` (bold), `anime` (manga: panels, speed lines, halftone,
+impact cuts, outlined lettering, sticker captions and a fast score) and `warm` (cream, terracotta and charcoal
+with chat bubbles, sparkles, typing dots and a melodic score). For a story told as a cartoon use `anime` with
+`burst` scenes (an onomatopoeia such as `咚！` or `唰——` hits with an impact flash) and a `panels` scene (two to
+four captions, one manga panel per beat). `tag` on the storyboard keeps a small label in the top corner, such as a
+"concept demo" note on an unofficial brand piece. A scene's `cue` adds a `riser` into the next cut or a
+`stinger` hit as it opens. Every scene moves: a punch-in on each cut,
 a steady camera push, and a pulse on the beat. Motion measures and wraps the copy (no Chinese letter is left
 alone on a line), chooses fonts that cover it, cuts on the beat grid and generates a music bed with whooshes.
 
