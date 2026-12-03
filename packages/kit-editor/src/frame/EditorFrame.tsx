@@ -24,12 +24,13 @@ import { ConfirmProvider } from '@kition/tessera/ui'
 import { cededKeys, sharedShortcutLabel, SHARED_KEYS, type KitOwnKey } from '../sharedKeys'
 import { shortcutMatches } from '../engine/kitShortcuts'
 import { FULL_RIBBON_FIT, ICON_STROKE, MenuButton, MenuItem, OverflowStrip, RibbonFitContext, type RibbonFit } from '@kition/tessera/ui'
-import { ChevronDownIcon as ChevronDown } from '@kition/tessera/icons/react'
+import { ChevronDownIcon as ChevronDown, KeyboardIcon as Keyboard } from '@kition/tessera/icons/react'
 import { useUi } from '../uiContext'
 import { MenuNodes, useVisibleMenus } from './MenuNodes'
 import { MenuRibbon } from './MenuRibbon'
 import { ModeMenuItems } from './ModeButton'
 import { FileMenuNodes, FrameFileContext, type FrameFile } from './FileMenu'
+import { Autosave, type AutosaveOptions } from './Autosave'
 import { tabUiId, type FrameTab } from './menus'
 import type { DisplayMode } from './modes'
 import { useDisplayMode, useStepDown, useTouchDensity, type DisplayModeState } from './useFrameLayout'
@@ -55,6 +56,16 @@ export function useFrameDisplay(): DisplayModeState | null {
  * on every render rebuilds the frame's menus and generated ribbons each time.
  */
 export type EditorFrameProps = Omit<ShellProps, 'children'> & {
+  /**
+   * Whether the top bar draws Undo and Redo: by default only in a frame of menus alone (no ribbon to
+   * hold them); `false` for a kit that draws them in its own toolbar (`HistoryButtons`).
+   */
+  barHistory?: boolean
+  /**
+   * Saves on its own a moment after the last change and when the page goes away (`true`, or the
+   * delay and whether the kit waits for the person); off by default.
+   */
+  autosave?: boolean | AutosaveOptions
   /** The kit's command areas in order (File, Home, Insert, …, or a menu bar's menus); memoize it. */
   tabs: readonly FrameTab[]
   /** The selected tab, for a kit that chooses it itself (context tabs); with `onTab`. */
@@ -422,7 +433,7 @@ function Watermark({ text }: { text: string }) {
   )
 }
 
-export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, saveCopy, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, ownKeys = NO_OWN_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
+export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab, title, actions, options, rail, sidebar, panels, statusBar = true, exportOptions = NO_EXPORT_OPTIONS, saveCopy, commentOptions = NO_COMMENT_OPTIONS, findOptions = NO_FIND_OPTIONS, shortcuts: kitShortcuts = NO_SHORTCUTS, frameKeys: kitFrameKeys = NO_FRAME_KEYS, ownKeys = NO_OWN_KEYS, propertiesOptions, children, ...shell }: EditorFrameProps) {
   const editor = useKitEditor()
   const { host, phrase, testId } = editor
   // KitCommon's entries (CM-F9, CM-F15): `file.export` and `file.print` run without parameters
@@ -640,7 +651,9 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
             }
             // Only when there are rows: an element, even one that draws nothing, would draw an empty More.
             mode={display.allowed.length > 1 && !ui.state('action:mode').hidden ? <ModeMenuItems display={display} shown={mode} /> : undefined}
-            more={keyed ? <MenuItem label={t('keyboardShortcuts')} onSelect={() => setShortcuts(true)} testId={`${testId}-shortcuts-open`} /> : null}
+            // A frame of menus alone has no ribbon to hold Undo and Redo: they stay in the bar.
+            history={barHistory ?? onlyMenus}
+            more={keyed ? <MenuItem icon={Keyboard} label={t('keyboardShortcuts')} onSelect={() => setShortcuts(true)} testId={`${testId}-shortcuts-open`} /> : null}
           />
         </div>
       </div>
@@ -675,6 +688,7 @@ export function EditorFrame({ tabs, tab, onTab, defaultTab, title, actions, opti
             </fieldset>
           ) : null}
         </div>
+        {autosave ? <Autosave {...(autosave === true ? {} : autosave)} /> : null}
         {exporter.dialog}
         {properties.dialog}
         {printer.dialog}

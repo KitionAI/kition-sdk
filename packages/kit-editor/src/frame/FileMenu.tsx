@@ -22,6 +22,7 @@ import {
   Share2Icon as Share,
   TrashIcon as Trash,
   EyeIcon as Reveal,
+  SendIcon as SendCopy,
   type IconComponent,
 } from '@kition/tessera/icons/react'
 import { ICON_STROKE, MenuItem, MenuSeparator } from '@kition/tessera/ui'
@@ -112,6 +113,7 @@ export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly
 
   const reveal = isMac() ? t('fileRevealMac') : t('fileRevealOther')
   const manage = [
+    hostRow('file.sendCopy', t('fileSendCopy'), SendCopy),
     hostRow('share.open', t('fileShare'), Share),
     hostRow('file.rename', t('fileRename'), Rename),
     hostRow('file.move', t('fileMove'), MoveIcon),

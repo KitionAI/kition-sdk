@@ -145,9 +145,24 @@ body {
   background: var(--kit-text-muted);
 }
 
-.kui-ribbon-end .kui-save-button {
-  color: var(--kit-text);
+/* Unsaved: the same pill, an amber dot, a hairline border; it saves. */
+.kui-save-state[data-state='dirty'] {
+  height: 28px;
   border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-control);
+  background: var(--kit-surface);
+  color: var(--kit-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kui-save-state[data-state='dirty']:hover:not(:disabled) {
+  background: var(--kit-surface-muted);
+}
+
+.kui-save-state[data-state='dirty'] .kui-save-dot {
+  background: #e8a33d;
 }
 
 /* Ask Agent: the bar's one emphasized action, soft purple rather than a filled button. */

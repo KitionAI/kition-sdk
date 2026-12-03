@@ -237,9 +237,12 @@ export {
   type KitSession,
   type KitTools,
   type Strings,
+  HistoryButtons,
 } from './editor'
 export { loadPhrases, parsePhrases, parseRustPhrases, catalogNames, withPhrases, type Phrases } from './phrases'
 export { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons, toolIcon } from './toolIcons'
+export { AUTOSAVE_MS, autosaveSwitch, type AutosaveOptions } from './frame/Autosave'
+export { ASSET_REF_PREFIX, assetHashOf, assetRef, assetUrl, getAsset, hostKeepsAssets, putAsset } from './assets'
 /** Tessera Icons, for kits that take everything from kit-editor (`TesseraIcons.StarIcon`); bundlers keep only the icons used. */
 export * as TesseraIcons from '@kition/tessera/icons/react'
 /** The type of an icon prop: Tessera's icons, or another set's with the same props. */

@@ -43,6 +43,11 @@ export type CommentsOptions = {
   markerVariant?: (anchor: CommentAnchor) => CommentMarkerProps['variant']
   /** When a comment was written, for people; Tessera's `formatCommentTime` by default. */
   formatTime?: (created: string) => string
+  /**
+   * A quote as people read it in the panel (a note's Markdown without its marks); the anchor the
+   * kit and the host keep is left as it is.
+   */
+  quoteText?: (quote: string) => string
   /** Who may edit or delete a comment (the person's own by default), as Tessera's comment components take them. */
   canEdit?: CommentsPanelProps['canEdit']
   canDelete?: CommentsPanelProps['canDelete']
@@ -308,9 +313,12 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const orphaned = useCallback((thread: CommentThreadData) => orphans.has(thread.id) || !(thread.anchor.ids?.length || thread.anchor.page !== undefined), [orphans])
   // The frame's mention suggestions, unless the kit draws its own (CM-C11).
   const renderMentions = useMemo(() => options.renderMentions ?? (options.people?.length ? mentionsFor(options.people) : undefined), [options.people, options.renderMentions])
+  const quoteText = options.quoteText
+  const shownThreads = useMemo(() => (quoteText ? threads.map((thread) => (thread.anchor.quote ? { ...thread, anchor: { ...thread.anchor, quote: quoteText(thread.anchor.quote) } } : thread)) : threads), [quoteText, threads])
+  const shownNewThread = useMemo(() => (quoteText && newThread?.quote ? { ...newThread, quote: quoteText(newThread.quote) } : newThread), [newThread, quoteText])
   const panelProps = useMemo<CommentsPanelProps>(
     () => ({
-      threads,
+      threads: shownThreads,
       me,
       canComment,
       selected,
@@ -329,8 +337,10 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(options.renderReactions ? { renderReactions: options.renderReactions } : {}),
       ...(renderMentions ? { renderMentions } : {}),
       ...(options.onActivate ? { onActivate: options.onActivate } : {}),
-      newThread,
-      onAdd: (anchor, body) => {
+      newThread: shownNewThread,
+      // The anchor as the kit made it, not as the panel shows it (`quoteText`).
+      onAdd: (shown, body) => {
+        const anchor = newThread ?? shown
         const { ids, ...rest } = anchor
         void add(body, { ...rest, ...(ids ? { ids: [...ids] } : {}) })
       },
@@ -343,7 +353,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(

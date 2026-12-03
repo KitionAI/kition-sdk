@@ -383,7 +383,8 @@ author, a time, a text, replies, and whether it is resolved.
   and More. Every control there is 28 px. The save state is "Saved" or
   "Saving…" in quiet text; while there are unsaved changes, Save shows in its
   place. Undo and Redo are not in the top bar: they are in the Edit menu, on
-  their keys, and the first group of Classic's ribbon. The display mode is
+  their keys, and the first group of Classic's ribbon; a frame of menus alone (no
+  ribbon, such as a File menu only) keeps them first in the bar's right end. The display mode is
   chosen in More, above Keyboard Shortcuts and Customize.
 
 ## 7. Words, icons and keys (CM-T)

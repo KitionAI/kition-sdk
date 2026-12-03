@@ -242,6 +242,17 @@ describe('EditorFrame tabs', () => {
     expect(byTestId('k-redo')).toBeNull()
   })
 
+  it('keeps Undo and Redo in the top bar of a frame of menus alone, which has no ribbon to hold them', () => {
+    const editor = fakeEditor({ display: null })
+    render(frame(editor, [{ id: 'File', label: 'File', menu: { rows: [{ path: ['File'], label: 'Properties…', command: 'file.properties' }] } }]))
+    const bar = document.querySelector('.kui-ribbon-end') as HTMLElement
+    expect(bar.querySelector('[data-testid="k-undo"]')).not.toBeNull()
+    expect((bar.querySelector('[data-testid="k-redo"]') as HTMLButtonElement).disabled).toBe(true)
+    click(bar.querySelector('[data-testid="k-undo"]'))
+    expect(editor.run).toHaveBeenCalledWith('edit.undo', {})
+    expect(document.querySelector('.kui-ribbon-panel')).toBeNull()
+  })
+
   it("leaves Undo and Redo out of a generated ribbon while its first group draws them, and keeps them in the menu", () => {
     const rows = ['undo', 'redo', 'paste'].map((id) => ({ path: ['Edit'], label: id, command: `edit.${id}` }))
     render(frame(fakeEditor({ display: 'classic' }), catalogTabs(rows)))
@@ -705,5 +716,51 @@ describe('the host display settings (EM33)', () => {
     expect(container.querySelectorAll('aside')).toHaveLength(0)
     act(() => editor.host.ui.replace(EMPTY_UI_CONFIG))
     expect(container.querySelectorAll('aside')).toHaveLength(2)
+  })
+})
+
+
+describe('EditorFrame autosave', () => {
+  const dirtyEditor = (options: { readOnly?: boolean } = {}) => {
+    const editor = fakeEditor({ display: null, ...options })
+    ;(editor.session as { dirty: boolean }).dirty = true
+    ;(editor.session as unknown as { change: { revision: number } }).change = { revision: 1 }
+    return editor
+  }
+  const FILE_ONLY = [{ id: 'File', label: 'File', menu: { rows: [{ path: ['File'], label: 'Properties…', command: 'file.properties' }] } }]
+
+  it('saves a moment after the last change, and when the page goes away', () => {
+    vi.useFakeTimers()
+    try {
+      const editor = dirtyEditor()
+      render(frame(editor, FILE_ONLY, { autosave: true }))
+      expect(editor.save).not.toHaveBeenCalled()
+      act(() => void vi.advanceTimersByTime(1000))
+      expect(editor.save).toHaveBeenCalledTimes(1)
+      act(() => void window.dispatchEvent(new Event('pagehide')))
+      expect(editor.save).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not save a read-only document, without autosave, or with the switch off', () => {
+    vi.useFakeTimers()
+    try {
+      const readOnly = dirtyEditor({ readOnly: true })
+      render(frame(readOnly, FILE_ONLY, { autosave: true }))
+      const plain = dirtyEditor()
+      render(frame(plain, FILE_ONLY))
+      localStorage.setItem('kit.test.autosave', 'off')
+      const off = dirtyEditor()
+      render(frame(off, FILE_ONLY, { autosave: { delayMs: 10 } }))
+      act(() => void vi.advanceTimersByTime(2000))
+      expect(readOnly.save).not.toHaveBeenCalled()
+      expect(plain.save).not.toHaveBeenCalled()
+      expect(off.save).not.toHaveBeenCalled()
+    } finally {
+      localStorage.removeItem('kit.test.autosave')
+      vi.useRealTimers()
+    }
   })
 })

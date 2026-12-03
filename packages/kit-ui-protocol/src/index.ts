@@ -654,7 +654,7 @@ export type KitionHostActions = {
  * each service it serves as the capability `service:<id>`.
  */
 export const HOST_SERVICE_CAPABILITY_PREFIX = 'service:'
-export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete'] as const
+export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete', 'asset.put', 'asset.get', 'file.sendCopy'] as const
 export type KitHostService = (typeof HOST_SERVICES)[number]
 
 /** A person the host lets this person see (`people.mention`). */
@@ -684,9 +684,38 @@ export type KitHostServices = {
   'file.history': [Record<string, never>, { done: boolean }]
   /** File ▸ Delete: the host confirms, deletes the document and closes the editor (CM-S1). */
   'file.delete': [Record<string, never>, { done: boolean }]
+  /**
+   * Keeps an attachment (a picture, a file) in the host's asset store, addressed by the SHA-256 of
+   * its bytes; the document refers to it as `kition-asset:<hash>` and never holds the bytes.
+   * Storing bytes the store already has stores nothing new.
+   */
+  'asset.put': [{ bytes: ArrayBuffer; mime: string; name?: string }, { hash: string }]
+  /**
+   * File ▸ Send a Copy…: the host packs the document with every asset it refers to into one file
+   * (the document's own extension; a ZIP inside) and hands it on (save, mail, share sheet).
+   */
+  'file.sendCopy': [Record<string, never>, { done: boolean }]
+  /** The bytes of an asset by its hash; `null` when the store does not have it. */
+  'asset.get': [{ hash: string }, { asset: { bytes: ArrayBuffer; mime: string } | null }]
 }
 export type KitServiceParams<S extends KitHostService = KitHostService> = { [K in S]: { service: K; params: KitHostServices[K][0] } }[S]
 export type KitServiceResult<S extends KitHostService = KitHostService> = KitHostServices[S][1]
+
+/** An asset's address in a document: `kition-asset:` and the lowercase hex SHA-256 of its bytes. */
+export const ASSET_REF_PREFIX = 'kition-asset:'
+export const ASSET_HASH = /^[0-9a-f]{64}$/
+
+/** `kition-asset:<hash>` for `hash`. */
+export function assetRef(hash: string) {
+  return `${ASSET_REF_PREFIX}${hash}`
+}
+
+/** The hash an asset reference names, or `null` for anything else. */
+export function assetHashOf(ref: string): string | null {
+  if (!ref.startsWith(ASSET_REF_PREFIX)) return null
+  const hash = ref.slice(ASSET_REF_PREFIX.length).toLowerCase()
+  return ASSET_HASH.test(hash) ? hash : null
+}
 
 /** The reasons a `host/service` is refused (`error.data.reason` of a `-32000`, UI-V1). */
 export const SERVICE_ERROR_REASONS = ['not-allowed', 'no-gesture', 'cancelled', 'not-found', 'failed'] as const
@@ -712,6 +741,7 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
     case 'file.rename':
     case 'file.move':
     case 'file.delete':
+    case 'asset.put':
       return edit
     case 'file.saveAs':
       return take.download || take.export
@@ -723,6 +753,8 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
     case 'file.open':
     case 'file.reveal':
     case 'file.history':
+    case 'asset.get':
+    case 'file.sendCopy':
       return true
   }
 }
@@ -844,6 +876,7 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
     case 'file.reveal':
     case 'file.history':
     case 'file.delete':
+    case 'file.sendCopy':
       return { service, params: {} } as KitServiceParams
     case 'file.rename':
       return optionalString('name') ? ({ service, params } as KitServiceParams) : null
@@ -851,6 +884,10 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
       return params.bytes instanceof ArrayBuffer && optionalString('name') && optionalString('format', 32) ? ({ service, params } as KitServiceParams) : null
     case 'access.request':
       return params.perm === 'edit' || params.perm === 'comment' ? ({ service, params } as KitServiceParams) : null
+    case 'asset.put':
+      return params.bytes instanceof ArrayBuffer && typeof params.mime === 'string' && params.mime.length <= 128 && isLineText(params.mime) && optionalString('name') ? ({ service, params } as KitServiceParams) : null
+    case 'asset.get':
+      return typeof params.hash === 'string' && ASSET_HASH.test(params.hash) ? ({ service, params: { hash: params.hash } } as KitServiceParams) : null
     case 'comment.create': {
       const anchor = parseCommentAnchor(params.anchor)
       return anchor && optionalString('text', SERVICE_MESSAGE_LIMIT, true) ? ({ service, params: { ...params, anchor } } as KitServiceParams) : null

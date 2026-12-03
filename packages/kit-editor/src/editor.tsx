@@ -5,7 +5,7 @@
  * Agent, and Save), the status bar, the dialog and notices, and the standard shortcuts.
  */
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsLeftIcon as ChevronsLeft, ChevronsRightIcon as ChevronsRight, EllipsisIcon as MoreHorizontal, Redo2Icon as Redo2, SaveIcon as Save, SparklesIcon as Sparkles, Undo2Icon as Undo2, type IconComponent } from '@kition/tessera/icons/react'
+import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsLeftIcon as ChevronsLeft, ChevronsRightIcon as ChevronsRight, EllipsisIcon as MoreHorizontal, Redo2Icon as Redo2, SlidersHorizontalIcon as SlidersHorizontal, SparklesIcon as Sparkles, Undo2Icon as Undo2, type IconComponent } from '@kition/tessera/icons/react'
 import { matchesShortcut, type KitUiElement } from '@kition/kit-ui-protocol'
 import { Button, ICON_STROKE, IconButton, MenuButton, MenuItem, MenuSeparator, menuKeyDown, OverflowStrip, RibbonButton, RibbonFitContext, FULL_RIBBON_FIT, RibbonGroup, StatusBar, lineSize, StatusSpacer, Toaster, ZoomControl, toast, StringsProvider, type RibbonButtonProps, type ZoomControlProps } from '@kition/tessera/ui'
 import { withheldCommand } from './display'
@@ -308,6 +308,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     fileNewDocument: 'New Document',
     fileOpen: 'Open…',
     fileShare: 'Share…',
+    fileSendCopy: 'Send a Copy…',
     fileRename: 'Rename…',
     fileMove: 'Move to…',
     fileRevealMac: 'Show in Finder',
@@ -317,7 +318,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     fileExportMenu: 'Export',
     fileExportAs: '{format}…',
     fileExportMore: 'More Export Options…',
-    fileSavedIn: 'Saved to {folder}',
+    fileSavedIn: 'Saved in the “{folder}” folder',
     fileSavedHere: 'All changes saved',
     fileUnsaved: 'Unsaved changes',
     fileSaving: 'Saving…',
@@ -632,6 +633,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     fileNewDocument: '新建文档',
     fileOpen: '打开…',
     fileShare: '共享…',
+    fileSendCopy: '发送副本…',
     fileRename: '重命名…',
     fileMove: '移动到…',
     fileRevealMac: '在访达中显示',
@@ -641,7 +643,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     fileExportMenu: '导出',
     fileExportAs: '{format}…',
     fileExportMore: '更多导出选项…',
-    fileSavedIn: '已保存到 {folder}',
+    fileSavedIn: '已保存在“{folder}”文件夹',
     fileSavedHere: '所有更改已保存',
     fileUnsaved: '有未保存的更改',
     fileSaving: '正在保存…',
@@ -1652,17 +1654,19 @@ export function useHistoryState() {
 /**
  * The top bar's document actions, quiet to loud: the kit's own (comments), the host's buttons, the
  * save state (Saved, Saving…, or Save while there are unsaved changes), Ask Agent (when the host has
- * an agent), and More (the display mode, Customize, the kit's rows). Undo and Redo are not here:
- * they are in the Edit menu, on their keys, and first in Classic's ribbon (`HistoryGroup`).
+ * an agent), and More (the display mode, Customize, the kit's rows). Undo and Redo are here only
+ * for a frame with no command area to hold them (`history`: a frame of menus alone, such as a File
+ * menu only); otherwise they are in the Edit menu, on their keys, and first in Classic's ribbon
+ * (`HistoryGroup`).
  * @internal
  */
-export function DocumentActions({ before, mode, more }: { before?: ReactNode; mode?: ReactNode; more?: ReactNode }) {
+export function DocumentActions({ before, mode, more, history = false }: { before?: ReactNode; mode?: ReactNode; more?: ReactNode; history?: boolean }) {
   const editor = useKitEditor()
   const ui = useUi()
   const { session, host, t, testId } = editor
   const { dirty } = session
   const state = (id: string) => ui.state(`action:${id}`)
-  const { readOnly, commenting } = useHistoryState()
+  const { undo, redo, readOnly, commenting } = useHistoryState()
   const agent = host.init.capabilities.includes('agent') && !state('agent').hidden
   const save = !state('save').hidden && !readOnly
   return (
@@ -1674,6 +1678,8 @@ export function DocumentActions({ before, mode, more }: { before?: ReactNode; mo
           {t(commenting ? 'commentOnly' : 'viewOnly')}
         </span>
       ) : null}
+      {history && !undo.hidden ? <IconButton icon={Undo2} label={t('undo')} disabled={undo.disabled} onClick={() => void editor.run('edit.undo', {})} data-testid={`${testId}-undo`} data-kit-ui-id="action:undo" /> : null}
+      {history && !redo.hidden ? <IconButton icon={Redo2} label={t('redo')} disabled={redo.disabled} onClick={() => void editor.run('edit.redo', {})} data-testid={`${testId}-redo`} data-kit-ui-id="action:redo" /> : null}
       {save || agent ? <span className="kui-action-separator" aria-hidden="true" /> : null}
       {save && (!dirty || session.saving) ? (
         <span className="kui-save-state" role="status" data-state={session.saving ? 'saving' : 'saved'} data-testid={`${testId}-save-state`}>
@@ -1681,11 +1687,12 @@ export function DocumentActions({ before, mode, more }: { before?: ReactNode; mo
           {t(session.saving ? 'statusSaving' : 'statusSaved')}
         </span>
       ) : null}
+      {/* Unsaved changes: the same place and shape as Saved, with an amber dot, and it saves. */}
       {save && dirty && !session.saving ? (
-        <Button variant="ghost" className="kui-save-button" disabled={state('save').disabled} onClick={() => void editor.save()} data-testid={`${testId}-save`} data-kit-ui-id="action:save">
-          <Save size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <button type="button" className="kui-save-state" data-state="dirty" disabled={state('save').disabled} onClick={() => void editor.save()} title={t('save')} data-testid={`${testId}-save`} data-kit-ui-id="action:save">
+          <span className="kui-save-dot" aria-hidden="true" />
           {t('save')}
-        </Button>
+        </button>
       ) : null}
       {agent ? (
         <Button variant="ghost" className="kui-agent-button" disabled={state('agent').disabled} onClick={() => void host.openAgent()} data-testid={`${testId}-ask-agent`} data-kit-ui-id="action:agent">
@@ -1698,9 +1705,25 @@ export function DocumentActions({ before, mode, more }: { before?: ReactNode; mo
           {mode}
           {mode && (more || ui.openCustomize) ? <MenuSeparator /> : null}
           {more}
-          {ui.openCustomize ? <MenuItem label={t('customize')} onSelect={() => ui.openCustomize?.()} testId={`${testId}-customize`} uiId="action:more" /> : null}
+          {ui.openCustomize ? <MenuItem icon={SlidersHorizontal} label={t('customize')} onSelect={() => ui.openCustomize?.()} testId={`${testId}-customize`} uiId="action:more" /> : null}
         </MenuButton>
       ) : null}
+    </>
+  )
+}
+
+/**
+ * Undo and Redo as two icon buttons, for a kit's own toolbar (Table's, first in its toolbar): with
+ * `EditorFrame`'s `barHistory={false}` the frame draws them nowhere else.
+ */
+export function HistoryButtons() {
+  const editor = useKitEditor()
+  const { t, testId } = editor
+  const { undo, redo } = useHistoryState()
+  return (
+    <>
+      {undo.hidden ? null : <IconButton icon={Undo2} label={t('undo')} disabled={undo.disabled} onClick={() => void editor.run('edit.undo', {})} data-testid={`${testId}-undo`} data-kit-ui-id="action:undo" />}
+      {redo.hidden ? null : <IconButton icon={Redo2} label={t('redo')} disabled={redo.disabled} onClick={() => void editor.run('edit.redo', {})} data-testid={`${testId}-redo`} data-kit-ui-id="action:redo" />}
     </>
   )
 }

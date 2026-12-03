@@ -207,7 +207,7 @@ describe('the File menu (CM-S1)', () => {
     const status = () => [byTestId('k-file-status')?.dataset.state, byTestId('k-file-status')?.textContent]
     render(frame(fakeEditor().editor))
     click(byTestId('k-menu-File'))
-    expect(status()).toEqual(['saved', 'Saved to plans'])
+    expect(status()).toEqual(['saved', 'Saved in the “plans” folder'])
     act(() => roots.pop()?.unmount())
     render(frame(fakeEditor({ path: 'Plan.kboard' }).editor))
     click(byTestId('k-menu-File'))

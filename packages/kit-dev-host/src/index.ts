@@ -499,6 +499,8 @@ export function startDevHost(options: DevHostOptions = {}) {
     return connection.replica.restore(snapshot, blobs, origin)
   }
 
+  // The page's asset store (`asset.put`, `asset.get`): bytes by SHA-256, for every document it opens.
+  const devAssets = new Map<string, { bytes: ArrayBuffer; mime: string }>()
   async function mount(path: string, openOptions: { view?: KitView }) {
     connection?.close()
     connection = null
@@ -530,10 +532,21 @@ export function startDevHost(options: DevHostOptions = {}) {
         ui: current(),
         liveEditing: servesLive,
         handlers: {
+          // The asset store (`asset.put`, `asset.get`), in the page's memory: what Kition keeps in
+          // the workspace's `.kition/objects/`. `?file-services=1` adds the host's File rows.
           // `?file-services=1`: Kition Desktop's File rows (CM-S1; no version history or sharing, which Kition One serves). Each only says in the status what a host would do.
-          ...(new URLSearchParams(location.search).get('file-services') === '1'
-            ? {
-                services: Object.fromEntries(
+          services: {
+            'asset.put': async ({ bytes, mime }: { bytes: ArrayBuffer; mime: string }) => {
+              const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+              if (!devAssets.has(hash)) devAssets.set(hash, { bytes: bytes.slice(0), mime })
+              return { hash }
+            },
+            'asset.get': ({ hash }: { hash: string }) => {
+              const found = devAssets.get(hash)
+              return { asset: found ? { bytes: found.bytes.slice(0), mime: found.mime } : null }
+            },
+            ...(new URLSearchParams(location.search).get('file-services') === '1'
+              ? Object.fromEntries(
                   (['file.new', 'file.open', 'file.move', 'file.reveal', 'file.delete', 'file.rename'] as const).map((id) => [
                     id,
                     () => {
@@ -541,9 +554,9 @@ export function startDevHost(options: DevHostOptions = {}) {
                       return id === 'file.rename' ? { name: null } : { done: true }
                     },
                   ]),
-                ),
-              }
-            : {}),
+                )
+              : {}),
+          },
           read: ({ path: wanted, offset, length }) => {
             const found = files.get(wanted)
             if (!found) throw new Error(`${wanted} is not in the workspace`)

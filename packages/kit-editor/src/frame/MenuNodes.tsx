@@ -9,7 +9,13 @@ import { useUi, warnUndeclared } from '../uiContext'
 import { buttonsAt, uiState, type UiConfig } from '../uiConfig'
 import { KIT_COMMAND_PREFIX, catalogRowId, type MenuRow } from '../uiCatalog'
 import { catalogMenuTree, type CatalogNode } from '../catalogMenus'
-import { commandIcon } from '../toolIcons'
+import { COMMAND_FALLBACK_ICON, commandIcon } from '../toolIcons'
+
+/** A row's icon: its command's, or none (a blank) when no rule names one. */
+function rowIcon(command: { id: string; title?: string | null }) {
+  const icon = commandIcon(command)
+  return icon === COMMAND_FALLBACK_ICON ? undefined : icon
+}
 import type { FrameTab, MenuTree } from './menus'
 
 /**
@@ -17,16 +23,16 @@ import type { FrameTab, MenuTree } from './menus'
  * menus for hides and disables; people hide it in Customize, not with a right-click (protocol
  * section 9).
  */
-function KitRow({ row, checked, onKitCommand }: { row: MenuRow; checked?: boolean; onKitCommand?: (command: string) => void }) {
+function KitRow({ row, checked, onKitCommand, icons }: { row: MenuRow; checked?: boolean; onKitCommand?: (command: string) => void; icons?: boolean }) {
   const { phrase, testId } = useKitEditor()
   const ui = useUi()
   const id = catalogRowId(row.command)
   warnUndeclared(id, ui.declared)
   const state = ui.state(id, row.path)
-  return <MenuItem label={phrase(row.label)} shortcut={row.shortcut} disabled={state.disabled} checked={checked} onSelect={() => !state.denied && onKitCommand?.(row.command)} testId={`${testId}-${id.replace(':', '-')}`} uiId={id} />
+  return <MenuItem icon={icons ? rowIcon({ id: row.command.slice(KIT_COMMAND_PREFIX.length), title: row.label }) : undefined} label={phrase(row.label)} shortcut={row.shortcut} disabled={state.disabled} checked={checked} onSelect={() => !state.denied && onKitCommand?.(row.command)} testId={`${testId}-${id.replace(':', '-')}`} uiId={id} />
 }
 
-/** `icons`: each engine row shows its command's icon (the File menu, whose rows all have one). */
+/** `icons`: each row shows its command's icon, as Google Docs' menus do; a row no rule names keeps a blank. */
 export function Nodes({ nodes, checked, onKitCommand, onCommand, icons }: { nodes: readonly CatalogNode[]; checked?: MenuTree['checked']; onKitCommand?: (command: string) => void; onCommand?: (command: string) => void; icons?: boolean }) {
   const { phrase, byId } = useKitEditor()
   return (
@@ -35,16 +41,16 @@ export function Nodes({ nodes, checked, onKitCommand, onCommand, icons }: { node
         if (node.kind === 'separator') return <MenuSeparator key={`---${index}`} />
         if (node.kind === 'submenu')
           return (
-            <SubMenu key={`menu:${node.path}`} label={node.label} path={node.path}>
+            <SubMenu key={`menu:${node.path}`} label={node.label} path={node.path} icon={icons ? rowIcon({ id: node.path, title: node.label }) : undefined}>
               <Nodes nodes={node.children} checked={checked} onKitCommand={onKitCommand} onCommand={onCommand} icons={icons} />
             </SubMenu>
           )
         const { row } = node
         const key = `${row.command}@${index}`
-        if (row.command.startsWith(KIT_COMMAND_PREFIX)) return <KitRow key={key} row={row} checked={checked?.(row.command)} onKitCommand={onKitCommand} />
+        if (row.command.startsWith(KIT_COMMAND_PREFIX)) return <KitRow key={key} row={row} checked={checked?.(row.command)} onKitCommand={onKitCommand} icons={icons} />
         // A row the engine lacks is drawn disabled (`enabled` is false for a command it does not
         // know); a read-only document leaves it out (`useVisibleMenus`).
-        return <CommandItem key={key} command={row.command} path={row.path} label={phrase(row.label)} icon={icons ? commandIcon(byId.get(row.command) ?? { id: row.command, title: row.label }) : undefined} shortcut={row.shortcut ?? undefined} checked={checked?.(row.command)} onRun={onCommand} />
+        return <CommandItem key={key} command={row.command} path={row.path} label={phrase(row.label)} icon={icons ? rowIcon(byId.get(row.command) ?? { id: row.command, title: row.label }) : undefined} shortcut={row.shortcut ?? undefined} checked={checked?.(row.command)} onRun={onCommand} />
       })}
     </>
   )
@@ -56,7 +62,7 @@ export function MenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly Cat
     <>
       {tree.before?.map((action) => <MenuItem key={action.label} icon={action.icon} label={action.label} onSelect={action.onSelect} testId={action.testId} />)}
       {tree.before?.length && nodes.length ? <MenuSeparator /> : null}
-      <Nodes nodes={nodes} checked={tree.checked} onKitCommand={tree.onKitCommand} onCommand={tree.onCommand} />
+      <Nodes nodes={nodes} checked={tree.checked} onKitCommand={tree.onKitCommand} onCommand={tree.onCommand} icons />
     </>
   )
 }
