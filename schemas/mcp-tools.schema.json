@@ -2644,7 +2644,7 @@
             "type": "string"
           },
           "changes": {
-            "description": "What the answer's `changes` lists: true (the default) the objects the call created, changed, moved and deleted, at most 50 with `truncated` counting the rest; \"all\" every one; false leaves `changes` out.",
+            "description": "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. The default is false for video.montage and true for other runs.",
             "enum": [
               true,
               false,
