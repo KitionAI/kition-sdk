@@ -3,6 +3,8 @@
  * goes away. Not a read-only document, not while the host denies or disabled Save (UI-C2), and not
  * while the kit says it waits for the person (a file changed on disk). A file changed on disk is
  * refused by the save itself; the person is asked instead, so that refusal is not reported here.
+ * It saves quietly: the top bar's save state says Saved, with no notice each time (the Save
+ * button's notice is for a save the person asked for).
  */
 import { useEffect, useRef } from 'react'
 import { useKitEditor } from '../editor'
@@ -52,7 +54,7 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
     const timer = window.setTimeout(() => {
       const now = latest.current
       if (!now.allowed || now.waiting || !now.editor.session.dirty) return
-      void now.editor.save().catch((error: unknown) => {
+      void now.editor.session.save().catch((error: unknown) => {
         if (!isFileChangedError(error)) now.editor.report(t('saveFailed'), error)
       })
     }, delayMs)
@@ -63,7 +65,7 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
   useEffect(() => {
     const flush = () => {
       const now = latest.current
-      if (!off.current && now.allowed && !now.waiting && now.editor.session.dirty && !now.editor.session.saving) void now.editor.save().catch(() => undefined)
+      if (!off.current && now.allowed && !now.waiting && now.editor.session.dirty && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
     }
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)

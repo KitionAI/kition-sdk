@@ -725,6 +725,7 @@ describe('EditorFrame autosave', () => {
     const editor = fakeEditor({ display: null, ...options })
     ;(editor.session as { dirty: boolean }).dirty = true
     ;(editor.session as unknown as { change: { revision: number } }).change = { revision: 1 }
+    ;(editor.session as unknown as { save: () => Promise<void> }).save = vi.fn(async () => undefined)
     return editor
   }
   const FILE_ONLY = [{ id: 'File', label: 'File', menu: { rows: [{ path: ['File'], label: 'Properties…', command: 'file.properties' }] } }]
@@ -734,11 +735,14 @@ describe('EditorFrame autosave', () => {
     try {
       const editor = dirtyEditor()
       render(frame(editor, FILE_ONLY, { autosave: true }))
-      expect(editor.save).not.toHaveBeenCalled()
+      const quiet = (editor.session as unknown as { save: ReturnType<typeof vi.fn> }).save
+      expect(quiet).not.toHaveBeenCalled()
       act(() => void vi.advanceTimersByTime(1000))
-      expect(editor.save).toHaveBeenCalledTimes(1)
+      expect(quiet).toHaveBeenCalledTimes(1)
       act(() => void window.dispatchEvent(new Event('pagehide')))
-      expect(editor.save).toHaveBeenCalledTimes(2)
+      expect(quiet).toHaveBeenCalledTimes(2)
+      // Quietly: not through the Save button's save, which tells the person "Saved" each time.
+      expect(editor.save).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
@@ -755,9 +759,10 @@ describe('EditorFrame autosave', () => {
       const off = dirtyEditor()
       render(frame(off, FILE_ONLY, { autosave: { delayMs: 10 } }))
       act(() => void vi.advanceTimersByTime(2000))
-      expect(readOnly.save).not.toHaveBeenCalled()
-      expect(plain.save).not.toHaveBeenCalled()
-      expect(off.save).not.toHaveBeenCalled()
+      for (const each of [readOnly, plain, off]) {
+        expect((each.session as unknown as { save: ReturnType<typeof vi.fn> }).save).not.toHaveBeenCalled()
+        expect(each.save).not.toHaveBeenCalled()
+      }
     } finally {
       localStorage.removeItem('kit.test.autosave')
       vi.useRealTimers()

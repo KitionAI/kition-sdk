@@ -16,11 +16,12 @@ import { useKitEditor } from './editor'
 export type { KitLease, LeaseOptions, LeasePermission }
 
 /**
- * What `acquire` answers: granted (`lease` null when nobody is there to coordinate with, which
- * includes a host that is offline: edits made then are allowed, and land as conflict objects if
- * someone else held the lease meanwhile), or refused, with who holds it when another session does.
+ * What `acquire` answers: granted (`lease` null when the host coordinates nobody, as a single
+ * person's host), or refused, with who holds it when another session does. A host that coordinates
+ * leases but cannot be reached (the network is down) refuses with `unavailable`: an edit made then
+ * could overwrite what someone else changed meanwhile, since the server does not check leases.
  */
-export type LeaseOutcome = { granted: true; lease: KitLease | null } | { granted: false; reason: 'held' | 'read-only'; holder: KitLease['holder'] | null }
+export type LeaseOutcome = { granted: true; lease: KitLease | null } | { granted: false; reason: 'held' | 'read-only' | 'unavailable'; holder: KitLease['holder'] | null }
 
 /** A document's leases, seen from its kit. */
 export type KitLeases = {
@@ -33,6 +34,12 @@ export type KitLeases = {
   heldByOther: (scope: string) => KitLease | null
   /** Defaults to an edit lease. A number sets the renewal TTL in milliseconds. */
   acquire: (scope: string | null, options?: number | LeaseOptions) => Promise<LeaseOutcome>
+  /**
+   * Before committing an edit whose lease was taken earlier (a drag, a cell editor): whether this
+   * session still holds `scope`. When the host's list no longer has it (it expired while the
+   * connection was down), it is asked for again; another session's lease refuses it (`held`).
+   */
+  reconfirm: (scope: string, options?: number | LeaseOptions) => Promise<LeaseOutcome>
   release: (scope: string) => Promise<void>
 }
 
@@ -81,7 +88,7 @@ function make(host: HostConnection): KitLeases {
       () => undefined,
     )
   }
-  return {
+  const store: KitLeases = {
     available,
     list: () => leases,
     subscribe: (listener) => {
@@ -103,15 +110,25 @@ function make(host: HostConnection): KitLeases {
         const data = error instanceof KitRpcError ? (error.data as { reason?: unknown; lease?: KitLease } | undefined) : undefined
         if (data?.reason === LEASE_HELD_REASON) return { granted: false, reason: 'held', holder: parseLease(data.lease)?.holder ?? null }
         if (data?.reason === 'read-only') return { granted: false, reason: 'read-only', holder: null }
-        // Anything else (a host that lost its connection) leaves nobody to coordinate with.
-        return { granted: true, lease: null }
+        // Anything else (the host lost its connection): nothing can be coordinated, so nothing is
+        // granted; an edit made now could overwrite another person's change unseen.
+        return { granted: false, reason: 'unavailable', holder: null }
       }
     },
     release: async (scope) => {
       if (!available) return
       await host.peer.request('host/leaseRelease', { scope }).catch(() => undefined)
     },
+    reconfirm: async (scope, options) => {
+      if (!available) return store.acquire(scope, options)
+      const mine = leases.find((lease) => lease.holder.self && lease.scope === scope)
+      if (mine) return { granted: true, lease: mine }
+      const other = leaseHeldByOther(leases, scope)
+      if (other) return { granted: false, reason: 'held', holder: other.holder }
+      return store.acquire(scope, options)
+    },
   }
+  return store
 }
 
 /** The document's leases for the kit connected through `host` (one store per connection). */
@@ -166,6 +183,8 @@ export async function withObjectLease(host: HostConnection, scope: string | null
     if (outcome.reason === 'held') {
       const { holder } = outcome
       notifyLeaseRefusal(host, holder, 'info', holder ? `${holder.name} is editing this object` : 'This object is being edited')
+    } else if (outcome.reason === 'unavailable') {
+      notifyLeaseRefusal(host, null, 'warning', 'The other editors cannot be reached: this object cannot be changed until the connection is back')
     }
     return outcome
   }

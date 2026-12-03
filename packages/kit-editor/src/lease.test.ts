@@ -37,6 +37,23 @@ describe('kitLeases', () => {
     expect(leases.list()).toEqual([])
   })
 
+  it('reconfirms a lease this session holds without asking, and asks again for one that expired (L2)', async () => {
+    const { kit, host } = connection(['lease'])
+    const asked: string[] = []
+    const held = { scope: 'layer-9', holder: mine.holder }
+    host.handle('host/leases', () => ({ leases: [held] }))
+    host.handle('host/leaseAcquire', ({ scope }) => {
+      asked.push(scope)
+      return { lease: { scope, holder: mine.holder } }
+    })
+    const leases = kitLeases(kit)
+    await vi.waitFor(() => expect(leases.list()).toEqual([held]))
+    expect(await leases.reconfirm('layer-9')).toEqual({ granted: true, lease: held })
+    expect(asked).toEqual([])
+    expect(await leases.reconfirm('layer-8')).toEqual({ granted: true, lease: { scope: 'layer-8', holder: mine.holder } })
+    expect(asked).toEqual(['layer-8'])
+  })
+
   it('refuses on a read-only document', async () => {
     const { kit } = connection(['lease'], true)
     expect(await kitLeases(kit).acquire('layer-1')).toEqual({ granted: false, reason: 'read-only', holder: null })
@@ -64,8 +81,12 @@ describe('kitLeases', () => {
 
     expect(await leases.acquire('layer-1')).toEqual({ granted: false, reason: 'held', holder: alice.holder })
     expect(await leases.acquire('layer-2', 5_000)).toEqual({ granted: true, lease: { scope: 'layer-2', holder: mine.holder } })
-    // A host that cannot reach anyone leaves nobody to coordinate with: the edit goes ahead.
-    expect(await leases.acquire('offline')).toEqual({ granted: true, lease: null })
+    // A host that coordinates leases but cannot be reached refuses (L1, owner 2026-12-03): an
+    // edit made now could overwrite another person's change, since the server does not check.
+    expect(await leases.acquire('offline')).toEqual({ granted: false, reason: 'unavailable', holder: null })
+    // Before committing a long edit: a lease this session holds is confirmed without asking, one
+    // another session holds refuses, and one no one holds is asked for again (L2).
+    expect(await leases.reconfirm('layer-1')).toEqual({ granted: false, reason: 'held', holder: alice.holder })
     await leases.release('layer-2')
     expect(released).toEqual(['layer-2'])
 
