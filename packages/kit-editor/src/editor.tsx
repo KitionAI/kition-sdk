@@ -27,8 +27,8 @@ import { HAND_TOOL, type KitTool } from './engine/kitTools'
 import { stackDecorations } from './engine/decorations'
 import type { useEngineTools } from './engine/engineTools'
 import { uiState } from './uiConfig'
-import { commenterHistory, hiddenForCommenter, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
-import { buildCatalog, declaredIds } from './uiCatalog'
+import { commenterHistory, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
+import { buildCatalog, declaredIds, readOnlyElements } from './uiCatalog'
 import { UiContext, UiProvider, useUi, warnUndeclared, type UiContextValue } from './uiContext'
 import { HostButtons } from './HostButtons'
 import { CustomizeDialog } from './CustomizeDialog'
@@ -1057,10 +1057,11 @@ export function KitEditorProvider({ editor, tools = null, children }: { editor: 
       openCustomize: null,
       hide: null,
       renderButtons: (place, as) => <HostButtons place={place} as={as} />,
-      // A commenter sees what they can run, not a document of disabled edits.
-      sessionHidden: (id) => withheldCommand(id, host.permissions) || (comments.size > 0 && hiddenForCommenter(byId.get(id) ?? { id }, comments)),
+      // A commenter sees what they can run, not a document of disabled edits; no read-only
+      // session sees Undo or Redo but a commenter's (UI-K7).
+      sessionHidden: (id) => withheldCommand(id, host.permissions) || (readOnly && hiddenInReadOnly(byId.get(id) ?? { id }, comments)),
     }),
-    [byId, comments, declared, host],
+    [byId, comments, declared, host, readOnly],
   )
   // `ui/elements` (section 9), answered from the engine itself: the host may ask before the
   // editor has loaded its commands or the engine's tools.

@@ -27,8 +27,9 @@ export type UiContextValue = {
   /** Draws the host's buttons at a place (the editor gives `HostButtons`; `ui.tsx` cannot import it). */
   renderButtons: (place: string, as: 'menu' | 'ribbon' | 'action') => ReactNode
   /**
-   * Whether the session hides an engine command whatever the configuration says: a commenter's
-   * editor hides the edits they cannot run (`hiddenForCommenter`). Absent: it hides none.
+   * Whether the session hides an engine command whatever the configuration says: a read-only
+   * editor hides the history, and a commenter's the edits they cannot run (`hiddenInReadOnly`).
+   * Absent: it hides none.
    */
   sessionHidden?: (command: string) => boolean
 }

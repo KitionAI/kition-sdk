@@ -4,9 +4,12 @@
  * draws from the same rules, so what it offers is what the worker lets through.
  *
  * A kit's `mutates` means "changes the document" (undo, redo, and file commands that replace or
- * save it included; selection, zoom, and navigation not). Film still flags its view and selection
- * commands as edits, so the rules go by command family as well as by the flag. Whatever they let through runs under a backstop: a call that still commits to
- * the replica (or, for an engine without one, makes the document unsaved) is undone and refused.
+ * save it included; selection, zoom, and navigation not). Film still flags its view and playback
+ * commands as edits, so the viewing families below run whatever their flag; the selection family
+ * (`select.*`) follows the flag, as a selection command may write a mask, a channel or a layer
+ * (Photo's `select.edgeRefine`). Whatever the rules let through runs under a backstop: a call that
+ * still commits to the replica (or, for an engine without one, makes the document unsaved) is
+ * undone and refused.
  *
  * Kits: audit your catalog against `READ_ONLY_RULES`. A command a viewer needs that the rules
  * refuse belongs in `viewingCommands` (or its family in `viewingGroups`); a command in a viewing
@@ -19,7 +22,7 @@
  * for a commenter's push) is undone and refused. Undo and Redo take back and bring back the
  * commenter's own comment changes (`commenterHistory`), as many steps as their comment commands
  * made and under the same backstop. Everything else stays as for a viewer; the editor hides what
- * a commenter cannot run (`hiddenForCommenter`) rather than showing it disabled.
+ * a commenter cannot run (`hiddenInReadOnly`) rather than showing it disabled.
  */
 import { REDO_COMMANDS, UNDO_COMMANDS } from './kitModel'
 
@@ -28,10 +31,11 @@ export const READ_ONLY_REASON = 'read-only'
 
 export const READ_ONLY_RULES = Object.freeze({
   /**
-   * Families whose commands only change what the person sees (zoom, selection, the playhead,
-   * playback): they run even when their kit flags them `mutates`.
+   * Families whose commands only change what the person sees (zoom, the playhead, playback): they
+   * run even when their kit flags them `mutates`. Not `select`: a selection command its kit flags
+   * `mutates` writes to the document (a mask, a channel, a new layer) and is refused.
    */
-  viewingGroups: Object.freeze(['view', 'select', 'go', 'navigate', 'help', 'playback', 'transport', 'playhead', 'caret']),
+  viewingGroups: Object.freeze(['view', 'go', 'navigate', 'help', 'playback', 'transport', 'playhead', 'caret']),
   /** Single viewing commands in families that otherwise edit (Film's monitors and markers). */
   viewingCommands: Object.freeze([
     // Selecting everything or nothing (the command naming standard moved them to `edit`).
@@ -218,13 +222,16 @@ export function refusedReadOnly(command: { id: string; mutates?: boolean | null 
 }
 
 /**
- * Whether a commenter's editor hides `command` (Kit UI protocol `document.comments`): every
- * command the read-only rules refuse them. A commenter sees what they can run (viewing, comment
- * commands, and the history of their comments) instead of a document of disabled edits; a
- * viewer's editor (`comments` empty) still shows the edits, disabled.
+ * Whether a read-only session's editor leaves `command` out of its menus and lists (Kit UI
+ * protocol `document.comments`, UI-K7). A commenter's editor (`comments` not empty) hides every
+ * command the read-only rules refuse them: they see what they can run (viewing, comment commands,
+ * and the history of their comments) instead of a document of disabled edits. A viewer's editor
+ * (`comments` empty) hides the history (Undo, Redo and CAD's steps), which a read-only document
+ * never offers, and still shows its other edits, disabled.
  */
-export function hiddenForCommenter(command: { id: string; mutates?: boolean | null }, comments: ReadonlySet<string>) {
-  return comments.size > 0 && refusedReadOnly(command, comments)
+export function hiddenInReadOnly(command: { id: string; mutates?: boolean | null }, comments: ReadonlySet<string>) {
+  if (comments.size > 0) return refusedReadOnly(command, comments)
+  return READ_ONLY_RULES.editingCommands.includes(command.id)
 }
 
 /** A refusal because the document is read-only; `reason` is `read-only`. */

@@ -10,7 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitModuleDocument, KitModuleManifest } from './kitModule'
-import { commentCommands, editsDocument, isReadOnlyError, refusedReadOnly } from './readOnly'
+import { commentCommands, editsDocument, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './readOnly'
 
 const fake = vi.hoisted(() => ({ doc: null as unknown, log: [] as string[][] }))
 vi.mock('./kitModule', async (actual) => ({
@@ -244,6 +244,27 @@ describe('the read-only rules', () => {
     expect(editsDocument({ id: 'select.save', mutates: true })).toBe(true)
     expect(editsDocument({ id: 'view.zoom', mutates: true })).toBe(false)
   })
+
+  it('follow the flag of a selection command: one that writes a mask or a layer is refused (sdk-v3)', () => {
+    expect(editsDocument({ id: 'select.edgeRefine', mutates: true })).toBe(true)
+    expect(refusedReadOnly({ id: 'select.edgeRefine', mutates: true }, new Set())).toBe(true)
+    expect(refusedReadOnly({ id: 'select.edgeRefine', mutates: true }, commentCommands(['comment.add'], true))).toBe(true)
+    expect(editsDocument({ id: 'select.rect', mutates: false })).toBe(false)
+    expect(editsDocument({ id: 'select.all' })).toBe(false)
+  })
+
+  it('leave the history out of every read-only session but a commenter, who sees only what they may run (sdk-v3)', () => {
+    const viewer = new Set<string>()
+    for (const id of ['edit.undo', 'edit.redo', 'edit.undoMany', 'edit.undoStep', 'edit.redoStep']) expect(hiddenInReadOnly({ id, mutates: false }, viewer), id).toBe(true)
+    // A viewer's other edits stay, disabled.
+    expect(hiddenInReadOnly({ id: 'slide.new', mutates: true }, viewer)).toBe(false)
+    expect(hiddenInReadOnly({ id: 'view.zoomIn', mutates: false }, viewer)).toBe(false)
+    const commenter = commentCommands(['comment.add'], true)
+    expect(hiddenInReadOnly({ id: 'edit.undo', mutates: false }, commenter)).toBe(false)
+    expect(hiddenInReadOnly({ id: 'edit.redo', mutates: false }, commenter)).toBe(false)
+    expect(hiddenInReadOnly({ id: 'comment.add', mutates: true }, commenter)).toBe(false)
+    expect(hiddenInReadOnly({ id: 'slide.new', mutates: true }, commenter)).toBe(true)
+  })
 })
 
 describe('the engine worker, read-only', () => {
@@ -261,6 +282,16 @@ describe('the engine worker, read-only', () => {
     }
     expect(state.ran).toEqual([])
     expect(state.version).toBe(1)
+  })
+
+  it('refuses a selection command its kit flags as an edit and runs one it does not (sdk-v3)', async () => {
+    const state = fakeDocument()
+    const doc = fake.doc as KitModuleDocument
+    doc.commands = () => JSON.stringify([{ id: 'select.edgeRefine', mutates: true }, { id: 'select.rect', mutates: false }].map((item) => ({ ...item, title: item.id, menu: [], shortcut: null, enabled: true })))
+    await open(true)
+    expect(isReadOnlyError(await refusal(execute('select.edgeRefine')))).toBe(true)
+    await execute('select.rect')
+    expect(state.ran).toEqual(['select.rect'])
   })
 
   it('runs viewing commands, exports, and commands that do not edit', async () => {
