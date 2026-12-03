@@ -73,6 +73,34 @@ To deliver, export the whole composition at its full size and present the MP4:
 motion_export {"path":"Intro.kmotion","format":"mp4","to":"Intro.mp4"}
 ```
 
+## Cutting a video from footage
+
+A request to cut a short from a movie the person gave (a trailer, a clip, recorded footage), such as "cut a
+15-second vertical beat edit from this trailer", is a complete brief. Create the project at 1080 × 1920 and
+30 fps and run `video.montage` with the movie's workspace path: it imports the movie, plays an unbroken stretch
+of its own soundtrack starting on a bar line, cuts the strongest shots on its beats in the movie's order (never
+black frames, fades, plain title cards or text burned into the picture), reframes each shot to the frame (a
+vertical crop follows faces and detail and always covers the frame, with a punch-in on the cut and a slow
+push), and sets the captions in the bundled Chinese faces with a soft shade behind them, broken between phrases.
+
+```json
+motion_create {"path":"Trailer cut.kmotion","size":{"width":1080,"height":1920}}
+motion_run {"path":"Trailer cut.kmotion","steps":[
+  {"command":"comp.settings","params":{"frameRate":30,"duration":15}},
+  {"command":"video.montage","params":{"footage":"trailer.mp4","duration":15,"title":"Your Name",
+    "captions":["Who are you?","Find me"],"end":"Your Name"}}
+]}
+motion_inspect {"path":"Trailer cut.kmotion","preview":true,"target":{"range":[0,15],"frames":8}}
+```
+
+Keep captions to two to four short lines in the person's language; `title` opens the edit over its most
+striking shot and `end` closes it on the last bar. `pace` (`slow`, `medium`, `fast`) or `beatsPerCut` sets how
+often it cuts; `musicFrom` picks the stretch of soundtrack (source seconds), `ranges` and `avoid` limit which
+parts of the movie are used. The answer lists each cut (source time, score, crop) and the captions' layers.
+To change copy or pace, run `video.montage` again with the same `footage` and the new fields: it rebuilds its
+own layers. `footage.analyze` lists a movie's shots and its beat without changing the project. Use the
+movie's path in `footage`, not an item id, so the analysis runs once outside the editor.
+
 ## Tools
 
 The kit's prefix is `motion`.

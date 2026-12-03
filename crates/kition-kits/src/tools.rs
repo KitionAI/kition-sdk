@@ -3427,6 +3427,34 @@ fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitTool
     KitToolOutput::new(summary, json!({ "commands": listed, "total": total, "allWords": every }))
 }
 
+/// Motion's `video.montage` reads every frame and the soundtrack of the movie it cuts. An open
+/// editor runs commands in the page, where that reading takes minutes, so the native kit analyses
+/// the movie first (`footage.analyze`, cached per file) and the step carries the analysis: the
+/// editor only places the layers. A step that already has one, names no file, or whose analysis
+/// fails is sent as it is (the editor then analyses the movie itself).
+async fn with_native_analyses(kits: &KitManager, kit: &KitDefinition, path: &str, steps: &[Value]) -> Vec<Value> {
+    let mut out = steps.to_vec();
+    if kit.id != "kit.motion" {
+        return out;
+    }
+    for step in &mut out {
+        let params = &step["params"];
+        if step["command"] != "video.montage" || params.get("analysis").is_some() {
+            continue;
+        }
+        let Some(footage) = params.get("footage").filter(|footage| footage.is_string()).cloned() else { continue };
+        let Ok(view) = kits.open(Caller::Agent, path).await else { continue };
+        let request = Map::from_iter([("footage".to_owned(), footage), ("full".to_owned(), Value::Bool(true))]);
+        let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "footage.analyze", request).await else { continue };
+        if let Some(analysis) = executed.result.as_ref().and_then(|answer| answer.get("analysis")).cloned()
+            && let Some(params) = step.get_mut("params").and_then(Value::as_object_mut)
+        {
+            params.insert("analysis".to_owned(), analysis);
+        }
+    }
+    out
+}
+
 async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let input = &settled(kits, kit, &path, input).await;
@@ -3450,6 +3478,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
             context::refuse_in_editor(input, steps, &path, short(kit))?;
             steps
         };
+        let steps = &with_native_analyses(kits, kit, &path, steps).await;
         if let (Some(command), Some(request)) = (kit.agent.render, &shown) {
             checked_render_params(kit, command, request, target_part(kit, request), live_render_view(kits, &document, command)).await?;
         }

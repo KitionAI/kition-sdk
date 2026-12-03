@@ -26,7 +26,9 @@ export const KITS = PUBLISHED_KITS
 /** Each harness's plugin folder, and the paragraph that names the tools as it shows them. */
 const motionHandoff = `A request for a short video is a complete brief: in the same turn, create the editable project, compose its
 scenes and soundtrack with \`video.storyboard\`, and look at its frames. For a portrait short without a requested
-resolution, use 1080 × 1920 at 30 fps. The project card lets the person edit the source. When the person asks
+resolution, use 1080 × 1920 at 30 fps. A request to cut a video from a movie the person gave (a trailer, a clip)
+is a complete brief too: create the project and run \`video.montage\` with the movie's workspace path, which cuts
+its shots on the beat of its own soundtrack. The project card lets the person edit the source. When the person asks
 for the movie, export it with \`mcp__kition__kit_export\`, then call \`present\` with the exported MP4's path.`
 
 export const TARGETS = Object.freeze({
