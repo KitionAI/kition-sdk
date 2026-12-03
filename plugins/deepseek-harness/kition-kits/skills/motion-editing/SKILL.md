@@ -1,6 +1,6 @@
 ---
 name: motion-editing
-description: "Create, inspect, edit and check a motion graphics project (.kmotion) with the Kition Motion kit's tools: compositions, layers, keyframes, effects, masks, text, and more. Use when the user asks to make, read, change, review or fix .kmotion files in this project."
+description: "Create, inspect, edit and check a motion graphics project (.kmotion) with the Kition Motion kit's tools: make short videos from a prompt, animate titles, add a beat and export MP4. Use when the user asks to make, read, change, review or fix .kmotion files in this project."
 ---
 
 <!-- Generated from kition-motion agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -20,15 +20,39 @@ person the file, its pictures and its state.
 # Motion kit
 
 The Motion kit opens, edits and checks motion graphics projects (`.kmotion`) and exports them as
-MP4. A project holds compositions, a composition holds layers, and
+MP4, WebM, GIF, PNG or JPEG pictures and sequences, WAV, or Lottie. A project holds compositions, a composition holds layers, and
 layers have transform properties you animate with keyframes. An agent can set up compositions, add
 solid, text and shape layers, apply effects, layer styles and text animation presets, ease
 keyframes, move cameras, build transitions, check the project for missing footage, broken parents
-and mattes and for type that reads poorly on video, and export the active composition to MP4.
+and mattes and for type that reads poorly on video, and export the active composition to MP4 or the kit's other formats.
+
+## One prompt to a short video
+
+For a vertical short without a requested resolution, create the project at 540 × 960 and 24 fps. Use the requested dimensions for an explicit delivery specification. Give the storyboard short copy in the user's language. Motion measures each scene, animates it and generates its soundtrack. For a 15-second vertical introduction, run these steps together in the same turn that creates the project. An empty project is the starting point. Finish the storyboard and inspect its frames before replying.
+
+```json
+motion_run {"path":"Intro.kmotion","steps":[
+  {"command":"comp.settings","params":{"width":540,"height":960,"frameRate":24}},
+  {"command":"video.storyboard","params":{"duration":15,"theme":"midnight","bpm":120,"scenes":[
+    {"component":"hook","text":"One prompt. One video."},
+    {"component":"stat","text":"15 seconds","subtitle":"From a prompt to a finished video"},
+    {"component":"list","text":"Create with words","items":["Write a document","Design slides","Animate a story"]},
+    {"component":"outro","text":"Kition","subtitle":"Start with an idea"}
+  ]}}
+]}
+```
+
+Use `hook`, `title`, `list` (one to four items), `stat` (a number in the headline), `quote`, `cta` or `outro`. Choose `midnight` for a dark palette, `paper` for light, or `signal` for bold. For a promo, open on a short hook, show a meaningful number or before-and-after change, then close on the brand wordmark with a specific call to action in its subtitle. Use the full composition range for export. For landscape use 960 × 540. Shorten copy when the requested runtime leaves too little reading time. To add a single component, use `video.scene` with the same scene fields, theme, start and duration in seconds.
+
+For a title edit, use `layer.setText` with the headline id returned in `scenes`. To change the pace and copy together, resubmit the storyboard with the revised scenes, a higher BPM and `replace: true`. Check with `motion_check` and inspect frames across the timeline. Export and present the resulting MP4. For an existing full-HD project, a half-resolution MP4 is suitable for a quick share when the user leaves the resolution open. Set `options.scale` to 0.5 for that export.
+
+```json
+motion_export {"path":"Intro.kmotion","format":"mp4","to":"Intro.mp4"}
+```
 
 ## Tools
 
-The kit's prefix is `effect`. Its tools are:
+The kit's prefix is `motion`.
 
 | Tool | Does |
 |---|---|
@@ -39,7 +63,7 @@ The kit's prefix is `effect`. Its tools are:
 | `motion_batch` | Runs one batch of object-model operations |
 | `motion_check` | What is wrong with the project, as diagnostics |
 | `motion_create` | Makes a new `.kmotion` project |
-| `motion_export` | Renders the active comp to a new MP4 file |
+| `motion_export` | Renders the active comp to a new file: mp4, webm, gif, png, jpg, wav, json (Lottie) or lottie (dotLottie) |
 | `motion_draft_ready`, `motion_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the project's path in the workspace. With `draft: true` your edits go to
@@ -96,173 +120,6 @@ your draft of the project and leave the file as it is; only the person merges or
   `frames` and `stagger` are frames of the comp.
 - Colours are `"#rrggbb"`.
 - Diagnostics name a layer as `comp:<id>/layer:<id>` and a project item as `item:<id>`.
-
-### The object model
-
-`motion_query` and `motion_batch` work on the project's objects. Reach them by following fields
-from the root (`Project`), positions counting from 0:
-
-| `follow` | Reads |
-|---|---|
-| `items` | Every project item (`kind`: `comp`, `footage`, `solid` or `folder`; `name`) |
-| `items.0.comp` | The composition of a comp item |
-| `items.0.comp.layers` | Its layers, top first; each has a `name` |
-| `items.0.comp.layers.0.props.children` | The layer's property groups; a property's `keys` are its keyframes |
-| `renderQueue` | The Render Queue's entries |
-
-A folder's contents are the items whose `parent` names it. Rename a layer with one
-`set`: `motion_batch {"path": "Intro.kmotion", "ops": [{"op": "set", "target": "<layer's object
-id>", "field": "name", "value": "Title"}]}`.
-
-Items and layers are named by the numeric ids `motion_inspect` lists and the commands take
-(`"51"` is layer 51, `"1"` comp 1's item), the same after the project is saved and opened again.
-Model references remain usable through an outside reread in the same live session. Reobserve
-after restarting or reopening the session. Commands still take the item's or layer's numeric id.
-For most edits a command (`motion_run`) is simpler. Raw layer-name, layer/composition
-attribute-map and key-value assignments have declared batch-write contracts. Key-list
-remove, insert and move operations, key creation, item creation/deletion, owned property-group
-creation and composition-layer reordering also have guarded contracts. Other
-structural operations refuse before execution unless their contracts have been verified.
-`Project.items` is an unordered query view. Render Queue entries have stable `render:<id>` ids.
-
-### What a write changed
-
-A `motion_run` answers `changes`, named by the same ids. A change inside a layer (a property's
-value, a keyframe added, moved or changed, an effect or a mask) is told as a change of the layer:
-`field` is the path in the object model (`props.children.2.children.7.value.v`), and `named` the
-same place in the words `prop.*` commands take (`transform/opacity.value.v`; the part before the
-first `.` is the property's `path`; `effects/#2/blurriness` for the second effect). One exception:
-in a shape layer where a group's display name is the match id of a sibling (a group renamed
-`rect` before two rectangles), `named` counts siblings by match id only and the commands also by
-display name, so check with `prop.get` before you write by such a path. A layer's own timing is
-`startTime`, `inPoint` and `outPoint` (ticks, 254016000000 a second): shifting a layer in time
-changes those three fields, not its keyframes (they are in layer time), so the receipt does not
-list the keys whose comp time moved. A layer moved in the stack is one entry of `moved`; the layers
-whose position it shifted are not listed. A marker is an object of its own in its comp's or
-layer's `markers` list (`comp.markers.0.time`; its `comment` is text). A layer's switches are
-keys of its `switches` map (`switches.locked`); a comp's guides and Graphics Templates controls
-are its `guides` and `controls` lists. Render Queue statuses and preferences are each machine's
-own and are not in the model.
-
-### Others' changes
-
-Pass `basis` (the `revision` of your last answer) with every write. Others (another agent, or
-another program changing the file) may have changed the comp since; `others` in the answer says
-what, by the same ids. With `basis`, a write is refused as a whole (`error.code: "conflict"`,
-nothing run) when what it acts on changed. One rule decides every case, in two halves: a write is refused when
-others changed **what it lands on**, or **a fact its result is computed from** (what the command's
-code reads); it applies after any other change, and the saved result is both edits. What a write
-lands on is what its address names as you observed it: an address by time (a comp time, a
-layer marker at a time, a key at a time) is a positional address, like an index, and a change by
-others after which something else is at that time (a layer shifted or stretched under it, a key
-or marker moved there or away) refuses it, even where the code reads nothing else there; a
-change after which the same thing is at that time (another marker, another key, another layer)
-does not.
-
-A field a write assigns is also held, including an absolute assignment: another writer's change
-to that same field refuses `changed`, so an absolute value cannot silently erase their edit.
-
-- **By id** (`layer: 51`, `on: [51]`): the layer deleted (`deleted`), what the step reads of it
-  changed (`changed`), or the layer moved in a way the step depends on (`relocated`, `now`
-  saying where: restacked or a layer put or taken above it, `now: {parent, field: "comp.layers",
-  index}`, or shifted or trimmed in time, `now: {startTime, inPoint, outPoint}`, ticks). What a
-  step reads depends on the command: [`layer.rename`](/kits/motion/commands/layer.rename/) the
-  name; `prop.set` of a property with no keys that property alone, wherever the layer is (an
-  opacity set after a layer was added above applies); `prop.set` of an animated property,
-  `prop.addKey` and `keyframe.set` the key at the time it writes, followed by that time across
-  others' saves (another key added, moved or changed does not refuse it), and where the layer
-  starts in time and its stretch, not its place in the stack. With
-  `selected: true`, a property named by `prop` (its uid) or by a path with `#n` in it, or Position
-  with Separate Dimensions, and in remaining branches without narrower premises, the kit uses a
-  general object premise. Any change of that layer can refuse it. Position-independent scalar
-  assignments include rename, comment, blend mode, quality, sampling and frame blending.
-  `layer.timing` reads the layer's start, In and Out, never its place in the
-  stack: a layer put or taken above it, or the layer restacked, does not refuse it.
-- **By name** (`layer: "Title"`): as by id for the layer the name names now, and its name (the
-  first layer from the top with that name). Its place in the stack is not read: a layer put or
-  taken above it, or the layer restacked, does not refuse it.
-- **By place** (`"#3"`, a number no layer has as its id, or `at.time` with no layer named): the
-  place must name what it named at `basis`, and what the step reads of that layer is checked as by
-  id. `"#3"` after a layer put or taken above it is refused as `relocated`; the conflict names the
-  layer `"#3"` named then (`id`), where it is now (`now`), and the place as you gave it with what
-  it names now (`place: {"layer": "#3", "under": [148]}`). A write by `"#3"` after someone changed
-  that layer's opacity is refused as `changed`. A time with no layer named checks which layers were
-  alive at that time, replayed from their In and Out points: a layer moved next to the time does
-  not refuse it.
-- **A comp marker** edited by `marker.set` holds the marker it names: by `at`, the marker at that
-  time (a marker added before or after it does not refuse it; a change of that marker does, as
-  `changed`); by `index`, the marker at that index (a marker added before it refuses it, since the
-  index then names another marker). A new marker (`comp.addMarker`, `marker.set {new: true}`) and
-  the other marker commands hold the comp's markers. A layer added or edited refuses none of them.
-  A layer marker edited by `marker.set` holds that marker the same way and the marker lock; by
-  `at` (or setting its `time`) also the layer's start and stretch, through which a comp time is
-  converted to the layer time it is stored in; by `index` alone neither. `layer.addMarker` holds
-  that layer's markers, marker lock and stretch, and its start time. None depends on the stack.
-
-Object parameters also hold their resolved names, including nested key and pick-whip layer
-references. Reparenting with compensation holds the transforms of the old and new parent chains;
-renaming an old parent does not change that transform premise. A local authored property write
-does not freeze the rendered appearance of its parent, matte or precomposition. Layer Control
-values hold the layer they reference. Arbitrary expression text and commands that evaluate a
-composition can still read dependencies the guard does not enumerate; inspect again before
-relying on a rendered result after others changed those dependencies.
-
-A direct key move holds keys currently between its source and requested destination, since
-they can clamp the move. An inserted blocking key refuses it; a key beyond the destination
-does not. Historical removals of blocking keys are not covered by this declaration.
-
-`keyframe.set` holds the nearest key it actually edits as well as the requested time. A sampled
-`prop.addKey` and `prop.set` between keys hold both interval endpoints, including their easing.
-Key selection holds every selected entry; subsequent delete/move/transform holds that selection
-and the layer's time mapping. `layer.timing` holds the layer's start, In and Out, which it shifts
-or sets; it does not read its place in the stack.
-`comp.workArea` holds the stored work area, frame rate and duration used by its clamp.
-
-### Conflict coverage and limits
-
-The frozen handler readings live in `bindings/wasm/tests/declarations_handlers.rs`
-and its family files. `declarations_comparison` compares their dependencies with the
-kit's declarations. Its object-class comparison is incomplete and does not establish
-field-level coverage. Earlier declaration checks remain in place.
-
-The guard holds assigned fields even for absolute assignments. It also holds the composition
-attributes and source dimensions explicitly declared by the command. Same-switch writes,
-tracker option assignments, source-user membership, named property addresses and composition
-settings have independent file-rewrite tests. Other layers, expression and rendering closures,
-project settings, queue operations and dynamic dispatch still have incomplete declarations.
-Conservative whole-object holds can refuse unrelated edits.
-
-Outside rereads reconcile the file difference into the existing replica. Property references
-and agent undo history survive; undo retains the colleague's independent edit. An editor
-identity that no longer resolves refuses reread and keeps the previous session. Commands in a
-premise plan run on an isolated document copy.
-
-All-mask assignments hold a private membership fact through a scoped content comparison.
-Deletion refuses; geometry changes and member reordering remain independent. Composition
-layer membership and resize-input facts are also private to the guard.
-
-An exact-time key edit holds the requested time selector independently of the other keys.
-Its large-history tests allow unrelated insertions and refuse deletion of the addressed key.
-Nonexact nearest-key addresses still depend on bounded membership history; private key-time
-facts are not fully adopted. Invalid `on` on an objectless model command can be reported as a
-conflict before context validation. Remaining context and raw-contract gaps stay asserted by
-their waiting tests.
-
-Raw batch writes declare contracts for `Layer.set.name`, `Layer.map.set.attrs`,
-`Layer.map.set.switches`, `Comp.map.set.attrs`, `Key.set.value`, a `Marker`'s or `Guide`'s
-fields, and adding or removing markers and guides. `Node.keys` remove, insert and move operations
-and `Key.create` use mapped contracts with retained recipients, destination gaps and isolated
-prefix state. Owned `Node.create` and `Comp.layers` moves retain historical list recipients
-and gaps; mapped `Item.delete` holds the content and consumers it erases. Item creation uses
-the SDK's ordinary typed-reference contract. Private facts support these comparisons.
-Outside-created receipts can still expose private fact names; the privacy regression remains failing. Other structural classes
-remain unavailable pending verified contracts. A retained key-value write can still falsely
-refuse after an earlier key is deleted. The raw-batch and time matrices retain their intended
-outcomes independently of these known failures.
-
-After a refusal, inspect or query again, review `others` and `conflicts`, then decide what to
-write with the new `revision` as `basis`. Do not advance `basis` and repeat an unchanged write
-without reviewing what changed.
 
 ## Workflow
 
@@ -653,8 +510,7 @@ on a comp staying open after a run, name it in every step that needs it.
   a step's `at.time`, a preview's `target.time` and `target.range` are comp seconds, never layer
   seconds. Use [`prop.addKey`](/kits/motion/commands/prop.addKey/) with `path` and `value`, one
   call per keyframe.
-- **Files:** commands that read or write files on disk are not offered through `motion_run`; a
-  movie comes from `motion_export`, which writes only new files inside the workspace.
+- **Files:** Import workspace media through `file.import` in `motion_run`. Use `motion_export` to write the finished movie to a new workspace file.
 - **Undo:** your [`edit.undo`](/kits/motion/commands/edit.undo/) takes back your own steps only;
   the person's edits stay.
 
@@ -679,4 +535,174 @@ only when it is what the person asked for. Every code the kit reports is on the
 | `motion.small-title`, `motion.weak-hierarchy`, `motion.thin-type`, `motion.small-text`, `motion.low-contrast` | info | Type that reads small, close in size, faint or low in contrast on video: `fix` sets the size, weight or colour |
 | `motion.static-text` | info | Text that never moves: `fix` gives it a `blurSlide` entrance; another preset ([`text.presets`](/kits/motion/commands/text.presets/)) works as well |
 | `motion.missing-font` | info | The font is not installed and is drawn with a fallback: pick a family from [`text.fonts`](/kits/motion/commands/text.fonts/) |
+| `motion.short-read`, `motion.dense-text`, `motion.safe-area` | info | Extend the visible span, split simultaneous text across scenes, or move the title into the portrait safe area |
 | `motion.truncated` | info | More of one code than listed: fix those and check again |
+
+## Project reference
+
+### The object model
+
+`motion_query` and `motion_batch` work on the project's objects. Reach them by following fields
+from the root (`Project`), positions counting from 0:
+
+| `follow` | Reads |
+|---|---|
+| `items` | Every project item (`kind`: `comp`, `footage`, `solid` or `folder`; `name`) |
+| `items.0.comp` | The composition of a comp item |
+| `items.0.comp.layers` | Its layers, top first; each has a `name` |
+| `items.0.comp.layers.0.props.children` | The layer's property groups; a property's `keys` are its keyframes |
+| `renderQueue` | The Render Queue's entries |
+
+A folder's contents are the items whose `parent` names it. Rename a layer with one
+`set`: `motion_batch {"path": "Intro.kmotion", "ops": [{"op": "set", "target": "<layer's object
+id>", "field": "name", "value": "Title"}]}`.
+
+Items and layers are named by the numeric ids `motion_inspect` lists and the commands take
+(`"51"` is layer 51, `"1"` comp 1's item), the same after the project is saved and opened again.
+Model references remain usable through an outside reread in the same live session. Reobserve
+after restarting or reopening the session. Commands still take the item's or layer's numeric id.
+For most edits a command (`motion_run`) is simpler. Raw layer-name, layer/composition
+attribute-map and key-value assignments have declared batch-write contracts. Key-list
+remove, insert and move operations, key creation, item creation/deletion, owned property-group
+creation and composition-layer reordering also have guarded contracts. Other
+structural operations refuse before execution unless their contracts have been verified.
+`Project.items` is an unordered query view. Render Queue entries have stable `render:<id>` ids.
+
+### What a write changed
+
+A `motion_run` answers `changes`, named by the same ids. A change inside a layer (a property's
+value, a keyframe added, moved or changed, an effect or a mask) is told as a change of the layer:
+`field` is the path in the object model (`props.children.2.children.7.value.v`), and `named` the
+same place in the words `prop.*` commands take (`transform/opacity.value.v`; the part before the
+first `.` is the property's `path`; `effects/#2/blurriness` for the second effect). One exception:
+in a shape layer where a group's display name is the match id of a sibling (a group renamed
+`rect` before two rectangles), `named` counts siblings by match id only and the commands also by
+display name, so check with `prop.get` before you write by such a path. A layer's own timing is
+`startTime`, `inPoint` and `outPoint` (ticks, 254016000000 a second): shifting a layer in time
+changes those three fields, not its keyframes (they are in layer time), so the receipt does not
+list the keys whose comp time moved. A layer moved in the stack is one entry of `moved`; the layers
+whose position it shifted are not listed. A marker is an object of its own in its comp's or
+layer's `markers` list (`comp.markers.0.time`; its `comment` is text). A layer's switches are
+keys of its `switches` map (`switches.locked`); a comp's guides and Graphics Templates controls
+are its `guides` and `controls` lists. Render Queue statuses and preferences are each machine's
+own and are not in the model.
+
+### Others' changes
+
+Pass `basis` (the `revision` of your last answer) with every write. Others (another agent, or
+another program changing the file) may have changed the comp since; `others` in the answer says
+what, by the same ids. With `basis`, a write is refused as a whole (`error.code: "conflict"`,
+nothing run) when what it acts on changed. One rule decides every case, in two halves: a write is refused when
+others changed **what it lands on**, or **a fact its result is computed from** (what the command's
+code reads); it applies after any other change, and the saved result is both edits. What a write
+lands on is what its address names as you observed it: an address by time (a comp time, a
+layer marker at a time, a key at a time) is a positional address, like an index, and a change by
+others after which something else is at that time (a layer shifted or stretched under it, a key
+or marker moved there or away) refuses it, even where the code reads nothing else there; a
+change after which the same thing is at that time (another marker, another key, another layer)
+does not.
+
+A field a write assigns is also held, including an absolute assignment: another writer's change
+to that same field refuses `changed`, so an absolute value cannot silently erase their edit.
+
+- **By id** (`layer: 51`, `on: [51]`): the layer deleted (`deleted`), what the step reads of it
+  changed (`changed`), or the layer moved in a way the step depends on (`relocated`, `now`
+  saying where: restacked or a layer put or taken above it, `now: {parent, field: "comp.layers",
+  index}`, or shifted or trimmed in time, `now: {startTime, inPoint, outPoint}`, ticks). What a
+  step reads depends on the command: [`layer.rename`](/kits/motion/commands/layer.rename/) the
+  name; `prop.set` of a property with no keys that property alone, wherever the layer is (an
+  opacity set after a layer was added above applies); `prop.set` of an animated property,
+  `prop.addKey` and `keyframe.set` the key at the time it writes, followed by that time across
+  others' saves (another key added, moved or changed does not refuse it), and where the layer
+  starts in time and its stretch, not its place in the stack. With
+  `selected: true`, a property named by `prop` (its uid) or by a path with `#n` in it, or Position
+  with Separate Dimensions, and in remaining branches without narrower premises, the kit uses a
+  general object premise. Any change of that layer can refuse it. Position-independent scalar
+  assignments include rename, comment, blend mode, quality, sampling and frame blending.
+  `layer.timing` reads the layer's start, In and Out, never its place in the
+  stack: a layer put or taken above it, or the layer restacked, does not refuse it.
+- **By name** (`layer: "Title"`): as by id for the layer the name names now, and its name (the
+  first layer from the top with that name). Its place in the stack is not read: a layer put or
+  taken above it, or the layer restacked, does not refuse it.
+- **By place** (`"#3"`, a number no layer has as its id, or `at.time` with no layer named): the
+  place must name what it named at `basis`, and what the step reads of that layer is checked as by
+  id. `"#3"` after a layer put or taken above it is refused as `relocated`; the conflict names the
+  layer `"#3"` named then (`id`), where it is now (`now`), and the place as you gave it with what
+  it names now (`place: {"layer": "#3", "under": [148]}`). A write by `"#3"` after someone changed
+  that layer's opacity is refused as `changed`. A time with no layer named checks which layers were
+  alive at that time, replayed from their In and Out points: a layer moved next to the time does
+  not refuse it.
+- **A comp marker** edited by `marker.set` holds the marker it names: by `at`, the marker at that
+  time (a marker added before or after it does not refuse it; a change of that marker does, as
+  `changed`); by `index`, the marker at that index (a marker added before it refuses it, since the
+  index then names another marker). A new marker (`comp.addMarker`, `marker.set {new: true}`) and
+  the other marker commands hold the comp's markers. A layer added or edited refuses none of them.
+  A layer marker edited by `marker.set` holds that marker the same way and the marker lock; by
+  `at` (or setting its `time`) also the layer's start and stretch, through which a comp time is
+  converted to the layer time it is stored in; by `index` alone neither. `layer.addMarker` holds
+  that layer's markers, marker lock and stretch, and its start time. None depends on the stack.
+
+Object parameters also hold their resolved names, including nested key and pick-whip layer
+references. Reparenting with compensation holds the transforms of the old and new parent chains;
+renaming an old parent does not change that transform premise. A local authored property write
+does not freeze the rendered appearance of its parent, matte or precomposition. Layer Control
+values hold the layer they reference. Arbitrary expression text and commands that evaluate a
+composition can still read dependencies the guard does not enumerate; inspect again before
+relying on a rendered result after others changed those dependencies.
+
+A direct key move holds keys currently between its source and requested destination, since
+they can clamp the move. An inserted blocking key refuses it; a key beyond the destination
+does not. Historical removals of blocking keys are not covered by this declaration.
+
+`keyframe.set` holds the nearest key it actually edits as well as the requested time. A sampled
+`prop.addKey` and `prop.set` between keys hold both interval endpoints, including their easing.
+Key selection holds every selected entry; subsequent delete/move/transform holds that selection
+and the layer's time mapping. `layer.timing` holds the layer's start, In and Out, which it shifts
+or sets; it does not read its place in the stack.
+`comp.workArea` holds the stored work area, frame rate and duration used by its clamp.
+
+### Conflict coverage and limits
+
+The frozen handler readings live in `bindings/wasm/tests/declarations_handlers.rs`
+and its family files. `declarations_comparison` compares their dependencies with the
+kit's declarations. Its object-class comparison is incomplete and does not establish
+field-level coverage. Earlier declaration checks remain in place.
+
+The guard holds assigned fields even for absolute assignments. It also holds the composition
+attributes and source dimensions explicitly declared by the command. Same-switch writes,
+tracker option assignments, source-user membership, named property addresses and composition
+settings have independent file-rewrite tests. Other layers, expression and rendering closures,
+project settings, queue operations and dynamic dispatch still have incomplete declarations.
+Conservative whole-object holds can refuse unrelated edits.
+
+Outside rereads reconcile the file difference into the existing replica. Property references
+and agent undo history survive; undo retains the colleague's independent edit. An editor
+identity that no longer resolves refuses reread and keeps the previous session. Commands in a
+premise plan run on an isolated document copy.
+
+All-mask assignments hold a private membership fact through a scoped content comparison.
+Deletion refuses; geometry changes and member reordering remain independent. Composition
+layer membership and resize-input facts are also private to the guard.
+
+An exact-time key edit holds the requested time selector independently of the other keys.
+Its large-history tests allow unrelated insertions and refuse deletion of the addressed key.
+Nonexact nearest-key addresses still depend on bounded membership history; private key-time
+facts are not fully adopted. Invalid `on` on an objectless model command can be reported as a
+conflict before context validation. Remaining context and raw-contract gaps stay asserted by
+their waiting tests.
+
+Raw batch writes declare contracts for `Layer.set.name`, `Layer.map.set.attrs`,
+`Layer.map.set.switches`, `Comp.map.set.attrs`, `Key.set.value`, a `Marker`'s or `Guide`'s
+fields, and adding or removing markers and guides. `Node.keys` remove, insert and move operations
+and `Key.create` use mapped contracts with retained recipients, destination gaps and isolated
+prefix state. Owned `Node.create` and `Comp.layers` moves retain historical list recipients
+and gaps; mapped `Item.delete` holds the content and consumers it erases. Item creation uses
+the SDK's ordinary typed-reference contract. Private facts support these comparisons.
+Outside-created receipts can still expose private fact names; the privacy regression remains failing. Other structural classes
+remain unavailable pending verified contracts. A retained key-value write can still falsely
+refuse after an earlier key is deleted. The raw-batch and time matrices retain their intended
+outcomes independently of these known failures.
+
+After a refusal, inspect or query again, review `others` and `conflicts`, then decide what to
+write with the new `revision` as `basis`. Do not advance `basis` and repeat an unchanged write
+without reviewing what changed.

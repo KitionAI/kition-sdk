@@ -3981,7 +3981,7 @@ mod tests {
     fn run_refuses_the_export_command() {
         crate::definitions::fixture_kits();
         let motion = kit("kit.motion");
-        let steps = [json!({ "command": "file.exportMovie", "params": {} })];
+        let steps = [json!({ "command": "file.export", "params": {} })];
         let Err(error) = refuse_export_command(motion, &steps) else {
             panic!("_run refuses the export command");
         };

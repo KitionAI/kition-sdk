@@ -97,7 +97,7 @@ artboard 12, the other 31 families 153):
 - what its objects refer to: an instance's symbol (rasterize, expand, break link), the graphic
   style a redefinition re-applies to every object linked to it, a symbol's instances when it is
   deleted, the swatches a paste relinks;
-- a settings edit (`file.setup`, `file.setInfo`, `file.rasterEffectsSettings`, `print.setup`,
+- a settings edit (`file.setup`, `file.properties`, `file.rasterEffectsSettings`, `print.setup`,
   `print.tiling.set`): the settings it is given (another program's change of another setting of
   the same group is kept);
 - the drawing's own settings and tables the handler reads: the guides (slices from guides,

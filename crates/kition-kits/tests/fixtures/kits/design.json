@@ -13,7 +13,7 @@
     "class": "DesignDocument",
     "contract": 2,
     "crate": "kition-design-kit",
-    "editorState": ["/page", "/tree", "/background", "/area", "/initialArea", "/contentBounds", "/selection", "/selectionBounds", "/tool", "/editing", "/textEdit", "/vectorEdit", "/interaction", "/hover"]
+    "editorState": ["/page", "/tree", "/background", "/area", "/initialArea", "/contentBounds", "/selection", "/selectionBounds", "/tool", "/editing", "/textEdit", "/vectorEdit", "/interaction", "/hover", "/contentRevision"]
   },
   "formats": [
     {
@@ -40,15 +40,31 @@
   "exports": [
     { "extension": "png", "mime": "image/png", "command": "file.export" },
     { "extension": "jpg", "mime": "image/jpeg", "command": "file.export" },
+    { "extension": "webp", "mime": "image/webp", "command": "file.export" },
     { "extension": "svg", "mime": "image/svg+xml", "command": "file.export" },
-    { "extension": "pdf", "mime": "application/pdf", "command": "file.export" }
+    { "extension": "pdf", "mime": "application/pdf", "command": "file.export" },
+    { "extension": "xml", "mime": "application/xml", "command": "file.export" },
+    { "extension": "fig", "mime": "application/octet-stream", "command": "file.export" }
   ],
   "capabilities": ["engine-tools", "kdm", "lent-files"],
+  "common": "1.0",
   "ui": {
     "mode": "embedded",
     "display": "menus",
     "entry": "ui/index.html",
     "menus": ["File", "Edit", "View", "Object", "Text", "Arrange", "Vector", "Preferences", "Libraries"],
+    "keys": [
+      "Cmd+K", "Cmd+/", "Ctrl+Shift+?", "Cmd+\\", "Cmd+Shift+\\",
+      "Alt+1", "Alt+2", "Alt+3", "Alt+8", "Alt+9", "Shift+E", "Shift+I",
+      "F6", "Shift+F6", { "key": "Ctrl+F6", "platform": "other" }, "Shift+F10",
+      "Shift+0", "Shift+1", "Shift+2", "N", "Shift+N",
+      "=", "Shift+=", "Cmd+Shift+=", "-", "Shift+-", "Cmd+Shift+-",
+      "Cmd+Shift+C", "Cmd+Alt+Enter",
+      { "key": "Cmd+Alt+M", "platform": "other", "reason": "Use as mask" },
+      { "key": "Cmd+0", "reason": "Zoom to 100%" },
+      { "key": "Cmd+=", "reason": "Zoom in" },
+      { "key": "Cmd+-", "reason": "Zoom out" }
+    ],
     "layout": "canvas",
     "brand": {
       "light": "#00875F",
@@ -98,8 +114,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": ["structured", "rich-text", "binary"],
-    "leases": [],
+    "leases": ["page", "object"],
     "serverValidation": false
   },
   "objectModel": {

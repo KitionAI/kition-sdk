@@ -32,15 +32,15 @@ The kit's prefix is `board`. Its tools are:
 | `board_batch` | Runs one batch of object-model operations that set fields (ids from `board_query`) |
 | `board_check` | What is wrong with the board, as diagnostics |
 | `board_create` | Makes a new, empty `.kboard` board |
-| `board_export` | Writes a page (`options.page`, by id) to a new PNG, SVG or PDF file |
+| `board_export` | Writes a page (`options.pages`, its number from 1) to a new PNG, SVG or PDF file; a PDF takes a range of pages |
 | `board_draft_ready`, `board_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the board's path in the workspace. With `draft: true` your edits go to
 your draft of the board and leave the file as it is; only the person merges or discards a draft.
-`board_export {path, to, format, options: {page}}` writes the page `page` names (its id), framed
-to its content, to a new `png`, `svg` or `pdf` file and leaves the board as it is; it never
-replaces a file. Without `page` it writes the page an editor shows, which is not yours to know:
-name it.
+`board_export {path, to, format, options: {pages}}` writes the page `pages` names (its number
+from 1 in the board's order, `"2"`; for `pdf` also a range such as `"1-3,5"`), framed to its
+content, to a new `png`, `svg` or `pdf` file and leaves the board as it is; it never replaces a
+file. Without `pages` it writes the page an editor shows, which is not yours to know: name it.
 
 ## Addressing and coordinates
 
@@ -117,8 +117,8 @@ elements every time, with the ids earlier answers gave you.
   parameters.
 - The commands that make content (`element.add`, `frame.add`, `stroke.add`,
   `connector.add`, `template.insert`, `card.add`, `image.insert`, `edit.paste`) and
-  `file.export` act on the run's page (`target`, `at.part`) or their `page`; without either, on the
-  page an editor shows. Name the page.
+  `file.export` act on the run's page (`target`, `at.part`) or their `page` (`pages` for
+  `file.export`); without either, on the page an editor shows. Name the page.
 - A command never changes the page an editor shows, also when it fails, except `page.activate` and
   `page.add` with `"activate": true`: after them, the later steps of the same run that name no
   page land on that page ("make a page, then fill it"). After the call the editor is as it was: the

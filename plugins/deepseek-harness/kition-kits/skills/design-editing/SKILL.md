@@ -23,7 +23,7 @@ The Design kit opens, edits and checks interface designs (`.kdesign`), and impor
 files. A design is pages of layers: frames, rectangles, ellipses, text, vectors, components and
 their instances. An agent can create and change layers, set up auto layout, styles, variables and
 prototype flows, check the design for overflowing text, off-pixel layers, low contrast and missing
-components, images, styles or variables, and export PNG, JPEG, SVG or PDF.
+components, images, styles or variables, and export PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML) or .fig.
 
 ## Tools
 
@@ -38,7 +38,7 @@ The kit's prefix is `design`. Its tools are:
 | `design_batch` | Runs one batch of object-model operations on objects named by the ids `design_query` answers |
 | `design_check` | What is wrong with the design, as diagnostics |
 | `design_create` | Makes a new `.kdesign` design |
-| `design_export` | Writes the design to a new PNG, JPEG, SVG or PDF file (`{path, to, format?}`) |
+| `design_export` | Writes the design to a new PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML) or .fig file (`{path, to, format?}`) |
 | `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the design's path in the workspace. With `draft: true` your edits go to

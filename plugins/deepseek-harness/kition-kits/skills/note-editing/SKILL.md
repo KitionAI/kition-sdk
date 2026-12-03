@@ -117,7 +117,7 @@ rests on. A run's later step is checked on the note as the run's earlier steps l
 | name | `section.* {heading}`, `block.replace {blockId}`, `task.toggle {blockId}`, `property.* {key}` | renamed it away, gave the name to other text, or deleted it (`relocated`), or edited what the write replaces (`changed`) | moved it (the name finds the same text), or changed anything else |
 | nothing (the note's end) | `block.append`, `table.add` without `heading` or `line` | wrote at the end too (`changed`) | changed text before the end |
 | the whole note | `note.write`, `file.setLineEndings` | changed anything in the note | changed only comments |
-| a comment thread's id | `comment.reply {thread}`, `comment.resolve {thread}` | deleted the thread (`deleted`); `comment.resolve` also when they resolved or reopened it (`changed`) | changed the note's text |
+| a comment thread's id | `comment.reply {id}`, `comment.edit {id, comment}`, `comment.resolve {id}` | deleted the thread (`deleted`); `comment.resolve` also when they resolved or reopened it (`changed`) | changed the note's text |
 | an object of the object model | `note_batch` `set` of a task's `checked` or a section's `level`, `delete` of a section | changed that field, or what the command it runs as rests on (as above) | changed anything else |
 | the step it takes back | `edit.undo`, `edit.redo` | changed what that step wrote: the note's text anywhere, or a comment thread's field it wrote (`changed`) | changed nothing the step wrote |
 
@@ -137,7 +137,7 @@ Limits of these checks:
 
 - Comment threads are not in the `.md`. When a program saves the file while you work, the server
   reads it again and keeps the threads, each found again by the text it quotes; a thread whose text
-  is gone stays (`comment.threads` says `gone`), and `others` says so on the note's change
+  is gone stays (`comment.list` says `orphaned`), and `others` says so on the note's change
   (`comment thread … orphaned`). When the server has restarted, the threads are gone: a write
   naming one is refused `unknown`.
 - A write by no place (`block.append`, `table.add` at the note's end) after others changed the

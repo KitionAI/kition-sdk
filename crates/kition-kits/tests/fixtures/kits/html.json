@@ -9,6 +9,7 @@
   "capabilities": [
     "kdm"
   ],
+  "common": "1.0",
   "engine": {
     "runtime": "rust-wasm",
     "module": "kition_html_kit",
@@ -22,10 +23,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "rich-text"
-    ],
-    "leases": [],
+    "leases": ["page"],
     "serverValidation": false
   },
   "objectModel": {
@@ -78,7 +76,9 @@
     }
   },
   "ui": {
+    "keys": ["Cmd+S"],
     "menus": [
+      "File",
       "Edit"
     ],
     "layout": "canvas",

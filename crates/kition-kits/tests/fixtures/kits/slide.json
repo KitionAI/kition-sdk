@@ -2,6 +2,7 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
   "id": "kit.slide",
   "name": "Slide",
   "version": "0.1.0",
@@ -13,7 +14,7 @@
     "class": "SlideDocument",
     "contract": 2,
     "crate": "kition-slide-kit",
-    "editorState": ["/slide", "/selection", "/selectedKinds", "/target", "/editingText", "/textSelected", "/selectedSlides"]
+    "editorState": ["/slide", "/selection", "/selectedKinds", "/target", "/editingText", "/textSelected", "/selectedSlides", "/contentRevision"]
   },
   "formats": [
     {
@@ -56,18 +57,19 @@
   "exports": [
     {
       "extension": "pdf",
-      "mime": "application/pdf",
-      "command": "file.exportBytes"
+      "mime": "application/pdf"
     },
     {
       "extension": "png",
-      "mime": "image/png",
-      "command": "file.exportBytes"
+      "mime": "image/png"
     },
     {
       "extension": "jpg",
-      "mime": "image/jpeg",
-      "command": "file.exportBytes"
+      "mime": "image/jpeg"
+    },
+    {
+      "extension": "txt",
+      "mime": "text/plain"
     }
   ],
   "capabilities": [
@@ -111,7 +113,8 @@
   },
   "ui": {
     "mode": "embedded",
-    "display": "line",
+    "display": "classic",
+    "keys": ["Cmd+1", "Cmd+Shift+Z", "F2", "F5", "Shift+F5", "Shift+F10", "ContextMenu", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -147,11 +150,8 @@
     "drafts": true,
     "render": "file.render",
     "export": {
-      "command": "file.exportBytes",
-      "data": "data",
-      "params": {
-        "slide": 0
-      }
+      "command": "file.export",
+      "data": "data"
     },
     "describe": {
       "noun": "slide file",
@@ -193,8 +193,10 @@
       "commands": [
         "comment.add",
         "comment.reply",
+        "comment.edit",
         "comment.resolve",
-        "comment.delete"
+        "comment.delete",
+        "comment.move"
       ]
     }
   },
