@@ -382,6 +382,8 @@ export function useExport(options: ExportOptions = {}): ExportController {
   const [unexpectedBatch, setUnexpectedBatch] = useState<{ value: ExportValue; scope?: string }>()
   const [stoppable, setStoppable] = useState(false)
   const running = useRef<AbortController | null>(null)
+  /** The export the person stopped, for its notice (CM-F5). */
+  const stopped = useRef<AbortController | null>(null)
   useEffect(() => () => running.current?.abort(), [])
   // The host hides or denies file.export while an export runs: it stops, and nothing is written.
   const refused = state.hidden || state.denied
@@ -496,12 +498,17 @@ export function useExport(options: ExportOptions = {}): ExportController {
       notifyWritten(editor, written, 'exported', destination?.kind === 'folder' ? destination.stat : undefined)
     } catch (error) {
       running.current = null
-      if (isAbort(error) || controller.signal.aborted) setStatus({ status: 'idle' })
-      else setStatus({ status: 'error', reason: reasonOf(error) })
+      if (isAbort(error) || controller.signal.aborted) {
+        setStatus({ status: 'idle' })
+        // Stopped by the person (Stop, or Escape while it runs): the dialog stays with its values,
+        // and a notice says nothing was written. A close or a refusal by the host stays quiet.
+        if (stopped.current === controller) toast.info(t('commonExportStopped'))
+      } else setStatus({ status: 'error', reason: reasonOf(error) })
     }
   }
 
   const stop = () => {
+    stopped.current = running.current
     running.current?.abort()
   }
 

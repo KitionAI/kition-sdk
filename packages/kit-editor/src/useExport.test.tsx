@@ -876,3 +876,53 @@ it('withholds the print job if its pages cannot be marked (EM33)', async () => {
   await vi.waitFor(() => expect(fake.editor.report).toHaveBeenCalled())
   expect(fake.print).not.toHaveBeenCalled()
 })
+
+describe('export, round 13: the stopped notice (CM-F5)', () => {
+  it('says the export stopped and wrote nothing when the person stops it, and keeps the dialog and its values', async () => {
+    const fake = fakeEditor({ answer: async () => JSON.stringify({ job: 3 }) })
+    render(frame(fake.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    click(byTestId('k-export-dialog-stop'))
+    await flush()
+    await flush()
+    expect(fake.invoke).toHaveBeenCalledWith('exportCancel', 3)
+    expect(fake.exportFile).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Export stopped. No file was written.')
+    // Not an error: the dialog stays, without a failure, ready to export again.
+    expect(byTestId('k-export-dialog')).not.toBeNull()
+    expect(byTestId('k-export-dialog-error')).toBeNull()
+    expect(byTestId('k-export-dialog-export')).not.toBeNull()
+  })
+
+  it("says so for a kit's own export too, and stays quiet when the host denies file.export meanwhile", async () => {
+    const own = fakeEditor()
+    const run = vi.fn((_params: Record<string, unknown>, context: { signal: AbortSignal; progress: (progress: { fraction: number | null }) => void }) => new Promise<never>((_, reject) => {
+      context.progress({ fraction: 0.1 })
+      context.signal.addEventListener('abort', () => reject(context.signal.reason))
+    }))
+    render(frame(own.editor, { run }))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    click(byTestId('k-export-dialog-stop'))
+    await flush()
+    expect(document.body.textContent).toContain('Export stopped. No file was written.')
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    act(() => toast.dismiss())
+    await flush()
+
+    const denied = fakeEditor({ answer: async () => JSON.stringify({ job: 4 }) })
+    render(frame(denied.editor))
+    click(byTestId('k-export'))
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    act(() => (denied.editor.host as unknown as { ui: { replace: (config: unknown) => void } }).ui.replace({ ...EMPTY_UI_CONFIG, disable: ['command:file.export'] }))
+    await flush()
+    await flush()
+    expect(denied.invoke).toHaveBeenCalledWith('exportCancel', 4)
+    expect(document.body.textContent).not.toContain('Export stopped')
+  })
+})

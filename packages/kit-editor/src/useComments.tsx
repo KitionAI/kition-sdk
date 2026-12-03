@@ -19,6 +19,7 @@ import { Button, CommentThread, ICON_STROKE, toast, type CommentAnchor as PanelA
 import type { KitCommentAnchor, KitShownThread } from '@kition/kit-ui-protocol'
 import { useKitEditor } from './editor'
 import { useUi } from './uiContext'
+import { mentionsFor } from './mentions'
 
 /** A comment anchor (CM-C3): the same structure as the protocol's and KDM's. */
 export type CommentAnchor = KitCommentAnchor
@@ -55,9 +56,13 @@ export type CommentsOptions = {
   unreadIds?: CommentsPanelProps['unreadIds']
   sort?: CommentsPanelProps['sort']
   searchable?: CommentsPanelProps['searchable']
-  /** The document's people, with the reactions and mentions they make possible (CM-C11). */
+  /**
+   * The document's people, with the reactions and mentions they make possible (CM-C11). With
+   * people and no `renderMentions`, the frame suggests them as the person types `@` in a comment.
+   */
   people?: CommentsPanelProps['people']
   renderReactions?: CommentsPanelProps['renderReactions']
+  /** The kit's own mention control beside a comment field, in place of the frame's suggestions. */
   renderMentions?: CommentsPanelProps['renderMentions']
   /** A thread's (or comment's) row double-clicked in the panel or a thread: the kit goes to it. */
   onActivate?: CommentsPanelProps['onActivate']
@@ -301,6 +306,8 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const formatTime = options.formatTime
   // A thread whose place is gone (CM-C4): the engine says so, or its anchor names no place any more.
   const orphaned = useCallback((thread: CommentThreadData) => orphans.has(thread.id) || !(thread.anchor.ids?.length || thread.anchor.page !== undefined), [orphans])
+  // The frame's mention suggestions, unless the kit draws its own (CM-C11).
+  const renderMentions = useMemo(() => options.renderMentions ?? (options.people?.length ? mentionsFor(options.people) : undefined), [options.people, options.renderMentions])
   const panelProps = useMemo<CommentsPanelProps>(
     () => ({
       threads,
@@ -320,7 +327,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(options.searchable ? { searchable: options.searchable } : {}),
       ...(options.people ? { people: options.people } : {}),
       ...(options.renderReactions ? { renderReactions: options.renderReactions } : {}),
-      ...(options.renderMentions ? { renderMentions: options.renderMentions } : {}),
+      ...(renderMentions ? { renderMentions } : {}),
       ...(options.onActivate ? { onActivate: options.onActivate } : {}),
       newThread,
       onAdd: (anchor, body) => {
@@ -336,7 +343,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, options.renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -361,13 +368,13 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...(options.threadMenu ? { threadMenu: options.threadMenu } : {}),
         ...(options.people ? { people: options.people } : {}),
         ...(options.renderReactions ? { renderReactions: (comment: CommentData) => options.renderReactions!(thread, comment) } : {}),
-        ...(options.renderMentions ? { renderMentions: options.renderMentions } : {}),
+        ...(renderMentions ? { renderMentions } : {}),
         ...(options.onActivate ? { onActivate: options.onActivate } : {}),
         ...(formatTime ? { formatTime } : {}),
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, options.renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
   )
 
   const markerProps = useCallback(

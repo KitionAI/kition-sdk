@@ -1,0 +1,16 @@
+format: 1
+id: sdk.editor.shell-habits/shortcut-search
+feature: sdk.editor.shell-habits
+intent: >-
+  The frame's list of keyboard shortcuts has a search field that keeps the rows whose name, group or
+  keys hold every word typed, in any case, and says when nothing matches.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitCommon CM-S8, kc18-design gap, kc-sdk13", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/shellHabits.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"

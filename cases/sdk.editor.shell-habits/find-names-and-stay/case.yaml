@@ -1,0 +1,18 @@
+format: 1
+id: sdk.editor.shell-habits/find-names-and-stay
+feature: sdk.editor.shell-habits
+intent: >-
+  The shared find bar finds a kit's named objects (findOptions.names): names only without edit.find,
+  a Text or Names choice with it; matches follow Match Case and Whole Word, each is revealed, and
+  Replace renames them. With replace 'stay' the frame sends edit.replace stay true (only to an
+  engine that takes it) and keeps the changed match selected until Enter goes on.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitCommon CM-S7, kc18-design and kc18-layout gaps, kc-sdk13", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/shellHabits.test.tsx, tools/check-common.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"

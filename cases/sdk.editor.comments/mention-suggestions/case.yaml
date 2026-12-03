@@ -1,0 +1,18 @@
+format: 1
+id: sdk.editor.comments/mention-suggestions
+feature: sdk.editor.comments
+intent: >-
+  With the document's people and no kit mention control, typing @ and a name in a comment field
+  lists the people whose name holds it, narrowing as the person types; Down, Enter writes @Name in
+  place of what was typed and Mod+Enter sends it; Escape closes the list and keeps the text; the @
+  button starts a mention; a kit's renderMentions replaces the frame's, and without people none shows.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitCommon CM-C11, kc18-design gap, kc-sdk13", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/mentions.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"

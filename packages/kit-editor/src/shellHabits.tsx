@@ -5,7 +5,7 @@
  * connected to the kit's common commands; the editor frame places them and binds their keys.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Dialog, FindBar, MenuItem, MenuSeparator, PropertiesDialog, SuggestionList, TextInput, readKitStore, writeKitStore, type FindBarHandle, type FindOptions, type PropertiesFact, type PropertiesField } from '@kition/tessera/ui'
+import { Button, Choice, Dialog, FindBar, MenuItem, MenuSeparator, PropertiesDialog, SuggestionList, TextInput, readKitStore, writeKitStore, type FindBarHandle, type FindOptions, type PropertiesFact, type PropertiesField } from '@kition/tessera/ui'
 import { isMac } from './host'
 import { CommandItem, useKitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
@@ -100,6 +100,56 @@ export type FindOptionsOfKit = {
   onMatch?: (match: FindAnswer | null, at: { count: number | null; current: number | null }) => void
   /** The bar opened or closed. */
   onOpenChange?: (open: boolean) => void
+  /**
+   * What Replace does with the match it changed (CM-S7): `next` (the default) goes on to the next
+   * match; `stay` keeps the changed text selected so the person can review it, and Enter goes on.
+   * With `stay` the frame runs `edit.replace` with `stay: true`, which the engine's schema must
+   * take (it is not sent otherwise); in names (`names`) the renamed object stays selected.
+   */
+  replace?: 'next' | 'stay'
+  /**
+   * Named objects the find bar also searches (frames, layers, pages, clips by their names): with
+   * `edit.find` the bar offers Text and Names; without it the bar finds names only. The frame
+   * matches the names with Match Case and Whole Word, counts them, and `reveal`s the current one;
+   * `rename` gives Replace and Replace All in names.
+   */
+  names?: FindNames
+}
+
+/** An object the find bar can find by its name (`findOptions.names`). */
+export type FindNamedObject = { id: string; name: string }
+
+/** The kit's named objects for the find bar (`findOptions.names`). */
+export type FindNames = {
+  /** The objects, in the document's order; read at every find. */
+  list: () => readonly FindNamedObject[] | Promise<readonly FindNamedObject[]>
+  /** Shows and selects the current match. */
+  reveal: (object: FindNamedObject) => void
+  /** Renames an object (Replace in names); absent: names are found, not replaced. */
+  rename?: (object: FindNamedObject, name: string) => void | Promise<unknown>
+  /** The Names choice's label ("Frame names"); the shared "Names" by default. */
+  label?: string
+}
+
+/** The pattern of a query with Match Case and Whole Word (CM-S7), for names the frame finds itself. */
+function namePattern(text: string, options: FindOptions): RegExp {
+  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const body = options.wholeWord ? `(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])` : escaped
+  return new RegExp(body, options.matchCase ? 'gu' : 'giu')
+}
+
+/** The names a query finds, and an object renamed by Replace (every occurrence in its name). */
+export function findInNames(objects: readonly FindNamedObject[], text: string, options: FindOptions): FindNamedObject[] {
+  if (!text) return []
+  const pattern = namePattern(text, options)
+  return objects.filter((object) => {
+    pattern.lastIndex = 0
+    return pattern.test(object.name)
+  })
+}
+
+export function renameMatch(name: string, text: string, replacement: string, options: FindOptions): string {
+  return name.replace(namePattern(text, options), () => replacement)
 }
 
 export type FindController = FindState & {
@@ -109,10 +159,13 @@ export type FindController = FindState & {
 
 /** Find's state and actions, as `useFrameFind()` gives them to the kit. */
 export type FindState = {
-  /** The engine finds text (`edit.find`). */
+  /** The bar finds something: text (`edit.find`) or the kit's named objects (`findOptions.names`). */
   available: boolean
-  /** Replace too (`edit.replace`): the Replace row is there only then. */
+  /** Replace too (`edit.replace`, or renaming in names): the Replace row is there only then. */
   replaces: boolean
+  /** What the bar finds now: the engine's text, or the kit's named objects. */
+  within: 'text' | 'names'
+  setWithin: (within: 'text' | 'names') => void
   open: boolean
   /**
    * Opens the bar (Mod+F) with its text selected, with the Replace row (Mod+Alt+F, Ctrl+H off a
@@ -130,7 +183,10 @@ export type FindState = {
   /** How many matches, and the one shown now (from 1); null before an answer. */
   count: number | null
   current: number | null
-  /** `edit.find`'s last answer, whole (the kit's own keys too); null before one. */
+  /**
+   * `edit.find`'s last answer, whole (the kit's own keys too); in names `{ count, current, object,
+   * name }` (the current object's id and name); null before one.
+   */
   match: FindAnswer | null
 }
 
@@ -170,15 +226,27 @@ const FIND_HISTORY = 20
  * `replacement`, `matchCase`, `wholeWord` and `all`. Typing finds from the caret once it pauses
  * (not while an input method composes); Enter, Mod+G and F3 go to the next match and Shift with
  * them to the previous (`backward: true`, for a command whose schema takes it); Replace replaces
- * the match shown and goes on, Replace All passes `all: true`. Each command answers `{ count,
- * current }`. The queries are kept per kit, offered with ArrowUp and ArrowDown.
+ * the match shown and goes on (or stays on it, `replace: 'stay'`), Replace All passes `all: true`.
+ * Each command answers `{ count, current }`. The queries are kept per kit, offered with ArrowUp
+ * and ArrowDown. A kit's named objects (`names`) are found by the frame itself.
  */
 export function useFind(kit: FindOptionsOfKit = {}): FindController {
   const editor = useKitEditor()
   const ui = useUi()
   const { byId, session, t } = editor
-  const available = byId.has('edit.find') && !ui.state('command:edit.find').hidden
-  const replaces = byId.has('edit.replace') && !ui.state('command:edit.replace').hidden && editor.host.readOnly !== true
+  const findHidden = ui.state('command:edit.find').hidden
+  const textAvailable = byId.has('edit.find') && !findHidden
+  const names = kit.names
+  const available = textAvailable || (Boolean(names) && !findHidden)
+  const readOnly = editor.host.readOnly === true
+  const replaceHidden = ui.state('command:edit.replace').hidden
+  const textReplaces = byId.has('edit.replace') && !replaceHidden && !readOnly
+  const [withinState, setWithinState] = useState<'text' | 'names'>('text')
+  // Without edit.find the bar finds names only.
+  const within: 'text' | 'names' = names && (withinState === 'names' || !textAvailable) ? 'names' : 'text'
+  const withinRef = useRef(within)
+  withinRef.current = within
+  const replaces = within === 'names' ? Boolean(names?.rename) && !replaceHidden && !readOnly : textReplaces
   const kitId = editor.host.kit?.id ?? 'kit'
   const latest = useRef(kit)
   latest.current = kit
@@ -187,12 +255,18 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
   const [query, setQueryState] = useState('')
   const [replacement, setReplacement] = useState('')
   const [options, setOptions] = useState<FindOptions>({ matchCase: false, wholeWord: false })
+  const optionsRef = useRef(options)
+  optionsRef.current = options
   const [match, setMatch] = useState<FindAnswer | null>(null)
   const [history, setHistory] = useState<readonly string[]>(() => readKitStore(kitId, 'find-history', (raw) => (Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : undefined)) ?? [])
   const handle = useRef<FindBarHandle | null>(null)
   const composing = useRef(false)
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const backward = 'backward' in ((byId.get('edit.find')?.schema ?? {}) as Record<string, unknown>)
+  const schemaOf = (id: string) => (byId.get(id)?.schema ?? {}) as Record<string, unknown>
+  const backward = 'backward' in schemaOf('edit.find')
+  // Replace and stay (`replace: 'stay'`) reaches an engine whose edit.replace takes `stay`.
+  const stays = kit.replace === 'stay'
+  const staysInEngine = stays && 'stay' in schemaOf('edit.replace')
   const latestQuery = useRef(query)
   latestQuery.current = query
 
@@ -221,6 +295,8 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     if (pause.current !== null) clearTimeout(pause.current)
     pause.current = null
   }, [])
+  /** The named object found last: the next find in names goes on from it. */
+  const lastName = useRef<string | null>(null)
   const clearMatch = useCallback(() => {
     matchGeneration.current += 1
     cancelPending()
@@ -228,21 +304,89 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     latest.current.onMatch?.(null, { count: null, current: null })
   }, [cancelPending])
 
+  const answered = useCallback((answer: FindAnswer) => {
+    setMatch(answer)
+    latest.current.onMatch?.(answer, { count: typeof answer.count === 'number' ? answer.count : null, current: typeof answer.current === 'number' ? answer.current : null })
+  }, [])
+
   const find = useCallback(
-    async (id: 'edit.find' | 'edit.replace', text: string, extra: Record<string, unknown> = {}, now: FindOptions = options) => {
+    async (id: 'edit.find' | 'edit.replace', text: string, extra: Record<string, unknown> = {}, now: FindOptions = optionsRef.current) => {
       cancelPending()
       if (!text) return
       const generation = matchGeneration.current
       try {
         const answer = parseAnswer(await session.run(id, { ...latest.current.params?.(), text, matchCase: now.matchCase, wholeWord: now.wholeWord, ...extra }))
         if (generation !== matchGeneration.current) return
-        setMatch(answer)
-        latest.current.onMatch?.(answer, { count: typeof answer.count === 'number' ? answer.count : null, current: typeof answer.current === 'number' ? answer.current : null })
+        answered(answer)
       } catch (error) {
         editor.report(t('commandFailed'), error)
       }
     },
-    [cancelPending, editor, options, session, t],
+    [answered, cancelPending, editor, session, t],
+  )
+
+  /**
+   * Finds `text` in the kit's names: `step` 0 from the object found last (typing), 1 the next
+   * after it, -1 the one before, in the document's order and round; `stay` keeps the object found
+   * last selected even when it no longer matches (after Replace and stay).
+   */
+  const findNames = useCallback(
+    async (text: string, step: 0 | 1 | -1, now: FindOptions = optionsRef.current, extra: Record<string, unknown> = {}, stay = false) => {
+      cancelPending()
+      const given = latest.current.names
+      if (!text || !given) return
+      const generation = matchGeneration.current
+      try {
+        const objects = await given.list()
+        if (generation !== matchGeneration.current) return
+        const found = findInNames(objects, text, now)
+        const at = objects.findIndex((object) => object.id === lastName.current)
+        const order = (object: FindNamedObject) => objects.indexOf(object)
+        let pick: FindNamedObject | undefined
+        if (stay) pick = undefined
+        else if (step === 0) pick = found.find((object) => order(object) >= at) ?? found[0]
+        else if (step === 1) pick = found.find((object) => order(object) > at) ?? found[0]
+        else pick = [...found].reverse().find((object) => at >= 0 && order(object) < at) ?? found[found.length - 1]
+        if (pick) lastName.current = pick.id
+        const kept = stay ? objects[at] : pick
+        answered({ count: found.length, current: pick ? found.indexOf(pick) + 1 : 0, ...extra, ...(kept ? { object: kept.id, name: kept.name } : {}) })
+        if (pick) given.reveal(pick)
+      } catch (error) {
+        editor.report(t('commandFailed'), error)
+      }
+    },
+    [answered, cancelPending, editor, t],
+  )
+
+  /** Renames the current named match (`all`: every match) by the query's replacement. */
+  const replaceNames = useCallback(
+    async (text: string, replacement: string, all: boolean) => {
+      const given = latest.current.names
+      if (!text || !given?.rename) return
+      const now = optionsRef.current
+      try {
+        const found = findInNames(await given.list(), text, now)
+        const current = found.find((object) => object.id === lastName.current)
+        const targets = all ? found : current ? [current] : []
+        // Nothing current to replace: Replace finds the first match first.
+        if (!targets.length) return void (await findNames(text, 0, now))
+        for (const object of targets) await given.rename(object, renameMatch(object.name, text, replacement, now))
+        if (all) await findNames(text, 0, now, { replaced: targets.length })
+        else await findNames(text, 1, now, { replaced: 1 }, latest.current.replace === 'stay')
+      } catch (error) {
+        editor.report(t('commandFailed'), error)
+      }
+    },
+    [editor, findNames, t],
+  )
+
+  /** One action of the bar, in what it finds now: the engine's text or the kit's names. */
+  const search = useCallback(
+    (action: 'find' | 'next' | 'previous', text: string, now: FindOptions = optionsRef.current) => {
+      if (withinRef.current === 'names') return findNames(text, action === 'find' ? 0 : action === 'next' ? 1 : -1, now)
+      return find('edit.find', text, action === 'previous' && backward ? { backward: true } : {}, now)
+    },
+    [backward, find, findNames],
   )
 
   /** Finds `text` once typing pauses, and not while an input method composes it. */
@@ -251,10 +395,10 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       if (pause.current) clearTimeout(pause.current)
       pause.current = setTimeout(() => {
         pause.current = null
-        if (!composing.current) void find('edit.find', text)
+        if (!composing.current) void search('find', text)
       }, FIND_PAUSE_MS)
     },
-    [find],
+    [search],
   )
   useEffect(() => () => void (pause.current && clearTimeout(pause.current)), [])
 
@@ -275,7 +419,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       if (given) {
         latestQuery.current = given
         setQueryState(given)
-        void find('edit.find', given)
+        void search('find', given)
       } else if (latest.current.reopen === 'empty' && !openRef.current) {
         // Opening (not open already) with nothing to seed: an empty field; the last query is in the history.
         if (latestQuery.current) remember(latestQuery.current)
@@ -287,7 +431,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       handle.current?.focus(true)
       if (replace && replaces) setTimeout(() => handle.current?.focusReplace(), 0)
     },
-    [available, editor.host.permissions, find, remember, replaces, setOpen, setQuery],
+    [available, editor.host.permissions, search, remember, replaces, setOpen, setQuery],
   )
   const close = useCallback(() => {
     setOpen(false)
@@ -297,14 +441,25 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     const text = latestQuery.current
     if (!text) return
     remember(text)
-    void find('edit.find', text)
-  }, [find, remember])
+    void search('next', text)
+  }, [search, remember])
   const previous = useCallback(() => {
     const text = latestQuery.current
     if (!text) return
     remember(text)
-    void find('edit.find', text, backward ? { backward: true } : {})
-  }, [backward, find, remember])
+    void search('previous', text)
+  }, [search, remember])
+  /** Text or names: the matches of one are not the other's, so the bar finds again in the new one. */
+  const setWithin = useCallback(
+    (next: 'text' | 'names') => {
+      setWithinState(next)
+      withinRef.current = next
+      clearMatch()
+      const text = latestQuery.current
+      if (text) void search('find', text)
+    },
+    [clearMatch, search],
+  )
 
   /** The find field's input method composes: no find until it commits. */
   const fieldRef = useCallback(
@@ -319,6 +474,15 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     [findSoon],
   )
 
+  const replaceOne = () => {
+    if (within === 'names') return void replaceNames(query, replacement, false)
+    void find('edit.replace', query, { replacement, ...(staysInEngine ? { stay: true } : {}) })
+  }
+  const replaceAll = () => {
+    if (within === 'names') return void replaceNames(query, replacement, true)
+    void find('edit.replace', query, { replacement, all: true })
+  }
+
   const commonBar = open ? (
     <FindBar
       query={query}
@@ -330,7 +494,8 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       options={options}
       onOptionsChange={(changed) => {
         setOptions(changed)
-        void find('edit.find', query, {}, changed)
+        optionsRef.current = changed
+        void search('find', query, changed)
       }}
       history={history}
       inputRef={fieldRef}
@@ -348,8 +513,8 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
         ? {
             replacement,
             onReplacementChange: setReplacement,
-            onReplace: () => void find('edit.replace', query, { replacement }),
-            onReplaceAll: () => void find('edit.replace', query, { replacement, all: true }),
+            onReplace: replaceOne,
+            onReplaceAll: replaceAll,
             replaceOpen,
             onReplaceOpenChange: setReplaceOpen,
           }
@@ -358,12 +523,25 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       testId={`${editor.testId}-find-bar`}
     />
   ) : null
-  const bar = open && (kit.options != null || kit.onFindAll) ? (
+  // Text or names, when the engine finds text and the kit gives names.
+  const withinChoice = names && textAvailable ? (
+    <Choice
+      label={t('commonFindIn')}
+      value={within}
+      choices={[['text', t('commonFindText')], ['names', names.label ?? t('commonFindNames')]]}
+      onChange={setWithin}
+      testId={`${editor.testId}-find-within`}
+    />
+  ) : null
+  // The kit's options and Find All are the engine's, for text.
+  const textRow = within === 'text' && (kit.options != null || kit.onFindAll)
+  const bar = open && (withinChoice || textRow) ? (
     <div className="kui-find-extended">
       {commonBar}
       <div className="kui-find-row">
-        {typeof kit.options === 'function' ? kit.options() : kit.options}
-        {kit.onFindAll && <Button disabled={!query} onClick={() => {
+        {withinChoice}
+        {textRow ? (typeof kit.options === 'function' ? kit.options() : kit.options) : null}
+        {textRow && kit.onFindAll && <Button disabled={!query} onClick={() => {
           cancelPending()
           kit.onFindAll?.(query, { ...kit.params?.(), ...options })
         }}>{t('commonFindAll')}</Button>}
@@ -372,7 +550,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
   ) : commonBar
   const count = typeof match?.count === 'number' ? match.count : null
   const current = typeof match?.current === 'number' ? match.current : null
-  return { available, replaces, open, show, close, next, previous, query, setQuery, count, current, match, bar }
+  return { available, replaces, within, setWithin, open, show, close, next, previous, query, setQuery, count, current, match, bar }
 }
 
 /** The shared labels of the facts a file has (CM-S10): a fact's `key`, or its engine's English label, names one. */
@@ -605,15 +783,38 @@ export function shortcutGroups(commands: readonly KitCommand[], phrase: (english
   return out
 }
 
+type ShortcutGroup = ReturnType<typeof shortcutGroups>[number]
+
+/**
+ * The rows of the list of shortcuts that `typed` finds (CM-S8): every word typed is in the row's
+ * label, its group's title, one of its keys (`cmd+b` finds Cmd+B) or the command that holds a
+ * ceded key. Groups left without a row are dropped; nothing typed keeps every group.
+ */
+export function shortcutsFound<G extends ShortcutGroup>(groups: readonly G[], typed: string): G[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return [...groups]
+  return groups.flatMap((group) => {
+    const rows = group.rows.filter((row) => {
+      const text = `${group.title} ${row.label} ${row.shortcuts.join(' ')} ${row.ceded ?? ''}`.toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+    return rows.length ? [{ ...group, rows }] : []
+  })
+}
+
 /** The keyboard shortcuts of the kit (CM-S8), from its commands and the frame's own keys; opened from the frame's More menu. */
 export function ShortcutsDialog({ frame, kit = [], hidden, onClose }: { frame: readonly FrameKey[]; kit?: readonly { group: string; label: string; keys: readonly string[] }[]; hidden?: (command: string) => boolean; onClose: () => void }) {
   const { commands, phrase, t, testId } = useKitEditor()
   const ui = useUi()
+  const [typed, setTyped] = useState('')
   // The live bindings: no command the kit hides (`hiddenCommands`) or the host hides or denies.
   const shown = useCallback((command: KitCommand) => !hidden?.(command.id) && !ui.state(`command:${command.id}`, command.menu).hidden && !ui.state(`command:${command.id}`, command.menu).denied, [hidden, ui])
-  const groups = useMemo(() => shortcutGroups(commands, phrase, frame, t('keyboardShortcutsFrame'), kit, t, shown), [commands, frame, kit, phrase, shown, t])
+  const all = useMemo(() => shortcutGroups(commands, phrase, frame, t('keyboardShortcutsFrame'), kit, t, shown), [commands, frame, kit, phrase, shown, t])
+  const groups = useMemo(() => shortcutsFound(all, typed), [all, typed])
   return (
     <Dialog title={t('keyboardShortcutsTitle')} onClose={onClose} testId={`${testId}-shortcuts`} actions={<Button variant="primary" onClick={onClose}>{t('close')}</Button>}>
+      <TextInput data-shell-field="" size="xs" autoFocus value={typed} placeholder={t('commonShortcutsSearch')} aria-label={t('commonShortcutsSearch')} onChange={(event) => setTyped(event.target.value)} data-testid={`${testId}-shortcuts-search`} />
+      {groups.length ? null : <p className="kui-muted" data-testid={`${testId}-shortcuts-empty`}>{t('commonShortcutsNone')}</p>}
       <div className="kui-shortcuts">
         {groups.map((group) => (
           <section key={group.title} className="kui-shortcuts-group">

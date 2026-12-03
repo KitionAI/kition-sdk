@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-export-stopped-notice
+feature: sdk.editor.export
+intent: >-
+  When the person stops a running export (an engine job or a kit's own run), the dialog stays with
+  its values and the notice says the export stopped and wrote no file, neither silent nor an error;
+  an export the host stops by denying file.export stays quiet.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitCommon CM-F13, kc18-motion gap, kc-sdk13", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-02"

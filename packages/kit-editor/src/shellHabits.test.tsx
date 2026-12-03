@@ -636,3 +636,180 @@ it('keeps document text out of the native Find field with copy disabled (EM33)',
   expect((byTestId('k-find-bar-input') as HTMLInputElement).value).toBe('')
   expect(selectionText).not.toHaveBeenCalled()
 })
+
+describe('round 13: searchable shortcuts, replace and stay, names in find', () => {
+  const REPLACE_SCHEMA = { text: { type: 'string' }, replacement: { type: 'string' }, all: { type: 'boolean' }, stay: { type: 'boolean' } }
+  const pause = () => act(async () => new Promise((resolve) => setTimeout(resolve, 300)))
+  const enter = (field: HTMLElement, init: KeyboardEventInit = {}) => act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })))
+
+  it('finds shortcuts by any word of their name, group or keys, and says when none matches', () => {
+    localStorage.clear()
+    const fake = fakeEditor([command('format.bold', { title: 'Bold', menu: ['Format'], shortcut: 'Cmd+B' }), command('format.italic', { title: 'Italic', menu: ['Format'], shortcut: 'Cmd+I' }), command('page.add', { title: 'New Page', menu: ['Page'], shortcut: 'Cmd+Shift+N' })])
+    render(frame(fake.editor))
+    click(byTestId('k-more'))
+    click(byTestId('k-shortcuts-open'))
+    const rows = () => [...document.querySelectorAll('[data-testid="k-shortcut"]')].map((row) => row.textContent)
+    const search = byTestId('k-shortcuts-search') as HTMLInputElement
+    expect(rows()).toEqual(expect.arrayContaining(['BoldCmd+B', 'ItalicCmd+I', 'New PageCmd+Shift+N', 'CommandsCmd+Shift+P']))
+    type(search, 'ital')
+    expect(rows()).toEqual(['ItalicCmd+I'])
+    // A key, as written in the list, finds its row; words in any order, any case.
+    type(search, 'cmd+shift')
+    expect(rows()).toEqual(['New PageCmd+Shift+N', 'CommandsCmd+Shift+P'])
+    type(search, 'FORMAT b')
+    expect(rows()).toEqual(['BoldCmd+B'])
+    expect(byTestId('k-shortcuts-empty')).toBeNull()
+    type(search, 'nothing like it')
+    expect(rows()).toEqual([])
+    expect(byTestId('k-shortcuts-empty')?.textContent).toBe('No shortcut matches.')
+    type(search, '')
+    expect(rows()).toHaveLength(4)
+  })
+
+  it('keeps the groups whose rows match, and a ceded key by the command that holds it', async () => {
+    const { shortcutsFound } = await import('./shellHabits')
+    const groups = [
+      { title: 'Format', rows: [{ label: 'Bold', shortcuts: ['Cmd+B'] }] },
+      { title: 'Editor', rows: [{ label: 'Find…', shortcuts: [], ceded: 'Insert Link' }, { label: 'Commands', shortcuts: ['Cmd+Shift+P'] }] },
+    ]
+    expect(shortcutsFound(groups, 'link')).toEqual([{ title: 'Editor', rows: [{ label: 'Find…', shortcuts: [], ceded: 'Insert Link' }] }])
+    expect(shortcutsFound(groups, ' ')).toEqual(groups)
+  })
+
+  it('replaces and stays on the match when the kit asks, through the engine stay parameter', async () => {
+    localStorage.clear()
+    const FIND = [command('edit.find', { schema: { text: { type: 'string' } } }), command('edit.replace', { schema: REPLACE_SCHEMA })]
+    const fake = fakeEditor(FIND, (id, params) => (id === 'edit.find' ? { count: 3, current: 1 } : { count: 2, current: params.stay ? 1 : 2, replaced: 1 }))
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} findOptions={{ replace: 'stay' }}><div /></EditorFrame></KitEditorProvider>)
+    key({ key: 'h', code: 'KeyH', ctrlKey: true })
+    type(byTestId('k-find-bar-input') as HTMLInputElement, 'colour')
+    await pause()
+    type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'color')
+    click(byTestId('k-find-bar-replace'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.replace', { text: 'colour', matchCase: false, wholeWord: false, replacement: 'color', stay: true })
+    expect(byTestId('k-find-bar-count')?.textContent).toContain('1')
+    // Enter goes on to the next match; Replace All is all, never stay.
+    enter(byTestId('k-find-bar-input') as HTMLInputElement)
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.find', { text: 'colour', matchCase: false, wholeWord: false })
+    click(byTestId('k-find-bar-replace-all'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.replace', { text: 'colour', matchCase: false, wholeWord: false, replacement: 'color', all: true })
+  })
+
+  it('goes on after Replace by default, and sends no stay to an engine that does not take it', async () => {
+    for (const [findOptions, schema] of [[{}, REPLACE_SCHEMA], [{ replace: 'stay' as const }, { text: { type: 'string' }, replacement: { type: 'string' }, all: { type: 'boolean' } }]] as const) {
+      localStorage.clear()
+      const fake = fakeEditor([command('edit.find'), command('edit.replace', { schema })], () => ({ count: 2, current: 1 }))
+      render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} findOptions={findOptions}><div /></EditorFrame></KitEditorProvider>)
+      key({ key: 'h', code: 'KeyH', ctrlKey: true })
+      type(byTestId('k-find-bar-input') as HTMLInputElement, 'a')
+      type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'b')
+      click(byTestId('k-find-bar-replace'))
+      await flush()
+      expect(fake.run).toHaveBeenLastCalledWith('edit.replace', { text: 'a', matchCase: false, wholeWord: false, replacement: 'b' })
+      for (const root of roots) act(() => root.unmount())
+      roots = []
+    }
+  })
+
+  it('finds the kit named objects in the bar of a kit without edit.find, reveals each and renames them', async () => {
+    localStorage.clear()
+    const frames = [{ id: 'f1', name: 'Hero' }, { id: 'f2', name: 'Footer' }, { id: 'f3', name: 'Hero copy' }, { id: 'f4', name: 'Superhero' }]
+    const reveal = vi.fn()
+    const rename = vi.fn(async (object: { id: string }, name: string) => {
+      frames.find((item) => item.id === object.id)!.name = name
+    })
+    const onMatch = vi.fn()
+    const fake = fakeEditor([])
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} findOptions={{ names: { list: () => frames.map((item) => ({ ...item })), reveal, rename }, onMatch }}><div /></EditorFrame></KitEditorProvider>)
+    key({ key: 'f', code: 'KeyF', ctrlKey: true })
+    const field = byTestId('k-find-bar-input') as HTMLInputElement
+    expect(field).not.toBeNull()
+    // Names only: no Text or Names choice, and the engine is never asked.
+    expect(byTestId('k-find-within')).toBeNull()
+    type(field, 'hero')
+    await pause()
+    expect(reveal).toHaveBeenLastCalledWith({ id: 'f1', name: 'Hero' })
+    expect(byTestId('k-find-bar-count')?.textContent).toContain('3')
+    expect(onMatch).toHaveBeenLastCalledWith({ count: 3, current: 1, object: 'f1', name: 'Hero' }, { count: 3, current: 1 })
+    enter(field)
+    await flush()
+    expect(reveal).toHaveBeenLastCalledWith({ id: 'f3', name: 'Hero copy' })
+    enter(field, { shiftKey: true })
+    await flush()
+    enter(field, { shiftKey: true })
+    await flush()
+    expect(reveal).toHaveBeenLastCalledWith({ id: 'f4', name: 'Superhero' })
+    // Whole Word leaves out Superhero.
+    click(byTestId('k-find-bar-whole-word'))
+    await flush()
+    expect(byTestId('k-find-bar-count')?.textContent).toContain('2')
+    click(byTestId('k-find-bar-whole-word'))
+    await flush()
+    // Replace renames the current match (every occurrence in its name) and goes on.
+    key({ key: 'h', code: 'KeyH', ctrlKey: true })
+    enter(field)
+    await flush()
+    const current = reveal.mock.calls.at(-1)![0] as { id: string }
+    type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'Banner')
+    click(byTestId('k-find-bar-replace'))
+    await flush()
+    expect(rename).toHaveBeenCalledTimes(1)
+    expect(rename.mock.calls[0][0]).toEqual(expect.objectContaining({ id: current.id }))
+    click(byTestId('k-find-bar-replace-all'))
+    await flush()
+    expect(frames.map((item) => item.name)).toEqual(['Banner', 'Footer', 'Banner copy', 'SuperBanner'])
+    expect(byTestId('k-find-bar-count')?.textContent).not.toContain('2')
+    expect(fake.run).not.toHaveBeenCalled()
+  })
+
+  it('offers Text and Names when the engine finds text, keeps the renamed object for review with stay', async () => {
+    localStorage.clear()
+    const frames = [{ id: 'a', name: 'Card' }, { id: 'b', name: 'Card back' }]
+    const reveal = vi.fn()
+    const rename = vi.fn(async (object: { id: string }, name: string) => {
+      frames.find((item) => item.id === object.id)!.name = name
+    })
+    const onMatch = vi.fn()
+    const fake = fakeEditor([command('edit.find'), command('edit.replace')], () => ({ count: 5, current: 1 }))
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]} findOptions={{ names: { list: () => frames.map((item) => ({ ...item })), reveal, rename, label: 'Frame names' }, replace: 'stay', onMatch }}><div /></EditorFrame></KitEditorProvider>)
+    key({ key: 'h', code: 'KeyH', ctrlKey: true })
+    const within = byTestId('k-find-within') as HTMLSelectElement
+    expect([...within.options].map((option) => option.textContent)).toEqual(['Text', 'Frame names'])
+    type(byTestId('k-find-bar-input') as HTMLInputElement, 'card')
+    await pause()
+    expect(fake.run).toHaveBeenLastCalledWith('edit.find', { text: 'card', matchCase: false, wholeWord: false })
+    act(() => {
+      within.value = 'names'
+      within.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    expect(reveal).toHaveBeenLastCalledWith({ id: 'a', name: 'Card' })
+    expect(byTestId('k-find-bar-count')?.textContent).toContain('2')
+    type(byTestId('k-find-bar-replace-input') as HTMLInputElement, 'Tile')
+    click(byTestId('k-find-bar-replace'))
+    await flush()
+    // Stay: the renamed object stays the one shown, no longer a match; Enter goes on to the next.
+    expect(frames[0].name).toBe('Tile')
+    expect(reveal).toHaveBeenCalledTimes(1)
+    expect(onMatch).toHaveBeenLastCalledWith({ count: 1, current: 0, replaced: 1, object: 'a', name: 'Tile' }, { count: 1, current: 0 })
+    enter(byTestId('k-find-bar-input') as HTMLInputElement)
+    await flush()
+    expect(reveal).toHaveBeenLastCalledWith({ id: 'b', name: 'Card back' })
+    expect(fake.run.mock.calls.filter((call) => call[0] === 'edit.replace')).toEqual([])
+  })
+
+  it('matches names with Match Case and Whole Word, and renames every occurrence in a name', async () => {
+    const { findInNames, renameMatch } = await import('./shellHabits')
+    const objects = [{ id: '1', name: 'Logo' }, { id: '2', name: 'logo dark' }, { id: '3', name: 'Logos' }, { id: '4', name: 'Café logo' }]
+    expect(findInNames(objects, 'logo', { matchCase: false, wholeWord: false }).map((item) => item.id)).toEqual(['1', '2', '3', '4'])
+    expect(findInNames(objects, 'Logo', { matchCase: true, wholeWord: false }).map((item) => item.id)).toEqual(['1', '3'])
+    expect(findInNames(objects, 'logo', { matchCase: false, wholeWord: true }).map((item) => item.id)).toEqual(['1', '2', '4'])
+    expect(findInNames(objects, 'café', { matchCase: false, wholeWord: true }).map((item) => item.id)).toEqual(['4'])
+    expect(findInNames(objects, '', { matchCase: false, wholeWord: false })).toEqual([])
+    expect(renameMatch('logo / LOGO', 'logo', 'mark', { matchCase: false, wholeWord: false })).toBe('mark / mark')
+    expect(renameMatch('a.b', '.', '$&', { matchCase: false, wholeWord: false })).toBe('a$&b')
+  })
+})

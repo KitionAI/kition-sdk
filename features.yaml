@@ -2678,15 +2678,15 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts]
-    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder]
+    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice]
     since: "2026-12-01"
   - id: sdk.editor.comments
     title: "One comment anchor in the protocol and KDM, and the shared comments panel, threads and markers in every kit editor (KitCommon CM-C)"
     dimension: [function]
     priority: P1
     status: has
-    paths: [packages/kit-editor/src/useComments.tsx, packages/kit-editor/src/useCommentAnchors.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-ui-protocol/src/index.ts, packages/kdm/src/comment.ts, crates/kition-kdm/src/comment.rs]
-    cases: [sdk.editor.comments/one-anchor-and-panel, regressions/issue-comment-list-per-click]
+    paths: [packages/kit-editor/src/useComments.tsx, packages/kit-editor/src/mentions.tsx, packages/kit-editor/src/useCommentAnchors.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-ui-protocol/src/index.ts, packages/kdm/src/comment.ts, crates/kition-kdm/src/comment.rs]
+    cases: [sdk.editor.comments/one-anchor-and-panel, regressions/issue-comment-list-per-click, sdk.editor.comments/mention-suggestions]
     since: "2026-12-01"
   - id: sdk.editor.shell-habits
     title: "Zoom, context menu clipboard rows, find and replace, properties, command palette, shortcut list and the shared editor test of KitCommon CM-S"
@@ -2694,7 +2694,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/sharedKeys.ts, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
-    cases: [sdk.editor.shell-habits/frame-habits, regressions/issue-find-clear-highlight]
+    cases: [sdk.editor.shell-habits/frame-habits, regressions/issue-find-clear-highlight, sdk.editor.shell-habits/find-names-and-stay, sdk.editor.shell-habits/shortcut-search]
     since: "2026-12-01"
   - id: sdk.model.axis-moves
     title: Hosts and kits move held grid rectangles by the same endpoint rule

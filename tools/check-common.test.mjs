@@ -222,3 +222,20 @@ describe('check-common', () => {
     expect(parameterFormats({ description: 'A white page behind' })).toBeNull()
   })
 })
+
+describe('check-common, round 13', () => {
+  it("takes edit.replace's stay as a common parameter (replace and stay), and asks nothing new of a kit without it", async () => {
+    const find = command('edit.find', { text: { type: 'string' }, matchCase: { type: 'boolean' }, wholeWord: { type: 'boolean' } })
+    const replace = (extra = {}) => command('edit.replace', { text: { type: 'string' }, replacement: { type: 'string' }, all: { type: 'boolean' }, ...extra })
+    const staying = kit({ manifest: { common: '1.0' }, commands: [...BASE, EXPORT, find, replace({ stay: { type: 'boolean' } })] })
+    const plain = kit({ manifest: { common: '1.0' }, commands: [...BASE, EXPORT, find, replace()] })
+    for (const dir of [staying, plain]) {
+      const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+      expect(report.failed).toBe(0)
+      expect(report.rules.find((rule) => rule.rule === 'CM-S7')?.messages ?? []).toEqual([])
+    }
+    const other = kit({ manifest: { common: '1.0' }, commands: [...BASE, EXPORT, find, replace({ keep: { type: 'boolean' } })] })
+    const report = await checkCommon(other, { commands: path.join(other, 'commands.json') })
+    expect(report.rules.find((rule) => rule.rule === 'CM-S7').messages).toEqual(['edit.replace takes "keep", which is not one of its common parameters (text, replacement, matchCase, wholeWord, all, stay)'])
+  })
+})

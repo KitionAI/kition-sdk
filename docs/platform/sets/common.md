@@ -90,7 +90,7 @@ the function.
 | `comment.goto`, `comment.next`, `comment.previous` | Shows a thread's anchor and selects the thread | `id` | Kits with comments |
 | `view.comments` | Shows or hides the comments panel. The editor frame holds the panel and toggles it; an engine MAY have the command, and then answers it for agents | `value` | Kits with comments (MAY) |
 | `view.zoomIn`, `view.zoomOut`, `view.zoomToFit`, `view.zoomToActual`, `view.zoom` | Zoom | `view.zoom`: `percent` | Kits with a zoomable view |
-| `edit.find`, `edit.replace` | Find and replace in text | `text`, `replacement`, `matchCase`, `wholeWord`, `all`; `edit.find` also `backward` (the previous match) | Kits with text |
+| `edit.find`, `edit.replace` | Find and replace in text | `text`, `replacement`, `matchCase`, `wholeWord`, `all`; `edit.find` also `backward` (the previous match); `edit.replace` also `stay` (keep the changed match selected, CM-S7) | Kits with text |
 | `edit.undo`, `edit.redo`, `edit.cut`, `edit.copy`, `edit.paste`, `edit.delete`, `edit.duplicate`, `edit.selectAll`, `edit.deselectAll` | Editing | | All that edit |
 
 ### 3.1 Results and conventions
@@ -217,7 +217,9 @@ shared editor without reading its source:
   An empty or missing path gives the shared reason “The host did not write {path}.”
   Here `{path}` is the requested destination.
 - **CM-F13** While an export runs, the dialog shows its progress and, for a
-  command that can be cancelled, a Stop button.
+  command that can be cancelled, a Stop button. After the person stops it, the
+  dialog stays with its values and a notice says the export stopped and wrote
+  no file; it is neither silent nor an error.
 - **CM-F14** Raster scale is shown as `1×`, `2×`, `3×` and a custom value;
   a kit whose documents have a physical size also shows the resolution in
   ppi, linked to the same value.
@@ -292,7 +294,11 @@ author, a time, a text, replies, and whether it is resolved.
   and shows the number of open threads.
 - **CM-C11** Mentions, reactions, unread marks and other people's threads
   appear only when the host supplies the people of the document. Without
-  them the components show none of these.
+  them the components show none of these. With them, `@` typed at the start
+  of a comment field or after a space lists the people whose name holds what
+  follows it, narrowing as the person types; Up and Down choose, Enter, Tab
+  or a click writes `@Name ` in its place, and Escape closes the list and
+  keeps the text.
 
 ## 6. Shell habits (CM-S)
 
@@ -342,14 +348,23 @@ author, a time, a text, replies, and whether it is resolved.
   shows, by the kit's choice, the last query selected (the default) or an
   empty field (the last query then first in the history). Clearing the query
   or closing the bar clears the match highlight, including one the kit draws
-  through `findOptions.onMatch`. The keys follow
+  through `findOptions.onMatch`. Replace changes the current match and goes
+  on to the next; a kit that wants each change reviewed asks for "replace and
+  stay": Replace changes the current match and keeps it selected, and Enter
+  goes on (`edit.replace` takes `stay: true` for it). A kit may make its named
+  objects (frames, layers, pages, clips) searchable in the same bar: with
+  `edit.find` the bar offers Text and Names; without it, it finds names only.
+  Names are matched with Match Case and Whole Word, counted, shown one at a
+  time, and renamed by Replace when the kit can rename them. The keys follow
   CM-T4.
 - **CM-S8** Mod+Shift+P opens the command palette of the editor frame. Mod+comma
   is the host's (its own preferences); a kit's preferences have no shared
   key. The list of keyboard shortcuts is in the frame's More menu (a kit's
   own Help row may open it too). When the kit keeps the palette key, its menu can open the
   palette with `useFramePalette()?.show()`. The list of shortcuts is generated from the bindings that hold
-  in the kit now: no command the kit or the host hides or denies.
+  in the kit now: no command the kit or the host hides or denies. It has a
+  search field: every word typed is found in a row's name, its group or its
+  keys (`cmd+b`), and a search that finds nothing says so.
 - **CM-S9** Panels a person navigates with (pages, outline, layers, project)
   are on the left; properties and comments are on the right.
 - **CM-S10** "Properties…" opens `PropertiesDialog`: the facts of the file

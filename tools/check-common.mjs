@@ -48,7 +48,7 @@ export const COMMON_COMMANDS = {
   'view.zoomToActual': { rule: 'CM-S2', params: [] },
   'view.zoom': { rule: 'CM-S2', params: ['percent'] },
   'edit.find': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all', 'backward'] },
-  'edit.replace': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all'] },
+  'edit.replace': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all', 'stay'] },
 }
 
 /** Functions whose commands come together: a kit that has one of them has all (section 3, "Who"). */

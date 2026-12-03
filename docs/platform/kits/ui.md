@@ -309,6 +309,26 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     sheet can pass `params: () => ({ within, lookIn, wholeCell })`. The optional
     `onFindAll(query, params)` adds Find All and receives those options with `matchCase` and
     `wholeWord`. Pressing Enter consumes a pending find-as-you-type.
+  - **Replace and stay.** `findOptions.replace: 'stay'` makes Replace change the current match
+    and keep it selected for review; Enter goes on. The frame runs `edit.replace` with
+    `stay: true`, so the engine's `edit.replace` schema takes `stay` (the frame does not send it
+    to an engine whose schema lacks it, which then goes on as before). Replace All is unchanged.
+  - **Names in find.** `findOptions.names: { list, reveal, rename?, label? }` makes the kit's
+    named objects searchable in the same bar. `list()` answers `[{ id, name }]` in the
+    document's order (read at every find); `reveal(object)` shows and selects the current match;
+    `rename(object, name)` gives Replace and Replace All in names (every occurrence of the query
+    in a name is replaced); `label` names the choice ("Frame names"). With `edit.find` the bar
+    shows a Text / Names choice (`${testId}-find-within`), and the kit's `options` and Find All
+    apply to Text; without `edit.find` the bar (and Mod+F) finds names only. The frame matches
+    names with Match Case and Whole Word itself; `onMatch` and `useFrameFind().match` then hear
+    `{ count, current, object, name }`, and `useFrameFind().within` and `setWithin` say and
+    change what the bar finds. `findInNames` and `renameMatch` are the matching it uses.
+    ```tsx
+    findOptions={{
+      names: { list: () => frames.map((f) => ({ id: f.id, name: f.name })), reveal: (f) => select([f.id]), rename: (f, name) => run('layer.rename', { id: f.id, name }), label: t('Frame names') },
+      replace: 'stay',
+    }}
+    ```
   - **A match in a native text box** (`<textarea>`, `<input>`): while the find field has the
     keyboard the browser does not draw the selection of another text box, so a kit whose content
     is one draws the match itself from `onMatch`. Recommended: a mirror overlay, a `<div>` behind
@@ -345,9 +365,13 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     locale), the shared label; `own` rows may be submenus (`{ label, rows }`).
   - `shortcuts` on the frame adds the kit's tool letters and gestures to the list of shortcuts
     (`[{ group, label, keys }]`); the palette and the list name shared actions with the shared
-    strings.
+    strings. The list has a search field (`${testId}-shortcuts-search`) that keeps the rows whose
+    name, group or keys hold every word typed (`shortcutsFound(groups, typed)`), and says
+    “No shortcut matches.” (`${testId}-shortcuts-empty`) when none does. A kit that kept its own
+    searchable list for this can open the frame's with `useFrameShortcuts().show()` instead.
   - The shared strings (CM-T1) are `SHARED_STRING_KEYS` of `@kition/sdk/editor`: every key that
-    starts with `common`, and `exported`, `exportedMany`, `exportShow`, `exportDocumentFolder`,
+    starts with `common` (including `commonFindIn`, `commonFindText`, `commonFindNames`,
+    `commonShortcutsSearch`, `commonShortcutsNone`, `commonMention`, `commonExportStopped`), and `exported`, `exportedMany`, `exportShow`, `exportDocumentFolder`,
     `commandPalette`, `commandPaletteHint`, `commandPaletteNone`, `commandUnavailable`,
     `keyboardShortcuts`, `keyboardShortcutsTitle`, `keyboardShortcutsFrame`, `keyCeded`,
     `findNext`, `findPrevious`, `printRun`, `printFailed`, `propertiesFailed`,
@@ -386,7 +410,14 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     Cancellation is quiet and other failures go through the editor's error reporter.
     The frame panel has the Kit UI id `panel:comments`. Put co-editing marks in
     `commentOptions.overlay` to draw them over the panel while open. `commentOptions` passes `filters`, `unreadIds`, `sort`, `searchable`, `people`,
-    `renderReactions`, `renderMentions` and `onActivate` to Tessera's components, and `markers:
+    `renderReactions`, `renderMentions` and `onActivate` to Tessera's components. With `people`
+    and no `renderMentions`, the frame suggests people as the person types in a comment field:
+    `@` at the start or after a space lists those whose name holds what follows, Up and Down
+    choose, Enter, Tab or a click writes `@Name `, Escape closes the list and keeps the text, and
+    an `@` button (`${testId}-mention`) starts a mention. A Tessera whose comment field lists the
+    people itself keeps its own list, and the frame's stays away. A kit that passes
+    `renderMentions` keeps its own control; `MentionPicker` (with `mentionAt` and
+    `mentionSuggestions`) is the frame's, for a kit's own comment field. And `markers:
     'kit'` keeps the panel as it is when a marker is pressed: `markerProps(id, { rects })` then
     carries `renderThread`, the thread beside the marker. The comment box sends on Mod+Enter.
   - Export: `exportOptions.defaultScope` may be a function (of the selection),
@@ -395,7 +426,9 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     scope, values })` starts the dialog there. A schema's `width` and `height` are one `size`
     field; a numeric `enum` is a choice whose value goes back as a number; a number with no default
     may be cleared. A running export stops, and writes nothing, when the host hides or denies
-    `file.export`. Pass named sizes with `exportOptions.sizePresets`, for example
+    `file.export`. When the person stops it (Stop, or Escape while it runs), the dialog stays with
+    its values and the notice “Export stopped. No file was written.” shows; a kit draws no
+    stopped notice of its own. Pass named sizes with `exportOptions.sizePresets`, for example
     `[{ id: 'wide', label: 'Wide', width: 1280, height: 720 }]`. Selecting Wide sends numeric
     `width` and `height`. Editing either dimension selects Custom. The frame passes
     `formatDefaults` to Tessera and submits the fields for the selected format (CM-F3).
