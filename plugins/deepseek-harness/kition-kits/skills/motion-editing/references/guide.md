@@ -25,7 +25,7 @@ motion_run {"path":"Cut.kmotion","basis":"<returned revision>","steps":[
 motion_export {"path":"Cut.kmotion","format":"mp4","to":"Cut.mp4"}
 ```
 
-Use the returned path and revision. On success, call export next and present the returned MP4 in this turn.
+Use the returned path and revision immediately for the montage. Its receipt supplies the visual checks. On success, call export next and present the returned MP4 in this turn. Request images only for an explicit visual review.
 For an explicitly project-only brief, deliver the saved project. The receipt gives the opening title,
 caption text and timing, closing line and editable layer IDs. A singular caption replacement
 changes the hook (the title when it serves as the hook). Use `layer.setText` with its layer ID for
