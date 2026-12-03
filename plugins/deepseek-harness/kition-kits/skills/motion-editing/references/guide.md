@@ -9,28 +9,24 @@ and mattes and for type that reads poorly on video, and export the active compos
 
 ## Cutting a video from footage
 
-When the person gives a movie to edit, complete the cut in this turn. Create the project, then
-immediately call `motion_run` with the source's workspace path and the revision returned by create.
-Run `footage.analyze` followed by `video.montage` in the same call. Motion measures the source,
-chooses the shots, cuts on the soundtrack's beats and frames the subject. Write a hook and at
-least one supporting caption in the person's language when the brief leaves the copy to you.
+First call `mcp__kition__motion_media` with `{"command":"analyze","file":"source.mp4"}` for
+native `footage.analyze`. Read the timed visual cues before writing any copy. Choose one hook
+and one or two short supporting lines in the user's language. Anchor each in a reported image,
+palette or contrast between shots, or in story details supplied by the user. A cool sky giving
+way to a warm face can become a line about looking for someone under that sky. Skip generic
+pacing and promotional copy. A lettering flag identifies visible markings. Only quote words or
+dialogue when their text is actually supplied.
 
 ```json
 motion_create {"path":"Cut.kmotion","size":{"width":1080,"height":1920}}
 motion_run {"path":"Cut.kmotion","basis":"<returned revision>","steps":[
-  {"command":"footage.analyze","params":{"file":"source.mp4"}},
-  {"command":"video.montage","params":{"file":"source.mp4","duration":15,"title":"On the move",
-    "captions":["Into the light","Nearly there"],"end":"Home"}}
+  {"command":"video.montage","params":{"file":"source.mp4","duration":15,"title":"<hook>","captions":["<line drawn from the visual cues>"]}}
 ]}
 motion_export {"path":"Cut.kmotion","format":"mp4","to":"Cut.mp4"}
 ```
 
-Use the path create returned and its revision directly. The run receipt includes the cut list, captions and
-diagnostics. On success, call export next and present the returned MP4 in this turn. Reserve
-frame inspection for an explicit review request. For an explicitly project-only
-brief, deliver the saved project. Use `motion_media` for separately requested media operations.
-
-Keep two to four short captions in the person's language. The receipt gives the opening title,
+Use the returned path and revision. On success, call export next and present the returned MP4 in this turn.
+For an explicitly project-only brief, deliver the saved project. The receipt gives the opening title,
 caption text and timing, closing line and editable layer IDs. A singular caption replacement
 changes the hook (the title when it serves as the hook). Use `layer.setText` with its layer ID for
 a text-only edit. To change the pace too, rerun the montage with the original file, title, complete

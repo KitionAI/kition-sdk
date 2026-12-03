@@ -244,7 +244,7 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["media"] => {
             "usage: kition media <operation> FILE [--output PATH] [--params JSON]
 
-Operations: probe, frame, contact-sheet, audio-report, decode-audio, cuts-on-beat,
+Operations: analyze, probe, frame, contact-sheet, audio-report, decode-audio, cuts-on-beat,
             transcode, remux, trim, concat
 
 Reads local files with the installed Motion kit. The result on stdout is JSON.

@@ -13,6 +13,7 @@ use crate::{Caller, KitManager};
 pub(super) const TOOL: &str = "motion_media";
 
 const COMMANDS: &[(&str, &str)] = &[
+    ("analyze", "footage.analyze"),
     ("probe", "media.probe"),
     ("frame", "media.contactSheet"),
     ("contact-sheet", "media.contactSheet"),
@@ -26,13 +27,14 @@ const COMMANDS: &[(&str, &str)] = &[
 ];
 
 pub(super) fn native(command: &str) -> bool {
-    COMMANDS.iter().any(|(_, id)| *id == command)
+    // Project footage analysis follows the active composition and its interpretation.
+    command.starts_with("media.") && COMMANDS.iter().any(|(_, id)| *id == command)
 }
 
 pub(super) fn spec() -> KitToolSpec {
     KitToolSpec {
         name: TOOL.into(),
-        description: "Use native Motion to inspect or transform workspace media without a project. For frame use params.time in seconds. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
+        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. For frame use params.time in seconds. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
         input_schema: json!({"type":"object","additionalProperties":false,"required":["command","file"],"properties":{
             "command":{"type":"string","enum":COMMANDS.iter().map(|c| c.0).collect::<Vec<_>>()},
             "file":{"type":"string","description":"Workspace-relative source file or first concat input."},
@@ -89,6 +91,9 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
         }
         sources.extend(extra);
     }
+    if command == "analyze" {
+        params.entry("compact").or_insert(json!(true));
+    }
     if command == "frame" {
         let time = params.remove("time").unwrap_or(json!(0));
         if time.as_f64().is_none_or(|time| time < 0.) {
@@ -99,7 +104,7 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
     }
     let binary_field = match id {
         "media.contactSheet" => Some("png"),
-        "media.audioReport" | "media.probe" | "media.cutsOnBeat" => None,
+        "footage.analyze" | "media.audioReport" | "media.probe" | "media.cutsOnBeat" => None,
         _ => Some("data"),
     };
     let destination = output.as_deref().map(&resolve).transpose()?;
@@ -153,6 +158,9 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
     .await;
     scratch.shutdown().await;
     let mut answer = result?;
+    if command == "analyze" {
+        answer["footage"] = json!(file);
+    }
     if answer.get("file").is_some() {
         answer["file"] = json!(file);
     }
