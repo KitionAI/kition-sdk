@@ -430,7 +430,8 @@ pub fn output_schema(action: Action) -> Value {
                     },
                     "description": "The files written (KHP A30)."
                 },
-                "document": { "$ref": "#/$defs/document" }
+                "document": { "$ref": "#/$defs/document" },
+                "revision": { "type": "string", "description": "The saved file revision to pass as basis on the first edit." }
             }),
             &["files"],
         ),

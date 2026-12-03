@@ -236,7 +236,7 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
                 && let Some(example) = creating.first()
             {
                 unified.description = format!(
-                    "Create a new, empty file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Lists the file it wrote; edit it with the other tools.",
+                    "Create a new, empty file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                     creating.iter().map(|kit| format!("{} {}", kit.name, kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" or "))).collect::<Vec<_>>().join("; ")
                 );
                 unified.input_schema["properties"]["path"]["description"] = json!(format!(
@@ -329,28 +329,26 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     let inspect = tool_name(kit, Action::Inspect);
     let mut run_changes = receipts::input_properties()[0].1.clone();
     run_changes["description"] = json!(
-        "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. The default is false for video.montage and true for other runs."
+        "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. Montage, storyboard and Motion text edits return compact receipts by default."
     );
     let part_schema = part_schema(kit);
     let ready = tool_name(kit, Action::DraftReady);
     [
         KitToolSpec {
             name: tool_name(kit, Action::Inspect),
-            description: format!(
-                "Open a {noun} ({}) in {name} and report {}. With `preview: true` it also attaches a rendered preview to the next turn, for when you need to see it (layout, overlaps, colours); without it, it answers JSON only. With `target` (for example {{\"slide\": 3}}) it looks at only that part and lists its objects (ids, kinds, names, boxes, text, fills), which is the usual way to find what to edit; with `preview`, `target` is also the view drawn (for a timeline {{\"time\": 3}}), and `preview` in the answer says what the picture shows (its size and scale, a timeline's frames and their times). Use it before and after editing. It answers `revision`: pass it as `basis` to your next call on the file.",
-                agent.formats, agent.reports
-            ),
+            description: format!("Inspect a {noun} in {name}. Returns its structure and revision. Request a preview only to see a specific view."),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": path_property(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview image of what you look at. Defaults to false: pass true when you need to see it (layout, overlaps, colours)." },
-                    "target": { "type": "object", "description": "Look at one part: {\"slide\": 3} or {\"page\": 2} (counted from 1), or {\"slideId\": 260} or {\"pageId\": 7} (the part's `id` as inspect lists it, which stays the same when parts are added, deleted or moved), lists its objects (and previews it with `preview: true`); a diagnostic's `target` from the check tool (for example {\"path\": \"layer:12\"}) previews what it is about; {\"range\": \"A1:J20\", \"sheet\": \"name\"} lists those cells of a spreadsheet; {\"paragraphs\": [0, 30]} lists those paragraphs of a document (counted from 0). With `preview`, it is the view the picture shows, passed whole to a kit's own render command (`agent.render`): for a timeline {\"time\": 3} (seconds) for one frame or {\"range\": [0, 4], \"frames\": 6} for a contact sheet, with the kit's part, for example {\"sequence\": 2} or {\"comp\": 3}. A kit's render command takes the members its parameter schema lists (the commands tool shows it); any other is `invalid-params`, naming those it takes. A preview of a target the kit cannot draw fails with `unsupported` or `invalid-params`, never the whole document instead: inspect without `target` to see the whole document.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": "string" }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
+                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": "string" }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "Preview pixels per document unit, up to 2 (default 1). A kit that cannot draw that scale fails the preview with `unsupported`, saying the scale it draws at most." },
                     "maxSize": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "The most preview pixels on the longer side (default 1024 for kits without their own render command)." },
                     "basis": basis_property(),
                     "draft": draft_property()
                 },
+                "additionalProperties": false,
                 "required": ["path"]
             }),
             writes: false,
@@ -477,7 +475,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Create),
             description: format!(
-                "Create a new, empty {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Lists the file it wrote; edit it with the other tools.",
+                "Create a new, empty {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                 kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(", ")
             ),
             input_schema: json!({
@@ -1933,7 +1931,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 out.output["changedOutside"] = found.detail;
             }
             if action == Action::Run
-                && montage_run(kit, input)
+                && compact_motion_run(kit, input)
+                && !matches!(&input["changes"], Value::Bool(true) | Value::String(_))
                 && let Some(document) = out.output.get_mut("document").and_then(Value::as_object_mut)
             {
                 document.remove("details");
@@ -2719,13 +2718,21 @@ fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn montage_run(kit: &KitDefinition, input: &Value) -> bool {
-    kit.id == "kit.motion" && input["steps"].as_array().is_some_and(|steps| steps.iter().any(|step| step["command"] == "video.montage"))
+fn compact_motion_run(kit: &KitDefinition, input: &Value) -> bool {
+    kit.id == "kit.motion"
+        && input["steps"].as_array().is_some_and(|steps| {
+            steps.iter().any(|step| {
+                matches!(
+                    step["command"].as_str(),
+                    Some("video.montage" | "video.storyboard" | "layer.setText" | "text.edit" | "text.insert" | "text.delete")
+                )
+            })
+        })
 }
 
 fn run_receipt(kit: &KitDefinition, input: &Value) -> Result<receipts::Wanted, KitToolError> {
     let mut wanted = receipts::wanted(input)?;
-    if input["changes"].is_null() && montage_run(kit, input) {
+    if input["changes"].is_null() && compact_motion_run(kit, input) {
         wanted.changes = None;
     }
     Ok(wanted)
@@ -3235,10 +3242,13 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
     }
     let view = kits.create_at(Caller::Agent, &path, options).await?;
     let written = view.path.clone().unwrap_or(path);
-    Ok(KitToolOutput::new(
-        format!("Created `{written}`: {}", view.summary),
-        json!({ "files": [{ "path": written, "created": true }], "document": document_summary_json(&view) }),
-    ))
+    let mut output = json!({ "files": [{ "path": written, "created": true }], "document": document_summary_json(&view) });
+    // The first edit can use the newly created file as its basis. Track the actual name chosen
+    // by create_at, including a collision suffix, so the editor can take over this journal.
+    let file = kits.resolve(&written)?;
+    outside::remember(&file, Some(&view.summary));
+    output["revision"] = json!(kits.inner.journals.revision(&file.display().to_string()));
+    Ok(KitToolOutput::new(format!("Created `{written}`: {}", view.summary), output))
 }
 
 /// A command as the search answers it: its id, title, and parameter schema (KHP A5: a
@@ -4064,6 +4074,18 @@ mod tests {
     }
 
     #[test]
+    fn filled_motion_views_use_the_requested_frame_count() {
+        let motion = kit("kit.motion");
+        for (frames, time, sheet) in [(1, 0., false), (6, 0., true), (6, 0.8, true)] {
+            let input = json!({"target":{"comp":1,"frames":frames,"time":time,"range":[0.8,14.5],"slide":1,"page":1,"objectId":"","paragraphs":[]}});
+            let args = given::given(motion, &input);
+            assert_eq!(args["target"].get("time").is_some(), !sheet);
+            assert_eq!(args["target"].get("range").is_some(), sheet);
+            assert_eq!(args["target"].get("frames").is_some(), sheet);
+        }
+    }
+
+    #[test]
     fn montage_receipts_keep_checks_and_allow_explicit_changes_and_previews() {
         let motion = kit("kit.motion");
         let mut input = json!({"steps":[{"command":"video.montage"}]});
@@ -4076,7 +4098,9 @@ mod tests {
         assert!(editor_run_preview(motion, &input));
         assert_eq!(run_receipt(motion, &input).ok().and_then(|wanted| wanted.changes), Some(None));
         let edit = json!({"steps":[{"command":"layer.setText"}]});
-        assert_eq!(run_receipt(motion, &edit).ok(), receipts::wanted(&edit).ok());
+        assert!(run_receipt(motion, &edit).is_ok_and(|wanted| wanted.changes.is_none()));
+        let storyboard = json!({"steps":[{"command":"comp.settings"},{"command":"video.storyboard"}]});
+        assert!(run_receipt(motion, &storyboard).is_ok_and(|wanted| wanted.changes.is_none()));
         assert!(!editor_run_preview(motion, &edit));
     }
 
