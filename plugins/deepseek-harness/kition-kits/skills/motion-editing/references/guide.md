@@ -25,8 +25,9 @@ motion_run {"path":"Cut.kmotion","basis":"<returned revision>","steps":[
 motion_export {"path":"Cut.kmotion","format":"mp4","to":"Cut.mp4"}
 ```
 
-Use the path create returned and its revision directly. These steps supply the shot choice and
-edit receipt. Export and present the returned MP4 in this turn. For an explicitly project-only
+Use the path create returned and its revision directly. The run receipt includes the cut list, captions and
+diagnostics. On success, call export next and present the returned MP4 in this turn. Reserve
+frame inspection for an explicit review request. For an explicitly project-only
 brief, deliver the saved project. Use `motion_media` for separately requested media operations.
 
 Keep two to four short captions in the person's language. The receipt gives the opening title,
