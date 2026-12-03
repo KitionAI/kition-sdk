@@ -24,6 +24,7 @@ mod guard;
 pub(crate) mod history;
 mod inputs;
 pub mod journal;
+pub mod media;
 pub mod model;
 mod outside;
 pub mod receipts;
@@ -490,7 +491,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
 
 /// Every known kit's tools.
 pub fn specs() -> Vec<KitToolSpec> {
-    known().into_iter().flat_map(specs_of).collect()
+    known().into_iter().flat_map(|kit| specs_of(kit).into_iter().chain((kit.id == "kit.motion").then(media::spec))).collect()
 }
 
 /// The tools of the kits installed in this runtime. A kit whose object model Kition has seen
@@ -500,12 +501,21 @@ pub fn installed(kits: &KitManager) -> Vec<KitToolSpec> {
     if unified() {
         let on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| installed.contains(&kit.id)).collect();
         if !on.is_empty() {
-            return unified_offered(&on);
+            let mut specs = unified_offered(&on);
+            if installed.contains(&"kit.motion") {
+                specs.push(media::spec());
+            }
+            return specs;
         }
     }
     kits.definitions()
         .filter(|kit| installed.contains(&kit.id))
-        .flat_map(|kit| specs_described(kit, kits.described(kit.id).as_ref()).into_iter().filter(|spec| offers(kit, &spec.name)))
+        .flat_map(|kit| {
+            specs_described(kit, kits.described(kit.id).as_ref())
+                .into_iter()
+                .filter(|spec| offers(kit, &spec.name))
+                .chain((kit.id == "kit.motion").then(media::spec))
+        })
         .collect()
 }
 
@@ -566,6 +576,7 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
         spec.description.push_str(&note);
     }
     if unified() {
+        extra.extend(specs.into_iter().filter(|spec| spec.name == media::TOOL));
         return extra;
     }
     specs.extend(extra);
@@ -588,7 +599,12 @@ fn offers(kit: &KitDefinition, name: &str) -> bool {
 /// The tools `kit` offers the agent once installed, by name (`<prefix>_inspect`, ...), as its
 /// manifest declares them (KHP A3, A35, A41).
 pub fn tool_names(kit: &KitDefinition) -> Vec<String> {
-    Action::ALL.into_iter().map(|action| tool_name(kit, action)).filter(|name| offers(kit, name)).collect()
+    Action::ALL
+        .into_iter()
+        .map(|action| tool_name(kit, action))
+        .filter(|name| offers(kit, name))
+        .chain((kit.id == "kit.motion").then(|| media::TOOL.to_owned()))
+        .collect()
 }
 
 /// The action of a unified tool name (`kit_export`).
@@ -599,6 +615,9 @@ fn parse_unified(name: &str) -> Option<Action> {
 
 /// The activity label of a kit tool, for example `Edit layered image in Photo`.
 pub fn label(name: &str) -> Option<String> {
+    if name == media::TOOL {
+        return Some("Process media in Motion".into());
+    }
     let Some((kit, action)) = parse(name) else {
         // A unified tool (`kit_<action>`): one for every kit.
         let suffix = name.strip_prefix("kit_")?;
@@ -1568,6 +1587,9 @@ pub(crate) fn suffix() -> String {
 /// Runs the kit tool `name` with `input` and the harness's `options` as the agent `agent` (its
 /// connection's principal, the author of its writes in the document's journal).
 pub async fn call_as(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+    if name == media::TOOL {
+        return Some(media::workspace(kits, input).await);
+    }
     kits.in_document(kits.document_key(input), call_as_inner(kits, name, input, options, agent)).await
 }
 
@@ -2708,11 +2730,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         DraftAt::Headless(id) => return run_on_headless_draft(kits, kit, &path, &id, steps, target.as_ref(), wanted).await,
     };
     context::refuse_in_editor(input, steps, &path, short(kit))?;
-    let mut answer = kits
-        .bridge()
-        .call(&document, "run", json!({ "steps": steps, "save": false, "draft": true }))
-        .await
-        .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
+    let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
         return Ok(closed_editor_run(&path, answer, true));
@@ -3455,6 +3473,68 @@ async fn with_native_analyses(kits: &KitManager, kit: &KitDefinition, path: &str
     out
 }
 
+/// File-only media operations are independent of the live composition. Evaluate them in the
+/// native kit before sending the project edits together, preserving the editor's rollback boundary.
+async fn run_in_editor(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    document: &LiveDocument,
+    steps: &[Value],
+    save: bool,
+    draft: bool,
+) -> Result<Value, KitToolError> {
+    let mut editor = Vec::new();
+    let mut positions = Vec::new();
+    let mut native = Vec::new();
+    let mut view = None;
+    for (index, step) in steps.iter().enumerate() {
+        let command = step["command"].as_str().unwrap_or_default();
+        if kit.id == "kit.motion" && media::native(command) {
+            if view.is_none() {
+                view = Some(kits.open(Caller::Agent, &document.path).await?);
+            }
+            if let Some(view) = &view {
+                let params = match step.get("params") {
+                    None => Map::new(),
+                    Some(value) => value.as_object().cloned().ok_or_else(|| KitToolError::invalid("params must be an object").at(Some(index)))?,
+                };
+                let executed = kits
+                    .execute(Caller::Agent, view.kit_id, &view.document_id, command, params)
+                    .await
+                    .map_err(|e| KitToolError::from(e).at(Some(index)).context(&format!("step {index} (`{command}`): ")))?;
+                native.push((index, json!({"command":command,"changed":false,"result":executed.result})));
+            }
+        } else {
+            positions.push(index);
+            editor.push(step);
+        }
+    }
+    let mut args = json!({"steps":editor,"save":save});
+    if draft {
+        args["draft"] = Value::Bool(true);
+    }
+    let mut answer = kits.bridge().call(document, "run", args).await.map_err(|failure| {
+        let mut err = live_run_failure(kit, editor.len(), failure);
+        err.index = err.index.and_then(|index| positions.get(index).copied());
+        err
+    })?;
+    if !native.is_empty()
+        && let Some(done) = answer["completed"].as_array_mut()
+    {
+        let last = done.last().filter(|step| step["result"]["closed"] == true).and_then(|_| positions.get(done.len() - 1)).copied();
+        for (index, entry) in native {
+            if last.is_some_and(|last| index > last) {
+                break;
+            }
+            done.insert(index.min(done.len()), entry);
+        }
+        if let Some(last) = last {
+            answer["notRun"] = json!(steps.len() - last - 1);
+        }
+    }
+    Ok(answer)
+}
+
 async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let input = &settled(kits, kit, &path, input).await;
@@ -3485,11 +3565,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         // An editor that keeps a replica says what the run changed, as headless (C3b).
         let receipt =
             if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
-        let mut answer = kits
-            .bridge()
-            .call(&document, "run", json!({ "steps": steps, "save": save }))
-            .await
-            .map_err(|failure| live_run_failure(kit, steps.len(), failure))?;
+        let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await?;
         if answer["closed"] == true
             || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
         {

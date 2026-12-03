@@ -156,3 +156,58 @@ async fn the_agent_edits_files_of_every_sdk_kit_through_its_headless_executable(
     }
     eprintln!("tested: {tested:?}");
 }
+
+/// The public tool works without a project. On an open project, only edits enter
+/// the editor's transaction and native media results keep their original positions.
+#[tokio::test]
+async fn motion_media_runs_natively_beside_live_edits() {
+    let Some(executable) = std::env::var_os("KITION_KIT_MOTION_BINARY").map(PathBuf::from) else { return };
+    let kit = definition(&executable, "kit.motion");
+    let dir = tempfile::tempdir().unwrap();
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let mut wav = b"RIFF\x24\x01\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\0\x01\0\0".to_vec();
+    wav.resize(44 + 256, 0);
+    std::fs::write(dir.path().join("tone.wav"), wav).unwrap();
+    let input = json!({"command":"probe","file":"tone.wav"});
+    let probe = kition_kits::tools::call(&kits, "motion_media", &input).await.unwrap().unwrap().output;
+    assert_eq!(probe["file"], "tone.wav");
+    assert_eq!(probe["audio"][0]["sampleRate"], 8000);
+    for (command, params, output) in [("probe", json!({}), "../out.json"), ("concat", json!({"files":["../tone.wav"]}), "out.mp4")] {
+        let input = json!({"command":command,"file":"tone.wav","output":output,"params":params});
+        assert_eq!(
+            kition_kits::tools::call(&kits, "motion_media", &input).await.unwrap().unwrap_err().code,
+            kition_kits::tools::ErrorCode::NotAllowed
+        );
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "scratch files stay outside the workspace");
+
+    let path = "Live.kmotion";
+    kits.create_at(Caller::Agent, path, Map::new()).await.unwrap();
+    let bridge = kits.bridge().clone();
+    let (session, mut rx) = bridge.connect();
+    let editor = tokio::spawn(async move {
+        while let Some(message) = rx.recv().await {
+            let Some(id) = message["id"].as_u64() else { continue };
+            let params = &message["params"];
+            let mut reply = match (message["method"].as_str(), params["tool"].as_str()) {
+                (Some("kit/documents"), _) => json!({"result":{"documents":[{"path":path,"kit":"kit.motion","dirty":true,"revision":1}]}}),
+                (Some("kit/call"), Some("run")) => {
+                    let steps = params["arguments"]["steps"].as_array().unwrap();
+                    assert!(steps.iter().all(|s| !s["command"].as_str().unwrap().starts_with("media.")));
+                    json!({"result":{"completed":steps.iter().map(|s| json!({"command":s["command"],"changed":true})).collect::<Vec<_>>(),"saved":false}})
+                }
+                _ => json!({"error":{"code":-32601,"message":"not supported"}}),
+            };
+            reply["id"] = json!(id);
+            bridge.receive(session, &reply).unwrap();
+        }
+    });
+    let input = json!({"path":path,"save":false,"steps":[{"command":"layer.newText"},{"command":"media.probe","params":{"file":"tone.wav"}}]});
+    let result = kition_kits::tools::call(&kits, "motion_run", &input).await.unwrap().unwrap().output;
+    assert_eq!(result["live"], true);
+    assert_eq!(result["completed"][0]["command"], "layer.newText");
+    assert_eq!(result["completed"][1]["result"], probe);
+    kits.bridge().disconnect(session);
+    editor.await.unwrap();
+    kits.shutdown().await;
+}

@@ -556,6 +556,13 @@ impl KitManager {
         self.inner.kits.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// A private workspace using this manager's installed kits and process limits.
+    pub(crate) fn in_workspace(&self, workspace: PathBuf) -> Self {
+        let manager = Self::new(Some(workspace), self.kits());
+        *manager.inner.limits.lock().unwrap_or_else(PoisonError::into_inner) = *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.sandboxed() { manager.with_sandbox() } else { manager }
+    }
+
     /// Applies to subsequently launched processes. Set before serving requests.
     pub fn with_limits(self, limits: crate::control::Limits) -> Result<Self, String> {
         *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner) = limits.validate()?;
