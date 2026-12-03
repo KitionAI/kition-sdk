@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-viewer-shell-edits
+feature: sdk.embed.viewer
+intent: >-
+  The shared shell offers a read-only session only what may run there: the palette and Customize
+  list no edit, no Save and no Undo or Redo but a commenter's; menus leave out the history and rows
+  the engine lacks; File Properties shows plain text; a right-click no menu takes shows nothing; and
+  a selection command its kit flags as an edit is refused.
+layer: gate
+dimension: security
+source: { kind: issue, from: sdk-v3, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/readOnly.test.tsx, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts, packages/kit-editor/src/frame/EditorFrame.test.tsx, -t, "sdk-v3"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-02"

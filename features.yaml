@@ -1952,6 +1952,10 @@ features:
       - packages/kit-editor/src/host.ts
       - packages/kit-host/src/index.ts
       - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-editor/src/engine/readOnly.ts
+      - packages/kit-editor/src/shellHabits.tsx
+      - packages/kit-editor/src/frame/MenuNodes.tsx
+      - packages/kit-editor/src/uiCatalog.ts
       - examples/viewer-chat/**
       - tools/viewer-formats.mjs
       - docs/sdk/viewer.md
@@ -1964,6 +1968,7 @@ features:
       - sdk.embed.viewer/shell
       - regressions/issue-viewer-display
       - regressions/issue-viewer-read-commands
+      - regressions/issue-viewer-shell-edits
     since: "2026-12-01"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)

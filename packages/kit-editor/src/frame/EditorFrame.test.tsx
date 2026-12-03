@@ -235,6 +235,26 @@ describe('EditorFrame tabs', () => {
     expect(document.querySelector('[data-kit-ui-id="menu:File"]')).not.toBeNull()
   })
 
+  it('shows a viewer with no toolbar no menu tab, its viewing tabs (View, Help) and kit rows included (sdk-v3)', () => {
+    const tabs = catalogTabs(
+      [
+        { path: ['File'], label: 'Export', command: 'file.export' },
+        { path: ['View'], label: 'Fit', command: 'x' },
+        { path: ['Help'], label: 'About', command: 'kit:about' },
+      ],
+      { view: ['View', 'Help'] },
+    )
+    const menuTabs = () => [...document.querySelectorAll('[data-kit-ui-id^="menu:"]')].map((element) => element.getAttribute('data-kit-ui-id'))
+    for (const display of ['menus', 'classic'] as const) {
+      render(frame(fakeEditor({ display, readOnly: true, config: { hide: ['tab:*'] } }), tabs))
+      expect(menuTabs(), display).toEqual([])
+      act(() => roots.pop()?.unmount())
+    }
+    // Without the hide, a viewer has the viewing tabs only.
+    render(frame(fakeEditor({ display: 'menus', readOnly: true }), tabs))
+    expect(menuTabs()).toEqual(['menu:View', 'menu:Help'])
+  })
+
   it('draws no tool options in a read-only document, as it draws no tool rail', () => {
     render(frame(fakeEditor(), [HOME, VIEW], { options: <span data-testid="tool-options" />, rail: <span data-testid="tool-rail" /> }))
     expect(byTestId('tool-options')).not.toBeNull()
