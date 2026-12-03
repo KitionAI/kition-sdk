@@ -110,7 +110,7 @@ plugin uses no gateway of another version, saying which one runs and how to stop
 kition-sdk's release publishes the plugin with the `@kition/cli` it depends on, at the same
 version, after it. A release rehearsal publishes it as `<scope>/dsh-kits` (such as
 `@kitionstage/dsh-kits`), depending on `<scope>/cli`; its kition then installs that scope's kits
-(`KITION_NPM_SCOPE`, unless you set it). Until they are published, pack them from a kition-sdk
+(`KITION_NPM_SCOPE`, unless you set it). To try an unreleased change, pack them from a kition-sdk
 checkout and install the plugin's `.tgz` with `@kition/cli` reachable, or set `KITION_BIN`:
 
 ```sh
@@ -121,7 +121,7 @@ npm pack ./plugins/deepseek-harness/kition-kits        # kition-dsh-kits-<versio
 `dsh plugin` needs `pnpm` on the `PATH`. Install into the profile you run, `web` for the browser UI:
 
 ```sh
-dsh plugin --profile web add ./kition-dsh-kits-<version>.tgz   # by name, @kition/dsh-kits, after the package is published
+dsh plugin --profile web add @kition/dsh-kits    # or ./kition-dsh-kits-<version>.tgz from npm pack
 ```
 
 `dsh plugin` creates a profile it does not know with DeepSeek Harness's base bundle only, which has

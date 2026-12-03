@@ -99,13 +99,11 @@ Options for every form:
 
 Other clients:
 
-- **DeepSeek Harness**: the plugin `@kition/dsh-kits` in kition-sdk
-  (`plugins/deepseek-harness/kition-kits`, with its README). It is not on npm yet: the release
-  publishes it with kition's packages (a rehearsal as `<scope>/dsh-kits`). Until then, pack it from
-  a kition-sdk checkout (`npm pack ./plugins/deepseek-harness/kition-kits`) and install the archive
-  with `dsh plugin --profile <profile> add ./kition-dsh-kits-<version>.tgz`; by name
-  (`add @kition/dsh-kits`) after the package is published. It runs its own kition (`@kition/cli`
-  at its version): each kit file in its kit's editor in the
+- **DeepSeek Harness**: the plugin `@kition/dsh-kits` on npm (source in kition-sdk
+  `plugins/deepseek-harness/kition-kits`, with its README). Install it with
+  `dsh plugin --profile <profile> add @kition/dsh-kits`, or pack it from a kition-sdk checkout
+  (`npm pack ./plugins/deepseek-harness/kition-kits`) and add the archive. It runs its own kition
+  (`@kition/cli` at its version): each kit file in its kit's editor in the
   right sidebar, the tools, which act on each session's own folder through its `kition gateway`
   (live in an open editor), an editing skill per kit and the person's draft review.
 - **Kition Desktop running**: its loopback endpoint `POST /v1/mcp/kits` also edits files open in kit
