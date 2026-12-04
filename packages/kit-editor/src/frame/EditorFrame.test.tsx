@@ -212,6 +212,16 @@ describe('EditorFrame tabs', () => {
     expect(document.querySelector('.kui-popover [data-kit-ui-id="command:edit.undo"]')).not.toBeNull()
   })
 
+  it('draws File first in Menus and Classic, whatever order the kit lists it in', () => {
+    const FILE: FrameTab = { id: 'File', label: 'File', menu: { rows: [{ path: ['File'], label: 'Properties…', command: 'file.properties' }] } }
+    for (const display of ['menus', 'classic'] as const) {
+      render(frame(fakeEditor({ display }), [HOME, FILE, ...EDIT_MENU]))
+      const order = [...container!.querySelectorAll<HTMLElement>('button[data-testid^="ribbon-tab-"], button[data-testid^="k-menu-"]')].map((el) => el.textContent?.trim())
+      expect(order[0], display).toBe('File')
+      expect(order.length, display).toBe(3)
+    }
+  })
+
   it('gives a menu tab without a ribbon one built from its rows', () => {
     // Undo is a row here too; the ribbon leaves it to its first group (HistoryGroup).
     const editor = fakeEditor({ display: 'classic' })

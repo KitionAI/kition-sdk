@@ -593,7 +593,11 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
 
   // A menu only the host's buttons fill gets a tab, as the menu bars drew it, in a kit with menus.
   const add = ui.config.add
+  const kitTabs = tabs
   const allTabs = useMemo<readonly FrameTab[]>(() => {
+    // File is always the first tab, in Menus and Classic, whatever order the kit lists its tabs in.
+    const file = kitTabs.findIndex((item) => item.id === 'File')
+    const tabs = file > 0 ? [kitTabs[file], ...kitTabs.slice(0, file), ...kitTabs.slice(file + 1)] : kitTabs
     if (!tabs.some((item) => item.menu)) return tabs
     const extra = add
       .map((item) => item.place)
@@ -601,7 +605,7 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
       .map((place) => place.slice('menu:'.length))
       .filter((label, index, all) => all.indexOf(label) === index && !tabs.some((item) => item.id === label))
     return extra.length ? [...tabs, ...extra.map((label) => ({ id: label, label: phrase(label), menu: { rows: [] } }))] : tabs
-  }, [add, phrase, tabs])
+  }, [add, phrase, kitTabs])
   const menus = useVisibleMenus(allTabs)
   const shown = allTabs.filter((item) => {
     // A menu tab answers to its menu's id (`menu:File`) and also to `tab:<id>` (section 9): hiding
