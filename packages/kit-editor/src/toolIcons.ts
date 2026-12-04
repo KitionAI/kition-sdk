@@ -20,7 +20,7 @@ const TOOL_ICONS: Array<[RegExp, IconComponent]> = [
   [/^tool-(direct|group-select|live-select|perspective-select)/, MousePointer],
   [/^tool-magic-wand/, Wand2],
   [/^tool-lasso/, Lasso],
-  [/^tool-(pen|anchor)/, PenTool],
+  [/^tool-(pen(?!cil)|anchor)/, PenTool],
   [/^tool-curvature/, Spline],
   [/^tool-(type|touch-type)/, Type],
   [/^tool-line$/, Minus],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BoldIcon, BrushIcon, MousePointerClickIcon, CameraIcon, LightbulbIcon, PlusIcon, CommandGenericIcon, FileOutputIcon, LayersIcon, MergeIcon, PilcrowIcon, TableIcon, TrashIcon, Undo2Icon } from '@kition/tessera/icons/react'
-import { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons } from './toolIcons'
+import { PenToolIcon, PencilIcon } from '@kition/tessera/icons/react'
+import { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons, toolIcon } from './toolIcons'
 
 describe('commandIcon', () => {
   it('reads the verb first, so an action is never drawn as its object', () => {
@@ -38,5 +39,13 @@ describe('commandIcon', () => {
     expect(commandIcon({ id: 'edit.undo' })).toBe(BoldIcon)
     expect(commandIcon({ id: 'cad.dimaligned', title: 'Aligned' })).toBe(BrushIcon)
     registerCommandIcons({ 'edit.undo': Undo2Icon })
+  })
+})
+
+describe('toolIcon', () => {
+  it('draws the pencil as a pencil, not as the pen', () => {
+    expect(toolIcon('tool-pen')).toBe(PenToolIcon)
+    expect(toolIcon('tool-anchor-add')).toBe(PenToolIcon)
+    expect(toolIcon('tool-pencil')).toBe(PencilIcon)
   })
 })
