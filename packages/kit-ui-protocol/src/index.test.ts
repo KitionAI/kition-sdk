@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { HOST_SERVICES, serviceAllowed, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isGeneratePurpose, linkPathFrom, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, serviceAllowed, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -113,6 +113,39 @@ describe('picking a file to link', () => {
     expect(linkPathFrom('designs/app/Home.kdesign', 'libraries/Icons.kdesign')).toBe('../../libraries/Icons.kdesign')
     expect(linkPathFrom('designs/app/Home.kdesign', 'designs/lib/Icons.kdesign')).toBe('../lib/Icons.kdesign')
     expect(linkPathFrom('a/b.kdesign', 'a')).toBe('../a')
+  })
+})
+
+describe('a document reports its links (links/changed, UI-N1)', () => {
+  it('keeps well-formed links with document-relative targets and leaves the rest out', () => {
+    const links = parseLinksChanged({
+      links: [
+        { id: 'item:5', kind: 'media', target: { path: '../clips/interview.mov' }, text: 'Interview' },
+        { id: 'l2', kind: 'link', target: { name: 'Plan' } },
+        { id: 'l3', kind: 'embed', target: { path: 'notes/Plan.md', docId: 'd1' }, text: 'x'.repeat(300) },
+        { id: 'abs', kind: 'media', target: { path: '/Users/me/clip.mov' } },
+        { id: 'drive', kind: 'media', target: { path: 'C:/clip.mov' } },
+        { id: 'url', kind: 'link', target: { path: 'https://example.com/a' } },
+        { id: 'back', kind: 'media', target: { path: 'clips\\a.mov' } },
+        { id: 'dot', kind: 'media', target: { path: './a.mov' } },
+        { id: 'kind', kind: 'picture', target: { path: 'a.png' } },
+        { id: '', kind: 'media', target: { path: 'a.png' } },
+        { id: 'none', kind: 'media', target: {} },
+        'not a link',
+      ],
+    })
+    expect(links?.map((link) => link.id)).toEqual(['item:5', 'l2', 'l3'])
+    expect(links?.[0]).toEqual({ id: 'item:5', kind: 'media', target: { path: '../clips/interview.mov' }, text: 'Interview' })
+    expect(links?.[2].text).toHaveLength(LINK_TEXT_LIMIT)
+    expect(parseLinksChanged({})).toBeNull()
+    expect(parseLinksChanged(null)).toBeNull()
+    const many = Array.from({ length: LINKS_CHANGED_LIMIT + 5 }, (_, i) => ({ id: `l${i}`, kind: 'media', target: { path: `f${i}.mov` } }))
+    expect(parseLinksChanged({ links: many })).toHaveLength(LINKS_CHANGED_LIMIT)
+  })
+
+  it('tells a document-relative path from an absolute one', () => {
+    for (const ok of ['a.mov', 'clips/a.mov', '../../media/a.mov']) expect(isDocumentRelativePath(ok), ok).toBe(true)
+    for (const bad of ['', '/a.mov', 'C:/a.mov', 'file:a.mov', 'a//b.mov', 'a/./b.mov', 'a\\b.mov']) expect(isDocumentRelativePath(bad), bad).toBe(false)
   })
 })
 

@@ -934,6 +934,46 @@ export function parseLinkRef(value: unknown): KitLinkRef | null {
   return Object.keys(link).length ? link : null
 }
 
+/** The kinds of link a document stores (`KitLinks 1.0` section 2). */
+export const LINK_KINDS = ['link', 'embed', 'card', 'media'] as const
+export type KitLinkKind = (typeof LINK_KINDS)[number]
+/**
+ * One outgoing link of a document (`KitLinks 1.0` section 2): its id in the document, its kind, its
+ * target (a document-relative path, a bare name, or a document id; HC-P2) and its text.
+ */
+export type KitLink = { id: string; kind: KitLinkKind; target: KitLinkRef; text?: string }
+/** The most links one `links/changed` carries (UI-N1). */
+export const LINKS_CHANGED_LIMIT = 10_000
+/** The longest `text` of a link (UI-N1). */
+export const LINK_TEXT_LIMIT = 200
+
+/**
+ * Whether `path` is a document-relative workspace path (HC-P2, UI-N1): not absolute, no drive, no
+ * scheme, no backslash, no empty or `.` segment; `..` segments are allowed (a sibling folder).
+ */
+export function isDocumentRelativePath(path: string): boolean {
+  if (!path || path.startsWith('/') || path.includes('\\') || path.includes('\0') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return false
+  return path.split('/').every((segment) => segment !== '' && segment !== '.')
+}
+
+/**
+ * `links/changed`'s links checked (UI-N1): at most 10,000; each with an id, a known kind and a
+ * well-formed target (a `path` must be document-relative); `text` cut to 200 characters. A link
+ * that is not well formed is left out; params that hold no list are `null`.
+ */
+export function parseLinksChanged(value: unknown): KitLink[] | null {
+  if (!isRecord(value) || !Array.isArray(value.links)) return null
+  const links: KitLink[] = []
+  for (const item of value.links.slice(0, LINKS_CHANGED_LIMIT)) {
+    if (!isRecord(item) || typeof item.id !== 'string' || !item.id || !(LINK_KINDS as readonly unknown[]).includes(item.kind)) continue
+    const target = parseLinkRef(item.target)
+    if (!target || (target.path !== undefined && !isDocumentRelativePath(target.path))) continue
+    const text = typeof item.text === 'string' ? item.text.slice(0, LINK_TEXT_LIMIT) : undefined
+    links.push({ id: item.id, kind: item.kind as KitLinkKind, target, ...(text !== undefined ? { text } : {}) })
+  }
+  return links
+}
+
 /** `host/open`'s params checked: a well-formed link, and only the known members of each optional one; `null` without a link. */
 export function parseOpenParams(value: unknown): KitOpenParams | null {
   if (!isRecord(value)) return null
@@ -1215,6 +1255,8 @@ export type KitNotifications = {
   'presence/set': KitPresence
   /** The person clicked a host thread's marker (capability `comment-anchors`, section 7k): the host opens the thread. */
   'comments/activated': { id: string }
+  /** The document's outgoing links, after it opens and after a change altered them (capability `links`, section 7i; KitLinks LK4). */
+  'links/changed': { links: KitLink[] }
 }
 
 type Message = { jsonrpc: '2.0'; id?: string; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } }

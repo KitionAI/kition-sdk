@@ -243,6 +243,7 @@ export { loadPhrases, parsePhrases, parseRustPhrases, catalogNames, withPhrases,
 export { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons, toolIcon } from './toolIcons'
 export { AUTOSAVE_MS, autosaveSwitch, type AutosaveOptions } from './frame/Autosave'
 export { ASSET_REF_PREFIX, assetHashOf, assetRef, assetUrl, getAsset, hostKeepsAssets, putAsset } from './assets'
+export { createLinkReporter, LINKS_REPORT_MS, type LinkReporter } from './links'
 /** Tessera Icons, for kits that take everything from kit-editor (`TesseraIcons.StarIcon`); bundlers keep only the icons used. */
 export * as TesseraIcons from '@kition/tessera/icons/react'
 /** The type of an icon prop: Tessera's icons, or another set's with the same props. */
@@ -254,4 +255,4 @@ export { brandTokens, contrast, type KitBrand } from './brand'
 export type { UiConfig, UiState } from './uiConfig'
 export type { UiStore } from './uiStore'
 export type { KitUiElement, KitUiHostButton, KitUiConfig, KitView } from '@kition/kit-ui-protocol'
-export { isOpenableUrl, openErrorReason, type KitLinkRef, type KitOpenErrorReason, type KitOpenParams, type KitOpenResult } from '@kition/kit-ui-protocol'
+export { isOpenableUrl, openErrorReason, type KitLink, type KitLinkKind, type KitLinkRef, type KitOpenErrorReason, type KitOpenParams, type KitOpenResult } from '@kition/kit-ui-protocol'

@@ -1114,6 +1114,13 @@ previews of its documents for a host lists `render`. `linkRef` is
   `unsupported-view`, `render-failed`, `no-gesture`, or `not-allowed`
   (`KitLinks 1.0` section 11), or `read-only` for `links/retarget` and
   `links/pick` (UI-N4).
+- `@kition/sdk/protocol`'s `parseLinksChanged` checks `links/changed` (UI-N1: at
+  most 10,000 links, a known `kind`, a document-relative `path`, `text` cut
+  to 200 characters) and `isDocumentRelativePath` a path; `@kition/sdk/host`'s
+  `mountKit` lists `links` for the host's `linksChanged` handler and hands it
+  the checked links; `@kition/sdk/editor`'s `createLinkReporter` sends them
+  from a kit when the host lists `links`, only when they changed and at most
+  about once a second (LK4).
 - `links/resolve`'s `file` is a KitFiles stat of a `read` handle granted
   by the link flow ([`KitFiles 1.2`](../sets/files.md) FA18). The kit's
   binding maps the link's stored path to it, and the engine reads it through

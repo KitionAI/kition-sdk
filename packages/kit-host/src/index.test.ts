@@ -484,6 +484,45 @@ describe('mountKit', () => {
     connection.close()
   })
 
+  it('offers links only with a handler and hears the links a document reports, checked', async () => {
+    let kit: KitSidePeer | null = null
+    let offered: string[] = []
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', (init) => {
+        offered = init.capabilities
+        return { kit: { id: 'kit.film', version: '0.1.0' }, capabilities: ['ai', 'links'] }
+      })
+    })
+    const heard: unknown[] = []
+    const connection = await mountKit(frame, {
+      origin: '*',
+      host: { name: 't', version: '1' },
+      document: { path: 'films/Cut.kfilm', name: 'Cut.kfilm' },
+      theme,
+      locale: 'en-US',
+      shortcuts: [],
+      handlers: handlers({ linksChanged: (links) => heard.push(links) }),
+    })
+    expect(offered).toContain('links')
+    const side = kit as unknown as KitSidePeer
+    side.notify('links/changed', { links: [{ id: 'item:5', kind: 'media', target: { path: '../clips/a.mov' } }, { id: 'bad', kind: 'media', target: { path: '/etc/passwd' } }] })
+    await vi.waitFor(() => expect(heard).toEqual([[{ id: 'item:5', kind: 'media', target: { path: '../clips/a.mov' } }]]))
+    connection.close()
+
+    let without: string[] = ['?']
+    const plain = fakeFrame((port) => {
+      const peer: KitSidePeer = new KitPeer(port, 'k')
+      peer.handle('ui/initialize', (init) => {
+        without = init.capabilities
+        return { kit: { id: 'kit.film', version: '0.1.0' }, capabilities: ['ai'] }
+      })
+    })
+    const second = await mountKit(plain, { origin: '*', host: { name: 't', version: '1' }, document: { path: 'Cut.kfilm', name: 'Cut.kfilm' }, theme, locale: 'en-US', shortcuts: [], handlers: handlers() })
+    expect(without).not.toContain('links')
+    second.close()
+  })
+
   it('hears what the person shares, checked, tells the kit what the others share, and offers presence only with a handler', async () => {
     let kit: KitSidePeer | null = null
     let offered: string[] = []

@@ -15,6 +15,7 @@ import {
   isReady,
   linkPathFrom,
   parseDocumentPermissions,
+  parseLinksChanged,
   parseLinksPickParams,
   parseOpenParams,
   parsePresence,
@@ -30,6 +31,7 @@ import {
   type KitDocumentInit,
   type KitLease,
   type KitHistoryAuthor,
+  type KitLink,
   type KitLinksPickParams,
   type KitNotifications,
   type KitPeerPresence,
@@ -180,6 +182,13 @@ export type KitHostHandlers = {
   schema?: (params: KitNotifications['document/schema']) => void
   /** `draft/changed`: the agent's draft opened, changed, became ready, or closed (section 7d). */
   draftChanged?: (params: KitNotifications['draft/changed']) => void
+  /**
+   * `links/changed`: the document's outgoing links (capability `links`, section 7i; KitLinks LK4),
+   * checked (UI-N1). The host keeps the latest as the document's live link set (LR1), for example
+   * to pack the files a document links with a copy sent to someone else. With this handler the host
+   * lists `links`.
+   */
+  linksChanged?: (links: KitLink[]) => void
   /**
    * `presence/set`: what the person shares with the other people in the document (capability
    * `presence`, section 7e), checked; the host relays it to them. `KitConnection.peersChanged`
@@ -478,6 +487,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   const readOnly = options.document.readOnly === true
   if (readOnly) capabilities.push('history-authors')
   if (handlers.pickLinks && !readOnly) capabilities.push('links-pick')
+  if (handlers.linksChanged) capabilities.push('links')
   if (handlers.fetchImage && !readOnly) capabilities.push('fetch-image')
   const permissions = parseDocumentPermissions(options.document.permissions)
   const actions = Object.entries(handlers.actions ?? {}).filter(([id, run]) => typeof run === 'function' && (permissions.export || !id.startsWith('print.')))
@@ -666,6 +676,10 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       if (report) handlers.schema?.(report)
     })
     peer.on('draft/changed', (params) => handlers.draftChanged?.(params))
+    peer.on('links/changed', (params) => {
+      const links = parseLinksChanged(params)
+      if (links) handlers.linksChanged?.(links)
+    })
     peer.on('presence/set', (params) => {
       const presence = parsePresence(params)
       if (presence) handlers.presence?.(presence)
