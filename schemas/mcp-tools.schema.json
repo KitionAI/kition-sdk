@@ -1261,7 +1261,7 @@
       "writes": false
     },
     "<prefix>_create": {
-      "description": "Create a new, empty document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
+      "description": "Create a new document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
       "input": {
         "properties": {
           "path": {
@@ -1281,6 +1281,10 @@
               }
             },
             "type": "object"
+          },
+          "source": {
+            "description": "Photo only. Workspace-relative PNG or JPEG path. Photo embeds the image as a layer and scales it to cover the canvas.",
+            "type": "string"
           }
         },
         "required": [

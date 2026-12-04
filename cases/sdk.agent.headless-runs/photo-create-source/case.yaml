@@ -1,0 +1,15 @@
+format: 1
+id: sdk.agent.headless-runs/photo-create-source
+feature: sdk.agent.headless-runs
+intent: >-
+  Photo create advertises a workspace-relative source and embeds the image at the requested size.
+  Failed placement leaves the previously occupied path intact and the collision suffix available for retry.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kits/tests/photo.rs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, photo, photo_create_source] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-03"
+timeout_s: 600

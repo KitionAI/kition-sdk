@@ -211,3 +211,71 @@ async fn motion_media_runs_natively_beside_live_edits() {
     editor.await.unwrap();
     kits.shutdown().await;
 }
+
+/// A synthetic short movie exported by Motion. Check the PNG itself as well as the tool receipt.
+#[tokio::test]
+async fn media_frame_resolution() {
+    let Some(executable) = std::env::var_os("KITION_KIT_MOTION_BINARY").map(PathBuf::from) else { return };
+    let kit = definition(&executable, "kit.motion");
+    let dir = tempfile::tempdir().unwrap();
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let project = kits.create_at(Caller::Agent, "Synthetic.kmotion", object(json!({"width":2048,"height":512}))).await.unwrap();
+    kits.execute(Caller::Agent, kit.id, &project.document_id, "comp.settings", object(json!({"duration":0.5,"frameRate":10}))).await.unwrap();
+    let solid = kits.execute(Caller::Agent, kit.id, &project.document_id, "layer.newSolid", object(json!({"color":"#4477aa"}))).await.unwrap();
+    let timing = object(json!({"layers":[solid.result.unwrap()["layer"]], "in":0.2,"out":0.5}));
+    kits.execute(Caller::Agent, kit.id, &project.document_id, "layer.timing", timing).await.unwrap();
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    for (file, options) in [("wide.mp4", json!({"format":"mp4"})), ("small.mp4", json!({"format":"mp4","scale":0.25}))] {
+        let movie = kits.execute(Caller::Agent, kit.id, &project.document_id, "file.export", object(options)).await.unwrap();
+        let bytes = STANDARD.decode(movie.result.unwrap()["data"].as_str().unwrap()).unwrap();
+        std::fs::write(dir.path().join(file), bytes).unwrap();
+    }
+    for (file, command, params, output, width, height) in [
+        ("small.mp4", "frame", json!({}), "native.png", 512_u32, 128_u32),
+        ("wide.mp4", "frame", json!({"time":0}), "first.png", 2048, 512),
+        ("wide.mp4", "frame", json!({"time":0.3}), "source.png", 2048, 512),
+        ("wide.mp4", "frame", json!({"time":0.2,"width":80}), "small.png", 80, 20),
+        ("wide.mp4", "contact-sheet", json!({"times":[0.2]}), "sheet.png", 270, 68),
+    ] {
+        let input = json!({"command":command,"file":file,"output":output,"params":params});
+        let result = kition_kits::tools::call(&kits, "motion_media", &input).await.unwrap().unwrap().output;
+        assert_eq!((&result["width"], &result["height"]), (&json!(width), &json!(height)));
+        let png = std::fs::read(dir.path().join(output)).unwrap();
+        assert_eq!(&png[12..16], b"IHDR");
+        assert_eq!(&png[16..20], &width.to_be_bytes());
+        assert_eq!(&png[20..24], &height.to_be_bytes());
+    }
+    assert_ne!(std::fs::read(dir.path().join("first.png")).unwrap(), std::fs::read(dir.path().join("source.png")).unwrap());
+    kits.shutdown().await;
+}
+
+#[tokio::test]
+async fn photo_create_embeds_a_workspace_image_before_saving() {
+    let Some(executable) = std::env::var_os("KITION_KIT_PHOTO_BINARY").map(PathBuf::from) else { return };
+    let kit = definition(&executable, "kit.photo");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("posters")).unwrap();
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let call = async |tool: &str, input: Value| kition_kits::tools::call(&kits, tool, &input).await.unwrap().map(|reply| reply.output);
+    call("photo_create", json!({"path":"Source.psd","size":{"width":48,"height":32}})).await.unwrap();
+    call("photo_export", json!({"path":"Source.psd","format":"png","to":"landscape.png"})).await.unwrap();
+    let path = "posters/Poster.psd";
+    let create = |source: &str| json!({"path":path,"size":{"width":32,"height":48},"source":source});
+    std::fs::write(dir.path().join("bad.png"), b"invalid").unwrap();
+    for source in ["../outside.png", ".private.png", "missing.png", "Source.psd", "bad.png"] {
+        assert!(call("kit_create", create(source)).await.is_err(), "{source}");
+        assert!(!dir.path().join(path).exists());
+    }
+    let created = call("kit_create", create("landscape.png")).await.unwrap();
+    assert_eq!(created["files"][0]["path"], path);
+    assert!(created["revision"].is_string());
+    kits.close_file(path).await;
+    let inspected = call("photo_inspect", json!({"path":path,"preview":false})).await.unwrap();
+    let photo = &inspected["details"]["layers"][0];
+    assert_eq!(photo["name"], "landscape");
+    assert_eq!(photo["kind"], "Object");
+    assert_eq!(photo["bounds"], json!([-20, 0, 72, 48]));
+    let next = call("photo_create", create("landscape.png")).await.unwrap();
+    assert_eq!(next["files"][0]["path"], "posters/Poster 2.psd");
+    kits.shutdown().await;
+}

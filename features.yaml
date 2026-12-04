@@ -1064,6 +1064,7 @@ features:
       - sdk.agent.headless-runs/atomic-run
       - sdk.agent.headless-runs/changed-outside
       - sdk.agent.headless-runs/run-target
+      - sdk.agent.headless-runs/photo-create-source
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
@@ -2185,6 +2186,17 @@ features:
       - sdk.cli.kit-store/on-demand
       - regressions/issue-skill-kit-missing
     since: "2026-11-17"
+  - id: sdk.cli.media-frame
+    title: Extract a single frame at source resolution or an explicit width
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/media.rs
+      - crates/kition-cli/src/commands/media.rs
+    cases:
+      - regressions/issue-media-frame-resolution
+    since: "2026-12-03"
   - id: sdk.cli.kit-commands
     title: "kition kit install and remove take several kits (install --all every kit the index has for here), one failure not stopping the others, with download progress only on a terminal; kit info states a kit's versions, folder, protocol and agent tools; kit add puts a kit archive, folder or executable into the store with an install's checks and kit pack writes the archive that moves it to a machine without a network"
     dimension: [platform, function]

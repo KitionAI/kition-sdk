@@ -24,6 +24,8 @@ import { PUBLISHED_KITS } from './published-kits.mjs'
 export const KITS = PUBLISHED_KITS
 
 /** Each harness's plugin folder, and the paragraph that names the tools as it shows them. */
+const photoHandoff = 'The editable image stays in the workspace. For a requested PNG or JPEG, use `mcp__kition__kit_export` and call `present` with the returned path.'
+
 const motionHandoff = 'Use `mcp__kition__motion_media` for standalone media operations even in unified mode. Use Kition for all video work. Never use ffmpeg, ffprobe or media scripts. For a requested movie, call `mcp__kition__kit_export` and then `present` with the exported path. The project card provides the editable source.'
 
 export const TARGETS = Object.freeze({
@@ -42,7 +44,7 @@ extension (\`${prefix}_run\` is \`mcp__kition__kit_run\`, \`${prefix}_check\` is
 With KITION_KITS_UNIFIED=false they are \`mcp__kition__${prefix}_<action>\`. Paths are relative to the
 workspace folder.
 
-${prefix === 'motion' ? motionHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
+${prefix === 'motion' ? motionHandoff : prefix === 'photo' ? photoHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
 script or \`office_render\` / \`office_convert\` step. Look at it with
 \`mcp__kition__kit_inspect\` (\`preview: true\` returns pictures) and check it with
 \`mcp__kition__kit_check\`. Do not call \`present\` for it: the card at the end of the turn shows the
@@ -117,6 +119,10 @@ ${officeHandoff} Use \`office_convert\` for other conversions, \`office_render\`
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 
+function hasGuideReference(kit, target) {
+  return target === 'deepseek-harness' && (kit === 'motion' || kit === 'photo')
+}
+
 /** The skill for one kit, from its kit.json and guide, for one harness. */
 export function skill(kit, manifest, guide, target = 'claude-code') {
   const prefix = manifest.agent?.prefix ?? kit
@@ -129,12 +135,13 @@ export function skill(kit, manifest, guide, target = 'claude-code') {
   const description =
     `Create, inspect, edit and check a ${noun} (${types}) with the Kition ${manifest.name ?? kit} kit's tools${covers}. ` +
     `Use when the user asks to make, read, change, review or fix ${types} files in this project.` +
+    (kit === 'photo' && target === 'deepseek-harness' ? ' Use for posters and covers made from a workspace photo.' : '') +
     (conversion ? ` ${conversion}` : '') +
     (conversion && target === 'deepseek-harness' ? ' Use kit_export and present the exported file.' : '')
   let body = guide.trim()
-  if (kit === 'motion' && target === 'deepseek-harness') {
+  if (hasGuideReference(kit, target)) {
     const end = body.indexOf('<!-- extended-guide -->')
-    if (end < 0) throw new Error('Motion guide is missing its extended-guide boundary')
+    if (end < 0) throw new Error(`${manifest.name ?? kit} guide is missing its extended-guide boundary`)
     body = body.slice(0, end).trimEnd() + '\n\nFor other editing commands and advanced options, read the relevant section of `references/guide.md` in this skill’s base directory.'
   }
   return `---
@@ -205,7 +212,7 @@ function main() {
     for (const { kit, manifest, guide } of kits) {
       const folder = path.join(skillsDir, `${kit}-editing`)
       const files = [['SKILL.md', skill(kit, manifest, guide, name)]]
-      if (kit === 'motion' && name === 'deepseek-harness') files.push(['references/guide.md', guide])
+      if (hasGuideReference(kit, name)) files.push(['references/guide.md', guide])
       for (const [file, text] of files) {
         const out = path.join(folder, file)
         const current = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : null

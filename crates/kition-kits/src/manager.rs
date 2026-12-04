@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
-use kition_kit_host::files::{FilesManifest, GrantStore};
+use kition_kit_host::files::{FileStat, FilesManifest, GrantStore, Right};
 use kition_kit_host::{ClientError, HOST_PRINCIPAL, HostService, KitClient, KitFiles, KitProcess, LaunchOptions, file_error};
 use kition_kit_process_protocol::methods::{self, NotificationMethod, RequestMethod};
 use kition_kit_process_protocol::types::*;
@@ -745,7 +745,7 @@ impl KitManager {
         let known = running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
         if !known {
             let path = route.path.ok_or(KitError::Stopped { name: kit.name })?;
-            let handle = self.handle(&running, &path, path.starts_with(".kition/"), true)?;
+            let handle = self.document_grant(&running, &path, path.starts_with(".kition/"), true)?.handle;
             let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), handle, None).await?;
             let wire = running.wire_id(&state.document_id);
             running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).insert(id, wire);
@@ -884,13 +884,13 @@ impl KitManager {
 
     /// A handle on the workspace file `path` for the kit (`read` and `write`, or `read`, `create`
     /// and `write` on a new file), as the workspace path the kit's grant session reaches.
-    fn handle(&self, running: &RunningKit, path: &str, own: bool, existing: bool) -> Result<String, KitError> {
+    fn document_grant(&self, running: &RunningKit, path: &str, own: bool, existing: bool) -> Result<FileStat, KitError> {
         let absolute = self.resolve_in(path, own)?;
         if existing && !absolute.is_file() {
             return Err(KitError::InvalidPath(format!("`{path}` does not exist")));
         }
         let relative = self.relative(&absolute).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))?;
-        running.files.document(&relative, false, own).map(|stat| stat.handle).map_err(|error| {
+        running.files.document(&relative, false, own).map_err(|error| {
             let error = file_error(&error);
             KitError::Kit {
                 reason: error.reason(),
@@ -935,7 +935,7 @@ impl KitManager {
         let path = path.as_str();
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
         let running = self.running_at(kit, Some(path)).await?;
-        let handle = self.handle(&running, path, own, true)?;
+        let handle = self.document_grant(&running, path, own, true)?.handle;
         let (running, state) = self.open_handle(kit, caller, running, handle, None).await?;
         self.view(kit, &running, caller, state).await
     }
@@ -984,15 +984,61 @@ impl KitManager {
         kit: &'static KitDefinition,
         format: &str,
         target_path: &Path,
-        options: Map<String, Value>,
+        mut options: Map<String, Value>,
     ) -> Result<DocumentView, KitError> {
         let path = self.relative(target_path).ok_or_else(|| KitError::InvalidPath("the folder is not in the workspace".into()))?;
+        let source = if kit.id == "kit.photo"
+            && let Some(source) = options.remove("source")
+        {
+            let source = source.as_str().ok_or_else(|| KitError::InvalidPath("source must be a workspace-relative image path".into()))?.trim();
+            if Path::new(source).is_absolute() {
+                return Err(KitError::NotAllowed("source must be a workspace-relative image path".into()));
+            }
+            let absolute = self.resolve(source)?;
+            if !absolute.is_file() {
+                return Err(KitError::InvalidPath(format!("source image `{source}` does not exist or is not a file")));
+            }
+            let extension = absolute.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+            if !["png", "jpg", "jpeg"].iter().any(|valid| extension.eq_ignore_ascii_case(valid)) {
+                return Err(KitError::InvalidPath("source must name a PNG or JPEG image".into()));
+            }
+            Some(source.to_owned())
+        } else {
+            None
+        };
         let running = self.running_at(kit, Some(&path)).await?;
-        let handle = self.handle(&running, &path, false, false)?;
+        let grant = self.document_grant(&running, &path, false, false)?;
+        if grant.version.is_some() || !grant.rights.contains(&Right::Create) {
+            return Err(KitError::InvalidPath(format!("`{path}` already exists")));
+        }
+        // The lender resolves a leading slash from the workspace root, including for a nested PSD.
+        let source = source
+            .map(|source| running.files.resolve(&grant.handle, &format!("/{source}")))
+            .transpose()
+            .map_err(|error| KitError::InvalidPath(error.to_string()))?;
+        let handle = grant.handle;
         let (_, state) =
             self.open_handle(kit, caller, running, handle, Some(CreateDocument { format: format.to_owned(), options: Some(options) })).await?;
         let saved = DocumentRef { document_id: state.document_id.clone() };
-        let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &saved).await?;
+        let save = async {
+            if let Some(source) = source {
+                let params = Map::from_iter([
+                    ("path".into(), Value::String(source.handle)),
+                    ("name".into(), Value::String(source.name)),
+                    ("cover".into(), Value::Bool(true)),
+                ]);
+                self.execute(caller, kit.id, &saved.document_id, "file.placeEmbedded", params).await?;
+            }
+            self.call::<methods::DocumentSave>(kit, caller, &saved).await
+        }
+        .await;
+        let (running, _) = match save {
+            Ok(saved) => saved,
+            Err(error) => {
+                let _ = self.close_inner(kit.id, &saved.document_id, true).await;
+                return Err(error);
+            }
+        };
         let (_, state) = self.state(kit, caller, &saved.document_id).await?;
         self.view(kit, &running, caller, state).await
     }
@@ -1480,7 +1526,7 @@ impl KitManager {
     ) -> Result<DocumentView, KitError> {
         let kit = self.definition(kit_id)?;
         let running = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await?;
-        let handle = self.handle(&running, path, false, false)?;
+        let handle = self.document_grant(&running, path, false, false)?.handle;
         let params = DocumentSaveAsParams { document_id: document_id.to_owned(), file: handle.clone(), format: format.map(str::to_owned) };
         let (running, _) = self.call::<methods::DocumentSaveAs>(kit, caller, &params).await?;
         running.files.opened(&running.wire_id(document_id), &handle);

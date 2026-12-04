@@ -249,7 +249,8 @@ Operations: analyze, probe, frame, contact-sheet, audio-report, decode-audio, cu
 
 Reads local files with the installed Motion kit. The result on stdout is JSON.
 Use --output to write a new PNG, WAV, movie or JSON file. Supply extra source files
-for concat in params.files, after FILE in playback order.
+for concat in params.files, after FILE in playback order. A frame uses the source
+resolution by default. Set params.width to request a resized still.
 
   kition media frame input.mov --params '{\"time\":1.5}' --output still.png
   kition media trim input.mp4 --params '{\"from\":1,\"to\":3}' --output excerpt.mp4

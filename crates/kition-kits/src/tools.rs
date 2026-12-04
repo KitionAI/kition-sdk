@@ -236,9 +236,13 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
                 && let Some(example) = creating.first()
             {
                 unified.description = format!(
-                    "Create a new, empty file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
+                    "Create a new file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                     creating.iter().map(|kit| format!("{} {}", kit.name, kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" or "))).collect::<Vec<_>>().join("; ")
                 );
+                if creating.iter().any(|kit| kit.id == "kit.photo") {
+                    unified.input_schema["properties"]["source"] = photo_source_property();
+                    unified.description.push_str(" For Photo, pass source to cover the canvas with a workspace image.");
+                }
                 unified.input_schema["properties"]["path"]["description"] = json!(format!(
                     "Workspace-relative path of the new file, for example `{}.{}`.",
                     example.base_name,
@@ -313,6 +317,25 @@ fn run_target_schema(kit: &KitDefinition) -> Value {
         None => "The part the steps act on, as in the inspect tool's target: {\"slideId\": 260} (the slide's `id` as inspect lists it; it names the same slide after slides are added, deleted or moved) or {\"slide\": 3} (counted from 1; whatever slide is third then). The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call.".to_owned(),
     });
     schema
+}
+
+fn create_schema(kit: &KitDefinition) -> Value {
+    let mut schema = json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
+            "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
+        },
+        "required": ["path"]
+    });
+    if matches!(kit.id, "kit.photo" | "kit.<kit>") {
+        schema["properties"]["source"] = photo_source_property();
+    }
+    schema
+}
+
+fn photo_source_property() -> Value {
+    json!({"type": "string", "description": "Photo only. Workspace-relative PNG or JPEG path. Photo embeds the image as a layer and scales it to cover the canvas."})
 }
 
 fn specs_of(kit: &'static KitDefinition) -> [KitToolSpec; 10] {
@@ -475,17 +498,10 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Create),
             description: format!(
-                "Create a new, empty {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
+                "Create a new {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                 kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(", ")
             ),
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
-                    "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
-                },
-                "required": ["path"]
-            }),
+            input_schema: create_schema(kit),
             writes: true,
         },
     ]
@@ -1931,7 +1947,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 out.output["changedOutside"] = found.detail;
             }
             if action == Action::Run
-                && compact_motion_run(kit, input)
+                && compact_design_run(kit, input)
                 && !matches!(&input["changes"], Value::Bool(true) | Value::String(_))
                 && let Some(document) = out.output.get_mut("document").and_then(Value::as_object_mut)
             {
@@ -2718,21 +2734,21 @@ fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn compact_motion_run(kit: &KitDefinition, input: &Value) -> bool {
-    kit.id == "kit.motion"
-        && input["steps"].as_array().is_some_and(|steps| {
-            steps.iter().any(|step| {
-                matches!(
-                    step["command"].as_str(),
-                    Some("video.montage" | "video.storyboard" | "layer.setText" | "text.edit" | "text.insert" | "text.delete")
-                )
-            })
+fn compact_design_run(kit: &KitDefinition, input: &Value) -> bool {
+    input["steps"].as_array().is_some_and(|steps| {
+        steps.iter().any(|step| {
+            matches!(
+                (kit.id, step["command"].as_str()),
+                ("kit.motion", Some("video.montage" | "video.storyboard" | "layer.setText" | "text.edit" | "text.insert" | "text.delete"))
+                    | ("kit.photo", Some("file.placeEmbedded" | "image.reframe" | "image.applyLook" | "text.posterLayout"))
+            )
         })
+    })
 }
 
 fn run_receipt(kit: &KitDefinition, input: &Value) -> Result<receipts::Wanted, KitToolError> {
     let mut wanted = receipts::wanted(input)?;
-    if input["changes"].is_null() && compact_motion_run(kit, input) {
+    if input["changes"].is_null() && compact_design_run(kit, input) {
         wanted.changes = None;
     }
     Ok(wanted)
@@ -2740,7 +2756,7 @@ fn run_receipt(kit: &KitDefinition, input: &Value) -> Result<receipts::Wanted, K
 
 // Any Motion composition, including one edited with an ordinary text command, can show source footage.
 fn editor_run_preview(kit: &KitDefinition, input: &Value) -> bool {
-    input["preview"].as_bool().unwrap_or(kit.id != "kit.motion")
+    input["preview"].as_bool().unwrap_or(kit.id != "kit.motion" && !compact_design_run(kit, input))
 }
 
 async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> KitToolResult {
@@ -3239,6 +3255,12 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
     let mut options = Map::new();
     if let Some(size) = input.get("size").and_then(Value::as_object) {
         options.extend(size.iter().filter(|(key, _)| *key == "width" || *key == "height").map(|(key, value)| (key.clone(), value.clone())));
+    }
+    if let Some(source) = input.get("source") {
+        if kit.id != "kit.photo" {
+            return Err(KitToolError::invalid("Only Photo can create from a source image"));
+        }
+        options.insert("source".into(), source.clone());
     }
     let view = kits.create_at(Caller::Agent, &path, options).await?;
     let written = view.path.clone().unwrap_or(path);
@@ -4097,6 +4119,19 @@ mod tests {
             assert_eq!(args["target"].get("range").is_some(), sheet);
             assert_eq!(args["target"].get("frames").is_some(), sheet);
         }
+    }
+
+    #[test]
+    fn poster_receipts_keep_checks_and_honor_preview_requests() {
+        let photo = kit("kit.photo");
+        let mut input = json!({"steps":[{"command":"text.posterLayout"}]});
+        let receipt = run_receipt(photo, &input).unwrap();
+        assert!(receipt.check && receipt.changes.is_none());
+        assert!(!editor_run_preview(photo, &input));
+        input["preview"] = json!(true);
+        input["changes"] = json!("all");
+        assert!(editor_run_preview(photo, &input));
+        assert!(run_receipt(photo, &input).unwrap().changes.is_some());
     }
 
     #[test]

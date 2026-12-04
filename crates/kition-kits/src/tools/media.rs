@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec};
-use crate::{Caller, KitManager};
+use crate::{Caller, DocumentView, KitManager};
 
 pub(super) const TOOL: &str = "motion_media";
 
@@ -34,7 +34,7 @@ pub(super) fn native(command: &str) -> bool {
 pub(super) fn spec() -> KitToolSpec {
     KitToolSpec {
         name: TOOL.into(),
-        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. For frame use params.time in seconds. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
+        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. For frame use params.time in seconds and omit width for source resolution. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
         input_schema: json!({"type":"object","additionalProperties":false,"required":["command","file"],"properties":{
             "command":{"type":"string","enum":COMMANDS.iter().map(|c| c.0).collect::<Vec<_>>()},
             "file":{"type":"string","description":"Workspace-relative source file or first concat input."},
@@ -67,6 +67,50 @@ pub async fn local(kits: &KitManager, input: &Value) -> KitToolResult {
 /// Every file argument from the MCP client goes through the workspace's path checks.
 pub(super) async fn workspace(kits: &KitManager, input: &Value) -> KitToolResult {
     run(kits, input, |path| Ok(kits.resolve(path)?)).await
+}
+
+async fn execute(kits: &KitManager, project: &DocumentView, id: &str, params: Map<String, Value>) -> Result<Value, KitToolError> {
+    let run = kits.execute(Caller::Agent, project.kit_id, &project.document_id, id, params).await?;
+    run.result.filter(Value::is_object).ok_or_else(|| failed(format!("{id} returned no result")))
+}
+
+/// Motion limits the size of a contact-sheet tile. A source larger than a tile can still
+/// be exported as a PNG from a composition at its original dimensions and frame rate.
+async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map<String, Value>) -> Result<Value, KitToolError> {
+    let file = params["file"].clone();
+    let probe = execute(kits, project, "media.probe", Map::from_iter([("file".into(), file.clone())])).await?;
+    let video = &probe["video"];
+    let width = video["width"].as_u64().ok_or_else(|| failed("The source has no video width."))?;
+    let height = video["height"].as_u64().ok_or_else(|| failed("The source has no video height."))?;
+    let time = params["times"][0].clone();
+    let fits_tile = (16..=1920).contains(&width) && width.saturating_mul(height) <= 4_194_304;
+    params.insert("width".into(), if fits_tile { json!(width) } else { json!(16) });
+    let mut answer = execute(kits, project, "media.contactSheet", params).await?;
+    if answer["width"] == width && answer["height"] == height {
+        return Ok(answer);
+    }
+
+    // Contact sheets use display aspect. Export the original raster for non-square pixels
+    // and for sources that exceed the contact sheet's tile limits.
+    let settings = Map::from_iter([
+        ("width".into(), json!(width)),
+        ("height".into(), json!(height)),
+        ("frameRate".into(), video["frameRate"].clone()),
+        ("duration".into(), probe["duration"].clone()),
+    ]);
+    execute(kits, project, "comp.settings", settings).await?;
+    let imported = execute(kits, project, "file.import", Map::from_iter([("path".into(), json!([file])), ("addToComp".into(), json!(true))])).await?;
+    if let Some(error) = imported["errors"].get(0) {
+        return Err(failed(format!("Could not import the frame source: {error}")));
+    }
+    let mut frame = execute(kits, project, "file.export", Map::from_iter([("format".into(), json!("png")), ("time".into(), time)])).await?;
+    if frame["width"] != width || frame["height"] != height || !frame["data"].is_string() {
+        return Err(failed("Motion did not export a PNG at the source dimensions."));
+    }
+    answer["png"] = frame["data"].take();
+    answer["width"] = frame["width"].take();
+    answer["height"] = frame["height"].take();
+    Ok(answer)
 }
 
 async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<PathBuf, KitToolError>) -> KitToolResult {
@@ -152,8 +196,10 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
     let scratch = kits.in_workspace(dir.path().to_path_buf());
     let result = async {
         let project = scratch.create_at(Caller::Agent, "Media.kmotion", Map::new()).await?;
-        let run = scratch.execute(Caller::Agent, project.kit_id, &project.document_id, id, params).await?;
-        run.result.filter(Value::is_object).ok_or_else(|| failed(format!("{id} returned no result")))
+        if command == "frame" && !params.contains_key("width") {
+            return source_frame(&scratch, &project, params).await;
+        }
+        execute(&scratch, &project, id, params).await
     }
     .await;
     scratch.shutdown().await;

@@ -58,6 +58,21 @@ describe('kit skills', () => {
     expect(footage).not.toMatch(/"command":"(?:media\.|video\.storyboard)|motion_inspect|"preview":true/)
   })
 
+  it('ships a compact Photo entry and the complete guide on demand', () => {
+    const folder = path.join(root, TARGETS['deepseek-harness'].plugin, 'skills/photo-editing')
+    const entry = fs.readFileSync(path.join(folder, 'SKILL.md'), 'utf8')
+    const guide = fs.readFileSync(path.join(folder, 'references/guide.md'), 'utf8')
+    expect(entry.length).toBeLessThan(6000)
+    expect(entry).toContain('references/guide.md')
+    expect(entry).toMatch(/poster/i)
+    expect(entry).toContain('present')
+    expect(guide.length).toBeGreaterThan(entry.length)
+    const example = '# Photo kit\n\nMake a cover.\n\n<!-- extended-guide -->\n\nFull editing reference.'
+    const fast = skill('photo', { name: 'Photo' }, example, 'deepseek-harness')
+    expect(fast).toContain('Make a cover.')
+    expect(fast).not.toContain('Full editing reference.')
+  })
+
   it("match their kit's guide (skipped where the kit repositories aren't checked out)", () => {
     expect(() => execFileSync(process.execPath, [path.join(root, 'tools/agent-plugin-skills.mjs'), '--check'], { stdio: 'pipe' })).not.toThrow()
   })
