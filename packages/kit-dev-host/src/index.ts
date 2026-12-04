@@ -8,7 +8,8 @@
  * read-only as that person would (Kit UI protocol `document.readOnly` and `document.comments`).
  * `?presence=1` (or `presence: true`) serves presence (capability `presence`, protocol section
  * 7e): the host keeps what the kit shares and tests play other people with `setPeers`. Schema
- * reports (`document/schema`, section 7f) are always kept.
+ * reports (`document/schema`, section 7f) are always kept. It keeps assets (`asset.put`,
+ * `asset.get`) in memory (`assets`); `?assets=0` is a host that keeps none.
  *
  * With `kitFiles` (the kit manifest's `files` lists, K15) it serves KitFiles 1.2 (protocol section
  * 7g) from the same in-memory folder: a scripted picker (`scriptPick`), a printer that records
@@ -173,6 +174,8 @@ export type DevHost = {
   /** Where the workspace is lent to the engine (`document.lend.root`), or `null` without `lend`. */
   lendRoot: string | null
   connection: () => KitConnection | null
+  /** The hashes of the assets the page's store keeps (`asset.put`); none with `?assets=0`. */
+  assets: () => string[]
   /**
    * Opens a file in the editor, alone: its stored replica is dropped (its checkpoints and view
    * state stay); `view` is where in it to show first (`document.view`).
@@ -533,18 +536,23 @@ export function startDevHost(options: DevHostOptions = {}) {
         liveEditing: servesLive,
         handlers: {
           // The asset store (`asset.put`, `asset.get`), in the page's memory: what Kition keeps in
-          // the workspace's `.kition/objects/`. `?file-services=1` adds the host's File rows.
+          // the workspace's `.kition/objects/` (`?assets=0`: a host that keeps none, which a kit
+          // says when it is asked to add a picture). `?file-services=1` adds the host's File rows.
           // `?file-services=1`: Kition Desktop's File rows (CM-S1; no version history or sharing, which Kition One serves). Each only says in the status what a host would do.
           services: {
-            'asset.put': async ({ bytes, mime }: { bytes: ArrayBuffer; mime: string }) => {
-              const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-              if (!devAssets.has(hash)) devAssets.set(hash, { bytes: bytes.slice(0), mime })
-              return { hash }
-            },
-            'asset.get': ({ hash }: { hash: string }) => {
-              const found = devAssets.get(hash)
-              return { asset: found ? { bytes: found.bytes.slice(0), mime: found.mime } : null }
-            },
+            ...(new URLSearchParams(location.search).get('assets') === '0'
+              ? {}
+              : {
+                'asset.put': async ({ bytes, mime }: { bytes: ArrayBuffer; mime: string }) => {
+                  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+                  if (!devAssets.has(hash)) devAssets.set(hash, { bytes: bytes.slice(0), mime })
+                  return { hash }
+                },
+                'asset.get': ({ hash }: { hash: string }) => {
+                  const found = devAssets.get(hash)
+                  return { asset: found ? { bytes: found.bytes.slice(0), mime: found.mime } : null }
+                },
+              }),
             ...(new URLSearchParams(location.search).get('file-services') === '1'
               ? Object.fromEntries(
                   (['file.new', 'file.open', 'file.move', 'file.reveal', 'file.delete', 'file.rename'] as const).map((id) => [
@@ -758,6 +766,7 @@ export function startDevHost(options: DevHostOptions = {}) {
     files,
     lendRoot,
     connection: () => connection,
+    assets: () => [...devAssets.keys()],
     open,
     reload,
     reopenChanged,
