@@ -53,6 +53,8 @@ export const READ_ONLY_RULES = Object.freeze({
     'sequence.inspect',
     'sequence.matchFrame',
     'sequence.revealInProject',
+    // Film's clip selection on its Timeline (the selection is the person's, not the file's).
+    'timeline.select',
   ]),
   /** Commands refused whatever their flag: the history, which some kits report as not editing. */
   // CAD's own (`edit.undoMany`, `edit.undoStep`, `edit.redoStep`; were `undo`, `u` and `redo`).
