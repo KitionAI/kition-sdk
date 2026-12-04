@@ -810,6 +810,7 @@ features:
       - regressions/issue-file-only-mode-smoke
       - regressions/issue-ribbon-repeats-undo
       - regressions/issue-text-tool-takes-every-escape
+      - regressions/issue-menu-ribbon-one-group
     since: "2026-11-16"
   - id: sdk.editor.typing-focus
     title: While a tool takes text, typed keys reach the document; pressing a toolbar button does not take keyboard focus

@@ -514,6 +514,42 @@ describe('EditorFrame ribbon content', () => {
     expect(onKitCommand).toHaveBeenCalledWith('kit:clear')
   })
 
+  it("splits a menu tab's own rows into ribbon groups at its separators, in the menu's order, unlabeled; a submenu keeps its name", () => {
+    const row = (id: string, path = ['Object']) => ({ path, label: id, command: id === '---' ? '---' : `object.${id}` })
+    const onSelect = vi.fn()
+    const tabs = catalogTabs(
+      [row('group'), row('ungroup'), row('---'), row('lock'), row('hide'), row('---'), row('a', ['Object', 'Align']), row('b', ['Object', 'Align']), row('---'), row('flip'), row('---'), row('---'), row('rotate')],
+      { before: { Object: [{ label: 'Download', onSelect, testId: 'k-download' }] } },
+    )
+    render(classicFrame(tabs))
+    const groups = [...document.querySelectorAll<HTMLElement>('.kui-ribbon-panel [data-ribbon-group]')].filter((group) => group.dataset.ribbonGroup !== 'history')
+    const shown = groups.map((group) => [
+      group.dataset.kitUiId,
+      group.querySelector('.kui-ribbon-group-label')?.textContent,
+      [...group.querySelectorAll('[data-testid]')].map((button) => button.getAttribute('data-testid')),
+    ])
+    expect(shown).toEqual([
+      ['menu:Object/#1', '', ['k-download', 'k-cmd-object.group', 'k-cmd-object.ungroup']],
+      ['menu:Object/#2', '', ['k-cmd-object.lock', 'k-cmd-object.hide']],
+      ['menu:Object/Align', 'Align', ['k-cmd-object.a', 'k-cmd-object.b']],
+      ['menu:Object/#3', '', ['k-cmd-object.flip']],
+      ['menu:Object', '', ['k-cmd-object.rotate']],
+    ])
+  })
+
+  it('draws a menu without separators as one unlabeled group, and Undo and Redo leave no empty group behind', () => {
+    render(classicFrame(catalogTabs([
+      { path: ['Edit'], label: 'Undo', command: 'edit.undo' },
+      { path: ['Edit'], label: 'Redo', command: 'edit.redo' },
+      { path: ['Edit'], label: '---', command: '---' },
+      { path: ['Edit'], label: 'Paste', command: 'edit.paste' },
+      { path: ['Edit'], label: 'Cut', command: 'edit.cut' },
+    ])))
+    const groups = [...document.querySelectorAll<HTMLElement>('.kui-ribbon-panel [data-ribbon-group]')].filter((group) => group.dataset.ribbonGroup !== 'history')
+    expect(groups.map((group) => [group.dataset.kitUiId, group.querySelector('.kui-ribbon-group-label')?.textContent])).toEqual([['menu:Edit', '']])
+    expect([...groups[0].querySelectorAll('[data-testid]')].map((button) => button.getAttribute('data-testid'))).toEqual(['k-cmd-edit.paste', 'k-cmd-edit.cut'])
+  })
+
   it('gives every shared group and every group built from commands an icon, which it shows when collapsed', () => {
     const editor = fakeEditor({ display: 'classic' })
     Object.assign(editor, { query: vi.fn(async () => null) })
