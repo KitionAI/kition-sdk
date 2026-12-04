@@ -436,6 +436,26 @@ describe('the kit tools (regressions/issue-dsh-session-workspace)', async () => 
     expect(definition.output.schema.required).toEqual(['content'])
   })
 
+  it('explains how to save a Photo document and keeps exact command schemas available', () => {
+    const commands = [{ id: 'file.saveCopy', enabled: false, params: { type: 'object' } }, { id: 'select.saveSelection' }]
+    const content = [{ type: 'text', text: JSON.stringify({ commands }) }]
+    const value = { content, structuredContent: { commands } }
+    for (const name of ['kit_commands', 'photo_commands']) {
+      const render = tools.definition(TOOL_PREFIX + name, { name }).output.render
+      const args = { path: 'cover.PSD', query: 'save', detail: true }
+      const [answer] = render(args, value)
+      expect(answer.text).toContain('"save":true')
+      expect(answer.text).toContain(TOOL_PREFIX + name.replace('commands', 'run'))
+      expect(answer.text).toContain('file.saveCopy (disabled)')
+      expect(answer.text).toContain('select.saveSelection')
+      expect(answer.text).not.toContain('params')
+      expect(render({ ...args, query: 'file.saveCopy' }, value)).toEqual(content)
+    }
+    const render = tools.definition(TOOL_PREFIX + 'kit_commands', { name: 'kit_commands' }).output.render
+    expect(render({ path: 'a.kslide', query: 'save' }, value)).toEqual(content)
+    expect(render({ path: 'a.psd', query: 'file.save' }, { ...value, structuredContent: { commands: [{ id: 'file.save' }] } })).toEqual(content)
+  })
+
   it('runs each call on the gateway of the calling session’s own workspace, never the host’s folder', async () => {
     const definition = registered.get('mcp__kition__kit_inspect')
     expect(process.cwd()).not.toBe(dirs.workspace)

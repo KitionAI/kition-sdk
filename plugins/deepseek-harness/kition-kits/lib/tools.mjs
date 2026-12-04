@@ -101,6 +101,21 @@ export function projectContent(content, image = null, reason = 'this result was 
 
 export const contentText = (content, reason) => projectContent(content, null, reason).map((block) => block.text).join('\n')
 
+// Saving a Photo document is an option on the edit. Keyword search also matches
+// commands that mention saved selections or presets, each with its own schema.
+function renderToolText(tool, args, value) {
+  const query = typeof args?.query === 'string' ? args.query.trim().toLowerCase() : ''
+  const photo = tool === 'photo_commands' || (tool === 'kit_commands' && /\.(?:psd|psb|kphoto)$/i.test(args?.path ?? ''))
+  const matches = value?.structuredContent?.commands
+  if (photo && /^(?:save(?: (?:document|file))?|file\.save)$/.test(query) && Array.isArray(matches) && !matches.some((row) => row.id?.toLowerCase() === query)) {
+    const run = tool === 'photo_commands' ? 'photo_run' : 'kit_run'
+    const hint = `To save edits to this document, set "save":true on mcp__kition__${run} alongside "steps".`
+    const ids = matches.map((row) => row.enabled === false ? `${row.id} (disabled)` : row.id)
+    return ids.length ? `${hint}\nFor other operations, query an exact command ID for its schema: ${ids.join(', ')}.` : hint
+  }
+  return contentText(Array.isArray(value?.content) ? value.content : [])
+}
+
 /**
  * The kit tools of the host module.
  * @param {{
@@ -299,7 +314,7 @@ export class KitTools {
       timeoutMs: TOOL_TIMEOUT_MS,
       output: {
         schema: OUTPUT_SCHEMA,
-        render: (_args, value) => [{ type: 'text', text: contentText(Array.isArray(value?.content) ? value.content : []) }],
+        render: (args, value) => [{ type: 'text', text: renderToolText(raw, args, value) }],
         // Kept with the session log: what the browser module's turn projection reads back.
         presentationMeta: (args, value) => presentation(raw, args, value),
       },

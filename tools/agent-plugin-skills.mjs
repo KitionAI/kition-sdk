@@ -135,7 +135,7 @@ export function skill(kit, manifest, guide, target = 'claude-code') {
   const description =
     `Create, inspect, edit and check a ${noun} (${types}) with the Kition ${manifest.name ?? kit} kit's tools${covers}. ` +
     `Use when the user asks to make, read, change, review or fix ${types} files in this project.` +
-    (kit === 'photo' && target === 'deepseek-harness' ? ' Use for posters and covers made from a workspace photo.' : '') +
+    (kit === 'photo' && target === 'deepseek-harness' ? ' Use for posters, video covers and thumbnails made from a workspace photo.' : '') +
     (conversion ? ` ${conversion}` : '') +
     (conversion && target === 'deepseek-harness' ? ' Use kit_export and present the exported file.' : '')
   let body = guide.trim()
