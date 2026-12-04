@@ -3973,7 +3973,9 @@ async fn conflicts_at(
             if let Some(list) = &list {
                 let root = root_field(list);
                 if let Some(object) = view.object(kits, id).await
-                    && described.field(object["type"].as_str().unwrap_or_default(), root).is_some_and(|def| def["kind"] == "json")
+                    && described
+                        .field(object["type"].as_str().unwrap_or_default(), root)
+                        .is_some_and(|def| matches!(def["kind"].as_str(), Some("json" | "map")))
                     && let Some(value) = list.split('.').try_fold(&object["fields"], |at, key| match key.parse::<usize>() {
                         Ok(i) => at.get(i),
                         Err(_) => at.get(key),
