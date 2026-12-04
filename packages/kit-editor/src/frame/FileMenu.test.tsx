@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitHostService } from '@kition/kit-ui-protocol'
 import { KIT_UI_CATALOGS, KitEditorProvider, type KitEditor } from '../editor'
 import { EditorFrame } from './EditorFrame'
+import { exportFormatIcon } from './FileMenu'
 import { fileTab, type FileMenuRow } from '../fileMenu'
 import { createStrings } from '../strings'
 import { EMPTY_UI_CONFIG } from '../uiConfig'
@@ -192,6 +193,32 @@ describe('the File menu (CM-S1)', () => {
     hover(byTestId('k-file-export-menu'))
     click(byTestId('k-file-export-png'))
     expect(pressed()).toBe('PNG')
+  })
+
+  it('gives each kind of export format its own icon under Export ▸, and More Export Options… one too', () => {
+    const extensions = ['png', 'jpg', 'pdf', 'svg', 'docx', 'xlsx', 'pptx', 'mp4', 'mp3', 'json', 'glb', 'zip', 'xyz']
+    render(frame(fakeEditor({ exports: extensions.map((extension) => ({ extension })) }).editor))
+    click(byTestId('k-menu-File'))
+    hover(byTestId('k-file-export-menu'))
+    const icon = (id: string) => [...(byTestId(id)?.querySelector('svg')?.classList ?? [])].find((name) => name.startsWith('tessera-icon-'))
+    const icons = extensions.map((extension) => icon(`k-file-export-${extension}`))
+    // Every row has an icon; two image formats share one, every other kind has its own.
+    expect(icons.every(Boolean)).toBe(true)
+    expect(icons[0]).toBe(icons[1])
+    expect(new Set(icons.slice(1)).size).toBe(extensions.length - 1)
+    // Not the icon of Export ▸ itself, which every row had.
+    expect(icons).not.toContain(icon('k-file-export-menu'))
+    expect(icon('k-file-export-more')).toBeDefined()
+    expect(icons).not.toContain(icon('k-file-export-more'))
+  })
+
+  it('finds an export format icon by its extension in any case, a leading dot or not', () => {
+    expect(exportFormatIcon('PNG')).toBe(exportFormatIcon('png'))
+    expect(exportFormatIcon('.pdf')).toBe(exportFormatIcon('pdf'))
+    expect(exportFormatIcon('webp')).toBe(exportFormatIcon('png'))
+    expect(exportFormatIcon('csv')).toBe(exportFormatIcon('xlsx'))
+    expect(exportFormatIcon('webm')).toBe(exportFormatIcon('mp4'))
+    expect(exportFormatIcon('pdf')).not.toBe(exportFormatIcon('docx'))
   })
 
   it('draws the plain Export… row for a single export format', () => {

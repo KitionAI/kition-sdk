@@ -23,6 +23,19 @@ import {
   TrashIcon as Trash,
   EyeIcon as Reveal,
   SendIcon as SendCopy,
+  BoxIcon,
+  FileArchiveIcon,
+  FileCodeIcon,
+  FileIcon,
+  FileImageIcon,
+  FileSpreadsheetIcon,
+  FileTextIcon,
+  FileTypeCornerIcon,
+  FileVideoCameraIcon,
+  MusicIcon,
+  PenToolIcon,
+  PresentationIcon,
+  SlidersHorizontalIcon,
   type IconComponent,
 } from '@kition/tessera/icons/react'
 import { ICON_STROKE, MenuItem, MenuSeparator } from '@kition/tessera/ui'
@@ -47,6 +60,27 @@ const ICONS: Record<string, IconComponent> = {
   'file.properties': Info,
 }
 const OUT = ['file.saveCopy', 'file.import', 'file.place', 'file.export', 'file.print']
+
+/** File ▸ Export ▸'s icon for each kind of format, by the formats' extensions. */
+const FORMAT_KINDS: ReadonlyArray<readonly [IconComponent, readonly string[]]> = [
+  [FileImageIcon, ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'avif', 'heic', 'heif', 'ico', 'psd', 'exr', 'hdr', 'tga', 'qoi']],
+  [FileTypeCornerIcon, ['pdf']],
+  [PenToolIcon, ['svg', 'svgz', 'eps', 'ai', 'emf', 'wmf', 'dxf', 'dwg']],
+  [FileTextIcon, ['docx', 'doc', 'odt', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm', 'epub', 'tex', 'pages', 'fdx', 'fountain']],
+  [FileSpreadsheetIcon, ['xlsx', 'xls', 'xlsm', 'ods', 'csv', 'tsv', 'numbers']],
+  [PresentationIcon, ['pptx', 'ppt', 'odp', 'key']],
+  [FileVideoCameraIcon, ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', 'apng', 'lottie']],
+  [MusicIcon, ['mp3', 'wav', 'ogg', 'oga', 'flac', 'aac', 'm4a', 'opus', 'aiff', 'mid', 'midi']],
+  [FileCodeIcon, ['json', 'jsonl', 'xml', 'yaml', 'yml', 'toml', 'js', 'ts', 'css', 'glsl', 'wgsl', 'srt', 'vtt']],
+  [BoxIcon, ['glb', 'gltf', 'obj', 'stl', 'fbx', 'usd', 'usdz', 'ply', '3mf', 'step', 'stp', 'iges', 'igs']],
+  [FileArchiveIcon, ['zip', 'tar', 'gz', 'tgz', '7z', 'rar', 'kitpkg']],
+]
+const FORMAT_ICONS = new Map(FORMAT_KINDS.flatMap(([icon, extensions]) => extensions.map((extension) => [extension, icon] as const)))
+
+/** The icon of an export format (its extension, any case): one per kind of format, a plain file for one not listed. */
+export function exportFormatIcon(extension: string): IconComponent {
+  return FORMAT_ICONS.get(extension.toLowerCase().replace(/^\./, '')) ?? FileIcon
+}
 
 export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly CatalogNode[] }) {
   const editor = useKitEditor()
@@ -101,10 +135,10 @@ export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly
     exportNode && file?.exportAvailable && formats.length > 1 ? (
       <SubMenu key="export" label={t('fileExportMenu')} path="File/Export" icon={ExportIcon} testId={`${testId}-file-export-menu`}>
         {formats.map((format, index) => (
-          <MenuItem key={format.id} icon={ExportIcon} label={t('fileExportAs', { format: format.label })} shortcut={index === 0 && exportNode.kind === 'row' ? exportNode.row.shortcut ?? undefined : undefined} onSelect={() => file.openExport(format.id)} testId={`${testId}-file-export-${format.id}`} />
+          <MenuItem key={format.id} icon={exportFormatIcon(format.id)} label={t('fileExportAs', { format: format.label })} shortcut={index === 0 && exportNode.kind === 'row' ? exportNode.row.shortcut ?? undefined : undefined} onSelect={() => file.openExport(format.id)} testId={`${testId}-file-export-${format.id}`} />
         ))}
         <MenuSeparator />
-        <MenuItem label={t('fileExportMore')} onSelect={() => file.openExport()} testId={`${testId}-file-export-more`} />
+        <MenuItem icon={SlidersHorizontalIcon} label={t('fileExportMore')} onSelect={() => file.openExport()} testId={`${testId}-file-export-more`} />
       </SubMenu>
     ) : (
       engineRow('file.export')

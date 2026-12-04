@@ -2695,8 +2695,8 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts]
-    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice]
+    paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/FileMenu.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts]
+    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon]
     since: "2026-12-01"
   - id: sdk.editor.comments
     title: "One comment anchor in the protocol and KDM, and the shared comments panel, threads and markers in every kit editor (KitCommon CM-C)"

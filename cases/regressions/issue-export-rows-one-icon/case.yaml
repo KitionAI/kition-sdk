@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-export-rows-one-icon
+feature: sdk.editor.export
+intent: >-
+  File ▸ Export ▸ gives each kind of format its own icon (image, PDF, vector, document,
+  spreadsheet, presentation, video, audio, code, 3D, archive) and More Export Options… an icon.
+  Every format row had Export's one icon and More Export Options… had none.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/frame/FileMenu.test.tsx, -t, "gives each kind of export format its own icon"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-03"
