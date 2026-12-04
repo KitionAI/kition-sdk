@@ -320,3 +320,14 @@ what the person asked for. Every code the kit reports is on the [checks page](/k
 - `photo.font-substituted` (info): a font that isn't installed here is drawn with a substitute; the
   file keeps the font name. The same code names characters that no available font can draw (with
   their code points): they show as a box, so pick a font that has them or change the text.
+- `photo.text-low-contrast` (warning) flags lettering that blends into the rendered backdrop.
+- `photo.text-over-subject` and `photo.text-subject-gap` (warnings) flag poster lettering that
+  covers the estimated subject or leaves less than 4% of the shorter canvas edge as clearance.
+- `photo.text-outside-safe-area` and `photo.text-clipped` (warnings) distinguish lettering
+  inside the canvas margin from glyphs that extend past the canvas.
+- `photo.upscaled-photo` (warning) flags a photo enlarged beyond 1.5 times its source resolution.
+  `photo.severe-poster-crop` (warning) flags a poster crop that discards much of the source frame.
+- `photo.hard-edged-scrim` (warning) flags a visible, hard-edged rectangular backdrop behind type.
+- `photo.short-title-wrapped`, `photo.insufficient-title-growth` and `photo.weak-title-hierarchy`
+  (warnings) flag a short title split across lines, a title below its requested growth target,
+  and a title smaller than 1.5 times the largest supporting type, respectively.
