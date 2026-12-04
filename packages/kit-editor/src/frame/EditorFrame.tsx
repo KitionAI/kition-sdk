@@ -348,6 +348,22 @@ function groupsWidth(panel: HTMLElement) {
 }
 
 /**
+ * Has `observer` watch the panel and its groups, observing only elements it does not watch yet and
+ * unobserving those gone. Observing an element again (or anew after `disconnect`) makes the
+ * browser report it once more; a render while the browser delivers resizes (a store update in
+ * another observer's callback renders before the next callback) would then add a report the
+ * delivery cannot reach, which WebKit raises as "ResizeObserver loop completed with undelivered
+ * notifications".
+ */
+function watch(observer: ResizeObserver, watched: Set<Element>, panel: HTMLElement) {
+  const now = new Set<Element>([panel, ...groupElements(panel)])
+  for (const element of watched) if (!now.has(element)) observer.unobserve(element)
+  for (const element of now) if (!watched.has(element)) observer.observe(element)
+  watched.clear()
+  for (const element of now) watched.add(element)
+}
+
+/**
  * Classic's ribbon for the selected tab: its ribbon, or one built from its menu. It takes the
  * steps of `ribbonFitAt` while it overflows; once it fits, or every step is taken, `measure` hears
  * its width (the frame steps down only from the last step). A wider panel, or groups that change
@@ -363,9 +379,11 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
   const level = step.key === key ? step.level : 0
   const groups = step.key === key ? step.groups : []
   const fit = useMemo(() => ribbonFitAt(level, groups), [groups, level])
-  // What the ribbon measured when it last settled, and the observer that watches it change.
+  // What the ribbon measured when it last settled, the observer that watches it change, and the
+  // elements it watches.
   const settled = useRef({ width: 0, content: 0 })
   const watcher = useRef<ResizeObserver | null>(null)
+  const watched = useRef(new Set<Element>())
   useLayoutEffect(() => {
     const element = panel.current
     if (element) {
@@ -376,12 +394,7 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
         return
       }
       settled.current = { width: element.clientWidth, content: groupsWidth(element) }
-      const observer = watcher.current
-      if (observer) {
-        observer.disconnect()
-        observer.observe(element)
-        for (const group of groupElements(element)) observer.observe(group)
-      }
+      if (watcher.current) watch(watcher.current, watched.current, element)
     }
     measure(element)
   })
@@ -396,9 +409,10 @@ function CommandArea({ tab, nodes, panel, measure }: { tab: FrameTab; nodes: rea
       if (element.clientWidth > was.width + 1 || Math.abs(groupsWidth(element) - was.content) > 1) setStep((current) => ({ key, level: 0, groups: current.groups, fresh: current.fresh + 1 }))
     })
     watcher.current = observer
-    observer.observe(element)
+    watch(observer, watched.current, element)
     return () => {
       observer.disconnect()
+      watched.current.clear()
       watcher.current = null
     }
   }, [key, panel])

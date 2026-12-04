@@ -379,6 +379,17 @@ describe('EditorFrame tabs', () => {
     expect(watching()).toBe(before)
   })
 
+  it('watches the ribbon panel and its groups once across renders, so a render during a resize does not observe them again (WebKit ResizeObserver loop)', () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    render(frame(fakeEditor({ display: 'classic' })))
+    const watching = () => observers.filter(({ target }) => target.matches('.kui-ribbon-panel, [data-ribbon-group]')).length
+    const before = watching()
+    expect(before).toBeGreaterThan(1)
+    resizeFrame(1000)
+    resizeFrame(1100)
+    expect(watching()).toBe(before)
+  })
+
   it('hides tabs the bar cannot hold whole and lists them under More tabs, so no tab label is cut (U8)', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
     const INSERT: FrameTab = { id: 'insert', label: 'Insert', ribbon: <RibbonGroup label="Shapes"><RibbonButton label="Line" primary /></RibbonGroup> }
