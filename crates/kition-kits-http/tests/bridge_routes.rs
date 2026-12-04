@@ -57,3 +57,33 @@ async fn the_agent_reaches_the_window_with_the_file_open() {
     assert!(!kits.bridge().connected());
     assert!(kits.bridge().find("art/Logo.kvector").await.is_none());
 }
+
+#[tokio::test]
+async fn a_large_export_answer_reaches_the_agent() {
+    let kits = KitManager::new(None, Vec::new());
+    let app = app(&kits);
+    let (mut events, session) = bridge(&app).await;
+    // An uncompressed-looking PNG of a 1080 × 1440 poster: several megabytes once base64 encoded.
+    let data = "A".repeat(9 * 1024 * 1024);
+    let window = {
+        let app = app.clone();
+        let data = data.clone();
+        tokio::spawn(async move {
+            let listing = events.next().await;
+            let documents = json!({ "documents": [{ "path": "Poster.psd", "kit": "kit.photo", "dirty": false, "revision": 1 }] });
+            assert_eq!(post_bridge(&app, session, json!({ "jsonrpc": "2.0", "id": listing["id"], "result": documents })).await, StatusCode::OK);
+            let call = events.next().await;
+            let result = json!({ "completed": [{ "command": "file.export", "result": { "format": "png", "data": data } }], "saved": false });
+            assert_eq!(post_bridge(&app, session, json!({ "jsonrpc": "2.0", "id": call["id"], "result": result })).await, StatusCode::OK);
+            events
+        })
+    };
+    let live = kits.bridge().find("Poster.psd").await.unwrap_or_else(|| panic!("the window has it open"));
+    let ran = kits
+        .bridge()
+        .call(&live, "run", json!({ "steps": [{ "command": "file.export", "params": { "format": "png" } }], "save": false }))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(ran["completed"][0]["result"]["data"].as_str().map(str::len), Some(data.len()));
+    drop(window.await.unwrap());
+}

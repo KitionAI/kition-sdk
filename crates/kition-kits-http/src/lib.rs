@@ -98,7 +98,7 @@ pub fn router(state: KitsState) -> Router {
         .route("/kits/drafts/compare", get(compare_draft))
         .route("/kits/drafts/merge", post(merge_draft))
         .route("/kits/drafts/discard", post(discard_draft))
-        .route("/kits/bridge", get(bridge_stream).post(bridge_message))
+        .route("/kits/bridge", get(bridge_stream).post(bridge_message).layer(axum::extract::DefaultBodyLimit::max(MAX_BRIDGE_MESSAGE_BYTES)))
         .route("/kits/editors", get(list_editors))
         .route("/kits/editors/install", post(install_editor))
         .route("/kits/replicas", get(read_replica).put(write_replica).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE_BYTES)))
@@ -259,6 +259,9 @@ async fn outline(State(state): State<KitsState>, _caller: RequireToken, Query(qu
 
 /// The largest file an in-page editor may save in one request.
 const MAX_FILE_BYTES: usize = 2 << 30;
+/// An editor's answer carries exported files base64-encoded in JSON (a PNG of a poster is several
+/// megabytes), so the bridge takes larger messages than the 2 MiB default.
+const MAX_BRIDGE_MESSAGE_BYTES: usize = 1 << 30;
 
 #[derive(Deserialize)]
 struct WriteFileQuery {
