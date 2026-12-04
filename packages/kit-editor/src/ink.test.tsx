@@ -114,6 +114,47 @@ describe("ink controls", () => {
     expect(editor.run).toHaveBeenLastCalledWith("ink.eraser", {});
   });
 
+  it("put the pen in hand down with Select, or with the pen again", async () => {
+    const editor = fakeEditor({ tool: "select", color: "#000000", width: 2 });
+    await render(editor);
+    await click(byTestId("i-pen"));
+    expect(editor.run).toHaveBeenLastCalledWith("ink.pen", {});
+    expect(byTestId("i-pen")?.getAttribute("aria-pressed")).toBe("true");
+    await click(byTestId("i-pen"));
+    expect(editor.run).toHaveBeenLastCalledWith("ink.select", {});
+    expect(byTestId("i-pen")?.getAttribute("aria-pressed")).toBe("false");
+    expect(byTestId("i-select")?.getAttribute("aria-pressed")).toBe("true");
+    await click(byTestId("i-eraser"));
+    await click(byTestId("i-eraser"));
+    expect(editor.run).toHaveBeenLastCalledWith("ink.select", {});
+    expect(byTestId("i-select")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("put a pen the engine has no tool for down when Select is its select tool", async () => {
+    const editor = fakeEditor({ tool: "select", color: "#000000", width: 2 });
+    const select = vi.fn();
+    const tools = {
+      tools: [{ id: "select" }],
+      active: "select",
+      select,
+    } as unknown as KitTools;
+    await render(editor, tools);
+    await click(byTestId("i-pen"));
+    expect(editor.run).toHaveBeenLastCalledWith("ink.pen", {});
+    expect(byTestId("i-pen")?.getAttribute("aria-pressed")).toBe("true");
+    expect(byTestId("i-select")?.getAttribute("aria-pressed")).toBe("false");
+    await click(byTestId("i-select"));
+    expect(editor.run).toHaveBeenLastCalledWith("ink.select", {});
+    expect(select).toHaveBeenLastCalledWith("select");
+    expect(byTestId("i-pen")?.getAttribute("aria-pressed")).toBe("false");
+    expect(byTestId("i-select")?.getAttribute("aria-pressed")).toBe("true");
+    // The pen again puts it down too.
+    await click(byTestId("i-highlighter"));
+    await click(byTestId("i-highlighter"));
+    expect(editor.run).toHaveBeenLastCalledWith("ink.select", {});
+    expect(byTestId("i-select")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("switch an engine tool of the same id through the tools, and name the pens in Chinese", async () => {
     const editor = fakeEditor(
       { tool: "select", color: "#000000", width: 2 },

@@ -59,17 +59,24 @@ export function InkGroup({ testId = "ink" }: { testId?: string }) {
   }, [refresh, revision, tools?.active]);
   const engineTool = (tool: string) =>
     tools?.tools.some((item) => item.id === tool) ?? false;
-  const pick = async (tool: string) => {
-    if (engineTool(tool)) tools?.select(tool);
-    else await editor.run(`ink.${tool}`, {});
-    refresh();
-  };
   const current =
     tools &&
     engineTool(state?.tool ?? "select") &&
     tools.tools.some((item) => item.id === tools.active)
       ? tools.active
       : state?.tool;
+  const pick = async (tool: string) => {
+    // The tool in hand, clicked again, is put down: Select is in hand again.
+    const next = tool !== "select" && current === tool ? "select" : tool;
+    if (engineTool(next)) {
+      // A pen the engine has no tool for is the kit's own state, which the engine's tools do not
+      // change: `ink.select` puts it down first (Select in a kit whose only tool is its select).
+      if (state && state.tool !== next && !engineTool(state.tool))
+        await editor.run("ink.select", {});
+      tools?.select(next);
+    } else await editor.run(`ink.${next}`, {});
+    refresh();
+  };
   const pen = state && PENS.includes(state.tool) ? state.tool : null;
   const set = async (params: Record<string, unknown>) => {
     if (!pen) return;

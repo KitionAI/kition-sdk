@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The shared Draw controls (`InkGroup`) put the tool in hand down when it is clicked again, and
+  Select puts down a pen the engine has no tool for (`ink.select`) in a kit whose only engine
+  tool is its select tool.
+
 - Kit editors suggest an editable export name, accept named size presets, and submit the
   selected format's validated fields. The common editor smoke checks the name received by the host.
 
