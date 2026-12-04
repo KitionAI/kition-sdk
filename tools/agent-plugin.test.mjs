@@ -65,6 +65,8 @@ describe('kit skills', () => {
     expect(entry.length).toBeLessThan(6000)
     expect(entry).toContain('references/guide.md')
     expect(entry).toMatch(/poster/i)
+    for (const layout of ['band', 'full-bleed', 'minimal']) expect(entry).toContain(`\`${layout}\``)
+    expect(entry).toContain('{"command":"text.posterLayout","params":{"emphasis":1.25}}')
     expect(entry).toContain('present')
     expect(guide.length).toBeGreaterThan(entry.length)
     const example = '# Photo kit\n\nMake a cover.\n\n<!-- extended-guide -->\n\nFull editing reference.'
