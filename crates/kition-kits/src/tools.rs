@@ -3515,7 +3515,14 @@ async fn with_native_analyses(kits: &KitManager, kit: &KitDefinition, path: &str
                 request.insert("comp".to_owned(), comp.clone());
             }
         }
-        let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "footage.analyze", request).await else { continue };
+        let executed = match kits.execute(Caller::Agent, view.kit_id, &view.document_id, "footage.analyze", request).await {
+            Ok(executed) => executed,
+            Err(error) => {
+                // The editor then measures the footage itself, which can outlast the bridge timeout.
+                tracing::warn!(%footage, ?error, "native footage analysis failed; the editor will analyze the footage");
+                continue;
+            }
+        };
         if let Some(analysis) = executed.result.as_ref().and_then(|answer| answer.get("analysis")).cloned()
             && let Some(params) = step.get_mut("params").and_then(Value::as_object_mut)
         {
