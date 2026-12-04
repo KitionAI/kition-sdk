@@ -90,7 +90,7 @@ export { colourOf, personColor, PERSON_COLORS, type KitPeerPresenceInput, type K
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
 export type { KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
-export type { KitLinkRef, KitLinksPickParams, KitOpenErrorReason, KitOpenParams, KitOpenResult, KitPickedLink } from '@kition/kit-ui-protocol'
+export type { KitLink, KitLinkKind, KitLinkRef, KitLinksPickParams, KitOpenErrorReason, KitOpenParams, KitOpenResult, KitPickedLink } from '@kition/kit-ui-protocol'
 export { isOpenableUrl, linkPathFrom, openErrorReason, parseLinkRef, parseLinksPickParams, parseOpenParams, OPEN_ERROR_REASONS, OPEN_URL_SCHEMES } from '@kition/kit-ui-protocol'
 export type { KitFetchImageErrorReason, KitFetchImageResult, KitFetchImageType } from '@kition/kit-ui-protocol'
 export { FETCH_IMAGE_ERROR_REASONS, FETCH_IMAGE_TYPES, fetchImageErrorReason, isFetchableUrl } from '@kition/kit-ui-protocol'

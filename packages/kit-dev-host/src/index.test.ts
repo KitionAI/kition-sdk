@@ -178,6 +178,16 @@ describe('startDevHost', () => {
     expect(window.devHost.linkPicks).toHaveLength(3)
   })
 
+  it('keeps the links the document reported last (links/changed)', async () => {
+    page()
+    startDevHost({})
+    await window.devHost.open('films/Cut.kfilm', new ArrayBuffer(1))
+    expect(window.devHost.links()).toEqual([])
+    const { linksChanged } = mounted.calls[0]!.options.handlers
+    linksChanged!([{ id: 'item:8', kind: 'media', target: { path: '../clips/bars.mp4' } }])
+    expect(window.devHost.links()).toEqual([{ id: 'item:8', kind: 'media', target: { path: '../clips/bars.mp4' } }])
+  })
+
   it('resolves links from the document’s folder, by path or by name', () => {
     const files = new Set(['notes/Plan.md', 'notes/plan.png', 'Readme.md', 'pictures/a.png'])
     expect(resolveLink({ path: 'Plan.md' }, 'notes/Today.md', files)).toEqual({ path: 'notes/Plan.md', exists: true })

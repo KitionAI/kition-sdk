@@ -70,7 +70,7 @@
  * own (origin `save`, `agent`, ...); `restoreCheckpoint` restores one as the host's "restore this
  * version" does (`replica/restore`).
  */
-import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
+import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLink, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
 import type { LiveExport } from '@kition/kit-ui-protocol'
 import { DevCollaboration, type DevPeerLease } from './devCollaboration'
 import { checkNoPaths, type PathLeak } from './checkNoPaths'
@@ -176,6 +176,8 @@ export type DevHost = {
   connection: () => KitConnection | null
   /** The hashes of the assets the page's store keeps (`asset.put`); none with `?assets=0`. */
   assets: () => string[]
+  /** The links the open document reported last (`links/changed`, KitLinks LK4), checked. */
+  links: () => KitLink[]
   /**
    * Opens a file in the editor, alone: its stored replica is dropped (its checkpoints and view
    * state stay); `view` is where in it to show first (`document.view`).
@@ -400,6 +402,7 @@ export function startDevHost(options: DevHostOptions = {}) {
   const opens: DevOpen[] = []
   const linkPickAnswers: ScriptedLinkPick[] = []
   const linkPicks: KitLinksPickParams[] = []
+  let reportedLinks: KitLink[] = []
   const servesCheckpoints = options.checkpoints === true || search.get('checkpoints') === '1'
   const servesReplica = servesLive || servesCheckpoints || options.replica === true || search.get('replica') === '1'
   const servesViewState = options.viewState === true || search.get('view-state') === '1'
@@ -591,6 +594,10 @@ export function startDevHost(options: DevHostOptions = {}) {
             const [chosen] = await chooseFiles(files, { candidates: fitting, accept: params.accept, multiple: false, folder: folderOf(documentPath), purpose: params.purpose }, strings)
             return { path: chosen ?? null }
           },
+          // The document's links (`links/changed`, LK4): the dev host keeps the last report.
+          linksChanged: (links) => {
+            reportedLinks = links
+          },
           // Files to link, in place (UI-N2): mountKit makes them document-relative links.
           pickLinks: async (params) => {
             linkPicks.push(params)
@@ -767,6 +774,7 @@ export function startDevHost(options: DevHostOptions = {}) {
     lendRoot,
     connection: () => connection,
     assets: () => [...devAssets.keys()],
+    links: () => reportedLinks,
     open,
     reload,
     reopenChanged,
