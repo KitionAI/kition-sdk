@@ -64,6 +64,8 @@ impl InkTool {
 #[serde(default, rename_all = "camelCase")]
 pub struct InkStroke {
     pub tool: InkTool,
+    /// Left out when not set (the kit's current pen colour).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
     /// Points.
     pub width: f64,
@@ -355,6 +357,15 @@ pub fn parse_eraser(p: &Value, default_radius: f64) -> Result<EraserGesture, Dra
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// N2: a stroke without its own colour is written without `color`, never `null`.
+    #[test]
+    fn an_unset_colour_is_left_out() {
+        let s = InkStroke { width: 1.5, points: vec![[72.0, 144.0, 0.5]], ..Default::default() };
+        assert_eq!(serde_json::to_value(&s).unwrap(), json!({ "tool": "pen", "width": 1.5, "points": [[72.0, 144.0, 0.5]] }));
+        let back: InkStroke = serde_json::from_value(json!({ "tool": "pen", "width": 1.5, "points": [[72, 144, 0.5]] })).unwrap();
+        assert_eq!(back, s);
+    }
 
     fn line(x0: f64, y0: f64, x1: f64, y1: f64) -> InkStroke {
         InkStroke { width: 2.0, points: vec![[x0, y0, 0.5], [x1, y1, 0.5]], ..Default::default() }

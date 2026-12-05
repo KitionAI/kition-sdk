@@ -219,9 +219,12 @@ pub enum ColJc {
     Right,
 }
 
-/// A math node.
+/// A math node. Written as an object tagged by `t` (the node's kind in lower camel case), its
+/// members in lower camel case (`degHide`, `limLoc`, `colJc`); a member not set is left out. The
+/// tag is `t`, not `kind`, because `Frac` and `Script` have a member named `kind` (an exception to
+/// `KitModel` M28(c), stated in `KitDrawing`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "camelCase")]
+#[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum MNode {
     Run(MRun),
     /// `m:f`.
@@ -252,7 +255,7 @@ pub enum MNode {
     Nary {
         chr: char,
         /// `None`: Word's default (integrals take sub/sup limits, the rest under/over).
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         lim_loc: Option<LimLoc>,
         #[serde(default)]
         grow: bool,
@@ -268,10 +271,12 @@ pub enum MNode {
     },
     /// `m:d`: delimiters around elements separated by `sep`.
     Delim {
-        /// `None` = no delimiter.
+        /// `None` = no delimiter (left out).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         beg: Option<char>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<char>,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         sep: Option<char>,
         /// Delimiters grow to the content (Word's default).
         #[serde(default = "yes")]
@@ -807,6 +812,33 @@ mod tests {
         assert_eq!(parts.color, Some(Rgb(1, 2, 3)));
         assert_eq!(parts, hex);
         assert!(serde_json::to_string(&parts).unwrap().contains(r##""color":"#010203""##));
+    }
+
+    /// N1 and N2: members in lower camel case, a member not set left out, never `null`; the
+    /// node's kind is the tag `t`.
+    #[test]
+    fn nodes_are_written_in_camel_case_without_null() {
+        let nodes = vec![
+            MNode::Rad { deg: Vec::new(), deg_hide: true, e: vec![run("x")] },
+            MNode::Delim { beg: None, end: Some(')'), sep: None, grow: true, shp_match: true, elems: vec![vec![run("a")]] },
+            MNode::Nary { chr: '∑', lim_loc: None, grow: false, sub_hide: true, sup_hide: false, sub: Vec::new(), sup: Vec::new(), e: Vec::new() },
+            MNode::Matrix { rows: Vec::new(), col_jc: vec![ColJc::Left] },
+            MNode::Phant { show: true, zero_wid: true, zero_asc: false, zero_desc: false, e: Vec::new() },
+        ];
+        let json = serde_json::to_value(&nodes).unwrap();
+        assert_eq!(json[0], serde_json::json!({ "t": "rad", "deg": [], "degHide": true, "e": [{ "t": "run", "text": "x" }] }));
+        assert_eq!(
+            json[1],
+            serde_json::json!({ "t": "delim", "end": ")", "grow": true, "shpMatch": true, "elems": [[{ "t": "run", "text": "a" }]] })
+        );
+        assert_eq!(json[2]["subHide"], serde_json::json!(true));
+        assert!(json[2].get("limLoc").is_none());
+        assert_eq!(json[3]["colJc"], serde_json::json!(["left"]));
+        assert_eq!(json[4]["zeroWid"], serde_json::json!(true));
+        let text = json.to_string();
+        assert!(!text.contains("null") && !text.contains('_'), "{text}");
+        let back: Vec<MNode> = serde_json::from_value(json).unwrap();
+        assert_eq!(back, nodes);
     }
 
     #[test]

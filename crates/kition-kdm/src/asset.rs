@@ -2,9 +2,10 @@
 //! attachment) by the SHA-256 of the bytes (Kit UI protocol section 7k, `asset.put` and
 //! `asset.get`). A document never holds the bytes; it names them `kition-asset:<sha256>`.
 //!
-//! Every kit that stores such a reference stores it as an [`AssetRef`]:
-//! `{"asset":"kition-asset:<sha256>","mime":"image/png","name":"photo.png"}` (`name` only when
-//! the bytes came with a file name). The hash is 64 lower-case hexadecimal characters.
+//! Every kit that stores such a reference stores it as an [`AssetRef`] (`KitModel` M30):
+//! `{"asset":"kition-asset:<sha256>","mime":"image/png","name":"photo.png","size":48213}`
+//! (`name` only when the bytes came with a file name, `size` only when it is known). The hash is
+//! 64 lower-case hexadecimal characters. The `blob` field kind holds one.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +27,14 @@ pub fn asset_hash_of(reference: &str) -> Option<&str> {
     reference.strip_prefix(ASSET_REF_PREFIX).filter(|hash| is_asset_hash(hash))
 }
 
-/// A stored reference to an asset: its address, its MIME type, and the file name it came with.
+/// The SHA-256 of `bytes` as the host names assets: 64 lower-case hexadecimal characters.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A stored reference to an asset: its address, its MIME type, the file name it came with and
+/// its size.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetRef {
@@ -36,12 +44,29 @@ pub struct AssetRef {
     /// The name of the file the bytes came from, when one is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The size of the bytes, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
 
 impl AssetRef {
     /// The reference to the asset `hash` (64 lower-case hexadecimal characters) of type `mime`.
     pub fn new(hash: &str, mime: &str) -> AssetRef {
-        AssetRef { asset: asset_ref(hash), mime: mime.into(), name: None }
+        AssetRef { asset: asset_ref(hash), mime: mime.into(), name: None, size: None }
+    }
+    /// The reference to `bytes` of type `mime`: their SHA-256 and their size.
+    pub fn of_bytes(bytes: &[u8], mime: &str) -> AssetRef {
+        AssetRef { size: Some(bytes.len() as u64), ..AssetRef::new(&sha256_hex(bytes), mime) }
+    }
+    /// The reference with the file name the bytes came with.
+    pub fn with_name(mut self, name: &str) -> AssetRef {
+        self.name = Some(name.into());
+        self
+    }
+    /// The reference with the size of the bytes.
+    pub fn with_size(mut self, size: u64) -> AssetRef {
+        self.size = Some(size);
+        self
     }
     /// The hash the reference names, when its address is well formed.
     pub fn hash(&self) -> Option<&str> {
@@ -71,6 +96,11 @@ mod tests {
             r#"{"asset":"kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","mime":"image/png","name":"photo.png"}"#;
         assert_eq!(serde_json::to_string(&named).unwrap(), json);
         assert_eq!(serde_json::from_str::<AssetRef>(json).unwrap(), named);
+        let sized = AssetRef::of_bytes(b"test", "text/plain").with_name("t.txt");
+        let json = r#"{"asset":"kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","mime":"text/plain","name":"t.txt","size":4}"#;
+        assert_eq!(serde_json::to_string(&sized).unwrap(), json);
+        assert_eq!(serde_json::from_str::<AssetRef>(json).unwrap(), sized);
+        assert_eq!(AssetRef::new(HASH, "text/plain").with_size(4).size, Some(4));
         assert!(serde_json::from_str::<AssetRef>(r#"{"asset":"kition-asset:00"}"#).is_err(), "mime is required");
     }
 

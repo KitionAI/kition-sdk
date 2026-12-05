@@ -1,54 +1,97 @@
-//! T10: document properties.
+//! T10: document properties, as `KitCommon` CM-P1 stores them.
 
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
-/// A document's properties (File › Properties): the core properties, the company, and the custom
-/// properties. Text members left empty are left out. Times are W3CDTF (`2026-12-05T09:30:00Z`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+use serde::de::Error as _;
+use serde::ser::SerializeMap as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// A document's properties (`KitCommon` CM-P1): the `properties` register of a document's root
+/// object, and what `file.inspect` answers under `properties` (CM-P2). Every member is optional:
+/// a text member left empty, a `revision` of 0 and an empty `custom` are left out. Times are
+/// ISO 8601 UTC (`2026-12-05T09:30:00Z`).
+///
+/// What a file format types more finely than these members (OOXML's `filetime` beside `lpwstr`,
+/// a custom property that is a vector or a blob) is the kit's own kept member, not one of these.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DocProps {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub subject: String,
-    /// The author (`dc:creator`).
+    /// The author (OOXML `dc:creator`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub author: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub keywords: String,
-    /// The comments (`dc:description`).
+    /// The description or comments (OOXML `dc:description`).
     #[serde(skip_serializing_if = "String::is_empty")]
-    pub comments: String,
+    pub description: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub category: String,
-    /// The company (the extended properties' `Company`).
+    /// The company (OOXML's extended properties' `Company`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub company: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub created: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub modified: String,
+    /// Who saved the document last.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub last_modified_by: String,
-    /// The revision number (`cp:revision`); 0 when the document has none.
+    /// When the document was made, ISO 8601 UTC.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub created: String,
+    /// When the document was last saved, ISO 8601 UTC.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub modified: String,
+    /// The revision number; 0 when the document has none.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub revision: u32,
-    /// The custom properties, in the document's order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub custom: Vec<CustomProp>,
+    /// The custom properties, by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom: BTreeMap<String, PropValue>,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
 
-/// A custom document property: its name, its type, and its value as text. `kind` is the OOXML
-/// variant type (`lpwstr`, `i4`, `r8`, `bool`, `filetime`…), or `raw` when `value` is the
-/// property's XML content kept as read (vectors, blobs).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CustomProp {
-    pub name: String,
-    pub kind: String,
-    pub value: String,
+/// The value of a custom property: a string, a number, a boolean, or a date written
+/// `{"date":"2026-12-05T09:30:00Z"}` (ISO 8601 UTC).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropValue {
+    Text(String),
+    Number(f64),
+    Bool(bool),
+    /// ISO 8601 UTC.
+    Date(String),
+}
+
+impl Serialize for PropValue {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            PropValue::Text(text) => s.serialize_str(text),
+            PropValue::Number(n) => s.serialize_f64(*n),
+            PropValue::Bool(b) => s.serialize_bool(*b),
+            PropValue::Date(date) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("date", date)?;
+                m.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PropValue {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let shape = || D::Error::custom("a custom property is a string, a number, a boolean or {\"date\": \"<ISO 8601 UTC>\"}");
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(text) => Ok(PropValue::Text(text)),
+            serde_json::Value::Number(n) => n.as_f64().filter(|n| n.is_finite()).map(PropValue::Number).ok_or_else(shape),
+            serde_json::Value::Bool(b) => Ok(PropValue::Bool(b)),
+            serde_json::Value::Object(o) => match (o.len(), o.get("date")) {
+                (1, Some(serde_json::Value::String(date))) => Ok(PropValue::Date(date.clone())),
+                _ => Err(shape()),
+            },
+            _ => Err(shape()),
+        }
+    }
 }

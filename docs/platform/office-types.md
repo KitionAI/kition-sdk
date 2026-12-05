@@ -393,28 +393,35 @@ Every kit stores such a reference the same way, so the type is in `kition-kdm`, 
 | `asset` | string | required | `kition-asset:` and the SHA-256 of the bytes, 64 lower-case hexadecimal characters. |
 | `mime` | string | required | The bytes' MIME type. |
 | `name` | string | left out | The name of the file the bytes came from. |
+| `size` | integer | left out | The size of the bytes. |
 
-`ASSET_REF_PREFIX`, `is_asset_hash`, `asset_ref` and `asset_hash_of` build and check the address.
+`ASSET_REF_PREFIX`, `is_asset_hash`, `asset_ref`, `asset_hash_of` and `sha256_hex` build and check
+the address; `AssetRef::new(hash, mime)`, `AssetRef::of_bytes(bytes, mime)`, `with_name` and
+`with_size` build a reference.
 
 ```json
-{"asset":"kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","mime":"image/png","name":"photo.png"}
+{"asset":"kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","mime":"image/png","name":"photo.png","size":48213}
 ```
 
 ## 10. Document properties (`DocProps`)
 
-Text members left empty are left out. Times are W3CDTF (`2026-12-05T09:30:00Z`).
+The form of `KitCommon` CM-P1. Every member is optional; text members left empty, a `revision` of
+0 and an empty `custom` are left out. Times are ISO 8601 UTC (`2026-12-05T09:30:00Z`).
 
-| Member | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `title`, `subject`, `keywords`, `category` | string | `""` | The core properties of those names. |
-| `author` | string | `""` | The author (`dc:creator`). |
-| `comments` | string | `""` | The comments (`dc:description`). |
-| `company` | string | `""` | The company (extended properties). |
-| `created`, `modified` | string | `""` | When the document was made and last saved. |
-| `lastModifiedBy` | string | `""` | Who saved it last. |
-| `revision` | integer | 0 | The revision number. |
-| `custom` | array of `{name, kind, value}` | `[]` | Custom properties, in order. `kind` is the OOXML variant type (`lpwstr`, `i4`, `r8`, `bool`, `filetime`), or `raw` when `value` is the property's XML as read. |
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `title`, `subject`, `keywords`, `category` | string | The properties of those names. |
+| `author` | string | The author (OOXML `dc:creator`). |
+| `description` | string | The description or comments (OOXML `dc:description`). |
+| `company` | string | The company. |
+| `lastModifiedBy` | string | Who saved it last. |
+| `created`, `modified` | string | When the document was made and last saved. |
+| `revision` | integer | The revision number. |
+| `custom` | object | Custom properties by name. A value is a string, a number, a boolean, or `{"date": "<ISO 8601 UTC>"}` (`PropValue`). |
+
+What a file format types more finely (OOXML's `filetime` beside `lpwstr`, a vector or a blob) is the
+kit's own kept member.
 
 ```json
-{"title":"Q3 review","subject":"Sales","author":"Ada","keywords":"q3, sales","comments":"Draft","category":"Report","company":"Kition","created":"2026-12-01T09:00:00Z","modified":"2026-12-05T10:30:00Z","lastModifiedBy":"Grace","revision":3,"custom":[{"name":"Client","kind":"lpwstr","value":"Acme"}]}
+{"title":"Q3 review","subject":"Sales","author":"Ada","keywords":"q3, sales","description":"Draft","category":"Report","company":"Kition","lastModifiedBy":"Grace","created":"2026-12-01T09:00:00Z","modified":"2026-12-05T10:30:00Z","revision":3,"custom":{"Approved":true,"Budget":1250.5,"Client":"Acme","Due":{"date":"2026-12-15T00:00:00Z"}}}
 ```

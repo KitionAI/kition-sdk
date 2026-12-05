@@ -42,7 +42,7 @@ pub use fill::{CENTRE, Fill, Gradient, GradientPath, GradientStop, PatternFill};
 pub use geom::{CustomPath, Geom, PathShade};
 pub use line::{Compound, Dash, DashPreset, Line, LineCap, LineEnd, LineEndKind, LineEndSize, LineJoin, PenAlign};
 pub use picture::{Crop, KeptRel, NO_CROP, PictureAdjust, PictureFill, PictureMode, TileFlip};
-pub use props::{CustomProp, DocProps};
+pub use props::{DocProps, PropValue};
 pub use theme::{
     ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, SystemColor, Theme,
 };

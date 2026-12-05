@@ -382,17 +382,30 @@ fn t10_document_properties() {
             subject: "Sales".into(),
             author: "Ada".into(),
             keywords: "q3, sales".into(),
-            comments: "Draft".into(),
+            description: "Draft".into(),
             category: "Report".into(),
             company: "Kition".into(),
+            last_modified_by: "Grace".into(),
             created: "2026-12-01T09:00:00Z".into(),
             modified: "2026-12-05T10:30:00Z".into(),
-            last_modified_by: "Grace".into(),
             revision: 3,
-            custom: vec![CustomProp { name: "Client".into(), kind: "lpwstr".into(), value: "Acme".into() }],
+            custom: BTreeMap::from([
+                ("Approved".to_string(), PropValue::Bool(true)),
+                ("Client".to_string(), PropValue::Text("Acme".into())),
+                ("Due".to_string(), PropValue::Date("2026-12-15T00:00:00Z".into())),
+                ("Budget".to_string(), PropValue::Number(1250.5)),
+            ]),
         },
-        r#"{"title":"Q3 review","subject":"Sales","author":"Ada","keywords":"q3, sales","comments":"Draft","category":"Report","company":"Kition","created":"2026-12-01T09:00:00Z","modified":"2026-12-05T10:30:00Z","lastModifiedBy":"Grace","revision":3,"custom":[{"name":"Client","kind":"lpwstr","value":"Acme"}]}"#,
+        r#"{"title":"Q3 review","subject":"Sales","author":"Ada","keywords":"q3, sales","description":"Draft","category":"Report","company":"Kition","lastModifiedBy":"Grace","created":"2026-12-01T09:00:00Z","modified":"2026-12-05T10:30:00Z","revision":3,"custom":{"Approved":true,"Budget":1250.5,"Client":"Acme","Due":{"date":"2026-12-15T00:00:00Z"}}}"#,
     );
+    for bad in [
+        r#"{"custom":{"x":null}}"#,
+        r#"{"custom":{"x":[1]}}"#,
+        r#"{"custom":{"x":{"date":1}}}"#,
+        r#"{"custom":{"x":{"date":"d","kind":"filetime"}}}"#,
+    ] {
+        assert!(serde_json::from_str::<DocProps>(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]
