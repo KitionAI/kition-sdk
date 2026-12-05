@@ -17,7 +17,9 @@
 //! - [`edit`]: handles, hit testing and the gesture state machine (preview while dragging, one
 //!   operation on release, nothing on cancel);
 //! - [`display`]: what to paint for an object, as paths and paints for the kit's renderer;
-//! - [`chart`] and [`ink`]: charts (`KitDrawing` 1.1) and ink strokes (1.2).
+//! - [`chart`] and [`ink`]: charts (`KitDrawing` 1.1) and ink strokes (1.2);
+//! - [`stored`]: the values the kits store in their files (colours, fills, lines, effects,
+//!   themes, geometry, pictures, document properties), one JSON form for all three.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -34,6 +36,7 @@ pub mod model;
 pub mod ops;
 pub mod preset;
 pub mod smartart;
+pub mod stored;
 pub mod stroke;
 pub mod warp;
 pub mod xml;

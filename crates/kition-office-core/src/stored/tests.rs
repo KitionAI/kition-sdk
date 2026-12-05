@@ -1,0 +1,589 @@
+//! The stored format's specification: each value below is written as the JSON written out by
+//! hand next to it (`KitDrawing`'s description where it names a member, rules N1 to N3
+//! elsewhere; `docs/platform/office-types.md`), and that JSON reads back as the same value.
+
+use std::collections::BTreeMap;
+use std::fmt::Debug;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use super::*;
+use crate::model;
+use crate::preset::FillMode;
+
+/// `value` is written as exactly `json`, and `json` reads back as `value`.
+#[track_caller]
+fn same<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
+    let written = serde_json::to_string(value).unwrap();
+    assert_eq!(written, json);
+    assert!(!written.contains("null"), "N2: no null in {written}");
+    let read: T = serde_json::from_str(json).unwrap();
+    assert_eq!(&read, value);
+}
+
+/// What `drawing.describe` writes of `described` reads as the stored type `S` and is written
+/// back unchanged.
+#[track_caller]
+fn described_reads_as_stored<D: Serialize, S: Serialize + DeserializeOwned>(described: &D) {
+    let json = serde_json::to_string(described).unwrap();
+    let stored: S = serde_json::from_str(&json).unwrap();
+    assert_eq!(serde_json::to_string(&stored).unwrap(), json);
+}
+
+#[test]
+fn t1_colors() {
+    same(&Color::rgb(Rgb(0x15, 0x60, 0x82)), r##"{"rgb":"#156082"}"##);
+    same(
+        &Color::theme(SchemeSlot::Accent1).with(ColorMod::LumMod(75_000)).with(ColorMod::LumOff(25_000)),
+        r#"{"theme":"accent1","mods":[["lumMod",75000],["lumOff",25000]]}"#,
+    );
+    same(
+        &Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
+        r#"{"theme":"accent1","alpha":0.5,"mods":[["lumMod",75000]]}"#,
+    );
+    same(&Color::theme(SchemeSlot::FolHlink), r#"{"theme":"folHlink"}"#);
+    same(&Color::theme(SchemeSlot::PhClr), r#"{"theme":"phClr"}"#);
+    same(&Color::preset("red"), r#"{"preset":"red"}"#);
+    same(&Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##);
+    same(
+        &Color::rgb(Rgb(0xFF, 0, 0)).with(ColorMod::Comp).with(ColorMod::HueOff(-1_800_000)),
+        r##"{"rgb":"#FF0000","mods":[["comp",0],["hueOff",-1800000]]}"##,
+    );
+    assert_eq!(Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4).opacity(), 0.4);
+    assert_eq!(Color::rgb(Rgb(0, 0, 0)).opacity(), 1.0);
+}
+
+#[test]
+fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
+    for bad in [
+        r##"{"rgb":"#000000","theme":"accent1"}"##,
+        r#"{"system":"window"}"#,
+        r##"{"rgb":"#000000","last":"#000000"}"##,
+        r#"{}"#,
+        r#"{"theme":"accent9"}"#,
+        r#"{"theme":"dark1"}"#,
+        r#"null"#,
+        r##"{"rgb":"#000000","alpha":1.5}"##,
+        r##"{"rgb":"#000000","mods":[["alpha",50000]]}"##,
+        r##"{"rgb":"#000000","mods":[["lighten",50000]]}"##,
+        r##"{"rgb":"#000000","mods":[{"op":"lumMod","val":0.5}]}"##,
+    ] {
+        assert!(serde_json::from_str::<Color>(bad).is_err(), "{bad}");
+    }
+    for slot in SchemeSlot::ALL {
+        assert_eq!(SchemeSlot::parse(slot.name()), Some(slot));
+        assert_eq!(serde_json::to_string(&slot).unwrap(), format!("\"{}\"", slot.name()));
+    }
+}
+
+fn two_stops() -> Vec<GradientStop> {
+    vec![GradientStop { pos: 0.0, color: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)) }, GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Accent1) }]
+}
+
+#[test]
+fn t2_fills() {
+    same(&Fill::None, r#"{"none":true}"#);
+    same(&Fill::Group, r#"{"group":true}"#);
+    same(&Fill::Background, r#"{"background":true}"#);
+    same(&Fill::Solid(Color::theme(SchemeSlot::Accent2)), r#"{"color":{"theme":"accent2"}}"#);
+    same(
+        &Fill::Gradient(Gradient::linear(two_stops(), 90.0)),
+        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}"##,
+    );
+    same(
+        &Fill::Gradient(Gradient::along(two_stops(), GradientPath::Rect)),
+        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"rect"}}"##,
+    );
+    same(
+        &Fill::Gradient(Gradient {
+            focus: [0.0, 0.0, 1.0, 1.0],
+            tile_rect: Some([0.0, 0.0, -0.5, 0.0]),
+            rotate_with_shape: false,
+            ..Gradient::along(two_stops(), GradientPath::Circle)
+        }),
+        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0],"tileRect":[0.0,0.0,-0.5,0.0],"rotateWithShape":false}}"##,
+    );
+    same(&Fill::Gradient(Gradient { scaled: true, ..Gradient::linear(Vec::new(), 45.0) }), r#"{"gradient":{"stops":[],"angle":45.0,"scaled":true}}"#);
+    same(
+        &Fill::Pattern(PatternFill { preset: "dkDnDiag".into(), fg: Color::theme(SchemeSlot::Accent1), bg: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)) }),
+        r##"{"pattern":{"preset":"dkDnDiag","fg":{"theme":"accent1"},"bg":{"rgb":"#FFFFFF"}}}"##,
+    );
+    for bad in [r#"{}"#, r#"{"none":false}"#, r##"{"none":true,"color":{"rgb":"#000000"}}"##, r#"{"kind":"picture"}"#, r#""none""#] {
+        assert!(serde_json::from_str::<Fill>(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn t2_t8_picture_fills() {
+    same(&Fill::Picture(Box::new(PictureFill::new("7"))), r#"{"picture":{"media":"7"}}"#);
+    let full = PictureFill {
+        media: "7".into(),
+        crop: [0.1, 0.0, 0.1, 0.0],
+        mode: PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 0.5, sy: 0.5, flip: TileFlip::Xy, align: RectAlign::Ctr },
+        adjust: PictureAdjust { brightness: 0.2, contrast: -0.1, grayscale: true, alpha: 0.5, ..Default::default() },
+        rotate_with_shape: false,
+        ext: Some("<a:extLst/>".into()),
+        ext_rels: vec![KeptRel {
+            id: "rId3".into(),
+            rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image".into(),
+            media: "8".into(),
+            rels: Vec::new(),
+        }],
+    };
+    same(
+        &Fill::Picture(Box::new(full)),
+        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"xy","align":"ctr"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"alpha":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
+    );
+}
+
+#[test]
+fn t3_lines() {
+    same(&Line::default(), "{}");
+    same(&Line::none(), r#"{"none":true}"#);
+    same(
+        &Line::solid(Color::theme(SchemeSlot::Accent1).with(ColorMod::Shade(50_000)), 1.5),
+        r#"{"color":{"theme":"accent1","mods":[["shade",50000]]},"width":1.5}"#,
+    );
+    same(
+        &Line {
+            fill: Some(Fill::Gradient(Gradient::linear(Vec::new(), 0.0))),
+            width: Some(0.75),
+            dash: Some(Dash::Preset(DashPreset::SysDot)),
+            cap: Some(LineCap::Round),
+            join: Some(LineJoin::Miter),
+            compound: Some(Compound::Double),
+            head: Some(LineEnd { kind: LineEndKind::Triangle, w: LineEndSize::Lg, len: LineEndSize::Med }),
+            tail: Some(LineEnd { kind: LineEndKind::Oval, w: LineEndSize::Sm, len: LineEndSize::Sm }),
+            pen_align: Some(PenAlign::In),
+            miter_limit: Some(8.0),
+        },
+        r#"{"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"sysDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","w":"lg"},"tail":{"kind":"oval","w":"sm","len":"sm"},"penAlign":"in","miterLimit":8.0}"#,
+    );
+    same(&Line { dash: Some(Dash::Custom(vec![[4.0, 3.0], [1.0, 3.0]])), ..Default::default() }, r#"{"dash":[[4.0,3.0],[1.0,3.0]]}"#);
+    for bad in [
+        r##"{"none":true,"color":{"rgb":"#000000"}}"##,
+        r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
+        r#"{"fill":{"none":true}}"#,
+        r#"{"dash":"wavy"}"#,
+        r#"{"cap":"rnd"}"#,
+    ] {
+        assert!(serde_json::from_str::<Line>(bad).is_err(), "{bad}");
+    }
+    assert_eq!(Dash::Preset(DashPreset::DashDot).pattern(), vec![4.0, 3.0, 1.0, 3.0]);
+    for d in DashPreset::ALL {
+        assert_eq!(DashPreset::parse(d.name()), Some(d));
+        assert_eq!(serde_json::to_string(&d).unwrap(), format!("\"{}\"", d.name()));
+    }
+    let mut child = Line { width: Some(2.0), ..Default::default() };
+    child.inherit(&Line::solid(Color::theme(SchemeSlot::Tx1), 1.0));
+    assert_eq!(child, Line::solid(Color::theme(SchemeSlot::Tx1), 2.0));
+}
+
+#[test]
+fn t4_effects() {
+    same(&Effects::default(), "{}");
+    let black = Color::rgb(Rgb(0, 0, 0));
+    let effects = Effects {
+        shadow: Some(Shadow { blur: 6.0, distance: 3.0, angle: 90.0, rotate_with_shape: false, ..Shadow::new(black.clone().with_alpha(0.4)) }),
+        inner_shadow: Some(Shadow { blur: 2.0, ..Shadow::new(black.clone()) }),
+        glow: Some(Glow { color: Color::theme(SchemeSlot::Accent1).with_alpha(0.6), size: 5.0 }),
+        soft_edge: Some(2.5),
+        reflection: Some(Reflection { end_pos: 0.5, distance: 1.0, ..Default::default() }),
+        bevel: Some("circle".into()),
+        raw3d: None,
+    };
+    same(
+        &effects,
+        r##"{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":6.0,"distance":3.0,"angle":90.0,"rotateWithShape":false},"innerShadow":{"color":{"rgb":"#000000"},"blur":2.0,"distance":0.0,"angle":0.0},"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0},"softEdge":2.5,"reflection":{"endPos":0.5,"distance":1.0},"bevel":"circle"}"##,
+    );
+    same(
+        &Shadow { distance: 2.0, angle: 45.0, sy: 0.23, kx: -20.0, align: Some(RectAlign::Bl), ..Shadow::new(black) },
+        r##"{"color":{"rgb":"#000000"},"blur":0.0,"distance":2.0,"angle":45.0,"sy":0.23,"kx":-20.0,"align":"bl"}"##,
+    );
+    same(&Reflection::default(), "{}");
+    same(
+        &Reflection {
+            blur: 0.5,
+            start_alpha: 0.6,
+            start_pos: 0.1,
+            end_alpha: 0.2,
+            end_pos: 0.9,
+            distance: 4.0,
+            sx: 0.5,
+            sy: -0.5,
+            angle: 0.0,
+            fade_angle: 270.0,
+            kx: 10.0,
+            ky: -10.0,
+            align: RectAlign::Tl,
+            rotate_with_shape: true,
+        },
+        r#"{"blur":0.5,"startAlpha":0.6,"startPos":0.1,"endAlpha":0.2,"endPos":0.9,"distance":4.0,"sx":0.5,"sy":-0.5,"angle":0.0,"fadeAngle":270.0,"kx":10.0,"ky":-10.0,"align":"tl","rotateWithShape":true}"#,
+    );
+    same(&Effects { raw3d: Some("<a:sp3d/>".into()), ..Default::default() }, r#"{"raw3d":"<a:sp3d/>"}"#);
+}
+
+#[test]
+fn t5_themes() {
+    let ph = || Color::theme(SchemeSlot::PhClr);
+    let theme = Theme {
+        name: "Kition".into(),
+        colors: ColorScheme { name: "Kition".into(), ..Default::default() },
+        fonts: FontScheme {
+            name: "Kition".into(),
+            major: FontSet { latin: "Inter".into(), ea: "Noto Sans SC".into(), ..Default::default() },
+            minor: FontSet {
+                latin: "Inter".into(),
+                scripts: vec![ScriptFont { script: "Arab".into(), typeface: "Noto Naskh Arabic".into() }],
+                ..Default::default()
+            },
+        },
+        format: FormatScheme {
+            name: String::new(),
+            fills: vec![Fill::Solid(ph())],
+            lines: vec![Line::solid(ph(), 0.75)],
+            effects: vec![Effects::default()],
+            bg_fills: Vec::new(),
+        },
+        raw_extra: None,
+        system_colors: vec![SystemColor { slot: SchemeSlot::Dk1, name: "windowText".into(), last: Rgb(0, 0, 0) }],
+    };
+    same(
+        &theme,
+        r##"{"name":"Kition","colors":{"name":"Kition","dk1":"#000000","lt1":"#FFFFFF","dk2":"#1E2B3C","lt2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hlink":"#2E6FD8","folHlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","ea":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","typeface":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"phClr"}}],"lines":[{"color":{"theme":"phClr"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dk1","name":"windowText","last":"#000000"}]}"##,
+    );
+    assert_eq!(theme.system_color(SchemeSlot::Dk1).map(|c| c.name.as_str()), Some("windowText"));
+    assert_eq!(theme.fonts.minor.script("arab"), Some("Noto Naskh Arabic"));
+    same(
+        &Theme::default(),
+        r##"{"colors":{"dk1":"#000000","lt1":"#FFFFFF","dk2":"#1E2B3C","lt2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hlink":"#2E6FD8","folHlink":"#7A5BA6"},"fonts":{"major":{},"minor":{}}}"##,
+    );
+    // A colour left out takes the default scheme's.
+    let partial: ColorScheme = serde_json::from_str(r##"{"accent1":"#102030"}"##).unwrap();
+    assert_eq!(partial, ColorScheme { accent1: Rgb(0x10, 0x20, 0x30), ..Default::default() });
+}
+
+#[test]
+fn t5_colour_maps() {
+    same(&ColorMap::default(), "{}");
+    let dark = ColorMap { bg1: SchemeSlot::Dk1, tx1: SchemeSlot::Lt1, bg2: SchemeSlot::Dk2, tx2: SchemeSlot::Lt2, ..Default::default() };
+    same(&dark, r#"{"bg1":"dk1","tx1":"lt1","bg2":"dk2","tx2":"lt2"}"#);
+    assert_eq!(dark.map(SchemeSlot::Bg1), SchemeSlot::Dk1);
+    assert_eq!(dark.map(SchemeSlot::Accent3), SchemeSlot::Accent3);
+    assert_eq!(dark.map(SchemeSlot::Dk1), SchemeSlot::Dk1);
+    let scheme = ColorScheme::default();
+    assert_eq!(scheme.resolve(SchemeSlot::Tx1, &ColorMap::default(), None), Rgb(0, 0, 0));
+    assert_eq!(scheme.resolve(SchemeSlot::Tx1, &dark, None), Rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(scheme.resolve(SchemeSlot::PhClr, &dark, Some(Rgb(1, 2, 3))), Rgb(1, 2, 3));
+    for bad in [r#"{"dk1":"lt1"}"#, r#"{"phClr":"lt1"}"#, r#"{"bg1":"accent9"}"#, r#"{"bg1":null}"#] {
+        assert!(serde_json::from_str::<ColorMap>(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn t5_shape_styles() {
+    let accent = || Color::theme(SchemeSlot::Accent1);
+    same(
+        &ShapeStyle {
+            line_ref: StyleRef { idx: 2, color: accent().with(ColorMod::Shade(50_000)) },
+            fill_ref: StyleRef { idx: 1, color: accent() },
+            effect_ref: StyleRef { idx: 0, color: accent() },
+            font_ref: FontRef { idx: FontCollection::Minor, color: Some(Color::theme(SchemeSlot::Lt1)) },
+        },
+        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",50000]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}"#,
+    );
+    same(&FontRef { idx: FontCollection::None, color: None }, r#"{"idx":"none"}"#);
+}
+
+#[test]
+fn t6_frames() {
+    same(&Xfrm::new(72.0, 144.0, 216.0, 108.0), r#"{"x":72.0,"y":144.0,"w":216.0,"h":108.0}"#);
+    same(
+        &Xfrm { rot: 30.0, flip_h: true, flip_v: true, ..Xfrm::new(0.5, 0.0, 10.0, 20.0) },
+        r#"{"x":0.5,"y":0.0,"w":10.0,"h":20.0,"rot":30.0,"flipH":true,"flipV":true}"#,
+    );
+}
+
+#[test]
+fn t7_geometry() {
+    same(&Geom::default(), r#"{"preset":"rect","adjust":{}}"#);
+    same(
+        &Geom::Preset { preset: "roundRect".into(), adjust: BTreeMap::from([("adj".to_string(), 16667.0)]) },
+        r#"{"preset":"roundRect","adjust":{"adj":16667.0}}"#,
+    );
+    same(
+        &Geom::Custom {
+            paths: vec![
+                CustomPath::with_fill_mode(100.0, 50.0, "M 0 0 L 100 0 L 50 50 Z", FillMode::Norm, true),
+                CustomPath::with_fill_mode(100.0, 50.0, "M 0 0 L 100 50", FillMode::None, true),
+                CustomPath::with_fill_mode(100.0, 50.0, "M 0 0 L 100 50", FillMode::DarkenLess, false),
+            ],
+            source: Some("<a:custGeom/>".into()),
+        },
+        r#"{"paths":[{"w":100.0,"h":50.0,"d":"M 0 0 L 100 0 L 50 50 Z","filled":true,"stroked":true},{"w":100.0,"h":50.0,"d":"M 0 0 L 100 50","filled":false,"stroked":true},{"w":100.0,"h":50.0,"d":"M 0 0 L 100 50","filled":true,"stroked":false,"shade":"darkenLess"}],"source":"<a:custGeom/>"}"#,
+    );
+    for mode in [FillMode::Norm, FillMode::None, FillMode::Lighten, FillMode::LightenLess, FillMode::Darken, FillMode::DarkenLess] {
+        assert_eq!(CustomPath::with_fill_mode(1.0, 1.0, "M 0 0", mode, true).fill_mode(), mode);
+    }
+    // A guide left out takes the preset's default.
+    let g = Geom::Preset { preset: "rightArrow".into(), adjust: BTreeMap::from([("adj2".to_string(), 40000.0)]) };
+    let defaults = crate::preset::info("rightArrow").unwrap().defaults;
+    assert_eq!(g.adjust_values(), vec![defaults[0], 40000.0]);
+    assert_eq!(g.preset_name(), Some("rightArrow"));
+}
+
+#[test]
+fn t8_picture_adjustments() {
+    same(&PictureAdjust::default(), "{}");
+    same(
+        &PictureAdjust {
+            brightness: 0.1,
+            contrast: 0.2,
+            saturation: Some(0.0),
+            grayscale: true,
+            bi_level: Some(0.5),
+            duotone: Some([Color::theme(SchemeSlot::Tx1), Color::rgb(Rgb(0xFF, 0xFF, 0xFF))]),
+            clear_color: Some(Rgb(0xFF, 0x00, 0xFF)),
+            sharpen: -0.25,
+            alpha: 0.75,
+        },
+        r##"{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"tx1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"alpha":0.75}"##,
+    );
+    same(&PictureMode::default(), r#"{"kind":"stretch"}"#);
+    same(&PictureMode::Stretch { fill_rect: [0.1, 0.1, 0.1, 0.1] }, r#"{"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}"#);
+    same(&PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 1.0, sy: 1.0, flip: TileFlip::None, align: RectAlign::Tl }, r#"{"kind":"tile"}"#);
+    same(
+        &PictureMode::Tile { tx: 2.5, ty: -1.0, sx: 1.0, sy: 1.0, flip: TileFlip::Y, align: RectAlign::Br },
+        r#"{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"y","align":"br"}"#,
+    );
+}
+
+#[test]
+fn t10_document_properties() {
+    same(&DocProps::default(), "{}");
+    same(
+        &DocProps {
+            title: "Q3 review".into(),
+            subject: "Sales".into(),
+            author: "Ada".into(),
+            keywords: "q3, sales".into(),
+            comments: "Draft".into(),
+            category: "Report".into(),
+            company: "Kition".into(),
+            created: "2026-12-01T09:00:00Z".into(),
+            modified: "2026-12-05T10:30:00Z".into(),
+            last_modified_by: "Grace".into(),
+            revision: 3,
+            custom: vec![CustomProp { name: "Client".into(), kind: "lpwstr".into(), value: "Acme".into() }],
+        },
+        r#"{"title":"Q3 review","subject":"Sales","author":"Ada","keywords":"q3, sales","comments":"Draft","category":"Report","company":"Kition","created":"2026-12-01T09:00:00Z","modified":"2026-12-05T10:30:00Z","lastModifiedBy":"Grace","revision":3,"custom":[{"name":"Client","kind":"lpwstr","value":"Acme"}]}"#,
+    );
+}
+
+#[test]
+fn n2_members_left_out_read_as_their_defaults() {
+    assert_eq!(serde_json::from_str::<Line>("{}").unwrap(), Line::default());
+    assert_eq!(serde_json::from_str::<Effects>("{}").unwrap(), Effects::default());
+    assert_eq!(serde_json::from_str::<Reflection>("{}").unwrap(), Reflection::default());
+    assert_eq!(serde_json::from_str::<PictureAdjust>("{}").unwrap(), PictureAdjust::default());
+    assert_eq!(serde_json::from_str::<Theme>("{}").unwrap(), Theme::default());
+    assert_eq!(serde_json::from_str::<DocProps>("{}").unwrap(), DocProps::default());
+    assert_eq!(serde_json::from_str::<FontSet>("{}").unwrap(), FontSet::default());
+    assert_eq!(serde_json::from_str::<ColorMap>("{}").unwrap(), ColorMap::default());
+    let shadow: Shadow = serde_json::from_str(r#"{"color":{"theme":"tx1"},"blur":0.0,"distance":0.0,"angle":0.0}"#).unwrap();
+    assert_eq!(shadow, Shadow::new(Color::theme(SchemeSlot::Tx1)));
+    let end: LineEnd = serde_json::from_str(r#"{"kind":"arrow"}"#).unwrap();
+    assert_eq!(end, LineEnd { kind: LineEndKind::Arrow, w: LineEndSize::Med, len: LineEndSize::Med });
+    let geom: Geom = serde_json::from_str(r#"{"preset":"ellipse"}"#).unwrap();
+    assert_eq!(geom, Geom::preset("ellipse"));
+    let fill: Fill = serde_json::from_str(r#"{"gradient":{"stops":[]}}"#).unwrap();
+    assert_eq!(fill, Fill::Gradient(Gradient::linear(Vec::new(), 0.0)));
+    let fill: Fill = serde_json::from_str(r#"{"picture":{"media":"7"}}"#).unwrap();
+    assert_eq!(fill, Fill::Picture(Box::new(PictureFill::new("7"))));
+    assert!(serde_json::from_str::<Fill>(r#"{"color":null}"#).is_err());
+    assert!(serde_json::from_str::<PictureMode>(r#"{"kind":"Tile"}"#).is_err(), "N1: lower camel case");
+}
+
+#[test]
+fn n3_values_lie_on_the_grid() {
+    assert_eq!(quant::length(93.599_999_999_999_98), 93.6);
+    assert_eq!(quant::length(71.999_999_999_999_99), 72.0);
+    assert_eq!(quant::length(61.111), 776_110.0 / 12_700.0);
+    assert_eq!(quant::length_units(1.0), 12_700);
+    assert_eq!(quant::extent(-3.0), 0.0);
+    assert_eq!(quant::length(f64::NAN), 0.0);
+    assert_eq!(quant::length_units(1.0e30), quant::MAX_EMU);
+    assert_eq!(quant::angle(12.345_000_000_000_027), 12.345);
+    assert_eq!(quant::angle(-10.0), 350.0);
+    assert_eq!(quant::angle(360.0), 0.0);
+    assert_eq!(quant::angle_units(90.0), 5_400_000);
+    assert_eq!(quant::angle_offset(-10.0), -10.0);
+    assert_eq!(quant::angle_offset_units(-12.5), -750_000);
+    assert_eq!(quant::angle_offset(f64::INFINITY), 0.0);
+    assert_eq!(quant::fraction(0.967_919_921_875_000_1), 0.96792);
+    assert_eq!(quant::fraction(0.025_664_062_499_999_93), 0.02566);
+    assert_eq!(quant::fraction_units(0.75), 75_000);
+    assert_eq!(quant::fraction(f64::NAN), 0.0);
+    // Stored values are fixed points.
+    for v in [0.0, 1.0, 93.6, 72.0, 776_110.0 / 12_700.0] {
+        assert!(quant::is_length(v));
+        assert_eq!(quant::length(quant::length(v)), quant::length(v));
+    }
+    assert!(!quant::is_length(61.111));
+    assert_eq!(quant::angle(quant::angle(359.999_999_9)), quant::angle(359.999_999_9));
+    // Colour transforms: their values as a file writes them, their amounts in N3's units.
+    assert_eq!(ColorMod::from_amount("lumMod", 0.75), Some(ColorMod::LumMod(75_000)));
+    assert_eq!(ColorMod::from_amount("lumMod", 0.123_456), Some(ColorMod::LumMod(12_346)));
+    assert_eq!(ColorMod::from_amount("hueOff", 90.0), Some(ColorMod::HueOff(5_400_000)));
+    assert_eq!(ColorMod::from_amount("comp", 1.0), Some(ColorMod::Comp));
+    assert_eq!(ColorMod::from_amount("alpha", 0.5), None);
+    assert_eq!(ColorMod::named("bogus", 1), None);
+    assert_eq!(ColorMod::LumMod(75_000).amount(), 0.75);
+    assert_eq!(ColorMod::HueOff(-5_400_000).amount(), -90.0);
+    assert_eq!(ColorMod::Gray.value(), 0);
+    assert_eq!(Color::theme(SchemeSlot::Accent1).with_alpha(0.333_333).alpha, Some(0.33333));
+}
+
+#[test]
+fn described_values_read_as_stored_values_unchanged() {
+    let accent = model::Color { alpha: Some(0.5), mods: vec![("lumMod".into(), 75_000)], ..model::Color::theme("accent1") };
+    for c in [model::Color::rgb(Rgb(0x56, 0x45, 0xD4)), model::Color::theme("bg1"), accent.clone()] {
+        described_reads_as_stored::<_, Color>(&c);
+    }
+    let stops = vec![model::GradientStop { pos: 0.0, color: accent.clone() }, model::GradientStop { pos: 1.0, color: model::Color::theme("tx1") }];
+    for f in [
+        model::Fill::None,
+        model::Fill::Solid(accent.clone()),
+        model::Fill::Gradient(model::Gradient { stops: stops.clone(), angle: 45.0, path: None }),
+        model::Fill::Gradient(model::Gradient { stops, angle: 0.0, path: Some("shape".into()) }),
+    ] {
+        described_reads_as_stored::<_, Fill>(&f);
+    }
+    for s in [
+        model::Stroke::default(),
+        model::Stroke { none: true, ..Default::default() },
+        model::Stroke { color: Some(accent.clone()), width: Some(1.0), dash: Some("lgDashDot".into()), ..Default::default() },
+    ] {
+        described_reads_as_stored::<_, Line>(&s);
+    }
+    for e in [
+        model::Effects::default(),
+        model::Effects {
+            shadow: Some(model::Shadow { color: accent.clone(), blur: 4.0, distance: 3.0, angle: 45.0 }),
+            glow: Some(model::Glow { color: model::Color::rgb(Rgb(0xFF, 0xC0, 0)), size: 5.0 }),
+        },
+    ] {
+        described_reads_as_stored::<_, Effects>(&e);
+    }
+    for g in [
+        model::Geometry::preset("ellipse"),
+        model::Geometry::Preset { preset: "roundRect".into(), adjust: BTreeMap::from([("adj".to_string(), 25000.0)]) },
+        model::Geometry::Custom { paths: vec![model::CustomPath { w: 10.0, h: 10.0, d: "M 0 0 L 10 10".into(), filled: false, stroked: true }] },
+    ] {
+        described_reads_as_stored::<_, Geom>(&g);
+    }
+    described_reads_as_stored::<_, Xfrm>(&Xfrm { rot: 15.0, flip_v: true, ..Xfrm::new(1.0, 2.0, 3.0, 4.0) });
+    // The example of `KitDrawing` DR1, as `drawing.describe` writes it.
+    let example: model::DrawingObject = serde_json::from_value(serde_json::json!({
+        "frame": { "x": 72, "y": 144, "w": 216, "h": 108 },
+        "geometry": { "preset": "ellipse", "adjust": {} },
+        "fill": { "color": { "rgb": "#5645D4" } },
+        "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 75000]] }, "width": 1 }
+    }))
+    .unwrap();
+    described_reads_as_stored::<_, Xfrm>(&example.frame);
+    described_reads_as_stored::<_, Geom>(&example.geometry);
+    described_reads_as_stored::<_, Fill>(&example.fill.unwrap());
+    described_reads_as_stored::<_, Line>(&example.stroke.unwrap());
+}
+
+#[test]
+fn model_colours_convert_both_ways() {
+    let described = model::Color { alpha: Some(0.5), mods: vec![("lumMod".into(), 75_000)], ..model::Color::theme("accent1") };
+    let stored = Color::try_from(&described).unwrap();
+    assert_eq!(stored, Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)));
+    assert_eq!(model::Color::try_from(&stored).unwrap(), described);
+    // An `alpha` transform becomes the opacity.
+    let transform = model::Color { mods: vec![("alpha".into(), 40_000)], ..model::Color::rgb(Rgb(0, 0, 0)) };
+    assert_eq!(Color::try_from(&transform).unwrap(), Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4));
+    assert!(Color::try_from(&model::Color { alpha: Some(0.5), ..transform }).is_err());
+    assert!(Color::try_from(&model::Color::theme("accent9")).is_err());
+    assert!(Color::try_from(&model::Color { mods: vec![("glow".into(), 1)], ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert_eq!(model::Color::try_from(&Color::preset("red")).unwrap(), model::Color::rgb(Rgb(255, 0, 0)));
+    assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());
+    assert_eq!(model::Color::try_from(&Color::system("window", Rgb(0xFF, 0xFF, 0xFE))).unwrap(), model::Color::rgb(Rgb(0xFF, 0xFF, 0xFE)));
+    assert_eq!(model::Color::try_from(&Color::theme(SchemeSlot::PhClr)).unwrap(), model::Color::theme("phClr"));
+}
+
+#[test]
+fn model_fills_convert_both_ways() {
+    let solid = model::Fill::Solid(model::Color::theme("accent2"));
+    assert_eq!(Fill::try_from(&solid).unwrap(), Fill::Solid(Color::theme(SchemeSlot::Accent2)));
+    assert_eq!(model::Fill::try_from(&Fill::try_from(&solid).unwrap()).unwrap(), solid);
+    assert_eq!(Fill::try_from(&model::Fill::None).unwrap(), Fill::None);
+    let stops = vec![
+        model::GradientStop { pos: 0.0, color: model::Color::rgb(Rgb(0, 0, 0)) },
+        model::GradientStop { pos: 1.0, color: model::Color::theme("accent1") },
+    ];
+    let linear = model::Fill::Gradient(model::Gradient { stops: stops.clone(), angle: 45.0, path: None });
+    let Fill::Gradient(g) = Fill::try_from(&linear).unwrap() else { panic!("not a gradient") };
+    assert_eq!((g.angle, g.path), (45.0, None));
+    assert_eq!(g.stops[1].color, Color::theme(SchemeSlot::Accent1));
+    assert_eq!(model::Fill::try_from(&Fill::Gradient(g)).unwrap(), linear);
+    let radial = model::Fill::Gradient(model::Gradient { stops, angle: 0.0, path: Some("circle".into()) });
+    let Fill::Gradient(g) = Fill::try_from(&radial).unwrap() else { panic!("not a gradient") };
+    assert_eq!((g.path, g.focus), (Some(GradientPath::Circle), CENTRE));
+    assert_eq!(model::Fill::try_from(&Fill::Gradient(g)).unwrap(), radial);
+    assert!(Fill::try_from(&model::Fill::Other("picture".into())).is_err());
+    assert_eq!(model::Fill::try_from(&Fill::Picture(Box::new(PictureFill::new("7")))).unwrap(), model::Fill::Other("picture".into()));
+    assert_eq!(model::Fill::try_from(&Fill::Group).unwrap(), model::Fill::Other("group".into()));
+    assert_eq!(model::Fill::try_from(&Fill::Background).unwrap(), model::Fill::Other("background".into()));
+}
+
+#[test]
+fn model_strokes_convert_both_ways() {
+    let stroke = model::Stroke { none: false, color: Some(model::Color::rgb(Rgb(0x11, 0x22, 0x33))), width: Some(2.0), dash: Some("dash".into()) };
+    let line = Line::try_from(&stroke).unwrap();
+    assert_eq!(line, Line { dash: Some(Dash::Preset(DashPreset::Dash)), ..Line::solid(Color::rgb(Rgb(0x11, 0x22, 0x33)), 2.0) });
+    assert_eq!(model::Stroke::try_from(&line).unwrap(), stroke);
+    let none = model::Stroke { none: true, ..Default::default() };
+    assert_eq!(Line::try_from(&none).unwrap(), Line::none());
+    assert_eq!(model::Stroke::try_from(&Line::none()).unwrap(), none);
+    assert!(Line::try_from(&model::Stroke { dash: Some("wavy".into()), ..Default::default() }).is_err());
+    let custom = Line { dash: Some(Dash::Custom(vec![[2.0, 1.0]])), ..Default::default() };
+    assert_eq!(model::Stroke::try_from(&custom).unwrap(), model::Stroke::default());
+}
+
+#[test]
+fn model_effects_convert_both_ways() {
+    let described = model::Effects {
+        shadow: Some(model::Shadow { color: model::Color::rgb(Rgb(0, 0, 0)), blur: 4.0, distance: 3.0, angle: 45.0 }),
+        glow: Some(model::Glow { color: model::Color::theme("accent1"), size: 5.0 }),
+    };
+    let stored = Effects::try_from(&described).unwrap();
+    assert_eq!(
+        stored,
+        Effects {
+            shadow: Some(Shadow { blur: 4.0, distance: 3.0, angle: 45.0, ..Shadow::new(Color::rgb(Rgb(0, 0, 0))) }),
+            glow: Some(Glow { color: Color::theme(SchemeSlot::Accent1), size: 5.0 }),
+            ..Default::default()
+        }
+    );
+    assert_eq!(model::Effects::try_from(&stored).unwrap(), described);
+    let inner = Effects { inner_shadow: Some(Shadow::new(Color::rgb(Rgb(0, 0, 0)))), soft_edge: Some(2.0), ..Default::default() };
+    assert!(model::Effects::try_from(&inner).unwrap().is_empty());
+}
+
+#[test]
+fn model_geometry_converts_both_ways() {
+    let preset = model::Geometry::Preset { preset: "roundRect".into(), adjust: BTreeMap::from([("adj".to_string(), 25000.0)]) };
+    let geom = Geom::from(&preset);
+    assert_eq!(geom, Geom::Preset { preset: "roundRect".into(), adjust: BTreeMap::from([("adj".to_string(), 25000.0)]) });
+    assert_eq!(model::Geometry::from(&geom), preset);
+    let custom =
+        model::Geometry::Custom { paths: vec![model::CustomPath { w: 10.0, h: 10.0, d: "M 0 0 L 10 10".into(), filled: false, stroked: true }] };
+    let geom = Geom::from(&custom);
+    assert_eq!(geom, Geom::Custom { paths: vec![CustomPath::with_fill_mode(10.0, 10.0, "M 0 0 L 10 10", FillMode::None, true)], source: None });
+    assert_eq!(model::Geometry::from(&geom), custom);
+}

@@ -1,0 +1,19 @@
+format: 1
+id: sdk.office.stored-types/format
+feature: sdk.office.stored-types
+intent: >-
+  The values the Office kits store (colour, fill, line, effects, theme and colour map, frame, geometry, picture,
+  document properties) are each written as the exact JSON their format gives (camel-case keys, `kind` tags, no null,
+  points, degrees and fractions) and read back equal; members left out read as their defaults; stored values lie on
+  the file grid (whole EMU, 1/60,000 degree, 1/100,000); they convert to and from the drawing description; and an
+  asset reference is `{"asset":"kition-asset:<sha256>","mime",...}`.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "stored::tests::" }
+  - cargo-test: { package: kition-kdm, filter: "asset::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

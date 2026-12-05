@@ -2747,3 +2747,12 @@ features:
     paths: [crates/kition-kdm/src/replica/touched.rs, crates/kition-kdm/src/replica/live.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/store/op.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/historyAuthors.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts]
     cases: [sdk.editor.history-authors/batch-objects, sdk.editor.history-authors/version-outlines]
     since: "2026-12-01"
+
+  - id: sdk.office.stored-types
+    title: One stored JSON form for the values the Office kits share, and one asset reference for every kit
+    dimension: [conversion, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-office-core/src/stored/mod.rs, crates/kition-office-core/src/stored/quant.rs, crates/kition-office-core/src/stored/color.rs, crates/kition-office-core/src/stored/fill.rs, crates/kition-office-core/src/stored/line.rs, crates/kition-office-core/src/stored/effects.rs, crates/kition-office-core/src/stored/theme.rs, crates/kition-office-core/src/stored/geom.rs, crates/kition-office-core/src/stored/picture.rs, crates/kition-office-core/src/stored/props.rs, crates/kition-office-core/src/stored/convert.rs, crates/kition-office-core/src/stored/tests.rs, crates/kition-kdm/src/asset.rs, docs/platform/office-types.md]
+    cases: [sdk.office.stored-types/format]
+    since: "2026-12-05"
