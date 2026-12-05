@@ -115,7 +115,7 @@ Known gaps: [docs/gaps.md](docs/gaps.md). What's next: [docs/roadmap.md](docs/ro
 
 Build and test instructions are in [docs/development.md](docs/development.md). Read
 [CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a pull request, and ask questions in
-[Discussions](https://github.com/KitionAI/kition/discussions) or on [Discord](https://discord.gg/bFSjRDjVY).
+[Discussions](https://github.com/KitionAI/kition/discussions) or on [Discord](https://discord.gg/xKu4UZp3q8).
 
 {{family}}
 ## License
