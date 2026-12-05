@@ -43,7 +43,7 @@ pub use merge::{MergeAt, MergeConflict};
 pub use origin::{Origin, OriginKind, UndoScope};
 pub use replica::{DraftMerge, Replica, TreeEntry, UndoOutcome, UndoTouch, Version};
 pub use schema::{
-    Expand, FieldDef, FieldKind, KDM_VERSION, MarkDef, NumberLimits, ProjectedCommand, ReadOnlyWhen, Schema, StructuralConsequence, ToolIdDef,
-    TypeDef,
+    Expand, FieldDef, FieldKind, KDM_VERSION, MarkDef, NumberLimits, ProjectedCommand, ReadOnlyWhen, SHARED_TYPES, Schema, StructuralConsequence,
+    ToolIdDef, TypeDef, UNITS,
 };
 pub use tx::Tx;

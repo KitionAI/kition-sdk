@@ -220,3 +220,37 @@ fn a_kind_refusal_reads_as_english() {
     assert_eq!(schema.check_value("A", "i", &json!("x")).unwrap_err().to_string(), "field `i` of `A` expects an integer value");
     assert_eq!(schema.check_value("A", "n", &json!("x")).unwrap_err().to_string(), "field `n` of `A` expects a number value");
 }
+
+/// KitModel M31: `type`, `entries`, member descriptions and typed marks are read, refused when they
+/// name no shared type or unit, change no value's validity beyond numeric limits, and
+/// `undescribed` lists what has no described shape.
+#[test]
+fn json_map_and_mark_values_are_described() {
+    let schema = |fields: serde_json::Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": fields } } }).to_string()
+    };
+    let described = Schema::parse(&schema(json!({
+        "xfrm": { "kind": "json", "type": "office.Xfrm" },
+        "look": { "kind": "map", "entries": { "fill": { "type": "office.Fill" }, "dash": { "values": ["solid", "dash"], "optional": true, "default": "solid" } } },
+        "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0, "description": "The left margin." }, "kind": { "values": ["a", "b"] } } },
+        "body": { "kind": "text", "marks": { "link": { "expand": "none", "type": "kdm.Link" } } },
+        "raw": { "kind": "json" },
+        "cells": { "kind": "map" },
+        "plain": { "kind": "text", "marks": { "bold": { "expand": "after" } } }
+    })))
+    .unwrap();
+    assert_eq!(described.undescribed(), ["A.cells", "A.plain mark bold", "A.raw"]);
+    assert!(described.check_value("A", "margin", &json!({ "left": 2, "kind": "a" })).is_ok());
+    assert!(described.check_value("A", "margin", &json!({ "left": -1 })).is_err());
+    assert!(described.check_value("A", "xfrm", &json!({ "anything": true })).is_ok());
+    for bad in [
+        json!({ "x": { "kind": "json", "type": "office.Nope" } }),
+        json!({ "x": { "kind": "string", "type": "office.Color" } }),
+        json!({ "x": { "kind": "json", "entries": { "a": { "type": "office.Fill" } } } }),
+        json!({ "x": { "kind": "map", "entries": { "a": { "minimum": 0 } } } }),
+        json!({ "x": { "kind": "json", "members": { "a": { "unit": "emu" } } } }),
+        json!({ "x": { "kind": "text", "marks": { "m": { "expand": "none", "type": "Color" } } } }),
+    ] {
+        assert!(matches!(Schema::parse(&schema(bad.clone())), Err(KdmError::Schema(_))), "{bad}");
+    }
+}

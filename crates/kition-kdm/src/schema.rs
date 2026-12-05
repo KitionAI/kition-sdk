@@ -59,9 +59,17 @@ pub struct FieldDef {
     pub maximum: Option<serde_json::Number>,
     #[serde(default, rename = "multipleOf")]
     pub multiple_of: Option<serde_json::Number>,
-    /// Numeric limits at JSON paths (`a.b`, `a[]`, `a[].b`). Scalar leaves require numbers.
+    /// Numeric limits and descriptions at JSON paths (`a.b`, `a[]`, `a[].b`) of a `json` or `map`
+    /// value (M31). A member with limits, or with neither `type` nor `values`, requires a number.
     #[serde(default)]
     pub members: BTreeMap<String, NumberLimits>,
+    /// The shared type a `json` value, or every value of a `map`, has (M31): one of
+    /// [`SHARED_TYPES`]. Changes no stored representation and no value's validity.
+    #[serde(default, rename = "type")]
+    pub value_type: Option<String>,
+    /// The keys a `map` holds, each described as a member is (M31).
+    #[serde(default)]
+    pub entries: BTreeMap<String, NumberLimits>,
     #[serde(default)]
     pub of: Option<String>,
     #[serde(default)]
@@ -106,7 +114,9 @@ pub struct FieldDef {
     pub sample: Option<bool>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
+/// One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1), and what the
+/// member is. Only the limits are checked against values.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NumberLimits {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -117,7 +127,54 @@ pub struct NumberLimits {
     pub maximum: Option<serde_json::Number>,
     #[serde(default, rename = "multipleOf", skip_serializing_if = "Option::is_none")]
     pub multiple_of: Option<serde_json::Number>,
+    /// The shared type of the member's value, one of [`SHARED_TYPES`].
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub value_type: Option<String>,
+    /// The member's unit (M29), one of [`UNITS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// The words a member that is one of a fixed set takes (M28(b)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    /// The member may be left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
+    /// The value a member left out has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
+
+/// The shared type names a `type` annotation may give (M31): the KDM's own and those of the sets
+/// that define stored types (`KitDrawing` section 10, `KitCommon` CM-P1, `KitLinks` LR-S1).
+pub const SHARED_TYPES: &[&str] = &[
+    "kdm.AssetRef",
+    "kdm.CommentAnchor",
+    "kdm.Link",
+    "office.Color",
+    "office.ColorMap",
+    "office.Crop",
+    "office.DocProps",
+    "office.Effects",
+    "office.Fill",
+    "office.Geom",
+    "office.Glow",
+    "office.Gradient",
+    "office.InkStroke",
+    "office.Line",
+    "office.Math",
+    "office.Picture",
+    "office.PictureAdjust",
+    "office.Reflection",
+    "office.Shadow",
+    "office.ShapeStyle",
+    "office.Theme",
+    "office.Xfrm",
+];
+
+/// The units a `unit` annotation may give (M29, M31).
+pub const UNITS: &[&str] = &["pt", "deg", "ratio", "s", "px", "m"];
 
 /// How a person reads a field's value ([`FieldDef::display`]).
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -195,11 +252,14 @@ impl Expand {
     }
 }
 
-/// One mark a `text` field declares: `{ "expand": "after" | "before" | "both" | "none" }`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// One mark a `text` field declares: `{ "expand": "after" | "before" | "both" | "none", "type"? }`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkDef {
     pub expand: Expand,
+    /// The shared type of the mark's value (M31), one of [`SHARED_TYPES`].
+    #[serde(default, rename = "type")]
+    pub value_type: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -578,6 +638,9 @@ impl Schema {
                         return Err(KdmError::Schema(format!("`{ty}.{name}`: members require minimum <= maximum and positive multipleOf")));
                     }
                 }
+                if let Some(reason) = bad_description(field) {
+                    return Err(KdmError::Schema(format!("`{ty}.{name}`: {reason}")));
+                }
                 if name.starts_with('$') || name.starts_with('~') {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: names starting with `$` or `~` are reserved")));
                 }
@@ -697,6 +760,28 @@ impl Schema {
         self.types.values().any(|def| def.tool_id.is_some())
     }
 
+    /// The values whose shape the schema does not describe (M31), as `Type.field` (a `json` field
+    /// without `type` or `members`, a `map` field without `type`, `entries` or `members`) and
+    /// `Type.field mark key` (a mark without `type`), in order. A report, not an error: a kit's
+    /// schema is complete when it is empty.
+    pub fn undescribed(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (ty, def) in &self.types {
+            for (name, field) in &def.fields {
+                let described = field.value_type.is_some() || !field.members.is_empty() || !field.entries.is_empty();
+                if matches!(field.kind, FieldKind::Json | FieldKind::Map) && !described {
+                    out.push(format!("{ty}.{name}"));
+                }
+                for (key, mark) in &field.marks {
+                    if mark.value_type.is_none() {
+                        out.push(format!("{ty}.{name} mark {key}"));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Every mark key the schema declares with its expand: each key has one expand in a schema.
     pub fn mark_expands(&self) -> BTreeMap<&str, Expand> {
         let mut out = BTreeMap::new();
@@ -782,7 +867,14 @@ impl Schema {
 }
 
 impl NumberLimits {
+    /// Whether `value` meets the member's numeric limits. A member described by `type` or
+    /// `values` and without limits is not a number: any value meets it (M31 changes no value's
+    /// validity).
     pub fn accepts_value(&self, value: &Value) -> bool {
+        let limited = self.nullable || self.minimum.is_some() || self.maximum.is_some() || self.multiple_of.is_some();
+        if !limited && (self.value_type.is_some() || !self.values.is_empty()) {
+            return true;
+        }
         match value {
             Value::Array(_) | Value::Object(_) => true,
             Value::Null => self.nullable,
@@ -878,6 +970,44 @@ fn enum_refusal(values: &[String], value: &Value) -> String {
 
 /// Why `key` cannot name a mark, or `None` when it can. The engine reserves `:` in style keys, and
 /// a `__proto__` attribute is lost by the TypeScript engine's reads.
+/// What is wrong with a field's M31 descriptions: a `type` that is not a shared type, a `unit` not
+/// in [`UNITS`], an empty word in `values`, `type` on a field that is not `json` or `map`,
+/// `entries` on one that is not a `map`.
+fn bad_description(field: &FieldDef) -> Option<String> {
+    let shared = |name: &Option<String>| name.as_deref().is_none_or(|name| SHARED_TYPES.contains(&name));
+    if field.value_type.is_some() && !matches!(field.kind, FieldKind::Json | FieldKind::Map) {
+        return Some("only json and map fields take `type`".into());
+    }
+    if !field.entries.is_empty() && field.kind != FieldKind::Map {
+        return Some("only map fields take `entries`".into());
+    }
+    if !shared(&field.value_type) {
+        return Some(format!("`type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
+    }
+    for (key, member) in field.members.iter().chain(field.entries.iter()) {
+        if !shared(&member.value_type) {
+            return Some(format!("member `{key}`: `type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
+        }
+        if member.unit.as_deref().is_some_and(|unit| !UNITS.contains(&unit)) {
+            return Some(format!("member `{key}`: `unit` is one of {}", UNITS.join(", ")));
+        }
+        if member.values.iter().any(String::is_empty) {
+            return Some(format!("member `{key}`: `values` are words, not empty"));
+        }
+    }
+    for (key, entry) in &field.entries {
+        if entry.nullable || entry.minimum.is_some() || entry.maximum.is_some() || entry.multiple_of.is_some() {
+            return Some(format!("entry `{key}`: `entries` describe keys; numeric limits go in `members`"));
+        }
+    }
+    for (key, mark) in &field.marks {
+        if !shared(&mark.value_type) {
+            return Some(format!("mark `{key}`: `type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
+        }
+    }
+    None
+}
+
 fn bad_mark_key(key: &str) -> Option<&'static str> {
     if key.is_empty() {
         Some("a mark key is not empty")

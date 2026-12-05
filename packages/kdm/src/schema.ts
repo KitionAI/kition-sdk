@@ -25,7 +25,12 @@ export interface FieldDef {
   minimum?: number
   maximum?: number
   multipleOf?: number
-  members?: Record<string, { minimum?: number; maximum?: number; multipleOf?: number; nullable?: boolean }>
+  /** Numeric limits and descriptions at JSON paths of a `json` or `map` value (M31). */
+  members?: Record<string, MemberDef>
+  /** The shared type a `json` value, or every value of a `map`, has (M31): one of {@link SHARED_TYPES}. */
+  type?: string
+  /** The keys a `map` holds, each described as a member is (M31). */
+  entries?: Record<string, MemberDef>
   /** The type a ref, list, tree or typed owning map names. Typed map entries are object IDs. */
   of?: string
   /** The allowed values of an `enum` field. */
@@ -69,7 +74,52 @@ export type Expand = 'after' | 'before' | 'both' | 'none'
 /** One mark a `text` field declares. */
 export interface MarkDef {
   expand: Expand
+  /** The shared type of the mark's value (M31). */
+  type?: string
 }
+
+/** One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1) and what the member is. Only the limits are checked against values. */
+export interface MemberDef {
+  minimum?: number
+  maximum?: number
+  multipleOf?: number
+  nullable?: boolean
+  type?: string
+  unit?: string
+  values?: string[]
+  optional?: boolean
+  default?: JsonValue
+  description?: string
+}
+
+/** The shared type names a `type` annotation may give (M31); the same list as kition-kdm's `SHARED_TYPES`. */
+export const SHARED_TYPES: readonly string[] = [
+  'kdm.AssetRef',
+  'kdm.CommentAnchor',
+  'kdm.Link',
+  'office.Color',
+  'office.ColorMap',
+  'office.Crop',
+  'office.DocProps',
+  'office.Effects',
+  'office.Fill',
+  'office.Geom',
+  'office.Glow',
+  'office.Gradient',
+  'office.InkStroke',
+  'office.Line',
+  'office.Math',
+  'office.Picture',
+  'office.PictureAdjust',
+  'office.Reflection',
+  'office.Shadow',
+  'office.ShapeStyle',
+  'office.Theme',
+  'office.Xfrm',
+]
+
+/** The units a `unit` annotation may give (M29, M31). */
+export const UNITS: readonly string[] = ['pt', 'deg', 'ratio', 's', 'px', 'm']
 
 export interface TypeDef {
   fields: Record<string, FieldDef>
@@ -195,7 +245,7 @@ function onlyKeys(where: string, value: Record<string, unknown>, allowed: readon
 /** One field definition as written, checked for shape only. */
 function readField(where: string, raw: unknown): FieldDef {
   if (!isRecord(raw)) throw errors.schema(`${where}: a field definition is an object`)
-  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members'])
+  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries'])
   if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) throw errors.schema(`${where}: unknown kind \`${String(raw.kind)}\``)
   const field: FieldDef = { kind: raw.kind as FieldKind }
   if (raw.label !== undefined && raw.label !== null) {
@@ -214,16 +264,17 @@ function readField(where: string, raw: unknown): FieldDef {
     field.members = {}
     for (const [name, limits] of Object.entries(raw.members)) {
       if (name.split('.').some((segment) => !/^[^.[\]]+(?:\[\])*$/.test(segment))) throw errors.schema(`${where}: invalid member path ${name}`)
-      if (!isRecord(limits)) throw errors.schema(`${where}: member limits must be an object`)
-      onlyKeys(where, limits, ['minimum', 'maximum', 'multipleOf', 'nullable'])
-      const { nullable, ...numeric } = limits
-      if (nullable !== undefined && typeof nullable !== 'boolean') throw errors.schema(`${where}: nullable is a boolean`)
-      const parsed = readField(`${where}.${name}`, { kind: 'number', ...numeric })
-      const member: { minimum?: number; maximum?: number; multipleOf?: number; nullable?: boolean } = {}
-      if (nullable === true) member.nullable = true
-      for (const key of ['minimum', 'maximum', 'multipleOf'] as const) if (parsed[key] !== undefined) member[key] = parsed[key]
-      setKey(field.members, name, member)
+      setKey(field.members, name, readMember(`${where} member \`${name}\``, limits, true))
     }
+  }
+  if (raw.type !== undefined && raw.type !== null) {
+    if (!['json', 'map'].includes(field.kind)) throw errors.schema(`${where}: only json and map fields take \`type\``)
+    field.type = sharedType(where, raw.type)
+  }
+  if (raw.entries !== undefined) {
+    if (!isRecord(raw.entries) || field.kind !== 'map') throw errors.schema(`${where}: only map fields take \`entries\`, an object`)
+    field.entries = {}
+    for (const [key, entry] of Object.entries(raw.entries)) setKey(field.entries, key, readMember(`${where} entry \`${key}\``, entry, false))
   }
   if (raw.of !== undefined && raw.of !== null) {
     if (typeof raw.of !== 'string') throw errors.schema(`${where}: \`of\` is a type name`)
@@ -243,9 +294,11 @@ function readField(where: string, raw: unknown): FieldDef {
     for (const key of sortedKeys(raw.marks)) {
       const mark = raw.marks[key]
       if (!isRecord(mark)) throw errors.schema(`${where} mark \`${key}\`: a mark definition is an object`)
-      onlyKeys(`${where} mark \`${key}\``, mark, ['expand'])
+      onlyKeys(`${where} mark \`${key}\``, mark, ['expand', 'type'])
       if (typeof mark.expand !== 'string' || !EXPANDS.includes(mark.expand)) throw errors.schema(`${where} mark \`${key}\`: \`expand\` is after, before, both, or none`)
-      setKey(marks, key, { expand: mark.expand as Expand })
+      const def: MarkDef = { expand: mark.expand as Expand }
+      if (mark.type !== undefined && mark.type !== null) def.type = sharedType(`${where} mark \`${key}\``, mark.type)
+      setKey(marks, key, def)
     }
     field.marks = marks
   }
@@ -282,6 +335,66 @@ function readField(where: string, raw: unknown): FieldDef {
 }
 
 /** Why `key` cannot name a mark, or `null`: the engine reserves `:` in style keys, and a `__proto__` attribute is lost by reads. */
+/** A shared type name (M31), or a schema error. */
+function sharedType(where: string, name: unknown): string {
+  if (typeof name !== 'string' || !SHARED_TYPES.includes(name)) throw errors.schema(`${where}: \`type\` names no shared type (one of ${SHARED_TYPES.join(', ')})`)
+  return name
+}
+
+/** One member (`limits` true: numeric limits allowed) or one map entry, as written (M31). */
+function readMember(where: string, raw: unknown, limits: boolean): MemberDef {
+  if (!isRecord(raw)) throw errors.schema(`${where}: a member is an object`)
+  const numericKeys = ['minimum', 'maximum', 'multipleOf', 'nullable']
+  onlyKeys(where, raw, [...(limits ? numericKeys : []), 'type', 'unit', 'values', 'optional', 'default', 'description'])
+  const member: MemberDef = {}
+  if (limits) {
+    const { nullable, minimum, maximum, multipleOf } = raw
+    if (nullable !== undefined && typeof nullable !== 'boolean') throw errors.schema(`${where}: nullable is a boolean`)
+    const parsed = readField(where, { kind: 'number', minimum, maximum, multipleOf })
+    if (nullable === true) member.nullable = true
+    for (const key of ['minimum', 'maximum', 'multipleOf'] as const) if (parsed[key] !== undefined) member[key] = parsed[key]
+  }
+  if (raw.type !== undefined && raw.type !== null) member.type = sharedType(where, raw.type)
+  if (raw.unit !== undefined && raw.unit !== null) {
+    if (typeof raw.unit !== 'string' || !UNITS.includes(raw.unit)) throw errors.schema(`${where}: \`unit\` is one of ${UNITS.join(', ')}`)
+    member.unit = raw.unit
+  }
+  if (raw.values !== undefined) {
+    if (!Array.isArray(raw.values) || !raw.values.every((value) => typeof value === 'string' && value.length > 0)) throw errors.schema(`${where}: \`values\` is a list of words`)
+    member.values = [...raw.values]
+  }
+  if (raw.optional !== undefined) {
+    if (typeof raw.optional !== 'boolean') throw errors.schema(`${where}: \`optional\` is a boolean`)
+    if (raw.optional) member.optional = true
+  }
+  if (raw.default !== undefined) member.default = toJson(raw.default, (reason) => errors.schema(`${where}: default ${reason}`))
+  if (raw.description !== undefined && raw.description !== null) {
+    if (typeof raw.description !== 'string') throw errors.schema(`${where}: \`description\` is a string`)
+    member.description = raw.description
+  }
+  return member
+}
+
+/**
+ * The values whose shape `schema` does not describe (M31): `Type.field` for a `json` field
+ * without `type` or `members` and a `map` field without `type`, `entries` or `members`, and
+ * `Type.field mark key` for a mark without `type`. A report, not an error.
+ */
+export function undescribed(schema: Schema): string[] {
+  const out: string[] = []
+  for (const ty of sortedKeys(schema.types)) {
+    const fields = schema.types[ty]?.fields ?? {}
+    for (const name of sortedKeys(fields)) {
+      const field = fields[name]
+      if (!field) continue
+      const described = field.type !== undefined || Object.keys(field.members ?? {}).length > 0 || Object.keys(field.entries ?? {}).length > 0
+      if ((field.kind === 'json' || field.kind === 'map') && !described) out.push(`${ty}.${name}`)
+      for (const key of sortedKeys(field.marks ?? {})) if (field.marks?.[key]?.type === undefined) out.push(`${ty}.${name} mark ${key}`)
+    }
+  }
+  return out
+}
+
 function badMarkKey(key: string): string | null {
   if (key === '') return 'a mark key is not empty'
   if (key.startsWith('$')) return 'names starting with `$` are reserved'
@@ -563,6 +676,8 @@ export function checkedValue(schema: Schema, ty: string, field: string, value: u
   checkLimits(ty, field, json, def)
   if (def.members !== undefined && Object.keys(def.members).length > 0) {
     for (const [path, limits] of Object.entries(def.members)) for (const value of memberValues(json, path)) {
+      const limited = limits.nullable || limits.minimum !== undefined || limits.maximum !== undefined || limits.multipleOf !== undefined
+      if (!limited && (limits.type !== undefined || (limits.values ?? []).length > 0)) continue
       if (Array.isArray(value) || isRecord(value) || (value === null && limits.nullable)) continue
       if (typeof value !== 'number') throw errors.invalidValue(ty, field, 'bounded members require a number or an explicitly nullable null')
       checkLimits(ty, field, value, limits)

@@ -94,7 +94,7 @@ A kit on the KDM ships `model/schema.json`:
 
   `expand` is `after` (text typed right after the range takes the mark: bold,
   italic), `before`, `both`, or `none` (links, anchors); it is required, and
-  `expand` is the mark definition's only key. Only `text` fields take
+  the mark definition's only other key is `type` (M31). Only `text` fields take
   `marks`. A mark key is not empty, does not start with `$`, holds no `:`,
   and is not `__proto__`; one key has one `expand` across the whole schema.
   A schema that breaks any of these is refused.
@@ -172,8 +172,14 @@ A kit on the KDM ships `model/schema.json`:
   the same for the keys of a `map`, and a mark takes `type` beside `expand`.
   A name a schema gives in `type` that is not a shared type, a `unit` not in
   this list, or a `values` that is not a list of strings makes the schema
-  refused. These annotations change no stored representation and no value's
-  validity beyond the numeric limits of 1.1. `check-schema` (M6) reports
+  refused; so does `type` on a field that is not `json` or `map`, `entries`
+  on one that is not a `map`, and numeric limits in `entries` (they go in
+  `members`). These annotations change no stored representation and no
+  value's validity beyond the numeric limits of 1.1: a member described by
+  `type` or `values` and without limits is not required to be a number. The
+  shared type names are `kition_kdm::SHARED_TYPES` (`@kition/sdk/kdm`'s
+  `SHARED_TYPES`), the units `UNITS`; `Schema::undescribed` (`undescribed`)
+  lists what has no described shape. `check-schema` (M6) reports
   every `json` field, `map` field and mark without a described shape; a
   kit's schema is complete when there are none.
 

@@ -2784,6 +2784,15 @@ features:
     cases: [sdk.office.doc-id/package]
     since: "2026-12-05"
 
+  - id: sdk.model.described-values
+    title: Schemas describe the shape of json, map and mark values (KitModel M31)
+    dimension: [conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/schema.rs, crates/kition-kdm/examples/check-schema.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
+    cases: [sdk.model.described-values/schema]
+    since: "2026-12-05"
+
   - id: sdk.office.stored-types
     title: One stored JSON form for the values the Office kits share, and one asset reference for every kit
     dimension: [conversion, data-safety]

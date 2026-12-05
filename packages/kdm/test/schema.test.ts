@@ -6,7 +6,7 @@ import { canonicalText, formatNumber } from '../src/canonical'
 import { KdmError } from '../src/errors'
 import { newDocId, newObjectId, uuidFromBytes, uuidToBytes } from '../src/ids'
 import { agent, decodeOrigin, encodeOrigin, person, system, type OriginKind } from '../src/origin'
-import { checkValue, parseSchema } from '../src/schema'
+import { checkValue, parseSchema, undescribed } from '../src/schema'
 
 const testSchema = () =>
   parseSchema(readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8'))
@@ -24,6 +24,37 @@ const reason = (run: () => unknown): string | undefined => {
 const withField = (def: string) => `{"kdm":1,"kit":"k","schemaVersion":1,"root":"A","types":{"A":{"fields":{"f":${def}}}}}`
 
 describe('schema', () => {
+  it('describes json, map and mark values without changing their validity (M31)', () => {
+    const schema = (fields: object) => ({ kdm: 1, kit: 'kit.t', schemaVersion: 1, root: 'A', types: { A: { fields } } })
+    const described = parseSchema(
+      schema({
+        xfrm: { kind: 'json', type: 'office.Xfrm' },
+        look: { kind: 'map', entries: { fill: { type: 'office.Fill' }, dash: { values: ['solid', 'dash'], optional: true, default: 'solid' } } },
+        margin: { kind: 'json', members: { left: { unit: 'pt', minimum: 0, description: 'The left margin.' }, kind: { values: ['a', 'b'] } } },
+        body: { kind: 'text', marks: { link: { expand: 'none', type: 'kdm.Link' } } },
+        raw: { kind: 'json' },
+        cells: { kind: 'map' },
+        plain: { kind: 'text', marks: { bold: { expand: 'after' } } },
+      }),
+    )
+    expect(undescribed(described)).toEqual(['A.cells', 'A.plain mark bold', 'A.raw'])
+    expect(described.types.A?.fields.look?.entries?.dash).toEqual({ values: ['solid', 'dash'], optional: true, default: 'solid' })
+    // A described member that is a word is not a number; a limited one still is.
+    expect(() => checkValue(described, 'A', 'margin', { left: 2, kind: 'a' })).not.toThrow()
+    expect(() => checkValue(described, 'A', 'margin', { left: -1 })).toThrow(KdmError)
+    expect(() => checkValue(described, 'A', 'xfrm', { anything: true })).not.toThrow()
+    for (const bad of [
+      { x: { kind: 'json', type: 'office.Nope' } },
+      { x: { kind: 'string', type: 'office.Color' } },
+      { x: { kind: 'json', entries: { a: { type: 'office.Fill' } } } },
+      { x: { kind: 'map', entries: { a: { minimum: 0 } } } },
+      { x: { kind: 'json', members: { a: { unit: 'emu' } } } },
+      { x: { kind: 'text', marks: { m: { expand: 'none', type: 'Color' } } } },
+    ]) {
+      expect(() => parseSchema(schema(bad)), JSON.stringify(bad)).toThrow(KdmError)
+    }
+  })
+
   it('requires position paths for move consequences', () => {
     for (const [path, valid] of [['address.container',true],['address',true],['name',false],['missing',false],['address.',false]]) {
       const value = {kdm:1,kit:'k',schemaVersion:1,root:'A',types:{A:{fields:{address:{kind:'json',position:true},name:{kind:'string'}},moveConsequences:[path]}}}

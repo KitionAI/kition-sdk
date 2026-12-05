@@ -1,0 +1,17 @@
+format: 1
+id: sdk.model.described-values/schema
+feature: sdk.model.described-values
+intent: >-
+  A schema may describe the shape of its `json`, `map` and mark values (KitModel M31: `type` naming a shared type,
+  `entries`, member `unit`, `values`, `optional`, `default`, `description`); a description naming no shared type or
+  unit is refused, descriptions change no value's validity beyond numeric limits, and every value without one is
+  reported.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 1c (M31), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: schema, filter: json_map_and_mark_values_are_described }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"
