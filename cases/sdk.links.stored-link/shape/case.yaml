@@ -1,0 +1,15 @@
+format: 1
+id: sdk.links.stored-link/shape
+feature: sdk.links.stored-link
+intent: >-
+  A link a kit stores in a KDM object (KitLinks LR-S1) is written as `{"kind","target","view"?}` in the shape of the
+  link index, with members not set left out, and reads back equal, so every kit stores a link one way.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 1c, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: "link::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

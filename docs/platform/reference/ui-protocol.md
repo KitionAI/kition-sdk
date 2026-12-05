@@ -595,7 +595,7 @@ and saves the file alone. `replica/info` and narrower
 `snapshot`, `blobs`, `version`, `since`, and `changes` are `ArrayBuffer`s in
 the KDM's encodings; `blobs` is the engine's blob bundle and `fileStamp` a
 version stamp as `host/stamp` answers it. A `snapshot` is the document's
-state with its version ([data model](../data-model.md) section 7.4, rules C2 and C10): opaque
+state with its version ([`KitModel`, "Content encoding"](../sets/model.md#content-encoding), rules C2 and C10): opaque
 bytes to the host, which stores them whole. A `version` is 0 bytes (the empty version) or 24
 bytes, the replica's line of changes and its position on it; equal versions are equal bytes.
 `since` may be empty (every change: the kit answers a snapshot).

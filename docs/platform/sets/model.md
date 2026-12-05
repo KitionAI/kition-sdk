@@ -22,7 +22,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be read as desc
 | --- | --- |
 | `KitModel 1.0` | The schema, identity, transactions and origins, per-replica undo, exchange, snapshots, schema evolution, comments |
 | `KitModel 1.1` | Undo scopes (M12a): on one replica, a person's undo and an agent's undo each take back only their own steps |
-| `KitModel 1.2` | Files (M25 to M27), asset references (M30) |
+| `KitModel 1.2` | The content encoding (C1 to C16, moved here from the data model, unchanged), files (M25 to M27), stored values (M28, M29), asset references (M30), described `json` values (M31) |
 
 ## Three kinds of change
 
@@ -152,6 +152,73 @@ A kit on the KDM ships `model/schema.json`:
   `is_asset_ref_value`) and `@kition/sdk/kdm` (`AssetRef`, `isAssetRef`,
   `assetRefOf`) implement it; `@kition/sdk/editor`'s `putAssetRef` keeps
   bytes in the host's store (Kit UI protocol section 7k) and answers one.
+- **M31** *(1.2)* Described values. A `json` field, a `map` field and a mark
+  MAY declare the shape of their value, so a schema says what a file holds
+  without reading the kit's code:
+
+  ```json
+  "xfrm":   { "kind": "json", "type": "office.Xfrm" },
+  "look":   { "kind": "map",  "entries": { "fill": { "type": "office.Fill" }, "line": { "type": "office.Line" } } },
+  "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0 }, "top": { "unit": "pt", "minimum": 0 } } }
+  ```
+
+  `type` names a shared type: `kdm.AssetRef` (M30), `kdm.CommentAnchor`
+  (M23), `kdm.Link` ([`KitLinks`](links.md) LR-S1), or a type of a set the
+  kit declares (`office.Color`, `office.Fill`, ... from
+  [`KitDrawing`](drawing.md)). `members` (since 1.1, for numeric limits)
+  lists an object's members; a member also takes `type`, `unit` (`pt`,
+  `deg`, `ratio`, `s`, `px`, `m`, M29), `values` (the words of an enumerated
+  member, M28(b)), `optional`, `default` and `description`. `entries` does
+  the same for the keys of a `map`, and a mark takes `type` beside `expand`.
+  A name a schema gives in `type` that is not a shared type, a `unit` not in
+  this list, or a `values` that is not a list of strings makes the schema
+  refused. These annotations change no stored representation and no value's
+  validity beyond the numeric limits of 1.1. `check-schema` (M6) reports
+  every `json` field, `map` field and mark without a described shape; a
+  kit's schema is complete when there are none.
+
+## Stored values
+
+The content encoding fixes how an object table is written. These rules fix
+the JSON inside a `json` register, a `map` value and a mark value, in every
+kit. A set that defines a type (such as [`KitDrawing`](drawing.md)) states
+where its type departs from them; a kit lists its own departures in its
+format page.
+
+- **M28** *(1.2)* Value form.
+  - (a) Member names are lower camel case (`flipH`, `lineSpacing`).
+  - (b) A value that is one of a fixed set of words is a lower camel case
+    string (`"moveAndSize"`, `"thickThin"`).
+  - (c) A value that is one of several shapes is an object told apart by a
+    `kind` member naming the shape (`{"kind":"tile","sx":0.5}`), or, where
+    the set that defines the type says so, by the one member that names its
+    shape (`{"color":{…}}`, `{"gradient":{…}}`, `{"none":true}`). A shape
+    without members is `{"kind":"none"}` or `{"none":true}` accordingly.
+  - (d) A member that is not set is left out. `null` is never written; a
+    reader takes a missing member as not set. A member that holds its default
+    is left out where the type's definition says so, so that one state has
+    one encoding.
+  - (e) A fixed-length tuple of numbers of one meaning MAY be an array
+    (`[left, top, right, bottom]`); its order is stated where it is defined.
+    Anything else is an object.
+- **M29** *(1.2)* Units. A length is a number in points (1/72 inch). An angle
+  is a number in degrees, clockwise, in a space whose y axis points down. A
+  ratio (an opacity, a position along a gradient, a crop, the amount of a
+  colour transform, a scale) is a fraction, 1 being 100%. A time is seconds,
+  or an ISO 8601 UTC string for a date. A colour as text is `#RRGGBB`. A kit
+  whose domain has another natural unit (the pixels of a bitmap, the metres
+  of a 3-D scene, a spreadsheet's column width in characters) uses it only
+  for the values of that domain and states it in its format page; it MUST
+  NOT use a file format's internal units (EMU, twips, half-points, 1/60,000
+  degree, 1/1,000 percent) in a stored value, except where the set that
+  defines a value says so (`KitDrawing`'s preset geometry `adjust` values
+  are DrawingML guide values).
+
+  A kit converts at the boundary of an interchange format and rounds a
+  stored number to the precision that format holds (for OOXML: whole EMU for
+  a length, 1/60,000 degree for an angle, 1/100,000 for a ratio;
+  `kition_office_core::stored::quant`), so a value read from a file and
+  written back is the same number.
 
 ## Identity
 
@@ -297,7 +364,7 @@ A kit on the KDM ships `model/schema.json`:
   `load` opens content or a snapshot.
 - **M16b** A person's file holds no history. A kit whose file embeds its
   model MUST write `content_snapshot()` into the file (`content.json`, data
-  model section 7.4), and MUST NOT write `snapshot()` there. The content
+  model, "Content encoding" below), and MUST NOT write `snapshot()` there. The content
   holds the state alone: no version, lineage, actor, origin or time, so a
   document saved again unchanged is the same bytes, and two people who save
   the same state write the same bytes. It loads as the same document (same
@@ -413,6 +480,49 @@ A kit on the KDM ships `model/schema.json`:
   re-import of the kit's fixture corpus) includes fixtures with such
   content and requires it to survive.
 
+## Content encoding
+
+What a kit writes into a person's file is `content.json`: the document's state in one deterministic
+JSON encoding (plan 2026-11-24, plain model, section 2). It is the one part of the KDM that cannot
+change after the first public release, so every rule below is a test
+(`crates/kition-kdm/tests/content.rs`, through `Replica::load`, `Replica::content_snapshot` and
+`Replica::snapshot`) and the canonical fixtures under `crates/kition-kdm/tests/fixtures/content/`
+are its bytes: each fixture loads and saves to itself. Only Rust writes it, with one writer
+(`Replica::content_snapshot`, `Replica::snapshot`) and one reader (`Replica::load`); other
+implementations read it.
+
+```text
+{"kdm":1,"kit":"kit.board","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":1,"objects":{
+"0193a5c4-0000-7000-8000-0000000000a1":{"$type":"Board","outline":[[0,"0193a5c4-0000-7000-8000-0000000000b2"]],"pages":["0193a5c4-0000-7000-8000-0000000000b2"],"title":"Q4"},
+"0193a5c4-0000-7000-8000-0000000000b2":{"$type":"Page","body":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}],"name":"Page 1"}
+}}
+```
+
+| # | Rule |
+| --- | --- |
+| C1 | UTF-8 without a byte order mark. Lines end with `\n`, the last line too. |
+| C2 | The first line is the header: `kdm` (1), `kit`, `docId`, then, in a snapshot only, `version` as `{"lineage":"<uuid>","seq":<n>}` (with `"authorSchemaVersion":<n>` after `seq` when the replica knows the newest schema version a change was written under, rule M5a), then `schemaVersion` (the minimum schema version, rule M20), then `"objects":{`, in this order. |
+| C3 | Then one line per object, `"<id>":{...}`, with a `,` after each but the last, ids in ascending order of their UTF-8 bytes; then the line `}}`. A document without objects is the header and `}}`. There is no other whitespace. |
+| C4 | Inside an object, at every depth, keys are in ascending order of their UTF-8 bytes (not UTF-16 code units: U+FF5A sorts before U+1F600). `$type` holds the object's type. |
+| C5 | A field holding `null`, an empty text, an empty list, an empty map or an empty tree is left out; reading, a field left out is empty (`null` for a register). A register holding `""`, `[]`, `{}`, `0` or `false` is written. A map holds no `null`: setting a key to `null` deletes it, so one state has one encoding. |
+| C6 | A number that is whole and within ±2^53 is an integer (`-0` is `0`, `5.0` is `5`). An integer beyond ±2^53 is refused. Any other number is written in its shortest round-trip digits (the fewest decimal digits that read back as the same double), laid out by where its decimal point falls, with `p` such that the value is `0.<digits> × 10^p` and `n` digits: when `0 <= p - n` and `p <= 16`, the digits, `p - n` zeros and `.0` (`9007199254740994.0`); else when `0 < p <= 16`, the digits with a decimal point after the `p`-th (`123456789.125`); else when `-5 < p <= 0`, `0.`, `-p` zeros and the digits (`0.1`, `0.0001`, `0.00001`; `1e-6` is past it); else the first digit, `.` and the rest when there is a rest, `e` and `p - 1` without `+` (`1e21`, `1e16`, `1.5e-7`, `5e-324`, `1.7976931348623157e308`). The layout is the KDM's own, not a JSON library's (whose output may change between its versions). |
+| C7 | In strings only `"`, `\` and U+0000 to U+001F are escaped: `\b`, `\f`, `\n`, `\r`, `\t`, the others `\u00xx` in lower case. Every other character is written as itself (`/`, U+007F, U+2028, characters outside the BMP). |
+| C8 | Each field's form depends on the state alone, never on the schema that writes it. A text is a string when no run carries a mark, else its runs, `[{"attributes":{...},"insert":"..."}]`, `attributes` left out of a run without marks, adjacent runs with different marks, no empty run (rule M19); a mark value `false` is a mark. A list is an array of object ids; a map is an object; a blob is its asset reference (`KitModel` M30); its bytes are the host's. |
+| C8a | A tree is flat: an array of `[depth,"<id>"]` pairs, its nodes in pre-order (each parent before its children, siblings in order), roots at depth 0; a pair's depth is at most the depth of the pair before it plus one (the first pair's is 0). A node's parent is the nearest pair before it one level up. Writing, reading and checking a tree use no recursion, so a tree may be of any depth. |
+| C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
+| C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new replica) is the same encoding with its `version` (C2); a file never holds one. |
+| C11 | A key is written at most once in each JSON object at any depth (object ids, field names, map keys, keys inside `json` values, mark keys, header keys); a reader refuses bytes that repeat one, after decoding escapes (`"a"` and `"\u0061"` are the same key), and never keeps the first or the last. |
+| C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string; one that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. |
+| C13 | In a file's content, the writer leaves out a list item or a tree node naming no object of the document (a deleted object's list entries stay in the store until the kit removes them), a tree node with its subtree, as reads skip it; a list or tree left with nothing is left out (C5). A file therefore never names a missing object, and a reader refuses a file whose list or tree names one. A snapshot (C10) holds the state exactly, such entries included, so a replica loaded from it at its version holds the same state as the one that wrote it and takes the same later changes. |
+| C14 | Arrays and objects nest at most 127 deep, the outer object counted as 1, so a field's value nests at most 124 deep. The writer refuses a value nested deeper (a reader with a recursion limit of 128 reads every file). |
+| C15 | Reading tolerates exactly these departures from the canonical form, and a save writes the canonical form: JSON whitespace between tokens (`\r`, `\t`, spaces, newlines); keys in any order; any valid JSON string escape (`\/`, `\u0041`, a surrogate pair); a number in any JSON form (`5.0`, `1E2`, `-0`, `1.50`), read as the double it denotes; a missing final newline; runs that are empty, adjacent runs with equal marks (merged), `"attributes":{}` and a mark whose value is `null` (dropped), and runs none of which carries a mark (a string); a container field written empty (`""`, `[]`, `{}`), read as left out. |
+| C16 | Reading refuses (`KdmError::Encoding`, nothing loaded) everything else, among it: a byte order mark (C1); a repeated key (C11); a UUID not in lowercase hyphenated form (C12); an unknown key in the header, in `version` or in a run, and a tree pair that is not exactly `[depth, "<id>"]`; a value of the wrong shape (a header value of another type, an object that is not a JSON object or has no string `$type`, a list that is not an array of strings, a map that is not an object, a text that is neither a string nor runs, a run without a string `insert` or with `attributes` that are not an object); a field or a map entry holding `null` (C5); a tree pair whose depth is more than one below the pair before it, or an object named twice in one tree (C8a); a list or tree naming no object of the file (C13); nesting beyond C14; and an integer beyond ±2^53 (C6). A `kdm` other than 1 is refused as a schema error. |
+
+What follows: a document saved again unchanged is the same bytes (the content depends on the state
+alone), and two people who save the same state write the same bytes. A container's DEFLATE output
+depends on the compressor, so byte equality of a zipped file holds for one kit build; across builds
+the `content.json` inside is the same.
+
 ## Files
 
 A kit whose own format embeds its model writes a **Kition document file**: a
@@ -422,7 +532,7 @@ ZIP with these entries, in this order.
 | --- | --- | --- |
 | `mimetype` | Stored, first entry, no extra field | The ASCII bytes of the format's media type, `application/vnd.kition.<name>+zip` |
 | `meta.json` | DEFLATE | The file's description (M26) |
-| `content.json` | DEFLATE, level 6 | The document's content in the content encoding (M16b, data model section 7.4) |
+| `content.json` | DEFLATE, level 6 | The document's content in the content encoding (M16b, "Content encoding") |
 
 - **M25** A Kition document file MUST have exactly this layout. The media
   type is the one the kit declares for the format in `kit.json`. Any other

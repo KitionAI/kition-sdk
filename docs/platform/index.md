@@ -133,7 +133,7 @@ A web application embeds Kition's Sheet and Slide kits
 | --- | --- |
 | [`data-model.md`](data-model.md) | Introduction to the Kit Data Model: the plain store, changes, versions, undo, drafts, and the content encoding |
 | [`layers.svg`](layers.svg) | The layered architecture diagram above |
-| [`office-types.md`](office-types.md) | The stored form of the values Doc, Sheet and Slide share (colours, fills, lines, effects, themes, geometry, pictures, document properties), and the asset reference every kit stores |
+| [`office-types.md`](office-types.md) | What a kit's code calls for the values Doc, Sheet and Slide store (the rules, the grid, the conversions to the description); their format is `KitDrawing` section 10 |
 | `sets/` | The capability sets, one page each |
 | `reference/` | Full protocol references the sets point to: the Kit UI protocol, the Kit Process Protocol (headless), the sync protocol, the embed and object model APIs, extensions, the engine contract |
 | `kits/` | How Kition builds kits and hosts: manifest, engine and host contracts, kit editors, kit conformance levels (L1 to L5, the performance suite), implementations, [adopting call context](kits/call-context.md) |

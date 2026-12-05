@@ -16,7 +16,7 @@ described in RFC 2119.
 | --- | --- |
 | Status | Specified in edition 2026.11; not yet implemented by any kit or host |
 | Bindings | [Kit UI protocol](../reference/ui-protocol.md) section 7i (`kition-kit-ui/1`); [Kit Process Protocol](../reference/kit-process-protocol.md) version 1, section 5.4; [`KitEmbed 1.5`](embed.md) EM25 to EM27; [`KitAgent 1.4`](agent.md) A42 and A43; [`KitFiles 1.2`](files.md) FA18 (the link grant flow) |
-| Kit side | HC-P1 to HC-P5, LR6, LK1 to LK6 below; engine rules E17 to E19 ([engine contract](../kits/engine.md)); manifest rule K18 ([manifest](../kits/manifest.md)); UI-K8 |
+| Kit side | HC-P1 to HC-P5, LR6, LR-S1, LR-S2, LK1 to LK6 below; engine rules E17 to E19 ([engine contract](../kits/engine.md)); manifest rule K18 ([manifest](../kits/manifest.md)); UI-K8 |
 | Host side | LR1 to LR5, PV1 to PV8, OP1 to OP9, LK7 to LK13, UI-N1; H15 to H17 ([host contract](../kits/host.md)); LR2 |
 
 The set has three parts a host offers one by one: **linked reads and the
@@ -78,6 +78,18 @@ The set uses one shape everywhere:
 
 A request that names a target uses the **link reference** `{ path?, name?,
 docId? }`, with `path` or `name` present.
+
+- **LR-S1** A kit that stores a link in a KDM object (not in text) stores
+  the link's `kind`, `target` and `view` in the shape above, as the type
+  `kdm.Link` ([`KitModel`](model.md) M31; `kition_kdm::link::Link`):
+  `{"kind":"embed","target":{"path":"deck.kslide","docId":"…"},"view":{"slide":"…"}}`.
+  `id`, `at` and `text` are answers of the link index, not stored. A member
+  not set is left out (`KitModel` M28(d)); `view` is left out for the whole
+  file.
+- **LR-S2** A kit lists in its format page the `view` members it
+  understands as a target ("what can be linked to") and which of its ids
+  they take. Those ids MUST be stable for the object's lifetime and the same
+  on every replica.
 
 ## 3. Linked reads
 

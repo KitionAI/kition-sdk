@@ -2757,11 +2757,20 @@ features:
     cases: [sdk.file.container/layout]
     since: "2026-12-05"
 
+  - id: sdk.links.stored-link
+    title: One stored form of a link between documents (kdm.Link)
+    dimension: [conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/link.rs, docs/platform/sets/links.md]
+    cases: [sdk.links.stored-link/shape]
+    since: "2026-12-05"
+
   - id: sdk.office.stored-types
     title: One stored JSON form for the values the Office kits share, and one asset reference for every kit
     dimension: [conversion, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-office-core/src/stored/mod.rs, crates/kition-office-core/src/stored/quant.rs, crates/kition-office-core/src/stored/color.rs, crates/kition-office-core/src/stored/fill.rs, crates/kition-office-core/src/stored/line.rs, crates/kition-office-core/src/stored/effects.rs, crates/kition-office-core/src/stored/theme.rs, crates/kition-office-core/src/stored/geom.rs, crates/kition-office-core/src/stored/picture.rs, crates/kition-office-core/src/stored/props.rs, crates/kition-office-core/src/stored/convert.rs, crates/kition-office-core/src/stored/tests.rs, crates/kition-kdm/src/asset.rs, docs/platform/office-types.md]
+    paths: [crates/kition-office-core/src/stored/mod.rs, crates/kition-office-core/src/stored/quant.rs, crates/kition-office-core/src/stored/color.rs, crates/kition-office-core/src/stored/fill.rs, crates/kition-office-core/src/stored/line.rs, crates/kition-office-core/src/stored/effects.rs, crates/kition-office-core/src/stored/theme.rs, crates/kition-office-core/src/stored/geom.rs, crates/kition-office-core/src/stored/picture.rs, crates/kition-office-core/src/stored/props.rs, crates/kition-office-core/src/stored/convert.rs, crates/kition-office-core/src/stored/tests.rs, crates/kition-kdm/src/asset.rs, docs/platform/office-types.md, docs/platform/sets/drawing.md, docs/platform/sets/common.md]
     cases: [sdk.office.stored-types/format]
     since: "2026-12-05"

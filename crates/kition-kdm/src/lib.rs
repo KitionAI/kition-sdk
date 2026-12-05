@@ -18,6 +18,7 @@ pub mod diff;
 mod error;
 pub mod footprint;
 mod ids;
+pub mod link;
 pub mod live_port;
 mod marks;
 mod merge;

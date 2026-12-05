@@ -14,7 +14,7 @@ described in RFC 2119.
 | | |
 | --- | --- |
 | Status | **Draft.** The rules are set, and the shared components (`@kition/tessera/ui`), their wiring (`@kition/sdk/editor`), the checker (`tools/check-common.mjs`) and the shared editor test (`@kition/sdk/dev-host/common-smoke`) exist; the kits are being brought to it. A kit conforms once it declares the set (CM1) and passes the checks of section 9 |
-| Kit side | The commands of section 3; the editor rules CM-F, CM-C, CM-S, CM-T |
+| Kit side | The commands of section 3; the editor rules CM-F, CM-C, CM-S, CM-T; stored document properties CM-P1, CM-P2 (section 10) |
 | Host side | CM-H1 to CM-H4 |
 | Components | `ExportDialog`, `CommentsPanel`, `CommentThread`, `CommentMarker`, `ZoomControl`, `FindBar`, `PropertiesDialog` in `@kition/tessera/ui`; `useExport`, `useComments`, `fileMenu`, `clipboardItems`, `useFind`, `useProperties` and the editor frame in `@kition/sdk/editor` |
 | Related | [`KitFiles`](files.md) (how bytes reach a file), [`KitModel`](model.md) M23 (where comment threads are stored), [`KitPointer`](pointer.md) (pointer tools), [kit editors](../kits/ui.md) |
@@ -458,3 +458,29 @@ A kit conforms to `KitCommon 1.0` when:
    CM-C and CM-S. For a kit with exports, it types a file name and checks the host's request.
 4. For each format, `file.export` called headless with the dialog's values
    writes the bytes the editor wrote.
+
+## 10. Document properties (CM-P)
+
+- **CM-P1** A kit whose documents have properties (a title, an author)
+  stores them in one `json` register of its root object named `properties`,
+  with these members, all optional, all strings unless noted, in this order:
+  `title`, `subject`, `author`, `keywords`, `description`, `category`,
+  `company`, `lastModifiedBy`, `created` and `modified` (ISO 8601 UTC),
+  `revision` (a whole number), and `custom` (an object of name to value,
+  where a value is a string, a number, a boolean, or `{"date": "<ISO 8601
+  UTC>"}`). An empty string, a `revision` of 0 and an empty `custom` are left
+  out (`KitModel` M28(d)). A kit maps its file format's properties onto these
+  and back. What a format types more finely than these values (OOXML's
+  `filetime` beside `lpwstr`, a custom property that is a vector or a blob)
+  and a property the format has and this list lacks are the kit's own
+  members, kept beside `properties` and named in its format page.
+
+  ```json
+  {"title":"Q3 review","author":"Ada","description":"Draft","lastModifiedBy":"Grace","created":"2026-12-01T09:00:00Z","modified":"2026-12-05T10:30:00Z","revision":3,"custom":{"Approved":true,"Budget":1250.5,"Client":"Acme","Due":{"date":"2026-12-15T00:00:00Z"}}}
+  ```
+
+  `kition_office_core::stored::DocProps` (with `PropValue`) is this type for
+  the Office kits; a schema names it `office.DocProps` (`KitModel` M31).
+- **CM-P2** `file.inspect` answers the same object under `properties`. The
+  `metadata` of `file.properties` (section 3) uses the same member names for
+  the text members a person may change.
