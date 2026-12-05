@@ -2766,6 +2766,15 @@ features:
     cases: [sdk.links.stored-link/shape]
     since: "2026-12-05"
 
+  - id: sdk.office.custom-geometry
+    title: One reader and writer of DrawingML custom geometry for the Office kits
+    dimension: [conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-office-core/src/custgeom.rs]
+    cases: [sdk.office.custom-geometry/round-trip]
+    since: "2026-12-05"
+
   - id: sdk.office.stored-types
     title: One stored JSON form for the values the Office kits share, and one asset reference for every kit
     dimension: [conversion, data-safety]

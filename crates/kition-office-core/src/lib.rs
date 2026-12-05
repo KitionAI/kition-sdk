@@ -18,6 +18,8 @@
 //!   operation on release, nothing on cancel);
 //! - [`display`]: what to paint for an object, as paths and paints for the kit's renderer;
 //! - [`chart`] and [`ink`]: charts (`KitDrawing` 1.1) and ink strokes (1.2);
+//! - [`custgeom`]: DrawingML custom geometry (`a:custGeom`) read from a kit's XML tree into
+//!   stored paths, and written back;
 //! - [`stored`]: the values the kits store in their files (colours, fills, lines, effects,
 //!   themes, geometry, pictures, document properties), one JSON form for all three.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -26,6 +28,7 @@
 pub mod arrange;
 pub mod chart;
 pub mod connect;
+pub mod custgeom;
 pub mod display;
 pub mod drawingml;
 pub mod edit;

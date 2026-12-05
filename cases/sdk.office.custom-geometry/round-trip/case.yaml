@@ -1,0 +1,16 @@
+format: 1
+id: sdk.office.custom-geometry/round-trip
+feature: sdk.office.custom-geometry
+intent: >-
+  DrawingML custom geometry (`a:custGeom`) read from any kit's XML tree evaluates its guides and arcs into the stored
+  `M L C Q Z` paths, keeps the element while its paths are unedited, and the paths written back read as the same
+  paths, so doc, sheet and slide store one form of a freeform.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 1b (O1), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "custgeom::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"
