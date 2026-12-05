@@ -51,7 +51,8 @@ impl TryFrom<&model::Color> for Color {
 }
 
 /// The stored colour, described: a preset colour as its value, a system colour as its last
-/// value.
+/// value. An automatic colour has no described value and fails ([`ConvertError`]): the kit leaves
+/// the described member out (a line's colour, [`model::Stroke`], is left out by this module).
 impl TryFrom<&Color> for model::Color {
     type Error = ConvertError;
     fn try_from(c: &Color) -> Result<model::Color, ConvertError> {
@@ -63,6 +64,7 @@ impl TryFrom<&Color> for model::Color {
                 None => return err(format!("the preset colour `{name}` has no known value")),
             },
             ColorBase::System { last, .. } => model::ColorBase::Rgb { rgb: *last },
+            ColorBase::Auto => return err("an automatic colour has no described value; leave the member out".into()),
         };
         Ok(model::Color { base, alpha: c.alpha, mods: c.mods.clone() })
     }
@@ -157,6 +159,7 @@ impl TryFrom<&Line> for model::Stroke {
     fn try_from(l: &Line) -> Result<model::Stroke, ConvertError> {
         let (none, color) = match &l.fill {
             Some(Fill::None) => (true, None),
+            Some(Fill::Solid(color)) if color.is_auto() => (false, None),
             Some(Fill::Solid(color)) => (false, Some(model::Color::try_from(color)?)),
             _ => (false, None),
         };

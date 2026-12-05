@@ -50,6 +50,10 @@ fn t1_colors() {
     same(&Color::theme(SchemeSlot::PhClr), r#"{"theme":"phClr"}"#);
     same(&Color::preset("red"), r#"{"preset":"red"}"#);
     same(&Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##);
+    // The automatic colour: alone, no opacity, no transforms.
+    same(&Color::auto(), r#"{"auto":true}"#);
+    assert!(Color::auto().is_auto() && !Color::rgb(Rgb(0, 0, 0)).is_auto());
+    assert_eq!(serde_json::to_string(&Color::auto().with_alpha(0.5).with(ColorMod::LumMod(75_000))).unwrap(), r#"{"auto":true}"#);
     same(
         &Color::rgb(Rgb(0xFF, 0, 0)).with(ColorMod::Comp).with(ColorMod::HueOff(-1_800_000)),
         r##"{"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}"##,
@@ -71,6 +75,10 @@ fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
         r##"{"rgb":"#000000","last":"#000000"}"##,
         r#"{}"#,
         r#"{"theme":"accent9"}"#,
+        r#"{"auto":false}"#,
+        r#"{"auto":true,"alpha":0.5}"#,
+        r#"{"auto":true,"mods":[["lumMod",0.5]]}"#,
+        r##"{"auto":true,"rgb":"#000000"}"##,
         r#"{"theme":"dark1"}"#,
         r#"null"#,
         r##"{"rgb":"#000000","alpha":1.5}"##,
@@ -546,6 +554,9 @@ fn model_colours_convert_both_ways() {
     assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());
     assert_eq!(model::Color::try_from(&Color::system("window", Rgb(0xFF, 0xFF, 0xFE))).unwrap(), model::Color::rgb(Rgb(0xFF, 0xFF, 0xFE)));
     assert_eq!(model::Color::try_from(&Color::theme(SchemeSlot::PhClr)).unwrap(), model::Color::theme("phClr"));
+    // An automatic colour has no described value; a line in it is described without its colour.
+    assert!(model::Color::try_from(&Color::auto()).is_err());
+    assert_eq!(model::Stroke::try_from(&Line::solid(Color::auto(), 1.0)).unwrap(), model::Stroke { width: Some(1.0), ..Default::default() });
 }
 
 #[test]

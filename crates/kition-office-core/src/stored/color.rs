@@ -112,6 +112,10 @@ pub enum ColorBase {
     /// `{"system":"windowText","last":"#000000"}`: a system colour, with the value it had when
     /// the file was saved.
     System { name: String, last: Rgb },
+    /// `{"auto":true}`: the application picks the colour (window text on the window background,
+    /// or the theme's default), as a word processor's or a spreadsheet's automatic colour. It has
+    /// no opacity and no transforms.
+    Auto,
 }
 
 /// What a colour transform's amount is (`KitDrawing` DR-S2, `KitModel` M29).
@@ -461,6 +465,14 @@ impl Color {
     pub fn system(name: &str, last: Rgb) -> Color {
         Color { base: ColorBase::System { name: name.into(), last }, alpha: None, mods: Vec::new() }
     }
+    /// The automatic colour, `{"auto":true}`.
+    pub fn auto() -> Color {
+        Color { base: ColorBase::Auto, alpha: None, mods: Vec::new() }
+    }
+    /// Whether the application picks the colour.
+    pub fn is_auto(&self) -> bool {
+        self.base == ColorBase::Auto
+    }
     /// The colour with one more transform.
     pub fn with(mut self, m: ColorMod) -> Color {
         self.mods.push(m);
@@ -492,6 +504,8 @@ struct ColorRepr {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last: Option<Rgb>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     alpha: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mods: Vec<ColorMod>,
@@ -500,7 +514,7 @@ struct ColorRepr {
 impl From<Color> for ColorRepr {
     fn from(c: Color) -> ColorRepr {
         let alpha = c.alpha.filter(|a| *a < 1.0);
-        let mut r = ColorRepr { rgb: None, theme: None, preset: None, system: None, last: None, alpha, mods: c.mods };
+        let mut r = ColorRepr { rgb: None, theme: None, preset: None, system: None, last: None, auto: None, alpha, mods: c.mods };
         match c.base {
             ColorBase::Rgb(rgb) => r.rgb = Some(rgb),
             ColorBase::Theme(slot) => r.theme = Some(slot),
@@ -508,6 +522,12 @@ impl From<Color> for ColorRepr {
             ColorBase::System { name, last } => {
                 r.system = Some(name);
                 r.last = Some(last);
+            }
+            // An automatic colour is written alone: it has no opacity and no transforms.
+            ColorBase::Auto => {
+                r.auto = Some(true);
+                r.alpha = None;
+                r.mods = Vec::new();
             }
         }
         r
@@ -517,13 +537,20 @@ impl From<Color> for ColorRepr {
 impl TryFrom<ColorRepr> for Color {
     type Error = String;
     fn try_from(r: ColorRepr) -> Result<Color, String> {
-        let base = match (r.rgb, r.theme, r.preset, r.system, r.last) {
-            (Some(rgb), None, None, None, None) => ColorBase::Rgb(rgb),
-            (None, Some(slot), None, None, None) => ColorBase::Theme(slot),
-            (None, None, Some(name), None, None) => ColorBase::Preset(name),
-            (None, None, None, Some(name), Some(last)) => ColorBase::System { name, last },
-            (None, None, None, Some(_), None) => return Err("a system colour needs `last`".into()),
-            _ => return Err("a colour has exactly one of `rgb`, `theme`, `preset` or `system` (with `last`)".into()),
+        let base = match (r.rgb, r.theme, r.preset, r.system, r.last, r.auto) {
+            (Some(rgb), None, None, None, None, None) => ColorBase::Rgb(rgb),
+            (None, Some(slot), None, None, None, None) => ColorBase::Theme(slot),
+            (None, None, Some(name), None, None, None) => ColorBase::Preset(name),
+            (None, None, None, Some(name), Some(last), None) => ColorBase::System { name, last },
+            (None, None, None, Some(_), None, None) => return Err("a system colour needs `last`".into()),
+            (None, None, None, None, None, Some(true)) => {
+                if r.alpha.is_some() || !r.mods.is_empty() {
+                    return Err("an automatic colour has no `alpha` and no `mods`".into());
+                }
+                ColorBase::Auto
+            }
+            (None, None, None, None, None, Some(false)) => return Err("`auto` is only ever `true`; leave it out".into()),
+            _ => return Err("a colour has exactly one of `rgb`, `theme`, `preset`, `system` (with `last`) or `auto`".into()),
         };
         if r.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
             return Err("a colour's `alpha` is 0 to 1".into());

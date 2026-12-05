@@ -84,10 +84,14 @@ A colour is a base, an opacity and a list of transforms (`KitDrawing` DR7).
 | `preset` | string | | | A DrawingML preset colour name (`red`, `ltGray`). |
 | `system` | string | | | A system colour name (`windowText`). Needs `last`. |
 | `last` | `"#RRGGBB"` | | | The system colour's value when the file was saved. Only with `system`. |
+| `auto` | `true` | | | The application picks the colour: window text on the window background, or the theme's default (a word processor's or a spreadsheet's automatic colour). Written alone: no `alpha`, no `mods`. |
 | `alpha` | number | fraction | left out: opaque | The opacity, 0 (clear) to 1. 1 is not written. |
 | `mods` | array of `[name, amount]` or `[name]` | fraction; degrees for `hue`, `hueOff` | `[]`, left out | Transforms, applied in order. |
 
-A colour has exactly one of `rgb`, `theme`, `preset` and `system`. A transform is `[name,
+A colour has exactly one of `rgb`, `theme`, `preset`, `system` and `auto`. `drawing.describe`
+has no automatic colour: converted to the description (`TryFrom<&Color> for model::Color`), it
+fails with `ConvertError` and the kit leaves the described member out; a line in it is described
+without `color`. A transform is `[name,
 amount]`, the amount a fraction (`["lumMod", 0.75]` is 75%) or, for `hue` and `hueOff`, degrees.
 The transforms without an amount are `[name]`. An amount outside its transform's range is refused,
 so a value in DrawingML's unit (`75000`) fails instead of being misread:
@@ -114,6 +118,7 @@ refused.
 {"theme":"phClr","mods":[["satMod",3.5]]}
 {"preset":"red"}
 {"system":"windowText","last":"#000000"}
+{"auto":true}
 {"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}
 ```
 
