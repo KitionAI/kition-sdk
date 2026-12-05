@@ -82,6 +82,14 @@ fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
         r#"{"theme":"dark1"}"#,
         r#"null"#,
         r##"{"rgb":"#000000","alpha":1.5}"##,
+        r##"{"rgb":"#000000","alpha":2.0}"##,
+        r##"{"rgb":"#000000","alpha":-0.1}"##,
+        r##"{"rgb":"#000000","alpha":"0.5"}"##,
+        r#"{"auto":true,"alpha":1.0}"#,
+        r##"{"rgb":"#000000","alpha":0.5,"mods":[["alpha",0.4]]}"##,
+        r##"{"rgb":"#000000","mods":[["tint",1.5]]}"##,
+        r##"{"rgb":"#000000","mods":[["lumMod",-0.5]]}"##,
+        r##"{"rgb":"#000000","mods":[["hue",360.0]]}"##,
         r##"{"rgb":"#000000","mods":[["alpha",0.5]]}"##,
         r##"{"rgb":"#000000","mods":[["lighten",0.5]]}"##,
         r##"{"rgb":"#000000","mods":[["lumMod",75000]]}"##,
@@ -549,6 +557,15 @@ fn model_colours_convert_both_ways() {
     assert_eq!(Color::try_from(&transform).unwrap(), Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4));
     assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_none());
     assert!(Color::try_from(&model::Color::theme("accent9")).is_err());
+    // An opacity outside 0 to 1 is refused both ways, not dropped; 1 is no opacity.
+    assert!(Color::try_from(&model::Color { alpha: Some(2.0), ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(Color::try_from(&model::Color { alpha: Some(-0.5), ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(Color::try_from(&model::Color { alpha: Some(f64::NAN), ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(model::Color::try_from(&Color { alpha: Some(2.0), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(model::Color::try_from(&Color { alpha: Some(-0.5), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(model::Color::try_from(&Color { alpha: Some(f64::NAN), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert_eq!(model::Color::try_from(&Color { alpha: Some(1.0), ..Color::rgb(Rgb(0, 0, 0)) }).unwrap(), model::Color::rgb(Rgb(0, 0, 0)));
+    assert_eq!(Color::try_from(&model::Color { alpha: Some(1.0), ..model::Color::rgb(Rgb(0, 0, 0)) }).unwrap(), Color::rgb(Rgb(0, 0, 0)));
     assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_none());
     assert_eq!(model::Color::try_from(&Color::preset("red")).unwrap(), model::Color::rgb(Rgb(255, 0, 0)));
     assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());

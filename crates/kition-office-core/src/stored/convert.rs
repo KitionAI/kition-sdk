@@ -66,7 +66,11 @@ impl TryFrom<&Color> for model::Color {
             ColorBase::System { last, .. } => model::ColorBase::Rgb { rgb: *last },
             ColorBase::Auto => return err("an automatic colour has no described value; leave the member out".into()),
         };
-        Ok(model::Color { base, alpha: c.alpha, mods: c.mods.clone() })
+        // The members are public, so a colour built in code may hold an opacity no file holds.
+        if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
+            return err("a colour's `alpha` is 0 to 1".into());
+        }
+        Ok(model::Color { base, alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone() })
     }
 }
 

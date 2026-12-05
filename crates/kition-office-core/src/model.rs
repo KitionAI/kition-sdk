@@ -271,12 +271,26 @@ struct ColorObject {
 }
 
 impl ColorObject {
-    /// The colour, with an `alpha` transform folded into its opacity and an opacity of 1 left
-    /// out (one encoding, DR-S3).
-    fn into_color(self) -> Result<Color, String> {
-        let mut alpha = self.alpha;
-        let mods = fold_alpha(self.mods, &mut alpha)?;
-        Ok(Color { base: self.base, alpha: alpha.filter(|a| *a < 1.0), mods })
+    /// The colour written as the object `v`: exactly one of `rgb` and `theme`, no other member
+    /// than `alpha` and `mods`, an `alpha` from 0 to 1. An `alpha` transform is folded into the
+    /// opacity and an opacity of 1 left out (one encoding, DR-S3); anything else is refused with
+    /// the reason, never dropped.
+    fn read(v: &serde_json::Value) -> Result<Color, String> {
+        if let serde_json::Value::Object(members) = v {
+            if let Some(k) = members.keys().find(|k| !["rgb", "theme", "alpha", "mods"].contains(&k.as_str())) {
+                return Err(format!("a colour has no member `{k}`: it is {{rgb|theme, alpha?, mods?}}"));
+            }
+            if members.contains_key("rgb") && members.contains_key("theme") {
+                return Err("a colour has one of `rgb` and `theme`, not both".into());
+            }
+        }
+        let o: ColorObject = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+        if let Some(a) = o.alpha.filter(|a| !(a.is_finite() && (0.0..=1.0).contains(a))) {
+            return Err(format!("a colour's `alpha` is from 0 (clear) to 1 (opaque), not {a}"));
+        }
+        let mut alpha = o.alpha;
+        let mods = fold_alpha(o.mods, &mut alpha)?;
+        Ok(Color { base: o.base, alpha: alpha.filter(|a| *a < 1.0), mods })
     }
 }
 
@@ -287,10 +301,7 @@ impl<'de> Deserialize<'de> for Color {
             serde_json::Value::String(s) => {
                 Rgb::parse(&s).map(Color::rgb).ok_or_else(|| D::Error::custom(format!("`{s}` is not a #RRGGBB colour or a theme slot")))
             }
-            other => {
-                let o: ColorObject = serde_json::from_value(other).map_err(D::Error::custom)?;
-                o.into_color().map_err(D::Error::custom)
-            }
+            other => ColorObject::read(&other).map_err(D::Error::custom),
         }
     }
 }
@@ -319,7 +330,7 @@ impl Color {
         let color = match v {
             serde_json::Value::String(s) if THEME_SLOTS.contains(&s.as_str()) => Color::theme(s),
             serde_json::Value::String(s) => Rgb::parse(s).map(Color::rgb).ok_or_else(|| format!("`{s}` is not a #RRGGBB colour or a theme slot"))?,
-            other => serde_json::from_value::<ColorObject>(other.clone()).map_err(|e| e.to_string())?.into_color()?,
+            other => ColorObject::read(other)?,
         };
         if color.is_valid() {
             Ok(color)
@@ -667,6 +678,18 @@ mod tests {
         assert_eq!(Color::from_value(&json!("magenta")), None);
         assert_eq!(Color::from_value(&json!({ "theme": "accent9" })), None);
         assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": 2.0 })), None);
+        assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": -0.5 })), None);
+        assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": "0.5" })), None);
+        let e = Color::parse(&json!({ "rgb": "#000000", "alpha": 2.0 })).unwrap_err();
+        assert!(e.contains("alpha"), "{e}");
+        assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "alpha": 2.0 })).is_err());
+        assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "alpha": -0.5 })).is_err());
+        assert_eq!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "alpha": 1.0 })).unwrap(), Color::rgb(Rgb(0, 0, 0)));
+        assert!(Color::parse(&json!({ "rgb": "#000000", "theme": "accent1" })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "alpah": 0.5 })).is_err());
+        assert!(Color::parse(&json!({ "auto": true })).is_err());
+        assert!(Color::parse(&json!({ "auto": true, "alpha": 0.5 })).is_err());
+        assert!(Color::parse(&json!({ "auto": true, "mods": [["lumMod", 0.5]] })).is_err());
         assert_eq!(Fill::from_value(&json!({ "none": true })), Some(Fill::None));
     }
 
@@ -686,6 +709,14 @@ mod tests {
         assert_eq!((c.alpha, c.mods.len()), (Some(0.4), 0));
         assert_eq!(serde_json::to_value(&c).unwrap(), json!({ "rgb": "#000000", "alpha": 0.4 }));
         assert!(Color::parse(&json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "alpha": 1, "mods": [["alpha", 0.4]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4], ["alpha", 0.5]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["alpha", 1.5]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["alpha"]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["tint", 1.5]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["lumMod", -0.5]] })).is_err());
+        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["hue", 360]] })).is_err());
+        assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "mods": [["lumOff", 1.5]] })).is_err());
         // An opaque colour has no `alpha`.
         assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": 1 })), Some(Color::rgb(Rgb(0, 0, 0))));
     }
