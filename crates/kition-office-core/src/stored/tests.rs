@@ -23,12 +23,16 @@ fn same<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &s
 }
 
 /// What `drawing.describe` writes of `described` reads as the stored type `S` and is written
-/// back unchanged.
+/// back unchanged: the same members and values. Key order is not compared (the description
+/// writes some objects with sorted keys; in a file the KDM sorts every object's keys, C4).
 #[track_caller]
 fn described_reads_as_stored<D: Serialize, S: Serialize + DeserializeOwned>(described: &D) {
     let json = serde_json::to_string(described).unwrap();
     let stored: S = serde_json::from_str(&json).unwrap();
-    assert_eq!(serde_json::to_string(&stored).unwrap(), json);
+    let back = serde_json::to_string(&stored).unwrap();
+    assert!(!back.contains("null"), "N2: no null in {back}");
+    let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    assert_eq!(read(&back), read(&json), "{back} is not {json}");
 }
 
 #[test]
