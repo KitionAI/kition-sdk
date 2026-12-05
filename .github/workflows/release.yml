@@ -385,9 +385,11 @@ jobs:
           name: kits-lock
           path: target/lock
       # The commit the lock pins (the one its npm package was built from), and its kit.json the
-      # version the lock pins. A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without
-      # it embeds none. The fonts' cache key: the published kits' fetch-fonts.sh (their lists of
-      # files and hashes) at those commits.
+      # version the lock pins. A kit that embeds fonts of its own has tools/scripts/fetch-fonts.sh;
+      # one without it embeds those of kition-fonts beside it, or none, so kition-fonts is checked
+      # out beside the kits at the commit the lock pins (fontsCommit), as Kition's kit-package.yml
+      # does. The fonts' cache key: the published kits' fetch-fonts.sh (their lists of files and
+      # hashes) at those commits.
       - name: Check out each published kit at its package's commit
         id: kits
         if: needs.target.outputs.bundle == 'true'
@@ -403,6 +405,13 @@ jobs:
             declared=$(node -p "require('../kition-$kit/kit.json').version")
             [ "$declared" = "$version" ] || { echo "$repository $commit kit.json is $declared; the lock pins $version" >&2; exit 1; }
           done
+          fonts_commits=$(node -p "Object.entries(require('./target/lock/kits.lock.json')).filter(([kit, pin]) => require('./published-kits.json').includes(kit) && pin && pin.fontsCommit).map(([, pin]) => pin.fontsCommit).filter((commit, at, all) => all.indexOf(commit) === at).join(' ')")
+          [ "$(wc -w <<<"$fonts_commits")" -le 1 ] || { echo "the lock pins kition-fonts at more than one commit: $fonts_commits" >&2; exit 1; }
+          if [ -n "$fonts_commits" ]; then
+            git init --quiet ../kition-fonts
+            git -C ../kition-fonts fetch --quiet --depth 1 https://github.com/KitionAI/kition-fonts "$fonts_commits"
+            git -C ../kition-fonts checkout --quiet FETCH_HEAD
+          fi
           fonts=$(for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
             if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then echo "$kit $(git hash-object "../kition-$kit/tools/scripts/fetch-fonts.sh")"; fi
           done | git hash-object --stdin)
