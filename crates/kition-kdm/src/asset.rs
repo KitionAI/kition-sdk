@@ -27,6 +27,18 @@ pub fn asset_hash_of(reference: &str) -> Option<&str> {
     reference.strip_prefix(ASSET_REF_PREFIX).filter(|hash| is_asset_hash(hash))
 }
 
+/// Whether `value` is an asset reference as a `blob` field or a stored value holds one (M30): an
+/// object with `asset`, `kition-asset:` and 64 lower-case hexadecimal characters; `mime`, a
+/// non-empty string; and when present, `name`, a string, and `size`, a whole number of bytes.
+/// Other members (a kit's own description of the bytes) are allowed.
+pub fn is_asset_ref_value(value: &serde_json::Value) -> bool {
+    let Some(object) = value.as_object() else { return false };
+    object.get("asset").and_then(serde_json::Value::as_str).and_then(asset_hash_of).is_some()
+        && object.get("mime").and_then(serde_json::Value::as_str).is_some_and(|mime| !mime.is_empty())
+        && object.get("name").is_none_or(serde_json::Value::is_string)
+        && object.get("size").is_none_or(serde_json::Value::is_u64)
+}
+
 /// The SHA-256 of `bytes` as the host names assets: 64 lower-case hexadecimal characters.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest as _;
@@ -102,6 +114,31 @@ mod tests {
         assert_eq!(serde_json::from_str::<AssetRef>(json).unwrap(), sized);
         assert_eq!(AssetRef::new(HASH, "text/plain").with_size(4).size, Some(4));
         assert!(serde_json::from_str::<AssetRef>(r#"{"asset":"kition-asset:00"}"#).is_err(), "mime is required");
+    }
+
+    #[test]
+    fn asset_ref_values_have_the_reference_form() {
+        let asset = format!("kition-asset:{HASH}");
+        for good in [
+            serde_json::json!({ "asset": asset, "mime": "image/png" }),
+            serde_json::json!({ "asset": asset, "mime": "image/png", "name": "a.png", "size": 3 }),
+            serde_json::json!({ "asset": asset, "mime": "video/mp4", "duration": 2.5 }),
+        ] {
+            assert!(is_asset_ref_value(&good), "{good}");
+        }
+        for bad in [
+            serde_json::json!({ "hash": HASH, "mime": "image/png", "size": 3 }),
+            serde_json::json!({ "asset": HASH, "mime": "image/png" }),
+            serde_json::json!({ "asset": format!("kition-asset:{}", HASH.to_ascii_uppercase()), "mime": "image/png" }),
+            serde_json::json!({ "asset": asset, "mime": "" }),
+            serde_json::json!({ "asset": asset }),
+            serde_json::json!({ "asset": asset, "mime": "image/png", "size": -1 }),
+            serde_json::json!({ "asset": asset, "mime": "image/png", "name": 1 }),
+            serde_json::json!(asset),
+        ] {
+            assert!(!is_asset_ref_value(&bad), "{bad}");
+        }
+        assert!(is_asset_ref_value(&serde_json::to_value(AssetRef::of_bytes(b"test", "text/plain")).unwrap()));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+export { assetRefOf, isAssetRef, type AssetRef } from './asset'
 export { BatchError, OBJECT_MODEL_CAPABILITY, schemaOfDescription, type BatchErrorCode, type BatchOp, type BatchRequest, type BatchResult, type LoadedObject } from './batch'
 export { canonicalText } from './canonical'
 export { readChangeList, type ListedChange, type ListedChanges } from './change'

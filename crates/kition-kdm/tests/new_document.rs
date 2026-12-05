@@ -33,7 +33,7 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
 fn source() -> (Replica, ObjectId, ObjectId) {
     let mut source = Replica::create(schema(), DocId::new(), actor(1)).unwrap();
     let (page, shape) = page_with_shape(&mut source);
-    let image = json!({ "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 4 });
+    let image = json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 4 });
     source
         .transact(&person(), |tx| {
             tx.set(&shape, "image", image.clone())?;

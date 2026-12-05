@@ -22,7 +22,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be read as desc
 | --- | --- |
 | `KitModel 1.0` | The schema, identity, transactions and origins, per-replica undo, exchange, snapshots, schema evolution, comments |
 | `KitModel 1.1` | Undo scopes (M12a): on one replica, a person's undo and an agent's undo each take back only their own steps |
-| `KitModel 1.2` | Files (M25 to M27) |
+| `KitModel 1.2` | Files (M25 to M27), asset references (M30) |
 
 ## Three kinds of change
 
@@ -61,7 +61,7 @@ A kit on the KDM ships `model/schema.json`:
 | `string`, `number`, `integer`, `boolean` | One value |
 | `enum` | One of `values` |
 | `json` | Any JSON value, replaced whole; use it for coupled values (a transform) |
-| `blob` | `{ hash, mime, size }` naming content-addressed bytes |
+| `blob` | An asset reference (M30) |
 | `ref` | The id of an object of type `of`; a dangling reference is a validation state |
 | `text` | Unicode text, with the `marks` it declares (rich-text runs, M19) |
 | `list` | Ordered ids of objects of type `of`, with moves |
@@ -129,6 +129,29 @@ A kit on the KDM ships `model/schema.json`:
   version (M20), the import is refused instead: the host keeps the document
   read-only, as it last read it, until the kit is updated.
 - **M6** Check a schema with `cargo run -p kition-kdm --example check-schema -- model/schema.json`.
+- **M30** *(1.2)* A document names bytes it does not hold (a picture, a clip,
+  a font, a kept package part) by an **asset reference**, one object in every
+  kit:
+
+  ```json
+  { "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "name": "photo.png", "size": 48213 }
+  ```
+
+  `asset` is `kition-asset:` followed by the SHA-256 of the bytes as 64
+  lower-case hexadecimal characters; `mime` is required and not empty;
+  `name` (the name the bytes had where they were added) and `size` (bytes, a
+  whole number) are optional. A kit MAY add members that describe the bytes
+  for its own use (pixel size, duration) and names them in its format page;
+  it MUST NOT wrap the reference in another shape or write the bare string in
+  a `json` value. A document never holds asset bytes, a path or a web address
+  in place of a reference. The `blob` field kind holds an asset reference,
+  and a write of any other value to a `blob` field is refused
+  (`invalid-value`); so does a `json` value that names bytes. In a text
+  format the reference is the bare URL `kition-asset:<sha256>` in that
+  format's own link syntax. `kition_kdm::asset` (`AssetRef`,
+  `is_asset_ref_value`) and `@kition/sdk/kdm` (`AssetRef`, `isAssetRef`,
+  `assetRefOf`) implement it; `@kition/sdk/editor`'s `putAssetRef` keeps
+  bytes in the host's store (Kit UI protocol section 7k) and answers one.
 
 ## Identity
 

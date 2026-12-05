@@ -30,7 +30,8 @@ fn a_document_built_by_transactions_writes_the_board_fixture_exactly() {
     let mut replica = Replica::create(schema(), doc, ActorId::from_u64(1).unwrap()).unwrap();
     let person = Origin::person("user:test");
     let (board, p1, p2, p3) = (id("a1"), id("b1"), id("b2"), id("b3"));
-    let image = json!({ "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 5120 });
+    let image =
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 5120 });
     replica
         .transact(&person, |tx| {
             tx.create_with_id("Board", &board, fields(json!({ "title": "Q4" })))?;

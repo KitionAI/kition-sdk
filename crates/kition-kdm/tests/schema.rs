@@ -63,8 +63,40 @@ fn checks_register_values() {
     assert!(schema.check_value("Shape", "kind", &json!("star")).is_err());
     assert!(schema.check_value("Shape", "fill", &json!(null)).is_ok());
     assert!(schema.check_value("Shape", "x", &json!(null)).is_err());
-    assert!(schema.check_value("Shape", "image", &json!({ "hash": "ab", "mime": "image/png", "size": 3 })).is_ok());
-    assert!(schema.check_value("Shape", "image", &json!({ "hash": "ab" })).is_err());
+    assert!(
+        schema
+            .check_value(
+                "Shape",
+                "image",
+                &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 3 })
+            )
+            .is_ok()
+    );
+    assert!(
+        schema
+            .check_value("Shape", "image", &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }))
+            .is_err()
+    );
+    // M30: the `blob` kind holds an asset reference; the hash is 64 lower-case hexadecimal characters.
+    assert!(
+        schema
+            .check_value(
+                "Shape",
+                "image",
+                &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png" })
+            )
+            .is_ok()
+    );
+    assert!(
+        schema
+            .check_value(
+                "Shape",
+                "image",
+                &json!({ "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 3 })
+            )
+            .is_err()
+    );
+    assert!(schema.check_value("Shape", "image", &json!({ "asset": "kition-asset:ab", "mime": "image/png" })).is_err());
     assert!(schema.check_value("Shape", "label", &json!("text")).is_err());
     assert!(matches!(schema.check_value("Shape", "nope", &json!(1)), Err(KdmError::UnknownField { .. })));
     // What to write instead: the type's fields, and that a field is one name, not a path.
@@ -131,13 +163,30 @@ fn integers_beyond_the_exact_range_never_enter_a_document() {
     for bad in [json!(SAFE + 1), json!([0, [u64::MAX]]), json!({ "a": { "b": -SAFE - 1 } })] {
         assert!(invalid("j", bad.clone()), "{bad}");
     }
-    assert!(schema.check_value("A", "b", &json!({ "hash": "ab", "mime": "x/y", "size": SAFE })).is_ok());
-    assert!(invalid("b", json!({ "hash": "ab", "mime": "x/y", "size": SAFE + 1 })));
-    assert!(invalid("b", json!({ "hash": "ab", "mime": "x/y", "size": 1, "extra": [u64::MAX] })));
+    assert!(
+        schema
+            .check_value(
+                "A",
+                "b",
+                &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": SAFE })
+            )
+            .is_ok()
+    );
+    assert!(invalid(
+        "b",
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": SAFE + 1 })
+    ));
+    assert!(invalid(
+        "b",
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": 1, "extra": [u64::MAX] })
+    ));
     // Nor do they hold a `__proto__` key, at any depth.
     assert!(invalid("j", json!({ "__proto__": 1 })));
     assert!(invalid("j", json!([{ "a": { "__proto__": [] } }])));
-    assert!(invalid("b", json!({ "hash": "ab", "mime": "x/y", "size": 1, "extra": { "__proto__": 1 } })));
+    assert!(invalid(
+        "b",
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": 1, "extra": { "__proto__": 1 } })
+    ));
 }
 
 /// An enum refusal names the values the field takes (KHP A48: "the values themselves when there

@@ -140,7 +140,7 @@ fn changes_schema() -> Value {
     let id = json!({ "type": ["string", "integer"], "description": "A tool id; a whole number for a kit whose tool ids are numbers (as its commands take them)." });
     json!({
         "type": ["object", "null"],
-        "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`); blob before values keep `{ hash, mime, size, name? }`. A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+        "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
         "properties": {
             "created": {
                 "type": "array",

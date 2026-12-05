@@ -500,7 +500,7 @@ available" rather than as nothing changed.
   a deleted one `{ id, type, fields: [] }`. Values are given as they are,
   except texts longer than 80 characters (`{ excerpt, length }`, the excerpt
   at most 80 characters, cut with `…`) and blob `after` values (`{ size }`);
-  blob `before` values retain `{ hash, mime, size, name? }` so a kit can identify
+  blob `before` values retain the whole asset reference (`{ asset, mime, name?, size? }`, `KitModel` M30) so a kit can identify
   the basis value (bytes may still be unavailable); a list or tree
   field's change is told by `moved`, `created` and `deleted`, not as values.
   An object without a tool id that an object with one holds (through a list

@@ -1229,7 +1229,7 @@ impl Kit {
             }
             "context.content" if *crate::raster::RASTER => {
                 let id = document_param(&params)?;
-                let old = self.history_blob(&params, params["before"]["hash"].as_str().unwrap_or_default(), 0, 4)?;
+                let old = self.history_blob(&params, &crate::raster::hash_of(&params["before"]), 0, 4)?;
                 let changed = if old["available"] == true {
                     let old = old["data"].as_str().and_then(base64::decode);
                     self.with_document(&id, |document| {
@@ -1255,8 +1255,8 @@ impl Kit {
                 let mut covered = Vec::new();
                 let mut under = Some(Vec::new());
                 for object in &objects {
-                    let hash = object["before"]["tile"]["hash"].as_str().unwrap_or_default();
-                    let result = self.history_blob(&params, hash, index, 2)?;
+                    let hash = crate::raster::hash_of(&object["before"]["tile"]);
+                    let result = self.history_blob(&params, &hash, index, 2)?;
                     let hit = if result["available"] == true {
                         result["data"].as_str().and_then(base64::decode).and_then(|bytes| bytes.first().map(|v| *v != 0))
                     } else {

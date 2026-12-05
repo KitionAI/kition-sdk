@@ -104,23 +104,17 @@ impl LiveExport {
     }
 }
 
-/// A KDM `blob` field's value: `{ "hash": "<sha256 hex>", "mime": "...", "size": n }`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct BlobRef {
-    pub hash: String,
-    pub mime: String,
-    pub size: u64,
-}
-
-/// Where a session reads blob bytes by hash.
+/// Where a session reads blob bytes by hash (the hash an asset reference names,
+/// [`kition_kdm::asset::AssetRef::hash`]).
 pub trait BlobSource {
     fn get(&self, hash: &str) -> Option<Arc<[u8]>>;
 }
 
 /// A blob store that also takes new blobs.
 pub trait BlobSink: BlobSource {
-    /// Stores `bytes` under their SHA-256 (lowercase hex) and answers the reference.
-    fn put(&mut self, bytes: &[u8], mime: &str) -> BlobRef;
+    /// Stores `bytes` under their SHA-256 (lowercase hex) and answers the asset reference a `blob`
+    /// field holds (`KitModel` M30), with their size.
+    fn put(&mut self, bytes: &[u8], mime: &str) -> kition_kdm::asset::AssetRef;
 }
 
 /// Blobs in memory, for tests and for hosts that hand a document its blobs up front.
@@ -134,14 +128,14 @@ impl BlobSource for MemoryBlobs {
 }
 
 impl BlobSink for MemoryBlobs {
-    fn put(&mut self, bytes: &[u8], mime: &str) -> BlobRef {
+    fn put(&mut self, bytes: &[u8], mime: &str) -> kition_kdm::asset::AssetRef {
         let hash = sha256_hex(bytes);
         self.0.entry(hash.clone()).or_insert_with(|| Arc::from(bytes));
-        BlobRef { hash, mime: mime.to_owned(), size: bytes.len() as u64 }
+        kition_kdm::asset::AssetRef::new(&hash, mime).with_size(bytes.len() as u64)
     }
 }
 
-/// SHA-256 as lowercase hex, the hash of a [`BlobRef`].
+/// SHA-256 as lowercase hex, the hash an asset reference names.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }

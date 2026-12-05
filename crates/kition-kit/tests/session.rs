@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use kition_kit::kdm::asset::AssetRef;
 use kition_kit::kdm::testing::Rng;
 use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx, UndoScope};
-use kition_kit::session::{BlobRef, BlobSink, BlobSource, Damage, IdMap, KitError, KitModel, KitSession, MemoryBlobs, history_scope};
+use kition_kit::session::{BlobSink, BlobSource, Damage, IdMap, KitError, KitModel, KitSession, MemoryBlobs, history_scope};
 use serde_json::{Map, Value, json};
 
 const SCHEMA: &str = r#"{
@@ -444,16 +445,17 @@ fn a_content_snapshot_holds_the_state_and_no_history() {
 fn blob_refs_round_trip_through_memory_blobs() {
     let mut blobs = MemoryBlobs::default();
     let blob = blobs.put(b"abc", "text/plain");
-    assert_eq!(blob, BlobRef { hash: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(), mime: "text/plain".into(), size: 3 });
+    let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    assert_eq!(blob, AssetRef { asset: format!("kition-asset:{hash}"), mime: "text/plain".into(), name: None, size: Some(3) });
     assert_eq!(blobs.put(b"abc", "text/plain"), blob);
-    assert_eq!(blobs.get(&blob.hash).as_deref(), Some(b"abc".as_slice()));
+    assert_eq!(blobs.get(blob.hash().unwrap()).as_deref(), Some(b"abc".as_slice()));
     assert!(blobs.get("missing").is_none());
-    assert_eq!(serde_json::to_value(&blob).unwrap(), json!({ "hash": blob.hash, "mime": "text/plain", "size": 3 }));
+    assert_eq!(serde_json::to_value(&blob).unwrap(), json!({ "asset": format!("kition-asset:{hash}"), "mime": "text/plain", "size": 3 }));
 
     let session = first();
-    let stored: BlobRef = serde_json::from_value(session.replica().get(&board(), "source").unwrap()).unwrap();
-    assert_eq!(stored.size, FILE.len() as u64);
-    assert_eq!(session.blobs().get(&stored.hash).as_deref(), Some(FILE.as_bytes()));
+    let stored: AssetRef = serde_json::from_value(session.replica().get(&board(), "source").unwrap()).unwrap();
+    assert_eq!(stored.size, Some(FILE.len() as u64));
+    assert_eq!(session.blobs().get(stored.hash().unwrap()).as_deref(), Some(FILE.as_bytes()));
 }
 
 #[test]

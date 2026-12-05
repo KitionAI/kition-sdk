@@ -192,7 +192,14 @@ fn field_schema(def: &Value) -> Value {
         "enum" => json!({ "type": "string", "enum": def["values"].clone() }),
         "blob" => json!({
             "type": "object",
-            "properties": { "hash": { "type": "string" }, "mime": { "type": "string" }, "size": { "type": "integer" } },
+            "description": "An asset reference (KitModel M30): bytes the host keeps, named by their SHA-256.",
+            "properties": {
+                "asset": { "type": "string", "pattern": "^kition-asset:[0-9a-f]{64}$" },
+                "mime": { "type": "string" },
+                "name": { "type": "string" },
+                "size": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["asset", "mime"],
         }),
         "ref" => json!({
             "type": "string",

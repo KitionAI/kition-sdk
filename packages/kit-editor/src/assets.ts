@@ -5,6 +5,7 @@
  * Kition One in its object store; a copy sent to someone else is packed with them. A host without
  * these services leaves the kit to keep attachments its old way (`null` answers).
  */
+import { assetRefOf, type AssetRef } from '@kition/kdm'
 import { assetHashOf, assetRef } from '@kition/kit-ui-protocol'
 import type { HostConnection } from './host'
 
@@ -23,6 +24,16 @@ export async function putAsset(host: Assets, bytes: ArrayBuffer | Uint8Array, mi
   const buffer = bytes instanceof Uint8Array ? bytes.slice().buffer : bytes.slice(0)
   const { hash } = await host.service('asset.put', { bytes: buffer as ArrayBuffer, mime, ...(name ? { name } : {}) })
   return assetRef(hash)
+}
+
+/**
+ * Keeps `bytes` in the host's store; answers the asset reference a `blob` field or a stored value
+ * holds (`KitModel` M30: `{ asset, mime, name?, size }`), or `null` when the host keeps none.
+ */
+export async function putAssetRef(host: Assets, bytes: ArrayBuffer | Uint8Array, mime: string, name?: string): Promise<AssetRef | null> {
+  const ref = await putAsset(host, bytes, mime, name)
+  const hash = ref === null ? null : assetHashOf(ref)
+  return hash === null ? null : assetRefOf(hash, mime, name, bytes.byteLength)
 }
 
 const loaded = new WeakMap<object, Map<string, Promise<{ bytes: ArrayBuffer; mime: string } | null>>>()

@@ -803,11 +803,9 @@ fn shape_of(was: &Value, now: &Value, known: &dyn Fn(&str) -> bool) -> Shape {
     }
 }
 
-/// A blob's value (`{ hash, mime, size }`), as its size only.
-fn blob_size(value: &Value) -> Option<u64> {
-    let object = value.as_object()?;
-    (object.get("hash").is_some_and(Value::is_string) && object.get("mime").is_some_and(Value::is_string)).then_some(())?;
-    object.get("size").and_then(Value::as_u64)
+/// Whether a value is a blob's, an asset reference (M30).
+fn is_blob(value: &Value) -> bool {
+    crate::asset::is_asset_ref_value(value)
 }
 
 /// A text as a change shows it: whole up to [`EXCERPT_CHARS`] characters, else
@@ -835,11 +833,14 @@ fn shown_text(text: &str, start: usize) -> Value {
     json!({ "excerpt": excerpt, "length": chars.len() })
 }
 
-/// A field's value as a change shows it: a text as [`shown_text`] does, a blob as `{ size }`,
-/// anything else as it is.
+/// A field's value as a change shows it: a text as [`shown_text`] does, a blob as `{ size }`
+/// (as it is when it does not give its size), anything else as it is.
 pub fn shown_value(value: &Value, start: usize) -> Value {
-    if let Some(size) = blob_size(value) {
-        return json!({ "size": size });
+    if is_blob(value) {
+        return match value.get("size").and_then(Value::as_u64) {
+            Some(size) => json!({ "size": size }),
+            None => value.clone(),
+        };
     }
     match text_of(value) {
         Some(text) => shown_text(&text, start),
@@ -849,13 +850,13 @@ pub fn shown_value(value: &Value, start: usize) -> Value {
 
 /// A basis blob is an addressable reference, even when its bytes are no longer available.
 fn basis_value(value: &Value, start: usize) -> Value {
-    if blob_size(value).is_some() { value.clone() } else { shown_value(value, start) }
+    if is_blob(value) { value.clone() } else { shown_value(value, start) }
 }
 
 /// Whether a value is what [`shown_value`] made of a long text or a blob (`{ excerpt, length }`,
 /// `{ size }`): a leaf, never looked into.
 fn is_shown(value: &Value) -> bool {
-    if blob_size(value).is_some() {
+    if is_blob(value) {
         return true;
     }
     value.as_object().is_some_and(|object| {

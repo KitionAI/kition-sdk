@@ -242,7 +242,7 @@ export {
 export { loadPhrases, parsePhrases, parseRustPhrases, catalogNames, withPhrases, type Phrases } from './phrases'
 export { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons, toolIcon } from './toolIcons'
 export { AUTOSAVE_MS, autosaveSwitch, type AutosaveOptions } from './frame/Autosave'
-export { ASSET_REF_PREFIX, assetHashOf, assetRef, assetUrl, getAsset, hostKeepsAssets, putAsset } from './assets'
+export { ASSET_REF_PREFIX, assetHashOf, assetRef, assetUrl, getAsset, hostKeepsAssets, putAsset, putAssetRef } from './assets'
 export { createLinkReporter, LINKS_REPORT_MS, type LinkReporter } from './links'
 /** Tessera Icons, for kits that take everything from kit-editor (`TesseraIcons.StarIcon`); bundlers keep only the icons used. */
 export * as TesseraIcons from '@kition/tessera/icons/react'

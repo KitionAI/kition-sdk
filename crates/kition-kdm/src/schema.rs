@@ -26,7 +26,8 @@ pub enum FieldKind {
     Enum,
     /// Any JSON value, replaced as a whole: use it for coupled values (a transform).
     Json,
-    /// `{ "hash": "<sha256 hex>", "mime": "...", "size": n }`.
+    /// An asset reference (M30): `{ "asset": "kition-asset:<sha256>", "mime": "...", "name"?, "size"? }`
+    /// ([`crate::asset::AssetRef`]).
     Blob,
     /// The id of another object of type `of`.
     Ref,
@@ -758,11 +759,7 @@ impl Schema {
             FieldKind::Boolean => value.is_boolean(),
             FieldKind::Enum => value.as_str().is_some_and(|text| def.values.iter().any(|allowed| allowed == text)),
             FieldKind::Json => true,
-            FieldKind::Blob => {
-                value.get("hash").is_some_and(Value::is_string)
-                    && value.get("mime").is_some_and(Value::is_string)
-                    && value.get("size").is_some_and(Value::is_u64)
-            }
+            FieldKind::Blob => crate::asset::is_asset_ref_value(value),
             FieldKind::Text | FieldKind::List | FieldKind::Tree | FieldKind::Map => false,
         };
         let has_limits = def.minimum.is_some() || def.maximum.is_some() || def.multiple_of.is_some();
@@ -774,6 +771,8 @@ impl Schema {
             Ok(())
         } else if def.kind == FieldKind::Enum {
             Err(invalid(enum_refusal(&def.values, value)))
+        } else if def.kind == FieldKind::Blob {
+            Err(invalid("expects an asset reference: { \"asset\": \"kition-asset:<sha256>\", \"mime\", \"name\"?, \"size\"? }".into()))
         } else {
             let kind = format!("{:?}", def.kind).to_lowercase();
             let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };

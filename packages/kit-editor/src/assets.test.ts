@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
-import { assetHashOf, assetRef, getAsset, hostKeepsAssets, putAsset } from './assets'
+import { assetHashOf, assetRef, getAsset, hostKeepsAssets, putAsset, putAssetRef } from './assets'
 
 const HASH = 'a'.repeat(64)
 
@@ -25,6 +25,8 @@ describe('assets (kition-asset references)', () => {
     const served = host()
     expect(hostKeepsAssets(served)).toBe(true)
     expect(await putAsset(served, new Uint8Array([1, 2]), 'image/png', 'a.png')).toBe(`kition-asset:${HASH}`)
+    expect(await putAssetRef(served, new Uint8Array([1, 2]), 'image/png', 'a.png')).toEqual({ asset: `kition-asset:${HASH}`, mime: 'image/png', name: 'a.png', size: 2 })
+    expect(await putAssetRef(host(false), new Uint8Array([1, 2]), 'image/png')).toBeNull()
     const first = await getAsset(served, `kition-asset:${HASH}`)
     await getAsset(served, `kition-asset:${HASH}`)
     expect(first?.mime).toBe('image/png')

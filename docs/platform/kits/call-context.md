@@ -737,7 +737,7 @@ a positive-state `label` such as `"clipped"`; instructions then say
 reported with its reason; other files still produce tasks.
 
 Blob basis values: a `context.covered` object's `before`
-keeps each blob's `{hash, mime, size, name?}` reference, including a deleted
+keeps each blob's asset reference (`{asset, mime, name?, size?}`, `KitModel` M30), including a deleted
 object's journal values. A kit can use the hash to look up bytes it retains.
 It must return `covered: null` if bytes it needs are unavailable. Retention across
 reloads is opt-in; byte eviction means a hash is not a promise

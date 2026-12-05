@@ -1,3 +1,4 @@
+import { isAssetRef } from './asset'
 import { compareKeys, setKey } from './canonical'
 import { errors } from './errors'
 import { toJson, type JsonValue } from './value'
@@ -586,14 +587,8 @@ export function checkedValue(schema: Schema, ty: string, field: string, value: u
       ok = typeof json === 'string' && (def.values ?? []).includes(json)
       break
     case 'blob':
-      ok =
-        isRecord(json) &&
-        typeof json.hash === 'string' &&
-        typeof json.mime === 'string' &&
-        typeof json.size === 'number' &&
-        Number.isInteger(json.size) &&
-        json.size >= 0 &&
-        json.size <= MAX_SAFE_INTEGER
+      // An asset reference (M30): `{ asset: "kition-asset:<sha256>", mime, name?, size? }`.
+      ok = isAssetRef(json)
       break
     default:
       ok = true

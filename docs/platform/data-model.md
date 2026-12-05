@@ -396,7 +396,7 @@ only while it holds something, so it is made by the first write to it.
 | Kind | Holds | Used for |
 | --- | --- | --- |
 | Register (`string`, `number`, `integer`, `boolean`, `enum`, `json`, `blob`, `ref`) | One plain JSON value, replaced whole | Shape properties, a transform, cell styles, a slide's layout |
-| `blob` | `{ hash, mime, size }`, a reference to content-addressed bytes | Images, video, fonts, embedded PDFs |
+| `blob` | An asset reference, `{ asset: "kition-asset:<sha256>", mime, name?, size? }` (`KitModel` M30) | Images, video, fonts, embedded PDFs |
 | `ref` | The id of another object; a dangling reference is a validation state, not a crash | A slide's layout, links between records |
 | `text` | Unicode text with the marks its field declares, kept as runs | Markdown, Word body, text boxes, cell text |
 | `list` | Object ids in order, with moves | Slides, layers, tracks, paragraph runs |
@@ -751,7 +751,7 @@ implementations read it.
 | C5 | A field holding `null`, an empty text, an empty list, an empty map or an empty tree is left out; reading, a field left out is empty (`null` for a register). A register holding `""`, `[]`, `{}`, `0` or `false` is written. A map holds no `null`: setting a key to `null` deletes it, so one state has one encoding. |
 | C6 | A number that is whole and within ±2^53 is an integer (`-0` is `0`, `5.0` is `5`). An integer beyond ±2^53 is refused. Any other number is written in its shortest round-trip digits (the fewest decimal digits that read back as the same double), laid out by where its decimal point falls, with `p` such that the value is `0.<digits> × 10^p` and `n` digits: when `0 <= p - n` and `p <= 16`, the digits, `p - n` zeros and `.0` (`9007199254740994.0`); else when `0 < p <= 16`, the digits with a decimal point after the `p`-th (`123456789.125`); else when `-5 < p <= 0`, `0.`, `-p` zeros and the digits (`0.1`, `0.0001`, `0.00001`; `1e-6` is past it); else the first digit, `.` and the rest when there is a rest, `e` and `p - 1` without `+` (`1e21`, `1e16`, `1.5e-7`, `5e-324`, `1.7976931348623157e308`). The layout is the KDM's own, not a JSON library's (whose output may change between its versions). |
 | C7 | In strings only `"`, `\` and U+0000 to U+001F are escaped: `\b`, `\f`, `\n`, `\r`, `\t`, the others `\u00xx` in lower case. Every other character is written as itself (`/`, U+007F, U+2028, characters outside the BMP). |
-| C8 | Each field's form depends on the state alone, never on the schema that writes it. A text is a string when no run carries a mark, else its runs, `[{"attributes":{...},"insert":"..."}]`, `attributes` left out of a run without marks, adjacent runs with different marks, no empty run (rule M19); a mark value `false` is a mark. A list is an array of object ids; a map is an object; a blob is its value `{"hash","mime","size"}` (its bytes are in the container's `blobs/`). |
+| C8 | Each field's form depends on the state alone, never on the schema that writes it. A text is a string when no run carries a mark, else its runs, `[{"attributes":{...},"insert":"..."}]`, `attributes` left out of a run without marks, adjacent runs with different marks, no empty run (rule M19); a mark value `false` is a mark. A list is an array of object ids; a map is an object; a blob is its asset reference (`KitModel` M30); its bytes are the host's. |
 | C8a | A tree is flat: an array of `[depth,"<id>"]` pairs, its nodes in pre-order (each parent before its children, siblings in order), roots at depth 0; a pair's depth is at most the depth of the pair before it plus one (the first pair's is 0). A node's parent is the nearest pair before it one level up. Writing, reading and checking a tree use no recursion, so a tree may be of any depth. |
 | C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
 | C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new replica) is the same encoding with its `version` (C2); a file never holds one. |
@@ -872,7 +872,7 @@ See the [engine performance rules](kits/engine.md#performance-rules) for limits.
 | Merge request | A draft's Ready → compare → Merge / Discard / Reopen flow | Comments, AI summaries, partial acceptance, showing check results |
 | Merge conflict | A merge refused for the fields both sides changed (section 6.6) | Show both sides and let the person choose per field |
 | Diff | `diff_states` and `changes_since`; stable object ids align exactly | Each kit turns changes into words people read ("slide 3's title changed", "2 shapes deleted") |
-| Large file storage | `BlobRef`, the blob store by hash | — |
+| Large file storage | Asset references (`kition_kdm::asset::AssetRef`), the blob store by hash | — |
 | CI | The headless kit runs the same engine to check, preview, and export; the kit's `validate` | Checks that turn failures into repair tasks |
 | Visual diff | The same kit engine renders before and after | A diff mode in kit editors |
 | API first | The object model and the query and batch tools; agents never read files directly | — |

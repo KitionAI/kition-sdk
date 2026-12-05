@@ -725,9 +725,13 @@ fn values_refuse_proto_keys_at_any_depth() {
     let mut doc = replica();
     let (_, shape) = page_with_shape(&mut doc);
     let before = doc.version();
-    for (field, bad) in
-        [("transform", json!({ "a": [{ "__proto__": 1 }] })), ("image", json!({ "hash": "ab", "mime": "x/y", "size": 1, "__proto__": {} }))]
-    {
+    for (field, bad) in [
+        ("transform", json!({ "a": [{ "__proto__": 1 }] })),
+        (
+            "image",
+            json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": 1, "__proto__": {} }),
+        ),
+    ] {
         let error = doc.transact(&person(), |tx| tx.set(&shape, field, bad.clone())).unwrap_err();
         assert!(matches!(error, KdmError::InvalidValue { .. }), "{bad}: {error:?}");
         let created =
