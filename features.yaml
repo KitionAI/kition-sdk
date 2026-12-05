@@ -2775,6 +2775,15 @@ features:
     cases: [sdk.office.custom-geometry/round-trip]
     since: "2026-12-05"
 
+  - id: sdk.office.doc-id
+    title: One reader and writer of the Kition document id in an OOXML package
+    dimension: [data-safety, conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-office-core/src/docid.rs]
+    cases: [sdk.office.doc-id/package]
+    since: "2026-12-05"
+
   - id: sdk.office.stored-types
     title: One stored JSON form for the values the Office kits share, and one asset reference for every kit
     dimension: [conversion, data-safety]

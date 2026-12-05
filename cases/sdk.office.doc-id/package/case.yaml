@@ -1,0 +1,16 @@
+format: 1
+id: sdk.office.doc-id/package
+feature: sdk.office.doc-id
+intent: >-
+  The Kition document id an OOXML package carries in a custom XML part of the kit's namespace is found through the
+  main part's relationships, refused for another kit's or another program's part, and rewritten without touching
+  any other entry, so doc, sheet and slide keep a file's identity the same way.
+layer: gate
+dimension: data-safety
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 1b (O2), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "docid::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"
