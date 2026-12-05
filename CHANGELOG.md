@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.1.2
+
+- The kit registry (`@kition/sdk/script/kits/<kit>`) registers the schemas of the kit packages
+  this release ships with: `@kition/<kit>@0.1.1` for fifteen kits and `@kition/photo@0.1.2`.
 - The shared Draw controls (`InkGroup`) put the tool in hand down when it is clicked again, and
   Select puts down a pen the engine has no tool for (`ink.select`) in a kit whose only engine
   tool is its select tool.

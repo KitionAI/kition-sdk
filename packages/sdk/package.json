@@ -1,6 +1,6 @@
 {
   "name": "@kition/sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The Kition SDK's TypeScript libraries in one package: embed editors, script documents, KDM, sync, kit editor and host, each a subpath (@kition/sdk/embed, @kition/sdk/script, ...).",
   "license": "Apache-2.0",
   "type": "module",

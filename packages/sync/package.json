@@ -1,6 +1,6 @@
 {
   "name": "@kition/sync",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Client for the open sync protocol kition-sync/1: JSON-RPC 2.0 over WebSocket, reconnect with backoff, and an offline push queue.",
   "license": "Apache-2.0",
