@@ -363,10 +363,7 @@ fn transform(p: &Value) -> Result<DrawingOp> {
 fn format(p: &Value) -> Result<Format> {
     let fill = match p.get("fill") {
         None => None,
-        Some(v) => Some(
-            Fill::from_value(v)
-                .ok_or_else(|| DrawingError::invalid("a fill is a colour (\"#rrggbb\", \"accent1\"), {color}, {gradient}, or {none: true}"))?,
-        ),
+        Some(v) => Some(Fill::from_value(v).ok_or_else(|| fill_error(v))?),
     };
     let stroke = match p.get("stroke") {
         None => None,
@@ -383,11 +380,8 @@ fn format(p: &Value) -> Result<Format> {
             shadow = Some(match v {
                 Value::Null => None,
                 v => {
-                    let color = v
-                        .get("color")
-                        .and_then(Color::from_value)
-                        .filter(Color::is_valid)
-                        .ok_or_else(|| DrawingError::invalid("a shadow's colour"))?;
+                    let color =
+                        Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
                     let blur = number(v, "blur")?.unwrap_or(4.0);
                     let distance = number(v, "distance")?.unwrap_or(3.0);
                     let angle = number(v, "angle")?.unwrap_or(45.0);
@@ -403,7 +397,7 @@ fn format(p: &Value) -> Result<Format> {
                 Value::Null => None,
                 v => {
                     let color =
-                        v.get("color").and_then(Color::from_value).filter(Color::is_valid).ok_or_else(|| DrawingError::invalid("a glow's colour"))?;
+                        Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
                     let size = number(v, "size")?.unwrap_or(5.0);
                     if !(0.0..=150.0).contains(&size) {
                         return Err(DrawingError::invalid("a glow is 0 to 150 pt"));
@@ -419,13 +413,25 @@ fn format(p: &Value) -> Result<Format> {
     Ok(Format { fill, stroke, geometry, shadow, glow })
 }
 
+/// Why a fill is refused: the reason of its first colour that does not read, or its form.
+fn fill_error(v: &Value) -> DrawingError {
+    let stops = v.pointer("/gradient/stops").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("color"));
+    let colours = v.get("color").into_iter().chain(stops).chain(v.is_string().then_some(v));
+    for c in colours {
+        if let Err(e) = Color::parse(c) {
+            return DrawingError::invalid(format!("fill colour: {e}"));
+        }
+    }
+    DrawingError::invalid("a fill is a colour (\"#rrggbb\", \"accent1\"), {color}, {gradient}, or {none: true}")
+}
+
 fn stroke(v: &Value) -> Result<Stroke> {
     if v.get("none").and_then(Value::as_bool) == Some(true) {
         return Ok(Stroke { none: true, ..Default::default() });
     }
     let color = match v.get("color") {
         None => None,
-        Some(c) => Some(Color::from_value(c).ok_or_else(|| DrawingError::invalid("stroke color: `#RRGGBB`, a theme slot, or {rgb|theme}"))?),
+        Some(c) => Some(Color::parse(c).map_err(|e| DrawingError::invalid(format!("stroke color: `#RRGGBB`, a theme slot, or {{rgb|theme}}: {e}")))?),
     };
     let width = number(v, "width")?;
     if width.is_some_and(|w| !(0.0..=1584.0).contains(&w)) {
@@ -623,10 +629,7 @@ fn insert(p: &Value) -> Result<DrawingObject> {
         o.placement = serde_json::from_value::<Placement>(pl.clone()).map_err(|e| DrawingError::invalid(format!("placement: {e}")))?;
     }
     if let Some(v) = p.get("fill") {
-        o.fill = Some(
-            Fill::from_value(v)
-                .ok_or_else(|| DrawingError::invalid("a fill is a colour (\"#rrggbb\", \"accent1\"), {color}, {gradient}, or {none: true}"))?,
-        );
+        o.fill = Some(Fill::from_value(v).ok_or_else(|| fill_error(v))?);
     }
     if let Some(v) = p.get("stroke") {
         o.stroke = Some(stroke(v)?);

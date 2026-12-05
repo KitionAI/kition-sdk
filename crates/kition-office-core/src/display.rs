@@ -7,6 +7,7 @@ use kurbo::{Affine, BezPath, Rect};
 
 use crate::model::{Color, ColorBase, CustomPath, DrawingObject, Fill, ObjectKind, Rgb};
 use crate::preset::FillMode;
+use crate::stored::ColorMod;
 
 /// What the kit resolves for the shared code.
 pub trait Resources {
@@ -90,8 +91,8 @@ pub fn resolve(c: &Color, res: &dyn Resources) -> Option<Rgba> {
         ColorBase::Rgb { rgb } => *rgb,
         ColorBase::Theme { theme } => res.theme_color(theme)?,
     };
-    for (name, value) in &c.mods {
-        (r, g, b) = apply_mod(name, *value, (r, g, b));
+    for m in &c.mods {
+        (r, g, b) = apply_mod(m, (r, g, b));
     }
     let a = c.alpha.map_or(255, |a| (a.clamp(0.0, 1.0) * 255.0).round() as u8);
     Some(Rgba(r, g, b, a))
@@ -99,17 +100,18 @@ pub fn resolve(c: &Color, res: &dyn Resources) -> Option<Rgba> {
 
 /// The DrawingML luminance transforms most theme colors use (`lumMod`, `lumOff`, `tint`,
 /// `shade`); other transforms leave the color as it is.
-fn apply_mod(name: &str, value: i32, (r, g, b): (u8, u8, u8)) -> (u8, u8, u8) {
-    let f = f64::from(value) / 100_000.0;
+fn apply_mod(m: &ColorMod, (r, g, b): (u8, u8, u8)) -> (u8, u8, u8) {
+    // The amount is a fraction (DR-S2): 0.75 is 75%.
+    let f = m.amount().unwrap_or(0.0);
     let ch = |c: u8, k: &dyn Fn(f64) -> f64| (k(f64::from(c) / 255.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-    match name {
-        "lumMod" | "lumOff" => {
+    match m {
+        ColorMod::LumMod(_) | ColorMod::LumOff(_) => {
             let (h, s, l) = to_hsl(r, g, b);
-            let l = if name == "lumMod" { l * f } else { l + f };
+            let l = if matches!(m, ColorMod::LumMod(_)) { l * f } else { l + f };
             from_hsl(h, s, l.clamp(0.0, 1.0))
         }
-        "tint" => (ch(r, &|c| c + (1.0 - c) * (1.0 - f)), ch(g, &|c| c + (1.0 - c) * (1.0 - f)), ch(b, &|c| c + (1.0 - c) * (1.0 - f))),
-        "shade" => (ch(r, &|c| c * f), ch(g, &|c| c * f), ch(b, &|c| c * f)),
+        ColorMod::Tint(_) => (ch(r, &|c| c + (1.0 - c) * (1.0 - f)), ch(g, &|c| c + (1.0 - c) * (1.0 - f)), ch(b, &|c| c + (1.0 - c) * (1.0 - f))),
+        ColorMod::Shade(_) => (ch(r, &|c| c * f), ch(g, &|c| c * f), ch(b, &|c| c * f)),
         _ => (r, g, b),
     }
 }
@@ -242,10 +244,10 @@ mod tests {
     #[test]
     fn color_transforms() {
         let mut c = Color::rgb(Rgb(0x44, 0x72, 0xC4));
-        c.mods = vec![("lumMod".into(), 50000)];
+        c.mods = vec![ColorMod::parse("lumMod", Some(0.5)).unwrap()];
         let Rgba(r, g, b, _) = resolve(&c, &Theme).unwrap();
         assert!(r < 0x44 && g < 0x72 && b < 0xC4);
-        c.mods = vec![("shade".into(), 50000)];
+        c.mods = vec![ColorMod::parse("shade", Some(0.5)).unwrap()];
         assert_eq!(resolve(&c, &Theme), Some(Rgba(0x22, 0x39, 0x62, 255)));
         let missing = Color::theme("accent6");
         assert_eq!(resolve(&missing, &Theme), None);

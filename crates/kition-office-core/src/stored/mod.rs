@@ -34,7 +34,8 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
-pub use color::{Color, ColorBase, ColorMod, SchemeSlot, preset_rgb};
+pub use color::{Color, ColorBase, ColorMod, ModAmount, SchemeSlot, preset_rgb};
+pub(crate) use color::{RawMod, fold_alpha};
 pub use convert::ConvertError;
 pub use effects::{Effects, Glow, RectAlign, Reflection, Shadow};
 pub use fill::{CENTRE, Fill, Gradient, GradientPath, GradientStop, PatternFill};

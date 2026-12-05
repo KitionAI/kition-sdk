@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use super::color::{Color, ColorBase, ColorMod, SchemeSlot, preset_rgb};
+use super::color::{Color, ColorBase, SchemeSlot, preset_rgb};
 use super::effects::{Effects, Glow, Shadow};
 use super::fill::{Fill, Gradient, GradientPath, GradientStop};
 use super::geom::{CustomPath, Geom};
@@ -31,7 +31,8 @@ fn err<T>(message: String) -> Result<T, ConvertError> {
     Err(ConvertError(message))
 }
 
-/// The described colour. An `alpha` transform among its `mods` becomes its `alpha`.
+/// The described colour. Both hold the same transforms; the description has already read an
+/// `alpha` transform into its opacity (DR-S3).
 impl TryFrom<&model::Color> for Color {
     type Error = ConvertError;
     fn try_from(c: &model::Color) -> Result<Color, ConvertError> {
@@ -42,22 +43,10 @@ impl TryFrom<&model::Color> for Color {
                 None => return err(format!("`{theme}` is not a theme slot")),
             },
         };
-        let mut alpha = c.alpha;
-        let mut mods = Vec::with_capacity(c.mods.len());
-        for (name, val) in &c.mods {
-            if name == "alpha" {
-                if alpha.is_some() {
-                    return err("a colour with two opacities (`alpha` and an `alpha` transform)".into());
-                }
-                alpha = Some(f64::from(*val) / 100_000.0);
-                continue;
-            }
-            match ColorMod::named(name, *val) {
-                Some(m) => mods.push(m),
-                None => return err(format!("`{name}` is not a colour transform")),
-            }
+        if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
+            return err("a colour's `alpha` is 0 to 1".into());
         }
-        Ok(Color { base, alpha, mods })
+        Ok(Color { base, alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone() })
     }
 }
 
@@ -75,7 +64,7 @@ impl TryFrom<&Color> for model::Color {
             },
             ColorBase::System { last, .. } => model::ColorBase::Rgb { rgb: *last },
         };
-        Ok(model::Color { base, alpha: c.alpha, mods: c.mods.iter().map(|m| (m.name().to_string(), m.value())).collect() })
+        Ok(model::Color { base, alpha: c.alpha, mods: c.mods.clone() })
     }
 }
 

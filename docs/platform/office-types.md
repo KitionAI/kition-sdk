@@ -27,13 +27,13 @@ What the set does not name follows three rules:
 | --- | --- |
 | N1 | Keys are lower camel case. A value of a unit enum is a lower camel case string (`"sysDot"`). An enum that carries data is an object tagged by `kind` (`{"kind":"tile",...}`). |
 | N2 | A member that is not set is left out. No member is ever `null`. A member equal to the default given in its table is left out too, so one state has one encoding. Reading, a member left out takes its default. |
-| N3 | Lengths are points. Angles are degrees, clockwise. Ratios are fractions from 0 to 1 (opacity, gradient stop positions, crops). The file has no EMU, no 1/60,000 degree and no 1/1,000 percent. |
+| N3 | Lengths are points. Angles are degrees, clockwise. Ratios are fractions, 1 being 100% (opacity, gradient stop positions, crops, colour transform amounts). The file has no EMU, no 1/60,000 degree and no 1/1,000 percent. |
 
-`KitDrawing` departs from N1 to N3 in four places, which the stored types keep: a colour
-transform's value is DrawingML's (1/1,000 percent, 1/60,000 degree for `hueOff`); a fill and a
+`KitDrawing` departs from N1 to N3 in three places, which the stored types keep: a fill and a
 geometry are told apart by their member (`{"color":...}`, `{"preset":...}`), not by `kind`; a
 geometry's `adjust` is written when it is empty; and a shadow's `blur`, `distance` and `angle` are
-written when they are 0.
+written when they are 0. A colour transform's amount follows N3 (`KitDrawing` DR-S2): a fraction,
+degrees for `hue` and `hueOff`.
 
 ### 1.1 The grid
 
@@ -50,7 +50,10 @@ is the value the Office file reads back. `kition_office_core::stored::quant` doe
 | `fraction(v)` | A ratio | 1/100,000 |
 
 The `*_units` functions return the whole number an Office file writes. `Color::with_alpha` puts an
-opacity on the grid; `ColorMod::from_amount` makes a transform from a fraction or degrees.
+opacity on the grid. `ColorMod::parse(name, amount)` makes a transform from a stored amount (a
+fraction, or degrees) and refuses one outside its range; `ColorMod::from_units(name, val)` makes
+one from the `val` an Office file writes, clamped to the range; `units()` and `amount()` answer
+the two forms.
 
 ### 1.2 The description
 
@@ -66,8 +69,8 @@ opacity on the grid; `ColorMod::from_amount` makes a transform from a fraction o
 | `Effects`, `Shadow`, `Glow` | `model::Effects`, `model::Shadow`, `model::Glow` | The inner shadow, soft edges, reflection, bevel, and a shadow's scale, skew, alignment and rotation. |
 | `Geom` | `model::Geometry` | A custom path's shading and the kept `a:custGeom`. |
 
-A description converts to a stored value without loss. An `alpha` transform among a described
-colour's `mods` becomes the stored colour's `alpha`. A conversion fails (`ConvertError`) when the
+A description converts to a stored value without loss. Both hold the same transforms
+(`ColorMod`); the description reads an `alpha` transform a command gives into its `alpha`. A conversion fails (`ConvertError`) when the
 description names something the stored form has no word for, such as an unknown theme slot.
 
 ## 2. Color
@@ -81,24 +84,37 @@ A colour is a base, an opacity and a list of transforms (`KitDrawing` DR7).
 | `preset` | string | | | A DrawingML preset colour name (`red`, `ltGray`). |
 | `system` | string | | | A system colour name (`windowText`). Needs `last`. |
 | `last` | `"#RRGGBB"` | | | The system colour's value when the file was saved. Only with `system`. |
-| `alpha` | number | fraction | left out: opaque | The opacity, 0 (clear) to 1. |
-| `mods` | array of `[name, value]` | DrawingML's | `[]`, left out | Transforms, applied in order. |
+| `alpha` | number | fraction | left out: opaque | The opacity, 0 (clear) to 1. 1 is not written. |
+| `mods` | array of `[name, amount]` or `[name]` | fraction; degrees for `hue`, `hueOff` | `[]`, left out | Transforms, applied in order. |
 
 A colour has exactly one of `rgb`, `theme`, `preset` and `system`. A transform is `[name,
-value]` with DrawingML's value: a percentage in thousandths (`["lumMod", 75000]` is 75%), and
-1/60,000 degree for `hueOff`. The names are `tint`, `shade`, `lumMod`, `lumOff`, `satMod`,
-`satOff`, `hueMod`, `hueOff`, `alphaMod`, `alphaOff`, `redMod`, `greenMod`, `blueMod`, and
-`comp`, `inv` and `gray`, which are written with 0.
+amount]`, the amount a fraction (`["lumMod", 0.75]` is 75%) or, for `hue` and `hueOff`, degrees.
+The transforms without an amount are `[name]`. An amount outside its transform's range is refused,
+so a value in DrawingML's unit (`75000`) fails instead of being misread:
 
-Opacity has one form: the `alpha` member. A transform named `alpha` is refused.
+| Transforms | Amount |
+| --- | --- |
+| `tint`, `shade`, `lum`, `sat`, `red`, `green`, `blue` | 0 to 1 |
+| `lumOff`, `satOff`, `alphaOff`, `redOff`, `greenOff`, `blueOff` | -1 to 1 |
+| `lumMod`, `satMod`, `hueMod`, `alphaMod`, `redMod`, `greenMod`, `blueMod` | 0 to 10 |
+| `hue` | 0 to 360 degrees, 360 excluded |
+| `hueOff` | -360 to 360 degrees |
+| `comp`, `inv`, `gray`, `gamma`, `invGamma` | none: `[name]` |
+
+The amount lies on the grid an Office file holds (1/100,000; 1/60,000 degree). A value read from an
+Office file outside a range is clamped into it.
+
+Opacity has one form: the `alpha` member, written only below 1. A transform named `alpha` is
+refused.
 
 ```json
 {"rgb":"#156082"}
-{"theme":"accent1","mods":[["lumMod",75000],["lumOff",25000]]}
-{"theme":"accent1","alpha":0.5,"mods":[["lumMod",75000]]}
+{"theme":"accent1","mods":[["lumMod",0.75],["lumOff",0.25]]}
+{"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}
+{"theme":"phClr","mods":[["satMod",3.5]]}
 {"preset":"red"}
 {"system":"windowText","last":"#000000"}
-{"rgb":"#FF0000","mods":[["comp",0],["hueOff",-1800000]]}
+{"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}
 ```
 
 ## 3. Fill
@@ -185,7 +201,7 @@ left out.
 
 ```json
 {"none":true}
-{"color":{"theme":"accent1","mods":[["shade",50000]]},"width":1.5}
+{"color":{"theme":"accent1","mods":[["shade",0.5]]},"width":1.5}
 {"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"sysDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","w":"lg"},"tail":{"kind":"oval","w":"sm","len":"sm"},"penAlign":"in","miterLimit":8.0}
 {"dash":[[4.0,3.0],[1.0,3.0]]}
 ```
@@ -287,7 +303,7 @@ A shape's references into its theme (`p:style`, `wps:style`, `xdr:style`).
 | `fontRef` | `{idx, color?}` | The theme font of the shape's text (`major`, `minor` or `none`) and its colour. |
 
 ```json
-{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",50000]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}
+{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}
 ```
 
 ## 7. Frame and geometry

@@ -10,6 +10,7 @@
 
 use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, LegendPos, MAX_POINTS, MAX_SERIES, SeriesSpec, Trendline};
 use crate::model::{Color, ColorBase, Rgb};
+use crate::stored::ColorMod;
 use crate::xml::{self, Element, Node};
 
 /// A part that cannot be read or patched.
@@ -136,11 +137,14 @@ fn color_of(sppr: Option<&Element>) -> Option<Color> {
     let c = fill.child("schemeClr")?;
     let mut color = Color::theme(c.attr("val")?);
     for m in c.elements() {
-        if let Some(v) = m.attr("val").and_then(|v| v.parse::<i32>().ok()) {
-            if m.local() == "alpha" {
-                color.alpha = Some(f64::from(v) / 100_000.0);
-            } else {
-                color.mods.push((m.local().to_string(), v));
+        let v = m.attr("val").and_then(|v| v.parse::<i32>().ok());
+        if m.local() == "alpha" {
+            // The opacity is the colour's `alpha`, never a transform (DR-S3).
+            color.alpha = v.map(|v| crate::stored::quant::fraction(f64::from(v) / 100_000.0).clamp(0.0, 1.0)).filter(|a| *a < 1.0);
+        } else if let Some(cm) = ColorMod::from_units(m.local(), v.unwrap_or(0)) {
+            // A transform with an amount needs its `val`; one without (`comp`) has none.
+            if v.is_some() || cm.units().is_none() {
+                color.mods.push(cm);
             }
         }
     }
@@ -331,8 +335,11 @@ fn color_el(c: &Color) -> Element {
         ColorBase::Rgb { rgb } => val("a:srgbClr", &format!("{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2)),
         ColorBase::Theme { theme } => val("a:schemeClr", theme),
     };
-    for (name, v) in &c.mods {
-        e = e.with_child(val(&format!("a:{name}"), &v.to_string()));
+    for m in &c.mods {
+        e = e.with_child(match m.units() {
+            Some(v) => val(&format!("a:{}", m.name()), &v.to_string()),
+            None => Element::new(&format!("a:{}", m.name())),
+        });
     }
     if let Some(a) = c.alpha {
         e = e.with_child(val("a:alpha", &((a.clamp(0.0, 1.0) * 100_000.0).round() as i64).to_string()));

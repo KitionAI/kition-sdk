@@ -40,11 +40,11 @@ fn t1_colors() {
     same(&Color::rgb(Rgb(0x15, 0x60, 0x82)), r##"{"rgb":"#156082"}"##);
     same(
         &Color::theme(SchemeSlot::Accent1).with(ColorMod::LumMod(75_000)).with(ColorMod::LumOff(25_000)),
-        r#"{"theme":"accent1","mods":[["lumMod",75000],["lumOff",25000]]}"#,
+        r#"{"theme":"accent1","mods":[["lumMod",0.75],["lumOff",0.25]]}"#,
     );
     same(
         &Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
-        r#"{"theme":"accent1","alpha":0.5,"mods":[["lumMod",75000]]}"#,
+        r#"{"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}"#,
     );
     same(&Color::theme(SchemeSlot::FolHlink), r#"{"theme":"folHlink"}"#);
     same(&Color::theme(SchemeSlot::PhClr), r#"{"theme":"phClr"}"#);
@@ -52,10 +52,15 @@ fn t1_colors() {
     same(&Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##);
     same(
         &Color::rgb(Rgb(0xFF, 0, 0)).with(ColorMod::Comp).with(ColorMod::HueOff(-1_800_000)),
-        r##"{"rgb":"#FF0000","mods":[["comp",0],["hueOff",-1800000]]}"##,
+        r##"{"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}"##,
     );
     assert_eq!(Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4).opacity(), 0.4);
     assert_eq!(Color::rgb(Rgb(0, 0, 0)).opacity(), 1.0);
+    // DR-S2: amounts are fractions; a multiplier may exceed 1 (a theme's `satMod` of 350%).
+    same(&Color::theme(SchemeSlot::PhClr).with(ColorMod::SatMod(350_000)), r#"{"theme":"phClr","mods":[["satMod",3.5]]}"#);
+    // DR-S3: an opaque colour has no `alpha`; one written as 1 reads as none.
+    same(&Color::rgb(Rgb(0, 0, 0)).with_alpha(1.0), r##"{"rgb":"#000000"}"##);
+    assert_eq!(serde_json::from_str::<Color>(r##"{"rgb":"#000000","alpha":1.0}"##).unwrap(), Color::rgb(Rgb(0, 0, 0)));
 }
 
 #[test]
@@ -69,8 +74,13 @@ fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
         r#"{"theme":"dark1"}"#,
         r#"null"#,
         r##"{"rgb":"#000000","alpha":1.5}"##,
-        r##"{"rgb":"#000000","mods":[["alpha",50000]]}"##,
-        r##"{"rgb":"#000000","mods":[["lighten",50000]]}"##,
+        r##"{"rgb":"#000000","mods":[["alpha",0.5]]}"##,
+        r##"{"rgb":"#000000","mods":[["lighten",0.5]]}"##,
+        r##"{"rgb":"#000000","mods":[["lumMod",75000]]}"##,
+        r##"{"rgb":"#000000","mods":[["lumOff",1.5]]}"##,
+        r##"{"rgb":"#000000","mods":[["hueOff",-1800000]]}"##,
+        r##"{"rgb":"#000000","mods":[["comp",0]]}"##,
+        r##"{"rgb":"#000000","mods":[["shade"]]}"##,
         r##"{"rgb":"#000000","mods":[{"op":"lumMod","val":0.5}]}"##,
     ] {
         assert!(serde_json::from_str::<Color>(bad).is_err(), "{bad}");
@@ -147,7 +157,7 @@ fn t3_lines() {
     same(&Line::none(), r#"{"none":true}"#);
     same(
         &Line::solid(Color::theme(SchemeSlot::Accent1).with(ColorMod::Shade(50_000)), 1.5),
-        r#"{"color":{"theme":"accent1","mods":[["shade",50000]]},"width":1.5}"#,
+        r#"{"color":{"theme":"accent1","mods":[["shade",0.5]]},"width":1.5}"#,
     );
     same(
         &Line {
@@ -295,7 +305,7 @@ fn t5_shape_styles() {
             effect_ref: StyleRef { idx: 0, color: accent() },
             font_ref: FontRef { idx: FontCollection::Minor, color: Some(Color::theme(SchemeSlot::Lt1)) },
         },
-        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",50000]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}"#,
+        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}"#,
     );
     same(&FontRef { idx: FontCollection::None, color: None }, r#"{"idx":"none"}"#);
 }
@@ -437,21 +447,26 @@ fn n3_values_lie_on_the_grid() {
     assert!(!quant::is_length(61.111));
     assert_eq!(quant::angle(quant::angle(359.999_999_9)), quant::angle(359.999_999_9));
     // Colour transforms: their values as a file writes them, their amounts in N3's units.
-    assert_eq!(ColorMod::from_amount("lumMod", 0.75), Some(ColorMod::LumMod(75_000)));
-    assert_eq!(ColorMod::from_amount("lumMod", 0.123_456), Some(ColorMod::LumMod(12_346)));
-    assert_eq!(ColorMod::from_amount("hueOff", 90.0), Some(ColorMod::HueOff(5_400_000)));
-    assert_eq!(ColorMod::from_amount("comp", 1.0), Some(ColorMod::Comp));
-    assert_eq!(ColorMod::from_amount("alpha", 0.5), None);
-    assert_eq!(ColorMod::named("bogus", 1), None);
-    assert_eq!(ColorMod::LumMod(75_000).amount(), 0.75);
-    assert_eq!(ColorMod::HueOff(-5_400_000).amount(), -90.0);
-    assert_eq!(ColorMod::Gray.value(), 0);
+    assert_eq!(ColorMod::parse("lumMod", Some(0.75)), Ok(ColorMod::LumMod(75_000)));
+    assert_eq!(ColorMod::parse("lumMod", Some(0.123_456)), Ok(ColorMod::LumMod(12_346)));
+    assert_eq!(ColorMod::parse("hueOff", Some(90.0)), Ok(ColorMod::HueOff(5_400_000)));
+    assert_eq!(ColorMod::parse("comp", None), Ok(ColorMod::Comp));
+    assert!(ColorMod::parse("alpha", Some(0.5)).is_err());
+    assert_eq!(ColorMod::from_units("bogus", 1), None);
+    assert_eq!(ColorMod::LumMod(75_000).amount(), Some(0.75));
+    assert_eq!(ColorMod::HueOff(-5_400_000).amount(), Some(-90.0));
+    assert_eq!(ColorMod::Gray.units(), None);
+    // A value read from a file is clamped to the transform's range.
+    assert_eq!(ColorMod::from_units("satMod", 350_000), Some(ColorMod::SatMod(350_000)));
+    assert_eq!(ColorMod::from_units("satMod", 2_000_000), Some(ColorMod::SatMod(1_000_000)));
+    assert_eq!(ColorMod::from_units("tint", 120_000), Some(ColorMod::Tint(100_000)));
+    assert_eq!(ColorMod::from_units("hue", 21_600_000), Some(ColorMod::Hue(21_599_999)));
     assert_eq!(Color::theme(SchemeSlot::Accent1).with_alpha(0.333_333).alpha, Some(0.33333));
 }
 
 #[test]
 fn described_values_read_as_stored_values_unchanged() {
-    let accent = model::Color { alpha: Some(0.5), mods: vec![("lumMod".into(), 75_000)], ..model::Color::theme("accent1") };
+    let accent = model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
     for c in [model::Color::rgb(Rgb(0x56, 0x45, 0xD4)), model::Color::theme("bg1"), accent.clone()] {
         described_reads_as_stored::<_, Color>(&c);
     }
@@ -493,7 +508,7 @@ fn described_values_read_as_stored_values_unchanged() {
         "frame": { "x": 72, "y": 144, "w": 216, "h": 108 },
         "geometry": { "preset": "ellipse", "adjust": {} },
         "fill": { "color": { "rgb": "#5645D4" } },
-        "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 75000]] }, "width": 1 }
+        "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1 }
     }))
     .unwrap();
     described_reads_as_stored::<_, Xfrm>(&example.frame);
@@ -504,16 +519,16 @@ fn described_values_read_as_stored_values_unchanged() {
 
 #[test]
 fn model_colours_convert_both_ways() {
-    let described = model::Color { alpha: Some(0.5), mods: vec![("lumMod".into(), 75_000)], ..model::Color::theme("accent1") };
+    let described = model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
     let stored = Color::try_from(&described).unwrap();
     assert_eq!(stored, Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)));
     assert_eq!(model::Color::try_from(&stored).unwrap(), described);
     // An `alpha` transform becomes the opacity.
-    let transform = model::Color { mods: vec![("alpha".into(), 40_000)], ..model::Color::rgb(Rgb(0, 0, 0)) };
+    let transform = model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
     assert_eq!(Color::try_from(&transform).unwrap(), Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4));
-    assert!(Color::try_from(&model::Color { alpha: Some(0.5), ..transform }).is_err());
+    assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_none());
     assert!(Color::try_from(&model::Color::theme("accent9")).is_err());
-    assert!(Color::try_from(&model::Color { mods: vec![("glow".into(), 1)], ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_none());
     assert_eq!(model::Color::try_from(&Color::preset("red")).unwrap(), model::Color::rgb(Rgb(255, 0, 0)));
     assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());
     assert_eq!(model::Color::try_from(&Color::system("window", Rgb(0xFF, 0xFF, 0xFE))).unwrap(), model::Color::rgb(Rgb(0xFF, 0xFF, 0xFE)));

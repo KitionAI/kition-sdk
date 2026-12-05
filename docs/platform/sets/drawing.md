@@ -13,11 +13,14 @@ described in RFC 2119.
 | --- | --- |
 | Status | Draft in edition 2026.11; not yet implemented by any kit |
 | Builds on | [`KitModel 1.0`](model.md) (transactions, identity, undo), [`KitPointer 1.0`](pointer.md) (gestures and selection), [`KitAgent 1.4`](agent.md) (commands and their schemas) |
-| Kit side | DR1 to DR14; DR15 to DR17 for charts (1.1); DR18 to DR20 for ink (1.2); DR26 to DR28 for text warp (1.3); DR21 to DR25 for arrange, groups, gradients, effects and connectors (1.4) |
+| Kit side | DR1 to DR14; DR15 to DR17 for charts (1.1); DR18 to DR20 for ink (1.2); DR26 to DR28 for text warp (1.3); DR21 to DR25 for arrange, groups, gradients, effects and connectors (1.4); DR-S1 to DR-S3 for stored values and units (1.5) |
 | Host side | None: drawing objects are the kit's own |
 
 Minor versions add members for charts (1.1), ink (1.2), text warp for
-art text (1.3), and arrange, groups, gradients, effects and connectors (1.4).
+art text (1.3), arrange, groups, gradients, effects and connectors (1.4), and
+stored values (1.5). Version 1.5 also changes the unit of a colour
+transform's amount in DR7 from DrawingML's (`75000`) to a fraction (`0.75`),
+DR-S2; this breaks 1.0 and is made before any release depends on it.
 A kit MAY offer a feature through its own commands until it implements the
 version that standardizes it.
 
@@ -44,7 +47,7 @@ version that standardizes it.
   "placement": { "kind": "slide" },
   "geometry": { "preset": "ellipse", "adjust": {} },
   "fill": { "color": { "rgb": "#5645D4" } },
-  "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 75000]] }, "width": 1 },
+  "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1 },
   "text": {
     "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "size": 18, "bold": true }] }],
     "anchor": "middle",
@@ -79,7 +82,10 @@ version that standardizes it.
 - **DR7** A color is `{ "rgb": "#RRGGBB" }` or `{ "theme": slot }`, where
   `slot` is a DrawingML scheme color name (`accent1` to `accent6`, `tx1`,
   `bg1`, `tx2`, `bg2`, `hlink`, `folHlink`), with optional `alpha` (0 to 1)
-  and `mods` (DrawingML color transforms with their values). `fill` is
+  and `mods` (DrawingML color transforms in order, each `[name, amount]`
+  with the amount a fraction, `["lumMod", 0.75]` for 75%, or degrees for
+  `hue` and `hueOff`; `[name]` for `comp`, `inv`, `gray`, `gamma` and
+  `invGamma`; DR-S2). `fill` is
   `{ "color" }` or `{ "none": true }`; `stroke` is `{ "color", "width",
   "dash"? }` or `{ "none": true }`. A property inherited from a theme or a
   style and not set on the object is described with `"inherited": true`
@@ -329,3 +335,22 @@ DrawingML preset text warp (`a:bodyPr/a:prstTxWarp`, ECMA-376 Part 1,
   including a gradient, DR23) of their glyphs, and the body MAY carry
   effects (DR24) drawn under the text. A kit that does not draw them MUST
   keep them through saving.
+
+## 9. Stored values (1.5)
+
+- **DR-S2** Units follow `KitModel` M29 in descriptions, command parameters
+  and files alike. The amount of a colour transform is a fraction, 1 being
+  100% (`["lumMod", 0.75]`, not `75000`), or degrees for `hue` and `hueOff`.
+  A transform without an amount (`comp`, `inv`, `gray`, `gamma`, `invGamma`)
+  is `[name]`. An amount outside its transform's range fails a command with
+  `invalid` and fails reading a file, so a value in a file format's unit is
+  refused instead of misread. The ranges: `tint`, `shade`, `lum`, `sat`,
+  `red`, `green` and `blue` 0 to 1; the offsets (`lumOff`, `satOff`,
+  `alphaOff`, `redOff`, `greenOff`, `blueOff`) -1 to 1; the multipliers
+  (`lumMod`, `satMod`, `hueMod`, `alphaMod`, `redMod`, `greenMod`, `blueMod`)
+  0 to 10; `hue` 0 to 360 (360 excluded); `hueOff` -360 to 360. A kit
+  reading an interchange file clamps a value outside these ranges into them.
+- **DR-S3** One colour has one encoding. Its opacity is the `alpha` member,
+  written only when it is below 1. A writer never writes an `alpha`
+  transform; a command given one reads it into `alpha`, and refuses a colour
+  that has both.
