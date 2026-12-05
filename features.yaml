@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-02"
+updated: "2026-12-05"
 gate_budget_s: 600
 features:
   - id: sdk.agent.close-completion
@@ -2747,6 +2747,15 @@ features:
     paths: [crates/kition-kdm/src/replica/touched.rs, crates/kition-kdm/src/replica/live.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/store/op.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/historyAuthors.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts]
     cases: [sdk.editor.history-authors/batch-objects, sdk.editor.history-authors/version-outlines]
     since: "2026-12-01"
+
+  - id: sdk.file.container
+    title: One reader and writer of the Kition document file for every kit whose format embeds its model
+    dimension: [conversion, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-container/**, docs/platform/sets/model.md]
+    cases: [sdk.file.container/layout]
+    since: "2026-12-05"
 
   - id: sdk.office.stored-types
     title: One stored JSON form for the values the Office kits share, and one asset reference for every kit

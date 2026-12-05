@@ -1,0 +1,19 @@
+[package]
+name = "kition-container"
+version = "0.1.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The Kition document file (KitModel M25 to M27): a ZIP of `mimetype`, `meta.json` and `content.json`, read and written for a kit's format"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# The same version and features as the kits' copies used, so a file keeps its bytes.
+zip = { version = "3", default-features = false, features = ["deflate"] }

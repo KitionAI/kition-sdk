@@ -59,7 +59,7 @@ on its own, implemented by one SDK package, and tested on its own.
 
 | Set | Read it to | SDK |
 | --- | --- | --- |
-| [`KitModel 1.1`](sets/model.md) | Understand what a kit's document is: typed objects, identity, transactions, exchange. Every other set builds on it | inside every kit |
+| [`KitModel 1.2`](sets/model.md) | Understand what a kit's document is: typed objects, identity, transactions, exchange, its file and its stored values. Every other set builds on it | inside every kit |
 | [`KitAgent 1.4`](sets/agent.md) | How Kition implements KHP: the Kit Process Protocol binding, the Kit AI bridge, the embed's agent port, DeepSeek Harness, the Agent Client Protocol, `kition-kits-mcp` | MCP server, headless executables |
 | [`KitFiles 1.2`](sets/files.md) | Let a kit read, create, and replace files beyond its document, and print, through handles the host grants | `@kition/sdk/host`, `@kition/sdk/editor`, headless executables |
 | [`KitHostActions 1.0`](sets/host-actions.md) | Print to a printer the person chooses in the kit's own dialog, run a command before a document closes, sign with the system's identities, mail, scan, convert other kits' files to PDF, and read an administrator's defaults, where Kition Desktop serves them, with a fallback for each | `@kition/sdk/editor`, `@kition/sdk/dev-host` |

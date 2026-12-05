@@ -1,0 +1,17 @@
+format: 1
+id: sdk.file.container/layout
+feature: sdk.file.container
+intent: >-
+  A Kition document file (KitModel M25 to M27) is written with `mimetype` stored first, `meta.json` and
+  `content.json` deflated, unknown entries kept byte for byte, and the same bytes for the same parts; a reader
+  refuses foreign, damaged, oversized, ZIP64 and newer files without panicking, for the format of every kit that
+  writes one (board, cad, doc, film, layout, sheet, slide).
+layer: gate
+dimension: data-safety
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 1b (G1), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-container, filter: "tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

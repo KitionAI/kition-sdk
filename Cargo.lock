@@ -899,6 +899,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-container"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "kition-convergence"
 version = "0.1.0"
 dependencies = [

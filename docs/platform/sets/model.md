@@ -1,4 +1,4 @@
-# `KitModel 1.1`: the Kit Data Model
+# `KitModel 1.2`: the Kit Data Model
 
 field metadata: number/integer definitions accept inclusive
 `minimum`/`maximum` and positive `multipleOf` (zero-based). A value outside
@@ -22,6 +22,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be read as desc
 | --- | --- |
 | `KitModel 1.0` | The schema, identity, transactions and origins, per-replica undo, exchange, snapshots, schema evolution, comments |
 | `KitModel 1.1` | Undo scopes (M12a): on one replica, a person's undo and an agent's undo each take back only their own steps |
+| `KitModel 1.2` | Files (M25 to M27) |
 
 ## Three kinds of change
 
@@ -388,3 +389,58 @@ A kit on the KDM ships `model/schema.json`:
   counted as editable content. The round trip test (import, export,
   re-import of the kit's fixture corpus) includes fixtures with such
   content and requires it to survive.
+
+## Files
+
+A kit whose own format embeds its model writes a **Kition document file**: a
+ZIP with these entries, in this order.
+
+| Entry | Compression | Content |
+| --- | --- | --- |
+| `mimetype` | Stored, first entry, no extra field | The ASCII bytes of the format's media type, `application/vnd.kition.<name>+zip` |
+| `meta.json` | DEFLATE | The file's description (M26) |
+| `content.json` | DEFLATE, level 6 | The document's content in the content encoding (M16b, data model section 7.4) |
+
+- **M25** A Kition document file MUST have exactly this layout. The media
+  type is the one the kit declares for the format in `kit.json`. Any other
+  entry with a safe name (M27) is kept byte for byte and written back after
+  `content.json`, in the order it was read; a kit MUST NOT give meaning to an
+  entry this set does not define without declaring it in its own format
+  page. Every entry carries the ZIP's fixed date (1980-01-01). The file holds
+  no asset bytes (M30), no history (M16b), no view state, no preview, no
+  save time and no writer name: an unchanged document saved again is the
+  same bytes.
+- **M26** `meta.json` is one JSON object, written with two-space
+  indentation, with exactly these members in this order: `format` (the
+  format's name, such as `kition.slide`), `formatVersion` (the container
+  version, `1`), `kit` (the kit id, such as `kit.slide`), `kdm` (the KDM
+  version), `schemaVersion` (the schema version of the kit that wrote the
+  file) and `docId`. They are copies, so a host can recognise and index a
+  file without loading an engine. A reader MUST refuse a file whose `docId`
+  is not the one its content holds (`damaged`).
+- **M27** A reader MUST refuse the file, opening nothing, when: the first
+  entry is not a stored `mimetype` without an extra field holding the
+  format's media type, or `meta.json` does not name the format (the kit's
+  "not this format" error, such as `not-a-slide`); `meta.json` or
+  `content.json` is missing; an entry name is empty, starts with `/`,
+  holds `\`, a NUL, or `..` or `.` as a component, or has a drive letter
+  (`C:`); two entries have one name; an entry is encrypted; the archive uses
+  ZIP64; it has more than 100,000 entries; an entry is over 512 MiB or the
+  archive over 2 GiB uncompressed; `meta.json` is deflated more than 100:1;
+  an entry's size is not its header's; `meta.json` is not JSON or lacks a
+  member (all `damaged`); `formatVersion` is newer than the reader's (the
+  kit's "too new" error, `too-new`). A reader never opens part of a file. A
+  kit names its two error codes in its format page; `damaged` is the same in
+  every kit.
+
+kition-sdk's `kition-container` crate reads and writes this file for a
+format (`Format { media_type, name, kit, product, not_ours, too_new }`,
+`Format::read`, `Format::write`, `Format::is_container`).
+
+A copy sent to someone else is a **package**: the document file with the
+assets it references (the asset standard's package). It is not part of this
+set.
+
+A kit that keeps an interchange format (`.docx`, `.pptx`, `.xlsx`, `.psd`,
+`.dxf`, `.pdf`) or a text format (`.md`, `.html`) writes that format
+instead; M25 to M27 do not apply to those files.
