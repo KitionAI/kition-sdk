@@ -124,7 +124,7 @@ export const SHARED_TYPES: readonly string[] = [
 ]
 
 /** The units a `unit` annotation may give (M29, M31). */
-export const UNITS: readonly string[] = ['pt', 'deg', 'ratio', 's', 'px', 'm']
+export const UNITS: readonly string[] = ['pt', 'deg', 'ratio', 'ms', 'px', 'm']
 
 export interface TypeDef {
   fields: Record<string, FieldDef>

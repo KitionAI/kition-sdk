@@ -179,7 +179,7 @@ pub const SHARED_TYPES: &[&str] = &[
 ];
 
 /// The units a `unit` annotation may give (M29, M31).
-pub const UNITS: &[&str] = &["pt", "deg", "ratio", "s", "px", "m"];
+pub const UNITS: &[&str] = &["pt", "deg", "ratio", "ms", "px", "m"];
 
 /// How a person reads a field's value ([`FieldDef::display`]).
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]

@@ -167,7 +167,7 @@ A kit on the KDM ships `model/schema.json`:
   kit declares (`office.Color`, `office.Fill`, ... from
   [`KitDrawing`](drawing.md)). `members` (since 1.1, for numeric limits)
   lists an object's members; a member also takes `type`, `unit` (`pt`,
-  `deg`, `ratio`, `s`, `px`, `m`, M29), `values` (the words of an enumerated
+  `deg`, `ratio`, `ms`, `px`, `m`, M29), `values` (the words of an enumerated
   member, M28(b)), `optional`, `default` and `description`. `entries` does
   the same for the keys of a `map`, and a mark takes `type` beside `expand`.
   A name a schema gives in `type` that is not a shared type, a `unit` not in
@@ -210,15 +210,18 @@ format page.
 - **M29** *(1.2)* Units. A length is a number in points (1/72 inch). An angle
   is a number in degrees, clockwise, in a space whose y axis points down. A
   ratio (an opacity, a position along a gradient, a crop, the amount of a
-  colour transform, a scale) is a fraction, 1 being 100%. A time is seconds,
-  or an ISO 8601 UTC string for a date. A colour as text is `#RRGGBB`. A kit
-  whose domain has another natural unit (the pixels of a bitmap, the metres
-  of a 3-D scene, a spreadsheet's column width in characters) uses it only
+  colour transform, a scale) is a fraction, 1 being 100%. A duration, a
+  delay or a position in time is an integer number of milliseconds; a date is
+  an ISO 8601 UTC string. A colour as text is `#RRGGBB`. A kit whose domain
+  has another natural unit (the pixels of a bitmap, the metres of a 3-D
+  scene, a spreadsheet's column width in characters) uses it only
   for the values of that domain and states it in its format page; it MUST
   NOT use a file format's internal units (EMU, twips, half-points, 1/60,000
   degree, 1/1,000 percent) in a stored value, except where the set that
   defines a value says so (`KitDrawing`'s preset geometry `adjust` values
-  are DrawingML guide values).
+  are DrawingML guide values). A kit whose domain needs exact frame or sample
+  positions (film, motion) states its own time unit (a rational time, or
+  frames at a rate) in its format page in the same way.
 
   A kit converts at the boundary of an interchange format and rounds a
   stored number to the precision that format holds (for OOXML: whole EMU for
