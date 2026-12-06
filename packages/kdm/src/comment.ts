@@ -11,7 +11,8 @@
  * Comments live beside the content, never inside it, so a principal that may only comment (the
  * sync protocol's `commenter` role, 1.6) changes only these two types, which a server checks
  * without knowing the kit. A kit that keeps comments declares both types in its schema as
- * `COMMENT_THREAD_TYPE_DEF` and `COMMENT_TYPE_DEF` (it may add optional register fields of its own).
+ * `COMMENT_THREAD_TYPE_DEF` (or `COMMENT_THREAD_TYPE_DESCRIBED_DEF`, whose `anchor` is typed
+ * `kdm.CommentAnchor`) and `COMMENT_TYPE_DEF` (it may add optional register fields of its own).
  * Both types declare direct raw batches: field replacements hold the written field, list edits
  * hold their insertion/removal place, and deletion holds the object's identity. A missing thread
  * refuses a reply as `deleted`; the contract needs no kit command name.
@@ -26,6 +27,16 @@ export const COMMENT_TYPE = 'Comment'
 /** The `CommentThread` type's definition, as a kit adds it to its schema's `types`. */
 export const COMMENT_THREAD_TYPE_DEF = {
   fields: { anchor: { kind: 'json' }, resolved: { kind: 'boolean', optional: true }, comments: { kind: 'list', of: COMMENT_TYPE } },
+  batchOps: { '*': { direct: true } },
+} as const
+
+/**
+ * `COMMENT_THREAD_TYPE_DEF` with its `anchor` described as the shared type `kdm.CommentAnchor`
+ * (M31), as the Rust `COMMENT_THREAD_TYPE_DESCRIBED_JSON`: the anchor is stored as before, and a
+ * kit's own anchor members go beside the `type` as the field's `members`.
+ */
+export const COMMENT_THREAD_TYPE_DESCRIBED_DEF = {
+  fields: { anchor: { kind: 'json', type: 'kdm.CommentAnchor' }, resolved: { kind: 'boolean', optional: true }, comments: { kind: 'list', of: COMMENT_TYPE } },
   batchOps: { '*': { direct: true } },
 } as const
 

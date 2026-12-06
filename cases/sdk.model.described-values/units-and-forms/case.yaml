@@ -1,0 +1,21 @@
+format: 1
+id: sdk.model.described-values/units-and-forms
+feature: sdk.model.described-values
+intent: >-
+  A schema declares its domain's units in a top-level `units` (KitModel M29, M31) and any `unit` may name one beside
+  M29's; a `number` or `integer` field takes a `unit`; a `unit` beside a `type` (a point `[x, y]` in metres) is that
+  of the numbers the type holds, so the value is not taken for a number; a member's or a json field's `values` may
+  hold the empty word (a mark's may not); `format` takes `hex` and `date`, and a string's length is `minLength` and
+  `maxLength`. The content is checked against them; an undeclared unit, a unit on a field kind that takes none, a
+  declared unit named as M29's or not a word, lengths that contradict and a string length on a number are refused,
+  in Rust and in TypeScript alike, and write checks do not change.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: conformance, filter: domain_units_unit_beside_a_type_empty_words_hex_and_dates }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/schema.test.ts, -t, "domain units, scalar units, empty words, hex and dates"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

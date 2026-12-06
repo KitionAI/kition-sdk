@@ -1,0 +1,19 @@
+format: 1
+id: sdk.office.shared-type-definitions/format-page-nested
+feature: sdk.office.shared-type-definitions
+intent: >-
+  A kit's format page links a variant given by a `type` alone to that definition or shared type, shows one more
+  level of members below each members table (a member that is an object, or an array of objects), a number
+  field's unit, the units the schema declares in a "Domain units" table, `hex` and `date` strings with their
+  lengths and the empty word as `""`; the tool finds a repository's one `model/schema.json` wherever it is, and a
+  `--schema` path from the repository.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/format-page.test.mjs, -t, links a variant given by a type] }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/format-page.test.mjs, -t, finds the one model/schema.json] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

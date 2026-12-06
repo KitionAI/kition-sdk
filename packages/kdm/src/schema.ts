@@ -43,11 +43,18 @@ export interface FieldDef {
   /** A `json` field's whole value described with a member's keys (M31). */
   const?: JsonValue
   format?: ValueFormat
+  minLength?: number
+  maxLength?: number
   items?: MemberDef
   tuple?: MemberDef[]
   oneOf?: MemberDef[]
   tag?: string
   variants?: Record<string, MemberDef>
+  /**
+   * The unit of a `number` or `integer` field's value, or of a `json` field's value as a member's
+   * `unit` (M29, M31): one of {@link UNITS} or of the schema's own `units`. Documentation only.
+   */
+  unit?: string
   /** What the field holds, for a person. */
   description?: string
   /** The type a ref, list, tree or typed owning map names. Typed map entries are object IDs. */
@@ -103,10 +110,10 @@ export interface MarkDef extends Omit<MemberDef, 'optional' | 'nullable'> {
 export type ValueKind = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'any'
 
 /** The forms of string a description names (M31 `format`). */
-export type ValueFormat = 'rgb' | 'assetUrl' | 'char' | 'nonEmpty'
+export type ValueFormat = 'rgb' | 'assetUrl' | 'char' | 'nonEmpty' | 'hex' | 'date'
 
 const VALUE_KINDS: readonly string[] = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'any']
-const VALUE_FORMATS: readonly string[] = ['rgb', 'assetUrl', 'char', 'nonEmpty']
+const VALUE_FORMATS: readonly string[] = ['rgb', 'assetUrl', 'char', 'nonEmpty', 'hex', 'date']
 
 /**
  * One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1) and what the
@@ -119,7 +126,9 @@ export interface MemberDef {
   multipleOf?: number
   nullable?: boolean
   type?: string
+  /** One of {@link UNITS} or a unit the schema declares; beside a `type`, that of the numbers the type holds. */
   unit?: string
+  /** The words of a member that is one of a fixed set; a word may be empty, except a mark's. */
   values?: string[]
   optional?: boolean
   default?: JsonValue
@@ -129,6 +138,10 @@ export interface MemberDef {
   /** The one value the member holds. */
   const?: JsonValue
   format?: ValueFormat
+  /** The fewest characters a string holds. */
+  minLength?: number
+  /** The most characters a string holds. */
+  maxLength?: number
   /** An object's members by name; `*` describes every member and admits other names. */
   members?: Record<string, MemberDef>
   /** An object's members whose names start with a prefix, by prefix; the longest prefix a name starts with describes it. */
@@ -176,8 +189,13 @@ export const SHARED_TYPES: readonly string[] = [
   'office.Xfrm',
 ]
 
-/** The units a `unit` annotation may give (M29, M31). */
+/** The units a `unit` annotation may give in every schema (M29, M31); a schema may declare its domain's own in `units`. */
 export const UNITS: readonly string[] = ['pt', 'deg', 'ratio', 'ms', 'px', 'm']
+
+/** One unit a schema declares for its domain (M29, M31), as the Rust `UnitDef`. */
+export interface UnitDef {
+  description?: string
+}
 
 export interface TypeDef {
   fields: Record<string, FieldDef>
@@ -282,6 +300,11 @@ export interface Schema {
    * (as the Rust `Schema::definitions`): a name without `.`, or after the kit's name and a `.`.
    */
   readonly definitions?: Readonly<Record<string, MemberDef>>
+  /**
+   * The units of the kit's domain (M29, M31), by name, that a `unit` may name beside {@link UNITS}
+   * (as the Rust `Schema::units`): a word of ASCII letters, digits and `_`, never one of `UNITS`.
+   */
+  readonly units?: Readonly<Record<string, UnitDef>>
 }
 
 const EXPANDS: readonly string[] = ['after', 'before', 'both', 'none']
@@ -305,16 +328,21 @@ function onlyKeys(where: string, value: Record<string, unknown>, allowed: readon
   }
 }
 
-/** Whether a name may be a `type`: a shared type's, or a definition of the schema being read. */
+/** Whether a name may be a `type`: a shared type's, or a definition of the schema being read; or a `unit`: one of `UNITS`, or the schema's. */
 type Known = (name: string) => boolean
 
+const isUnit: Known = (unit) => UNITS.includes(unit)
+
+/** Why a `unit` is refused, as the Rust `unknown_unit`. */
+const unknownUnit = (unit: unknown): string => `\`unit\` \`${String(unit)}\` is none of ${UNITS.join(', ')} nor a unit the schema declares in \`units\``
+
 /** The keys with which a `json` field describes its whole value (M31), as a member's. */
-const WHOLE_VALUE_KEYS = ['valueKind', 'const', 'format', 'items', 'tuple', 'oneOf', 'tag', 'variants'] as const
+const WHOLE_VALUE_KEYS = ['valueKind', 'const', 'format', 'minLength', 'maxLength', 'items', 'tuple', 'oneOf', 'tag', 'variants'] as const
 
 /** One field definition as written, checked for shape only. */
-function readField(where: string, raw: unknown, known: Known = isSharedTypeName): FieldDef {
+function readField(where: string, raw: unknown, known: Known = isSharedTypeName, units: Known = isUnit): FieldDef {
   if (!isRecord(raw)) throw errors.schema(`${where}: a field definition is an object`)
-  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries', 'prefixes', 'entriesType', 'description', ...WHOLE_VALUE_KEYS])
+  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries', 'prefixes', 'entriesType', 'description', 'unit', ...WHOLE_VALUE_KEYS])
   if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) throw errors.schema(`${where}: unknown kind \`${String(raw.kind)}\``)
   const field: FieldDef = { kind: raw.kind as FieldKind }
   if (raw.label !== undefined && raw.label !== null) {
@@ -333,7 +361,7 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName)
     field.members = {}
     for (const [name, limits] of Object.entries(raw.members)) {
       if (name.split('.').some((segment) => !/^[^.[\]]+(?:\[\])*$/.test(segment))) throw errors.schema(`${where}: invalid member path ${name}`)
-      setKey(field.members, name, readMember(`${where} member \`${name}\``, limits, true, known))
+      setKey(field.members, name, readMember(`${where} member \`${name}\``, limits, true, known, units))
     }
   }
   if (raw.type !== undefined && raw.type !== null) {
@@ -343,7 +371,7 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName)
   if (raw.entries !== undefined) {
     if (!isRecord(raw.entries) || field.kind !== 'map') throw errors.schema(`${where}: only map fields take \`entries\`, an object`)
     field.entries = {}
-    for (const [key, entry] of Object.entries(raw.entries)) setKey(field.entries, key, readMember(`${where} entry \`${key}\``, entry, false, known))
+    for (const [key, entry] of Object.entries(raw.entries)) setKey(field.entries, key, readMember(`${where} entry \`${key}\``, entry, false, known, units))
   }
   if (raw.entriesType !== undefined && raw.entriesType !== null) {
     if (field.kind !== 'map') throw errors.schema(`${where}: only map fields take \`entriesType\``)
@@ -354,7 +382,7 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName)
     const prefixes: Record<string, MemberDef> = {}
     for (const prefix of sortedKeys(raw.prefixes)) {
       if (prefix === '') throw errors.schema(`${where}: a prefix in \`prefixes\` is not empty`)
-      setKey(prefixes, prefix, readMember(`${where} prefix \`${prefix}\``, raw.prefixes[prefix], field.kind === 'json', known))
+      setKey(prefixes, prefix, readMember(`${where} prefix \`${prefix}\``, raw.prefixes[prefix], field.kind === 'json', known, units))
     }
     if (Object.keys(prefixes).length > 0) field.prefixes = prefixes
   }
@@ -362,14 +390,20 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName)
     if (typeof raw.description !== 'string') throw errors.schema(`${where}: \`description\` is a string`)
     field.description = raw.description
   }
+  if (raw.unit !== undefined && raw.unit !== null) {
+    if (!['number', 'integer', 'json'].includes(field.kind)) throw errors.schema(`${where}: only number, integer and json fields take \`unit\``)
+    if (typeof raw.unit !== 'string' || !units(raw.unit)) throw errors.schema(`${where}: ${unknownUnit(raw.unit)}`)
+    field.unit = raw.unit
+  }
   const wholeKeys = WHOLE_VALUE_KEYS.filter((key) => raw[key] !== undefined && raw[key] !== null)
-  if (wholeKeys.length > 0 && field.kind !== 'json') throw errors.schema(`${where}: only json fields describe their whole value (\`valueKind\`, \`const\`, \`format\`, \`items\`, \`tuple\`, \`oneOf\`, \`tag\`, \`variants\`)`)
-  if (field.kind === 'json' && (wholeKeys.length > 0 || raw.values !== undefined || field.prefixes !== undefined)) {
-    // Read as one member description, so its keys are checked together as a member's are.
+  if (wholeKeys.length > 0 && field.kind !== 'json') throw errors.schema(`${where}: only json fields describe their whole value (\`valueKind\`, \`const\`, \`format\`, \`minLength\`, \`maxLength\`, \`items\`, \`tuple\`, \`oneOf\`, \`tag\`, \`variants\`)`)
+  if (field.kind === 'json' && (wholeKeys.length > 0 || raw.values !== undefined || field.prefixes !== undefined || field.unit !== undefined)) {
+    // Read as one member description, so its keys are checked together as a member's are; with
+    // the field's `type`, beside which a `unit` is that of the numbers the type holds.
     const { valueKind, ...rest } = Object.fromEntries(wholeKeys.map((key) => [key, raw[key]]))
-    const whole = readMember(where, { ...rest, ...(valueKind !== undefined ? { kind: valueKind } : {}), ...(raw.values !== undefined ? { values: raw.values } : {}), ...(raw.prefixes !== undefined ? { prefixes: raw.prefixes } : {}) }, true, known)
+    const whole = readMember(where, { ...rest, ...(valueKind !== undefined ? { kind: valueKind } : {}), ...(raw.values !== undefined ? { values: raw.values } : {}), ...(raw.prefixes !== undefined ? { prefixes: raw.prefixes } : {}), ...(field.unit !== undefined ? { unit: field.unit } : {}), ...(field.type !== undefined ? { type: field.type } : {}) }, true, known, units)
     if (whole.kind !== undefined) field.valueKind = whole.kind
-    for (const key of ['const', 'format', 'items', 'tuple', 'oneOf', 'tag', 'variants'] as const) if (whole[key] !== undefined) (field as unknown as Record<string, unknown>)[key] = whole[key]
+    for (const key of ['const', 'format', 'minLength', 'maxLength', 'items', 'tuple', 'oneOf', 'tag', 'variants'] as const) if (whole[key] !== undefined) (field as unknown as Record<string, unknown>)[key] = whole[key]
   }
   if (raw.of !== undefined && raw.of !== null) {
     if (typeof raw.of !== 'string') throw errors.schema(`${where}: \`of\` is a type name`)
@@ -392,7 +426,9 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName)
       if (typeof mark.expand !== 'string' || !EXPANDS.includes(mark.expand)) throw errors.schema(`${where} mark \`${key}\`: \`expand\` is after, before, both, or none`)
       const { expand, ...value } = mark
       if (value.optional === true || value.nullable === true) throw errors.schema(`${where} mark \`${key}\`: a mark is never \`optional\` or \`nullable\``)
-      setKey(marks, key, { expand: expand as Expand, ...readMember(`${where} mark \`${key}\``, value, true, known) })
+      const read = readMember(`${where} mark \`${key}\``, value, true, known, units)
+      if ((read.values ?? []).includes('')) throw errors.schema(`${where} mark \`${key}\`: a mark's \`values\` are words, not empty`)
+      setKey(marks, key, { expand: expand as Expand, ...read })
     }
     field.marks = marks
   }
@@ -466,26 +502,26 @@ export function impliedKind(def: MemberDef): ValueKind | undefined {
     if (Array.isArray(value)) return 'array'
     return value === null ? 'any' : 'object'
   }
-  if ((def.values ?? []).length > 0 || def.format !== undefined) return 'string'
+  if ((def.values ?? []).length > 0 || def.format !== undefined || def.minLength !== undefined || def.maxLength !== undefined) return 'string'
   if (Object.keys(def.members ?? {}).length > 0 || Object.keys(def.prefixes ?? {}).length > 0 || def.tag !== undefined) return 'object'
   if (def.items !== undefined || (def.tuple ?? []).length > 0) return 'array'
   if (Object.keys(def.variants ?? {}).length > 0) return 'object'
-  if (def.unit !== undefined || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined || def.nullable) return 'number'
+  if ((def.unit !== undefined && def.type === undefined) || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined || def.nullable) return 'number'
   return undefined
 }
 
 /** Whether a description gives a shape beyond numeric limits, as the Rust `NumberLimits::shapes`. */
 function shapes(def: MemberDef): boolean {
-  return (def.kind !== undefined && def.kind !== 'number' && def.kind !== 'integer') || def.const !== undefined || def.format !== undefined
+  return (def.kind !== undefined && def.kind !== 'number' && def.kind !== 'integer') || def.const !== undefined || def.format !== undefined || def.minLength !== undefined || def.maxLength !== undefined
     || Object.keys(def.members ?? {}).length > 0 || Object.keys(def.prefixes ?? {}).length > 0 || def.items !== undefined || (def.tuple ?? []).length > 0 || (def.oneOf ?? []).length > 0
     || Object.keys(def.variants ?? {}).length > 0
 }
 
 /** One member (`limits` true: numeric limits allowed) or one map entry, as written (M31). */
-function readMember(where: string, raw: unknown, limits: boolean, known: Known = isSharedTypeName): MemberDef {
+function readMember(where: string, raw: unknown, limits: boolean, known: Known = isSharedTypeName, units: Known = isUnit): MemberDef {
   if (!isRecord(raw)) throw errors.schema(`${where}: a member is an object`)
   const numericKeys = ['minimum', 'maximum', 'multipleOf', 'nullable']
-  onlyKeys(where, raw, [...(limits ? numericKeys : []), 'type', 'unit', 'values', 'optional', 'default', 'description', 'kind', 'const', 'format', 'members', 'prefixes', 'items', 'tuple', 'oneOf', 'tag', 'variants'])
+  onlyKeys(where, raw, [...(limits ? numericKeys : []), 'type', 'unit', 'values', 'optional', 'default', 'description', 'kind', 'const', 'format', 'minLength', 'maxLength', 'members', 'prefixes', 'items', 'tuple', 'oneOf', 'tag', 'variants'])
   const member: MemberDef = {}
   if (limits) {
     const { nullable, minimum, maximum, multipleOf } = raw
@@ -496,11 +532,11 @@ function readMember(where: string, raw: unknown, limits: boolean, known: Known =
   }
   if (raw.type !== undefined && raw.type !== null) member.type = sharedType(where, raw.type, known)
   if (raw.unit !== undefined && raw.unit !== null) {
-    if (typeof raw.unit !== 'string' || !UNITS.includes(raw.unit)) throw errors.schema(`${where}: \`unit\` is one of ${UNITS.join(', ')}`)
+    if (typeof raw.unit !== 'string' || !units(raw.unit)) throw errors.schema(`${where}: ${unknownUnit(raw.unit)}`)
     member.unit = raw.unit
   }
   if (raw.values !== undefined) {
-    if (!Array.isArray(raw.values) || !raw.values.every((value) => typeof value === 'string' && value.length > 0)) throw errors.schema(`${where}: \`values\` is a list of words`)
+    if (!Array.isArray(raw.values) || !raw.values.every((value) => typeof value === 'string')) throw errors.schema(`${where}: \`values\` is a list of words`)
     member.values = [...raw.values]
   }
   if (raw.optional !== undefined) {
@@ -512,12 +548,12 @@ function readMember(where: string, raw: unknown, limits: boolean, known: Known =
     if (typeof raw.description !== 'string') throw errors.schema(`${where}: \`description\` is a string`)
     member.description = raw.description
   }
-  readShape(where, raw, member, known)
+  readShape(where, raw, member, known, units)
   return member
 }
 
 /** The keys of a member description that give a shape (M31), checked as the Rust `bad_member` checks them. */
-function readShape(where: string, raw: Record<string, unknown>, member: MemberDef, known: Known): void {
+function readShape(where: string, raw: Record<string, unknown>, member: MemberDef, known: Known, units: Known): void {
   if (raw.kind !== undefined && raw.kind !== null) {
     if (typeof raw.kind !== 'string' || !VALUE_KINDS.includes(raw.kind)) throw errors.schema(`${where}: \`kind\` is one of ${VALUE_KINDS.join(', ')}`)
     member.kind = raw.kind as ValueKind
@@ -527,6 +563,13 @@ function readShape(where: string, raw: Record<string, unknown>, member: MemberDe
     if (typeof raw.format !== 'string' || !VALUE_FORMATS.includes(raw.format)) throw errors.schema(`${where}: \`format\` is one of ${VALUE_FORMATS.join(', ')}`)
     member.format = raw.format as ValueFormat
   }
+  for (const key of ['minLength', 'maxLength'] as const) {
+    const value = raw[key]
+    if (value === undefined || value === null) continue
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw errors.schema(`${where}: \`${key}\` is a whole number of characters`)
+    member[key] = value
+  }
+  if (member.minLength !== undefined && member.maxLength !== undefined && member.minLength > member.maxLength) throw errors.schema(`${where}: \`minLength\` is at most \`maxLength\``)
   const named = (key: 'members' | 'variants' | 'prefixes'): Record<string, MemberDef> | undefined => {
     const value = raw[key]
     if (value === undefined) return undefined
@@ -534,7 +577,7 @@ function readShape(where: string, raw: Record<string, unknown>, member: MemberDe
     const out: Record<string, MemberDef> = {}
     for (const name of sortedKeys(value)) {
       if (key === 'prefixes' && name === '') throw errors.schema(`${where}: a prefix in \`prefixes\` is not empty`)
-      setKey(out, name, readMember(`${where} \`${name}\``, value[name], true, known))
+      setKey(out, name, readMember(`${where} \`${name}\``, value[name], true, known, units))
     }
     return Object.keys(out).length > 0 ? out : undefined
   }
@@ -542,13 +585,13 @@ function readShape(where: string, raw: Record<string, unknown>, member: MemberDe
     const value = raw[key]
     if (value === undefined) return undefined
     if (!Array.isArray(value)) throw errors.schema(`${where}: \`${key}\` is a list of descriptions`)
-    return value.length > 0 ? value.map((item) => readMember(`${where} \`[]\``, item, true, known)) : undefined
+    return value.length > 0 ? value.map((item) => readMember(`${where} \`[]\``, item, true, known, units)) : undefined
   }
   const members = named('members')
   if (members) member.members = members
   const prefixes = named('prefixes')
   if (prefixes) member.prefixes = prefixes
-  if (raw.items !== undefined && raw.items !== null) member.items = readMember(`${where} \`[]\``, raw.items, true, known)
+  if (raw.items !== undefined && raw.items !== null) member.items = readMember(`${where} \`[]\``, raw.items, true, known, units)
   const tuple = list('tuple')
   if (tuple) member.tuple = tuple
   const oneOf = list('oneOf')
@@ -564,7 +607,7 @@ function readShape(where: string, raw: Record<string, unknown>, member: MemberDe
   if (member.oneOf?.length === 1) throw errors.schema(`${where}: \`oneOf\` lists two or more alternatives`)
   const objecty = member.members !== undefined || member.prefixes !== undefined || member.tag !== undefined
   const arrayish = member.items !== undefined || member.tuple !== undefined
-  const stringy = (member.values ?? []).length > 0 || member.format !== undefined
+  const stringy = (member.values ?? []).length > 0 || member.format !== undefined || member.minLength !== undefined || member.maxLength !== undefined
   const clash = member.kind === undefined || member.kind === 'any'
     ? Number(objecty) + Number(arrayish) + Number(stringy) > 1
     : member.kind === 'object' ? arrayish || stringy
@@ -592,7 +635,7 @@ export function fieldValueDescription(field: FieldDef): MemberDef {
   if (field.kind !== 'json') return {}
   const out: MemberDef = {}
   if (field.valueKind !== undefined) out.kind = field.valueKind
-  for (const key of ['const', 'format', 'values', 'items', 'tuple', 'oneOf', 'tag', 'variants', 'prefixes', 'description'] as const) if (field[key] !== undefined) (out as unknown as Record<string, unknown>)[key] = field[key]
+  for (const key of ['const', 'format', 'minLength', 'maxLength', 'unit', 'values', 'items', 'tuple', 'oneOf', 'tag', 'variants', 'prefixes', 'description'] as const) if (field[key] !== undefined) (out as unknown as Record<string, unknown>)[key] = field[key]
   return out
 }
 
@@ -638,7 +681,7 @@ export const hasMarks = (def: FieldDef): boolean => def.kind === 'text' && def.m
 /** The schema as written, checked for shape only: what the Rust crate's deserialization accepts. */
 function readSchema(raw: unknown): Schema {
   if (!isRecord(raw)) throw errors.schema('a schema is a JSON object')
-  onlyKeys('schema', raw, ['kdm', 'kit', 'schemaVersion', 'root', 'types', 'definitions'])
+  onlyKeys('schema', raw, ['kdm', 'kit', 'schemaVersion', 'root', 'types', 'definitions', 'units'])
   if (!isU32(raw.kdm)) throw errors.schema('`kdm` is required and is a whole number')
   if (typeof raw.kit !== 'string') throw errors.schema('`kit` is required and is a string')
   if (!isU32(raw.schemaVersion)) throw errors.schema('`schemaVersion` is required and is a whole number')
@@ -648,12 +691,25 @@ function readSchema(raw: unknown): Schema {
   if (raw.definitions !== undefined && !isRecord(raw.definitions)) throw errors.schema('`definitions` is an object of descriptions')
   const rawDefinitions: Record<string, unknown> = isRecord(raw.definitions) ? raw.definitions : {}
   const known: Known = (name) => isSharedTypeName(name) || Object.hasOwn(rawDefinitions, name)
+  if (raw.units !== undefined && !isRecord(raw.units)) throw errors.schema('`units` is an object of unit definitions')
+  const rawUnits: Record<string, unknown> = isRecord(raw.units) ? raw.units : {}
+  const declaredUnits: Record<string, UnitDef> = {}
+  for (const name of sortedKeys(rawUnits)) {
+    if (UNITS.includes(name)) throw errors.schema(`unit \`${name}\`: an M29 unit is every schema's; \`units\` declares the kit's own`)
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) throw errors.schema(`unit \`${name}\`: a unit's name is a word of ASCII letters, digits and \`_\` starting with a letter`)
+    const unit = rawUnits[name]
+    if (!isRecord(unit)) throw errors.schema(`unit \`${name}\`: a unit definition is an object`)
+    onlyKeys(`unit \`${name}\``, unit, ['description'])
+    if (unit.description !== undefined && unit.description !== null && typeof unit.description !== 'string') throw errors.schema(`unit \`${name}\`: \`description\` is a string`)
+    setKey(declaredUnits, name, typeof unit.description === 'string' ? { description: unit.description } : {})
+  }
+  const units: Known = (unit) => isUnit(unit) || Object.hasOwn(declaredUnits, unit)
   const definitions: Record<string, MemberDef> = {}
   for (const name of sortedKeys(rawDefinitions)) {
     const reason = badDefinitionName(name, raw.kit)
     if (reason !== null) throw errors.schema(`definition \`${name}\`: ${reason}`)
     if (Object.hasOwn(declaredTypes, name)) throw errors.schema(`definition \`${name}\`: an object type has that name; a value shape takes another`)
-    setKey(definitions, name, readMember(`definition \`${name}\``, rawDefinitions[name], true, known))
+    setKey(definitions, name, readMember(`definition \`${name}\``, rawDefinitions[name], true, known, units))
   }
   const types: Record<string, TypeDef> = {}
   for (const ty of sortedKeys(raw.types)) {
@@ -662,7 +718,7 @@ function readSchema(raw: unknown): Schema {
     onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences'])
     if (!isRecord(def.fields)) throw errors.schema(`type \`${ty}\` needs \`fields\``)
     const fields: Record<string, FieldDef> = {}
-    for (const name of sortedKeys(def.fields)) setKey(fields, name, readField(`\`${ty}.${name}\``, def.fields[name], known))
+    for (const name of sortedKeys(def.fields)) setKey(fields, name, readField(`\`${ty}.${name}\``, def.fields[name], known, units))
     const out: TypeDef = { fields }
     if (def.projected !== undefined) {
       if (typeof def.projected !== 'boolean') throw errors.schema(`type \`${ty}\`: projected is a boolean`)
@@ -787,7 +843,7 @@ function readSchema(raw: unknown): Schema {
     }
     setKey(types, ty, out)
   }
-  return { kdm: raw.kdm, kit: raw.kit, schemaVersion: raw.schemaVersion, root: raw.root, types, ...(Object.keys(definitions).length > 0 ? { definitions } : {}) }
+  return { kdm: raw.kdm, kit: raw.kit, schemaVersion: raw.schemaVersion, root: raw.root, types, ...(Object.keys(definitions).length > 0 ? { definitions } : {}), ...(Object.keys(declaredUnits).length > 0 ? { units: declaredUnits } : {}) }
 }
 
 /** The rules of the Rust `Schema::check`, in the same order. */
@@ -822,7 +878,7 @@ function checkSchema(schema: Schema): void {
       if (field.owns && field.kind !== 'ref' && field.kind !== 'map') throw errors.schema(`\`${ty}.${name}\`: only ref and map fields take \`owns\``)
       if (field.values?.length && field.kind !== 'enum' && field.kind !== 'json') throw errors.schema(`\`${ty}.${name}\`: only enum fields take \`values\` (and json fields, for a word value)`)
       if (field.kind === 'json') {
-        const kind = impliedKind(fieldValueDescription(field))
+        const kind = impliedKind({ ...fieldValueDescription(field), ...(field.type !== undefined ? { type: field.type } : {}) })
         if (Object.keys(field.members ?? {}).length > 0 && kind !== undefined && kind !== 'object' && kind !== 'any') throw errors.schema(`\`${ty}.${name}\`: \`members\` describe an object; the value's own keys describe another kind`)
       }
       if (field.kind === 'enum' && !field.values?.length) throw errors.schema(`\`${ty}.${name}\`: an enum needs \`values\``)

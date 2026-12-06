@@ -6,7 +6,7 @@ import { canonicalText, formatNumber } from '../src/canonical'
 import { KdmError } from '../src/errors'
 import { newDocId, newObjectId, uuidFromBytes, uuidToBytes } from '../src/ids'
 import { agent, decodeOrigin, encodeOrigin, person, system, type OriginKind } from '../src/origin'
-import { checkValue, isSharedTypeName, parseSchema, undescribed } from '../src/schema'
+import { checkValue, impliedKind, isSharedTypeName, parseSchema, undescribed } from '../src/schema'
 
 const testSchema = () =>
   parseSchema(readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8'))
@@ -370,6 +370,59 @@ describe('whole values, prefixes, entry types and definitions (M31)', () => {
       [{ x: { kind: 'json' } }, { B: { type: 'Nope' } }],
     ] as const) {
       expect(() => parseSchema(schema(fields, definitions)), JSON.stringify([fields, definitions])).toThrow(KdmError)
+    }
+  })
+})
+
+describe('domain units, scalar units, empty words, hex and dates (M29, M31)', () => {
+  const schema = (fields: object, units: object = {}, definitions: object = {}) => ({ kdm: 1, kit: 'kit.t', schemaVersion: 1, root: 'A', types: { A: { fields } }, units, definitions })
+  it('reads them as kition-kdm does, and write checks are unchanged', () => {
+    const parsed = parseSchema(
+      schema(
+        {
+          start: { kind: 'integer', unit: 'tick' },
+          turn: { kind: 'number', unit: 'deg', description: 'The rotation, clockwise.' },
+          at: { kind: 'json', type: 'Vector', unit: 'm' },
+          fingerprint: { kind: 'json', format: 'hex', minLength: 8, maxLength: 8 },
+          part: { kind: 'json', members: { from: { values: ['package', 'presentation', ''] }, digest: { format: 'hex', minLength: 16, maxLength: 16 }, made: { format: 'date' }, pos: { type: 'Vector', unit: 'du' } } },
+          word: { kind: 'json', values: ['a', ''] },
+          side: { kind: 'enum', values: ['', 'b'] },
+        },
+        { tick: { description: '1/254016000000 s' }, du: {} },
+        { Vector: { items: { kind: 'number' } } },
+      ),
+    )
+    expect(parsed.units).toEqual({ du: {}, tick: { description: '1/254016000000 s' } })
+    expect(parsed.types.A?.fields.turn).toEqual({ kind: 'number', unit: 'deg', description: 'The rotation, clockwise.' })
+    expect(parsed.types.A?.fields.at).toEqual({ kind: 'json', type: 'Vector', unit: 'm' })
+    expect(parsed.types.A?.fields.fingerprint).toEqual({ kind: 'json', format: 'hex', minLength: 8, maxLength: 8 })
+    expect(parsed.types.A?.fields.part?.members?.from?.values).toEqual(['package', 'presentation', ''])
+    expect(undescribed(parsed)).toEqual([])
+    expect(impliedKind({ type: 'Vector', unit: 'm' })).toBeUndefined()
+    expect(impliedKind({ unit: 'm' })).toBe('number')
+    expect(impliedKind({ format: 'hex', maxLength: 4 })).toBe('string')
+    expect(() => checkValue(parsed, 'A', 'at', 'anything')).not.toThrow()
+    expect(() => checkValue(parsed, 'A', 'fingerprint', 'xyz')).not.toThrow()
+    expect(() => parseSchema(schema({ m: { kind: 'text', marks: { m: { expand: 'after', unit: 'tick' } } } }, { tick: {} }))).not.toThrow()
+  })
+  it('refuses what kition-kdm refuses', () => {
+    for (const [fields, units] of [
+      [{ x: { kind: 'number', unit: 'tick' } }, {}],
+      [{ x: { kind: 'json', members: { a: { unit: 'tick' } } } }, { ticks: {} }],
+      [{ x: { kind: 'string', unit: 'pt' } }, {}],
+      [{ x: { kind: 'map', unit: 'pt' } }, {}],
+      [{ x: { kind: 'json', unit: 'pt', members: { a: {} } } }, {}],
+      [{ x: { kind: 'number' } }, { pt: {} }],
+      [{ x: { kind: 'number' } }, { '1/s': {} }],
+      [{ x: { kind: 'number' } }, { tick: { size: 1 } }],
+      [{ x: { kind: 'json', members: { a: { minLength: 3, maxLength: 2 } } } }, {}],
+      [{ x: { kind: 'json', members: { a: { kind: 'number', maxLength: 2 } } } }, {}],
+      [{ x: { kind: 'json', members: { a: { format: 'hex', members: { b: {} } } } } }, {}],
+      [{ x: { kind: 'json', members: { a: { format: 'uuid' } } } }, {}],
+      [{ x: { kind: 'string', minLength: 1 } }, {}],
+      [{ x: { kind: 'text', marks: { m: { expand: 'after', values: ['a', ''] } } } }, {}],
+    ] as const) {
+      expect(() => parseSchema(schema(fields, units)), JSON.stringify([fields, units])).toThrow(KdmError)
     }
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMMENT_THREAD_TYPE_DEF, COMMENT_TYPE_DEF, commentThreads, isCommentType, parseSchema, Replica } from '../src/index'
+import { COMMENT_THREAD_TYPE_DEF, COMMENT_THREAD_TYPE_DESCRIBED_DEF, COMMENT_TYPE_DEF, commentThreads, isCommentType, parseSchema, Replica, undescribed } from '../src/index'
 import { bytes } from './fixtures'
 
 const schema = () =>
@@ -28,6 +28,18 @@ describe('comments', () => {
       expect(JSON.parse(source![1])).toEqual(definition)
       expect(definition).toMatchObject({ batchOps: { '*': { direct: true } } })
     }
+  })
+
+  it('shares the Rust described thread type, which differs only in its anchor\'s type (M31)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const rust = readFileSync(new URL('../../../crates/kition-kdm/src/comment.rs', import.meta.url), 'utf8')
+    const source = rust.match(/COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str =\s*r#"([^]*?)"#;/)
+    expect(source).not.toBeNull()
+    expect(JSON.parse(source![1])).toEqual(COMMENT_THREAD_TYPE_DESCRIBED_DEF)
+    expect({ ...COMMENT_THREAD_TYPE_DESCRIBED_DEF, fields: { ...COMMENT_THREAD_TYPE_DESCRIBED_DEF.fields, anchor: { kind: 'json' } } }).toEqual(COMMENT_THREAD_TYPE_DEF)
+    const described = parseSchema({ kdm: 1, kit: 'kit.test', schemaVersion: 1, root: 'Doc', types: { Doc: { fields: { body: { kind: 'text' } } }, CommentThread: COMMENT_THREAD_TYPE_DESCRIBED_DEF, Comment: COMMENT_TYPE_DEF } })
+    expect(undescribed(described)).toEqual([])
+    expect(undescribed(schema())).toEqual(['CommentThread.anchor'])
   })
 
   it('reads threads oldest first, with their live comments in order', () => {

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BEGIN, END, SHARED_PAGE, SHARED_TYPES, generate, replaceGenerated, sharedTypesPage, summary, undescribed } from './format-page.mjs'
+import { BEGIN, END, SHARED_PAGE, SHARED_TYPES, findSchema, generate, replaceGenerated, sharedTypesPage, summary, undescribed } from './format-page.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tool = path.join(root, 'tools', 'format-page.mjs')
@@ -107,6 +107,68 @@ describe('format page', () => {
     expect(page).not.toContain('- [`Group`]')
     expect(page).toContain('The schema describes every value.')
     expect(undescribed({ ...own, types: { Deck: { fields: { raw: { kind: 'json', description: 'x' }, words: { kind: 'json', values: ['a'] } } } } })).toEqual(['Deck.raw'])
+  })
+
+  it('links a variant given by a type, shows one more level of members, the schema\'s units, hex, dates and lengths (M29, M31)', () => {
+    const own = {
+      kdm: 1,
+      kit: 'kit.sample',
+      schemaVersion: 1,
+      root: 'Item',
+      units: { tick: { description: '1/254016000000 s' } },
+      definitions: {
+        Footage: { members: { file: { type: 'kdm.Link' }, frames: { items: { members: { at: { kind: 'integer', unit: 'tick' }, digest: { format: 'hex', minLength: 16, maxLength: 16 } } } } } },
+        Vector: { items: { kind: 'number' } },
+      },
+      types: {
+        Item: {
+          fields: {
+            data: { kind: 'json', variants: { footage: { type: 'Footage' }, solid: { members: { color: { format: 'rgb' } } }, gap: {} } },
+            start: { kind: 'integer', unit: 'tick', description: 'Where it starts.' },
+            turn: { kind: 'number', unit: 'deg' },
+            at: { kind: 'json', type: 'Vector', unit: 'm' },
+            made: { kind: 'json', format: 'date' },
+            style: { kind: 'json', members: { font: { members: { name: { kind: 'string' }, size: { unit: 'pt' } } }, from: { values: ['package', ''] } } },
+            parts: { kind: 'json', items: { members: { path: { kind: 'string' }, bytes: { type: 'kdm.AssetRef' } } } },
+          },
+        },
+      },
+    }
+    const page = generate(own)
+    expect(page).toContain('Told apart by the one member it holds:\n- `footage`: [`Footage`](#footage)\n- `solid`: `color`: `#RRGGBB`\n- `gap`: no further members')
+    expect(page).toContain('| `start` | integer | [`tick`](#domain-units) | Where it starts. |')
+    expect(page).toContain('| `turn` | number | degrees |  |')
+    expect(page).toContain('| `at` | json | [`Vector`](#vector); in metres |  |')
+    expect(page).toContain('| `made` | json | ISO 8601 UTC date |  |')
+    expect(page).toContain('| `from` | one of `package`, `""` |')
+    expect(page).toContain('`Item.style.font` members:\n\n| Member | Value | Unit | Default | Meaning |\n| --- | --- | --- | --- | --- |\n| `name` | string |  | required |  |\n| `size` | number | points | required |  |')
+    expect(page).toContain('`Item.parts[]` members:')
+    expect(page).toContain('| `bytes` | [`kdm.AssetRef`]')
+    expect(page).toContain('`Footage.frames[]` members:')
+    expect(page).toContain('| `at` | integer | [`tick`](#domain-units) | required |  |')
+    expect(page).toContain('| `digest` | hexadecimal digits (16 characters) |  | required |  |')
+    expect(page).toContain('## Domain units\n\nThe units of the kit\'s domain the schema declares (`units`), beside KitModel M29\'s; a `unit` names one of them:\n\n| Unit | What it is |\n| --- | --- |\n| `tick` | 1/254016000000 s |')
+    expect(page.indexOf('## Domain units')).toBeLessThan(page.indexOf('## Shared types'))
+    expect(page).toContain('The schema describes every value.')
+    expect(summary({ format: 'hex', minLength: 6, maxLength: 8 })).toBe('hexadecimal digits (≥ 6 characters, ≤ 8 characters)')
+    expect(summary({ type: 'Vector', unit: 'm' }, (name) => name)).toBe('Vector')
+    expect(undescribed({ ...own, types: { A: { fields: { u: { kind: 'json', unit: 'pt' } } } } })).toEqual([])
+  })
+
+  it('finds the one model/schema.json a repository holds, and a --schema path from the repository', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'format-page-'))
+    expect(findSchema(dir)).toBeUndefined()
+    fs.mkdirSync(path.join(dir, 'crates', 'kit', 'model'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'node_modules', 'x', 'model'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'crates', 'kit', 'model', 'schema.json'), JSON.stringify(schema))
+    fs.writeFileSync(path.join(dir, 'node_modules', 'x', 'model', 'schema.json'), '{}')
+    expect(findSchema(dir)).toBe(path.join(dir, 'crates', 'kit', 'model', 'schema.json'))
+    execFileSync('node', [tool, dir])
+    execFileSync('node', [tool, dir, '--check', '--schema', 'crates/kit/model/schema.json'])
+    fs.mkdirSync(path.join(dir, 'crates', 'other', 'model'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'crates', 'other', 'model', 'schema.json'), JSON.stringify(schema))
+    expect(findSchema(dir)).toBeUndefined()
+    expect(() => execFileSync('node', [tool, dir, '--check'], { stdio: 'pipe' })).toThrow()
   })
 
   it('keeps the shared types page up to date with schemas/shared-types.json', () => {

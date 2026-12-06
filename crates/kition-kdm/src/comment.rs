@@ -12,7 +12,8 @@
 //! sync protocol, 1.6) changes only `CommentThread` and `Comment` objects, which a server checks
 //! by the objects a change touches, without knowing the kit.
 //!
-//! A kit that keeps comments declares both types in its schema as [`COMMENT_THREAD_TYPE_JSON`] and
+//! A kit that keeps comments declares both types in its schema as [`COMMENT_THREAD_TYPE_JSON`] (or
+//! [`COMMENT_THREAD_TYPE_DESCRIBED_JSON`], whose `anchor` is typed `kdm.CommentAnchor`) and
 //! [`COMMENT_TYPE_JSON`] (it MAY add optional register fields of its own, such as an author's
 //! initials a file format keeps).
 //!
@@ -32,6 +33,14 @@ pub const COMMENT_TYPE: &str = "Comment";
 
 /// The `CommentThread` type's definition, as a kit adds it to its `model/schema.json` `types`.
 pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
+
+/// [`COMMENT_THREAD_TYPE_JSON`] with its `anchor` described as the shared type
+/// `kdm.CommentAnchor` (M31), so a kit's schema leaves no comment value undescribed. The anchor is
+/// stored as before; the conformance check then holds a thread's anchor to the type's members
+/// ([`CommentAnchor`]). A kit whose anchors carry members of its own adds them as the field's
+/// `members` beside the `type` (`"anchor": { "kind": "json", "type": "kdm.CommentAnchor", "members":
+/// { "node": { "kind": "integer", "optional": true } } }`).
+pub const COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json", "type": "kdm.CommentAnchor" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
 
 /// The `Comment` type's definition, as a kit adds it to its `model/schema.json` `types`.
 pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string" } }, "batchOps": { "*": { "direct": true } } }"#;

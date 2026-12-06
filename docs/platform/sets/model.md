@@ -171,15 +171,17 @@ A kit on the KDM ships `model/schema.json`:
   [`KitDrawing`](drawing.md)), or a part of one, its name and one or more
   upper camel case segments (`office.Chart.Series`). `members` (since 1.1, for numeric limits)
   lists an object's members; a member also takes `type`, `unit` (`pt`,
-  `deg`, `ratio`, `ms`, `px`, `m`, M29), `values` (the words of an enumerated
-  member, M28(b)), `optional`, `default` and `description`. `entries` does
+  `deg`, `ratio`, `ms`, `px`, `m`, M29, or a unit the schema declares in
+  `units`, below), `values` (the words of an enumerated member, M28(b); a
+  word may be the empty string, a member that is `""` when it is none of the
+  others, except a mark's word), `optional`, `default` and `description`. `entries` does
   the same for the keys of a `map`. A mark takes the same keys as a member
   beside `expand` (M4c), except `optional` and `nullable`, so a scalar mark
   says what it holds (`"size": { "expand": "after", "unit": "pt" }`,
   `"strike": { "expand": "after", "values": ["none", "single", "double"] }`).
   A name a schema gives in `type` that is not a shared type nor one of its
   `definitions` (below), a `unit` not in
-  this list, or a `values` that is not a list of strings makes the schema
+  this list nor the schema's `units`, or a `values` that is not a list of strings makes the schema
   refused; so does `type` on a field that is not `json` or `map`, `entries`
   on one that is not a `map`, and numeric limits in `entries` (they go in
   `members`). These annotations change no stored representation and no
@@ -199,9 +201,11 @@ A kit on the KDM ships `model/schema.json`:
 
   | Key | Says |
   | --- | --- |
-  | `kind` | `string`, `number`, `integer`, `boolean`, `object`, `array` or `any`. Left out, it follows from the other keys: a string for `values` or `format`, an object for `members` or `tag`, an array for `items` or `tuple`, the kind of `const`, a number for a `unit` or numeric limits; a description that says none of these is any value |
+  | `kind` | `string`, `number`, `integer`, `boolean`, `object`, `array` or `any`. Left out, it follows from the other keys: a string for `values`, `format`, `minLength` or `maxLength`, an object for `members` or `tag`, an array for `items` or `tuple`, the kind of `const`, a number for numeric limits or for a `unit` without a `type`; a description that says none of these is any value |
   | `const` | the one value the member holds (`{"none": true}`'s `true`) |
-  | `format` | the form of a string: `rgb` (`#RRGGBB`), `assetUrl` (`kition-asset:` and a SHA-256), `char` (one character), `nonEmpty` |
+  | `format` | the form of a string: `rgb` (`#RRGGBB`), `assetUrl` (`kition-asset:` and a SHA-256), `char` (one character), `nonEmpty`, `hex` (hexadecimal digits, `0`-`9` and `a`-`f` in either case, at least one: a digest, a fingerprint, bytes as text), `date` (an ISO 8601 UTC date as M29 writes one: `2026-12-06`, or a date and time ending in `Z`, `2026-12-06T10:00:00Z`, with an optional fraction of a second) |
+  | `minLength`, `maxLength` | the fewest and the most characters of a string (`"format": "hex", "minLength": 16, "maxLength": 16` for 16 hexadecimal digits) |
+  | `unit` | beside a `type`, the unit of the numbers the type holds (`{ "type": "Vector", "unit": "m" }` for a point `[x, y]` in metres): the value is then of its type's kind, not a number |
   | `members` | an object's members by name, each a description; `*` describes every member and admits names the description does not list |
   | `items` | every item of an array |
   | `tuple` | an array of exactly these items, in order (`[left, top, right, bottom]`) |
@@ -217,6 +221,8 @@ A kit on the KDM ships `model/schema.json`:
   | --- | --- | --- |
   | `items`, `tuple`, `oneOf`, `tag` and `variants`, `const`, `format`, `values` | `json` | the field's whole value, as a member's same keys say a member's: `"embeddedFonts": { "kind": "json", "items": { "type": "EmbeddedFont" } }`, `"background": { "kind": "json", "tag": "kind", "variants": { "fill": { ... }, "ref": { ... } } }` |
   | `valueKind` | `json` | the whole value's kind, as a member's `kind` (the field's own `kind` is `json`) |
+  | `minLength`, `maxLength` | `json` | the length of the field's string value, as a member's |
+  | `unit` | `number`, `integer`, `json` | the unit of the field's number (`"rotation": { "kind": "number", "unit": "deg" }`), as a member's `unit`; on a `json` field beside its `type`, that of the numbers the type holds |
   | `prefixes` | `json`, `map` | by prefix, the members or keys whose names start with it, each a description: `"prefixes": { "stroke:": { "type": "InkEntry" } }` describes `stroke:<digest>:<n>`. A name `members` or `entries` lists takes that description instead; of several prefixes a name starts with, the longest describes it. Like `members`, `prefixes` close the object. A member description takes `prefixes` too |
   | `entriesType` | `map` | the shared type or definition whose members the map's entries are: the map read as one object is a value of it (`"parts": { "kind": "map", "entriesType": "office.Chart" }`); `entries` beside it add the kit's own keys |
   | `description` | any | what the field holds, for the format page |
@@ -231,6 +237,20 @@ A kit on the KDM ships `model/schema.json`:
     "Group": { "members": { "name": { "kind": "string" }, "children": { "items": { "type": "Group" }, "optional": true } } }
   }
   ```
+
+  A schema MAY declare the units of its domain (M29) in a top-level `units`
+  object, each with a `description` for the format page, and name them in
+  any `unit` beside M29's:
+
+  ```json
+  "units": { "tick": { "description": "1/254016000000 s" }, "du": { "description": "a drawing unit, the length the file's units name" } }
+  ```
+
+  A unit's name is a word of ASCII letters, digits and `_` starting with a
+  letter and is never one of M29's (`pt`, `deg`, ...); a unit declaration
+  holds only `description`. `Schema::units` (`@kition/sdk/kdm`: `units`) holds
+  them and `Schema::knows_unit` answers whether a `unit` names one. The SDK
+  knows no kit's units: each kit declares its own.
 
   A definition is a description in the member language; it may name itself,
   so a recursive value (a group's children) is described. Its name is a word
@@ -256,8 +276,9 @@ A kit on the KDM ships `model/schema.json`:
     lists `members` is closed (a member it does not name is a violation)
     unless it lists `*`. A `json` field with both `type` and `members` takes
     both: the type's members and the kit's own beside them (an asset
-    reference's pixel size, M30). A unit is documentation and is not checked;
-    a field left out is not a violation (M5).
+    reference's pixel size, M30). A `format` (`hex`, `date`, ...) and a
+    string's `minLength` and `maxLength` are checked. A unit is documentation
+    and is not checked; a field left out is not a violation (M5).
   - The shared types' definitions are published in this language as
     `schemas/shared-types.json` (`kition_kdm::conformance::SharedTypes`).
     `kition_kdm::conformance::validate_content` checks a content against a
@@ -296,10 +317,13 @@ format page.
   ratio (an opacity, a position along a gradient, a crop, the amount of a
   colour transform, a scale) is a fraction, 1 being 100%. A duration, a
   delay or a position in time is an integer number of milliseconds; a date is
-  an ISO 8601 UTC string. A colour as text is `#RRGGBB`. A kit whose domain
+  an ISO 8601 UTC string (`2026-12-06`, `2026-12-06T10:00:00Z`; M31's
+  `format` `date`). A colour as text is `#RRGGBB`. A kit whose domain
   has another natural unit (the pixels of a bitmap, the metres of a 3-D
   scene, a spreadsheet's column width in characters) uses it only
-  for the values of that domain and states it in its format page; it MUST
+  for the values of that domain and states it in its format page, and a
+  unit that is not one of `pt`, `deg`, `ratio`, `ms`, `px`, `m` it declares in
+  its schema's `units` (M31) so that a `unit` can name it; it MUST
   NOT use a file format's internal units (EMU, twips, half-points, 1/60,000
   degree, 1/1,000 percent) in a stored value, except where the set that
   defines a value says so (`KitDrawing`'s preset geometry `adjust` values
@@ -523,7 +547,10 @@ format page.
   object of the reserved type `Comment` (`author`, `name`, `body`, `created`),
   declared as `kition_kdm::comment::COMMENT_THREAD_TYPE_JSON` and
   `COMMENT_TYPE_JSON` (`@kition/sdk/kdm`: `COMMENT_THREAD_TYPE_DEF`,
-  `COMMENT_TYPE_DEF`); a kit MAY add optional register fields to either
+  `COMMENT_TYPE_DEF`), or with the thread's `anchor` described as the
+  shared type `kdm.CommentAnchor` (M31) as
+  `COMMENT_THREAD_TYPE_DESCRIBED_JSON` (`COMMENT_THREAD_TYPE_DESCRIBED_DEF`),
+  which stores the same values; a kit MAY add optional register fields to either
   (initials a file format keeps). `anchor` is the comment anchor of
   [`KitCommon 1.0`](common.md) CM-C3, one structure in every kit and in the
   host (Kit UI protocol section 7k): `{ ids?, field?, range?, point?, page?,

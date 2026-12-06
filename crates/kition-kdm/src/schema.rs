@@ -90,6 +90,17 @@ pub struct FieldDef {
     /// The form of a `json` field's string value, as a member's `format`.
     #[serde(default)]
     pub format: Option<ValueFormat>,
+    /// The fewest characters of a `json` field's string value, as a member's `minLength`.
+    #[serde(default, rename = "minLength")]
+    pub min_length: Option<u64>,
+    /// The most characters of a `json` field's string value, as a member's `maxLength`.
+    #[serde(default, rename = "maxLength")]
+    pub max_length: Option<u64>,
+    /// The unit of a `number` or `integer` field's value, or of a `json` field's value as a
+    /// member's `unit` (M29, M31): one of [`UNITS`] or a unit of the schema's own
+    /// ([`Schema::units`]). Documentation: no value's validity changes.
+    #[serde(default)]
+    pub unit: Option<String>,
     /// Every item of a `json` field's array value, as a member's `items`.
     #[serde(default)]
     pub items: Option<Box<NumberLimits>>,
@@ -169,10 +180,13 @@ pub struct NumberLimits {
     /// The shared type of the member's value, one of [`SHARED_TYPES`].
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub value_type: Option<String>,
-    /// The member's unit (M29), one of [`UNITS`].
+    /// The member's unit (M29), one of [`UNITS`] or a unit the schema declares ([`Schema::units`]).
+    /// Beside a `type` (a point `[x, y]`), the unit is that of the numbers the value holds, and the
+    /// member is not taken for a number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
-    /// The words a member that is one of a fixed set takes (M28(b)).
+    /// The words a member that is one of a fixed set takes (M28(b)); a word may be empty (a
+    /// member that is `""` when not one of the others), except a mark's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<String>,
     /// The member may be left out.
@@ -193,6 +207,13 @@ pub struct NumberLimits {
     /// The form of a string ([`ValueFormat`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<ValueFormat>,
+    /// The fewest characters (Unicode scalar values) a string holds.
+    #[serde(default, rename = "minLength", skip_serializing_if = "Option::is_none")]
+    pub min_length: Option<u64>,
+    /// The most characters (Unicode scalar values) a string holds (`16` for 16 hexadecimal digits
+    /// with `minLength` 16).
+    #[serde(default, rename = "maxLength", skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u64>,
     /// An object's members by name, each described as this member is; `*` describes every member
     /// and admits names not listed. A description that lists members is closed: a member it does
     /// not name is not allowed unless `*` is listed. (A field's own `members` are keyed by path.)
@@ -284,6 +305,12 @@ pub enum ValueFormat {
     Char,
     /// A string of at least one character.
     NonEmpty,
+    /// Hexadecimal digits (`0`-`9`, `a`-`f`, `A`-`F`), at least one: a digest, a fingerprint, bytes
+    /// written as text. `minLength` and `maxLength` give how many.
+    Hex,
+    /// A date as M29 writes one, in ISO 8601 UTC: `2026-12-06`, or a date and time ending in `Z`
+    /// (`2026-12-06T10:00:00Z`, `2026-12-06T10:00:00.250Z`).
+    Date,
 }
 
 impl ValueFormat {
@@ -294,6 +321,8 @@ impl ValueFormat {
             Self::AssetUrl => crate::asset::asset_hash_of(text).is_some(),
             Self::Char => text.chars().count() == 1,
             Self::NonEmpty => !text.is_empty(),
+            Self::Hex => !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            Self::Date => is_utc_date(text),
         }
     }
 
@@ -303,8 +332,49 @@ impl ValueFormat {
             Self::AssetUrl => "assetUrl",
             Self::Char => "char",
             Self::NonEmpty => "nonEmpty",
+            Self::Hex => "hex",
+            Self::Date => "date",
         }
     }
+}
+
+/// Whether `text` is an ISO 8601 UTC date as M29 writes one: `YYYY-MM-DD`, or that, `T`, `hh:mm:ss`,
+/// an optional fraction of a second and `Z`, each part in its range (a leap second's `60` too).
+fn is_utc_date(text: &str) -> bool {
+    let number = |from: usize, to: usize| {
+        text.get(from..to).filter(|part| part.bytes().all(|byte| byte.is_ascii_digit())).and_then(|part| part.parse::<u32>().ok())
+    };
+    let at = |index: usize| text.as_bytes().get(index).copied();
+    let (Some(year), Some(month), Some(day)) = (number(0, 4), number(5, 7), number(8, 10)) else { return false };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if at(4) != Some(b'-') || at(7) != Some(b'-') || !(1..=12).contains(&month) || !(1..=days).contains(&day) {
+        return false;
+    }
+    if text.len() == 10 {
+        return true;
+    }
+    let (Some(hour), Some(minute), Some(second)) = (number(11, 13), number(14, 16), number(17, 19)) else { return false };
+    if at(10) != Some(b'T') || at(13) != Some(b':') || at(16) != Some(b':') || hour > 23 || minute > 59 || second > 60 {
+        return false;
+    }
+    let rest = text.get(19..).unwrap_or_default();
+    let rest = match rest.strip_prefix('.') {
+        Some(fraction) => {
+            let after = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
+            if after.len() == fraction.len() {
+                return false;
+            }
+            after
+        }
+        None => rest,
+    };
+    rest == "Z"
 }
 
 /// The shared type names a `type` annotation may give (M31): the KDM's own and those of the sets
@@ -339,8 +409,18 @@ pub const SHARED_TYPES: &[&str] = &[
     "office.Xfrm",
 ];
 
-/// The units a `unit` annotation may give (M29, M31).
+/// The units a `unit` annotation may give in every schema (M29, M31). A schema may declare more,
+/// its domain's own, in its `units` ([`Schema::units`]).
 pub const UNITS: &[&str] = &["pt", "deg", "ratio", "ms", "px", "m"];
+
+/// One unit a schema declares for its domain (M29, M31): `"tick": { "description": "1/254016000000 s" }`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitDef {
+    /// What the unit is, for a person (the format page's units table).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
 
 /// How a person reads a field's value ([`FieldDef::display`]).
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -393,9 +473,10 @@ impl FieldDef {
     }
 
     /// The description a `json` field gives of its whole value with a member's keys (M31):
-    /// `valueKind` as `kind`, `const`, `format`, `values`, `items`, `tuple`, `oneOf`, `tag`,
-    /// `variants`, `prefixes` and `description`. Its `type` and its path-keyed `members` are
-    /// apart ([`FieldDef::value_type`], [`FieldDef::members`]). Empty for a field of another kind.
+    /// `valueKind` as `kind`, `const`, `format`, `minLength`, `maxLength`, `unit`, `values`,
+    /// `items`, `tuple`, `oneOf`, `tag`, `variants`, `prefixes` and `description`. Its `type` and
+    /// its path-keyed `members` are apart ([`FieldDef::value_type`], [`FieldDef::members`]). Empty
+    /// for a field of another kind.
     pub fn value_description(&self) -> NumberLimits {
         if self.kind != FieldKind::Json {
             return NumberLimits::default();
@@ -404,6 +485,9 @@ impl FieldDef {
             kind: self.value_kind,
             constant: self.constant.clone(),
             format: self.format,
+            min_length: self.min_length,
+            max_length: self.max_length,
+            unit: self.unit.clone(),
             values: self.values.clone(),
             items: self.items.clone(),
             tuple: self.tuple.clone(),
@@ -694,6 +778,10 @@ pub struct Schema {
     /// definition's, itself for a recursive value) may name. A name has no `.`, or starts with the
     /// kit's name and a `.`; it is never a shared type's (`office.`, `kdm.`) nor an object type's.
     pub definitions: BTreeMap<String, NumberLimits>,
+    /// The units of the kit's domain (M29, M31), by name, that a `unit` anywhere in the schema may
+    /// name beside [`UNITS`] (`"tick"`, `"du"`). A name is a word of ASCII letters, digits and `_`
+    /// starting with a letter, and never one of [`UNITS`].
+    pub units: BTreeMap<String, UnitDef>,
 }
 
 /// The schema file as written, before [`Schema::check`].
@@ -707,14 +795,23 @@ struct RawSchema {
     types: BTreeMap<String, TypeDef>,
     #[serde(default)]
     definitions: BTreeMap<String, NumberLimits>,
+    #[serde(default)]
+    units: BTreeMap<String, UnitDef>,
 }
 
 impl TryFrom<RawSchema> for Schema {
     type Error = KdmError;
 
     fn try_from(raw: RawSchema) -> Result<Self> {
-        let schema =
-            Schema { kdm: raw.kdm, kit: raw.kit, schema_version: raw.schema_version, root: raw.root, types: raw.types, definitions: raw.definitions };
+        let schema = Schema {
+            kdm: raw.kdm,
+            kit: raw.kit,
+            schema_version: raw.schema_version,
+            root: raw.root,
+            types: raw.types,
+            definitions: raw.definitions,
+            units: raw.units,
+        };
         schema.check()?;
         Ok(schema)
     }
@@ -737,6 +834,17 @@ impl Schema {
             return Err(KdmError::Schema("the root type cannot be projected".into()));
         }
         let known = |name: &str| self.knows_type(name);
+        let units = |unit: &str| self.knows_unit(unit);
+        for name in self.units.keys() {
+            if UNITS.contains(&name.as_str()) {
+                return Err(KdmError::Schema(format!("unit `{name}`: an M29 unit is every schema's; `units` declares the kit's own")));
+            }
+            if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(KdmError::Schema(format!(
+                    "unit `{name}`: a unit's name is a word of ASCII letters, digits and `_` starting with a letter"
+                )));
+            }
+        }
         for (name, def) in &self.definitions {
             if let Some(reason) = bad_definition_name(name, &self.kit) {
                 return Err(KdmError::Schema(format!("definition `{name}`: {reason}")));
@@ -744,7 +852,7 @@ impl Schema {
             if self.types.contains_key(name) {
                 return Err(KdmError::Schema(format!("definition `{name}`: an object type has that name; a value shape takes another")));
             }
-            if let Some(reason) = bad_member(def, &known) {
+            if let Some(reason) = bad_member(def, &known, &units) {
                 return Err(KdmError::Schema(format!("definition `{name}`: {reason}")));
             }
         }
@@ -897,7 +1005,7 @@ impl Schema {
                         return Err(KdmError::Schema(format!("`{ty}.{name}`: members require minimum <= maximum and positive multipleOf")));
                     }
                 }
-                if let Some(reason) = bad_description(field, &known) {
+                if let Some(reason) = bad_description(field, &known, &units) {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: {reason}")));
                 }
                 if name.starts_with('$') || name.starts_with('~') {
@@ -1025,6 +1133,12 @@ impl Schema {
         is_shared_type_name(name) || self.definitions.contains_key(name)
     }
 
+    /// Whether `unit` may be a `unit` in this schema (M29, M31): one of [`UNITS`], or one of the
+    /// schema's own [`Schema::units`].
+    pub fn knows_unit(&self, unit: &str) -> bool {
+        UNITS.contains(&unit) || self.units.contains_key(unit)
+    }
+
     /// The values whose shape the schema does not describe (M31), as `Type.field` (a `json` or
     /// `map` field that says nothing of its value, [`FieldDef::is_described`]) and
     /// `Type.field mark key` (a mark that says neither its `type` nor what its value is,
@@ -1150,6 +1264,8 @@ impl NumberLimits {
         self.kind.is_some_and(|kind| !matches!(kind, ValueKind::Number | ValueKind::Integer))
             || self.constant.is_some()
             || self.format.is_some()
+            || self.min_length.is_some()
+            || self.max_length.is_some()
             || !self.members.is_empty()
             || !self.prefixes.is_empty()
             || self.items.is_some()
@@ -1159,10 +1275,11 @@ impl NumberLimits {
     }
 
     /// The kind of value the description names without resolving a `type`: its `kind`; else a
-    /// `const`'s kind, a string for `values` or `format`, an object for `members`, `prefixes` or `tag`, an
-    /// array for `items` or `tuple`, an object for untagged `variants`; a number for a `unit`,
-    /// numeric limits or `nullable` (1.1); `None` when only a `type` or `oneOf` says, or nothing
-    /// does (`{}`, a variant without members of its own).
+    /// `const`'s kind, a string for `values`, `format`, `minLength` or `maxLength`, an object for
+    /// `members`, `prefixes` or `tag`, an array for `items` or `tuple`, an object for untagged
+    /// `variants`; a number for numeric limits or `nullable` (1.1), and for a `unit` without a
+    /// `type` (beside a `type` the unit is that of the numbers the type holds); `None` when only a
+    /// `type` or `oneOf` says, or nothing does (`{}`, a variant without members of its own).
     pub fn implied_kind(&self) -> Option<ValueKind> {
         if let Some(kind) = self.kind {
             return Some(kind);
@@ -1170,7 +1287,7 @@ impl NumberLimits {
         if let Some(constant) = &self.constant {
             return Some(ValueKind::of(constant));
         }
-        if !self.values.is_empty() || self.format.is_some() {
+        if !self.values.is_empty() || self.format.is_some() || self.min_length.is_some() || self.max_length.is_some() {
             return Some(ValueKind::String);
         }
         if !self.members.is_empty() || !self.prefixes.is_empty() || self.tag.is_some() {
@@ -1182,7 +1299,12 @@ impl NumberLimits {
         if !self.variants.is_empty() {
             return Some(ValueKind::Object);
         }
-        if self.unit.is_some() || self.minimum.is_some() || self.maximum.is_some() || self.multiple_of.is_some() || self.nullable {
+        if (self.unit.is_some() && self.value_type.is_none())
+            || self.minimum.is_some()
+            || self.maximum.is_some()
+            || self.multiple_of.is_some()
+            || self.nullable
+        {
             return Some(ValueKind::Number);
         }
         None
@@ -1289,19 +1411,25 @@ fn enum_refusal(values: &[String], value: &Value) -> String {
     format!("takes one of {}{rest}, not {given}", shown.join(", "))
 }
 
-/// Why `key` cannot name a mark, or `None` when it can. The engine reserves `:` in style keys, and
-/// a `__proto__` attribute is lost by the TypeScript engine's reads.
 /// What is wrong with a field's M31 descriptions: a `type` or `entriesType` that `known` refuses (a
-/// shared type, or a definition of the schema), a `unit` not in [`UNITS`], an empty word in
-/// `values`, `type` on a field that is not `json` or `map`, `entries` or `entriesType` on one that
-/// is not a `map`, `prefixes` on one that is neither, a whole-value key (`valueKind`, `const`,
-/// `format`, `items`, `tuple`, `oneOf`, `tag`, `variants`) on one that is not `json`, a whole value
-/// that is not an object beside path-keyed `members`, a description that contradicts itself.
-fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool) -> Option<String> {
+/// shared type, or a definition of the schema), a `unit` that `units` refuses (one of [`UNITS`],
+/// or a unit of the schema), an empty word in a mark's `values`, `type` on a field that is not
+/// `json` or `map`, `unit` on one that is not `number`, `integer` or `json`, `entries` or
+/// `entriesType` on one that is not a `map`, `prefixes` on one that is neither, a whole-value key
+/// (`valueKind`, `const`, `format`, `minLength`, `maxLength`, `items`, `tuple`, `oneOf`, `tag`,
+/// `variants`) on one that is not `json`, a whole value that is not an object beside path-keyed
+/// `members`, a description that contradicts itself.
+fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool, units: &dyn Fn(&str) -> bool) -> Option<String> {
     let resolves = |name: &Option<String>| name.as_deref().is_none_or(known);
     let unknown = || format!("names no shared type (one of {}) nor a definition of the schema", SHARED_TYPES.join(", "));
     if field.value_type.is_some() && !matches!(field.kind, FieldKind::Json | FieldKind::Map) {
         return Some("only json and map fields take `type`".into());
+    }
+    if field.unit.is_some() && !matches!(field.kind, FieldKind::Number | FieldKind::Integer | FieldKind::Json) {
+        return Some("only number, integer and json fields take `unit`".into());
+    }
+    if let Some(unit) = field.unit.as_deref().filter(|unit| !units(unit)) {
+        return Some(unknown_unit(unit));
     }
     if !field.entries.is_empty() && field.kind != FieldKind::Map {
         return Some("only map fields take `entries`".into());
@@ -1315,6 +1443,8 @@ fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool) -> Option<Str
     let whole = field.value_kind.is_some()
         || field.constant.is_some()
         || field.format.is_some()
+        || field.min_length.is_some()
+        || field.max_length.is_some()
         || field.items.is_some()
         || !field.tuple.is_empty()
         || !field.one_of.is_empty()
@@ -1322,7 +1452,8 @@ fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool) -> Option<Str
         || !field.variants.is_empty();
     if whole && field.kind != FieldKind::Json {
         return Some(
-            "only json fields describe their whole value (`valueKind`, `const`, `format`, `items`, `tuple`, `oneOf`, `tag`, `variants`)".into(),
+            "only json fields describe their whole value (`valueKind`, `const`, `format`, `minLength`, `maxLength`, `items`, `tuple`, `oneOf`, `tag`, `variants`)"
+                .into(),
         );
     }
     if !resolves(&field.value_type) {
@@ -1335,8 +1466,9 @@ fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool) -> Option<Str
         return Some("a prefix in `prefixes` is not empty".into());
     }
     if field.kind == FieldKind::Json {
-        let value = field.value_description();
-        if let Some(reason) = bad_member(&value, known) {
+        // With its `type`: a `unit` beside a `type` is that of the numbers the type holds.
+        let value = NumberLimits { value_type: field.value_type.clone(), ..field.value_description() };
+        if let Some(reason) = bad_member(&value, known, units) {
             return Some(reason);
         }
         if !field.members.is_empty() && value.implied_kind().is_some_and(|kind| !matches!(kind, ValueKind::Object | ValueKind::Any)) {
@@ -1344,12 +1476,12 @@ fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool) -> Option<Str
         }
     }
     for (key, member) in field.members.iter().chain(field.entries.iter()) {
-        if let Some(reason) = bad_member(member, known) {
+        if let Some(reason) = bad_member(member, known, units) {
             return Some(format!("member `{key}`: {reason}"));
         }
     }
     for (prefix, entry) in field.prefixes.iter().filter(|_| field.kind == FieldKind::Map) {
-        if let Some(reason) = bad_member(entry, known) {
+        if let Some(reason) = bad_member(entry, known, units) {
             return Some(format!("prefix `{prefix}`: {reason}"));
         }
     }
@@ -1362,8 +1494,11 @@ fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool) -> Option<Str
         if !resolves(&mark.value_type) {
             return Some(format!("mark `{key}`: `type` {}", unknown()));
         }
-        if let Some(reason) = bad_member(&mark.value, known) {
+        if let Some(reason) = bad_member(&mark.value, known, units) {
             return Some(format!("mark `{key}`: {reason}"));
+        }
+        if mark.value.values.iter().any(String::is_empty) {
+            return Some(format!("mark `{key}`: a mark's `values` are words, not empty (a character without the mark has no mark)"));
         }
         if mark.value.optional || mark.value.nullable {
             return Some(format!("mark `{key}`: a mark is never `optional` or `nullable` (a character without it has no mark)"));
@@ -1403,25 +1538,31 @@ fn bad_definition_name(name: &str, kit: &str) -> Option<&'static str> {
     None
 }
 
+/// Why a `unit` is refused: it is none of [`UNITS`] nor a unit the schema declares.
+fn unknown_unit(unit: &str) -> String {
+    format!("`unit` `{unit}` is none of {} nor a unit the schema declares in `units`", UNITS.join(", "))
+}
+
 /// What is wrong with one member, entry or mark description (M31), at any depth, or `None`: a
-/// `type` that `known` refuses, a `unit` not in [`UNITS`], an empty word in `values`, numeric
-/// limits with minimum above maximum or a step that is not positive, a `kind` its other keys
-/// contradict, `tag` without `variants`, `items` with `tuple`, alternatives of one kind, an
-/// integer `const` beyond ±2^53.
-pub(crate) fn bad_member(member: &NumberLimits, known: &dyn Fn(&str) -> bool) -> Option<String> {
+/// `type` that `known` refuses, a `unit` that `units` refuses (one of [`UNITS`], or a unit of the
+/// schema), numeric limits with minimum above maximum or a step that is not positive, `minLength`
+/// above `maxLength`, a `kind` its other keys contradict, `tag` without `variants`, `items` with
+/// `tuple`, alternatives of one kind, an integer `const` beyond ±2^53. A word of `values` may be
+/// empty (a mark's may not, [`bad_description`]).
+pub(crate) fn bad_member(member: &NumberLimits, known: &dyn Fn(&str) -> bool, units: &dyn Fn(&str) -> bool) -> Option<String> {
     if let Some(name) = member.value_type.as_deref().filter(|name| !known(name)) {
         return Some(format!("`type` `{name}` names no shared type (one of {})", SHARED_TYPES.join(", ")));
     }
-    if member.unit.as_deref().is_some_and(|unit| !UNITS.contains(&unit)) {
-        return Some(format!("`unit` is one of {}", UNITS.join(", ")));
-    }
-    if member.values.iter().any(String::is_empty) {
-        return Some("`values` are words, not empty".into());
+    if let Some(unit) = member.unit.as_deref().filter(|unit| !units(unit)) {
+        return Some(unknown_unit(unit));
     }
     if member.minimum.as_ref().zip(member.maximum.as_ref()).is_some_and(|(min, max)| min.as_f64() > max.as_f64())
         || member.multiple_of.as_ref().is_some_and(|step| step.as_f64().is_none_or(|step| !step.is_finite() || step <= 0.0))
     {
         return Some("numeric limits need minimum <= maximum and a positive multipleOf".into());
+    }
+    if member.min_length.zip(member.max_length).is_some_and(|(min, max)| min > max) {
+        return Some("`minLength` is at most `maxLength`".into());
     }
     if [&member.constant, &member.default].into_iter().flatten().any(|value| unportable(value).is_some()) {
         return Some("`const` and `default` are plain JSON (KitModel M4b)".into());
@@ -1440,7 +1581,7 @@ pub(crate) fn bad_member(member: &NumberLimits, known: &dyn Fn(&str) -> bool) ->
     }
     let objecty = !member.members.is_empty() || !member.prefixes.is_empty() || member.tag.is_some();
     let arrayish = member.items.is_some() || !member.tuple.is_empty();
-    let stringy = !member.values.is_empty() || member.format.is_some();
+    let stringy = !member.values.is_empty() || member.format.is_some() || member.min_length.is_some() || member.max_length.is_some();
     let clash = match member.kind {
         Some(ValueKind::Any) | None => (objecty as u8) + (arrayish as u8) + (stringy as u8) > 1,
         Some(ValueKind::Object) => arrayish || stringy,
@@ -1471,13 +1612,15 @@ pub(crate) fn bad_member(member: &NumberLimits, known: &dyn Fn(&str) -> bool) ->
         .chain(member.items.iter().map(|def| ("[]", &**def)))
         .chain(member.tuple.iter().chain(member.one_of.iter()).map(|def| ("[]", def)));
     for (key, def) in nested {
-        if let Some(reason) = bad_member(def, known) {
+        if let Some(reason) = bad_member(def, known, units) {
             return Some(format!("`{key}`: {reason}"));
         }
     }
     None
 }
 
+/// Why `key` cannot name a mark, or `None` when it can. The engine reserves `:` in style keys, and
+/// a `__proto__` attribute is lost by the TypeScript engine's reads.
 fn bad_mark_key(key: &str) -> Option<&'static str> {
     if key.is_empty() {
         Some("a mark key is not empty")

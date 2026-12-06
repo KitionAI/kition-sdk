@@ -1,0 +1,19 @@
+format: 1
+id: sdk.model.content-conformance/described-comment-thread
+feature: sdk.model.content-conformance
+intent: >-
+  The reserved comment thread type is also published with its `anchor` described as the shared type
+  `kdm.CommentAnchor` (`COMMENT_THREAD_TYPE_DESCRIBED_JSON`, `COMMENT_THREAD_TYPE_DESCRIBED_DEF`), the same as
+  `COMMENT_THREAD_TYPE_JSON` but for the anchor's type, which stays as it was; a schema using it leaves no comment
+  value undescribed, an anchor with a member the shared type does not have is a violation, and a kit's own anchor
+  members are described beside the `type`.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: conformance, filter: the_described_comment_thread_types_its_anchor }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/comment.test.ts, -t, "described thread type"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

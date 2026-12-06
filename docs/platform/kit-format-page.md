@@ -14,6 +14,7 @@ same thing in the same place on the next. Part of the page is generated from the
 | Object types | Every type of the schema, the root first: each field's kind, its described value, whether it is optional or read-only; the members of each described `json` field and the entries of each `map`; the marks of each `text` field | generated |
 | The kit's own value types | Values that are not shared types: an example of each and what the definitions below do not say (a slide transition, a cell format) | by hand |
 | Definitions | The value shapes the schema defines once in its `definitions` and names by `type` (a kept part, a group whose children are groups), each with its members and variants; shown only when the schema has definitions | generated |
+| Domain units | The units the schema declares for the kit's domain in its `units` (a tick, a drawing unit), each with its description; shown only when the schema declares some | generated |
 | Shared types | The shared types the format stores, each linked to its definition | generated |
 | Units | M29's units, and the domain units the kit keeps (metres, pixels, characters), with the values they apply to | by hand |
 | Kept members | Members the kit keeps for a file format and writes back unchanged (kept XML, a legacy palette index), which an editor or an agent never reads | by hand |
@@ -30,15 +31,21 @@ node <kition-sdk>/tools/format-page.mjs <kit-repository> --check    # exits 1 wh
 ```
 
 The tool reads the kit's schema (`model/schema.json` or `crates/kdm/kdm-model/model/schema.json`,
-or the one `--schema` names) and `schemas/shared-types.json`, and writes the generated sections
+else the one `model/schema.json` the repository holds, such as `crates/kition-html-kit/model/schema.json`,
+or the one `--schema` names, a path from the current folder or from the repository) and
+`schemas/shared-types.json`, and writes the generated sections
 between `<!-- kition-format:begin ... -->` and `<!-- kition-format:end -->`. The hand-written
 sections stay as they are; a page that does not exist yet is made with every section's heading.
 `--out <file>` writes elsewhere. To change a generated section, change the schema: a field's
 `members`, `entries`, `prefixes` (shown as `stroke:…`), `entriesType`, the description of a `json`
-field's whole value (`items`, `tag` and `variants`, ...), its `description`, the schema's
-`definitions` and marks with their `unit`, `values`, `default` and `description`
-([`KitModel`](sets/model.md#schema) M31) are what the page shows. A definition's name links to its
-section on the page; a shared type's to the shared types page.
+field's whole value (`items`, `tag` and `variants`, ...), its `description`, a number field's
+`unit`, the schema's `definitions` and `units`, and marks with their `unit`, `values`, `default` and
+`description` ([`KitModel`](sets/model.md#schema) M31) are what the page shows. A definition's name
+links to its section on the page, a shared type's to the shared types page, and a unit the schema
+declares to its row in "Domain units"; a variant or an item given by a `type` alone links to it. Below
+each members table the page shows one more level: the members (and variants) of each member whose
+value is an object, or an array of objects (`Type.field.member[]`), so a shape needs no definition of
+its own just to be shown; deeper objects are named by their members.
 
 `node tools/format-page.mjs --shared-types` writes the [shared types page](shared-types.md) that the
 kit pages link to, from the same document.

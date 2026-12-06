@@ -27,7 +27,7 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
-use crate::schema::{FieldDef, FieldKind, NumberLimits, SHARED_TYPES, Schema, ValueKind, bad_member, unportable};
+use crate::schema::{FieldDef, FieldKind, NumberLimits, SHARED_TYPES, Schema, UNITS, ValueKind, bad_member, unportable};
 use crate::{KdmError, Replica, Result};
 
 /// The published definitions of every shared type (`schemas/shared-types.json`), generated from
@@ -72,8 +72,10 @@ impl SharedTypes {
     /// The definitions given, checked as [`SharedTypes::parse`] checks a document's.
     pub fn new(types: BTreeMap<String, NumberLimits>) -> Result<SharedTypes> {
         let known = |name: &str| types.contains_key(name);
+        // The shared types use M29's units only; a kit's own units are its schema's.
+        let units = |unit: &str| UNITS.contains(&unit);
         for (name, def) in &types {
-            if let Some(reason) = bad_member(def, &known) {
+            if let Some(reason) = bad_member(def, &known, &units) {
                 return Err(KdmError::Schema(format!("shared type `{name}`: {reason}")));
             }
         }
@@ -312,7 +314,11 @@ fn check_field(shared: &SharedTypes, local: &BTreeMap<String, NumberLimits>, fie
             if !field.members.is_empty() {
                 descriptions.push(nest(&field.members));
             }
-            let whole = field.value_description();
+            let mut whole = field.value_description();
+            if field.value_type.is_some() {
+                // A `unit` beside a `type` is that of the numbers the type holds, not a number's.
+                whole.unit = None;
+            }
             if whole.says_what() {
                 descriptions.push(whole);
             }
@@ -607,8 +613,21 @@ impl<'a> Checker<'a> {
                     crate::ValueFormat::AssetUrl => "`kition-asset:` and a SHA-256 in lower-case hexadecimal",
                     crate::ValueFormat::Char => "one character",
                     crate::ValueFormat::NonEmpty => "not empty",
+                    crate::ValueFormat::Hex => "hexadecimal digits",
+                    crate::ValueFormat::Date => "an ISO 8601 UTC date (`2026-12-06` or `2026-12-06T10:00:00Z`)",
                 };
                 self.report(path, format!("is `{word}`, which is not {form}"));
+            }
+            let length = word.chars().count() as u64;
+            if def.min_length.is_some_and(|min| length < min) || def.max_length.is_some_and(|max| length > max) {
+                let range = match (def.min_length, def.max_length) {
+                    (Some(min), Some(max)) if min == max => format!("{min}"),
+                    (Some(min), Some(max)) => format!("{min} to {max}"),
+                    (Some(min), None) => format!("at least {min}"),
+                    (None, Some(max)) => format!("at most {max}"),
+                    (None, None) => String::new(),
+                };
+                self.report(path, format!("has {length} characters, not {range}"));
             }
         }
         if let Some(constant) = &def.constant

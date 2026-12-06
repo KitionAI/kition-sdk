@@ -356,3 +356,158 @@ fn whole_values_prefixes_entry_types_and_definitions_are_checked() {
     .unwrap();
     assert_eq!(shared.unresolved(&unresolved), ["A.m: office.Fill.Nope", "definitions.Part: office.Chart.Nope"]);
 }
+
+/// KitModel M29, M31: a schema declares its domain's units in `units` and names them in `unit`
+/// beside M29's; a `number` or `integer` field takes a `unit` and a `description`; a `unit` beside
+/// a `type` (a point `[x, y]`) is that of the numbers the type holds, so the value is not taken
+/// for a number; a word of `values` may be empty; `format` `hex` and `date` and the lengths
+/// `minLength` and `maxLength` are checked against the content. Write checks are unchanged.
+#[test]
+fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
+    let schema = Schema::parse(
+        &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A",
+            "units": { "tick": { "description": "1/254016000000 s" }, "du": {} },
+            "definitions": { "Vector": { "items": { "kind": "number" } } },
+            "types": { "A": { "fields": {
+                "start": { "kind": "integer", "unit": "tick" },
+                "turn": { "kind": "number", "unit": "deg", "description": "The rotation, clockwise." },
+                "at": { "kind": "json", "type": "Vector", "unit": "m" },
+                "fingerprint": { "kind": "json", "format": "hex", "minLength": 8, "maxLength": 8 },
+                "part": { "kind": "json", "members": {
+                    "from": { "values": ["package", "presentation", ""] },
+                    "digest": { "format": "hex", "minLength": 16, "maxLength": 16 },
+                    "made": { "format": "date" },
+                    "pos": { "type": "Vector", "unit": "du" }
+                } }
+            } } } })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(schema.units["tick"].description.as_deref(), Some("1/254016000000 s"));
+    assert!(schema.knows_unit("du") && schema.knows_unit("pt") && !schema.knows_unit("emu"));
+    assert_eq!(schema.types["A"].fields["turn"].unit.as_deref(), Some("deg"));
+    assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
+    let check = |value: Value| -> Vec<String> {
+        validate_content(&schema, &shared(), &json!({ "objects": { "o": value } })).iter().map(ToString::to_string).collect()
+    };
+    assert_eq!(
+        check(json!({ "$type": "A",
+            "start": 254_016_000_000_u64,
+            "turn": 90,
+            "at": [1.5, 2],
+            "fingerprint": "DEADbeef",
+            "part": { "from": "", "digest": "0123456789abcdef", "made": "2026-12-06T10:00:00.250Z", "pos": [1, 2] }
+        })),
+        Vec::<String>::new()
+    );
+    assert!(check(json!({ "$type": "A", "part": { "from": "package", "digest": "0123456789ABCDEF", "made": "2024-02-29", "pos": [] } })).is_empty());
+    assert_eq!(
+        check(json!({ "$type": "A",
+            "start": 1.5,
+            "turn": "90",
+            "at": 3,
+            "fingerprint": "xyz",
+            "part": { "from": "slides", "digest": "0123", "made": "2026-02-30", "pos": [1, "2"] }
+        })),
+        [
+            "o at: expects an array, not a number",
+            "o fingerprint: is `xyz`, which is not hexadecimal digits",
+            "o fingerprint: has 3 characters, not 8",
+            "o part.digest: has 4 characters, not 16",
+            "o part.from: is `slides`, not one of `package`, `presentation`, ``",
+            "o part.made: is `2026-02-30`, which is not an ISO 8601 UTC date (`2026-12-06` or `2026-12-06T10:00:00Z`)",
+            "o part.pos[1]: expects a number, not a string",
+            "o start: expects an integer, not a number",
+            "o turn: expects a number, not a string",
+        ]
+    );
+    assert!(schema.check_value("A", "at", &json!("anything")).is_ok(), "write checks do not change");
+    assert!(schema.check_value("A", "fingerprint", &json!("xyz")).is_ok(), "write checks do not change");
+    for date in ["2026-12-06", "2026-12-06T10:00:00Z", "2026-12-06T23:59:60.5Z", "2000-02-29T00:00:00Z"] {
+        assert!(kition_kdm::ValueFormat::Date.admits(date), "{date}");
+    }
+    for date in [
+        "2026-12-6",
+        "2026-13-01",
+        "1900-02-29",
+        "2026-12-06T10:00:00",
+        "2026-12-06T10:00:00+00:00",
+        "2026-12-06T24:00:00Z",
+        "2026-12-06T10:00Z",
+        "2026-12-06T10:00:00.Z",
+        "2026-12-06 10:00:00Z",
+    ] {
+        assert!(!kition_kdm::ValueFormat::Date.admits(date), "{date}");
+    }
+    assert!(kition_kdm::ValueFormat::Hex.admits("0aF9") && !kition_kdm::ValueFormat::Hex.admits("") && !kition_kdm::ValueFormat::Hex.admits("0x1"));
+
+    let refused = |fields: Value, units: Value| {
+        Schema::parse(
+            &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "units": units, "types": { "A": { "fields": fields } } }).to_string(),
+        )
+        .is_err()
+    };
+    for (fields, units) in [
+        (json!({ "x": { "kind": "number", "unit": "tick" } }), json!({})),
+        (json!({ "x": { "kind": "json", "members": { "a": { "unit": "tick" } } } }), json!({ "ticks": {} })),
+        (json!({ "x": { "kind": "string", "unit": "pt" } }), json!({})),
+        (json!({ "x": { "kind": "map", "unit": "pt" } }), json!({})),
+        (json!({ "x": { "kind": "json", "unit": "pt", "members": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "number" } }), json!({ "pt": {} })),
+        (json!({ "x": { "kind": "number" } }), json!({ "1/s": {} })),
+        (json!({ "x": { "kind": "number" } }), json!({ "tick": { "size": 1 } })),
+        (json!({ "x": { "kind": "json", "members": { "a": { "minLength": 3, "maxLength": 2 } } } }), json!({})),
+        (json!({ "x": { "kind": "json", "members": { "a": { "kind": "number", "maxLength": 2 } } } }), json!({})),
+        (json!({ "x": { "kind": "json", "members": { "a": { "format": "hex", "members": { "b": {} } } } } }), json!({})),
+        (json!({ "x": { "kind": "json", "members": { "a": { "format": "uuid" } } } }), json!({})),
+        (json!({ "x": { "kind": "string", "minLength": 1 } }), json!({})),
+        (json!({ "x": { "kind": "text", "marks": { "m": { "expand": "after", "values": ["a", ""] } } } }), json!({})),
+    ] {
+        assert!(refused(fields.clone(), units.clone()), "{fields} {units}");
+    }
+    assert!(!refused(json!({ "x": { "kind": "json", "values": ["a", ""] }, "y": { "kind": "enum", "values": ["", "b"] } }), json!({})));
+    assert!(!refused(json!({ "x": { "kind": "text", "marks": { "m": { "expand": "after", "unit": "tick" } } } }), json!({ "tick": {} })));
+}
+
+/// KitModel M23, M31: `COMMENT_THREAD_TYPE_DESCRIBED_JSON` is the reserved thread type with its
+/// `anchor` typed `kdm.CommentAnchor`, the rest as `COMMENT_THREAD_TYPE_JSON` (which kits compare
+/// against, and which stays as it was); a schema using it leaves no comment value undescribed, an
+/// anchor holds the shared type's members, and a kit's own anchor members go beside the `type`.
+#[test]
+fn the_described_comment_thread_types_its_anchor() {
+    use kition_kdm::comment::{COMMENT_THREAD_TYPE_DESCRIBED_JSON, COMMENT_THREAD_TYPE_JSON, COMMENT_TYPE_JSON};
+    let plain: Value = serde_json::from_str(COMMENT_THREAD_TYPE_JSON).unwrap();
+    let described: Value = serde_json::from_str(COMMENT_THREAD_TYPE_DESCRIBED_JSON).unwrap();
+    assert_eq!(plain["fields"]["anchor"], json!({ "kind": "json" }));
+    assert_eq!(described["fields"]["anchor"], json!({ "kind": "json", "type": "kdm.CommentAnchor" }));
+    let mut same = described.clone();
+    same["fields"]["anchor"] = plain["fields"]["anchor"].clone();
+    assert_eq!(same, plain);
+    let schema = |thread: Value| {
+        let comment: Value = serde_json::from_str(COMMENT_TYPE_JSON).unwrap();
+        Schema::parse(
+            &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "Doc", "types": {
+                "Doc": { "fields": { "title": { "kind": "string" } } }, "CommentThread": thread, "Comment": comment
+            } })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    let check = |schema: &Schema, anchor: Value| -> Vec<String> {
+        validate_content(schema, &shared(), &json!({ "objects": { "t": { "$type": "CommentThread", "anchor": anchor, "comments": [] } } }))
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(schema(plain).undescribed(), ["CommentThread.anchor"]);
+    let typed = schema(described.clone());
+    assert!(typed.undescribed().is_empty(), "{:?}", typed.undescribed());
+    assert!(check(&typed, json!({ "ids": ["root"], "field": "title", "range": { "start": 0, "end": 2 }, "page": "p1" })).is_empty());
+    assert_eq!(
+        check(&typed, json!({ "ids": ["root"], "node": 7 })),
+        ["t anchor.node: is not a member here (members: `field`, `ids`, `label`, `page`, `point`, `quote`, `range`)"]
+    );
+    let mut own = described;
+    own["fields"]["anchor"]["members"] = json!({ "node": { "kind": "integer", "optional": true } });
+    assert!(check(&schema(own), json!({ "ids": ["root"], "node": 7 })).is_empty());
+}
