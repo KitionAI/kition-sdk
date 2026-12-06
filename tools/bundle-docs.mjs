@@ -21,7 +21,7 @@ export function shippedFiles(root) {
       .filter((file) => fs.statSync(path.join(root, file)).isFile())
   const schemas = fs
     .readdirSync(path.join(root, 'schemas'))
-    .filter((file) => file.endsWith('.schema.json'))
+    .filter((file) => file.endsWith('.schema.json') || file === 'shared-types.json')
     .map((file) => path.join('schemas', file))
   const examples = execFileSync('git', ['ls-files', ...SHIPPED_EXAMPLES.map((name) => `examples/${name}`)], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
   return [...tree('docs/sdk'), ...tree('docs/platform'), ...schemas, ...examples, 'CHANGELOG.md', 'LICENSE']
