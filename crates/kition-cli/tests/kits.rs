@@ -214,3 +214,92 @@ fn add_takes_a_kit_folder_or_a_kit_executable_and_refuses_what_an_install_refuse
     assert!(!ok && err.contains("no kit.json above it names it"), "{err}");
     assert!(!home.join("kits/lone").exists() && std::fs::read_dir(home.join("tmp")).unwrap().next().is_none());
 }
+
+/// A kit's guide and check catalogue for models (`agent/guide.md`, `agent/checks.json`, KHP K17)
+/// stay beside its kit.json through `kit add` (of a folder and of an executable in its
+/// repository), `kit pack` and `kit add` of the archive; and `kition mcp` serves the store's kit
+/// with the guide's start section in its instructions and the files as resources.
+#[test]
+fn add_and_pack_keep_the_kits_agent_files_and_mcp_serves_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let guide = "# Desk kit\n\n<!-- agent-start -->\nStart a desk with `desk_create`.\n<!-- /agent-start -->\n\nThe rest of the guide.\n";
+    let checks = "{\"checks\":[]}\n";
+    let with_agent = |folder: &Path| {
+        std::fs::create_dir_all(folder.join("agent")).unwrap();
+        std::fs::write(folder.join("agent/guide.md"), guide).unwrap();
+        std::fs::write(folder.join("agent/checks.json"), checks).unwrap();
+        std::fs::write(folder.join("agent/notes.txt"), "not a kit file").unwrap();
+    };
+    let agent_files =
+        |folder: &Path| (std::fs::read_to_string(folder.join("agent/guide.md")).ok(), std::fs::read_to_string(folder.join("agent/checks.json")).ok());
+    let ours = (Some(guide.to_owned()), Some(checks.to_owned()));
+
+    let folder = kit_folder(dir.path(), "desk-build", &manifest("desk", "1.2.0", P, "kdesk", "kition-desk"), b"desk");
+    with_agent(&folder);
+    let (ok, out, err) = run(kition(&home).args(["kit", "add"]).arg(&folder));
+    assert!(ok && out.contains("added desk 1.2.0"), "{out}{err}");
+    let installed = home.join("kits/desk/1.2.0");
+    assert_eq!(agent_files(&installed), ours);
+    assert!(!installed.join("agent/notes.txt").exists(), "only the kit's agent files");
+
+    // A kit repository: kit.json and agent/ at its top, the executable built below it.
+    let repo = dir.path().join("kition-board");
+    std::fs::create_dir_all(repo.join("target/release")).unwrap();
+    std::fs::write(repo.join("kit.json"), manifest("board", "0.1.0", P, "kboard", "kition-board").to_string()).unwrap();
+    with_agent(&repo);
+    let built = repo.join("target/release").join(exe("board"));
+    std::fs::write(&built, b"board").unwrap();
+    let (ok, out, err) = run(kition(&home).args(["kit", "add"]).arg(&built));
+    assert!(ok && out.contains("added board 0.1.0"), "{out}{err}");
+    assert_eq!(agent_files(&home.join("kits/board/0.1.0")), ours);
+
+    let out_dir = dir.path().join("moved");
+    let (ok, _, err) = run(kition(&home).args(["kit", "pack", "desk", "--out"]).arg(&out_dir));
+    assert!(ok, "{err}");
+    let archive = out_dir.join(format!("kition-desk-1.2.0-{}.tar.gz", kition_cli::home::platform()));
+    let second = dir.path().join("second");
+    let (ok, out, err) = run(kition(&second).args(["kit", "add"]).arg(&archive));
+    assert!(ok && out.contains("added desk 1.2.0"), "{out}{err}");
+    assert_eq!(agent_files(&second.join("kits/desk/1.2.0")), ours);
+
+    // `kition mcp` on the second home: its one kit, with no index and no installs.
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let offline = dir.path().join("no-index.json").display().to_string();
+    let mut child = kition(&second)
+        .args(["mcp", "--no-install", "--index", &offline, "--workspace"])
+        .arg(&workspace)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        for (id, method, params) in [
+            (
+                1,
+                "initialize",
+                serde_json::json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }),
+            ),
+            (2, "resources/list", serde_json::json!({})),
+            (3, "resources/read", serde_json::json!({ "uri": "khp://kits/kit.desk/agent/guide.md" })),
+        ] {
+            writeln!(stdin, "{}", serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    let answers: Vec<Value> = String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let answer = |id: u64| answers.iter().find(|answer| answer["id"] == id).cloned().unwrap_or_else(|| panic!("no answer {id}: {answers:?}"));
+    let instructions = answer(1)["result"]["instructions"].as_str().unwrap_or_default().to_owned();
+    assert!(
+        instructions.ends_with("\n\n# How to start with each kit\n\n## Desk kit (`desk_*` tools)\n\nStart a desk with `desk_create`.\n\nThe kit's full guide is the resource `khp://kits/kit.desk/agent/guide.md`."),
+        "{instructions}"
+    );
+    let uris: Vec<String> =
+        answer(2)["result"]["resources"].as_array().unwrap().iter().map(|resource| resource["uri"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(uris, ["khp://kits/kit.desk/kit.json", "khp://kits/kit.desk/agent/guide.md", "khp://kits/kit.desk/agent/checks.json"]);
+    assert_eq!(answer(3)["result"]["contents"][0]["text"], guide);
+}

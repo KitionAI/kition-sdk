@@ -7,9 +7,12 @@
 // folder they wrote, named as the package without its scope.
 //
 //   node tools/kit-npm-package.mjs headless --dir <folder> --platform <platform> --out <folder> [--commit <sha>] [--repository <owner/name>]
+//       [--agent <kit repository>]
 //       <folder> holds kit.json and the executable kition-<kit> (.exe on Windows), checked by the
 //       workflow before; writes <out>/<kit>-<platform>/, the package @kition/<kit>-<platform>,
-//       with a short README.md (headlessReadme).
+//       with a short README.md (headlessReadme), and the kit's agent/guide.md and
+//       agent/checks.json (KHP K17) when the folder --agent names (else <folder>) has them, at the
+//       same path beside kit.json. An Agent-ready kit (`level`) without agent/checks.json is refused.
 //   node tools/kit-npm-package.mjs ui --from <kition-<kit>-<version>.tgz | <kit>-ui folder> --out <folder>
 //        [--commit <sha>] [--sdk-commit <sha>] [--tessera-commit <sha>] [--fonts-commit <sha>] [--repository <owner/name>]
 //       writes <out>/<kit>/, the package @kition/<kit> holding the folder <kit>-ui/; its
@@ -122,20 +125,38 @@ function filesUnder(dir, prefix = '') {
   return found.sort()
 }
 
-/** Writes the headless package of the build in `dir` for `platform` into `out`; answers its folder. */
-export function writeHeadless({ dir, platform, out, commit, repository, scope = npmScope() }) {
+/** The model-facing files of a kit (KHP K17) a headless package carries beside kit.json, at these paths. */
+export const AGENT_FILES = Object.freeze(['agent/checks.json', 'agent/guide.md'])
+
+/** The tiers whose package MUST contain agent/checks.json (KHP K17). */
+const AGENT_READY = new Set(['agent-ready', 'agent-ready-complete'])
+
+/**
+ * Writes the headless package of the build in `dir` for `platform` into `out`; answers its folder.
+ * The kit's agent/guide.md and agent/checks.json (K17) come from `agent` (the kit repository),
+ * else from `dir`, when there.
+ */
+export function writeHeadless({ dir, platform, out, commit, repository, scope = npmScope(), agent = dir }) {
   if (!PLATFORMS.includes(platform)) throw new Error(`no platform ${platform} (${PLATFORMS.join(', ')})`)
   const kitJson = readJson(path.join(dir, 'kit.json'))
   const executable = `${kitJson.headless?.executable ?? ''}${platform.startsWith('win32') ? '.exe' : ''}`
   if (!kitJson.headless?.executable || kitJson.headless.executable.includes('/')) throw new Error(`${dir}/kit.json names no executable (headless.executable)`)
   if (!fs.statSync(path.join(dir, executable), { throwIfNoEntry: false })?.isFile()) throw new Error(`${dir} has no ${executable}`)
-  const manifest = packageManifest(kitJson, 'headless', { platform, build: { commit }, files: ['README.md', 'kit.json', executable], repository, scope })
+  const agentFiles = AGENT_FILES.filter((name) => fs.statSync(path.join(agent, name), { throwIfNoEntry: false })?.isFile())
+  if (AGENT_READY.has(kitJson.level) && !agentFiles.includes('agent/checks.json')) {
+    throw new Error(`${agent} has no agent/checks.json, which the package of a kit at level ${kitJson.level} must contain (KHP K17)`)
+  }
+  const manifest = packageManifest(kitJson, 'headless', { platform, build: { commit }, files: ['README.md', 'kit.json', executable, ...agentFiles], repository, scope })
   const readme = headlessReadme(kitJson, { platform, repository, scope })
   const folder = path.join(out, manifest.name.split('/')[1])
   fs.rmSync(folder, { recursive: true, force: true })
   fs.mkdirSync(folder, { recursive: true })
   fs.copyFileSync(path.join(dir, 'kit.json'), path.join(folder, 'kit.json'))
   fs.copyFileSync(path.join(dir, executable), path.join(folder, executable))
+  for (const name of agentFiles) {
+    fs.mkdirSync(path.join(folder, path.dirname(name)), { recursive: true })
+    fs.copyFileSync(path.join(agent, name), path.join(folder, name))
+  }
   fs.chmodSync(path.join(folder, executable), 0o755)
   fs.writeFileSync(path.join(folder, 'README.md'), readme)
   fs.writeFileSync(path.join(folder, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
@@ -290,7 +311,7 @@ async function main(argv) {
   const scope = args.includes('--scope') ? checkScope(flag('--scope', false), '--scope') : npmScope()
   switch (command) {
     case 'headless':
-      process.stdout.write(`${writeHeadless({ dir: path.resolve(flag('--dir')), platform: flag('--platform'), out: path.resolve(flag('--out')), commit: flag('--commit', false), repository: flag('--repository', false), scope })}\n`)
+      process.stdout.write(`${writeHeadless({ dir: path.resolve(flag('--dir')), platform: flag('--platform'), out: path.resolve(flag('--out')), commit: flag('--commit', false), repository: flag('--repository', false), scope, agent: path.resolve(flag('--agent', false) ?? flag('--dir')) })}\n`)
       return
     case 'ui':
       process.stdout.write(

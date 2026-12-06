@@ -1494,6 +1494,23 @@ features:
     cases:
       - sdk.agent.manifest-links/links-outside-fixture
     since: "2026-11-16"
+  - id: sdk.agent.kit-guide
+    title: "kition mcp gives an agent each kit's start knowledge before it plans: the start section of the kit's agent/guide.md (KHP K17) in the initialize instructions, under a heading naming the kit and its tools (unified names with --unified), bounded at 8,000 characters per kit, and the guide and check catalogue as khp://kits/<id>/agent/ resources (K20); the headless package, kit install, kit add and kit pack keep agent/guide.md and agent/checks.json beside kit.json"
+    dimension: [ai]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/definitions.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits/src/resources.rs
+      - crates/kition-kits/tests/agent_guide.rs
+      - crates/kition-cli/src/store.rs
+      - crates/kition-cli/src/supply.rs
+      - tools/kit-npm-package.mjs
+    cases:
+      - sdk.agent.kit-guide/start-in-instructions
+      - sdk.agent.kit-guide/package-keeps-agent-files
+    since: "2026-12-06"
   - id: sdk.object-model.published
     title: Published object models are registered for scripts and agent tools
     dimension: [ai, function]

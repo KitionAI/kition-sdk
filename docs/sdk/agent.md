@@ -171,6 +171,27 @@ Every tool names its file by `path` (workspace-relative); `<prefix>_query` follo
 (`not-found`, `read-only`, `unknown-command`, …) and `error.index` for the failing step. Objects are also `kit://`
 resources. Tell the model to call `<prefix>_check` after editing and to fix what it reports.
 
+### Instructions and kit resources
+
+The server's `initialize` instructions say what the installed kits edit and how the tools work.
+After that general text comes, for each kit whose package has a guide for models
+(`agent/guide.md` beside its `kit.json`, KHP K17), the guide's start section under a heading that
+names the kit and its tools (``## Slide kit (`slide_*` tools)``). The start section is the text
+between the lines `<!-- agent-start -->` and `<!-- /agent-start -->` of the guide: what an agent
+must know before it plans, such as how a new file is started. With `--unified` the heading names
+the kit's formats and says that the guide's `<prefix>_<action>` names are `kit_<action>` here.
+A guide without a start section, or with one above 8,000 characters (left out with a warning on
+standard error, so that many kits cannot flood the prompt), gets one line that points at the
+guide resource instead. Only the kits served count: those installed, or given by `--kit`,
+`--kits-dir` or `KITION_KIT_<KIT>_BINARY` (a development build takes the guide beside the
+`kit.json` of its kit repository).
+
+`resources/list` lists, for each served kit, `khp://kits/<id>/kit.json` (its manifest),
+`khp://kits/<id>/agent/guide.md` (`text/markdown`) and `khp://kits/<id>/agent/checks.json` (its
+check catalogue) when the kit has them (KHP K20), then the `kit://` resources of the documents
+open now. `kition kit install`, `kition kit add` and `kition kit pack` keep `agent/guide.md` and
+`agent/checks.json` beside the kit's `kit.json`.
+
 ### What a write changed
 
 Every accepted `<prefix>_run` and `<prefix>_batch` (on the file, or on a headless draft) answers

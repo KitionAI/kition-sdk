@@ -333,6 +333,17 @@ impl Store {
         let copy = |from: &Path, name: &str| {
             std::fs::copy(from, staged.join(name)).map(|_| ()).map_err(|error| format!("cannot copy {}: {error}", from.display()))
         };
+        // The kit's guide and check catalogue beside its kit.json (KHP K17), kept at their paths.
+        let copy_agent_files = |folder: &Path| -> Result<(), String> {
+            for name in AGENT_FILES {
+                let from = folder.join(name);
+                if from.is_file() {
+                    std::fs::create_dir_all(staged.join(name).parent().unwrap_or(&staged)).map_err(|error| error.to_string())?;
+                    copy(&from, name)?;
+                }
+            }
+            Ok(())
+        };
         if path.is_dir() {
             let text = std::fs::read_to_string(path.join("kit.json")).map_err(|_| format!("{shown}: it has no kit.json"))?;
             let executable = executable_name(&manifest_executable(&text).map_err(|why| format!("{shown}: {why}"))?);
@@ -341,16 +352,20 @@ impl Store {
             }
             copy(&path.join("kit.json"), "kit.json")?;
             copy(&path.join(&executable), &executable)?;
+            copy_agent_files(path)?;
         } else if path.is_file() {
             if gzip(path) {
                 unpack(path, &staged).map_err(|why| format!("{shown}: {why}: refused"))?;
             } else {
-                let text = kition_kits::definitions::manifest_beside(path).ok_or_else(|| {
+                let (manifest, text) = kition_kits::definitions::manifest_file_beside(path).ok_or_else(|| {
                     format!("{shown}: no kit.json above it names it (`headless.executable`); give the kit's archive or the folder holding kit.json and the executable")
                 })?;
                 let executable = executable_name(&manifest_executable(&text).map_err(|why| format!("{shown}: {why}"))?);
                 std::fs::write(staged.join("kit.json"), &text).map_err(|error| error.to_string())?;
                 copy(path, &executable)?;
+                if let Some(folder) = manifest.parent() {
+                    copy_agent_files(folder)?;
+                }
             }
         } else {
             return Err(format!("{shown}: no such file or folder"));
@@ -391,9 +406,12 @@ impl Store {
         std::fs::create_dir_all(out).map_err(|error| format!("cannot write {}: {error}", out.display()))?;
         let file = out.join(format!("kition-{name}-{}-{}.tar.gz", installed.version, crate::home::platform()));
         let scratch = crate::fetch::scratch(out, ".kition-pack");
-        let written =
-            write_archive(&scratch, &[("kit.json", &installed.folder.join("kit.json"), 0o644), (&executable, &installed.executable, 0o755)])
-                .and_then(|()| std::fs::rename(&scratch, &file).map_err(|error| error.to_string()));
+        let manifest_file = installed.folder.join("kit.json");
+        let agent_files: Vec<(&str, PathBuf)> =
+            AGENT_FILES.iter().map(|name| (*name, installed.folder.join(name))).filter(|(_, path)| path.is_file()).collect();
+        let mut files: Vec<(&str, &Path, u32)> = vec![("kit.json", &manifest_file, 0o644), (&executable, &installed.executable, 0o755)];
+        files.extend(agent_files.iter().map(|(name, path)| (*name, path.as_path(), 0o644)));
+        let written = write_archive(&scratch, &files).and_then(|()| std::fs::rename(&scratch, &file).map_err(|error| error.to_string()));
         if let Err(error) = written {
             let _ = std::fs::remove_file(&scratch);
             return Err(format!("cannot write {}: {error}", file.display()));
@@ -546,6 +564,10 @@ fn write_archive(archive: &Path, files: &[(&str, &Path, u32)]) -> Result<(), Str
     let file = encoder.finish().map_err(|error| error.to_string())?;
     file.sync_all().map_err(|error| error.to_string())
 }
+
+/// The files of a kit version beside its `kit.json` that `kit add` and `kit pack` keep with it: its
+/// guide and check catalogue for models (KHP K17), which `kition mcp` serves and reads its start from.
+const AGENT_FILES: [&str; 2] = [kition_kits::definitions::GUIDE_FILE, kition_kits::definitions::CHECKS_FILE];
 
 /// Checks a kit unpacked into `folder` against what it must be: its `kit.json` is the kit `id`
 /// at `version`, speaks `protocol`, and its executable is there.

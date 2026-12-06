@@ -23,7 +23,7 @@ pub fn installed(store: &Store) -> Vec<Found> {
         .iter()
         .filter_map(|kit| {
             let installed = kit.in_use()?;
-            match KitDefinition::from_manifest_text(&installed.manifest) {
+            match KitDefinition::from_manifest_in(&installed.manifest, &installed.folder) {
                 Ok(definition) => Some((definition, Some(installed.executable.clone()))),
                 Err(error) => {
                     eprintln!("kition: {} {} in {}: {error}", kit.name, installed.version, installed.folder.display());
@@ -156,7 +156,8 @@ impl KitSupply for StoreSupply {
             return Err(SupplyError::new("failed", format!("{} {} was installed and then not found in the store", kit.name, outcome.version())));
         };
         let installed = stored.in_use().ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
-        let definition = KitDefinition::from_manifest_text(&installed.manifest).map_err(|error| SupplyError::new("failed", error))?;
+        let definition =
+            KitDefinition::from_manifest_in(&installed.manifest, &installed.folder).map_err(|error| SupplyError::new("failed", error))?;
         Ok((definition, Some(installed.executable.clone())))
     }
 }

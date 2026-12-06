@@ -188,7 +188,11 @@ Requirements:
   The package ships the kit's `agent/` folder beside `kit.json` (KHP K20: the
   manifest is at the package root), copied from the kit repository's `agent/`
   unchanged, so a host or `khp check --package` reads them without the
-  repository:
+  repository. `kition mcp` serves the guide and the check catalogue as
+  `khp://kits/<id>/agent/guide.md` and `khp://kits/<id>/agent/checks.json`,
+  and puts the guide's start section, the text between the lines
+  `<!-- agent-start -->` and `<!-- /agent-start -->` (at most 8,000
+  characters), into its instructions ([agent](../../sdk/agent.md#instructions-and-kit-resources)):
 
   | File | Required | What it holds |
   | --- | --- | --- |

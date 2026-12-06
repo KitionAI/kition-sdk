@@ -439,7 +439,8 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
 ```text
 ~/.kition/
   bin/                        kition itself, when an installer put it there
-  kits/<kit>/<version>/       an installed kit version: kit.json and kition-<kit> (.exe on Windows)
+  kits/<kit>/<version>/       an installed kit version: kit.json and kition-<kit> (.exe on Windows),
+                              and agent/guide.md and agent/checks.json when the kit has them
   kits/<kit>/pinned           optional: the version to use instead of the newest (one line)
   cache/kits-index-<id>.json  the kit index as last read from each address
   tmp/                        downloads and unpacking in progress; never read as kits

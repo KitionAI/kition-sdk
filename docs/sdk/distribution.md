@@ -104,7 +104,7 @@ Each kit repository publishes its own packages on npm, with its Package workflow
 
 | Package | What |
 | --- | --- |
-| `@kition/<kit>-<platform>@<version>` | The headless kit for one platform (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`; npm `os`, `cpu`, and `libc` on Linux): `kit.json` and `kition-<kit>` (`.exe` on Windows) at the package's top |
+| `@kition/<kit>-<platform>@<version>` | The headless kit for one platform (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`; npm `os`, `cpu`, and `libc` on Linux): `kit.json` and `kition-<kit>` (`.exe` on Windows) at the package's top, with the kit's `agent/guide.md` and `agent/checks.json` (KHP K17) beside them when the kit has them (`tools/kit-npm-package.mjs headless --agent <kit repository>`) |
 | `@kition/<kit>@<version>` | The editor: the folder `<kit>-ui/` (`index.html`, the engine, fonts, the kit's `kit.json`) |
 
 The kit index is `@kition/kits`. The tools, the workflows and `kition` read another npm scope from

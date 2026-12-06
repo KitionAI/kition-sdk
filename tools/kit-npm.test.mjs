@@ -181,6 +181,35 @@ describe('kit-npm-package: the Package workflow’s packages', () => {
     expect(manifest.repository.url).toBe('git+https://github.com/KitionAI/kition-note.git')
   })
 
+  it('packs the kit’s agent/guide.md and agent/checks.json beside kit.json, from the kit repository or the build folder (KHP K17)', () => {
+    const dir = tempDir()
+    const repo = path.join(dir, 'kition-note')
+    fs.mkdirSync(path.join(repo, 'agent'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'agent', 'guide.md'), '# Note kit\n')
+    fs.writeFileSync(path.join(repo, 'agent', 'checks.json'), '{"checks":[]}\n')
+    fs.writeFileSync(path.join(repo, 'agent', 'notes.txt'), 'not packed')
+    const folder = writeHeadless({ dir: headlessBuild(path.join(dir, 'build')), platform: 'linux-x64', out: path.join(dir, 'folders'), agent: repo })
+    const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'))
+    expect(manifest.files).toEqual(['README.md', 'kit.json', 'kition-note', 'agent/checks.json', 'agent/guide.md'])
+    const packed = pack({ folder, out: path.join(dir, 'packed') })
+    expect(listed(packed.file)).toEqual(['package/README.md', 'package/agent/checks.json', 'package/agent/guide.md', 'package/kit.json', 'package/kition-note', 'package/package.json'])
+    expect(fs.readFileSync(path.join(folder, 'agent', 'guide.md'), 'utf8')).toBe('# Note kit\n')
+
+    // Only the guide, found in the build folder itself.
+    const build = headlessBuild(path.join(dir, 'build-guide'))
+    fs.mkdirSync(path.join(build, 'agent'))
+    fs.writeFileSync(path.join(build, 'agent', 'guide.md'), '# Note kit\n')
+    const guideOnly = writeHeadless({ dir: build, platform: 'linux-x64', out: path.join(dir, 'folders-guide') })
+    expect(JSON.parse(fs.readFileSync(path.join(guideOnly, 'package.json'), 'utf8')).files).toEqual(['README.md', 'kit.json', 'kition-note', 'agent/guide.md'])
+
+    // An Agent-ready kit's package must hold its check catalogue.
+    const ready = path.join(dir, 'build-ready')
+    headlessBuild(ready)
+    fs.writeFileSync(path.join(ready, 'kit.json'), JSON.stringify({ ...kitJson, level: 'agent-ready' }))
+    expect(() => writeHeadless({ dir: ready, platform: 'linux-x64', out: path.join(dir, 'folders-ready') })).toThrow(/no agent\/checks\.json.*K17/)
+    expect(fs.existsSync(path.join(writeHeadless({ dir: ready, platform: 'linux-x64', out: path.join(dir, 'folders-ready'), agent: repo }), 'agent', 'checks.json'))).toBe(true)
+  })
+
   it('packs the editor from its folder or its package archive alike, without the local build stamp', () => {
     const dir = tempDir()
     const ui = uiBuild(path.join(dir, 'src'))
