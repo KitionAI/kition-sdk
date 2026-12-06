@@ -84,7 +84,22 @@ its stored value), `RunProps::from_marks` reads them back (marks that are not ru
 kit's own, are ignored; a run property's mark that does not read fails, naming it), and
 `RUN_MARKS` lists each mark with its value (`MarkValue`), how it grows (`Expand`) and whether doc,
 sheet and slide all declare it (`shared`); `RunMark::definition` is its entry in a schema's
-`marks`. The table is [`KitDrawing` 10.8.1](sets/drawing.md#1081-run-marks).
+`marks` (`expand`, and `type`, `unit` or `values`), and `RunMark::complete_definition` adds the
+`kind` of a boolean or string mark, so a schema built from it describes every mark (`KitModel`
+M31). The table is [`KitDrawing` 10.8.1](sets/drawing.md#1081-run-marks).
+
+### 1.5 Definitions
+
+`stored::shared_type_definitions()` gives every `office.*` type and its parts in the description
+language of `KitModel` M31; `cargo run -p kition-office-core --example shared-types` writes them,
+with the KDM's own, to `schemas/shared-types.json`, which `node tools/format-page.mjs
+--shared-types` renders as the [shared types page](shared-types.md). The types' serde stays the
+authority: the tests check every exact JSON example of the stored types against its definition
+(`stored::definition_tests`), and every value a type refuses against its definition where the
+language can state the rule. Five refusals it cannot state are listed in
+`rules_the_definitions_do_not_state`: `underlineStyle` without `"underline": true` (two cases), a
+text body's `insets` object with all four sides or with none, and a `hue` transform of exactly
+360.
 
 ### 1.4 What stays the kit's own
 

@@ -383,7 +383,11 @@ keys and writes whole numbers as integers (`KitModel` C4, C6): `90.0` is
 `90` there. The tests in `crates/kition-office-core/src/stored/tests.rs`
 hold one exact JSON string per type and are the specification; this section
 describes them. What a kit's code calls (the grid, the conversions to the
-description) is in [Office stored types](../office-types.md).
+description) is in [Office stored types](../office-types.md). Each type's
+definition in `KitModel` M31's description language is in
+`schemas/shared-types.json` ([shared types](../shared-types.md)), which a
+kit's schema names with `type`; a part of a type (`office.Chart.Series`,
+`office.Line.End`) is named there too.
 
 These types follow `KitModel` M28 and M29, with these departures, which
 keep the shape this set gives `drawing.describe`:

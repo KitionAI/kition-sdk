@@ -1,5 +1,9 @@
 # The Kit Data Model: an introduction
 
+How the data of a Kition document is organized as a whole (container, content encoding, value
+rules, shared types and each kit's schema, and which kit stores what) is on the
+[data architecture](data-architecture.md) page.
+
 Tree structural changes are told by the affected items'
 `created`, `moved`, `deleted` entries, without an empty-edits holder entry.
 Batch deletion walks `owns` refs/maps and owning lists/trees, children before

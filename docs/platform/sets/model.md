@@ -168,7 +168,8 @@ A kit on the KDM ships `model/schema.json`:
   `type` names a shared type: `kdm.AssetRef` (M30), `kdm.CommentAnchor`
   (M23), `kdm.Link` ([`KitLinks`](links.md) LR-S1), or a type of a set the
   kit declares (`office.Color`, `office.Fill`, ... from
-  [`KitDrawing`](drawing.md)). `members` (since 1.1, for numeric limits)
+  [`KitDrawing`](drawing.md)), or a part of one, its name and one or more
+  upper camel case segments (`office.Chart.Series`). `members` (since 1.1, for numeric limits)
   lists an object's members; a member also takes `type`, `unit` (`pt`,
   `deg`, `ratio`, `ms`, `px`, `m`, M29), `values` (the words of an enumerated
   member, M28(b)), `optional`, `default` and `description`. `entries` does
@@ -190,6 +191,45 @@ A kit on the KDM ships `model/schema.json`:
   that gives neither `type` nor a `unit`, `values` or numeric limits
   (`MarkDef::is_described`, `saysWhat`). `check-schema` (M6) reports
   every one of them; a kit's schema is complete when there are none.
+
+  A description (of a member, an entry, a mark, or a shared type) MAY also
+  give the shape of a value that is not a number:
+
+  | Key | Says |
+  | --- | --- |
+  | `kind` | `string`, `number`, `integer`, `boolean`, `object`, `array` or `any`. Left out, it follows from the other keys: a string for `values` or `format`, an object for `members` or `tag`, an array for `items` or `tuple`, the kind of `const`, a number for a `unit` or numeric limits; a description that says none of these is any value |
+  | `const` | the one value the member holds (`{"none": true}`'s `true`) |
+  | `format` | the form of a string: `rgb` (`#RRGGBB`), `assetUrl` (`kition-asset:` and a SHA-256), `char` (one character), `nonEmpty` |
+  | `members` | an object's members by name, each a description; `*` describes every member and admits names the description does not list |
+  | `items` | every item of an array |
+  | `tuple` | an array of exactly these items, in order (`[left, top, right, bottom]`) |
+  | `oneOf` | alternatives of different kinds of value (a string or an object); the value's kind picks one |
+  | `tag`, `variants` | the shapes a value takes, by name, each a description checked together with the one that lists it: by the word in the member `tag` names (`"tag": "kind"`); without `tag`, by the one member an object holds that names a variant (`{"gradient": ...}`, M28(c)), or by an array's first item (`["lumMod", 0.75]`); the variant `*` is a value that names none |
+
+  A field's own `members` keep their 1.1 form, keyed by path (`a`, `a.b`,
+  `a[]`, `*`); a member's `members` are keyed by name. A schema whose
+  descriptions contradict themselves (two kinds, `tag` without `variants`,
+  `items` with `tuple`, alternatives of one kind) is refused. On a write,
+  only numeric limits are checked (1.1); the rest is checked against a
+  document's content:
+
+  - **Conformance.** A kit's content conforms when every object's type is
+    declared, every field it holds is declared and has its kind's value, and
+    every described value has the described shape. A described member is
+    required unless it is `optional` or has a `default`; a description that
+    lists `members` is closed (a member it does not name is a violation)
+    unless it lists `*`. A `json` field with both `type` and `members` takes
+    both: the type's members and the kit's own beside them (an asset
+    reference's pixel size, M30). A unit is documentation and is not checked;
+    a field left out is not a violation (M5).
+  - The shared types' definitions are published in this language as
+    `schemas/shared-types.json` (`kition_kdm::conformance::SharedTypes`).
+    `kition_kdm::conformance::validate_content` checks a content against a
+    schema and those definitions and reports each violation with its object,
+    field and path; `kition_kdm::testing::conformance` does it for a
+    replica's content, and `check-schema <schema.json> --content
+    <content.json>` for a file. A kit's conformance run checks every
+    `content.json` it writes this way.
 
 ## Stored values
 

@@ -21,7 +21,8 @@ exchange documents, commands and changes.
 *Kition's implementation architecture, not a KHP requirement. Every consumer
 goes through the same session; every kit shares the same data model.*
 
-Start with [the data model introduction](data-model.md), which explains why
+Start with [the data architecture](data-architecture.md) for how a document's data is organized,
+and [the data model introduction](data-model.md), which explains why
 Kition's kits share one data model and what that gives history, drafts and
 agents.
 
@@ -132,6 +133,9 @@ A web application embeds Kition's Sheet and Slide kits
 | Path | What |
 | --- | --- |
 | [`data-model.md`](data-model.md) | Introduction to the Kit Data Model: the plain store, changes, versions, undo, drafts, and the content encoding |
+| [`data-architecture.md`](data-architecture.md) | How a document's data is organized: the five layers (container, content encoding, value rules, shared types, the kit's schema), the files of each kit, references between documents, where the code is |
+| [`shared-types.md`](shared-types.md) | Every shared type's members, generated from `schemas/shared-types.json` |
+| [`kit-format-page.md`](kit-format-page.md) | The sections of each kit's format page and how it is generated from the kit's schema |
 | [`layers.svg`](layers.svg) | The layered architecture diagram above |
 | [`office-types.md`](office-types.md) | What a kit's code calls for the values Doc, Sheet and Slide store (the rules, the grid, the conversions to the description); their format is `KitDrawing` section 10 |
 | `sets/` | The capability sets, one page each |

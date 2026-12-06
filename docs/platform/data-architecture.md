@@ -1,0 +1,301 @@
+# Data architecture
+
+This page says how the data of a Kition document is organized: the layers, where each one is
+specified, where its code is, and what each of the 16 kits stores. The rules themselves are in the
+sets it links to; this page only connects them.
+
+## 1. The model in one sentence
+
+A Kition document is **one table of objects**: every object has an id, a type and fields, objects
+refer to each other by id, and the table is written in one fixed JSON encoding. Every kit uses the
+same encoding, the same value rules and the same shared types; what a kit defines itself is which
+object types it has and which fields each type has (its schema).
+
+## 2. Five layers
+
+```text
+5  the kit's schema    one per kit: object types and fields (Slide, Shape, Paragraph, ...)
+4  shared types        general: comment anchor, asset reference, link
+                       office (doc, sheet, slide): colour, fill, line, effects, theme, frame,
+                       geometry, picture, text, chart, document properties, ink, equation
+3  value rules         member names, no null, units
+2  content encoding    content.json: how an object table is written
+1  container           a ZIP: mimetype, meta.json, content.json
+```
+
+A lower layer knows nothing of the layers above it. Each layer has one specification, one place in
+the code and tests that pin it.
+
+| Layer | Specified in | Code | Tests |
+| --- | --- | --- | --- |
+| 1 Container | [`KitModel`](sets/model.md#files) M25 to M27 | `crates/kition-container` | the crate's tests; case `sdk.file.container/layout` |
+| 2 Content encoding | [`KitModel`](sets/model.md#content-encoding) C1 to C16 | `crates/kition-kdm` (`Replica::content_snapshot`, `Replica::load`) | `crates/kition-kdm/tests/content.rs` and the fixtures under `tests/fixtures/content/` |
+| 3 Value rules | [`KitModel`](sets/model.md#stored-values) M28, M29 | each type's serde | the exact JSON examples of each shared type |
+| 4 Shared types | [`KitModel`](sets/model.md#schema) M30, M23; [`KitDrawing`](sets/drawing.md) section 10; [`KitCommon`](sets/common.md) CM-P1; [`KitLinks`](sets/links.md) LR-S1; definitions in [`schemas/shared-types.json`](../../schemas/shared-types.json) ([reference page](shared-types.md)) | `kition_kdm::asset`, `comment`, `link`; `kition_office_core::stored` | `crates/kition-office-core/src/stored/*tests.rs`, `crates/kition-kdm/tests/conformance.rs` |
+| 5 The kit's schema | [`KitModel`](sets/model.md#schema) M4 to M6, M31; the kit's format page ([template](kit-format-page.md)) | the kit's `model/schema.json` (`crates/kdm/kdm-model/model/schema.json` in most kits) | the kit's conformance test (section 7) |
+
+A rule is in a set when two implementations must agree on it to read each other's files. How
+Kition's own code is organized (section 9) is not part of any set.
+
+## 3. The container
+
+A kit whose own format embeds its model writes a ZIP with these entries, in this order
+([`KitModel`](sets/model.md#files) M25 to M27):
+
+| Entry | Compression | Content |
+| --- | --- | --- |
+| `mimetype` | stored, first | the format's media type, `application/vnd.kition.<name>+zip` |
+| `meta.json` | DEFLATE | `format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`: a host recognizes and indexes the file without loading the kit |
+| `content.json` | DEFLATE | the document's content (section 4) |
+
+- The file holds no asset bytes: pictures, clips and fonts are asset references (section 6).
+- The file holds no history, no view state, no preview, no save time and no writer name. A
+  document saved again unchanged is the same bytes.
+- An entry the format does not define is kept and written back unchanged.
+- A reader refuses the whole file rather than open part of it: a wrong `mimetype`, a missing
+  entry, an unsafe entry name, a size over the limits, a newer `formatVersion`.
+
+`kition-container` reads and writes this file for a format. Board, cad, design, doc, film, layout,
+motion, scene and sheet use it. Slide writes the same layout with its own copy of the code
+(`crates/formats/kslide`). Photo (`.kphoto`), vector (`.kvector`, a JSON file) and table
+(`.ktable`, an SQLite file) have containers of their own.
+
+## 4. The content encoding
+
+`content.json` is a header and the object table, one object per line, in id order:
+
+```text
+{"kdm":1,"kit":"kit.slide","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":1,"objects":{
+"0193a5c4-0000-7000-8000-0000000000a1":{"$type":"Slide","shapes":["0193a5c4-0000-7000-8000-0000000000b2"]},
+"0193a5c4-0000-7000-8000-0000000000b2":{"$type":"Paragraph","text":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}]}
+}}
+```
+
+A field is one of these kinds:
+
+| Kind | Holds | Written as |
+| --- | --- | --- |
+| `string`, `number`, `integer`, `boolean`, `enum`, `json` | one JSON value, replaced whole | the value |
+| `blob` | an asset reference | the reference object |
+| `ref` | the id of another object | a string |
+| `text` | text with marks | a string when no character is marked, else runs `{"insert","attributes"}` |
+| `list` | object ids in order | an array |
+| `map` | string keys to JSON values | an object |
+| `tree` | object ids in order under parents | an array of `[depth, id]` |
+
+- Objects do not nest; they refer to each other by id. Two people editing two objects do not
+  touch each other's changes; each key of a `map` and each character of a `text` changes on its
+  own. This is why a shape's look is a `map` (fill and line are separate keys), not one JSON value.
+- One state has one encoding: keys in byte order, empty fields left out, one way to write each
+  number. Whoever saves the same content writes the same bytes.
+- Reading is lenient (whitespace, key order, number forms); saving writes the canonical form.
+- Fields and types the reader's schema does not declare are kept as they are, so a schema that
+  gains a field reads older files unchanged.
+
+The full rules are C1 to C16 in [`KitModel`, "Content encoding"](sets/model.md#content-encoding).
+
+## 5. The value rules
+
+The content encoding fixes how the table is written; the value rules fix the JSON inside a `json`
+field, a `map` value and a mark value ([`KitModel`](sets/model.md#stored-values) M28, M29):
+
+| Rule | What it says | Example |
+| --- | --- | --- |
+| M28(a), (b) | Member names and words are lower camel case | `"flipH"`, `"moveAndSize"` |
+| M28(c) | A value of several shapes is tagged by `kind`, or, where the set says so, by the one member it holds | `{"kind":"tile",...}`, `{"gradient":{...}}` |
+| M28(d) | A member that is not set is left out; `null` is never written | `{"width":1.5}` |
+| M29 | Lengths in points, angles in degrees clockwise, ratios as fractions, durations in whole milliseconds, dates as ISO 8601 UTC, a colour as text `#RRGGBB` | width `1.5`, rotation `90`, opacity `0.4`, duration `500` |
+
+A kit whose domain has another natural unit (metres in scene, pixels of a bitmap in photo, a
+column width in characters in sheet) uses it for that domain's values and says so in its format
+page. No stored value uses a file format's internal unit (EMU, twips, 1/60,000 degree); a kit
+converts at the boundary of the interchange format and rounds to the precision that format holds
+(`kition_office_core::stored::quant`).
+
+## 6. Shared types
+
+The definitions of every shared type, in the same description language a kit's schema uses for its
+values ([`KitModel`](sets/model.md#schema) M31), are published as
+[`schemas/shared-types.json`](../../schemas/shared-types.json) and listed on the
+[shared types page](shared-types.md). A schema names one with `type` (`"type": "office.Fill"`); a
+name with one more segment (`office.Chart.Series`) is a part of a shared type.
+
+### 6.1 General: every kit
+
+| Type | Form | Defined in | Code |
+| --- | --- | --- | --- |
+| `kdm.CommentAnchor` | `{ids?, field?, range?, point?, page?, quote?, label?}`; comment threads and comments are the reserved types `CommentThread` and `Comment` | `KitModel` M23, `KitCommon` CM-C3 | `kition_kdm::comment` |
+| `kdm.AssetRef` | `{"asset":"kition-asset:<sha256>","mime":"image/png","name"?,"size"?}` | `KitModel` M30 | `kition_kdm::asset` |
+| `kdm.Link` | `{"kind":"link"\|"embed"\|"card"\|"media","target":{"path"?,"name"?,"docId"?,"url"?},"view"?:{...}}` | `KitLinks` LR-S1 | `kition_kdm::link` |
+
+Fourteen kits declare the comment types in their schema (all but table and vector). Board,
+design, doc, film, pdf, photo, scene, sheet, slide and vector store asset references in their
+content; html and note write the bare `kition-asset:<sha256>` in their text format's own link
+syntax, as M30 allows.
+
+### 6.2 Office: doc, sheet and slide
+
+Doc, sheet and slide store their shapes, pictures, charts and the text of shapes with the same
+types, `kition_office_core::stored`. A stored value has the form `drawing.describe` gives it
+([`KitDrawing`](sets/drawing.md)), with the members a file needs added, so the same value reads
+the same in the description and in the file.
+
+| Type | What it holds |
+| --- | --- |
+| `office.Color` | an RGB, theme, preset, system or automatic colour, its opacity and its transforms (`[["lumMod",0.75]]`, fractions) |
+| `office.Fill`, `office.Gradient`, `office.Picture`, `office.PictureAdjust`, `office.Crop` | none, one colour, a gradient, a picture, a pattern, the group's or the background's fill |
+| `office.Line` | paint, width, dash, cap, join, compound, line ends, pen alignment |
+| `office.Effects`, `office.Shadow`, `office.Glow`, `office.Reflection` | outer and inner shadow, glow, soft edge, reflection, bevel |
+| `office.Theme`, `office.ColorMap`, `office.ShapeStyle` | colour, font and format schemes; the colour map; a shape's references into its theme |
+| `office.Xfrm`, `office.Geom` | a frame `{x, y, w, h, rot?, flipH?, flipV?}`; a preset or custom geometry |
+| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the text of a shape: frame, paragraphs, runs, list styles, links |
+| `office.Chart` | a chart, its data inline or as references into a workbook |
+| `office.DocProps` | title, author, keywords, dates, custom properties (`KitCommon` CM-P1) |
+| `office.InkStroke`, `office.Math` | an ink stroke's points and pressure; an equation's structure |
+
+`kition-office-core` also holds what these objects do: preset outlines, the `drawing.*` commands,
+handles and gestures, chart reading and writing. Each kit keeps its own body text and table types
+(doc's paragraphs and character properties, sheet's cell formats); the run marks the three share
+(`font`, `size`, `bold`, `italic`, `underline`, `strike`, `baseline`, `color`, `highlight`, `link`,
+`lang`) have one name and one value in all three ([`KitDrawing`](sets/drawing.md) 10.8.1).
+
+### 6.3 Print: layout and vector
+
+Layout and vector keep colours in the model a person picked them in, an object tagged by `model`:
+`rgb`, `cmyk`, `gray`, and in vector also `lab`. Each kit defines this type in its own code
+(`crates/support/color`); there is no shared definition of it yet, and no set that specifies it.
+
+### 6.4 Why there are two colour types
+
+An Office colour must say "the theme's first accent colour, 25% lighter" and follow the theme when
+it changes. A print colour must say "this CMYK value" or "this Lab value" and go through colour
+management. One type for both would make every kit handle cases it never uses, so they stay
+separate, and each kit's format page says which one it stores.
+
+## 7. A kit's files
+
+A kit has up to three kinds of file:
+
+| Kind | What it is | Saving | Document id, object ids |
+| --- | --- | --- | --- |
+| Kition format | the container of section 3, content not converted | writes `content.json` | both in the file |
+| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | the document id in a custom part of the package (`kition_office_core::docid` for OOXML); object ids are not in the file, the host's replica matches them |
+| Text format | plain text (`.md`, `.html`) | the text is the content | none; objects are a projection of the text |
+
+The formats each kit declares in its `kit.json` (`edit`: opened, edited and saved; `view`: opened
+read-only):
+
+| Kit | Kition format | Interchange formats, edit | View only |
+| --- | --- | --- | --- |
+| board | `.kboard` | | |
+| cad | `.kcad` | `.dxf` | |
+| design | `.kdesign` | | `.fig`, `.sketch` |
+| doc | `.kdoc` | `.docx` | `.html`, `.htm` |
+| film | `.kfilm` | | |
+| html | | `.html`, `.htm` | |
+| layout | `.klayout` | | `.idml` |
+| motion | `.kmotion` | | |
+| note | | `.md`, `.markdown` | |
+| pdf | | `.pdf` | |
+| photo | `.kphoto` | `.psd`, `.psb` | |
+| scene | `.kscene` | | |
+| sheet | `.ksheet` | `.xlsx`, `.xlsm` | `.xltx`, `.xltm`, `.xls`, `.xlt`, `.et`, `.ett`, `.xlsb`, `.ods`, `.csv` |
+| slide | `.kslide` | `.pptx` | |
+| table | `.ktable` | | |
+| vector | `.kvector` | | `.svg`, `.ai`, `.eps` |
+
+Both files of one kit are views of one model. A document opened as `.pptx` is edited and saved
+as `.pptx`; the kit does not switch formats.
+
+A kit checks what it stores with a conformance test: it builds a document that uses every feature,
+takes its content and asserts that the schema describes every value and that the content conforms
+(`kition_kdm::testing::conformance`, [`KitModel`](sets/model.md#schema) M31). The same check runs
+on a file with `cargo run -p kition-kdm --example check-schema -- <schema.json> --content
+<content.json>`.
+
+## 8. References between documents
+
+A document refers to something outside itself in three ways:
+
+| Reference | Points at | Form | Set |
+| --- | --- | --- | --- |
+| Asset reference | bytes that never change (a picture, a clip, a font) | `{"asset":"kition-asset:<sha256>","mime",...}` | `KitModel` M30 |
+| Link | another file in the workspace, or a place in it | `kdm.Link`: `kind`, `target`, `view` | `KitLinks` LR-S1 |
+| Link in text | a link or embed written in a text format (`![[deck.kslide#slide=3]]`) | the text itself; the kit reports it as a link | `KitLinks` |
+
+- A link's `target` names a path or a name, and the target's `docId` when the document stores one,
+  so a host finds a target moved while the linking document was closed.
+- `view` names a place in the target (`slide`, `page`, `cell`, `time`, `heading`, ...), which the
+  target's kit reads.
+- A kit that shows another kit's file does not read that file's model: it asks the host for a
+  preview. Kits have no code dependency on each other.
+- The host keeps a link index and rewrites links when a file is renamed or moved.
+
+## 9. Where the code is and which way dependencies go
+
+```text
+kit (doc, sheet, slide) ──► kition-office-core ──► kurbo, serde, serde_json, zip
+kit (every kit)         ──► kition-kit, kition-kdm, kition-container (the kits with the container)
+kition (the command line, the gateway)  runs kits it installs from npm; it compiles no kit's code
+```
+
+- Dependencies go one way: a kit depends on kition-sdk's crates, through git. kition-sdk depends
+  on no kit, and no kit depends on another.
+- `kition-office-core` depends on no other kition-sdk crate (kition-kdm only in its tests) and
+  knows no kit.
+- A change to a shared type reaches a kit when the kit moves to the kition-sdk commit that has it.
+
+Inside most kits the crates follow one layout:
+
+| Crate folder | What it holds |
+| --- | --- |
+| `crates/engine/` | the engine's own model, its commands, undo and session |
+| `crates/kdm/kdm-model` | the bridge between the engine's model and the object table: an import writes it whole, a command writes what it changed, a change from elsewhere rereads only the objects it touched; the kit's `model/schema.json` |
+| `crates/formats/` | the readers and writers of the kit's files |
+| `crates/render/` | drawing |
+
+## 10. What is stored outside the file
+
+The file holds the content only. The host keeps the rest, by document id:
+
+| What | Where |
+| --- | --- |
+| The replica: the model with its version, for live editing and for matching object ids of an interchange file | Kition Desktop: `.kition/docs/<docId>/` in the workspace; Kition One: its server |
+| Asset bytes | the host's asset store, by SHA-256 |
+| History and checkpoints | the host ([data model](data-model.md) 7.2) |
+| View state (current page, zoom, selection) | the host, per person |
+| Presence and leases | passed on by the host, not stored |
+
+## 11. How people and agents change a document
+
+Nobody writes a file's bytes directly, and neither does an agent. A document changes only through
+the kit's commands: a command resolves its targets, runs as one transaction that is checked and
+then applied, joins the undo history of its author and becomes a change of the document; the file
+is written from the object table. An agent uses the same commands and takes the same leases as a
+person ([`KitModel`](sets/model.md) M1 to M3, M12a, M21).
+
+What this page and the format pages give an agent is how to read a document: which objects it
+holds, what a value means and in which unit, so it can understand what `inspect` answers and pick
+the right command and parameters. How to change it is each kit's commands
+(`docs/writing-format.md` in the kit).
+
+## 12. How the format evolves
+
+- The container and the content encoding do not change after the first public release.
+- A kit's schema may add types, fields and marks: older files keep their bytes, and an older kit
+  keeps what it does not know (`KitModel` M5, C9).
+- Removing a field or changing a value's shape is breaking: the kit raises `schemaVersion` and, by
+  a migration, the document's minimum schema version, so an older kit refuses to open the document
+  instead of misreading it (`KitModel` M20).
+- Interchange formats follow their own specifications; none of the above applies to them.
+
+## 13. Where the pages are
+
+| Page | What |
+| --- | --- |
+| This page | the layers, the files, the references, the dependencies |
+| [`KitModel`](sets/model.md) | the schema, the container, the content encoding, the value rules, the asset reference, described values |
+| [`KitDrawing`](sets/drawing.md) section 10, [`KitCommon`](sets/common.md), [`KitLinks`](sets/links.md) | what the shared types mean |
+| [Shared types](shared-types.md) | every shared type's members, generated from `schemas/shared-types.json` |
+| [Office stored types](office-types.md) | what a kit's code calls for the Office types |
+| [A kit's format page](kit-format-page.md) | the template of each kit's `docs/format.md`, generated from its schema |
