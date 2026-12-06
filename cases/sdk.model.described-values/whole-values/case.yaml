@@ -1,0 +1,20 @@
+format: 1
+id: sdk.model.described-values/whole-values
+feature: sdk.model.described-values
+intent: >-
+  A `json` field describes its whole value with a member's keys (KitModel M31: `items`, `tuple`, `oneOf`, `tag` and
+  `variants`, `const`, `format`, `values`, `valueKind`, `prefixes`, `description`), a `map` field its keys by
+  `prefixes` and its entries as a shared type's members by `entriesType`, and a schema defines its own value shapes
+  once in `definitions`, a recursive one included; such fields are no longer undescribed, a misplaced key, a
+  contradicting description, a definition named in a shared namespace or after an object type and a name neither
+  shared nor defined are refused, in Rust and in TypeScript alike, and write checks do not change.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: schema, filter: whole_values_prefixes_entry_types_and_definitions_are_read }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/schema.test.ts, -t, "whole values, prefixes, entry types and definitions"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

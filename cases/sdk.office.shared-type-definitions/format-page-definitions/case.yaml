@@ -1,0 +1,16 @@
+format: 1
+id: sdk.office.shared-type-definitions/format-page-definitions
+feature: sdk.office.shared-type-definitions
+intent: >-
+  A kit's format page shows a `json` field's whole value (an array of a definition, a tagged union with its
+  variants), a map's prefixed keys (`stroke:…`) and its `entriesType`, and a "Definitions" section with each of the
+  schema's own value shapes, linked from where they are named and kept out of the shared types list.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/format-page.test.mjs, -t, renders whole values] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

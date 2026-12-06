@@ -95,24 +95,35 @@ impl SharedTypes {
         SHARED_TYPES.iter().copied().filter(|name| !self.types.contains_key(*name)).collect()
     }
 
-    /// Every `type` a schema names (at any depth of a member, entry or mark) that these
-    /// definitions do not define, as `Type.field: name`, in order.
+    /// Every `type` a schema names (at any depth of a field's description, a member, an entry, a
+    /// mark or a definition) that neither these definitions nor the schema's own
+    /// ([`Schema::definitions`]) define, as `Type.field: name` and `definitions.Name: name`, in
+    /// order.
     pub fn unresolved(&self, schema: &Schema) -> Vec<String> {
         let mut out = Vec::new();
+        let missing = |names: BTreeSet<String>| -> Vec<String> {
+            names.into_iter().filter(|name| !self.types.contains_key(name) && !schema.definitions.contains_key(name)).collect()
+        };
         for (ty, def) in &schema.types {
             for (name, field) in &def.fields {
                 let mut names = BTreeSet::new();
-                if let Some(value_type) = &field.value_type {
+                for value_type in [&field.value_type, &field.entries_type].into_iter().flatten() {
                     names.insert(value_type.clone());
                 }
-                for member in field.members.values().chain(field.entries.values()) {
+                for member in field.members.values().chain(field.entries.values()).chain(field.prefixes.values()) {
                     type_names(member, &mut names);
                 }
+                type_names(&field.value_description(), &mut names);
                 for mark in field.marks.values() {
                     type_names(&mark.value_description(), &mut names);
                 }
-                out.extend(names.into_iter().filter(|name| !self.types.contains_key(name)).map(|missing| format!("{ty}.{name}: {missing}")));
+                out.extend(missing(names).into_iter().map(|missing| format!("{ty}.{name}: {missing}")));
             }
+        }
+        for (name, def) in &schema.definitions {
+            let mut names = BTreeSet::new();
+            type_names(def, &mut names);
+            out.extend(missing(names).into_iter().map(|missing| format!("definitions.{name}: {missing}")));
         }
         out
     }
@@ -120,7 +131,7 @@ impl SharedTypes {
     /// What is wrong with `value` as `description` describes it: each violation's path into the
     /// value (`stops[0].color.rgb`, empty for the value itself) and what is wrong.
     pub fn check(&self, description: &NumberLimits, value: &Value) -> Vec<(String, String)> {
-        let mut checker = Checker { types: self, out: Vec::new() };
+        let mut checker = Checker { types: self, local: &NO_DEFINITIONS, out: Vec::new() };
         checker.check(value, &[description], "");
         checker.out
     }
@@ -173,7 +184,15 @@ fn type_names(def: &NumberLimits, out: &mut BTreeSet<String>) {
     if let Some(name) = &def.value_type {
         out.insert(name.clone());
     }
-    for nested in def.members.values().chain(def.variants.values()).chain(def.items.as_deref()).chain(&def.tuple).chain(&def.one_of) {
+    for nested in def
+        .members
+        .values()
+        .chain(def.prefixes.values())
+        .chain(def.variants.values())
+        .chain(def.items.as_deref())
+        .chain(&def.tuple)
+        .chain(&def.one_of)
+    {
         type_names(nested, out);
     }
 }
@@ -244,7 +263,7 @@ pub fn validate_objects(schema: &Schema, shared: &SharedTypes, objects: &Map<Str
                 report(&mut out, name, String::new(), format!("`{ty}` declares no field `{name}`"));
                 continue;
             };
-            for (path, message) in check_field(shared, field, value) {
+            for (path, message) in check_field(shared, &schema.definitions, field, value) {
                 report(&mut out, name, path, message);
             }
         }
@@ -252,9 +271,12 @@ pub fn validate_objects(schema: &Schema, shared: &SharedTypes, objects: &Map<Str
     out
 }
 
-/// The violations of one field's value.
-fn check_field(shared: &SharedTypes, field: &FieldDef, value: &Value) -> Vec<(String, String)> {
-    let mut checker = Checker { types: shared, out: Vec::new() };
+/// No definitions of a schema's own, for a check against the shared types alone.
+static NO_DEFINITIONS: BTreeMap<String, NumberLimits> = BTreeMap::new();
+
+/// The violations of one field's value, the schema's own definitions `local` beside the shared types.
+fn check_field(shared: &SharedTypes, local: &BTreeMap<String, NumberLimits>, field: &FieldDef, value: &Value) -> Vec<(String, String)> {
+    let mut checker = Checker { types: shared, local, out: Vec::new() };
     if value.is_null() {
         return checker.out;
     }
@@ -290,6 +312,10 @@ fn check_field(shared: &SharedTypes, field: &FieldDef, value: &Value) -> Vec<(St
             if !field.members.is_empty() {
                 descriptions.push(nest(&field.members));
             }
+            let whole = field.value_description();
+            if whole.says_what() {
+                descriptions.push(whole);
+            }
             if (field.minimum.is_some() || field.maximum.is_some() || field.multiple_of.is_some())
                 && let Some(number) = value.as_f64().filter(|number| !field.accepts_number(*number))
             {
@@ -307,8 +333,11 @@ fn check_field(shared: &SharedTypes, field: &FieldDef, value: &Value) -> Vec<(St
                 let every = NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() };
                 descriptions.push(NumberLimits { members: BTreeMap::from([("*".to_owned(), every)]), ..NumberLimits::default() });
             }
-            if !field.entries.is_empty() {
-                descriptions.push(NumberLimits { members: field.entries.clone(), ..NumberLimits::default() });
+            if !field.entries.is_empty() || !field.prefixes.is_empty() {
+                descriptions.push(NumberLimits { members: field.entries.clone(), prefixes: field.prefixes.clone(), ..NumberLimits::default() });
+            }
+            if let Some(name) = &field.entries_type {
+                descriptions.push(NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() });
             }
             if !field.members.is_empty() {
                 descriptions.push(nest(&field.members));
@@ -408,10 +437,17 @@ const MAX_TYPE_STEPS: usize = 64;
 
 struct Checker<'a> {
     types: &'a SharedTypes,
+    /// The schema's own definitions (M31), beside the shared types.
+    local: &'a BTreeMap<String, NumberLimits>,
     out: Vec<(String, String)>,
 }
 
 impl<'a> Checker<'a> {
+    /// The definition `name` names: the schema's own, else a shared type's.
+    fn definition(&self, name: &str) -> Option<&'a NumberLimits> {
+        self.local.get(name).or_else(|| self.types.get(name))
+    }
+
     fn report(&mut self, path: &str, message: String) {
         self.out.push((path.to_owned(), message));
     }
@@ -457,7 +493,7 @@ impl<'a> Checker<'a> {
             }
             list.push(def);
             if let Some(name) = &def.value_type {
-                match self.types.get(name) {
+                match self.definition(name) {
                     Some(shared) => queue.push(shared),
                     None => self.report(path, format!("`{name}` names no shared type")),
                 }
@@ -488,7 +524,7 @@ impl<'a> Checker<'a> {
             if let Some(kind) = def.implied_kind() {
                 return Some(kind);
             }
-            def = self.types.get(def.value_type.as_deref()?)?;
+            def = self.definition(def.value_type.as_deref()?)?;
         }
         None
     }
@@ -603,12 +639,14 @@ impl<'a> Checker<'a> {
         'a: 'd,
     {
         let mut named: BTreeMap<&str, Vec<&'d NumberLimits>> = BTreeMap::new();
+        let mut prefixed: Vec<(&'d str, &'d NumberLimits)> = Vec::new();
         let mut every: Vec<&'d NumberLimits> = Vec::new();
         let mut required: BTreeSet<&str> = BTreeSet::new();
         let mut tags: BTreeSet<&str> = BTreeSet::new();
         let mut closed = false;
         for def in list.iter().copied() {
-            closed |= !def.members.is_empty() || def.tag.is_some();
+            closed |= !def.members.is_empty() || !def.prefixes.is_empty() || def.tag.is_some();
+            prefixed.extend(def.prefixes.iter().map(|(prefix, member)| (prefix.as_str(), member)));
             if let Some(tag) = &def.tag {
                 tags.insert(tag.as_str());
             }
@@ -631,11 +669,19 @@ impl<'a> Checker<'a> {
         for key in keys {
             let Some(value) = object.get(key) else { continue };
             let mut descriptions = named.get(key.as_str()).cloned().unwrap_or_default();
+            if descriptions.is_empty() {
+                // The longest prefix the key starts with; every description giving that prefix.
+                let longest = prefixed.iter().filter(|(prefix, _)| key.starts_with(prefix)).map(|(prefix, _)| prefix.len()).max();
+                descriptions.extend(
+                    prefixed.iter().filter(|(prefix, _)| Some(prefix.len()) == longest && key.starts_with(prefix)).map(|(_, member)| *member),
+                );
+            }
             descriptions.extend(every.iter().copied());
             if descriptions.is_empty() {
                 if !tags.contains(key.as_str()) {
                     let mut known: Vec<String> = named.keys().map(|name| (*name).to_owned()).collect();
                     known.extend(tags.iter().map(|tag| (*tag).to_owned()));
+                    known.extend(prefixed.iter().map(|(prefix, _)| format!("{prefix}…")));
                     known.sort();
                     self.report(&child(path, key), format!("is not a member here (members: {})", word_list(&known)));
                 }

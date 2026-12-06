@@ -291,3 +291,59 @@ fn marks_are_described_like_members() {
         assert!(matches!(Schema::parse(&schema(bad.clone())), Err(KdmError::Schema(_))), "{bad}");
     }
 }
+
+/// KitModel M31: a `json` field describes its whole value with a member's keys (`valueKind`,
+/// `items`, `tuple`, `oneOf`, `tag` and `variants`, `const`, `format`, `values`, `prefixes`,
+/// `description`), a `map` field its keys by `prefixes` and its entries as a type's members by
+/// `entriesType`, and a schema names its own value shapes once in `definitions`; such fields are
+/// described, a definition is named apart from the shared types and the object types, and a name
+/// neither shared nor defined is refused as before. Write checks are unchanged.
+#[test]
+fn whole_values_prefixes_entry_types_and_definitions_are_read() {
+    let schema = |fields: serde_json::Value, definitions: serde_json::Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": fields } }, "definitions": definitions })
+            .to_string()
+    };
+    let described = Schema::parse(&schema(
+        json!({
+            "fonts": { "kind": "json", "items": { "members": { "name": { "kind": "string" }, "font": { "type": "kdm.AssetRef" } } }, "description": "The embedded fonts." },
+            "parts": { "kind": "json", "items": { "type": "KeptPart" } },
+            "background": { "kind": "json", "tag": "kind", "variants": { "fill": { "members": { "fill": { "type": "office.Fill" } } }, "ref": { "members": { "idx": { "kind": "integer" } } } } },
+            "word": { "kind": "json", "values": ["a", "b"] },
+            "tree": { "kind": "json", "type": "Group" },
+            "ink": { "kind": "map", "prefixes": { "stroke:": { "members": { "n": { "kind": "integer" }, "stroke": { "type": "office.InkStroke" } } } } },
+            "chart": { "kind": "map", "entriesType": "office.Chart" },
+            "raw": { "kind": "json", "description": "Anything." }
+        }),
+        json!({
+            "KeptPart": { "members": { "path": { "kind": "string" }, "bytes": { "type": "kdm.AssetRef" } } },
+            "Group": { "members": { "name": { "kind": "string" }, "children": { "items": { "type": "Group" }, "optional": true } } },
+            "kit.t.Mark": { "kind": "boolean" }
+        }),
+    ))
+    .unwrap();
+    assert_eq!(described.undescribed(), ["A.raw"]);
+    assert_eq!(described.definitions.len(), 3);
+    assert_eq!(described.types["A"].fields["fonts"].description.as_deref(), Some("The embedded fonts."));
+    assert!(described.check_value("A", "background", &json!("anything")).is_ok(), "write checks do not change");
+    assert!(described.check_value("A", "word", &json!("c")).is_ok(), "write checks do not change");
+    for (fields, definitions) in [
+        (json!({ "x": { "kind": "json", "type": "Nope" } }), json!({})),
+        (json!({ "x": { "kind": "string", "items": {} } }), json!({})),
+        (json!({ "x": { "kind": "map", "tag": "kind", "variants": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "json", "entriesType": "office.Chart" } }), json!({})),
+        (json!({ "x": { "kind": "map", "entriesType": "office.Nope" } }), json!({})),
+        (json!({ "x": { "kind": "text", "prefixes": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "map", "prefixes": { "": {} } } }), json!({})),
+        (json!({ "x": { "kind": "map", "prefixes": { "a:": { "minimum": 0 } } } }), json!({})),
+        (json!({ "x": { "kind": "json", "items": {}, "tuple": [{}] } }), json!({})),
+        (json!({ "x": { "kind": "json", "valueKind": "array", "members": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "string", "values": ["a"] } }), json!({})),
+        (json!({ "x": { "kind": "json" } }), json!({ "office.Mine": {} })),
+        (json!({ "x": { "kind": "json" } }), json!({ "Other.Mine": {} })),
+        (json!({ "x": { "kind": "json" } }), json!({ "A": {} })),
+        (json!({ "x": { "kind": "json" } }), json!({ "B": { "type": "Nope" } })),
+    ] {
+        assert!(matches!(Schema::parse(&schema(fields.clone(), definitions.clone())), Err(KdmError::Schema(_))), "{fields} {definitions}");
+    }
+}

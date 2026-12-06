@@ -1,0 +1,18 @@
+format: 1
+id: sdk.model.content-conformance/definitions
+feature: sdk.model.content-conformance
+intent: >-
+  A content is checked against the new descriptions of KitModel M31: a `json` field whose whole value is an array, a
+  word or a tagged union, map keys that share a prefix (the longest prefix a key starts with describes it, a key no
+  prefix or entry names is reported), a map whose entries are a shared type's members with the kit's own entries
+  beside them, and the schema's own definitions, recursive ones included; a part of a shared type that no definition
+  defines, named by a field or by a definition, is reported as unresolved.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: conformance, filter: whole_values_prefixes_entry_types_and_definitions_are_checked }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

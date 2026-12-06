@@ -69,6 +69,46 @@ describe('format page', () => {
     expect(replaceGenerated(again, generate(schema))).toBe(again)
   })
 
+  it('renders whole values, prefixes, entry types and the schema\'s own definitions (M31)', () => {
+    const own = {
+      kdm: 1,
+      kit: 'kit.sample',
+      schemaVersion: 1,
+      root: 'Deck',
+      definitions: {
+        Group: { description: 'A group of shapes.', members: { name: { kind: 'string' }, children: { items: { type: 'Group' }, optional: true } } },
+        KeptPart: { members: { path: { kind: 'string' }, bytes: { type: 'kdm.AssetRef' } } },
+      },
+      types: {
+        Deck: {
+          fields: {
+            parts: { kind: 'json', items: { type: 'KeptPart' }, description: 'Kept package parts.' },
+            background: { kind: 'json', tag: 'kind', variants: { fill: { members: { fill: { type: 'office.Fill' } } }, ref: { members: { idx: { kind: 'integer' } } } } },
+            tree: { kind: 'json', type: 'Group' },
+            ink: { kind: 'map', prefixes: { 'stroke:': { members: { n: { kind: 'integer' }, stroke: { type: 'office.InkStroke' } } } } },
+            chart: { kind: 'map', entriesType: 'office.Chart' },
+          },
+        },
+      },
+    }
+    const page = generate(own)
+    expect(page).toContain('| `parts` | json | array of [`KeptPart`](#keptpart) | Kept package parts. |')
+    expect(page).toContain('| `background` | json | object tagged by `kind`: `fill`, `ref` |  |')
+    expect(page).toContain('Told apart by `kind`:\n- `fill`: `fill`: [`office.Fill`]')
+    expect(page).toContain('| `ink` | map | entries `stroke:…` |  |')
+    expect(page).toContain('| `stroke:…` | object: `n`, `stroke` |')
+    expect(page).toContain('| `chart` | map | entries are the members of [`office.Chart`]')
+    expect(page).toContain('## Definitions')
+    expect(page).toContain('### `Group`\n\nA group of shapes.')
+    expect(page).toContain('| `children` | array of [`Group`](#group) |')
+    expect(page.indexOf('## Definitions')).toBeLessThan(page.indexOf('## Shared types'))
+    expect(page).toContain('- [`kdm.AssetRef`]')
+    expect(page).toContain('- [`office.InkStroke`]')
+    expect(page).not.toContain('- [`Group`]')
+    expect(page).toContain('The schema describes every value.')
+    expect(undescribed({ ...own, types: { Deck: { fields: { raw: { kind: 'json', description: 'x' }, words: { kind: 'json', values: ['a'] } } } } })).toEqual(['Deck.raw'])
+  })
+
   it('keeps the shared types page up to date with schemas/shared-types.json', () => {
     const page = sharedTypesPage(JSON.parse(fs.readFileSync(SHARED_TYPES, 'utf8')))
     expect(fs.readFileSync(path.join(root, SHARED_PAGE), 'utf8')).toBe(page)

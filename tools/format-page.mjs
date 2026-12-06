@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A kit's format page, generated from its schema (docs/platform/kit-format-page.md): the object
 // types, each field's kind and described shape (KitModel M31), the marks of its text fields, the
-// shared types it names with links to their definitions, and what the schema leaves undescribed.
+// value shapes the schema defines itself (its `definitions`), the shared types it names with links
+// to their definitions, and what the schema leaves undescribed.
 // The generated part sits in the kit's docs/format.md between kition-format markers; the
 // hand-written sections around it stay as they are.
 //
@@ -45,7 +46,7 @@ function impliedKind(def) {
   if (def.kind) return def.kind
   if (def.const !== undefined) return Array.isArray(def.const) ? 'array' : def.const === null ? 'any' : typeof def.const === 'object' ? 'object' : typeof def.const
   if (def.values?.length || def.format) return 'string'
-  if (Object.keys(def.members ?? {}).length || def.tag) return 'object'
+  if (Object.keys(def.members ?? {}).length || Object.keys(def.prefixes ?? {}).length || def.tag) return 'object'
   if (def.items || def.tuple?.length) return 'array'
   if (Object.keys(def.variants ?? {}).length) return 'object'
   if (def.unit || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined || def.nullable) return 'number'
@@ -65,8 +66,8 @@ export function summary(def, link = typeLink) {
   else if (def.variants && Object.keys(def.variants).length) {
     const names = Object.keys(def.variants).filter((name) => name !== '*')
     parts.push(def.tag ? `object tagged by \`${def.tag}\`: ${words(names)}` : `${impliedKind(def) === 'array' ? 'array' : 'object'} that is one of ${words(names)}`)
-  } else if (Object.keys(def.members ?? {}).length) {
-    const names = Object.keys(def.members)
+  } else if (Object.keys(def.members ?? {}).length || Object.keys(def.prefixes ?? {}).length) {
+    const names = [...Object.keys(def.members ?? {}), ...Object.keys(def.prefixes ?? {}).map((prefix) => `${prefix}…`)]
     parts.push(names.length === 1 && names[0] === '*' ? `object of ${summary(def.members['*'], link)}` : `object: ${words(names, 8)}`)
   } else if (!def.type) {
     const kind = impliedKind(def)
@@ -94,16 +95,57 @@ function memberTable(members, link) {
   return rows.join('\n')
 }
 
-/** Every shared type name a description names, at any depth. */
+/** Every type name a description names, at any depth. */
 function typeNames(def, out) {
   if (!def || typeof def !== 'object') return out
   if (def.type) out.add(def.type)
-  for (const nested of [...Object.values(def.members ?? {}), ...Object.values(def.variants ?? {}), def.items, ...(def.tuple ?? []), ...(def.oneOf ?? [])]) typeNames(nested, out)
+  for (const nested of [...Object.values(def.members ?? {}), ...Object.values(def.prefixes ?? {}), ...Object.values(def.variants ?? {}), def.items, ...(def.tuple ?? []), ...(def.oneOf ?? [])]) typeNames(nested, out)
   return out
 }
 
+const WHOLE_VALUE_KEYS = ['const', 'format', 'values', 'items', 'tuple', 'oneOf', 'tag', 'variants', 'prefixes']
+
+/** A `json` field's whole value as one description (as kition-kdm's `FieldDef::value_description`). */
+export function wholeValue(field) {
+  if (field.kind !== 'json') return {}
+  const out = {}
+  if (field.valueKind) out.kind = field.valueKind
+  for (const key of WHOLE_VALUE_KEYS) if (field[key] !== undefined) out[key] = field[key]
+  return out
+}
+
+/** Every type name a field names: its `type`, `entriesType`, members, entries, prefixes, whole value and marks. */
+function fieldTypeNames(field, out) {
+  if (field.type) out.add(field.type)
+  if (field.entriesType) out.add(field.entriesType)
+  for (const nested of [...Object.values(field.members ?? {}), ...Object.values(field.entries ?? {}), ...Object.values(field.prefixes ?? {}), ...Object.values(field.marks ?? {}), wholeValue(field)]) typeNames(nested, out)
+  return out
+}
+
+/** The lines describing one definition: its description, value, members and variants (the shared types page's form). */
+function definitionLines(def, link) {
+  const lines = []
+  if (def.description) lines.push(def.description, '')
+  const members = { ...(def.members ?? {}), ...Object.fromEntries(Object.entries(def.prefixes ?? {}).map(([prefix, d]) => [`${prefix}…`, d])) }
+  const said = summary(def, link)
+  if (said && !Object.keys(members).length) lines.push(`Value: ${said}.`, '')
+  if (def.type) lines.push(`Also has every member of ${link(def.type)}.`, '')
+  if (Object.keys(members).length) lines.push(memberTable(members, link), '')
+  if (def.variants && Object.keys(def.variants).length) {
+    lines.push(def.tag ? `Told apart by \`${def.tag}\`:` : impliedKind(def) === 'array' ? 'Told apart by the first item:' : 'Told apart by the one member it holds:', '')
+    for (const variant of Object.keys(def.variants)) {
+      const v = def.variants[variant]
+      const label = variant === '*' ? 'none of them' : `\`${variant}\``
+      const inner = Object.keys(v.members ?? {}).length ? Object.entries(v.members).map(([member, d]) => `\`${member}\`: ${summary(d, link)}${d.optional || d.default !== undefined ? ' (optional)' : ''}`).join('; ') : v.tuple ? summary(v, link) : 'no further members'
+      lines.push(`- ${label}: ${inner}`)
+    }
+    lines.push('')
+  }
+  return lines
+}
+
 /** A field's members keyed by path (1.1) are shown as they are written. */
-function fieldValue(field) {
+function fieldValue(field, typeLink) {
   switch (field.kind) {
     case 'enum':
       return `one of ${words(field.values ?? [])}`
@@ -117,7 +159,11 @@ function fieldValue(field) {
     case 'map': {
       const parts = []
       if (field.type) parts.push(field.kind === 'map' ? `every entry ${typeLink(field.type)}` : typeLink(field.type))
+      const whole = wholeValue(field)
+      if (field.kind === 'json' && Object.keys(whole).length) parts.push(summary(whole, typeLink))
+      if (field.entriesType) parts.push(`entries are the members of ${typeLink(field.entriesType)}`)
       if (field.entries && Object.keys(field.entries).length) parts.push(`entries ${words(Object.keys(field.entries), 8)}`)
+      if (field.kind === 'map' && field.prefixes && Object.keys(field.prefixes).length) parts.push(`entries ${words(Object.keys(field.prefixes).map((prefix) => `${prefix}…`), 8)}`)
       if (field.members && Object.keys(field.members).length) parts.push(`members ${words(Object.keys(field.members), 8)}`)
       if (field.kind === 'map' && field.of) parts.push(`entries name \`${field.of}\` objects`)
       return parts.length ? parts.join('; ') : '**not described**'
@@ -133,12 +179,15 @@ function fieldValue(field) {
 export function undescribed(schema) {
   const out = []
   const sorted = (object) => Object.keys(object ?? {}).sort()
-  const saysWhat = (mark) => ['type', 'unit', 'values', 'minimum', 'maximum', 'multipleOf', 'kind', 'const', 'format', 'members', 'items', 'tuple', 'oneOf', 'variants'].some((key) => mark[key] !== undefined && !(Array.isArray(mark[key]) && mark[key].length === 0))
+  const saysWhat = (mark) => ['type', 'unit', 'values', 'minimum', 'maximum', 'multipleOf', 'kind', 'const', 'format', 'members', 'prefixes', 'items', 'tuple', 'oneOf', 'variants'].some((key) => mark[key] !== undefined && !(Array.isArray(mark[key]) && mark[key].length === 0) && !(key === 'kind' && ['number', 'integer'].includes(mark[key])))
   for (const ty of sorted(schema.types)) {
     const fields = schema.types[ty].fields ?? {}
     for (const name of sorted(fields)) {
       const field = fields[name]
-      const described = field.type !== undefined || Object.keys(field.members ?? {}).length > 0 || Object.keys(field.entries ?? {}).length > 0
+      const has = (value) => Object.keys(value ?? {}).length > 0
+      const described = field.kind === 'json'
+        ? field.type !== undefined || has(field.members) || saysWhat(wholeValue(field))
+        : field.type !== undefined || has(field.members) || has(field.entries) || has(field.prefixes) || field.entriesType !== undefined
       if ((field.kind === 'json' || field.kind === 'map') && !described) out.push(`${ty}.${name}`)
       for (const key of sorted(field.marks)) if (!saysWhat(field.marks[key])) out.push(`${ty}.${name} mark ${key}`)
     }
@@ -150,6 +199,9 @@ export function undescribed(schema) {
 export function generate(schema) {
   const lines = [BEGIN, '', `## Object types`, '', `Generated from the kit's \`model/schema.json\` (\`${schema.kit}\`, schema version ${schema.schemaVersion}). The root type is \`${schema.root}\`. A field left out of an object is empty (KitModel M5); a value's kinds are KitModel's field kinds, and a described value has the shape given here (KitModel M31).`, '']
   const types = [schema.root, ...Object.keys(schema.types).filter((ty) => ty !== schema.root).sort()]
+  const definitions = schema.definitions ?? {}
+  // A definition of the schema links to its section on this page; a shared type to the shared types page.
+  const link = (name) => (Object.hasOwn(definitions, name) ? `[\`${name}\`](#${anchor(`\`${name}\``)})` : typeLink(name))
   const shared = new Set()
   for (const ty of types) {
     const def = schema.types[ty]
@@ -161,18 +213,20 @@ export function generate(schema) {
     const details = []
     for (const name of Object.keys(fields).sort()) {
       const field = fields[name]
-      if (field.type) shared.add(field.type)
-      for (const nested of [...Object.values(field.members ?? {}), ...Object.values(field.entries ?? {}), ...Object.values(field.marks ?? {})]) typeNames(nested, shared)
-      const notes = [field.optional && 'optional', field.readOnly && 'read-only', field.owns && 'owns', field.position && 'position', field.label && `"${field.label}"`, field.minimum !== undefined && `≥ ${field.minimum}`, field.maximum !== undefined && `≤ ${field.maximum}`].filter(Boolean)
-      lines.push(`| \`${name}\` | ${field.kind} | ${cell(fieldValue(field))} | ${cell(notes.join(', '))} |`)
-      const members = { ...(field.entries ?? {}), ...(field.members ?? {}) }
-      if (Object.keys(members).length) details.push([`\`${ty}.${name}\` ${field.kind === 'map' ? 'entries' : 'members'}`, memberTable(members, typeLink)])
+      fieldTypeNames(field, shared)
+      const notes = [field.optional && 'optional', field.readOnly && 'read-only', field.owns && 'owns', field.position && 'position', field.label && `"${field.label}"`, field.minimum !== undefined && `≥ ${field.minimum}`, field.maximum !== undefined && `≤ ${field.maximum}`, field.description].filter(Boolean)
+      lines.push(`| \`${name}\` | ${field.kind} | ${cell(fieldValue(field, link))} | ${cell(notes.join(', '))} |`)
+      const whole = wholeValue(field)
+      const prefixed = Object.fromEntries(Object.entries(whole.prefixes ?? (field.kind === 'map' ? field.prefixes ?? {} : {})).map(([prefix, d]) => [`${prefix}…`, d]))
+      const members = { ...(field.entries ?? {}), ...(field.members ?? {}), ...prefixed }
+      if (Object.keys(members).length) details.push([`\`${ty}.${name}\` ${field.kind === 'map' ? 'entries' : 'members'}`, memberTable(members, link)])
+      if (whole.variants && Object.keys(whole.variants).length) details.push([`\`${ty}.${name}\` variants`, definitionLines({ tag: whole.tag, kind: whole.kind, variants: whole.variants }, link).filter((line) => line !== '').join('\n')])
       if (field.marks && Object.keys(field.marks).length) {
         const rows = ['| Mark | Grows | Value | Unit |', '| --- | --- | --- | --- |']
         for (const key of Object.keys(field.marks).sort()) {
           const { expand, ...value } = field.marks[key]
           const said = Object.keys(value).some((k) => k !== 'description' && k !== 'default')
-          rows.push(`| \`${key}\` | ${expand} | ${said ? cell(summary(value)) : '**not described**'} | ${UNITS[value.unit] ?? ''} |`)
+          rows.push(`| \`${key}\` | ${expand} | ${said ? cell(summary(value, link)) : '**not described**'} | ${UNITS[value.unit] ?? ''} |`)
         }
         details.push([`\`${ty}.${name}\` marks`, rows.join('\n')])
       }
@@ -180,6 +234,14 @@ export function generate(schema) {
     lines.push('')
     for (const [title, table] of details) lines.push(`${title}:`, '', table, '')
   }
+  if (Object.keys(definitions).length) {
+    lines.push('## Definitions', '', 'The value shapes the schema defines once and names by `type` (KitModel M31):', '')
+    for (const name of Object.keys(definitions).sort()) {
+      typeNames(definitions[name], shared)
+      lines.push(`### \`${name}\``, '', ...definitionLines(definitions[name], link))
+    }
+  }
+  for (const name of Object.keys(definitions)) shared.delete(name)
   lines.push('## Shared types', '')
   if (shared.size) {
     lines.push('The shared types this format stores, defined in kition-sdk:', '')
@@ -244,23 +306,7 @@ export function sharedTypesPage(document) {
   ]
   const link = (name) => typeLink(name, '')
   for (const name of Object.keys(document.types).sort()) {
-    const def = document.types[name]
-    lines.push(`## ${name}`, '')
-    if (def.description) lines.push(def.description, '')
-    const said = summary(def, link)
-    if (said && !Object.keys(def.members ?? {}).length) lines.push(`Value: ${said}.`, '')
-    if (def.type) lines.push(`Also has every member of ${link(def.type)}.`, '')
-    if (Object.keys(def.members ?? {}).length) lines.push(memberTable(def.members, link), '')
-    if (def.variants && Object.keys(def.variants).length) {
-      lines.push(def.tag ? `Told apart by \`${def.tag}\`:` : impliedKind(def) === 'array' ? 'Told apart by the first item:' : 'Told apart by the one member it holds:', '')
-      for (const variant of Object.keys(def.variants)) {
-        const v = def.variants[variant]
-        const label = variant === '*' ? 'none of them' : `\`${variant}\``
-        const inner = Object.keys(v.members ?? {}).length ? Object.entries(v.members).map(([member, d]) => `\`${member}\`: ${summary(d, link)}${d.optional || d.default !== undefined ? ' (optional)' : ''}`).join('; ') : v.tuple ? summary(v, link) : 'no further members'
-        lines.push(`- ${label}: ${inner}`)
-      }
-      lines.push('')
-    }
+    lines.push(`## ${name}`, '', ...definitionLines(document.types[name], link))
   }
   return lines.join('\n').replace(/\n+$/, '\n')
 }
@@ -297,7 +343,10 @@ function main(argv) {
     return 2
   }
   const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
-  const unknown = [...Object.values(schema.types).flatMap((def) => Object.values(def.fields ?? {}).flatMap((field) => [...typeNames({ type: field.type, members: { ...(field.members ?? {}), ...(field.entries ?? {}), ...(field.marks ?? {}) } }, new Set())]))].filter((name) => !document.types[name])
+  const named = new Set()
+  for (const def of Object.values(schema.types)) for (const field of Object.values(def.fields ?? {})) fieldTypeNames(field, named)
+  for (const def of Object.values(schema.definitions ?? {})) typeNames(def, named)
+  const unknown = [...named].filter((name) => !document.types[name] && !Object.hasOwn(schema.definitions ?? {}, name))
   for (const name of new Set(unknown)) console.error(`${schemaPath}: \`${name}\` is not a shared type`)
   const out = value('--out') ?? path.join(repo, 'docs', 'format.md')
   const generated = generate(schema)

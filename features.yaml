@@ -2790,7 +2790,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kdm/src/schema.rs, crates/kition-kdm/examples/check-schema.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
-    cases: [sdk.model.described-values/schema, sdk.model.described-values/marks]
+    cases: [sdk.model.described-values/schema, sdk.model.described-values/marks, sdk.model.described-values/whole-values]
     since: "2026-12-05"
 
   - id: sdk.model.content-conformance
@@ -2799,7 +2799,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kdm/src/conformance.rs, crates/kition-kdm/src/testing.rs, crates/kition-kdm/examples/check-schema.rs, crates/kition-kdm/src/schema.rs]
-    cases: [sdk.model.content-conformance/violations, sdk.model.content-conformance/kit-helper]
+    cases: [sdk.model.content-conformance/violations, sdk.model.content-conformance/kit-helper, sdk.model.content-conformance/definitions]
     since: "2026-12-05"
 
   - id: sdk.office.shared-type-definitions
@@ -2808,7 +2808,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-office-core/src/stored/definitions.rs, crates/kition-office-core/src/stored/definition_tests.rs, crates/kition-office-core/examples/shared-types.rs, schemas/shared-types.json, tools/format-page.mjs, docs/platform/shared-types.md]
-    cases: [sdk.office.shared-type-definitions/published, sdk.office.shared-type-definitions/format-page]
+    cases: [sdk.office.shared-type-definitions/published, sdk.office.shared-type-definitions/format-page, sdk.office.shared-type-definitions/format-page-definitions]
     since: "2026-12-05"
 
   - id: sdk.office.stored-types

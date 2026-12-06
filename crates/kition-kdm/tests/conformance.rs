@@ -278,3 +278,81 @@ fn descriptions_that_contradict_themselves_are_refused() {
     assert!(described.undescribed().is_empty());
     assert!(Schema::parse(&schema(json!({ "type": "office.Chart.Series" }))).is_ok(), "a part of a shared type");
 }
+
+/// KitModel M31: a `json` field whose whole value is an array, a word or a tagged union, a map's
+/// keys that share a prefix, a map whose entries are a shared type's members, and the schema's own
+/// definitions, recursive ones included, are checked as a member's description is; a name the
+/// schema neither shares nor defines is reported unresolved.
+#[test]
+fn whole_values_prefixes_entry_types_and_definitions_are_checked() {
+    let schema = Schema::parse(
+        &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A",
+            "definitions": {
+                "Font": { "members": { "name": { "kind": "string" }, "font": { "type": "kdm.AssetRef" } } },
+                "Group": { "members": { "name": { "kind": "string" }, "children": { "items": { "type": "Group" }, "optional": true } } }
+            },
+            "types": { "A": { "fields": {
+                "fonts": { "kind": "json", "items": { "type": "Font" } },
+                "word": { "kind": "json", "values": ["a", "b"] },
+                "background": { "kind": "json", "tag": "kind", "variants": {
+                    "fill": { "members": { "fill": { "type": "office.Fill" } } },
+                    "ref": { "members": { "idx": { "kind": "integer" }, "color": { "kind": "string", "optional": true } } }
+                } },
+                "tree": { "kind": "json", "type": "Group" },
+                "ink": { "kind": "map", "entries": { "tool": { "values": ["pen"], "optional": true } }, "prefixes": {
+                    "stroke:": { "members": { "n": { "kind": "integer" } } },
+                    "stroke:x:": { "kind": "string" }
+                } },
+                "chart": { "kind": "map", "entriesType": "office.Chart", "entries": { "extra": { "kind": "boolean", "optional": true } } }
+            } } } })
+        .to_string(),
+    )
+    .unwrap();
+    let check = |value: Value| -> Vec<String> {
+        validate_content(&schema, &shared(), &json!({ "objects": { "o": value } })).iter().map(ToString::to_string).collect()
+    };
+    let font = json!({ "name": "Inter", "font": { "asset": format!("kition-asset:{HASH}"), "mime": "font/ttf" } });
+    assert_eq!(
+        check(json!({ "$type": "A",
+            "fonts": [font],
+            "word": "a",
+            "background": { "kind": "ref", "idx": 1001 },
+            "tree": { "name": "g", "children": [{ "name": "h", "children": [{ "name": "i" }] }] },
+            "ink": { "tool": "pen", "stroke:ab:1": { "n": 1 }, "stroke:x:1": "kept" },
+            "chart": { "name": "East", "extra": true }
+        })),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check(json!({ "$type": "A",
+            "fonts": [{ "name": 1, "font": { "asset": format!("kition-asset:{HASH}"), "mime": "font/ttf" } }, "Inter"],
+            "word": "c",
+            "background": { "kind": "image" },
+            "tree": { "name": "g", "children": [{ "name": 2 }] },
+            "ink": { "stroke:ab:1": { "n": "one" }, "stroke:x:1": 3, "line:1": {} },
+            "chart": { "name": 3, "other": 1 }
+        })),
+        [
+            "o background.kind: is `image`, not one of `fill`, `ref`",
+            "o chart.name: expects one of: string, object; not a number",
+            "o chart.other: is not a member here (members: `extra`, `name`)",
+            "o fonts[0].name: expects a string, not a number",
+            "o fonts[1]: expects an object, not a string",
+            "o ink.line:1: is not a member here (members: `stroke:x:…`, `stroke:…`, `tool`)",
+            "o ink.stroke:ab:1.n: expects an integer, not a string",
+            "o ink.stroke:x:1: expects a string, not a number",
+            "o tree.children[0].name: expects a string, not a number",
+            "o word: is `c`, not one of `a`, `b`",
+        ]
+    );
+    let shared = shared();
+    assert!(shared.unresolved(&schema).is_empty(), "{:?}", shared.unresolved(&schema));
+    let unresolved = Schema::parse(
+        &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A",
+            "definitions": { "Part": { "members": { "chart": { "type": "office.Chart.Nope" } } } },
+            "types": { "A": { "fields": { "m": { "kind": "map", "entriesType": "office.Fill.Nope" }, "p": { "kind": "json", "type": "Part" } } } } })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(shared.unresolved(&unresolved), ["A.m: office.Fill.Nope", "definitions.Part: office.Chart.Nope"]);
+}

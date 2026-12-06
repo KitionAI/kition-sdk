@@ -177,7 +177,8 @@ A kit on the KDM ships `model/schema.json`:
   beside `expand` (M4c), except `optional` and `nullable`, so a scalar mark
   says what it holds (`"size": { "expand": "after", "unit": "pt" }`,
   `"strike": { "expand": "after", "values": ["none", "single", "double"] }`).
-  A name a schema gives in `type` that is not a shared type, a `unit` not in
+  A name a schema gives in `type` that is not a shared type nor one of its
+  `definitions` (below), a `unit` not in
   this list, or a `values` that is not a list of strings makes the schema
   refused; so does `type` on a field that is not `json` or `map`, `entries`
   on one that is not a `map`, and numeric limits in `entries` (they go in
@@ -186,8 +187,9 @@ A kit on the KDM ships `model/schema.json`:
   `type` or `values` and without limits is not required to be a number. The
   shared type names are `kition_kdm::SHARED_TYPES` (`@kition/sdk/kdm`'s
   `SHARED_TYPES`), the units `UNITS`; `Schema::undescribed` (`undescribed`)
-  lists what has no described shape: a `json` field without `type` or
-  `members`, a `map` field without `type`, `entries` or `members`, and a mark
+  lists what has no described shape: a `json` field without `type`,
+  `members` or a description of its whole value (below), a `map` field
+  without `type`, `entries`, `prefixes`, `entriesType` or `members`, and a mark
   that gives neither `type` nor a `unit`, `values` or numeric limits
   (`MarkDef::is_described`, `saysWhat`). `check-schema` (M6) reports
   every one of them; a kit's schema is complete when there are none.
@@ -207,7 +209,41 @@ A kit on the KDM ships `model/schema.json`:
   | `tag`, `variants` | the shapes a value takes, by name, each a description checked together with the one that lists it: by the word in the member `tag` names (`"tag": "kind"`); without `tag`, by the one member an object holds that names a variant (`{"gradient": ...}`, M28(c)), or by an array's first item (`["lumMod", 0.75]`); the variant `*` is a value that names none |
 
   A field's own `members` keep their 1.1 form, keyed by path (`a`, `a.b`,
-  `a[]`, `*`); a member's `members` are keyed by name. A schema whose
+  `a[]`, `*`); a member's `members` are keyed by name.
+
+  A field also describes values that are not objects of named members:
+
+  | Key | On | Says |
+  | --- | --- | --- |
+  | `items`, `tuple`, `oneOf`, `tag` and `variants`, `const`, `format`, `values` | `json` | the field's whole value, as a member's same keys say a member's: `"embeddedFonts": { "kind": "json", "items": { "type": "EmbeddedFont" } }`, `"background": { "kind": "json", "tag": "kind", "variants": { "fill": { ... }, "ref": { ... } } }` |
+  | `valueKind` | `json` | the whole value's kind, as a member's `kind` (the field's own `kind` is `json`) |
+  | `prefixes` | `json`, `map` | by prefix, the members or keys whose names start with it, each a description: `"prefixes": { "stroke:": { "type": "InkEntry" } }` describes `stroke:<digest>:<n>`. A name `members` or `entries` lists takes that description instead; of several prefixes a name starts with, the longest describes it. Like `members`, `prefixes` close the object. A member description takes `prefixes` too |
+  | `entriesType` | `map` | the shared type or definition whose members the map's entries are: the map read as one object is a value of it (`"parts": { "kind": "map", "entriesType": "office.Chart" }`); `entries` beside it add the kit's own keys |
+  | `description` | any | what the field holds, for the format page |
+
+  A schema MAY define its own value shapes once, in a top-level
+  `definitions` object, and name them by `type` anywhere a shared type can
+  be named (a field's `type` or `entriesType`, a member, an entry, a mark,
+  another definition):
+
+  ```json
+  "definitions": {
+    "Group": { "members": { "name": { "kind": "string" }, "children": { "items": { "type": "Group" }, "optional": true } } }
+  }
+  ```
+
+  A definition is a description in the member language; it may name itself,
+  so a recursive value (a group's children) is described. Its name is a word
+  of ASCII letters, digits and `_` starting with a letter, alone (`Group`) or
+  after the kit's name and a `.` (`kit.slide.Group`); it is never in a shared
+  type's namespace (`office.`, `kdm.`) and never an object type's name. A
+  `type` that is neither a shared type (or a part of one) nor a definition
+  makes the schema refused, as before; a part of a shared type that the
+  published definitions lack, in a field or in a definition, is reported as
+  unresolved (`SharedTypes::unresolved`: `Type.field: name`,
+  `definitions.Name: name`). `Schema::undescribed` counts a `json` field with
+  any of the whole-value keys, and a `map` field with `prefixes` or
+  `entriesType`, as described. A schema whose
   descriptions contradict themselves (two kinds, `tag` without `variants`,
   `items` with `tuple`, alternatives of one kind) is refused. On a write,
   only numeric limits are checked (1.1); the rest is checked against a

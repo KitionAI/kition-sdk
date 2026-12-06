@@ -320,3 +320,56 @@ describe('the description language', () => {
     }
   })
 })
+
+describe('whole values, prefixes, entry types and definitions (M31)', () => {
+  const schema = (fields: object, definitions: object = {}) => ({ kdm: 1, kit: 'kit.t', schemaVersion: 1, root: 'A', types: { A: { fields } }, definitions })
+  it('reads them as kition-kdm does, and undescribed no longer lists such fields', () => {
+    const parsed = parseSchema(
+      schema(
+        {
+          fonts: { kind: 'json', items: { members: { name: { kind: 'string' }, font: { type: 'kdm.AssetRef' } } }, description: 'The embedded fonts.' },
+          parts: { kind: 'json', items: { type: 'KeptPart' } },
+          background: { kind: 'json', tag: 'kind', variants: { fill: { members: { fill: { type: 'office.Fill' } } }, ref: { members: { idx: { kind: 'integer' } } } } },
+          word: { kind: 'json', values: ['a', 'b'] },
+          tree: { kind: 'json', type: 'Group' },
+          ink: { kind: 'map', prefixes: { 'stroke:': { members: { n: { kind: 'integer' }, stroke: { type: 'office.InkStroke' } } } } },
+          chart: { kind: 'map', entriesType: 'office.Chart' },
+          raw: { kind: 'json', description: 'Anything.' },
+        },
+        {
+          KeptPart: { members: { path: { kind: 'string' }, bytes: { type: 'kdm.AssetRef' } } },
+          Group: { members: { name: { kind: 'string' }, children: { items: { type: 'Group' }, optional: true } } },
+          'kit.t.Mark': { kind: 'boolean' },
+        },
+      ),
+    )
+    expect(undescribed(parsed)).toEqual(['A.raw'])
+    expect(Object.keys(parsed.definitions ?? {})).toEqual(['Group', 'KeptPart', 'kit.t.Mark'])
+    expect(parsed.types.A?.fields.background?.tag).toBe('kind')
+    expect(parsed.types.A?.fields.chart?.entriesType).toBe('office.Chart')
+    expect(parsed.types.A?.fields.fonts?.description).toBe('The embedded fonts.')
+    expect(() => checkValue(parsed, 'A', 'word', 'c')).not.toThrow()
+    expect(() => parseSchema(schema({ v: { kind: 'json', valueKind: 'array', items: {} } }))).not.toThrow()
+  })
+  it('refuses what kition-kdm refuses', () => {
+    for (const [fields, definitions] of [
+      [{ x: { kind: 'json', type: 'Nope' } }, {}],
+      [{ x: { kind: 'string', items: {} } }, {}],
+      [{ x: { kind: 'map', tag: 'kind', variants: { a: {} } } }, {}],
+      [{ x: { kind: 'json', entriesType: 'office.Chart' } }, {}],
+      [{ x: { kind: 'map', entriesType: 'office.Nope' } }, {}],
+      [{ x: { kind: 'text', prefixes: { a: {} } } }, {}],
+      [{ x: { kind: 'map', prefixes: { '': {} } } }, {}],
+      [{ x: { kind: 'map', prefixes: { 'a:': { minimum: 0 } } } }, {}],
+      [{ x: { kind: 'json', items: {}, tuple: [{}] } }, {}],
+      [{ x: { kind: 'json', valueKind: 'array', members: { a: {} } } }, {}],
+      [{ x: { kind: 'string', values: ['a'] } }, {}],
+      [{ x: { kind: 'json' } }, { 'office.Mine': {} }],
+      [{ x: { kind: 'json' } }, { 'Other.Mine': {} }],
+      [{ x: { kind: 'json' } }, { A: {} }],
+      [{ x: { kind: 'json' } }, { B: { type: 'Nope' } }],
+    ] as const) {
+      expect(() => parseSchema(schema(fields, definitions)), JSON.stringify([fields, definitions])).toThrow(KdmError)
+    }
+  })
+})

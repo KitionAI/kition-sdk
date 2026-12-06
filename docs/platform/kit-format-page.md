@@ -12,7 +12,8 @@ same thing in the same place on the next. Part of the page is generated from the
 | --- | --- | --- |
 | The file and its entries | The kit's Kition format (its media type and extension, `KitModel` M25 to M27) and its two error codes (the kit's "not this format" and "too new"; `damaged` is the same in every kit), any entry it adds to the container; or, for a kit without one, its own file and why | by hand |
 | Object types | Every type of the schema, the root first: each field's kind, its described value, whether it is optional or read-only; the members of each described `json` field and the entries of each `map`; the marks of each `text` field | generated |
-| The kit's own value types | Values that are not shared types: their members and an example (a slide transition, a cell format) | by hand, until the schema describes them |
+| The kit's own value types | Values that are not shared types: an example of each and what the definitions below do not say (a slide transition, a cell format) | by hand |
+| Definitions | The value shapes the schema defines once in its `definitions` and names by `type` (a kept part, a group whose children are groups), each with its members and variants; shown only when the schema has definitions | generated |
 | Shared types | The shared types the format stores, each linked to its definition | generated |
 | Units | M29's units, and the domain units the kit keeps (metres, pixels, characters), with the values they apply to | by hand |
 | Kept members | Members the kit keeps for a file format and writes back unchanged (kept XML, a legacy palette index), which an editor or an agent never reads | by hand |
@@ -33,8 +34,11 @@ or the one `--schema` names) and `schemas/shared-types.json`, and writes the gen
 between `<!-- kition-format:begin ... -->` and `<!-- kition-format:end -->`. The hand-written
 sections stay as they are; a page that does not exist yet is made with every section's heading.
 `--out <file>` writes elsewhere. To change a generated section, change the schema: a field's
-`members`, `entries` and marks with their `unit`, `values`, `default` and `description`
-([`KitModel`](sets/model.md#schema) M31) are what the page shows.
+`members`, `entries`, `prefixes` (shown as `stroke:…`), `entriesType`, the description of a `json`
+field's whole value (`items`, `tag` and `variants`, ...), its `description`, the schema's
+`definitions` and marks with their `unit`, `values`, `default` and `description`
+([`KitModel`](sets/model.md#schema) M31) are what the page shows. A definition's name links to its
+section on the page; a shared type's to the shared types page.
 
 `node tools/format-page.mjs --shared-types` writes the [shared types page](shared-types.md) that the
 kit pages link to, from the same document.
