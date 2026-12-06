@@ -1,7 +1,8 @@
 # Office stored types
 
 Kition Doc, Kition Sheet and Kition Slide store some values the same way: colours, fills, lines,
-effects, themes, frames, geometry, pictures and document properties, inside their `content.json`
+effects, themes, frames, geometry, pictures, the text of shapes, charts and document properties,
+inside their `content.json`
 ([`KitModel`, "Content encoding"](sets/model.md#content-encoding)). The types are in
 `kition-office-core` (`kition_office_core::stored`). The asset reference, which every kit uses, is
 in `kition-kdm` (`kition_kdm::asset`).
@@ -11,8 +12,8 @@ The format of each value (its members, units, defaults and examples) is in one p
 reference is [`KitModel` M30](sets/model.md#schema) and the document properties are
 [`KitCommon` CM-P1](sets/common.md). This page is what a kit's code calls: the rules the types
 follow, the grid values lie on, and the conversions to the description commands take. The tests in
-`crates/kition-office-core/src/stored/tests.rs` and `crates/kition-kdm/src/asset.rs` hold one
-exact JSON string per type; they are the specification.
+`crates/kition-office-core/src/stored/tests.rs`, `text_tests.rs`, `chart_tests.rs` and
+`crates/kition-kdm/src/asset.rs` hold one exact JSON string per type; they are the specification.
 
 ## 1. Rules
 
@@ -68,7 +69,27 @@ the two forms.
 | `Line` | `model::Stroke` | Everything but `none`, a solid colour, the width and a preset dash. |
 | `Effects`, `Shadow`, `Glow` | `model::Effects`, `model::Shadow`, `model::Glow` | The inner shadow, soft edges, reflection, bevel, and a shadow's scale, skew, alignment and rotation. |
 | `Geom` | `model::Geometry` | A custom path's shading and the kept `a:custGeom`. |
+| `TextBody` | `model::TextBody` | A frame member not set takes DrawingML's default (top, 7.2 and 3.6 point insets, wrapped, no autofit); a justified or distributed anchor is `top`, a `justLow` or distributed alignment `justify`. A run keeps its text (a break as `U+000B`), Latin font, size, bold, italic, whether it is underlined, and its colour when its paint is one colour other than the automatic one. Everything else. |
+| `Chart` | `chart::ChartSpec` | A series' colour when its paint is not one colour (or is the automatic one); trendlines after the first; error bars that are custom, one-sided or along X; every member the description does not name. A chart whose data are references fails: describe `Chart::resolved(&mut cells)`, which reads the references through the kit's `Cells`. A scatter chart without categories is described with its first series' X values. |
 
 A description converts to a stored value without loss. Both hold the same transforms
 (`ColorMod`); the description reads an `alpha` transform a command gives into its `alpha`. A conversion fails (`ConvertError`) when the
 description names something the stored form has no word for, such as an unknown theme slot.
+
+### 1.3 Text marks
+
+A kit that keeps a paragraph's characters as KDM rich text stores its runs' properties as marks:
+`RunProps::to_marks` gives a run's marks (each member written is one mark, under its name, with
+its stored value), `RunProps::from_marks` reads them back (marks that are not run properties, a
+kit's own, are ignored; a run property's mark that does not read fails, naming it), and
+`RUN_MARKS` lists each mark with its value (`MarkValue`), how it grows (`Expand`) and whether doc,
+sheet and slide all declare it (`shared`); `RunMark::definition` is its entry in a schema's
+`marks`. The table is [`KitDrawing` 10.8.1](sets/drawing.md#1081-run-marks).
+
+### 1.4 What stays the kit's own
+
+The kits' own readers and writers of DrawingML text bodies and chart parts stay in the kits until
+the shared DrawingML readers (fills, lines, effects) exist; `chart::codec` remains the shared
+reader and patcher of a chart part. A kit keeps beside a stored text body or chart what only it
+needs (a slide's saved autofit result, a spreadsheet's anchor and chart id); such a member is the
+kit's own (`KitDrawing` section 10).

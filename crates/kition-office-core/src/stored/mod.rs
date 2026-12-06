@@ -1,7 +1,8 @@
 //! The values doc, sheet and slide store in their files (`content.json`): colours, fills, lines,
-//! effects, themes, frames, geometry, pictures and document properties. Each
-//! type here is the one stored form of its value in all three kits; the kits keep their own
-//! placement, text and table types and use these for the rest.
+//! effects, themes, frames, geometry, pictures, the text of shapes ([`TextBody`]), charts
+//! ([`Chart`]) and document properties. Each type here is the one stored form of its value in all
+//! three kits; the kits keep their own placement, body text and table types and use these for the
+//! rest.
 //!
 //! The JSON follows the drawing description of the `KitDrawing` set wherever that set names a
 //! member (`docs/platform/sets/drawing.md`): a colour, a fill, a stroke, effects, geometry and a
@@ -20,6 +21,7 @@
 //! [`model`](crate::model) is the description commands take; the conversions between the two are
 //! in this module ([`ConvertError`]).
 
+mod chart;
 mod color;
 mod convert;
 mod effects;
@@ -29,11 +31,21 @@ mod line;
 mod picture;
 mod props;
 pub mod quant;
+mod text;
 mod theme;
 
 #[cfg(test)]
+mod chart_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
 
+pub use chart::{
+    Area, Axis, AxisKind, AxisPos, BarType, CellRef, Cells, Chart, ChartKept, ChartText, CrossBetween, Crosses, DataLabels, DataPoint, DataTable,
+    ElementFormat, ErrorBars, LabelFormat, LabelPos, ManualLayout, NumberData, PointLabels, Series, SeriesName, TickLabelPos, TickMark, Trendline,
+    UpDownBars, View3d,
+};
 pub use color::{Color, ColorBase, ColorMod, ModAmount, SchemeSlot, preset_rgb};
 pub(crate) use color::{RawMod, fold_alpha};
 pub use convert::ConvertError;
@@ -43,6 +55,10 @@ pub use geom::{CustomPath, Geom, PathShade};
 pub use line::{Compound, Dash, DashPreset, Line, LineCap, LineEnd, LineEndKind, LineEndSize, LineJoin, PenAlign};
 pub use picture::{Crop, KeptRel, NO_CROP, PictureAdjust, PictureFill, PictureMode, TileFlip};
 pub use props::{DocProps, PropValue};
+pub use text::{
+    Action, Align, Anchor, Autofit, Bullet, Caps, Expand, Hyperlink, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run, RunKind,
+    RunMark, RunProps, Spacing, Strike, TabAlign, TabStop, TextBody, TextDirection, Underline, Warp, run_mark,
+};
 pub use theme::{
     ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, SystemColor, Theme,
 };
@@ -53,6 +69,52 @@ pub use crate::geom::Xfrm;
 pub use crate::model::Rgb;
 
 // serde helpers shared by the files of this module.
+
+/// A paint as written where `KitDrawing` names a `color`: one colour is `color`, any other paint
+/// (a gradient, a picture, a pattern, none) is `fill`.
+fn split_paint(fill: Option<Fill>) -> (Option<Color>, Option<Fill>) {
+    match fill {
+        Some(Fill::Solid(c)) => (Some(c), None),
+        other => (None, other),
+    }
+}
+
+/// [`split_paint`] read back: at most one of the two, and `fill` never one colour.
+fn join_paint(color: Option<Color>, fill: Option<Fill>) -> Result<Option<Fill>, String> {
+    match (color, fill) {
+        (Some(_), Some(_)) => Err("give `color` for one colour or `fill` for another paint, not both".into()),
+        (None, Some(Fill::Solid(_))) => Err("one colour is `color`, not `fill`".into()),
+        (Some(c), None) => Ok(Some(Fill::Solid(c))),
+        (None, fill) => Ok(fill),
+    }
+}
+
+/// [`split_paint`] for a flattened member: `#[serde(flatten, with = "paint")]`.
+mod paint {
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{Color, Fill};
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Paint {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        color: Option<Color>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fill: Option<Fill>,
+    }
+
+    pub fn serialize<S: Serializer>(fill: &Option<Fill>, s: S) -> Result<S::Ok, S::Error> {
+        let (color, fill) = super::split_paint(fill.clone());
+        Paint { color, fill }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Fill>, D::Error> {
+        let paint = Paint::deserialize(d)?;
+        super::join_paint(paint.color, paint.fill).map_err(D::Error::custom)
+    }
+}
 
 fn is_zero(v: &f64) -> bool {
     *v == 0.0

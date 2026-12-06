@@ -65,6 +65,18 @@ pub fn fraction(v: f64) -> f64 {
     fraction_units(v) as f64 / 100_000.0
 }
 
+/// A text size, character spacing or kerning threshold (points) in 1/100 point, as DrawingML
+/// stores a run's `sz`, `spc` and `kern`.
+pub fn text_points_units(pt: f64) -> i64 {
+    if pt.is_finite() { (pt * 100.0).round().clamp(-2.0e9, 2.0e9) as i64 } else { 0 }
+}
+
+/// A text size, character spacing or kerning threshold (points) as a file stores it: a whole
+/// number of 1/100 point.
+pub fn text_points(pt: f64) -> f64 {
+    text_points_units(pt) as f64 / 100.0
+}
+
 /// `units` as an `i32` (the width of DrawingML's percentage and angle attributes), saturating.
 pub(crate) fn to_i32(units: i64) -> i32 {
     i32::try_from(units).unwrap_or(if units < 0 { i32::MIN } else { i32::MAX })

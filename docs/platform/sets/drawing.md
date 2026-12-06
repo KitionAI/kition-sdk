@@ -13,14 +13,16 @@ described in RFC 2119.
 | --- | --- |
 | Status | Draft in edition 2026.11; not yet implemented by any kit |
 | Builds on | [`KitModel 1.0`](model.md) (transactions, identity, undo), [`KitPointer 1.0`](pointer.md) (gestures and selection), [`KitAgent 1.4`](agent.md) (commands and their schemas) |
-| Kit side | DR1 to DR14; DR15 to DR17 for charts (1.1); DR18 to DR20 for ink (1.2); DR26 to DR28 for text warp (1.3); DR21 to DR25 for arrange, groups, gradients, effects and connectors (1.4); DR-S1 to DR-S3 and the stored members of section 10 for stored values and units (1.5) |
+| Kit side | DR1 to DR14; DR15 to DR17 for charts (1.1); DR18 to DR20 for ink (1.2); DR26 to DR28 for text warp (1.3); DR21 to DR25 for arrange, groups, gradients, effects and connectors (1.4); DR-S1 to DR-S3 and the stored members of section 10 (colours to pictures, text, charts) for stored values and units (1.5) |
 | Host side | None: drawing objects are the kit's own |
 
 Minor versions add members for charts (1.1), ink (1.2), text warp for
 art text (1.3), arrange, groups, gradients, effects and connectors (1.4), and
 stored values (1.5). Version 1.5 also changes the unit of a colour
 transform's amount in DR7 from DrawingML's (`75000`) to a fraction (`0.75`),
-DR-S2; this breaks 1.0 and is made before any release depends on it.
+DR-S2; this breaks 1.0 and is made before any release depends on it. It also
+describes a 3-D chart by the 2-D type it is drawn from (DR15), as the stored
+chart holds it.
 A kit MAY offer a feature through its own commands until it implements the
 version that standardizes it.
 
@@ -246,9 +248,14 @@ covers it (M24).
 - **DR15** `kind` is one of `column`, `stackedColumn`, `percentColumn`,
   `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`,
   `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, and `radar`. A chart
-  of another type (stock, surface, bubble, 3-D) is described as
-  `{ "other": element }` with its DrawingML element name; its data and titles
-  edit, its type does not change. A series of a combination chart has its own
+  of another type (stock, surface, bubble) is described as
+  `{ "other": element }` with its DrawingML element name (`bubbleChart`,
+  `stockChart`, `surfaceChart`; for the chart types of a `cx:chartSpace`, the
+  layout: `waterfall`, `funnel`, `treemap`, `sunburst`, `boxWhisker`,
+  `clusteredColumn` for a histogram, `paretoLine`); its data and titles
+  edit, its type does not change. A chart drawn in 3-D is described by the
+  2-D type it is drawn from (1.5; the stored chart's `threeD`, section 10.9). A
+  series of a combination chart has its own
   `kind`. A series has one value per category, `null` for a gap; a scatter
   chart's categories are its X values.
 - **DR16** `drawing.insert` with `kind: "chart"` takes `chart`, a
@@ -397,6 +404,25 @@ keep the shape this set gives `drawing.describe`:
   `colJc`) and a member not set is left out.
 - An ink stroke (section 7) leaves `color` out when the stroke has none of
   its own.
+- A text body's `paragraphs`, a paragraph's `runs` and a run's `text` are
+  written when empty, and a chart's `kind`, `categories`, `series`,
+  `dataLabels` and `gridlines` and a series' `name` and `values` are written
+  when empty or `false`, as `drawing.describe` writes them.
+- A run's underline is `underline` (`true` or `false`, DR8) and, for a line
+  other than a single one, `underlineStyle`. A text body's `insets` with only
+  some sides set are an object of those sides (`{"left": 7.2}`), the form
+  `drawing.text` also takes; all four are the array.
+- A series' inline numbers (`values`, `xValues`, `sizes`, custom error
+  amounts) hold `null` for a missing point (DR15): the one place a stored
+  value holds `null`.
+- A chart whose data are a workbook's cells (a spreadsheet's) stores a
+  reference, `{"ref": "Sheet1!$B$2:$B$5"}`, in place of a series' name,
+  values, X values, sizes and categories; `drawing.describe` gives the values
+  the cells hold (`Chart::resolved`). This is the one member whose stored
+  shape is not the described one.
+- A chart's label positions keep the short names DR16a gives (`b`, `ctr`,
+  `t`); a `percentage` error amount is a percent (5 is 5%) and a text warp's
+  `adjust` values are guide values, as DR16b and DR26 give them.
 
 Beside a shared value, a kit MAY keep a member of its own for what a file
 format types more finely than the shared type holds and must write back
@@ -415,7 +441,8 @@ shared value, and an editor or an agent never reads it.
 | `office.Theme` | colour scheme (12 slots), font scheme (major and minor, per script), format scheme; the colour map; shape style references |
 | `office.Geom` | custom paths' shading and the kept `a:custGeom` |
 | `office.Picture` | crop `[left, top, right, bottom]` as fractions, brightness, contrast, saturation, grayscale, duotone, bi-level, tile or stretch mode |
-| `office.Chart`, `office.TextBody` | Not yet stored types (plan step 5) |
+| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, anchor centring, kept 3-D text and list styles; a shrink's scale; paragraph margins, indent, spacing, bullets, tabs, level, direction; run fonts by script, underline style and colour, strike, baseline, capitals, spacing, kerning, non-solid paint, outline, highlight, hyperlink, language, effects; fields, breaks and equations |
+| `office.Chart` | data as workbook references; X values and sizes; series fills, pens, markers, labels, data points, explosion, more trendlines and error bars; full axes; title, legend, chart and plot area formats; label formats; chart style, palette, gaps, 3-D view, data table, up and down bars; the kept chart part |
 
 ### 10.1 Color (`office.Color`)
 
@@ -729,4 +756,213 @@ when empty).
 {"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"tx1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"alpha":0.75}
 {"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}
 {"kind":"tile","tx":2.5,"ty":-1.0,"flip":"y","align":"br"}
+```
+
+### 10.8 Text (`office.TextBody`)
+
+The text of a shape or a text box (`a:txBody`), written as `KitDrawing` writes `text` (DR8, DR26):
+`paragraphs`, `anchor`, `insets`, `wrap`, `autofit`, `warp`, then the other members. Every frame
+member is optional: one left out is inherited (from the placeholder, the master, the kit's
+default), and `drawing.describe` gives its resolved value. A word processor's text box keeps its
+story in the document's own paragraphs and uses the frame members only.
+
+| Member | Type | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `paragraphs` | array of Paragraph | | `[]`, always written | The paragraphs. |
+| `anchor` | `top`, `middle`, `bottom`, `justified`, `distributed` | | inherited | Where the text sits up and down. |
+| `insets` | `[l, t, r, b]`, or an object of the sides set (`left`, `top`, `right`, `bottom`) | points | inherited | The margins inside the box. |
+| `wrap` | boolean | | inherited | Lines wrap at the box's width. |
+| `autofit` | `none`, `shrink`, `resize` | | inherited | The text shrinks to the box, or the box takes the text's size. |
+| `fontScale`, `lineReduction` | number | fraction | 1, 0 | A shrink's size scale and line spacing reduction as last laid out. Only with `shrink`. |
+| `warp` | `{preset, adjust}` | `adjust`: guide values | none | A preset text warp (DR26). |
+| `anchorCenter` | boolean | | inherited | The text block is centred left to right. |
+| `direction` | `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eaVertical`, `mongolianVertical` | | inherited | The way lines run (`vert`, `vert270`, `wordArtVert`, `wordArtVertRtl`, `eaVert`, `mongolianVert`). |
+| `rotation` | number | degrees | inherited | Turns the text in its box. |
+| `upright` | boolean | | inherited | The text stays upright when the shape turns. |
+| `columns`, `columnSpacing`, `rtlColumns` | integer, number, boolean | `columnSpacing`: points | inherited | Columns of text. |
+| `compatLineSpacing` | boolean | | inherited | The file's compatible line spacing. |
+| `listStyle` | ListStyle | | empty | The body's paragraph and run defaults by level. |
+| `rawScene3d`, `rawText3d` | string | | none | 3-D text as read (`a:scene3d`; `a:sp3d` or `a:flatTx`), each inherited whole and written back unchanged. |
+
+A Paragraph (`office.Paragraph`) has its properties as its own members, then `level` (0 to 8,
+default 0), `runs` (always written) and `endProps` (the run properties of its end mark, what an
+empty paragraph types with). Its properties, each inherited when left out:
+
+| Member | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `align` | `left`, `center`, `right`, `justify`, `justLow`, `distributed` | | Alignment (DR8 names the first four). |
+| `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
+| `lineSpacing`, `spaceBefore`, `spaceAfter` | `{"kind": "lines", "value"}` or `{"kind": "points", "value"}` | lines (1 is single) or points | Spacing. |
+| `bullet` | tagged by `kind`: `none`, `char` (`char`), `autoNum` (`scheme`, `startAt`, default 1), `picture` (`media`) | | The bullet. |
+| `bulletFont`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's size | Left out: the text's. |
+| `tabs` | array of `{pos, align}` (`left` default, `center`, `right`, `decimal`) | `pos`: points | Tab stops; `[]` clears inherited ones. |
+| `defaultTab` | number | points | The distance between default stops. |
+| `rtl` | boolean | | Right to left. |
+| `fontAlign` | `auto`, `t`, `ctr`, `base`, `b` | | How characters of different sizes line up. |
+| `eastAsianLineBreak`, `latinLineBreak`, `hangingPunct` | boolean | | Line breaking rules. |
+
+A Run has `text` (always written), `kind` (left out for text; `break`, a line break with empty
+`text`; `field` with `field`, its type such as `slidenum`, and its last value as `text`; `math`
+with `math`, an `office.Math`, and its linear form as `text`) and its properties as its own
+members (`office.RunProps`), each inherited when left out:
+
+| Member | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `font`, `fontEa`, `fontCs`, `fontSym` | string | | The Latin, East Asian, complex script and symbol typefaces; a theme font is `+mj-lt`, `+mn-lt`. |
+| `size` | number | points (on the 1/100 point grid) | The size. |
+| `bold`, `italic` | boolean | | |
+| `underline` | boolean | | Underlined (`false` overrides an inherited underline). |
+| `underlineStyle` | `words`, `dbl`, `heavy`, `dotted`, `dottedHeavy`, `dash`, `dashHeavy`, `dashLong`, `dashLongHeavy`, `dotDash`, `dotDashHeavy`, `dotDotDash`, `dotDotDashHeavy`, `wavy`, `wavyHeavy`, `wavyDbl` | | A line other than a single one. Only with `"underline": true`. |
+| `underlineColor` | Color | | |
+| `strike` | `none`, `single`, `double` | | |
+| `baseline` | number | fraction of the size | 0.3 superscript, -0.25 subscript. |
+| `caps` | `none`, `small`, `all` | | |
+| `spacing`, `kern` | number | points | Space between characters; kerning from this size up. |
+| `color` | Color | | The glyphs in one colour. |
+| `fill` | Fill | | The glyphs painted otherwise (a gradient, a picture, a pattern, none); never one colour. At most one of `color` and `fill`. |
+| `outline` | Line | | The glyphs' outline (DR28). |
+| `highlight` | Color | | |
+| `link` | Hyperlink | | |
+| `lang`, `altLang` | BCP 47 tag | | The language, and the input language the file keeps. |
+| `effects` | Effects | | The glyphs' effects; `{}` clears inherited ones. |
+| `noProof`, `dirty`, `smtClean` | boolean | | Proofing: not proofed; the file's proofing state (not inherited). |
+
+A Hyperlink (`office.Hyperlink`) is its action, tagged by `kind`, with `tooltip` (left out when
+empty) and `highlightClick` (default `false`): `url` (`url`), `slide` (`slide`, the kit's object
+id), `nextSlide`, `previousSlide`, `firstSlide`, `lastSlide`, `endShow`, `lastViewed`,
+`customShow` (`name`), `program` (`path`), `playMedia`.
+
+A ListStyle has `levels`, an object of the levels set by their number `"1"` to `"9"`, each
+`{para, run}` (paragraph and run properties, each left out when empty), and `defaultLevel`
+(`a:defPPr`).
+
+```json
+{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","size":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","size":18.0,"italic":true,"underline":true,"underlineStyle":"dbl","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"size":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"anchor":"middle","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eaVertical","columns":2,"columnSpacing":9.0}
+```
+
+#### 10.8.1 Run marks
+
+A kit that keeps a paragraph's characters as KDM rich text (`KitModel` M4c) stores each run
+property as a mark under the member's name, with the member's value as written above
+(`kition_office_core::stored::RUN_MARKS`, `RunProps::to_marks`, `RunProps::from_marks`). A link
+does not grow (`expand: none`); every other mark grows after. The marks marked shared are the ones
+doc, sheet and slide all declare for their text, with these names and values.
+
+| Mark | Value | Shared |
+| --- | --- | --- |
+| `font`, `fontEa`, `fontCs` | string | yes |
+| `fontSym` | string | |
+| `size` | number, points | yes |
+| `bold`, `italic`, `underline` | boolean | yes |
+| `underlineStyle` | word (above) | yes |
+| `underlineColor` | `office.Color` | |
+| `strike` | `none`, `single`, `double` | yes |
+| `baseline` | number, fraction | yes |
+| `caps` | `none`, `small`, `all` | |
+| `spacing`, `kern` | number, points | |
+| `color`, `highlight` | `office.Color` | yes |
+| `fill` | `office.Fill` | |
+| `outline` | `office.Line` | |
+| `link` | `office.Hyperlink` (`expand: none`) | yes |
+| `lang` | string | yes |
+| `altLang` | string | |
+| `effects` | `office.Effects` | |
+| `noProof`, `dirty`, `smtClean` | boolean | |
+
+### 10.9 Chart (`office.Chart`)
+
+A chart, written as `drawing.describe` writes it (section 6) with the members a chart part holds
+added. Its data are inline (a slide's or a page's chart: `categories` and each series' `values`)
+or references into a workbook (a spreadsheet's chart: `{"ref": "<formula>"}` for a series'
+`name`, `values`, `categories`, `xValues` and `sizes`); a reader of either kit's file reads the
+same type. `drawing.describe` gives a chart whose data are references with the values they hold.
+
+| Member | Type | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | a DR15 type, or `{"other": element}` | | `column`, always written | The chart's type. |
+| `title` | string | | none | The title's text. |
+| `categories` | array of strings | | `[]`, always written | The categories of a chart with inline data. |
+| `series` | array of Series | | `[]`, always written | The series, in order. |
+| `legend` | `top`, `bottom`, `left`, `right`, `topRight` | | none: no legend | Where the legend is. |
+| `dataLabels` | boolean | | `false`, always written | The data labels show the values. |
+| `gridlines` | boolean | | `false`, always written | The value axis has major gridlines. |
+| `xTitle`, `yTitle` | string | | none | The main axes' titles. |
+| `xAxis`, `yAxis` | `{min, max, major, numberFormat, hidden}` | | automatic | The main axes' scales (DR16a). |
+| `dataLabelPosition` | `bestFit`, `b`, `ctr`, `inBase`, `inEnd`, `l`, `outEnd`, `r`, `t` | | the type's | Where the data labels sit. |
+| `labels` | LabelFormat | | empty | The rest of the chart's data label settings. |
+| `titleFormat`, `legendFormat` | ElementFormat | | empty | The title's and the legend's text and box. |
+| `legendDeleted` | array of integers | | `[]` | Legend entries deleted, by index. |
+| `axes` | array of Axis | | `[]` | Every axis, in full, when the file gives them. |
+| `style`, `palette` | integer, string | | none | The chart style (1 to 48) and colour palette (`colorful1`). |
+| `varyColors` | boolean | | `false` | Each point of a one-series chart takes its own colour. |
+| `gapWidth`, `overlap`, `holeSize` | number | fraction | the type's | Bar gaps and overlap (of a bar's width); a doughnut's hole. |
+| `firstSliceAngle` | number | degrees | 0 | Where a pie starts. |
+| `bubbleScale` | number | fraction | none | |
+| `scatterStyle`, `radarStyle` | `marker`, `lineMarker`, `line`, `smooth`, `smoothMarker`, `none`; `standard`, `marker`, `filled` | | none | |
+| `ofPie`, `secondPieSize`, `splitType`, `splitPos` | `pie` or `bar`, fraction, `auto`, `cust`, `percent`, `pos`, `val`, number | | none | A pie of a pie or a bar of a pie. |
+| `blanksAs` | `gap`, `span`, `zero` | | none | How missing points are drawn. |
+| `threeD`, `view3d` | boolean, `{rotX, rotY, depth?}` | degrees, `depth` fraction | `false`, none | Drawn in 3-D, and its view. |
+| `categoryFormat` | string | | none | The number format of numeric categories. |
+| `text` | ChartText | | empty | Every text's defaults. |
+| `chartArea`, `plotArea` | `{fill?, line?, effects?, layout?}` | | empty | The areas' look; the plot area's layout. |
+| `roundedCorners` | boolean | | `false` | |
+| `colorScheme` | ColorScheme (10.5.1) | | none | The colours a theme override gives the chart. |
+| `dropLines`, `hiLowLines`, `seriesLines` | Line | | none | |
+| `upDownBars` | `{gapWidth?, up?, down?, upLine?, downLine?}` | `gapWidth` fraction | none | A stock chart's up and down bars. |
+| `dataTable` | `{horizontal, vertical, outline, keys, line?, text?}` | | none | A data table under the plot area. |
+| `source`, `byRows` | `{"ref"}`, boolean | | none, `false` | The range a chart made from cells came from, and whether its series are its rows. |
+| `kept` | `{xml?, rels?}` | | empty | The chart part as read and the parts it names (style and colour parts, an embedded workbook, as KeptRels), written back only while the part still reads as the chart. An editor or an agent never reads it. |
+
+`xAxis`, `yAxis`, `xTitle`, `yTitle` and `gridlines` describe the main axes; when `axes` lists the
+chart's axes, a kit that changes a described member changes the main axis that holds it too.
+
+A Series, with DR15 and DR16a to DR16c's members first:
+
+| Member | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string or `{"ref"}` | `""`, always written | |
+| `values` | array of numbers and `null`, or `{"ref"}` | `[]`, always written | One value per category; `null` a missing point. |
+| `categories` | `{"ref"}` | none | A reference to the series' categories. |
+| `xValues`, `sizes` | as `values` | none | A scatter or bubble series' X values; a bubble series' sizes. |
+| `color` | Color | none | Painted in one colour. |
+| `fill` | Fill | none | Painted otherwise; never one colour. |
+| `kind` | a DR15 type | none | Its own type in a combination. |
+| `lineWidth` | number, points | none | Its line's or outline's width. |
+| `line` | Line without `width` | none | The rest of its pen. |
+| `marker` | `chart::MARKERS` name | none | The marker symbol. |
+| `markerSize`, `markerFill`, `markerLine`, `markerEffects` | points, Fill, Line, Effects | none | The marker's look. |
+| `smooth` | boolean | `false` | |
+| `trendline` | Trendline | none | `{kind, order?, period?, forward?, backward?}` (DR16b), with `intercept`, `name` and `line`. |
+| `moreTrendlines` | array of Trendline | `[]` | Trendlines after the first. |
+| `errorBars`, `xErrorBars` | ErrorBars | none | Along the values; along X. `{kind, value?}` (DR16b, `kind` also `cust`), with `barType` (`both` default, `plus`, `minus`), `noEndCap`, `line`, and `plus`, `minus` (as `values`) for `cust`. |
+| `secondary` | boolean | `false` | On the secondary value axis. |
+| `axes` | array of axis ids | `[]` | The axes it is plotted against. |
+| `index` | integer | none | Its place in the automatic colour sequence (`c:idx`). |
+| `effects` | Effects | empty | |
+| `labels` | DataLabels | none | Its data labels. |
+| `points` | array of DataPoint | `[]` | Points with their own look: `{index, fill?, line?, effects?, marker?, markerSize?, markerFill?, markerLine?, markerEffects?, explosion?, invertIfNegative?}`. |
+| `explosion` | number, fraction of the radius | 0 | Pie slices pulled out. |
+| `invertIfNegative` | boolean | `false` | |
+| `numberFormat` | string | none | The values' number format. |
+| `totals` | array of point indexes | `[]` | A waterfall's total points. |
+
+DataLabels are `value` (boolean), `position` (as `dataLabelPosition`) and a LabelFormat's members.
+A LabelFormat has `category`, `series`, `percent`, `bubbleSize`, `legendKey` (booleans: what the
+labels show), `numberFormat`, `separator`, `text` (ChartText), `fill`, `line`, `layout`, `deleted`
+(point indexes) and `points` (each `{index, ...DataLabels}`). A ChartText is run properties
+(10.8) with `rotation` (degrees) and `vertical`. An ElementFormat is `{text, fill, line, effects,
+layout, overlay}`. A ManualLayout is `{inner, x, y, w, h, xEdge, yEdge}`, fractions of the
+chart's size.
+
+An Axis has `id`, `kind` (`category`, `value`, `date`, `series`) and `position` (`bottom`,
+`left`, `right`, `top`), always written, then `hidden`, `reversed`, `min`, `max`, `major`,
+`minor`, `logBase`, `numberFormat`, `majorTick` and `minorTick` (`none`, `in`, `out`, `cross`),
+`labelPosition` (`nextTo`, `low`, `high`, `none`), `line`, `majorGridlines`, `minorGridlines`,
+`text`, `title`, `titleFormat`, `crossAxis` (the id it crosses), `crosses` (`autoZero`, `min`,
+`max`), `crossesAt`, `crossBetween` (`between`, `midCat`), `labelSkip` and `labelOffset`
+(fraction).
+
+```json
+{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}
+{"kind":"line","title":"Revenue","categories":[],"series":[{"name":{"ref":"Sheet1!$B$1"},"values":{"ref":"Sheet1!$B$2:$B$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"marker":"circle","smooth":true,"trendline":{"kind":"linear","forward":1.0}},{"name":{"ref":"Sheet1!$C$1"},"values":{"ref":"Sheet1!$C$2:$C$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"kind":"column","secondary":true}],"legend":"right","dataLabels":false,"gridlines":true,"source":{"ref":"Sheet1!$A$1:$C$5"}}
 ```

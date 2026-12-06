@@ -1,0 +1,1391 @@
+//! T12: the text of a shape (DrawingML `a:txBody`), in the form `KitDrawing` (DR8, DR26, DR29)
+//! describes `text`, with the frame's, the paragraphs' and the runs' other members added, the list
+//! styles, hyperlinks, fields and breaks.
+//!
+//! A kit that keeps a paragraph's characters as KDM rich text stores each run property as a mark
+//! of the paragraph's `text` field, under the member's name and with its value as written here
+//! ([`RUN_MARKS`], [`RunProps::to_marks`], [`RunProps::from_marks`]), so doc, sheet and slide
+//! declare the same marks with the same values.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::color::Color;
+use super::convert::ConvertError;
+use super::effects::Effects;
+use super::fill::Fill;
+use super::line::Line;
+use super::{is_false, join_paint, split_paint};
+use crate::math::Math;
+pub use crate::model::Warp;
+
+// ---------------------------------------------------------------------------------------------
+// The body
+
+/// Where the text sits up and down in its box (DrawingML `ST_TextAnchoringType`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Anchor {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+    Justified,
+    Distributed,
+}
+
+/// How text and its box fit each other.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Autofit {
+    /// Neither changes.
+    #[default]
+    None,
+    /// The text shrinks to the box: its size scaled by `font_scale` and its line spacing reduced
+    /// by `line_reduction` (fractions), as last laid out.
+    Shrink { font_scale: f64, line_reduction: f64 },
+    /// The box grows or shrinks to its text.
+    Resize,
+}
+
+impl Autofit {
+    /// Shrinking text, before it is laid out (no scale, no reduction).
+    pub const SHRINK: Autofit = Autofit::Shrink { font_scale: 1.0, line_reduction: 0.0 };
+}
+
+/// The way lines run (DrawingML `ST_TextVerticalType`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextDirection {
+    #[default]
+    Horizontal,
+    /// Turned 90 degrees clockwise (`vert`).
+    Vertical,
+    /// Turned 270 degrees (`vert270`).
+    Vertical270,
+    /// Letters stacked top to bottom (`wordArtVert`).
+    Stacked,
+    /// Stacked, right to left (`wordArtVertRtl`).
+    StackedRtl,
+    /// East Asian vertical: CJK upright, Latin turned (`eaVert`).
+    EaVertical,
+    /// Mongolian vertical: columns left to right (`mongolianVert`).
+    MongolianVertical,
+}
+
+/// The text of a shape: its paragraphs and how its frame lays them out. Every frame member is
+/// optional: one left out is inherited (from the placeholder, the master, the kit's default) and
+/// is described with its resolved value.
+///
+/// Written as `KitDrawing` writes `text`: `paragraphs`, `anchor`, `insets` (`[left, top, right,
+/// bottom]`, or `{"left": …}` with only the sides that are set), `wrap`, `autofit` (`none`,
+/// `shrink`, `resize`; a shrink's `fontScale` and `lineReduction` beside it) and `warp`, then the
+/// other members.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "BodyRepr", into = "BodyRepr")]
+pub struct TextBody {
+    pub paragraphs: Vec<Paragraph>,
+    pub anchor: Option<Anchor>,
+    /// Left, top, right, bottom, points; a side `None` is inherited.
+    pub insets: [Option<f64>; 4],
+    /// Lines wrap at the box's width.
+    pub wrap: Option<bool>,
+    pub autofit: Option<Autofit>,
+    /// Art text's preset warp (DR26).
+    pub warp: Option<Warp>,
+    /// The text block is centred left to right in the box (`anchorCtr`).
+    pub anchor_center: Option<bool>,
+    pub direction: Option<TextDirection>,
+    /// Turns the text in its box, degrees clockwise.
+    pub rotation: Option<f64>,
+    /// The text stays upright when the shape turns.
+    pub upright: Option<bool>,
+    /// Columns of text, and the gap between them (points); right to left.
+    pub columns: Option<u32>,
+    pub column_spacing: Option<f64>,
+    pub rtl_columns: Option<bool>,
+    /// The file's compatible line spacing (`compatLnSpc`).
+    pub compat_line_spacing: Option<bool>,
+    /// The body's own paragraph and run defaults by level (`a:lstStyle`).
+    pub list_style: ListStyle,
+    /// 3-D text kept as read: the scene (`a:scene3d`) and the extrusion (`a:sp3d` or
+    /// `a:flatTx`), each inherited as a whole and written back unchanged.
+    pub raw_scene3d: Option<String>,
+    pub raw_text3d: Option<String>,
+}
+
+/// The insets as written: all four as an array, some as an object of those set.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum InsetsRepr {
+    Four([f64; 4]),
+    Sides(Sides),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    left: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    top: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    right: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bottom: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum AutofitWord {
+    None,
+    Shrink,
+    Resize,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct BodyRepr {
+    paragraphs: Vec<Paragraph>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anchor: Option<Anchor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    insets: Option<InsetsRepr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wrap: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    autofit: Option<AutofitWord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_scale: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line_reduction: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warp: Option<Warp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anchor_center: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    direction: Option<TextDirection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rotation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upright: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    columns: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    column_spacing: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rtl_columns: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compat_line_spacing: Option<bool>,
+    #[serde(skip_serializing_if = "ListStyle::is_empty")]
+    list_style: ListStyle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw_scene3d: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw_text3d: Option<String>,
+}
+
+impl From<TextBody> for BodyRepr {
+    fn from(b: TextBody) -> BodyRepr {
+        let insets = match b.insets {
+            [None, None, None, None] => None,
+            [Some(l), Some(t), Some(r), Some(bo)] => Some(InsetsRepr::Four([l, t, r, bo])),
+            [left, top, right, bottom] => Some(InsetsRepr::Sides(Sides { left, top, right, bottom })),
+        };
+        let (autofit, font_scale, line_reduction) = match b.autofit {
+            None => (None, None, None),
+            Some(Autofit::None) => (Some(AutofitWord::None), None, None),
+            Some(Autofit::Resize) => (Some(AutofitWord::Resize), None, None),
+            Some(Autofit::Shrink { font_scale, line_reduction }) => {
+                (Some(AutofitWord::Shrink), (font_scale != 1.0).then_some(font_scale), (line_reduction != 0.0).then_some(line_reduction))
+            }
+        };
+        BodyRepr {
+            paragraphs: b.paragraphs,
+            anchor: b.anchor,
+            insets,
+            wrap: b.wrap,
+            autofit,
+            font_scale,
+            line_reduction,
+            warp: b.warp,
+            anchor_center: b.anchor_center,
+            direction: b.direction,
+            rotation: b.rotation,
+            upright: b.upright,
+            columns: b.columns,
+            column_spacing: b.column_spacing,
+            rtl_columns: b.rtl_columns,
+            compat_line_spacing: b.compat_line_spacing,
+            list_style: b.list_style,
+            raw_scene3d: b.raw_scene3d,
+            raw_text3d: b.raw_text3d,
+        }
+    }
+}
+
+impl TryFrom<BodyRepr> for TextBody {
+    type Error = String;
+    fn try_from(r: BodyRepr) -> Result<TextBody, String> {
+        let insets = match r.insets {
+            None => [None; 4],
+            Some(InsetsRepr::Four([l, t, rr, b])) => [Some(l), Some(t), Some(rr), Some(b)],
+            Some(InsetsRepr::Sides(s)) => {
+                let sides = [s.left, s.top, s.right, s.bottom];
+                if sides.iter().all(Option::is_some) || sides.iter().all(Option::is_none) {
+                    return Err("`insets` with every side set is an array [left, top, right, bottom]; with none it is left out".into());
+                }
+                sides
+            }
+        };
+        let shrink_members = r.font_scale.is_some() || r.line_reduction.is_some();
+        let autofit = match r.autofit {
+            None if shrink_members => return Err("`fontScale` and `lineReduction` go with `\"autofit\": \"shrink\"`".into()),
+            None => None,
+            Some(AutofitWord::Shrink) => {
+                Some(Autofit::Shrink { font_scale: r.font_scale.unwrap_or(1.0), line_reduction: r.line_reduction.unwrap_or(0.0) })
+            }
+            Some(_) if shrink_members => return Err("`fontScale` and `lineReduction` go with `\"autofit\": \"shrink\"`".into()),
+            Some(AutofitWord::None) => Some(Autofit::None),
+            Some(AutofitWord::Resize) => Some(Autofit::Resize),
+        };
+        Ok(TextBody {
+            paragraphs: r.paragraphs,
+            anchor: r.anchor,
+            insets,
+            wrap: r.wrap,
+            autofit,
+            warp: r.warp,
+            anchor_center: r.anchor_center,
+            direction: r.direction,
+            rotation: r.rotation,
+            upright: r.upright,
+            columns: r.columns,
+            column_spacing: r.column_spacing,
+            rtl_columns: r.rtl_columns,
+            compat_line_spacing: r.compat_line_spacing,
+            list_style: r.list_style,
+            raw_scene3d: r.raw_scene3d,
+            raw_text3d: r.raw_text3d,
+        })
+    }
+}
+
+impl TextBody {
+    /// DrawingML's insets when none are set: 0.1 inch left and right, 0.05 inch top and bottom.
+    pub const DEFAULT_INSETS: [f64; 4] = [7.2, 3.6, 7.2, 3.6];
+
+    /// One paragraph per line of `text` (`\n`), each one run without properties.
+    pub fn plain(text: &str) -> TextBody {
+        TextBody { paragraphs: text.split('\n').map(Paragraph::plain).collect(), ..Default::default() }
+    }
+
+    /// The text, paragraphs joined by `\n` (a break is `U+000B`).
+    pub fn text(&self) -> String {
+        self.paragraphs.iter().map(Paragraph::text).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Whether no paragraph holds a character.
+    pub fn is_empty(&self) -> bool {
+        self.paragraphs.iter().all(Paragraph::is_empty)
+    }
+
+    /// The body without its paragraphs: the frame, its list style and 3-D text (what a kit keeps
+    /// in a text body's register when its paragraphs are objects of their own).
+    pub fn frame(&self) -> TextBody {
+        TextBody { paragraphs: Vec::new(), ..self.clone() }
+    }
+
+    /// Fills the frame members not set from `parent` (the placeholder's or the master's body);
+    /// the paragraphs are not touched. A list style inherits level by level.
+    pub fn inherit(&mut self, parent: &TextBody) {
+        self.anchor = self.anchor.or(parent.anchor);
+        for (side, inherited) in self.insets.iter_mut().zip(parent.insets) {
+            *side = side.or(inherited);
+        }
+        self.wrap = self.wrap.or(parent.wrap);
+        self.autofit = self.autofit.or(parent.autofit);
+        if self.warp.is_none() {
+            self.warp.clone_from(&parent.warp);
+        }
+        self.anchor_center = self.anchor_center.or(parent.anchor_center);
+        self.direction = self.direction.or(parent.direction);
+        self.rotation = self.rotation.or(parent.rotation);
+        self.upright = self.upright.or(parent.upright);
+        self.columns = self.columns.or(parent.columns);
+        self.column_spacing = self.column_spacing.or(parent.column_spacing);
+        self.rtl_columns = self.rtl_columns.or(parent.rtl_columns);
+        self.compat_line_spacing = self.compat_line_spacing.or(parent.compat_line_spacing);
+        self.list_style.inherit(&parent.list_style);
+        if self.raw_scene3d.is_none() {
+            self.raw_scene3d.clone_from(&parent.raw_scene3d);
+        }
+        if self.raw_text3d.is_none() {
+            self.raw_text3d.clone_from(&parent.raw_text3d);
+        }
+    }
+
+    /// The insets with the sides not set taken from DrawingML's defaults.
+    pub fn resolved_insets(&self) -> [f64; 4] {
+        let mut out = TextBody::DEFAULT_INSETS;
+        for (o, side) in out.iter_mut().zip(self.insets) {
+            if let Some(v) = side {
+                *o = v;
+            }
+        }
+        out
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Paragraphs
+
+/// A paragraph's alignment (DrawingML `ST_TextAlignType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+    Justify,
+    /// Justified with kashida elongation for Arabic (`justLow`).
+    JustLow,
+    /// Every line justified, the last one too (`dist`).
+    Distributed,
+}
+
+/// Line spacing, or space before or after a paragraph: a multiple of the line (`lines`, 1 is
+/// single) or points.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Spacing {
+    Lines { value: f64 },
+    Points { value: f64 },
+}
+
+/// A paragraph's bullet. Tagged by `kind`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+pub enum Bullet {
+    /// No bullet (overrides an inherited one).
+    None,
+    /// A character.
+    Char { char: String },
+    /// An automatic number in a DrawingML scheme (`arabicPeriod`, `romanUcPeriod`,
+    /// `alphaLcParenR`, `circleNumDbPlain`…), counting from `startAt` (default 1).
+    AutoNum {
+        scheme: String,
+        #[serde(default = "one_u32", skip_serializing_if = "is_one_u32")]
+        start_at: u32,
+    },
+    /// A picture, by the kit's media id.
+    Picture { media: String },
+}
+
+fn one_u32() -> u32 {
+    1
+}
+
+fn is_one_u32(v: &u32) -> bool {
+    *v == 1
+}
+
+/// How a tab stop aligns the text after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Decimal,
+}
+
+impl TabAlign {
+    fn is_left(&self) -> bool {
+        *self == TabAlign::Left
+    }
+}
+
+/// A tab stop `pos` points from the paragraph's margin.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabStop {
+    pub pos: f64,
+    #[serde(default, skip_serializing_if = "TabAlign::is_left")]
+    pub align: TabAlign,
+}
+
+/// A paragraph's properties (`a:pPr`). Every member is optional: one left out is inherited.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ParaProps {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
+    /// The left and right margins, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_left: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_right: Option<f64>,
+    /// The first line's indent from the left margin, points (negative: hanging).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_spacing: Option<Spacing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space_before: Option<Spacing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space_after: Option<Spacing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet: Option<Bullet>,
+    /// The bullet's font; left out: the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet_font: Option<String>,
+    /// The bullet's colour; left out: the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet_color: Option<Color>,
+    /// The bullet's size as a fraction of the text's; left out: the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet_size: Option<f64>,
+    /// The tab stops; an empty list clears inherited ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<Vec<TabStop>>,
+    /// The distance between default tab stops, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_tab: Option<f64>,
+    /// Right to left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtl: Option<bool>,
+    /// How characters of different sizes line up (`auto`, `t`, `ctr`, `base`, `b`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_align: Option<String>,
+    /// East Asian line breaking rules apply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub east_asian_line_break: Option<bool>,
+    /// A Latin word may break across lines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latin_line_break: Option<bool>,
+    /// Punctuation may hang past the line's end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hanging_punct: Option<bool>,
+}
+
+impl ParaProps {
+    pub fn is_empty(&self) -> bool {
+        *self == ParaProps::default()
+    }
+
+    /// Fills the members not set from `parent`.
+    pub fn inherit(&mut self, parent: &ParaProps) {
+        macro_rules! take {
+            ($($f:ident),*) => { $( if self.$f.is_none() { self.$f.clone_from(&parent.$f); } )* };
+        }
+        take!(
+            align,
+            margin_left,
+            margin_right,
+            indent,
+            line_spacing,
+            space_before,
+            space_after,
+            bullet,
+            bullet_font,
+            bullet_color,
+            bullet_size,
+            tabs,
+            default_tab,
+            rtl,
+            font_align,
+            east_asian_line_break,
+            latin_line_break,
+            hanging_punct
+        );
+    }
+}
+
+/// A paragraph: its properties (written as its own members, as `KitDrawing` writes `align`), its
+/// outline level, its runs, and the properties of its end mark (what an empty paragraph's caret
+/// types with).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Paragraph {
+    #[serde(flatten)]
+    pub props: ParaProps,
+    /// The outline level, 0 to 8.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub level: u8,
+    #[serde(default)]
+    pub runs: Vec<Run>,
+    #[serde(default, skip_serializing_if = "RunProps::is_empty")]
+    pub end_props: RunProps,
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
+
+impl Paragraph {
+    /// One run of `text` without properties; no run when `text` is empty.
+    pub fn plain(text: &str) -> Paragraph {
+        Paragraph { runs: if text.is_empty() { Vec::new() } else { vec![Run::new(text)] }, ..Default::default() }
+    }
+    /// Its characters (a break is `U+000B`).
+    pub fn text(&self) -> String {
+        self.runs.iter().map(Run::content).collect()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.runs.iter().all(|r| r.content().is_empty())
+    }
+    /// The paragraph without its runs (what a kit keeps in a paragraph's register when its runs
+    /// are the marks of a text field).
+    pub fn without_runs(&self) -> Paragraph {
+        Paragraph { runs: Vec::new(), ..self.clone() }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Runs
+
+/// An underline (DrawingML `ST_TextUnderlineType`). Written as `underline` (`true` or `false`,
+/// as `KitDrawing` describes it) and, for a line other than a single one, `underlineStyle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Underline {
+    /// Not underlined (overrides an inherited underline).
+    None,
+    Single,
+    /// Words only, not the spaces between them.
+    Words,
+    Double,
+    Heavy,
+    Dotted,
+    DottedHeavy,
+    Dash,
+    DashHeavy,
+    DashLong,
+    DashLongHeavy,
+    DotDash,
+    DotDashHeavy,
+    DotDotDash,
+    DotDotDashHeavy,
+    Wavy,
+    WavyHeavy,
+    WavyDouble,
+}
+
+impl Underline {
+    pub const ALL: [Underline; 18] = [
+        Underline::None,
+        Underline::Single,
+        Underline::Words,
+        Underline::Double,
+        Underline::Heavy,
+        Underline::Dotted,
+        Underline::DottedHeavy,
+        Underline::Dash,
+        Underline::DashHeavy,
+        Underline::DashLong,
+        Underline::DashLongHeavy,
+        Underline::DotDash,
+        Underline::DotDashHeavy,
+        Underline::DotDotDash,
+        Underline::DotDotDashHeavy,
+        Underline::Wavy,
+        Underline::WavyHeavy,
+        Underline::WavyDouble,
+    ];
+
+    /// Its DrawingML name (`none`, `sng`, `dbl`, `wavyDbl`…); `underlineStyle` writes it for a
+    /// line other than `none` and `sng`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Underline::None => "none",
+            Underline::Single => "sng",
+            Underline::Words => "words",
+            Underline::Double => "dbl",
+            Underline::Heavy => "heavy",
+            Underline::Dotted => "dotted",
+            Underline::DottedHeavy => "dottedHeavy",
+            Underline::Dash => "dash",
+            Underline::DashHeavy => "dashHeavy",
+            Underline::DashLong => "dashLong",
+            Underline::DashLongHeavy => "dashLongHeavy",
+            Underline::DotDash => "dotDash",
+            Underline::DotDashHeavy => "dotDashHeavy",
+            Underline::DotDotDash => "dotDotDash",
+            Underline::DotDotDashHeavy => "dotDotDashHeavy",
+            Underline::Wavy => "wavy",
+            Underline::WavyHeavy => "wavyHeavy",
+            Underline::WavyDouble => "wavyDbl",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Underline> {
+        Underline::ALL.into_iter().find(|u| u.name() == name)
+    }
+
+    /// The words `underlineStyle` takes.
+    pub const STYLES: [&'static str; 16] = [
+        "words",
+        "dbl",
+        "heavy",
+        "dotted",
+        "dottedHeavy",
+        "dash",
+        "dashHeavy",
+        "dashLong",
+        "dashLongHeavy",
+        "dotDash",
+        "dotDashHeavy",
+        "dotDotDash",
+        "dotDotDashHeavy",
+        "wavy",
+        "wavyHeavy",
+        "wavyDbl",
+    ];
+}
+
+/// A line through the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Strike {
+    /// Not struck through (overrides an inherited strike).
+    None,
+    Single,
+    Double,
+}
+
+/// Capitals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Caps {
+    /// As typed (overrides inherited capitals).
+    None,
+    Small,
+    All,
+}
+
+/// What a hyperlink does when clicked (DrawingML `a:hlinkClick`). Tagged by `kind`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Action {
+    /// Opens a web address or a file.
+    Url {
+        url: String,
+    },
+    /// Goes to a slide or page, by the kit's object id.
+    Slide {
+        slide: String,
+    },
+    NextSlide,
+    PreviousSlide,
+    FirstSlide,
+    LastSlide,
+    EndShow,
+    LastViewed,
+    /// Starts a custom show, by name.
+    CustomShow {
+        name: String,
+    },
+    /// Starts a program.
+    Program {
+        path: String,
+    },
+    /// Plays the shape's media.
+    PlayMedia,
+}
+
+/// A hyperlink: its action's members (tagged by `kind`), a tooltip and whether clicking it
+/// highlights it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hyperlink {
+    #[serde(flatten)]
+    pub action: Action,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub highlight_click: bool,
+}
+
+impl Hyperlink {
+    /// A link to `url`.
+    pub fn url(url: &str) -> Hyperlink {
+        Hyperlink { action: Action::Url { url: url.into() }, tooltip: String::new(), highlight_click: false }
+    }
+}
+
+/// A run's properties (`a:rPr`). Every member is optional: one left out is inherited.
+///
+/// The text's paint is written `color` when it is one colour and `fill` otherwise (a gradient, a
+/// picture, a pattern, none); an underline is `underline` and `underlineStyle` ([`Underline`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RunPropsRepr", into = "RunPropsRepr")]
+pub struct RunProps {
+    /// The Latin typeface, or a theme font (`+mj-lt`, `+mn-lt`).
+    pub font: Option<String>,
+    /// The East Asian, complex script and symbol typefaces.
+    pub font_ea: Option<String>,
+    pub font_cs: Option<String>,
+    pub font_sym: Option<String>,
+    /// Points.
+    pub size: Option<f64>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<Underline>,
+    pub underline_color: Option<Color>,
+    pub strike: Option<Strike>,
+    /// The baseline's shift as a fraction of the size (0.3: superscript, -0.25: subscript).
+    pub baseline: Option<f64>,
+    pub caps: Option<Caps>,
+    /// Extra space between characters, points.
+    pub spacing: Option<f64>,
+    /// Kerning from this size up, points (0: at every size).
+    pub kern: Option<f64>,
+    /// The glyphs' paint.
+    pub fill: Option<Fill>,
+    /// The glyphs' outline.
+    pub outline: Option<Line>,
+    pub highlight: Option<Color>,
+    pub link: Option<Hyperlink>,
+    /// A BCP 47 language tag (`en-US`).
+    pub lang: Option<String>,
+    /// The language of the input method the text was typed with, as the file keeps it.
+    pub alt_lang: Option<String>,
+    /// The glyphs' effects; an empty set (`{}`) clears inherited ones.
+    pub effects: Option<Effects>,
+    /// Not proofed.
+    pub no_proof: Option<bool>,
+    /// The file's proofing state: changed since last checked (`dirty`), smart tags checked.
+    pub dirty: Option<bool>,
+    pub smt_clean: Option<bool>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct RunPropsRepr {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_ea: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_cs: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_sym: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bold: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    italic: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    underline: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    underline_style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    underline_color: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strike: Option<Strike>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baseline: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caps: Option<Caps>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spacing: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kern: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fill: Option<Fill>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<Line>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    highlight: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<Hyperlink>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lang: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    alt_lang: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effects: Option<Effects>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    no_proof: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dirty: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smt_clean: Option<bool>,
+}
+
+impl From<RunProps> for RunPropsRepr {
+    fn from(p: RunProps) -> RunPropsRepr {
+        let (underline, underline_style) = match p.underline {
+            None => (None, None),
+            Some(Underline::None) => (Some(false), None),
+            Some(Underline::Single) => (Some(true), None),
+            Some(u) => (Some(true), Some(u.name().to_string())),
+        };
+        let (color, fill) = split_paint(p.fill);
+        RunPropsRepr {
+            font: p.font,
+            font_ea: p.font_ea,
+            font_cs: p.font_cs,
+            font_sym: p.font_sym,
+            size: p.size,
+            bold: p.bold,
+            italic: p.italic,
+            underline,
+            underline_style,
+            underline_color: p.underline_color,
+            strike: p.strike,
+            baseline: p.baseline,
+            caps: p.caps,
+            spacing: p.spacing,
+            kern: p.kern,
+            color,
+            fill,
+            outline: p.outline,
+            highlight: p.highlight,
+            link: p.link,
+            lang: p.lang,
+            alt_lang: p.alt_lang,
+            effects: p.effects,
+            no_proof: p.no_proof,
+            dirty: p.dirty,
+            smt_clean: p.smt_clean,
+        }
+    }
+}
+
+impl TryFrom<RunPropsRepr> for RunProps {
+    type Error = String;
+    fn try_from(r: RunPropsRepr) -> Result<RunProps, String> {
+        let underline = match (r.underline, r.underline_style.as_deref()) {
+            (None, None) => None,
+            (Some(false), None) => Some(Underline::None),
+            (Some(true), None) => Some(Underline::Single),
+            (Some(true), Some(style)) => match Underline::parse(style).filter(|u| !matches!(u, Underline::None | Underline::Single)) {
+                Some(u) => Some(u),
+                None => return Err(format!("`underlineStyle` is one of {}", Underline::STYLES.join(", "))),
+            },
+            (_, Some(_)) => return Err("`underlineStyle` goes with `\"underline\": true`".into()),
+        };
+        Ok(RunProps {
+            font: r.font,
+            font_ea: r.font_ea,
+            font_cs: r.font_cs,
+            font_sym: r.font_sym,
+            size: r.size,
+            bold: r.bold,
+            italic: r.italic,
+            underline,
+            underline_color: r.underline_color,
+            strike: r.strike,
+            baseline: r.baseline,
+            caps: r.caps,
+            spacing: r.spacing,
+            kern: r.kern,
+            fill: join_paint(r.color, r.fill)?,
+            outline: r.outline,
+            highlight: r.highlight,
+            link: r.link,
+            lang: r.lang,
+            alt_lang: r.alt_lang,
+            effects: r.effects,
+            no_proof: r.no_proof,
+            dirty: r.dirty,
+            smt_clean: r.smt_clean,
+        })
+    }
+}
+
+impl RunProps {
+    pub fn is_empty(&self) -> bool {
+        *self == RunProps::default()
+    }
+
+    /// Fills the members not set from `parent`. Effects inherit as one set; the proofing state
+    /// (`dirty`, `smtClean`) is the run's own and does not inherit.
+    pub fn inherit(&mut self, parent: &RunProps) {
+        macro_rules! take {
+            ($($f:ident),*) => { $( if self.$f.is_none() { self.$f.clone_from(&parent.$f); } )* };
+        }
+        take!(
+            font,
+            font_ea,
+            font_cs,
+            font_sym,
+            size,
+            bold,
+            italic,
+            underline,
+            underline_color,
+            strike,
+            baseline,
+            caps,
+            spacing,
+            kern,
+            fill,
+            outline,
+            highlight,
+            link,
+            lang,
+            alt_lang,
+            effects,
+            no_proof
+        );
+    }
+
+    /// The properties as KDM marks: each member written is one mark, under its name, with its
+    /// value as written here ([`RUN_MARKS`]).
+    pub fn to_marks(&self) -> BTreeMap<String, Value> {
+        match serde_json::to_value(self) {
+            Ok(Value::Object(map)) => map.into_iter().collect(),
+            _ => BTreeMap::new(),
+        }
+    }
+
+    /// The properties from a run's marks. Marks that are not run properties (a kit's own, such
+    /// as an anchor) are ignored; a run property's mark whose value does not read fails, naming
+    /// it.
+    pub fn from_marks<'a>(marks: impl IntoIterator<Item = (&'a str, &'a Value)>) -> Result<RunProps, ConvertError> {
+        let map: serde_json::Map<String, Value> =
+            marks.into_iter().filter(|(k, _)| run_mark(k).is_some()).map(|(k, v)| (k.to_string(), v.clone())).collect();
+        match serde_json::from_value::<RunProps>(Value::Object(map.clone())) {
+            Ok(props) => Ok(props),
+            Err(error) => {
+                for (key, value) in &map {
+                    let one: serde_json::Map<String, Value> = std::iter::once((key.clone(), value.clone())).collect();
+                    if let Err(e) = serde_json::from_value::<RunProps>(Value::Object(one)) {
+                        return Err(ConvertError(format!("text mark `{key}`: {e}")));
+                    }
+                }
+                Err(ConvertError(format!("text marks: {error}")))
+            }
+        }
+    }
+}
+
+/// What a run is. A text run is left out of the JSON; the others are `kind`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum RunKind {
+    #[default]
+    Text,
+    /// A line break inside the paragraph (`a:br`); its `text` is empty.
+    Break,
+    /// A field (`a:fld`) of a type (`slidenum`, `datetime1`…); its `text` is its last value.
+    Field { field: String },
+    /// An inline equation; its `text` is the equation's linear form.
+    Math(Box<Math>),
+}
+
+/// A run: its characters, what it is, and its properties (written as its own members, as
+/// `KitDrawing` writes a run's `size` and `bold`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RunRepr", into = "RunRepr")]
+pub struct Run {
+    pub text: String,
+    pub kind: RunKind,
+    pub props: RunProps,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum RunKindWord {
+    Text,
+    Break,
+    Field,
+    Math,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunRepr {
+    #[serde(default)]
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<RunKindWord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    math: Option<Box<Math>>,
+    #[serde(flatten)]
+    props: RunProps,
+}
+
+impl From<Run> for RunRepr {
+    fn from(r: Run) -> RunRepr {
+        let (kind, field, math) = match r.kind {
+            RunKind::Text => (None, None, None),
+            RunKind::Break => (Some(RunKindWord::Break), None, None),
+            RunKind::Field { field } => (Some(RunKindWord::Field), Some(field), None),
+            RunKind::Math(m) => (Some(RunKindWord::Math), None, Some(m)),
+        };
+        RunRepr { text: r.text, kind, field, math, props: r.props }
+    }
+}
+
+impl TryFrom<RunRepr> for Run {
+    type Error = String;
+    fn try_from(r: RunRepr) -> Result<Run, String> {
+        let kind = match (r.kind.unwrap_or(RunKindWord::Text), r.field, r.math) {
+            (RunKindWord::Text, None, None) => RunKind::Text,
+            (RunKindWord::Break, None, None) => RunKind::Break,
+            (RunKindWord::Field, Some(field), None) => RunKind::Field { field },
+            (RunKindWord::Math, None, Some(math)) => RunKind::Math(math),
+            _ => return Err("a run's `field` goes with `\"kind\": \"field\"` and its `math` with `\"kind\": \"math\"`".into()),
+        };
+        Ok(Run { text: r.text, kind, props: r.props })
+    }
+}
+
+impl Run {
+    /// A text run without properties.
+    pub fn new(text: &str) -> Run {
+        Run { text: text.into(), ..Default::default() }
+    }
+    /// A text run with `props`.
+    pub fn with(text: &str, props: RunProps) -> Run {
+        Run { text: text.into(), kind: RunKind::Text, props }
+    }
+    /// A line break.
+    pub fn line_break() -> Run {
+        Run { kind: RunKind::Break, ..Default::default() }
+    }
+    /// The characters the run adds to its paragraph (a break is `U+000B`).
+    pub fn content(&self) -> &str {
+        match self.kind {
+            RunKind::Break => "\u{b}",
+            _ => &self.text,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// List styles
+
+/// One level's paragraph and run defaults.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LevelStyle {
+    #[serde(skip_serializing_if = "ParaProps::is_empty")]
+    pub para: ParaProps,
+    #[serde(skip_serializing_if = "RunProps::is_empty")]
+    pub run: RunProps,
+}
+
+impl LevelStyle {
+    /// Fills the members not set from `parent`.
+    pub fn inherit(&mut self, parent: &LevelStyle) {
+        self.para.inherit(&parent.para);
+        self.run.inherit(&parent.run);
+    }
+}
+
+/// Paragraph and run defaults by outline level (`a:lstStyle`, a master's text styles). Written
+/// as `levels`, an object of the levels set by their number (`{"1": {…}, "3": {…}}`), and
+/// `defaultLevel` (`a:defPPr`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ListStyle {
+    /// Levels 1 to 9 at index 0 to 8; `None`: not set.
+    #[serde(with = "levels", skip_serializing_if = "levels::is_empty")]
+    pub levels: Vec<Option<LevelStyle>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_level: Option<Box<LevelStyle>>,
+}
+
+impl ListStyle {
+    pub fn is_empty(&self) -> bool {
+        self.levels.iter().all(Option::is_none) && self.default_level.is_none()
+    }
+    /// Level `level` (0 to 8).
+    pub fn level(&self, level: u8) -> Option<&LevelStyle> {
+        self.levels.get(usize::from(level)).and_then(Option::as_ref)
+    }
+    /// Sets level `level` (0 to 8; higher is 8).
+    pub fn set(&mut self, level: u8, style: LevelStyle) {
+        let i = usize::from(level).min(8);
+        if self.levels.len() <= i {
+            self.levels.resize(i + 1, None);
+        }
+        if let Some(slot) = self.levels.get_mut(i) {
+            *slot = Some(style);
+        }
+    }
+    /// Fills each level from `parent`'s.
+    pub fn inherit(&mut self, parent: &ListStyle) {
+        for (i, p) in parent.levels.iter().enumerate() {
+            let Some(p) = p else { continue };
+            if self.levels.len() <= i {
+                self.levels.resize(i + 1, None);
+            }
+            if let Some(slot) = self.levels.get_mut(i) {
+                match slot {
+                    Some(own) => own.inherit(p),
+                    None => *slot = Some(p.clone()),
+                }
+            }
+        }
+        match (&mut self.default_level, &parent.default_level) {
+            (Some(own), Some(p)) => own.inherit(p),
+            (own @ None, Some(p)) => *own = Some(p.clone()),
+            _ => {}
+        }
+    }
+}
+
+mod levels {
+    use std::collections::BTreeMap;
+
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::LevelStyle;
+
+    pub fn is_empty(levels: &[Option<LevelStyle>]) -> bool {
+        levels.iter().all(Option::is_none)
+    }
+
+    pub fn serialize<S: Serializer>(levels: &[Option<LevelStyle>], s: S) -> Result<S::Ok, S::Error> {
+        let by_number: BTreeMap<String, &LevelStyle> =
+            levels.iter().enumerate().filter_map(|(i, l)| l.as_ref().map(|l| ((i + 1).to_string(), l))).collect();
+        by_number.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Option<LevelStyle>>, D::Error> {
+        let by_number = BTreeMap::<String, LevelStyle>::deserialize(d)?;
+        let mut out: Vec<Option<LevelStyle>> = Vec::new();
+        for (key, style) in by_number {
+            let Some(index) = key.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).filter(|i| *i < 9) else {
+                return Err(D::Error::custom(format!("a list style's level is \"1\" to \"9\", not \"{key}\"")));
+            };
+            if out.len() <= index {
+                out.resize(index + 1, None);
+            }
+            if let Some(slot) = out.get_mut(index) {
+                *slot = Some(style);
+            }
+        }
+        Ok(out)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Marks
+
+/// How a mark grows when text is typed at a marked range's end (`KitModel` M4c).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Expand {
+    After,
+    Before,
+    Both,
+    None,
+}
+
+impl Expand {
+    pub fn name(self) -> &'static str {
+        match self {
+            Expand::After => "after",
+            Expand::Before => "before",
+            Expand::Both => "both",
+            Expand::None => "none",
+        }
+    }
+}
+
+/// The value a run mark holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkValue {
+    /// `true` or `false`.
+    Bool,
+    /// A number in a unit of `KitModel` M29 (`pt`, `ratio`).
+    Number(&'static str),
+    /// A string (a typeface, a language tag).
+    Text,
+    /// One of these words.
+    Words(&'static [&'static str]),
+    /// A shared type's JSON (`office.Color`).
+    Type(&'static str),
+}
+
+/// A run property as a mark: its name (the member's name in [`RunProps`]' JSON), its value and
+/// how it grows. `shared` marks the ones doc, sheet and slide all declare for their text (doc's
+/// and sheet's body text has no outline, effects or symbol font).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunMark {
+    pub name: &'static str,
+    pub value: MarkValue,
+    pub expand: Expand,
+    pub shared: bool,
+}
+
+const fn mark(name: &'static str, value: MarkValue, shared: bool) -> RunMark {
+    RunMark { name, value, expand: Expand::After, shared }
+}
+
+/// Every run property, as the mark a kit stores it as, in [`RunProps`]' JSON order. A link does
+/// not grow (`none`); every other mark grows after (text typed at its end takes it).
+pub const RUN_MARKS: &[RunMark] = &[
+    mark("font", MarkValue::Text, true),
+    mark("fontEa", MarkValue::Text, true),
+    mark("fontCs", MarkValue::Text, true),
+    mark("fontSym", MarkValue::Text, false),
+    mark("size", MarkValue::Number("pt"), true),
+    mark("bold", MarkValue::Bool, true),
+    mark("italic", MarkValue::Bool, true),
+    mark("underline", MarkValue::Bool, true),
+    mark("underlineStyle", MarkValue::Words(&Underline::STYLES), true),
+    mark("underlineColor", MarkValue::Type("office.Color"), false),
+    mark("strike", MarkValue::Words(&["none", "single", "double"]), true),
+    mark("baseline", MarkValue::Number("ratio"), true),
+    mark("caps", MarkValue::Words(&["none", "small", "all"]), false),
+    mark("spacing", MarkValue::Number("pt"), false),
+    mark("kern", MarkValue::Number("pt"), false),
+    mark("color", MarkValue::Type("office.Color"), true),
+    mark("fill", MarkValue::Type("office.Fill"), false),
+    mark("outline", MarkValue::Type("office.Line"), false),
+    mark("highlight", MarkValue::Type("office.Color"), true),
+    RunMark { name: "link", value: MarkValue::Type("office.Hyperlink"), expand: Expand::None, shared: true },
+    mark("lang", MarkValue::Text, true),
+    mark("altLang", MarkValue::Text, false),
+    mark("effects", MarkValue::Type("office.Effects"), false),
+    mark("noProof", MarkValue::Bool, false),
+    mark("dirty", MarkValue::Bool, false),
+    mark("smtClean", MarkValue::Bool, false),
+];
+
+/// The run mark named `name`.
+pub fn run_mark(name: &str) -> Option<&'static RunMark> {
+    RUN_MARKS.iter().find(|m| m.name == name)
+}
+
+impl RunMark {
+    /// Its definition in a KDM schema's `marks` (`KitModel` M4c, M31): `expand`, and `type` for
+    /// a mark whose value is a shared type.
+    pub fn definition(&self) -> Value {
+        let mut def = serde_json::Map::new();
+        def.insert("expand".into(), Value::from(self.expand.name()));
+        if let MarkValue::Type(name) = self.value {
+            def.insert("type".into(), Value::from(name));
+        }
+        Value::Object(def)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The description
+
+impl From<crate::model::Align> for Align {
+    fn from(a: crate::model::Align) -> Align {
+        match a {
+            crate::model::Align::Left => Align::Left,
+            crate::model::Align::Center => Align::Center,
+            crate::model::Align::Right => Align::Right,
+            crate::model::Align::Justify => Align::Justify,
+        }
+    }
+}
+
+/// The described alignment: `justLow` and `distributed` are described as `justify`.
+impl From<Align> for crate::model::Align {
+    fn from(a: Align) -> crate::model::Align {
+        match a {
+            Align::Left => crate::model::Align::Left,
+            Align::Center => crate::model::Align::Center,
+            Align::Right => crate::model::Align::Right,
+            Align::Justify | Align::JustLow | Align::Distributed => crate::model::Align::Justify,
+        }
+    }
+}
+
+/// A described text body, stored: every frame member set to the value described.
+impl TryFrom<&crate::model::TextBody> for TextBody {
+    type Error = ConvertError;
+    fn try_from(b: &crate::model::TextBody) -> Result<TextBody, ConvertError> {
+        use crate::model;
+        let mut paragraphs = Vec::with_capacity(b.paragraphs.len());
+        for p in &b.paragraphs {
+            let mut runs = Vec::with_capacity(p.runs.len());
+            for r in &p.runs {
+                let props = RunProps {
+                    font: r.font.clone(),
+                    size: r.size,
+                    bold: r.bold,
+                    italic: r.italic,
+                    underline: r.underline.map(|u| if u { Underline::Single } else { Underline::None }),
+                    fill: r.color.as_ref().map(|c| Color::try_from(c).map(Fill::Solid)).transpose()?,
+                    ..Default::default()
+                };
+                runs.push(Run::with(&r.text, props));
+            }
+            paragraphs.push(Paragraph { props: ParaProps { align: p.align.map(Align::from), ..Default::default() }, runs, ..Default::default() });
+        }
+        Ok(TextBody {
+            paragraphs,
+            anchor: Some(match b.anchor {
+                model::TextAnchor::Top => Anchor::Top,
+                model::TextAnchor::Middle => Anchor::Middle,
+                model::TextAnchor::Bottom => Anchor::Bottom,
+            }),
+            insets: b.insets.map(Some),
+            wrap: Some(b.wrap),
+            autofit: Some(match b.autofit {
+                model::Autofit::None => Autofit::None,
+                model::Autofit::Shrink => Autofit::SHRINK,
+                model::Autofit::Resize => Autofit::Resize,
+            }),
+            warp: b.warp.clone(),
+            ..Default::default()
+        })
+    }
+}
+
+/// The stored text body, described: a frame member not set takes DrawingML's default (top,
+/// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed anchor is
+/// described as `top`; a run gives its text (a break as `U+000B`), Latin font, size, bold,
+/// italic, whether it is underlined, and its colour when its paint is one colour that is not
+/// the automatic one. The other members are left out.
+impl TryFrom<&TextBody> for crate::model::TextBody {
+    type Error = ConvertError;
+    fn try_from(b: &TextBody) -> Result<crate::model::TextBody, ConvertError> {
+        use crate::model;
+        let mut paragraphs = Vec::with_capacity(b.paragraphs.len());
+        for p in &b.paragraphs {
+            let mut runs = Vec::with_capacity(p.runs.len());
+            for r in &p.runs {
+                let color = match &r.props.fill {
+                    Some(Fill::Solid(c)) if !c.is_auto() => Some(model::Color::try_from(c)?),
+                    _ => None,
+                };
+                runs.push(model::Run {
+                    text: r.content().to_string(),
+                    font: r.props.font.clone(),
+                    size: r.props.size,
+                    bold: r.props.bold,
+                    italic: r.props.italic,
+                    underline: r.props.underline.map(|u| u != Underline::None),
+                    color,
+                });
+            }
+            paragraphs.push(model::Paragraph { align: p.props.align.map(model::Align::from), runs });
+        }
+        Ok(model::TextBody {
+            paragraphs,
+            anchor: match b.anchor {
+                Some(Anchor::Middle) => model::TextAnchor::Middle,
+                Some(Anchor::Bottom) => model::TextAnchor::Bottom,
+                _ => model::TextAnchor::Top,
+            },
+            insets: b.resolved_insets(),
+            wrap: b.wrap.unwrap_or(true),
+            autofit: match b.autofit {
+                Some(Autofit::Shrink { .. }) => model::Autofit::Shrink,
+                Some(Autofit::Resize) => model::Autofit::Resize,
+                _ => model::Autofit::None,
+            },
+            warp: b.warp.clone(),
+        })
+    }
+}

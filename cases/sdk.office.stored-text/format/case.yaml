@@ -1,0 +1,17 @@
+format: 1
+id: sdk.office.stored-text/format
+feature: sdk.office.stored-text
+intent: >-
+  The text of a shape the Office kits store (frame, paragraphs, runs, list styles, hyperlinks, fields and breaks) is
+  written as the exact JSON its format gives (the drawing description's members first, camel-case keys, no null,
+  points and fractions), reads back equal and refuses malformed values; a described text body reads as the stored
+  one and is written back unchanged; the two convert; and the run marks are exactly the run properties' members.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "stored::text_tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

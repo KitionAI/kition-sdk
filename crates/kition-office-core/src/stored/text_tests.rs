@@ -1,0 +1,515 @@
+//! The stored text of a shape (T12, `office.TextBody`): each value below is written as the JSON
+//! written out by hand next to it (`KitDrawing` DR8 where it names a member, `KitModel` M28 and
+//! M29 elsewhere), and that JSON reads back as the same value; a described text body reads as the
+//! stored type and is written back unchanged; the run marks are the run properties' members.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use super::*;
+use crate::model;
+
+/// `value` is written as exactly `json`, and `json` reads back as `value`.
+#[track_caller]
+fn same<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
+    let written = serde_json::to_string(value).unwrap();
+    assert_eq!(written, json);
+    assert!(!written.contains("null"), "M28(d): no null in {written}");
+    let read: T = serde_json::from_str(json).unwrap();
+    assert_eq!(&read, value);
+}
+
+/// What `drawing.describe` writes of `described` reads as the stored type and is written back
+/// unchanged (as JSON values: key order aside).
+#[track_caller]
+fn described_reads_as_stored<D: Serialize>(described: &D) {
+    let json = serde_json::to_string(described).unwrap();
+    let stored: TextBody = serde_json::from_str(&json).unwrap();
+    let back = serde_json::to_string(&stored).unwrap();
+    assert!(!back.contains("null"), "M28(d): no null in {back}");
+    let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    assert_eq!(read(&back), read(&json), "{back} is not {json}");
+}
+
+fn black() -> Color {
+    Color::rgb(Rgb(0, 0, 0))
+}
+
+fn two_stops() -> Vec<GradientStop> {
+    vec![GradientStop { pos: 0.0, color: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)) }, GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Accent1) }]
+}
+
+/// A body of two paragraphs with mixed runs: the example of `KitDrawing` section 10.8.
+pub(super) fn two_paragraphs() -> TextBody {
+    TextBody {
+        paragraphs: vec![
+            Paragraph {
+                props: ParaProps {
+                    align: Some(Align::Left),
+                    margin_left: Some(18.0),
+                    indent: Some(-18.0),
+                    line_spacing: Some(Spacing::Lines { value: 1.2 }),
+                    space_after: Some(Spacing::Points { value: 6.0 }),
+                    bullet: Some(Bullet::Char { char: "•".into() }),
+                    ..Default::default()
+                },
+                runs: vec![
+                    Run::with(
+                        "Revenue ",
+                        RunProps {
+                            size: Some(18.0),
+                            bold: Some(true),
+                            fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))),
+                            ..Default::default()
+                        },
+                    ),
+                    Run::with(
+                        "up 12%",
+                        RunProps {
+                            size: Some(18.0),
+                            italic: Some(true),
+                            underline: Some(Underline::Double),
+                            fill: Some(Fill::Gradient(Gradient::linear(two_stops(), 90.0))),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                end_props: RunProps { size: Some(18.0), ..Default::default() },
+                ..Default::default()
+            },
+            Paragraph {
+                props: ParaProps { align: Some(Align::Center), ..Default::default() },
+                level: 1,
+                runs: vec![
+                    Run { text: "3".into(), kind: RunKind::Field { field: "slidenum".into() }, props: RunProps::default() },
+                    Run::line_break(),
+                    Run::with(
+                        "Q3",
+                        RunProps {
+                            link: Some(Hyperlink { tooltip: "Kition".into(), ..Hyperlink::url("https://kition.ai") }),
+                            lang: Some("en-US".into()),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                ..Default::default()
+            },
+        ],
+        anchor: Some(Anchor::Middle),
+        insets: [Some(7.2), None, Some(7.2), None],
+        wrap: Some(true),
+        autofit: Some(Autofit::Shrink { font_scale: 0.9, line_reduction: 0.1 }),
+        warp: Some(Warp { preset: "textArchUp".into(), adjust: BTreeMap::from([("adj".to_string(), 10_800_000.0)]) }),
+        direction: Some(TextDirection::EaVertical),
+        columns: Some(2),
+        column_spacing: Some(9.0),
+        ..Default::default()
+    }
+}
+
+pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","size":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","size":18.0,"italic":true,"underline":true,"underlineStyle":"dbl","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"size":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"anchor":"middle","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eaVertical","columns":2,"columnSpacing":9.0}"##;
+
+#[test]
+fn t12_text_bodies() {
+    same(&TextBody::default(), r#"{"paragraphs":[]}"#);
+    same(&TextBody::plain("a\nb"), r#"{"paragraphs":[{"runs":[{"text":"a"}]},{"runs":[{"text":"b"}]}]}"#);
+    same(&TextBody::plain(""), r#"{"paragraphs":[{"runs":[]}]}"#);
+    same(&two_paragraphs(), TWO_PARAGRAPHS);
+    assert_eq!(two_paragraphs().text(), "Revenue up 12%\n3\u{b}Q3");
+    // All four insets are an array; a shrink without a scale or a reduction is the word alone.
+    same(
+        &TextBody {
+            anchor: Some(Anchor::Top),
+            insets: [Some(7.2), Some(3.6), Some(7.2), Some(3.6)],
+            wrap: Some(true),
+            autofit: Some(Autofit::SHRINK),
+            ..Default::default()
+        },
+        r#"{"paragraphs":[],"anchor":"top","insets":[7.2,3.6,7.2,3.6],"wrap":true,"autofit":"shrink"}"#,
+    );
+    let mut list_style = ListStyle::default();
+    list_style.set(
+        0,
+        LevelStyle {
+            para: ParaProps {
+                align: Some(Align::Left),
+                bullet: Some(Bullet::AutoNum { scheme: "arabicPeriod".into(), start_at: 3 }),
+                ..Default::default()
+            },
+            run: RunProps { size: Some(28.0), ..Default::default() },
+        },
+    );
+    list_style.set(2, LevelStyle { run: RunProps { bold: Some(true), ..Default::default() }, ..Default::default() });
+    list_style.default_level =
+        Some(Box::new(LevelStyle { run: RunProps { lang: Some("en-US".into()), ..Default::default() }, ..Default::default() }));
+    same(
+        &TextBody {
+            wrap: Some(false),
+            autofit: Some(Autofit::Resize),
+            anchor_center: Some(true),
+            direction: Some(TextDirection::Vertical270),
+            rotation: Some(90.0),
+            upright: Some(true),
+            columns: Some(2),
+            column_spacing: Some(9.0),
+            rtl_columns: Some(false),
+            compat_line_spacing: Some(true),
+            list_style,
+            raw_scene3d: Some("<a:scene3d/>".into()),
+            raw_text3d: Some("<a:flatTx/>".into()),
+            ..Default::default()
+        },
+        r#"{"paragraphs":[],"wrap":false,"autofit":"resize","anchorCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"autoNum","scheme":"arabicPeriod","startAt":3}},"run":{"size":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
+    );
+    for d in [
+        TextDirection::Horizontal,
+        TextDirection::Vertical,
+        TextDirection::Vertical270,
+        TextDirection::Stacked,
+        TextDirection::StackedRtl,
+        TextDirection::EaVertical,
+        TextDirection::MongolianVertical,
+    ] {
+        let name = serde_json::to_string(&d).unwrap();
+        assert_eq!(serde_json::from_str::<TextDirection>(&name).unwrap(), d);
+    }
+    assert_eq!(serde_json::to_string(&Anchor::Distributed).unwrap(), r#""distributed""#);
+}
+
+#[test]
+fn t12_paragraphs() {
+    same(&Paragraph::default(), r#"{"runs":[]}"#);
+    same(
+        &Paragraph {
+            props: ParaProps {
+                align: Some(Align::JustLow),
+                margin_left: Some(36.0),
+                margin_right: Some(0.0),
+                indent: Some(-18.0),
+                line_spacing: Some(Spacing::Lines { value: 1.0 }),
+                space_before: Some(Spacing::Points { value: 12.0 }),
+                space_after: Some(Spacing::Lines { value: 0.5 }),
+                bullet: Some(Bullet::Picture { media: "4".into() }),
+                bullet_font: Some("Wingdings".into()),
+                bullet_color: Some(Color::theme(SchemeSlot::Accent1)),
+                bullet_size: Some(0.8),
+                tabs: Some(vec![TabStop { pos: 72.0, align: TabAlign::Left }, TabStop { pos: 144.0, align: TabAlign::Decimal }]),
+                default_tab: Some(36.0),
+                rtl: Some(true),
+                font_align: Some("base".into()),
+                east_asian_line_break: Some(false),
+                latin_line_break: Some(true),
+                hanging_punct: Some(true),
+            },
+            ..Default::default()
+        },
+        r#"{"align":"justLow","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.0},"spaceBefore":{"kind":"points","value":12.0},"spaceAfter":{"kind":"lines","value":0.5},"bullet":{"kind":"picture","media":"4"},"bulletFont":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"base","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
+    );
+    same(&Bullet::None, r#"{"kind":"none"}"#);
+    same(&Bullet::AutoNum { scheme: "romanUcPeriod".into(), start_at: 1 }, r#"{"kind":"autoNum","scheme":"romanUcPeriod"}"#);
+    same(&ParaProps { tabs: Some(Vec::new()), ..Default::default() }, r#"{"tabs":[]}"#);
+    let p = Paragraph { level: 2, runs: vec![Run::new("x")], ..Default::default() };
+    same(&p.without_runs(), r#"{"level":2,"runs":[]}"#);
+}
+
+#[test]
+fn t12_runs() {
+    same(&Run::new("Q3"), r#"{"text":"Q3"}"#);
+    same(&Run::line_break(), r#"{"text":"","kind":"break"}"#);
+    let math = Run { text: "x^2".into(), kind: RunKind::Math(Box::default()), props: RunProps::default() };
+    let math_json = format!(r#"{{"text":"x^2","kind":"math","math":{}}}"#, serde_json::to_string(&crate::math::Math::default()).unwrap());
+    assert_eq!(serde_json::to_string(&math).unwrap(), math_json);
+    assert_eq!(serde_json::from_str::<Run>(&math_json).unwrap(), math);
+    let all = RunProps {
+        font: Some("Inter".into()),
+        font_ea: Some("Noto Sans SC".into()),
+        font_cs: Some("Noto Naskh Arabic".into()),
+        font_sym: Some("Wingdings".into()),
+        size: Some(12.5),
+        bold: Some(true),
+        italic: Some(false),
+        underline: Some(Underline::Wavy),
+        underline_color: Some(Color::theme(SchemeSlot::Accent2)),
+        strike: Some(Strike::Double),
+        baseline: Some(0.3),
+        caps: Some(Caps::Small),
+        spacing: Some(1.5),
+        kern: Some(12.0),
+        fill: Some(Fill::None),
+        outline: Some(Line::solid(black(), 0.5)),
+        highlight: Some(Color::rgb(Rgb(0xFF, 0xFF, 0))),
+        link: Some(Hyperlink { action: Action::Slide { slide: "s-3".into() }, tooltip: String::new(), highlight_click: true }),
+        lang: Some("zh-CN".into()),
+        alt_lang: Some("en-US".into()),
+        effects: Some(Effects { glow: Some(Glow { color: Color::theme(SchemeSlot::Accent1).with_alpha(0.6), size: 5.0 }), ..Default::default() }),
+        no_proof: Some(true),
+        dirty: Some(false),
+        smt_clean: Some(false),
+    };
+    same(
+        &all,
+        r##"{"font":"Inter","fontEa":"Noto Sans SC","fontCs":"Noto Naskh Arabic","fontSym":"Wingdings","size":12.5,"bold":true,"italic":false,"underline":true,"underlineStyle":"wavy","underlineColor":{"theme":"accent2"},"strike":"double","baseline":0.3,"caps":"small","spacing":1.5,"kern":12.0,"fill":{"none":true},"outline":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"s-3","highlightClick":true},"lang":"zh-CN","altLang":"en-US","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"noProof":true,"dirty":false,"smtClean":false}"##,
+    );
+    // An underline: `false` overrides an inherited one; a single line is `true` alone.
+    same(&RunProps { underline: Some(Underline::None), ..Default::default() }, r#"{"underline":false}"#);
+    same(&RunProps { underline: Some(Underline::Single), ..Default::default() }, r#"{"underline":true}"#);
+    same(&RunProps { effects: Some(Effects::default()), ..Default::default() }, r#"{"effects":{}}"#);
+    for u in Underline::ALL {
+        assert_eq!(Underline::parse(u.name()), Some(u));
+        let props = RunProps { underline: Some(u), ..Default::default() };
+        assert_eq!(serde_json::from_str::<RunProps>(&serde_json::to_string(&props).unwrap()).unwrap(), props);
+    }
+    for (action, json) in [
+        (Action::NextSlide, r#"{"kind":"nextSlide"}"#),
+        (Action::EndShow, r#"{"kind":"endShow"}"#),
+        (Action::CustomShow { name: "Short".into() }, r#"{"kind":"customShow","name":"Short"}"#),
+        (Action::Program { path: "calc.exe".into() }, r#"{"kind":"program","path":"calc.exe"}"#),
+        (Action::PlayMedia, r#"{"kind":"playMedia"}"#),
+    ] {
+        same(&Hyperlink { action, tooltip: String::new(), highlight_click: false }, json);
+    }
+    assert_eq!(quant::text_points(12.345), 12.35);
+    assert_eq!(quant::text_points_units(18.0), 1800);
+}
+
+#[test]
+fn t12_malformed_text_is_refused() {
+    for bad in [
+        r#"{"underlineStyle":"dbl"}"#,
+        r#"{"underline":false,"underlineStyle":"dbl"}"#,
+        r#"{"underline":true,"underlineStyle":"sng"}"#,
+        r#"{"underline":true,"underlineStyle":"none"}"#,
+        r#"{"underline":"dbl"}"#,
+        r##"{"color":{"rgb":"#000000"},"fill":{"none":true}}"##,
+        r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
+        r#"{"strike":true}"#,
+        r#"{"caps":"smallCaps"}"#,
+        r#"{"link":{"url":"https://kition.ai"}}"#,
+    ] {
+        assert!(serde_json::from_str::<RunProps>(bad).is_err(), "{bad}");
+    }
+    for bad in
+        [r#"{"text":"x","field":"slidenum"}"#, r#"{"text":"x","kind":"field"}"#, r#"{"text":"x","kind":"math"}"#, r#"{"text":"x","kind":"picture"}"#]
+    {
+        assert!(serde_json::from_str::<Run>(bad).is_err(), "{bad}");
+    }
+    for bad in [
+        r#"{"paragraphs":[],"fontScale":0.9}"#,
+        r#"{"paragraphs":[],"autofit":"resize","lineReduction":0.1}"#,
+        r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#,
+        r#"{"paragraphs":[],"insets":{}}"#,
+        r#"{"paragraphs":[],"insets":{"inside":2}}"#,
+        r#"{"paragraphs":[],"anchor":"ctr"}"#,
+        r#"{"paragraphs":[],"autofit":"shape"}"#,
+        r#"{"paragraphs":[],"listStyle":{"levels":{"10":{}}}}"#,
+        r#"{"paragraphs":[{"lineSpacing":{"kind":"pct","v":1.0},"runs":[]}]}"#,
+    ] {
+        assert!(serde_json::from_str::<TextBody>(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn t12_members_left_out_read_as_their_defaults() {
+    assert_eq!(serde_json::from_str::<TextBody>("{}").unwrap(), TextBody::default());
+    assert_eq!(serde_json::from_str::<Paragraph>("{}").unwrap(), Paragraph::default());
+    assert_eq!(serde_json::from_str::<Run>("{}").unwrap(), Run::default());
+    assert_eq!(serde_json::from_str::<RunProps>("{}").unwrap(), RunProps::default());
+    assert_eq!(serde_json::from_str::<ListStyle>("{}").unwrap(), ListStyle::default());
+    assert_eq!(serde_json::from_str::<Run>(r#"{"text":"a","kind":"text"}"#).unwrap(), Run::new("a"));
+    assert_eq!(serde_json::from_str::<TabStop>(r#"{"pos":10}"#).unwrap(), TabStop { pos: 10.0, align: TabAlign::Left });
+    let body: TextBody = serde_json::from_str(r#"{"autofit":"shrink","fontScale":0.8}"#).unwrap();
+    assert_eq!(body.autofit, Some(Autofit::Shrink { font_scale: 0.8, line_reduction: 0.0 }));
+    assert_eq!(body.resolved_insets(), TextBody::DEFAULT_INSETS);
+}
+
+#[test]
+fn t12_frames_paragraphs_and_runs_inherit() {
+    let master = TextBody {
+        anchor: Some(Anchor::Bottom),
+        insets: [Some(1.0), Some(2.0), Some(3.0), Some(4.0)],
+        wrap: Some(true),
+        raw_scene3d: Some("<a:scene3d/>".into()),
+        ..Default::default()
+    };
+    let mut own = TextBody { insets: [None, Some(9.0), None, None], paragraphs: vec![Paragraph::plain("x")], ..Default::default() };
+    own.inherit(&master);
+    assert_eq!((own.anchor, own.insets, own.wrap), (Some(Anchor::Bottom), [Some(1.0), Some(9.0), Some(3.0), Some(4.0)], Some(true)));
+    assert_eq!(own.raw_scene3d.as_deref(), Some("<a:scene3d/>"));
+    assert_eq!(own.paragraphs, vec![Paragraph::plain("x")], "paragraphs are not inherited");
+    assert!(own.frame().paragraphs.is_empty());
+    let mut run = RunProps { bold: Some(true), dirty: Some(true), ..Default::default() };
+    run.inherit(&RunProps { bold: Some(false), size: Some(18.0), smt_clean: Some(true), ..Default::default() });
+    assert_eq!(run, RunProps { bold: Some(true), size: Some(18.0), dirty: Some(true), ..Default::default() });
+    let mut para = ParaProps { indent: Some(0.0), ..Default::default() };
+    para.inherit(&ParaProps { indent: Some(-18.0), margin_left: Some(18.0), ..Default::default() });
+    assert_eq!((para.indent, para.margin_left), (Some(0.0), Some(18.0)));
+}
+
+#[test]
+fn t12_run_marks_are_the_run_properties() {
+    // Every member a run's properties write is a mark of the same name, and every mark is one.
+    let all: RunProps = serde_json::from_str(
+        r##"{"font":"a","fontEa":"a","fontCs":"a","fontSym":"a","size":1,"bold":true,"italic":true,"underline":true,"underlineStyle":"dbl","underlineColor":{"theme":"tx1"},"strike":"single","baseline":0.3,"caps":"all","spacing":1,"kern":1,"fill":{"none":true},"outline":{"none":true},"highlight":{"theme":"tx1"},"link":{"kind":"url","url":"u"},"lang":"en","altLang":"en","effects":{},"noProof":true,"dirty":true,"smtClean":true}"##,
+    )
+    .unwrap();
+    let mut written: BTreeSet<String> = all.to_marks().into_keys().collect();
+    written.insert("color".into());
+    let marks: BTreeSet<String> = RUN_MARKS.iter().map(|m| m.name.to_string()).collect();
+    assert_eq!(written, marks);
+    assert_eq!(RUN_MARKS.len(), marks.len(), "one entry per mark");
+    // The marks doc, sheet and slide all declare (plan 2026-12-05, section 3, and the underline's
+    // style).
+    let shared: Vec<&str> = RUN_MARKS.iter().filter(|m| m.shared).map(|m| m.name).collect();
+    assert_eq!(
+        shared,
+        [
+            "font",
+            "fontEa",
+            "fontCs",
+            "size",
+            "bold",
+            "italic",
+            "underline",
+            "underlineStyle",
+            "strike",
+            "baseline",
+            "color",
+            "highlight",
+            "link",
+            "lang"
+        ]
+    );
+    assert_eq!(run_mark("color").unwrap().definition(), serde_json::json!({ "expand": "after", "type": "office.Color" }));
+    assert_eq!(run_mark("link").unwrap().definition(), serde_json::json!({ "expand": "none", "type": "office.Hyperlink" }));
+    assert_eq!(run_mark("bold").unwrap().definition(), serde_json::json!({ "expand": "after" }));
+    assert_eq!(run_mark("size").unwrap().value, MarkValue::Number("pt"));
+    assert!(run_mark("seg").is_none());
+    // Properties to marks and back; a kit's own marks are ignored; a mark that does not read is
+    // refused, by name.
+    let props = RunProps {
+        bold: Some(true),
+        size: Some(18.0),
+        underline: Some(Underline::Double),
+        fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))),
+        link: Some(Hyperlink::url("https://kition.ai")),
+        ..Default::default()
+    };
+    let marks = props.to_marks();
+    assert_eq!(
+        serde_json::to_value(&marks).unwrap(),
+        serde_json::json!({ "bold": true, "color": { "theme": "accent1" }, "link": { "kind": "url", "url": "https://kition.ai" }, "size": 18.0, "underline": true, "underlineStyle": "dbl" })
+    );
+    let mut with_own = marks.clone();
+    with_own.insert("seg".into(), serde_json::json!(1));
+    assert_eq!(RunProps::from_marks(with_own.iter().map(|(k, v)| (k.as_str(), v))).unwrap(), props);
+    let bad = BTreeMap::from([("bold".to_string(), serde_json::json!(true)), ("size".to_string(), serde_json::json!("big"))]);
+    let error = RunProps::from_marks(bad.iter().map(|(k, v)| (k.as_str(), v))).unwrap_err();
+    assert!(error.0.contains("`size`"), "{error}");
+}
+
+#[test]
+fn t12_described_text_reads_as_stored_text_unchanged() {
+    described_reads_as_stored(&model::TextBody::default());
+    described_reads_as_stored(&model::TextBody::plain("one\ntwo"));
+    let accent = model::Color { mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
+    let full = model::TextBody {
+        paragraphs: vec![
+            model::Paragraph {
+                align: Some(model::Align::Center),
+                runs: vec![
+                    model::Run { text: "Q3".into(), size: Some(18.0), bold: Some(true), ..Default::default() },
+                    model::Run {
+                        text: " up".into(),
+                        font: Some("Inter".into()),
+                        italic: Some(false),
+                        underline: Some(true),
+                        color: Some(accent),
+                        ..Default::default()
+                    },
+                ],
+            },
+            model::Paragraph { align: None, runs: vec![model::Run { text: "x".into(), underline: Some(false), ..Default::default() }] },
+        ],
+        anchor: model::TextAnchor::Bottom,
+        insets: [0.0, 1.5, 0.0, 1.5],
+        wrap: false,
+        autofit: model::Autofit::Shrink,
+        warp: Some(Warp { preset: "textWave1".into(), adjust: BTreeMap::from([("adj1".to_string(), 12500.0)]) }),
+    };
+    described_reads_as_stored(&full);
+    // The example of `KitDrawing` DR1, as `drawing.describe` writes it.
+    let example: model::DrawingObject = serde_json::from_value(serde_json::json!({
+        "frame": { "x": 72, "y": 144, "w": 216, "h": 108 },
+        "geometry": { "preset": "ellipse", "adjust": {} },
+        "text": {
+            "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "size": 18, "bold": true }] }],
+            "anchor": "middle",
+            "insets": [7.2, 3.6, 7.2, 3.6]
+        }
+    }))
+    .unwrap();
+    described_reads_as_stored(&example.text.unwrap());
+}
+
+#[test]
+fn t12_model_text_converts_both_ways() {
+    let described = model::TextBody {
+        paragraphs: vec![model::Paragraph {
+            align: Some(model::Align::Right),
+            runs: vec![model::Run {
+                text: "Q3".into(),
+                font: Some("Inter".into()),
+                size: Some(18.0),
+                bold: Some(true),
+                italic: Some(true),
+                underline: Some(true),
+                color: Some(model::Color::theme("accent2")),
+            }],
+        }],
+        anchor: model::TextAnchor::Middle,
+        insets: [1.0, 2.0, 3.0, 4.0],
+        wrap: false,
+        autofit: model::Autofit::Resize,
+        warp: None,
+    };
+    let stored = TextBody::try_from(&described).unwrap();
+    assert_eq!(stored.paragraphs[0].runs[0].props.fill, Some(Fill::Solid(Color::theme(SchemeSlot::Accent2))));
+    assert_eq!(stored.paragraphs[0].runs[0].props.underline, Some(Underline::Single));
+    assert_eq!((stored.anchor, stored.insets, stored.wrap), (Some(Anchor::Middle), [Some(1.0), Some(2.0), Some(3.0), Some(4.0)], Some(false)));
+    assert_eq!(model::TextBody::try_from(&stored).unwrap(), described);
+    // Described from the stored text: defaults for what is not set, a break as U+000B, what the
+    // description has no word for left out.
+    let described = model::TextBody::try_from(&two_paragraphs()).unwrap();
+    assert_eq!((described.anchor, described.insets, described.wrap), (model::TextAnchor::Middle, [7.2, 3.6, 7.2, 3.6], true));
+    assert_eq!(described.autofit, model::Autofit::Shrink);
+    assert_eq!(described.text(), "Revenue up 12%\n3\u{b}Q3");
+    let up = &described.paragraphs[0].runs[1];
+    assert_eq!((up.underline, up.italic, up.color.as_ref()), (Some(true), Some(true), None), "a gradient paint has no described colour");
+    assert_eq!(described.paragraphs[0].runs[0].color, Some(model::Color::theme("accent1")));
+    let auto = TextBody {
+        paragraphs: vec![Paragraph {
+            props: ParaProps { align: Some(Align::Distributed), ..Default::default() },
+            runs: vec![Run::with("a", RunProps { fill: Some(Fill::Solid(Color::auto())), underline: Some(Underline::None), ..Default::default() })],
+            ..Default::default()
+        }],
+        anchor: Some(Anchor::Justified),
+        ..Default::default()
+    };
+    let described = model::TextBody::try_from(&auto).unwrap();
+    assert_eq!(described.paragraphs[0].align, Some(model::Align::Justify));
+    assert_eq!(described.anchor, model::TextAnchor::Top);
+    assert_eq!((described.paragraphs[0].runs[0].color.as_ref(), described.paragraphs[0].runs[0].underline), (None, Some(false)));
+    assert!(
+        TextBody::try_from(&model::TextBody {
+            paragraphs: vec![model::Paragraph {
+                align: None,
+                runs: vec![model::Run { color: Some(model::Color::theme("accent9")), ..Default::default() }]
+            }],
+            ..Default::default()
+        })
+        .is_err()
+    );
+}

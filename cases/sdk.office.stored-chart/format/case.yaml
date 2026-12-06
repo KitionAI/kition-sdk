@@ -1,0 +1,17 @@
+format: 1
+id: sdk.office.stored-chart/format
+feature: sdk.office.stored-chart
+intent: >-
+  A chart the Office kits store is written as the exact JSON its format gives (the drawing description's members
+  first, inline values with null only for a missing point, or workbook references `{"ref": ...}`), reads back equal
+  and refuses malformed values; every described chart reads as the stored chart and is written back unchanged; the
+  two convert, and a chart of references is described with the values its cells hold.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "stored::chart_tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"
