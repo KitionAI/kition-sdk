@@ -1,0 +1,19 @@
+format: 1
+id: sdk.agent.kit-guide/package-keeps-agent-files
+feature: sdk.agent.kit-guide
+intent: >-
+  A kit's agent/guide.md and agent/checks.json (KHP K17) travel with it beside kit.json: the
+  headless npm package holds them (and an Agent-ready kit without its check catalogue is refused),
+  and kition kit add, kit pack and the add of a packed archive keep them, so kition mcp serves the
+  store's kit with its start section in the instructions.
+layer: gate
+source: { kind: synthetic, from: tools/kit-npm.test.mjs and crates/kition-cli/tests/kits.rs, license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/kit-npm.test.mjs, -t, agent/guide.md]
+  - cargo-test: { package: kition-cli, test: kits, filter: add_and_pack_keep_the_kits_agent_files_and_mcp_serves_them }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"
+timeout_s: 120

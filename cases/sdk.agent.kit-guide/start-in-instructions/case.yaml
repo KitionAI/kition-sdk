@@ -1,0 +1,21 @@
+format: 1
+id: sdk.agent.kit-guide/start-in-instructions
+feature: sdk.agent.kit-guide
+intent: >-
+  An agent that uses a kit through kition mcp reads the kit's start section (the text between the
+  agent-start markers of its agent/guide.md) in the initialize instructions, under a heading naming
+  the kit and its tools, before it plans, and can read the whole guide and check catalogue as
+  khp://kits/<id>/agent/ resources: for an installed kit, for a development build whose kit.json is
+  in its kit repository, and with the unified tools. A section above 8,000 characters is left out
+  for a pointer to the guide, so many kits cannot flood the prompt.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kits/tests/agent_guide.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: agent_guide }
+  - cargo-test: { package: kition-kits, filter: instructions_carry_each_kits_start_section_within_the_limit }
+  - cargo-test: { package: kition-kits, filter: the_start_section_is_the_text_between_its_marker_lines }
+  - cargo-test: { package: kition-kits, filter: the_agent_files_beside_a_manifest_come_with_its_kit }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

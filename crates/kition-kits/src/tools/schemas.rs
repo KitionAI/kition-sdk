@@ -24,6 +24,8 @@ static GENERIC: KitDefinition = KitDefinition {
     protocol: None,
     version: "<version>",
     manifest: "{}",
+    guide: None,
+    checks: None,
     outline: None,
     agent: KitAgent {
         prefix: "<prefix>",
