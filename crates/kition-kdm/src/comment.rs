@@ -68,6 +68,32 @@ pub struct CommentAnchor {
 }
 
 impl CommentAnchor {
+    /// The definition of `kdm.CommentAnchor` (`KitCommon` CM-C3, `KitModel` M23, M31), in the
+    /// description language a schema's members use ([`crate::conformance`]).
+    pub fn definition() -> Value {
+        let text = |description: &str| serde_json::json!({ "kind": "string", "optional": true, "description": description });
+        serde_json::json!({
+            "description": "Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.",
+            "members": {
+                "ids": { "items": { "kind": "string" }, "optional": true, "description": "The commented objects, by id." },
+                "field": text("The field of the first object, when the anchor is inside one."),
+                "range": {
+                    "optional": true,
+                    "description": "A range `[start, end)` of characters in a text field when the thread was made, or of cells.",
+                    "members": { "start": { "kind": "integer", "minimum": 0 }, "end": { "kind": "integer", "minimum": 0 } }
+                },
+                "point": {
+                    "optional": true,
+                    "description": "A point in document units, relative to the object or the page.",
+                    "members": { "x": { "kind": "number" }, "y": { "kind": "number" } }
+                },
+                "page": text("The page, slide, sheet or artboard, by id."),
+                "quote": text("The text the range held when the thread was made."),
+                "label": text("A short name of the place (`B4`, `Slide 3`).")
+            }
+        })
+    }
+
     /// An anchor on a whole object.
     pub fn object(id: &ObjectId) -> Self {
         Self { ids: vec![id.as_str().to_owned()], ..Self::default() }

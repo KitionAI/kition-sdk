@@ -49,6 +49,27 @@ pub struct Link {
 }
 
 impl Link {
+    /// The definition of `kdm.Link` (`KitLinks` LR-S1, `KitModel` M31), in the description
+    /// language a schema's members use ([`crate::conformance`]).
+    pub fn definition() -> Value {
+        serde_json::json!({
+            "description": "A stored link to another document or a web address (KitLinks LR-S1).",
+            "members": {
+                "kind": { "values": ["link", "embed", "card", "media"], "description": "How the target is shown: a link, an embedded view, a card, or media." },
+                "target": {
+                    "description": "What the link names: a path, a name, a document id, a web address.",
+                    "members": {
+                        "path": { "kind": "string", "optional": true, "description": "A path relative to the linking document." },
+                        "name": { "kind": "string", "optional": true, "description": "The target's name, to find it again when the path no longer resolves." },
+                        "docId": { "kind": "string", "optional": true, "description": "The target document's id." },
+                        "url": { "kind": "string", "optional": true, "description": "A web address." }
+                    }
+                },
+                "view": { "kind": "object", "optional": true, "description": "What part of the target is shown, in the target kit's terms (`{\"slide\": \"s-3\"}`)." }
+            }
+        })
+    }
+
     /// A link of `kind` to the file at `path`.
     pub fn to_path(kind: LinkKind, path: &str) -> Link {
         Link { kind, target: LinkTarget { path: Some(path.into()), ..LinkTarget::default() }, view: Map::new() }

@@ -1,0 +1,16 @@
+format: 1
+id: sdk.office.shared-type-definitions/format-page
+feature: sdk.office.shared-type-definitions
+intent: >-
+  A kit's format page is generated from its schema (object types, fields, described values, marks, the shared types
+  it names, what is undescribed) between markers that keep the hand-written sections, running it again changes
+  nothing, and the shared types reference page is the one schemas/shared-types.json makes.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/format-page.test.mjs] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

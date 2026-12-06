@@ -6,7 +6,7 @@ import { canonicalText, formatNumber } from '../src/canonical'
 import { KdmError } from '../src/errors'
 import { newDocId, newObjectId, uuidFromBytes, uuidToBytes } from '../src/ids'
 import { agent, decodeOrigin, encodeOrigin, person, system, type OriginKind } from '../src/origin'
-import { checkValue, parseSchema, undescribed } from '../src/schema'
+import { checkValue, isSharedTypeName, parseSchema, undescribed } from '../src/schema'
 
 const testSchema = () =>
   parseSchema(readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8'))
@@ -281,6 +281,40 @@ describe('mark descriptions', () => {
       { size: { unit: 'pt' } },
       { size: { expand: 'after', colour: 'red' } },
       { size: { expand: 'after', minimum: 2, maximum: 1 } },
+    ]) {
+      expect(() => parseSchema(schema(bad)), JSON.stringify(bad)).toThrow(KdmError)
+    }
+  })
+})
+
+describe('the description language', () => {
+  const schema = (member: object) => ({ kdm: 1, kit: 'kit.t', schemaVersion: 1, root: 'A', types: { A: { fields: { v: { kind: 'json', members: { m: member } } } } } })
+  it('reads kinds, constants, forms, nested members, items, tuples, alternatives and variants (M31)', () => {
+    const member = {
+      kind: 'object',
+      tag: 'kind',
+      members: { width: { unit: 'pt', optional: true }, '*': { kind: 'any' } },
+      variants: { '*': {}, dash: { members: { pattern: { items: { kind: 'number', nullable: true } } } }, pair: { members: { at: { tuple: [{ const: 'x' }, { format: 'char' }] } } } },
+    }
+    const parsed = parseSchema(schema(member))
+    expect(parsed.types.A?.fields.v?.members?.m).toEqual(member)
+    expect(undescribed(parsed)).toEqual([])
+    expect(() => checkValue(parsed, 'A', 'v', { m: { kind: 'dash', pattern: [1, null] } })).not.toThrow()
+    expect(isSharedTypeName('office.Chart.Series')).toBe(true)
+    expect(isSharedTypeName('office.Chart.series')).toBe(false)
+    expect(() => parseSchema(schema({ type: 'office.Chart.Series' }))).not.toThrow()
+  })
+  it('refuses descriptions that contradict themselves, as kition-kdm does', () => {
+    for (const bad of [
+      { kind: 'string', members: { a: {} } },
+      { items: {}, tuple: [{}] },
+      { tag: 'kind' },
+      { oneOf: [{ kind: 'string' }] },
+      { oneOf: [{ kind: 'string' }, { values: ['a'] }] },
+      { kind: 'text' },
+      { format: 'email' },
+      { members: { a: { type: 'office.Nope' } } },
+      { variants: { a: { unit: 'emu' } } },
     ]) {
       expect(() => parseSchema(schema(bad)), JSON.stringify(bad)).toThrow(KdmError)
     }

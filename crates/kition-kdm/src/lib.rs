@@ -13,6 +13,7 @@ pub mod asset;
 pub mod batch;
 mod changes;
 pub mod comment;
+pub mod conformance;
 mod content;
 pub mod diff;
 mod error;
@@ -44,6 +45,6 @@ pub use origin::{Origin, OriginKind, UndoScope};
 pub use replica::{DraftMerge, Replica, TreeEntry, UndoOutcome, UndoTouch, Version};
 pub use schema::{
     Expand, FieldDef, FieldKind, KDM_VERSION, MarkDef, NumberLimits, ProjectedCommand, ReadOnlyWhen, SHARED_TYPES, Schema, StructuralConsequence,
-    ToolIdDef, TypeDef, UNITS,
+    ToolIdDef, TypeDef, UNITS, ValueFormat, ValueKind, is_shared_type_name,
 };
 pub use tx::Tx;

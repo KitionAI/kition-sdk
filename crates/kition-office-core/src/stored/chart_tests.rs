@@ -39,6 +39,8 @@ fn null_only_as_a_gap(v: &Value) {
 fn same<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
     let written = serde_json::to_string(value).unwrap();
     assert_eq!(written, json);
+    // KitModel M31: the example conforms to its type's definition (definition_tests.rs).
+    super::definition_tests::conforms::<T>(json);
     null_only_as_a_gap(&serde_json::from_str(&written).unwrap());
     let read: T = serde_json::from_str(json).unwrap();
     assert_eq!(&read, value);
@@ -51,6 +53,7 @@ fn described_reads_as_stored(described: &ChartSpec) {
     let json = serde_json::to_string(described).unwrap();
     let stored: Chart = serde_json::from_str(&json).unwrap();
     let back = serde_json::to_string(&stored).unwrap();
+    super::definition_tests::conforms::<Chart>(&back);
     null_only_as_a_gap(&serde_json::from_str(&back).unwrap());
     let read = |text: &str| serde_json::from_str::<Value>(text).unwrap();
     assert_eq!(read(&back), read(&json), "{back} is not {json}");

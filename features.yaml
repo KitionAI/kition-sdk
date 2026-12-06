@@ -2793,6 +2793,24 @@ features:
     cases: [sdk.model.described-values/schema, sdk.model.described-values/marks]
     since: "2026-12-05"
 
+  - id: sdk.model.content-conformance
+    title: A document's content is checked against its schema and the shared types' definitions (KitModel M31)
+    dimension: [conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/conformance.rs, crates/kition-kdm/src/testing.rs, crates/kition-kdm/examples/check-schema.rs, crates/kition-kdm/src/schema.rs]
+    cases: [sdk.model.content-conformance/violations, sdk.model.content-conformance/kit-helper]
+    since: "2026-12-05"
+
+  - id: sdk.office.shared-type-definitions
+    title: Machine-readable definitions of every shared type, and the format pages generated from a kit's schema
+    dimension: [conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-office-core/src/stored/definitions.rs, crates/kition-office-core/src/stored/definition_tests.rs, crates/kition-office-core/examples/shared-types.rs, schemas/shared-types.json, tools/format-page.mjs, docs/platform/shared-types.md]
+    cases: [sdk.office.shared-type-definitions/published, sdk.office.shared-type-definitions/format-page]
+    since: "2026-12-05"
+
   - id: sdk.office.stored-types
     title: One stored JSON form for the values the Office kits share, and one asset reference for every kit
     dimension: [conversion, data-safety]

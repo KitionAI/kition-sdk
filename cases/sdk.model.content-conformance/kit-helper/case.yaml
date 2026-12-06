@@ -1,0 +1,16 @@
+format: 1
+id: sdk.model.content-conformance/kit-helper
+feature: sdk.model.content-conformance
+intent: >-
+  The helper a kit's conformance test calls (`kition_kdm::testing::conformance`) reports what the kit's schema leaves
+  undescribed, the types it names that the shared types do not define, and every violation in the content the
+  replica writes, so a kit can assert that a document using every feature conforms.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: conformance, filter: a_replica_is_checked_by_the_conformance_helper }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

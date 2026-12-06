@@ -1,0 +1,17 @@
+format: 1
+id: sdk.model.content-conformance/violations
+feature: sdk.model.content-conformance
+intent: >-
+  A document's content is checked against its schema and the shared types' definitions (KitModel M31): a value of the
+  wrong kind, a word that is not one of `values`, a number outside its limits, a member no description names, a mark
+  or field the schema does not declare and an undeclared type are each reported with the object, the field and a
+  path into the value, and a conforming content has none.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: conformance }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

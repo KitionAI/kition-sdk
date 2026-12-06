@@ -17,6 +17,8 @@ use crate::preset::FillMode;
 fn same<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
     let written = serde_json::to_string(value).unwrap();
     assert_eq!(written, json);
+    // KitModel M31: the example conforms to its type's definition (definition_tests.rs).
+    super::definition_tests::conforms::<T>(json);
     assert!(!written.contains("null"), "N2: no null in {written}");
     let read: T = serde_json::from_str(json).unwrap();
     assert_eq!(&read, value);
@@ -30,6 +32,7 @@ fn described_reads_as_stored<D: Serialize, S: Serialize + DeserializeOwned>(desc
     let json = serde_json::to_string(described).unwrap();
     let stored: S = serde_json::from_str(&json).unwrap();
     let back = serde_json::to_string(&stored).unwrap();
+    super::definition_tests::conforms::<S>(&back);
     assert!(!back.contains("null"), "N2: no null in {back}");
     let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
     assert_eq!(read(&back), read(&json), "{back} is not {json}");

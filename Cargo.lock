@@ -1102,6 +1102,7 @@ dependencies = [
 name = "kition-office-core"
 version = "0.1.0"
 dependencies = [
+ "kition-kdm",
  "kurbo",
  "serde",
  "serde_json",

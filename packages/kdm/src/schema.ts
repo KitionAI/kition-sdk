@@ -80,7 +80,20 @@ export interface MarkDef extends Omit<MemberDef, 'optional' | 'nullable'> {
   expand: Expand
 }
 
-/** One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1) and what the member is. Only the limits are checked against values. */
+/** The kinds of JSON value a description names (M31 `kind`). */
+export type ValueKind = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'any'
+
+/** The forms of string a description names (M31 `format`). */
+export type ValueFormat = 'rgb' | 'assetUrl' | 'char' | 'nonEmpty'
+
+const VALUE_KINDS: readonly string[] = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'any']
+const VALUE_FORMATS: readonly string[] = ['rgb', 'assetUrl', 'char', 'nonEmpty']
+
+/**
+ * One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1) and what the
+ * member is, as the Rust `NumberLimits`. Only the limits are checked against values on a write;
+ * kition-kdm's `conformance` checks a document's content against the whole description.
+ */
 export interface MemberDef {
   minimum?: number
   maximum?: number
@@ -92,6 +105,23 @@ export interface MemberDef {
   optional?: boolean
   default?: JsonValue
   description?: string
+  /** The kind of value; left out, it follows from the other keys, a number when none says. */
+  kind?: ValueKind
+  /** The one value the member holds. */
+  const?: JsonValue
+  format?: ValueFormat
+  /** An object's members by name; `*` describes every member and admits other names. */
+  members?: Record<string, MemberDef>
+  /** Every item of an array. */
+  items?: MemberDef
+  /** An array of exactly these items. */
+  tuple?: MemberDef[]
+  /** Alternatives of different kinds of value. */
+  oneOf?: MemberDef[]
+  /** The member whose word names the variant. */
+  tag?: string
+  /** The shapes a value takes, by name (by `tag`, by the one member an object holds, or by an array's first item); `*` names none. */
+  variants?: Record<string, MemberDef>
 }
 
 /** The shared type names a `type` annotation may give (M31); the same list as kition-kdm's `SHARED_TYPES`. */
@@ -340,18 +370,52 @@ function readField(where: string, raw: unknown): FieldDef {
   return field
 }
 
-/** Why `key` cannot name a mark, or `null`: the engine reserves `:` in style keys, and a `__proto__` attribute is lost by reads. */
+/**
+ * Whether `name` may be a `type` in a kit's schema (M31): one of `SHARED_TYPES`, or a part of one,
+ * its name followed by upper camel case segments (`office.Chart.Series`), as the Rust
+ * `is_shared_type_name`.
+ */
+export function isSharedTypeName(name: string): boolean {
+  return SHARED_TYPES.includes(name) || SHARED_TYPES.some((shared) => name.startsWith(`${shared}.`) && name.slice(shared.length + 1).split('.').every((segment) => /^[A-Z][A-Za-z0-9]*$/.test(segment)))
+}
+
 /** A shared type name (M31), or a schema error. */
 function sharedType(where: string, name: unknown): string {
-  if (typeof name !== 'string' || !SHARED_TYPES.includes(name)) throw errors.schema(`${where}: \`type\` names no shared type (one of ${SHARED_TYPES.join(', ')})`)
+  if (typeof name !== 'string' || !isSharedTypeName(name)) throw errors.schema(`${where}: \`type\` names no shared type (one of ${SHARED_TYPES.join(', ')})`)
   return name
+}
+
+/** The kind a description names without resolving a `type`, as the Rust `NumberLimits::implied_kind`. */
+export function impliedKind(def: MemberDef): ValueKind | undefined {
+  if (def.kind !== undefined) return def.kind
+  if (def.const !== undefined) {
+    const value = def.const
+    if (typeof value === 'string') return 'string'
+    if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'number'
+    if (typeof value === 'boolean') return 'boolean'
+    if (Array.isArray(value)) return 'array'
+    return value === null ? 'any' : 'object'
+  }
+  if ((def.values ?? []).length > 0 || def.format !== undefined) return 'string'
+  if (Object.keys(def.members ?? {}).length > 0 || def.tag !== undefined) return 'object'
+  if (def.items !== undefined || (def.tuple ?? []).length > 0) return 'array'
+  if (Object.keys(def.variants ?? {}).length > 0) return 'object'
+  if (def.unit !== undefined || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined || def.nullable) return 'number'
+  return undefined
+}
+
+/** Whether a description gives a shape beyond numeric limits, as the Rust `NumberLimits::shapes`. */
+function shapes(def: MemberDef): boolean {
+  return (def.kind !== undefined && def.kind !== 'number' && def.kind !== 'integer') || def.const !== undefined || def.format !== undefined
+    || Object.keys(def.members ?? {}).length > 0 || def.items !== undefined || (def.tuple ?? []).length > 0 || (def.oneOf ?? []).length > 0
+    || Object.keys(def.variants ?? {}).length > 0
 }
 
 /** One member (`limits` true: numeric limits allowed) or one map entry, as written (M31). */
 function readMember(where: string, raw: unknown, limits: boolean): MemberDef {
   if (!isRecord(raw)) throw errors.schema(`${where}: a member is an object`)
   const numericKeys = ['minimum', 'maximum', 'multipleOf', 'nullable']
-  onlyKeys(where, raw, [...(limits ? numericKeys : []), 'type', 'unit', 'values', 'optional', 'default', 'description'])
+  onlyKeys(where, raw, [...(limits ? numericKeys : []), 'type', 'unit', 'values', 'optional', 'default', 'description', 'kind', 'const', 'format', 'members', 'items', 'tuple', 'oneOf', 'tag', 'variants'])
   const member: MemberDef = {}
   if (limits) {
     const { nullable, minimum, maximum, multipleOf } = raw
@@ -378,12 +442,74 @@ function readMember(where: string, raw: unknown, limits: boolean): MemberDef {
     if (typeof raw.description !== 'string') throw errors.schema(`${where}: \`description\` is a string`)
     member.description = raw.description
   }
+  readShape(where, raw, member)
   return member
+}
+
+/** The keys of a member description that give a shape (M31), checked as the Rust `bad_member` checks them. */
+function readShape(where: string, raw: Record<string, unknown>, member: MemberDef): void {
+  if (raw.kind !== undefined && raw.kind !== null) {
+    if (typeof raw.kind !== 'string' || !VALUE_KINDS.includes(raw.kind)) throw errors.schema(`${where}: \`kind\` is one of ${VALUE_KINDS.join(', ')}`)
+    member.kind = raw.kind as ValueKind
+  }
+  if (raw.const !== undefined && raw.const !== null) member.const = toJson(raw.const, (reason) => errors.schema(`${where}: const ${reason}`))
+  if (raw.format !== undefined && raw.format !== null) {
+    if (typeof raw.format !== 'string' || !VALUE_FORMATS.includes(raw.format)) throw errors.schema(`${where}: \`format\` is one of ${VALUE_FORMATS.join(', ')}`)
+    member.format = raw.format as ValueFormat
+  }
+  const named = (key: 'members' | 'variants'): Record<string, MemberDef> | undefined => {
+    const value = raw[key]
+    if (value === undefined) return undefined
+    if (!isRecord(value)) throw errors.schema(`${where}: \`${key}\` is an object of descriptions`)
+    const out: Record<string, MemberDef> = {}
+    for (const name of sortedKeys(value)) setKey(out, name, readMember(`${where} \`${name}\``, value[name], true))
+    return Object.keys(out).length > 0 ? out : undefined
+  }
+  const list = (key: 'tuple' | 'oneOf'): MemberDef[] | undefined => {
+    const value = raw[key]
+    if (value === undefined) return undefined
+    if (!Array.isArray(value)) throw errors.schema(`${where}: \`${key}\` is a list of descriptions`)
+    return value.length > 0 ? value.map((item) => readMember(`${where} \`[]\``, item, true)) : undefined
+  }
+  const members = named('members')
+  if (members) member.members = members
+  if (raw.items !== undefined && raw.items !== null) member.items = readMember(`${where} \`[]\``, raw.items, true)
+  const tuple = list('tuple')
+  if (tuple) member.tuple = tuple
+  const oneOf = list('oneOf')
+  if (oneOf) member.oneOf = oneOf
+  if (raw.tag !== undefined && raw.tag !== null) {
+    if (typeof raw.tag !== 'string') throw errors.schema(`${where}: \`tag\` is a member name`)
+    member.tag = raw.tag
+  }
+  const variants = named('variants')
+  if (variants) member.variants = variants
+  if (member.tag !== undefined && member.variants === undefined) throw errors.schema(`${where}: \`tag\` names the member that picks one of \`variants\``)
+  if (member.items !== undefined && member.tuple !== undefined) throw errors.schema(`${where}: an array is described by \`items\` or by \`tuple\`, not both`)
+  if (member.oneOf?.length === 1) throw errors.schema(`${where}: \`oneOf\` lists two or more alternatives`)
+  const objecty = member.members !== undefined || member.tag !== undefined
+  const arrayish = member.items !== undefined || member.tuple !== undefined
+  const stringy = (member.values ?? []).length > 0 || member.format !== undefined
+  const clash = member.kind === undefined || member.kind === 'any'
+    ? Number(objecty) + Number(arrayish) + Number(stringy) > 1
+    : member.kind === 'object' ? arrayish || stringy
+      : member.kind === 'array' ? objecty || stringy
+        : member.kind === 'string' ? objecty || arrayish
+          : objecty || arrayish || stringy
+  if (clash) throw errors.schema(`${where}: \`kind\`, \`members\`, \`items\`, \`tuple\`, \`values\` and \`format\` describe one kind of value`)
+  const kinds: string[] = []
+  for (const alternative of member.oneOf ?? []) {
+    const kind = impliedKind(alternative)
+    if (kind === undefined) continue
+    const general = kind === 'integer' ? 'number' : kind
+    if (kinds.includes(general) || general === 'any') throw errors.schema(`${where}: \`oneOf\` alternatives are of different kinds of value`)
+    kinds.push(general)
+  }
 }
 
 /** Whether a member or mark description says what its value is (M31), as the Rust `NumberLimits::says_what`. */
 export function saysWhat(def: MemberDef | MarkDef): boolean {
-  return def.type !== undefined || def.unit !== undefined || (def.values ?? []).length > 0 || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined
+  return def.type !== undefined || def.unit !== undefined || (def.values ?? []).length > 0 || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined || shapes(def)
 }
 
 /**
@@ -689,7 +815,7 @@ export function checkedValue(schema: Schema, ty: string, field: string, value: u
   if (def.members !== undefined && Object.keys(def.members).length > 0) {
     for (const [path, limits] of Object.entries(def.members)) for (const value of memberValues(json, path)) {
       const limited = limits.nullable || limits.minimum !== undefined || limits.maximum !== undefined || limits.multipleOf !== undefined
-      if (!limited && (limits.type !== undefined || (limits.values ?? []).length > 0)) continue
+      if (!limited && (limits.type !== undefined || (limits.values ?? []).length > 0 || shapes(limits))) continue
       if (Array.isArray(value) || isRecord(value) || (value === null && limits.nullable)) continue
       if (typeof value !== 'number') throw errors.invalidValue(ty, field, 'bounded members require a number or an explicitly nullable null')
       checkLimits(ty, field, value, limits)

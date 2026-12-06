@@ -24,6 +24,7 @@
 mod chart;
 mod color;
 mod convert;
+mod definitions;
 mod effects;
 mod fill;
 mod geom;
@@ -37,6 +38,8 @@ mod theme;
 #[cfg(test)]
 mod chart_tests;
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod text_tests;
@@ -49,6 +52,7 @@ pub use chart::{
 pub use color::{Color, ColorBase, ColorMod, ModAmount, SchemeSlot, preset_rgb};
 pub(crate) use color::{RawMod, fold_alpha};
 pub use convert::ConvertError;
+pub use definitions::shared_type_definitions;
 pub use effects::{Effects, Glow, RectAlign, Reflection, Shadow};
 pub use fill::{CENTRE, Fill, Gradient, GradientPath, GradientStop, PatternFill};
 pub use geom::{CustomPath, Geom, PathShade};

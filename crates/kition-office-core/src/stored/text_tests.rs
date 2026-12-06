@@ -17,6 +17,8 @@ use crate::model;
 fn same<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
     let written = serde_json::to_string(value).unwrap();
     assert_eq!(written, json);
+    // KitModel M31: the example conforms to its type's definition (definition_tests.rs).
+    super::definition_tests::conforms::<T>(json);
     assert!(!written.contains("null"), "M28(d): no null in {written}");
     let read: T = serde_json::from_str(json).unwrap();
     assert_eq!(&read, value);
@@ -29,6 +31,7 @@ fn described_reads_as_stored<D: Serialize>(described: &D) {
     let json = serde_json::to_string(described).unwrap();
     let stored: TextBody = serde_json::from_str(&json).unwrap();
     let back = serde_json::to_string(&stored).unwrap();
+    super::definition_tests::conforms::<TextBody>(&back);
     assert!(!back.contains("null"), "M28(d): no null in {back}");
     let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
     assert_eq!(read(&back), read(&json), "{back} is not {json}");
@@ -532,4 +535,16 @@ fn t12_run_mark_definitions_describe_numbers_and_words() {
             MarkValue::Bool | MarkValue::Text => assert_eq!(def.as_object().map(serde_json::Map::len), Some(1), "{}", mark.name),
         }
     }
+}
+
+/// `RunMark::complete_definition` describes every run mark, the booleans and strings too.
+#[test]
+fn t12_complete_run_mark_definitions_describe_every_mark() {
+    assert_eq!(run_mark("bold").unwrap().complete_definition(), serde_json::json!({ "expand": "after", "kind": "boolean" }));
+    assert_eq!(run_mark("font").unwrap().complete_definition(), serde_json::json!({ "expand": "after", "kind": "string" }));
+    assert_eq!(run_mark("size").unwrap().complete_definition(), run_mark("size").unwrap().definition());
+    let marks: serde_json::Map<String, serde_json::Value> = RUN_MARKS.iter().map(|m| (m.name.to_owned(), m.complete_definition())).collect();
+    let schema = serde_json::json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "text": { "kind": "text", "marks": marks } } } } });
+    let schema = kition_kdm::Schema::parse(&schema.to_string()).unwrap();
+    assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
 }

@@ -62,6 +62,21 @@ pub struct AssetRef {
 }
 
 impl AssetRef {
+    /// The definition of `kdm.AssetRef` (`KitModel` M30, M31), in the description language a
+    /// schema's members use ([`crate::conformance`]). Closed: a kit's own members beside it are
+    /// described in its schema, next to the `type`.
+    pub fn definition() -> serde_json::Value {
+        serde_json::json!({
+            "description": "Bytes the document names but does not hold: a picture, a clip, a font, a kept package part (KitModel M30).",
+            "members": {
+                "asset": { "format": "assetUrl", "description": "`kition-asset:` and the SHA-256 of the bytes, 64 lower-case hexadecimal characters." },
+                "mime": { "format": "nonEmpty", "description": "The bytes' media type." },
+                "name": { "kind": "string", "optional": true, "description": "The name the bytes had where they were added." },
+                "size": { "kind": "integer", "minimum": 0, "optional": true, "description": "The number of bytes." }
+            }
+        })
+    }
+
     /// The reference to the asset `hash` (64 lower-case hexadecimal characters) of type `mime`.
     pub fn new(hash: &str, mime: &str) -> AssetRef {
         AssetRef { asset: asset_ref(hash), mime: mime.into(), name: None, size: None }

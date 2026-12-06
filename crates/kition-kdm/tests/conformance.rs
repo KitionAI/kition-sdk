@@ -1,0 +1,280 @@
+//! KitModel M31: a document's content checked against its schema and the shared types'
+//! definitions (`kition_kdm::conformance`).
+
+use std::collections::BTreeMap;
+
+use kition_kdm::conformance::{SharedTypes, kdm_type_definitions, validate_content};
+use kition_kdm::{ActorId, DocId, NumberLimits, Origin, Replica, Schema};
+use serde_json::{Value, json};
+
+const HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+/// The KDM's own shared types, and stand-ins for two of a set's (the real ones are kition-office-core's).
+fn shared() -> SharedTypes {
+    let mut types: BTreeMap<String, NumberLimits> = BTreeMap::new();
+    for (name, def) in kdm_type_definitions() {
+        types.insert(name, serde_json::from_value(def).unwrap());
+    }
+    let more = json!({
+        "office.Xfrm": { "members": { "x": { "unit": "pt" }, "y": { "unit": "pt" } } },
+        "office.Fill": {
+            "variants": {
+                "none": { "members": { "none": { "const": true } } },
+                "color": { "members": { "color": { "format": "rgb" } } },
+                "pattern": { "members": { "pattern": { "type": "office.Fill.Pattern" } } }
+            }
+        },
+        "office.Fill.Pattern": { "members": { "preset": { "kind": "string" }, "sizes": { "tuple": [{ "kind": "integer" }, { "kind": "integer" }], "optional": true } } },
+        "office.Line": {
+            "tag": "kind",
+            "members": { "width": { "unit": "pt", "optional": true } },
+            "variants": { "*": {}, "solid": {}, "dash": { "members": { "pattern": { "items": { "kind": "number", "nullable": true } } } } }
+        },
+        "office.Chart": { "members": { "name": { "oneOf": [{ "kind": "string" }, { "members": { "ref": { "kind": "string" } } }] } } },
+        "office.Color": { "kind": "array", "variants": { "comp": { "tuple": [{ "const": "comp" }] }, "lumMod": { "tuple": [{ "const": "lumMod" }, { "minimum": 0, "maximum": 10 }] } } }
+    });
+    for (name, def) in more.as_object().unwrap() {
+        types.insert(name.clone(), serde_json::from_value(def.clone()).unwrap());
+    }
+    SharedTypes::new(types).unwrap()
+}
+
+fn schema() -> Schema {
+    Schema::parse(
+        &json!({
+            "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "Doc",
+            "types": { "Doc": { "fields": {
+                "title": { "kind": "string" },
+                "count": { "kind": "integer", "minimum": 0, "optional": true },
+                "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0 }, "top": { "unit": "pt", "optional": true } } },
+                "picture": { "kind": "json", "type": "kdm.AssetRef", "members": { "width": { "kind": "integer", "unit": "px", "optional": true } } },
+                "frame": { "kind": "json", "type": "office.Xfrm" },
+                "look": { "kind": "map", "entries": { "kind": { "values": ["a", "b"] }, "weight": { "unit": "pt", "optional": true } } },
+                "links": { "kind": "map", "type": "kdm.Link" },
+                "body": { "kind": "text", "marks": {
+                    "bold": { "expand": "after", "kind": "boolean" },
+                    "size": { "expand": "after", "unit": "pt" },
+                    "link": { "expand": "none", "type": "kdm.Link" }
+                } },
+                "items": { "kind": "list", "of": "Doc" }
+            } } }
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+fn messages(content: &Value) -> Vec<String> {
+    validate_content(&schema(), &shared(), content).iter().map(ToString::to_string).collect()
+}
+
+/// A content whose every value has its declared kind and described shape has no violation; a
+/// field left out or `null` (a replica's state) is not one either.
+#[test]
+fn a_conforming_content_has_no_violations() {
+    let content = json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "objects": {
+        "a": {
+            "$type": "Doc",
+            "title": "Q3",
+            "count": 3,
+            "margin": { "left": 7.2 },
+            "picture": { "asset": format!("kition-asset:{HASH}"), "mime": "image/png", "width": 640 },
+            "frame": { "x": 0, "y": 1.5 },
+            "look": { "kind": "a", "weight": 2 },
+            "links": { "home": { "kind": "link", "target": { "url": "https://kition.ai" } } },
+            "body": [{ "insert": "Hi ", "attributes": { "bold": true, "size": 12 } }, { "insert": "there", "attributes": { "link": { "kind": "card", "target": { "path": "a.md" } } } }],
+            "items": ["b"]
+        },
+        "b": { "$type": "Doc", "title": "plain", "count": null, "body": "text" }
+    } });
+    assert_eq!(messages(&content), Vec::<String>::new());
+}
+
+/// Every violation is reported with its object, field and path into the value: a wrong kind, a
+/// word that is not one of `values`, a number outside its limits, a member nobody describes, a
+/// mark the field does not declare, a field or type the schema does not declare.
+#[test]
+fn every_violation_is_reported_with_its_object_field_and_path() {
+    let content = json!({ "objects": {
+        "a": {
+            "$type": "Doc",
+            "title": 3,
+            "count": -1,
+            "margin": { "left": -2, "right": 1 },
+            "picture": { "asset": format!("kition-asset:{HASH}"), "mime": "image/png", "width": 1.5 },
+            "frame": { "x": "1", "y": 2, "z": 0 },
+            "look": { "kind": "c", "extra": 1 },
+            "body": [{ "insert": "Hi", "attributes": { "bold": "yes", "size": 12, "color": "red" } }],
+            "items": [1],
+            "stray": true
+        },
+        "b": { "$type": "Nope" },
+        "c": { "title": "x" }
+    } });
+    assert_eq!(
+        messages(&content),
+        [
+            "a body[0].attributes.bold: expects a boolean, not a string",
+            "a body[0].attributes.color: the field declares no mark `color`",
+            "a count: -1 is outside minimum/maximum or is not a multipleOf the declared step",
+            "a frame.x: expects a number, not a string",
+            "a frame.z: is not a member here (members: `x`, `y`)",
+            "a items: holds an item that is not an object id",
+            "a look.extra: is not a member here (members: `kind`, `weight`)",
+            "a look.kind: is `c`, not one of `a`, `b`",
+            "a margin.left: is -2, not at least 0",
+            "a margin.right: is not a member here (members: `left`, `top`)",
+            "a picture.width: expects an integer, not a number",
+            "a stray: `Doc` declares no field `stray`",
+            "a title: expects a string, not a number",
+            "b: type `Nope` is not declared",
+            "c: the object has no `$type`",
+        ]
+    );
+    assert_eq!(messages(&json!({ "kdm": 1 })), [": the content has no `objects`"]);
+}
+
+/// Variants by the one member an object holds, by a tag member's word and by an array's first
+/// item; alternatives by the value's kind; tuples; constants; nullable items; required members.
+#[test]
+fn variants_alternatives_and_tuples() {
+    let shared = shared();
+    let check = |name: &str, value: Value| -> Vec<String> {
+        shared.check_type(name, &value).into_iter().map(|(path, message)| format!("{path}: {message}")).collect()
+    };
+    assert!(check("office.Fill", json!({ "color": "#FF0000" })).is_empty());
+    assert!(check("office.Fill", json!({ "pattern": { "preset": "dkDnDiag", "sizes": [1, 2] } })).is_empty());
+    assert_eq!(check("office.Fill", json!({})), [": holds none of `color`, `none`, `pattern`"]);
+    assert_eq!(
+        check("office.Fill", json!({ "none": true, "color": "#000000" })),
+        [": holds more than one of `color`, `none`, `pattern`: `color`, `none`"]
+    );
+    assert_eq!(check("office.Fill", json!({ "none": false })), ["none: is false, not true"]);
+    assert_eq!(check("office.Fill", json!({ "pattern": { "preset": "x", "sizes": [1] } })), ["pattern.sizes: has 1 items, not 2"]);
+    assert_eq!(check("office.Fill", json!({ "pattern": {} })), ["pattern: needs `preset`"]);
+    assert!(check("office.Line", json!({ "width": 1 })).is_empty());
+    assert!(check("office.Line", json!({ "kind": "dash", "pattern": [1, null, 2] })).is_empty());
+    assert_eq!(check("office.Line", json!({ "kind": "wavy" })), ["kind: is `wavy`, not one of `dash`, `solid`"]);
+    assert_eq!(check("office.Line", json!({ "kind": "solid", "pattern": [1] })), ["pattern: is not a member here (members: `kind`, `width`)"]);
+    assert_eq!(check("office.Line", json!({ "kind": "dash", "pattern": ["1"] })), ["pattern[0]: expects a number, not a string"]);
+    assert!(check("office.Chart", json!({ "name": "East" })).is_empty());
+    assert!(check("office.Chart", json!({ "name": { "ref": "A1" } })).is_empty());
+    assert_eq!(check("office.Chart", json!({ "name": 3 })), ["name: expects one of: string, object; not a number"]);
+    assert_eq!(check("office.Chart", json!({ "name": null })), ["name: is null; a member that is not set is left out (KitModel M28(d))"]);
+    assert!(check("office.Color", json!(["lumMod", 0.75])).is_empty());
+    assert!(check("office.Color", json!(["comp"])).is_empty());
+    assert_eq!(check("office.Color", json!(["lumMod", 75000])), ["[1]: is 75000, not at least 0 and at most 10"]);
+    assert_eq!(check("office.Color", json!(["alpha", 0.5])), ["[0]: is `alpha`, not one of `comp`, `lumMod`"]);
+    assert_eq!(check("office.Color", json!({ "op": "comp" })), [": expects an array, not an object"]);
+    assert_eq!(check("office.Nope", json!(1)), [": `office.Nope` names no shared type"]);
+}
+
+/// A field's `members` keyed by path (1.1) describe nested members, array items and every member.
+#[test]
+fn member_paths_describe_nested_values() {
+    let schema = Schema::parse(
+        &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": {
+            "v": { "kind": "json", "members": {
+                "size": { "members": { "w": { "unit": "pt" } } },
+                "size.h": { "unit": "pt", "optional": true },
+                "stops[]": { "members": { "pos": { "unit": "ratio", "minimum": 0, "maximum": 1 } } },
+                "tags.*": { "kind": "string" }
+            } }
+        } } } })
+        .to_string(),
+    )
+    .unwrap();
+    let check = |value: Value| -> Vec<String> {
+        validate_content(&schema, &shared(), &json!({ "objects": { "o": { "$type": "A", "v": value } } })).iter().map(ToString::to_string).collect()
+    };
+    assert!(check(json!({ "size": { "w": 1, "h": 2 }, "stops": [{ "pos": 0.5 }], "tags": { "a": "x" } })).is_empty());
+    assert_eq!(
+        check(json!({ "size": { "w": 1, "d": 2 }, "stops": [{ "pos": 2 }], "tags": { "a": 1 } })),
+        [
+            "o v.size.d: is not a member here (members: `h`, `w`)",
+            "o v.stops[0].pos: is 2, not at least 0 and at most 1",
+            "o v.tags.a: expects a string, not a number"
+        ]
+    );
+}
+
+/// The test helper a kit's conformance test calls: the schema describes everything, its types are
+/// defined, and the content a replica writes conforms; and what it reports when not.
+#[test]
+fn a_replica_is_checked_by_the_conformance_helper() {
+    let schema = std::sync::Arc::new(
+        Schema::parse(
+            &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": {
+                "title": { "kind": "string" },
+                "link": { "kind": "json", "type": "kdm.Link" },
+                "body": { "kind": "text", "marks": { "bold": { "expand": "after", "kind": "boolean" } } },
+                "raw": { "kind": "json", "optional": true }
+            } } } })
+            .to_string(),
+        )
+        .unwrap(),
+    );
+    let mut replica = Replica::create(schema, DocId::parse("01920000-0000-7000-8000-0000000000cc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+    replica
+        .transact(&Origin::person("user:test"), |tx| {
+            let mut fields = serde_json::Map::new();
+            fields.insert("title".into(), json!("Q3"));
+            fields.insert("link".into(), json!({ "kind": "link", "target": { "path": "notes.md" }, "extra": 1 }));
+            fields.insert("raw".into(), json!({ "anything": true }));
+            let doc = tx.create("Doc", fields)?;
+            tx.text_insert(&doc, "body", 0, "Hi")?;
+            tx.text_mark(&doc, "body", 0, 2, "bold", json!(true))
+        })
+        .unwrap();
+    let report = kition_kdm::testing::conformance(&replica).unwrap();
+    assert_eq!(report.undescribed, ["Doc.raw"]);
+    assert!(report.unresolved.is_empty());
+    let violations: Vec<String> = report.violations.iter().map(|violation| violation.to_string()).collect();
+    assert_eq!(violations.len(), 1, "{report}");
+    assert!(violations[0].ends_with(" link.extra: is not a member here (members: `kind`, `target`, `view`)"), "{report}");
+    assert!(!report.is_clean());
+    assert!(report.to_string().contains("1 values the schema does not describe"), "{report}");
+}
+
+/// The published shared types define every name of `SHARED_TYPES`, and a part a schema names that
+/// they do not define is reported.
+#[test]
+fn the_published_shared_types_define_every_shared_type() {
+    let shared = SharedTypes::published().unwrap();
+    assert!(shared.missing().is_empty(), "{:?}", shared.missing());
+    let schema = Schema::parse(
+        &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": {
+            "s": { "kind": "json", "type": "office.Chart.Series" },
+            "n": { "kind": "json", "type": "office.Chart.Nope" }
+        } } } })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(shared.unresolved(&schema), ["A.n: office.Chart.Nope"]);
+}
+
+/// The description language's own rules: a schema whose member descriptions contradict
+/// themselves is refused, and the new keys change no value's validity on a write.
+#[test]
+fn descriptions_that_contradict_themselves_are_refused() {
+    let schema = |member: Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "v": { "kind": "json", "members": { "m": member } } } } } }).to_string()
+    };
+    for bad in [
+        json!({ "kind": "string", "members": { "a": {} } }),
+        json!({ "items": {}, "tuple": [{}] }),
+        json!({ "tag": "kind" }),
+        json!({ "oneOf": [{ "kind": "string" }] }),
+        json!({ "oneOf": [{ "kind": "string" }, { "values": ["a"] }] }),
+        json!({ "kind": "text" }),
+        json!({ "format": "email" }),
+        json!({ "members": { "a": { "type": "office.Nope" } } }),
+        json!({ "variants": { "a": { "unit": "emu" } } }),
+    ] {
+        assert!(Schema::parse(&schema(bad.clone())).is_err(), "{bad}");
+    }
+    let described = Schema::parse(&schema(json!({ "kind": "string", "optional": true }))).unwrap();
+    assert!(described.check_value("A", "v", &json!({ "m": "text" })).is_ok());
+    assert!(described.undescribed().is_empty());
+    assert!(Schema::parse(&schema(json!({ "type": "office.Chart.Series" }))).is_ok(), "a part of a shared type");
+}

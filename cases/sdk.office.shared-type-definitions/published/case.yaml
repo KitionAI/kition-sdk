@@ -1,0 +1,17 @@
+format: 1
+id: sdk.office.shared-type-definitions/published
+feature: sdk.office.shared-type-definitions
+intent: >-
+  Every shared type a Kition document stores has a machine-readable definition in the description language of KitModel
+  M31, published as schemas/shared-types.json and kept equal to the definitions the Rust types give; every exact JSON
+  example of the stored types conforms to its definition, and a value the types refuse fails its definition wherever
+  the language can state the rule.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "stored::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

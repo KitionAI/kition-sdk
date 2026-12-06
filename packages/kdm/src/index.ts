@@ -9,7 +9,7 @@ export { newDocId, newObjectId, NodeRef, uuidFromBytes, uuidToBytes, uuidV7, typ
 export type { TextRun } from './marks'
 export { agent, decodeCommit, decodeOrigin, encodeCommit, encodeOrigin, person, system, undoScopeOf, type Origin, type OriginKind, type UndoScope } from './origin'
 export { Replica } from './replica'
-export { checkValue, fieldDef, hasMarks, hasToolIds, isContainer, KDM_VERSION, objectReadOnly, parseSchema, saysWhat, SHARED_TYPES, typeDef, undescribed, UNITS, type Expand, type FieldDef, type FieldKind, type MarkDef, type MemberDef, type ReadOnlyWhen, type Schema, type ToolIdDef, type TypeDef } from './schema'
+export { checkValue, fieldDef, hasMarks, hasToolIds, impliedKind, isContainer, isSharedTypeName, KDM_VERSION, objectReadOnly, parseSchema, saysWhat, SHARED_TYPES, typeDef, undescribed, UNITS, type Expand, type FieldDef, type FieldKind, type MarkDef, type MemberDef, type ReadOnlyWhen, type ValueFormat, type ValueKind, type Schema, type ToolIdDef, type TypeDef } from './schema'
 export { ChangeAudit, touchesOnlyComments, type Touched } from './touched'
 export type { JsonValue } from './value'
 export { Version } from './version'

@@ -16,3 +16,8 @@ kurbo = { version = "0.13", features = ["serde"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 zip = { version = "3", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+# The shared types' definitions are checked with the KDM's validator, and published with the KDM's own
+# (`schemas/shared-types.json`, tests in src/stored/definition_tests.rs, examples/shared-types.rs).
+kition-kdm = { path = "../kition-kdm" }

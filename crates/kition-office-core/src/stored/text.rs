@@ -1282,6 +1282,21 @@ impl RunMark {
         }
         Value::Object(def)
     }
+
+    /// [`RunMark::definition`] with the `kind` of a boolean or string mark (`KitModel` M31), so
+    /// every run mark is described: `{"expand":"after","kind":"boolean"}` for `bold`.
+    pub fn complete_definition(&self) -> Value {
+        let mut def = self.definition();
+        let kind = match self.value {
+            MarkValue::Bool => Some("boolean"),
+            MarkValue::Text => Some("string"),
+            _ => None,
+        };
+        if let (Some(kind), Some(map)) = (kind, def.as_object_mut()) {
+            map.insert("kind".into(), Value::from(kind));
+        }
+        def
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -144,6 +144,123 @@ pub struct NumberLimits {
     pub default: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The kind of JSON value the member holds. Left out, it follows from the description
+    /// ([`NumberLimits::implied_kind`]): a number when nothing else says (1.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ValueKind>,
+    /// The one value the member holds (`{"none": true}`'s `true`).
+    #[serde(default, rename = "const", skip_serializing_if = "Option::is_none")]
+    pub constant: Option<Value>,
+    /// The form of a string ([`ValueFormat`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<ValueFormat>,
+    /// An object's members by name, each described as this member is; `*` describes every member
+    /// and admits names not listed. A description that lists members is closed: a member it does
+    /// not name is not allowed unless `*` is listed. (A field's own `members` are keyed by path.)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub members: BTreeMap<String, NumberLimits>,
+    /// Every item of an array.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Box<NumberLimits>>,
+    /// An array of exactly these items, in order (`[left, top, right, bottom]`, `["lumMod", 0.75]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tuple: Vec<NumberLimits>,
+    /// Alternatives of different kinds of value (a string or an object, numbers or a reference):
+    /// the value's kind picks the one it is checked against.
+    #[serde(default, rename = "oneOf", skip_serializing_if = "Vec::is_empty")]
+    pub one_of: Vec<NumberLimits>,
+    /// The member whose word names an object's variant (`kind`), with [`NumberLimits::variants`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    /// The shapes a value takes, by name, each described as this member is and checked together
+    /// with it. With `tag`, the tag member's word names the variant; without it, an object holds
+    /// exactly one member named by a variant (`{"color": …}`, `{"gradient": …}`), and an array's
+    /// first item is the variant's name (`["lumMod", 0.75]`). The variant `*` is the value that
+    /// names none (no tag member, none of the members).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, NumberLimits>,
+}
+
+/// The kinds of JSON value a description names (M31 `kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ValueKind {
+    String,
+    Number,
+    /// A whole number within ±2^53.
+    Integer,
+    Boolean,
+    Object,
+    Array,
+    /// Any value.
+    Any,
+}
+
+impl ValueKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Number => "number",
+            Self::Integer => "integer",
+            Self::Boolean => "boolean",
+            Self::Object => "object",
+            Self::Array => "array",
+            Self::Any => "any",
+        }
+    }
+
+    /// The kind of `value`: `integer` for a whole number, `any` for `null`.
+    pub fn of(value: &Value) -> ValueKind {
+        match value {
+            Value::String(_) => Self::String,
+            Value::Number(number) if number.is_i64() || number.is_u64() || number.as_f64().is_some_and(|n| n.fract() == 0.0) => Self::Integer,
+            Value::Number(_) => Self::Number,
+            Value::Bool(_) => Self::Boolean,
+            Value::Object(_) => Self::Object,
+            Value::Array(_) => Self::Array,
+            Value::Null => Self::Any,
+        }
+    }
+
+    /// Whether a value of kind `self` (from [`ValueKind::of`]) is one this kind admits.
+    pub fn admits(self, kind: ValueKind) -> bool {
+        self == kind || self == Self::Any || (self == Self::Number && kind == Self::Integer)
+    }
+}
+
+/// The forms of string a description names (M31 `format`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ValueFormat {
+    /// `#RRGGBB`: `#` and six hexadecimal digits.
+    Rgb,
+    /// `kition-asset:` and 64 lower-case hexadecimal characters (M30).
+    AssetUrl,
+    /// One character.
+    Char,
+    /// A string of at least one character.
+    NonEmpty,
+}
+
+impl ValueFormat {
+    /// Whether `text` has this form.
+    pub fn admits(self, text: &str) -> bool {
+        match self {
+            Self::Rgb => text.len() == 7 && text.starts_with('#') && text.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit()),
+            Self::AssetUrl => crate::asset::asset_hash_of(text).is_some(),
+            Self::Char => text.chars().count() == 1,
+            Self::NonEmpty => !text.is_empty(),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rgb => "rgb",
+            Self::AssetUrl => "assetUrl",
+            Self::Char => "char",
+            Self::NonEmpty => "nonEmpty",
+        }
+    }
 }
 
 /// The shared type names a `type` annotation may give (M31): the KDM's own and those of the sets
@@ -914,6 +1031,50 @@ impl NumberLimits {
             || self.minimum.is_some()
             || self.maximum.is_some()
             || self.multiple_of.is_some()
+            || self.shapes()
+    }
+
+    /// Whether the description gives a shape beyond numeric limits: a non-numeric `kind`, a
+    /// `const`, a `format`, members, items, a tuple, alternatives or variants.
+    fn shapes(&self) -> bool {
+        self.kind.is_some_and(|kind| !matches!(kind, ValueKind::Number | ValueKind::Integer))
+            || self.constant.is_some()
+            || self.format.is_some()
+            || !self.members.is_empty()
+            || self.items.is_some()
+            || !self.tuple.is_empty()
+            || !self.one_of.is_empty()
+            || !self.variants.is_empty()
+    }
+
+    /// The kind of value the description names without resolving a `type`: its `kind`; else a
+    /// `const`'s kind, a string for `values` or `format`, an object for `members` or `tag`, an
+    /// array for `items` or `tuple`, an object for untagged `variants`; a number for a `unit`,
+    /// numeric limits or `nullable` (1.1); `None` when only a `type` or `oneOf` says, or nothing
+    /// does (`{}`, a variant without members of its own).
+    pub fn implied_kind(&self) -> Option<ValueKind> {
+        if let Some(kind) = self.kind {
+            return Some(kind);
+        }
+        if let Some(constant) = &self.constant {
+            return Some(ValueKind::of(constant));
+        }
+        if !self.values.is_empty() || self.format.is_some() {
+            return Some(ValueKind::String);
+        }
+        if !self.members.is_empty() || self.tag.is_some() {
+            return Some(ValueKind::Object);
+        }
+        if self.items.is_some() || !self.tuple.is_empty() {
+            return Some(ValueKind::Array);
+        }
+        if !self.variants.is_empty() {
+            return Some(ValueKind::Object);
+        }
+        if self.unit.is_some() || self.minimum.is_some() || self.maximum.is_some() || self.multiple_of.is_some() || self.nullable {
+            return Some(ValueKind::Number);
+        }
+        None
     }
 
     /// Whether `value` meets the member's numeric limits. A member described by `type` or
@@ -921,7 +1082,7 @@ impl NumberLimits {
     /// validity).
     pub fn accepts_value(&self, value: &Value) -> bool {
         let limited = self.nullable || self.minimum.is_some() || self.maximum.is_some() || self.multiple_of.is_some();
-        if !limited && (self.value_type.is_some() || !self.values.is_empty()) {
+        if !limited && (self.value_type.is_some() || !self.values.is_empty() || self.shapes()) {
             return true;
         }
         match value {
@@ -1023,7 +1184,7 @@ fn enum_refusal(values: &[String], value: &Value) -> String {
 /// in [`UNITS`], an empty word in `values`, `type` on a field that is not `json` or `map`,
 /// `entries` on one that is not a `map`.
 fn bad_description(field: &FieldDef) -> Option<String> {
-    let shared = |name: &Option<String>| name.as_deref().is_none_or(|name| SHARED_TYPES.contains(&name));
+    let shared = |name: &Option<String>| name.as_deref().is_none_or(is_shared_type_name);
     if field.value_type.is_some() && !matches!(field.kind, FieldKind::Json | FieldKind::Map) {
         return Some("only json and map fields take `type`".into());
     }
@@ -1034,14 +1195,8 @@ fn bad_description(field: &FieldDef) -> Option<String> {
         return Some(format!("`type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
     }
     for (key, member) in field.members.iter().chain(field.entries.iter()) {
-        if !shared(&member.value_type) {
-            return Some(format!("member `{key}`: `type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
-        }
-        if member.unit.as_deref().is_some_and(|unit| !UNITS.contains(&unit)) {
-            return Some(format!("member `{key}`: `unit` is one of {}", UNITS.join(", ")));
-        }
-        if member.values.iter().any(String::is_empty) {
-            return Some(format!("member `{key}`: `values` are words, not empty"));
+        if let Some(reason) = bad_member(member, &is_shared_type_name) {
+            return Some(format!("member `{key}`: {reason}"));
         }
     }
     for (key, entry) in &field.entries {
@@ -1053,7 +1208,7 @@ fn bad_description(field: &FieldDef) -> Option<String> {
         if !shared(&mark.value_type) {
             return Some(format!("mark `{key}`: `type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
         }
-        if let Some(reason) = bad_member(&mark.value) {
+        if let Some(reason) = bad_member(&mark.value, &is_shared_type_name) {
             return Some(format!("mark `{key}`: {reason}"));
         }
         if mark.value.optional || mark.value.nullable {
@@ -1063,12 +1218,27 @@ fn bad_description(field: &FieldDef) -> Option<String> {
     None
 }
 
-/// What is wrong with one member, entry or mark description (M31), or `None`: a `type` that is
-/// not a shared type, a `unit` not in [`UNITS`], an empty word in `values`, numeric limits with
-/// minimum above maximum or a step that is not positive.
-fn bad_member(member: &NumberLimits) -> Option<String> {
-    if member.value_type.as_deref().is_some_and(|name| !SHARED_TYPES.contains(&name)) {
-        return Some(format!("`type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
+/// Whether `name` may be a `type` in a kit's schema (M31): one of [`SHARED_TYPES`], or a part of
+/// one, its name followed by one or more upper camel case segments (`office.Chart.Series`), which
+/// the shared types' definitions define (`kition_kdm::describe::SharedTypes`).
+pub fn is_shared_type_name(name: &str) -> bool {
+    SHARED_TYPES.contains(&name)
+        || SHARED_TYPES.iter().any(|shared| {
+            name.strip_prefix(shared).and_then(|rest| rest.strip_prefix('.')).is_some_and(|part| {
+                part.split('.')
+                    .all(|segment| segment.starts_with(|c: char| c.is_ascii_uppercase()) && segment.chars().all(|c| c.is_ascii_alphanumeric()))
+            })
+        })
+}
+
+/// What is wrong with one member, entry or mark description (M31), at any depth, or `None`: a
+/// `type` that `known` refuses, a `unit` not in [`UNITS`], an empty word in `values`, numeric
+/// limits with minimum above maximum or a step that is not positive, a `kind` its other keys
+/// contradict, `tag` without `variants`, `items` with `tuple`, alternatives of one kind, an
+/// integer `const` beyond ±2^53.
+pub(crate) fn bad_member(member: &NumberLimits, known: &dyn Fn(&str) -> bool) -> Option<String> {
+    if let Some(name) = member.value_type.as_deref().filter(|name| !known(name)) {
+        return Some(format!("`type` `{name}` names no shared type (one of {})", SHARED_TYPES.join(", ")));
     }
     if member.unit.as_deref().is_some_and(|unit| !UNITS.contains(&unit)) {
         return Some(format!("`unit` is one of {}", UNITS.join(", ")));
@@ -1080,6 +1250,54 @@ fn bad_member(member: &NumberLimits) -> Option<String> {
         || member.multiple_of.as_ref().is_some_and(|step| step.as_f64().is_none_or(|step| !step.is_finite() || step <= 0.0))
     {
         return Some("numeric limits need minimum <= maximum and a positive multipleOf".into());
+    }
+    if [&member.constant, &member.default].into_iter().flatten().any(|value| unportable(value).is_some()) {
+        return Some("`const` and `default` are plain JSON (KitModel M4b)".into());
+    }
+    if member.tag.is_some() && member.variants.is_empty() {
+        return Some("`tag` names the member that picks one of `variants`".into());
+    }
+    if member.items.is_some() && !member.tuple.is_empty() {
+        return Some("an array is described by `items` or by `tuple`, not both".into());
+    }
+    if member.one_of.len() == 1 {
+        return Some("`oneOf` lists two or more alternatives".into());
+    }
+    let objecty = !member.members.is_empty() || member.tag.is_some();
+    let arrayish = member.items.is_some() || !member.tuple.is_empty();
+    let stringy = !member.values.is_empty() || member.format.is_some();
+    let clash = match member.kind {
+        Some(ValueKind::Any) | None => (objecty as u8) + (arrayish as u8) + (stringy as u8) > 1,
+        Some(ValueKind::Object) => arrayish || stringy,
+        Some(ValueKind::Array) => objecty || stringy,
+        Some(ValueKind::String) => objecty || arrayish,
+        Some(_) => objecty || arrayish || stringy,
+    };
+    if clash {
+        return Some("`kind`, `members`, `items`, `tuple`, `values` and `format` describe one kind of value".into());
+    }
+    let mut kinds = Vec::new();
+    for alternative in &member.one_of {
+        // An alternative given by `type` alone is told apart when the value is read.
+        if let Some(kind) = alternative.implied_kind() {
+            let kind = if kind == ValueKind::Integer { ValueKind::Number } else { kind };
+            if kinds.contains(&kind) || kind == ValueKind::Any {
+                return Some("`oneOf` alternatives are of different kinds of value".into());
+            }
+            kinds.push(kind);
+        }
+    }
+    let nested = member
+        .members
+        .iter()
+        .chain(member.variants.iter())
+        .map(|(key, def)| (key.as_str(), def))
+        .chain(member.items.iter().map(|def| ("[]", &**def)))
+        .chain(member.tuple.iter().chain(member.one_of.iter()).map(|def| ("[]", def)));
+    for (key, def) in nested {
+        if let Some(reason) = bad_member(def, known) {
+            return Some(format!("`{key}`: {reason}"));
+        }
     }
     None
 }
