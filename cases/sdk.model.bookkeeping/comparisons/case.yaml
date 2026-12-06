@@ -1,0 +1,23 @@
+format: 1
+id: sdk.model.bookkeeping/comparisons
+feature: sdk.model.bookkeeping
+intent: >-
+  Bookkeeping fields (KitModel M4d) are not part of what a write did, so no comparison of two documents reads them: the
+  schema kition-kits reads from `model.describe` keeps the flag, so the guard's comparison of two reads (`others`,
+  `diff_read_again`) reports a real edit without the stamp and a stamp alone as no change; reads whose objects are paired
+  by content pair them without their bookkeeping fields; and kition-env takes a replay of a creation receipt, which
+  stamps its own times, as the same document as the original (`Snapshot::same`, `same_created`, `Snapshot::content`),
+  and neither creates nor fills in a bookkeeping field.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: plan 2026-12-06-table-no-sqlite stage 3, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: bookkeeping, filter: reads_pair_objects_without_their_bookkeeping_fields }
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --lib, a_comparison_of_two_reads_leaves_bookkeeping_fields_out]
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-env, --lib, a_replay_differing_only_in_bookkeeping_fields_is_the_same_document]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

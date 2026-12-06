@@ -247,7 +247,7 @@ fn create_parts(ty: &str, values: &Map<String, Value>, snapshot: &Snapshot, bind
     let mut before = Vec::new();
     let mut ops = Vec::new();
     for (field, value) in values {
-        if field.starts_with('~') || field.contains('.') || snapshot.creation_kept(ty, field) {
+        if field.starts_with('~') || field.contains('.') || snapshot.creation_kept(ty, field) || snapshot.bookkeeping(ty, field) {
             continue;
         }
         let value = replayable(value)?;
@@ -467,9 +467,11 @@ pub(crate) fn creation_values(mut changes: Value, after: &Snapshot) -> Value {
         let id = created["id"].as_str().unwrap_or_default().to_owned();
         let ty = created["type"].as_str().unwrap_or_default().to_owned();
         // Public receipts omit empty values; required registers still need their saved value
-        // when creating the object again (notably an empty JSON object or array).
+        // when creating the object again (notably an empty JSON object or array). A bookkeeping
+        // field (M4d) is not: the kit stamps it, and no comparison reads it.
         for (field, def) in after.fields(&ty) {
             if def["optional"] != true
+                && def["bookkeeping"] != true
                 && !matches!(def["kind"].as_str(), Some("list" | "tree" | "map"))
                 && !created["values"].as_object().is_some_and(|values| values.contains_key(&field))
             {

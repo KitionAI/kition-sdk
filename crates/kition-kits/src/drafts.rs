@@ -479,9 +479,10 @@ fn bounded_diff(diff: Value) -> Value {
 }
 
 /// The schema's types from the described ones: each field keeps what the schema declares, and
-/// its marks (named in the description) expand after, which only editing reads.
+/// its marks (named in the description) expand after, which only editing reads. `bookkeeping`
+/// (M4d) is kept so that every change set read with this schema leaves such fields out.
 fn schema_types(described: &Value) -> Value {
-    const FIELD_KEYS: [&str; 7] = ["kind", "of", "values", "optional", "readOnly", "owns", "position"];
+    const FIELD_KEYS: [&str; 8] = ["kind", "of", "values", "optional", "readOnly", "owns", "position", "bookkeeping"];
     let mut types = serde_json::Map::new();
     for (name, ty) in described.as_object().into_iter().flatten() {
         let mut fields = serde_json::Map::new();

@@ -2798,8 +2798,8 @@ features:
     dimension: [ai, conversion]
     priority: P1
     status: has
-    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/tests/bookkeeping.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
-    cases: [sdk.model.bookkeeping/change-sets, sdk.model.bookkeeping/schema]
+    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/tests/bookkeeping.rs, crates/kition-kits/src/drafts.rs, crates/kition-env/src/snapshot.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
+    cases: [sdk.model.bookkeeping/change-sets, sdk.model.bookkeeping/schema, sdk.model.bookkeeping/comparisons]
     since: "2026-12-06"
 
   - id: sdk.model.content-conformance

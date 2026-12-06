@@ -125,7 +125,15 @@ A kit on the KDM ships `model/schema.json`:
   without the stamp, and a write that only stamps answers an empty one.
   `diff_states`, which reads no schema, keeps it until
   `StateDiff::without_bookkeeping(schema)` takes it out (before
-  `with_tool_ids`). Only fields that hold a value take it: a `list` or
+  `with_tool_ids`). For the same reason no comparison of two documents
+  reads it: two reads compared, or a replayed document compared with the
+  one it replays (verification, scoring, an environment's check that a
+  creation receipt remakes the objects), are the same when only bookkeeping
+  fields differ, and reads whose objects are paired by content pair them
+  without it. A replay stamps its own times, so it does not give the
+  field when it creates an object. A schema rebuilt from `model/describe`
+  keeps the flag, so every comparison made with it leaves the field out.
+  Only fields that hold a value take it: a `list` or
   `tree` field, or a `ref` or `map` declared `owns` (whose items are told
   as objects of their own), with `bookkeeping` makes the schema refused.
   `model/describe` gives it on the field (`"bookkeeping": true`);

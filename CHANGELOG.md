@@ -11,6 +11,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   receipts and `model.changes`, draft comparisons, merge summaries, two reads compared): a write
   that also stamps it answers the receipt of the write alone, and a write that only stamps
   answers an empty one. `StateDiff::without_bookkeeping` applies it to a `diff_states` result.
+- No comparison of two documents reads a bookkeeping field: the schema rebuilt from
+  `model.describe` keeps the flag (the guard's `others` and every comparison made with it), reads
+  paired by content pair objects without it, and kition-env takes a replayed creation receipt as
+  the same document as the original; `Snapshot::content` is the canonical state without it.
 
 ## 0.1.2
 

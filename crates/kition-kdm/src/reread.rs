@@ -306,7 +306,8 @@ impl Prints<'_> {
     }
 
     /// The fingerprint of `id`'s content, without the fields `skip` names (not memoized when
-    /// skipping). The object's fingerprint: its type and fields, without those and, with
+    /// skipping). The object's fingerprint: its type and fields, without those, without the
+    /// fields the schema declares `bookkeeping` (M4d: a stamp, not content) and, with
     /// `positions`, without the fields the schema marks `position` (where it is, not what it is).
     fn content(&mut self, side: &Side<'_>, id: &str, depth: usize, skip: &dyn Fn(&str) -> bool, positions: bool) -> u64 {
         let mut hasher = DefaultHasher::new();
@@ -317,7 +318,9 @@ impl Prints<'_> {
         {
             let schema = self.schema;
             let placed = |name: &str| positions && schema.field(&ty, name).is_ok_and(|def| def.position);
-            let mut names: Vec<&String> = object.keys().filter(|name| name.as_str() != TYPE && !skip(name) && !placed(name)).collect();
+            let stamp = |name: &str| schema.field(&ty, name).is_ok_and(|def| def.bookkeeping);
+            let mut names: Vec<&String> =
+                object.keys().filter(|name| name.as_str() != TYPE && !skip(name) && !placed(name) && !stamp(name)).collect();
             names.sort();
             for name in names {
                 name.hash(&mut hasher);

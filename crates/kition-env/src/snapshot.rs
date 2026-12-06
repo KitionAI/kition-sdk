@@ -363,6 +363,21 @@ async fn named_inside(session: &Session, path: &str, snapshot: &mut Snapshot, mu
 }
 
 impl Snapshot {
+    /// The canonical state without the fields the kit declares `bookkeeping` (KitModel M4d): what
+    /// two documents are the same by. A replay of a creation receipt stamps its own times, so the
+    /// replayed objects equal the originals here, as [`Snapshot::canonical`]'s change sets
+    /// ([`kition_kdm::reread::diff_paired`]) already find.
+    pub fn content(&self) -> Value {
+        let mut state = self.canonical();
+        for object in state["objects"].as_object_mut().into_iter().flat_map(|objects| objects.values_mut()) {
+            let ty = object["$type"].as_str().unwrap_or_default().to_owned();
+            if let Some(fields) = object.as_object_mut() {
+                fields.retain(|field, _| !self.bookkeeping(&ty, field));
+            }
+        }
+        state
+    }
+
     /// The canonical state (`{ objects }`) the SDK's change sets compare.
     pub fn canonical(&self) -> Value {
         fn nodes(snapshot: &Snapshot, parent: &str, field: &str, depth: usize) -> Value {
@@ -664,6 +679,13 @@ impl Snapshot {
     /// Tool identities are allocated by the kit; immutable content can be supplied at creation.
     pub(crate) fn creation_kept(&self, ty: &str, field: &str) -> bool {
         self.type_def(ty)["toolId"]["field"] == field
+    }
+
+    /// Whether the kit keeps `field` of `ty` for its own records (`"bookkeeping": true`, KitModel
+    /// M4d): no part of what a write did, so no task samples it, no creation gives it, and no
+    /// comparison of two documents reads it.
+    pub(crate) fn bookkeeping(&self, ty: &str, field: &str) -> bool {
+        self.type_def(ty)["fields"][field]["bookkeeping"] == true
     }
 
     /// Whether the object model writes no object of `ty`, or not `id` (`readOnlyWhen`).
@@ -1112,6 +1134,61 @@ mod tests {
             );
         }
         assert!(a_tree.same_created(&b_tree, &allocated("a"), &allocated("b")));
+    }
+
+    /// A replay of a creation is the same document as the original when only the fields the kit
+    /// declares `bookkeeping` (KitModel M4d) differ: the replay stamps its own `createdAt`. The
+    /// schema is read from the description as [`read`] reads it.
+    #[test]
+    fn a_replay_differing_only_in_bookkeeping_fields_is_the_same_document() {
+        let described = json!({ "kit": "kit.test", "schemaVersion": 1, "root": "Root", "types": {
+            "Root": { "fields": { "items": { "kind": "list", "of": "Item" } } },
+            "Item": { "fields": {
+                "name": { "kind": "string" },
+                "createdAt": { "kind": "string", "readOnly": true, "bookkeeping": true },
+                "updatedAt": { "kind": "string", "optional": true, "readOnly": true, "bookkeeping": true }
+            } }
+        } });
+        let schema = kition_kits::drafts::schema_of(&described).ok();
+        let snapshot = |made: &str, at: &str| {
+            let mut objects = BTreeMap::new();
+            objects.insert("root".to_owned(), json!({ "$type": "Root", "items": ["old", made] }));
+            objects.insert("old".to_owned(), json!({ "$type": "Item", "name": "Old", "createdAt": "1", "updatedAt": "1" }));
+            objects.insert(made.to_owned(), json!({ "$type": "Item", "name": "New", "createdAt": at, "updatedAt": at }));
+            let places = BTreeMap::from([
+                ("old".to_owned(), Place { parent: "root".into(), field: "items".into(), index: 0 }),
+                (made.to_owned(), Place { parent: "root".into(), field: "items".into(), index: 1 }),
+            ]);
+            Snapshot {
+                described: described.clone(),
+                root: "root".into(),
+                objects,
+                places,
+                owned: BTreeMap::new(),
+                owned_by: BTreeMap::new(),
+                schema: schema.clone(),
+            }
+        };
+        let (original, replayed) = (snapshot("made", "2"), snapshot("made", "3"));
+        assert_ne!(original.canonical(), replayed.canonical());
+        assert_eq!(original.content(), replayed.content(), "content leaves bookkeeping fields out");
+        assert!(original.same(&replayed), "{}", crate::score::diff(&original, &replayed));
+        let remade = snapshot("remade", "3");
+        let ids = |id: &str| BTreeSet::from([id.to_owned()]);
+        assert!(original.same_created(&remade, &ids("made"), &ids("remade")));
+        let mut renamed = remade.clone();
+        renamed.objects.get_mut("remade").unwrap()["name"] = json!("Other");
+        assert!(!original.same_created(&renamed, &ids("made"), &ids("remade")), "a real field still counts");
+        // A creation does not give a bookkeeping field: the kit stamps it.
+        let mut values = original.objects["made"].as_object().unwrap().clone();
+        values.remove("$type");
+        let (fields, _, _) = crate::changes::create_fields("Item", &values, &original, "$new").unwrap();
+        assert_eq!(fields.keys().collect::<Vec<_>>(), ["name"], "{fields:?}");
+        let created = crate::changes::creation_values(
+            json!({ "created": [{ "id": "made", "type": "Item", "fields": ["name"], "values": { "name": "New" } }] }),
+            &original,
+        );
+        assert_eq!(created["created"][0]["values"], json!({ "name": "New" }), "a required bookkeeping field is not filled in");
     }
 
     /// A snapshot of one slide holding `shapes` of a type whose label is `field` (of `kind`).

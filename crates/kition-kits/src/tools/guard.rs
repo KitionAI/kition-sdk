@@ -4810,9 +4810,15 @@ pub(crate) async fn compared(kits: &KitManager, view: &DocumentView, before: Map
 }
 
 pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before: Map<String, Value>, after: Map<String, Value>) -> Value {
-    let (before, after) = (json!({ "objects": before }), json!({ "objects": after }));
     let described = reader.described(kits).await;
-    let schema = described.as_ref().and_then(|described| crate::drafts::schema_of(described).ok());
+    compared_described(described.as_ref(), before, after)
+}
+
+/// [`compared_from`] with what the kit's `model.describe` answered (`described`), the schema read
+/// from it ([`crate::drafts::schema_of`], which keeps each field's flags, `bookkeeping` among them).
+fn compared_described(described: Option<&Value>, before: Map<String, Value>, after: Map<String, Value>) -> Value {
+    let (before, after) = (json!({ "objects": before }), json!({ "objects": after }));
+    let schema = described.and_then(|described| crate::drafts::schema_of(described).ok());
     let mut changes = match &schema {
         Some(schema) => {
             let pairing = kition_kdm::reread::pair(schema, &before, &after);
@@ -4859,7 +4865,7 @@ pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before:
         }
         None => kition_kdm::diff::diff_states(&before, &after).without_texts().to_json(),
     };
-    super::derived::privatize(&mut changes, described.as_ref());
+    super::derived::privatize(&mut changes, described);
     changes
 }
 
@@ -5287,6 +5293,38 @@ mod tests {
             }
             assert!(!touches_any(&json!({ "fields": [format!("{wanted}Origin")] }), &fields, &|_| false, &|_| false));
         }
+    }
+
+    /// The comparison of two reads (the guard's `others`, `diff_read_again`) reads the schema
+    /// from `model.describe` with each field's `bookkeeping` flag (KitModel M4d): a stamp alone
+    /// is no change, and beside a real edit only the edit is reported.
+    #[test]
+    fn a_comparison_of_two_reads_leaves_bookkeeping_fields_out() {
+        let described = json!({ "kit": "kit.k", "schemaVersion": 1, "root": "Doc", "types": {
+            "Doc": { "fields": { "items": { "kind": "list", "of": "Item" } } },
+            "Item": { "fields": {
+                "name": { "kind": "string" },
+                "updatedAt": { "kind": "string", "optional": true, "readOnly": true, "bookkeeping": true }
+            } }
+        } });
+        let schema = crate::drafts::schema_of(&described).unwrap_or_else(|error| panic!("{error}"));
+        assert!(schema.is_bookkeeping("Item", "updatedAt"), "the schema read from model.describe keeps the flag");
+        let read = |name: &str, at: &str| -> Map<String, Value> {
+            serde_json::from_value(json!({
+                "d": { "$type": "Doc", "items": ["i"] },
+                "i": { "$type": "Item", "name": name, "updatedAt": at }
+            }))
+            .unwrap_or_else(|error| panic!("{error}"))
+        };
+        let stamped = compared_described(Some(&described), read("a", "1"), read("a", "2"));
+        for list in LISTS {
+            assert!(stamped[list].as_array().is_none_or(Vec::is_empty), "a stamp alone is no change: {stamped}");
+        }
+        let edited = compared_described(Some(&described), read("a", "1"), read("b", "2"));
+        let changed = edited["changed"].as_array().cloned().unwrap_or_default();
+        assert_eq!(changed.len(), 1, "{edited}");
+        assert_eq!(changed[0]["fields"], json!(["name"]), "{edited}");
+        assert!(changed[0]["edits"].as_array().into_iter().flatten().all(|edit| edit["field"] == "name"), "{edited}");
     }
 
     #[test]

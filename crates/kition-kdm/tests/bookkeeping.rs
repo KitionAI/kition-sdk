@@ -234,3 +234,23 @@ fn only_fields_that_hold_a_value_take_bookkeeping_and_describe_tells_it() {
     assert!(replica.schema().is_bookkeeping("Row", "stamp.at"));
     assert!(!replica.schema().is_bookkeeping("Row", "n"));
 }
+
+/// Two reads of a document whose kit mints new object ids on every read pair their objects by
+/// content, and a bookkeeping field is no content (M4d): a replay that stamped its own time is
+/// the same document as the original, and only a real field tells two objects apart.
+#[test]
+fn reads_pair_objects_without_their_bookkeeping_fields() {
+    let schema = schema();
+    let state = |id: &str, n: u64, at: &str| {
+        json!({ "objects": {
+            "table": { "$type": "Table", "rows": [], "updatedAt": at },
+            id: { "$type": "Row", "n": n, "createdAt": at, "updatedAt": at }
+        } })
+    };
+    let replayed = kition_kdm::reread::diff_paired(&schema, &state("a", 1, EARLIER), &state("b", 1, LATER)).to_json();
+    for list in ["created", "changed", "moved", "deleted"] {
+        assert!(replayed[list].as_array().is_none_or(Vec::is_empty), "{replayed}");
+    }
+    let other = kition_kdm::reread::diff_paired(&schema, &state("a", 1, EARLIER), &state("b", 2, LATER)).to_json();
+    assert!(["created", "changed", "deleted"].iter().any(|list| other[*list].as_array().is_some_and(|items| !items.is_empty())), "{other}");
+}

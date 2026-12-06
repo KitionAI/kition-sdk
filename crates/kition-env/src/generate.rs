@@ -854,6 +854,7 @@ fn build(candidate: &Candidate, start: &Snapshot, rng: &mut Rng, vocabulary: &[S
                 }
                 let kind = def["kind"].as_str().unwrap_or_default();
                 if start.creation_kept(of, &name)
+                    || def["bookkeeping"] == true
                     || !(SCALARS.contains(&kind) || matches!(kind, "text" | "json") || kind == "ref" && def["owns"] == true)
                 {
                     continue;
