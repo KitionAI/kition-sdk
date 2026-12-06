@@ -449,6 +449,14 @@ pub struct Series {
     /// A scatter or bubble series' error bars along X.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x_error_bars: Option<ErrorBars>,
+    /// Sets of error bars along the values after the first (`errorBars`), in the order the part
+    /// gives them; empty while `errorBars` is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_error_bars: Vec<ErrorBars>,
+    /// Sets of error bars along X after the first (`xErrorBars`); empty while `xErrorBars` is
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_x_error_bars: Vec<ErrorBars>,
     /// Plotted against the secondary value axis.
     #[serde(default, skip_serializing_if = "is_false")]
     pub secondary: bool,
@@ -522,10 +530,12 @@ impl Series {
             || self.categories.is_some()
             || self.x_values.as_ref().is_some_and(NumberData::is_ref)
             || self.sizes.as_ref().is_some_and(NumberData::is_ref)
-            || [&self.error_bars, &self.x_error_bars]
-                .into_iter()
-                .flatten()
-                .any(|e| e.plus.as_ref().is_some_and(NumberData::is_ref) || e.minus.as_ref().is_some_and(NumberData::is_ref))
+            || self.all_error_bars().any(|e| e.plus.as_ref().is_some_and(NumberData::is_ref) || e.minus.as_ref().is_some_and(NumberData::is_ref))
+    }
+
+    /// Every set of error bars it has: `errorBars`, `xErrorBars`, then the further sets of each.
+    pub fn all_error_bars(&self) -> impl Iterator<Item = &ErrorBars> {
+        self.error_bars.iter().chain(&self.x_error_bars).chain(&self.more_error_bars).chain(&self.more_x_error_bars)
     }
 }
 
@@ -783,6 +793,13 @@ pub struct Chart {
     /// Each point of a one-series chart takes its own colour.
     #[serde(default, skip_serializing_if = "is_false")]
     pub vary_colors: bool,
+    /// Its stacked line and stacked area plots (the chart's `kind` or a series' own `kind`
+    /// `stackedLine` or `stackedArea`) are stacked to 100% (DrawingML grouping
+    /// `percentStacked`). A column or bar chart says so in its kind (`percentColumn`,
+    /// `percentBar`), so this is written only while the chart has a stacked line or area plot;
+    /// see [`Chart::is_percent`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub percent_stacked: bool,
     /// The gap between bar clusters and the bars' overlap, fractions of a bar's width; a
     /// doughnut's hole, a fraction of its size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -866,6 +883,23 @@ impl Chart {
         self.series.iter().any(Series::has_refs)
     }
 
+    /// Whether a plot of `kind` (the chart's `kind`, or a series' own) is stacked to 100%: a
+    /// `percentColumn` or `percentBar` plot, or a `stackedLine` or `stackedArea` plot of a chart
+    /// that is `percentStacked`.
+    pub fn is_percent(&self, kind: &ChartKind) -> bool {
+        match kind {
+            ChartKind::PercentColumn | ChartKind::PercentBar => true,
+            ChartKind::StackedLine | ChartKind::StackedArea => self.percent_stacked,
+            _ => false,
+        }
+    }
+
+    /// Whether it has a stacked line or stacked area plot, the plots `percentStacked` is about.
+    pub fn has_stacked_line_or_area(&self) -> bool {
+        let stacked = |k: &ChartKind| matches!(k, ChartKind::StackedLine | ChartKind::StackedArea);
+        stacked(&self.kind) || self.series.iter().any(|s| s.kind.as_ref().is_some_and(stacked))
+    }
+
     /// The chart with every reference replaced by what `cells` answers: names, values, X values,
     /// sizes and custom error amounts inline, and the chart's categories the first series'
     /// categories when it has none of its own.
@@ -883,7 +917,8 @@ impl Chart {
             for d in [s.x_values.as_mut(), s.sizes.as_mut()].into_iter().flatten() {
                 numbers(d);
             }
-            for e in [s.error_bars.as_mut(), s.x_error_bars.as_mut()].into_iter().flatten() {
+            let more = s.more_error_bars.iter_mut().chain(s.more_x_error_bars.iter_mut());
+            for e in s.error_bars.iter_mut().chain(s.x_error_bars.iter_mut()).chain(more) {
                 for d in [e.plus.as_mut(), e.minus.as_mut()].into_iter().flatten() {
                     numbers(d);
                 }
@@ -980,7 +1015,9 @@ impl TryFrom<&ChartSpec> for Chart {
 
 /// The stored chart, described: the members `KitDrawing` names, with a series' colour when its
 /// paint is one colour, its first trendline, and its error bars when they reach both ways along
-/// the values by an amount the description has (not `cust`). A scatter chart without categories
+/// the values by an amount the description has (not `cust`; the further sets are not described).
+/// A stacked line or area plot stacked to 100% (`percentStacked`) is described by its stacked
+/// kind, and a chart stored from a description is not `percentStacked`. A scatter chart without categories
 /// is described with its first series' X values as its categories (DR15). A chart whose data are
 /// references fails: describe [`Chart::resolved`].
 impl TryFrom<&Chart> for ChartSpec {

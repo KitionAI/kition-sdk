@@ -895,6 +895,7 @@ same type. `drawing.describe` gives a chart whose data are references with the v
 | `axes` | array of Axis | | `[]` | Every axis, in full, when the file gives them. |
 | `style`, `palette` | integer, string | | none | The chart style (1 to 48) and colour palette (`colorful1`). |
 | `varyColors` | boolean | | `false` | Each point of a one-series chart takes its own colour. |
+| `percentStacked` | boolean | | `false` | Its stacked line and stacked area plots (the chart's `kind` or a series' own `kind` `stackedLine` or `stackedArea`) are stacked to 100% (DrawingML grouping `percentStacked`). Written only while the chart has such a plot: a column or bar chart says it in its kind (`percentColumn`, `percentBar`). Described (section 6) by the stacked kind; a chart stored from a description is not `percentStacked`. `Chart::is_percent(kind)` answers for a plot of either sort. |
 | `gapWidth`, `overlap`, `holeSize` | number | fraction | the type's | Bar gaps and overlap (of a bar's width); a doughnut's hole. |
 | `firstSliceAngle` | number | degrees | 0 | Where a pie starts. |
 | `bubbleScale` | number | fraction | none | |
@@ -935,6 +936,7 @@ A Series, with DR15 and DR16a to DR16c's members first:
 | `trendline` | Trendline | none | `{kind, order?, period?, forward?, backward?}` (DR16b), with `intercept`, `name` and `line`. |
 | `moreTrendlines` | array of Trendline | `[]` | Trendlines after the first. |
 | `errorBars`, `xErrorBars` | ErrorBars | none | Along the values; along X. `{kind, value?}` (DR16b, `kind` also `cust`), with `barType` (`both` default, `plus`, `minus`), `noEndCap`, `line`, and `plus`, `minus` (as `values`) for `cust`. |
+| `moreErrorBars`, `moreXErrorBars` | array of ErrorBars | `[]` | The sets after the first along the values and along X (a part may give several `c:errBars` in one direction), in the part's order; empty while `errorBars` or `xErrorBars` is none. Not described; their `cust` references resolve like the others. |
 | `secondary` | boolean | `false` | On the secondary value axis. |
 | `axes` | array of axis ids | `[]` | The axes it is plotted against. |
 | `index` | integer | none | Its place in the automatic colour sequence (`c:idx`). |

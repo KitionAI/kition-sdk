@@ -520,3 +520,72 @@ fn t11_model_charts_convert_both_ways() {
     );
     assert_eq!(described.series[0].trendline.as_ref().map(|t| t.kind.as_str()), Some("linear"));
 }
+
+#[test]
+fn t11_percent_stacked_lines_and_areas() {
+    // A 100% stacked area chart with a 100% stacked line series: `kind` says stacked,
+    // `percentStacked` says to 100%.
+    let chart = Chart {
+        kind: ChartKind::StackedArea,
+        categories: vec!["A".into(), "B".into()],
+        series: vec![
+            Series::inline("One", vec![Some(1.0), Some(3.0)]),
+            Series { kind: Some(ChartKind::StackedLine), ..Series::inline("Two", vec![Some(2.0), Some(1.0)]) },
+        ],
+        percent_stacked: true,
+        ..Default::default()
+    };
+    same(
+        &chart,
+        r#"{"kind":"stackedArea","categories":["A","B"],"series":[{"name":"One","values":[1.0,3.0]},{"name":"Two","values":[2.0,1.0],"kind":"stackedLine"}],"dataLabels":false,"gridlines":false,"percentStacked":true}"#,
+    );
+    assert!(chart.has_stacked_line_or_area());
+    assert!(chart.is_percent(&ChartKind::StackedArea) && chart.is_percent(&ChartKind::StackedLine));
+    assert!(!chart.is_percent(&ChartKind::Line) && !chart.is_percent(&ChartKind::Area) && !chart.is_percent(&ChartKind::Column));
+    // Without it the stacked plots stack their values; column and bar say 100% in their kind.
+    let stacked = Chart { percent_stacked: false, ..chart.clone() };
+    assert!(!stacked.is_percent(&ChartKind::StackedArea) && !stacked.is_percent(&ChartKind::StackedLine));
+    assert!(stacked.is_percent(&ChartKind::PercentColumn) && stacked.is_percent(&ChartKind::PercentBar));
+    let columns = Chart::sample(ChartKind::PercentColumn);
+    assert!(!columns.has_stacked_line_or_area() && !columns.percent_stacked);
+    let combo = Chart { series: vec![Series { kind: Some(ChartKind::StackedArea), ..Series::default() }], ..Chart::sample(ChartKind::Column) };
+    assert!(combo.has_stacked_line_or_area());
+    // The description has no word for it: such a chart is described as stacked, and a chart
+    // stored from a description is not stacked to 100%.
+    let described = ChartSpec::try_from(&chart).unwrap();
+    assert_eq!((described.kind.clone(), described.series[1].kind.clone()), (ChartKind::StackedArea, Some(ChartKind::StackedLine)));
+    assert!(!Chart::try_from(&described).unwrap().percent_stacked);
+    assert_eq!(serde_json::from_str::<Chart>(r#"{"percentStacked":false}"#).unwrap(), Chart::default());
+}
+
+#[test]
+fn t11_further_error_bar_sets() {
+    let series = Series {
+        x_values: Some(NumberData::Values(vec![Some(1.0), Some(2.0)])),
+        error_bars: Some(ErrorBars { kind: "fixedVal".into(), value: Some(1.0), ..Default::default() }),
+        x_error_bars: Some(ErrorBars { kind: "stdErr".into(), ..Default::default() }),
+        more_error_bars: vec![ErrorBars {
+            kind: "cust".into(),
+            bar_type: BarType::Plus,
+            plus: Some(NumberData::Ref(CellRef::new("Sheet1!$C$2:$C$5"))),
+            ..Default::default()
+        }],
+        more_x_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(5.0), bar_type: BarType::Minus, ..Default::default() }],
+        ..Series::inline("S", vec![Some(3.0), Some(4.0)])
+    };
+    same(
+        &series,
+        r#"{"name":"S","values":[3.0,4.0],"xValues":[1.0,2.0],"errorBars":{"kind":"fixedVal","value":1.0},"xErrorBars":{"kind":"stdErr"},"moreErrorBars":[{"kind":"cust","barType":"plus","plus":{"ref":"Sheet1!$C$2:$C$5"}}],"moreXErrorBars":[{"kind":"percentage","value":5.0,"barType":"minus"}]}"#,
+    );
+    assert_eq!(series.all_error_bars().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["fixedVal", "stdErr", "cust", "percentage"]);
+    // A further set's custom amounts are data: a reference there is resolved like any other.
+    assert!(series.has_refs());
+    let chart = Chart { kind: ChartKind::Scatter, series: vec![series], ..Default::default() };
+    let resolved = chart.resolved(&mut Sheet);
+    assert!(!resolved.has_refs());
+    assert_eq!(resolved.series[0].more_error_bars[0].plus, Some(NumberData::Values(vec![Some(5.0), Some(6.0), Some(7.0), Some(8.0)])));
+    // Only the first set along the values is described (DR16b); the others stay stored.
+    let described = ChartSpec::try_from(&resolved).unwrap();
+    assert_eq!(described.series[0].error_bars, Some(crate::chart::ErrorBars { kind: "fixedVal".into(), value: Some(1.0) }));
+    assert_eq!(Chart::try_from(&described).unwrap().series[0].more_error_bars, Vec::new());
+}
