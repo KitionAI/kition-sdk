@@ -162,6 +162,13 @@ pub struct FieldDef {
     /// the item). Every field may be when left out.
     #[serde(default)]
     pub sample: Option<bool>,
+    /// A field the kit keeps for its own records rather than as what a write did: a time the
+    /// kit stamps on every write (`updatedAt`), a counter of its own (M4d). It is stored,
+    /// synced, undone and saved like any other field, but change sets leave it out
+    /// ([`crate::diff::StateDiff::without_bookkeeping`]). Only fields that hold a value take it:
+    /// not `list` or `tree` fields, nor a `ref` or `map` declared `owns`.
+    #[serde(default)]
+    pub bookkeeping: bool,
 }
 
 /// One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1), and what the
@@ -1027,6 +1034,11 @@ impl Schema {
                 if field.cascade && field.kind != FieldKind::Tree {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: cascade requires a tree")));
                 }
+                if field.bookkeeping && field.owning() {
+                    return Err(KdmError::Schema(format!(
+                        "`{ty}.{name}`: only fields that hold a value take `bookkeeping` (not list or tree fields, nor a ref or map declared `owns`)"
+                    )));
+                }
 
                 if !field.values.is_empty() && !matches!(field.kind, FieldKind::Enum | FieldKind::Json) {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: only enum fields take `values` (and json fields, for a word value)")));
@@ -1125,6 +1137,18 @@ impl Schema {
     /// ids everywhere, as before the rule.
     pub fn has_tool_ids(&self) -> bool {
         self.types.values().any(|def| def.tool_id.is_some())
+    }
+
+    /// Whether any field of the schema is declared `bookkeeping` (M4d).
+    pub fn has_bookkeeping(&self) -> bool {
+        self.types.values().any(|def| def.fields.values().any(|field| field.bookkeeping))
+    }
+
+    /// Whether the field of `ty` that `path` names, or whose value `path` is inside
+    /// (`attrs.stretch`), is declared `bookkeeping` (M4d). An undeclared type or field is not.
+    pub fn is_bookkeeping(&self, ty: &str, path: &str) -> bool {
+        let Some(fields) = self.types.get(ty).map(|def| &def.fields) else { return false };
+        fields.get(path).or_else(|| path.split_once('.').and_then(|(field, _)| fields.get(field))).is_some_and(|field| field.bookkeeping)
     }
 
     /// Whether `name` may be a `type` in this schema (M31): a shared type's name or a part of one

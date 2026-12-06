@@ -840,7 +840,7 @@ fn paired_diff(schema: &Schema, before: &Value, after: &Value) -> (StateDiff, Pa
     let renamed = pairing.renamed(schema, before);
     let after = &unpermuted(schema, &renamed, after, &pairing.renumbered);
     let (was, now) = (ToolIds::of_state(schema, &renamed), ToolIds::of_state(schema, after));
-    let mut diff = diff_states(&renamed, after).with_leaf_edits(schema).with_tool_ids(schema, &was, &now);
+    let mut diff = diff_states(&renamed, after).without_bookkeeping(schema).with_leaf_edits(schema).with_tool_ids(schema, &was, &now);
     if !pairing.renumbered.is_empty() {
         diff.set_renumbered(&pairing.renumbered);
     }

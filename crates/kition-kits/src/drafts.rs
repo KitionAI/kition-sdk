@@ -368,7 +368,7 @@ fn state_of(schema: &kition_kdm::Schema, bytes: &[u8]) -> Result<Value, String> 
 fn diff_of(schema: &kition_kdm::Schema, base: &[u8], draft: &[u8]) -> Result<Value, String> {
     let (before, after) = (state_of(schema, base)?, state_of(schema, draft)?);
     let (was, now) = (ToolIds::of_state(schema, &before), ToolIds::of_state(schema, &after));
-    Ok(kition_kdm::diff::diff_states(&before, &after).with_leaf_edits(schema).with_tool_ids(schema, &was, &now).to_json())
+    Ok(kition_kdm::diff::diff_states(&before, &after).without_bookkeeping(schema).with_leaf_edits(schema).with_tool_ids(schema, &was, &now).to_json())
 }
 
 /// Reads an opened file's canonical state through the same replica export as draft creation.

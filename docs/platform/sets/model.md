@@ -22,7 +22,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be read as desc
 | --- | --- |
 | `KitModel 1.0` | The schema, identity, transactions and origins, per-replica undo, exchange, snapshots, schema evolution, comments |
 | `KitModel 1.1` | Undo scopes (M12a): on one replica, a person's undo and an agent's undo each take back only their own steps |
-| `KitModel 1.2` | The content encoding (C1 to C16, moved here from the data model, unchanged), files (M25 to M27), stored values (M28, M29), asset references (M30), described `json` values (M31) |
+| `KitModel 1.2` | The content encoding (C1 to C16, moved here from the data model, unchanged), files (M25 to M27), stored values (M28, M29), asset references (M30), described `json` values (M31), bookkeeping fields (M4d) |
 
 ## Three kinds of change
 
@@ -104,6 +104,34 @@ A kit on the KDM ships `model/schema.json`:
 - **M4a** A `ref`, `list`, or `tree` target that exists MUST have the type
   named by `of`; a missing target is allowed (a dangling reference is a
   validation state).
+- **M4d** *(1.2)* A field MAY take `"bookkeeping": true`: the kit keeps it
+  for its own records rather than as what a write did, such as a time it
+  stamps on every write (`createdAt`, `updatedAt`) in the same transaction:
+
+  ```json
+  "updatedAt": { "kind": "string", "format": "date", "optional": true, "bookkeeping": true }
+  ```
+
+  A bookkeeping field is stored, validated, synced, undone, merged and saved
+  like any other field; only change sets leave it out. Every change set an
+  implementation answers (a write's receipt, `changes_since` and the Kit
+  Process Protocol's `model.changes`; a draft's comparison, `compare_changes`;
+  a merge's summary, `diff_since`; two reads of a file compared,
+  `diff_read_again`) drops it from a created object's `fields` and `values`,
+  from a changed object's `fields` and `edits` (a path inside it,
+  `stamp.at`, too), from `texts`, and from the values kept of a deleted
+  object; an object left with no field reported is not in `changed`. So a
+  write that also stamps such a field answers the change set of the write
+  without the stamp, and a write that only stamps answers an empty one.
+  `diff_states`, which reads no schema, keeps it until
+  `StateDiff::without_bookkeeping(schema)` takes it out (before
+  `with_tool_ids`). Only fields that hold a value take it: a `list` or
+  `tree` field, or a `ref` or `map` declared `owns` (whose items are told
+  as objects of their own), with `bookkeeping` makes the schema refused.
+  `model/describe` gives it on the field (`"bookkeeping": true`);
+  `Schema::is_bookkeeping` (`FieldDef::bookkeeping` in `@kition/sdk/kdm`)
+  answers it. It is schema metadata: no stored representation and no
+  schema version changes.
 - **M5** `schemaVersion` MUST increase when the schema changes. Replicas
   preserve fields they do not know. A document records the `kdm` version and,
   in `meta.schemaVersion`, its minimum schema version (M20): the version it

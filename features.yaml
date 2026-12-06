@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-05"
+updated: "2026-12-06"
 gate_budget_s: 600
 features:
   - id: sdk.agent.close-completion
@@ -2792,6 +2792,15 @@ features:
     paths: [crates/kition-kdm/src/schema.rs, crates/kition-kdm/examples/check-schema.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
     cases: [sdk.model.described-values/schema, sdk.model.described-values/marks, sdk.model.described-values/whole-values, sdk.model.described-values/units-and-forms]
     since: "2026-12-05"
+
+  - id: sdk.model.bookkeeping
+    title: Bookkeeping fields (a kit's write stamps) are stored, synced and undone but left out of change sets (KitModel M4d)
+    dimension: [ai, conversion]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/tests/bookkeeping.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
+    cases: [sdk.model.bookkeeping/change-sets, sdk.model.bookkeeping/schema]
+    since: "2026-12-06"
 
   - id: sdk.model.content-conformance
     title: A document's content is checked against its schema and the shared types' definitions (KitModel M31)

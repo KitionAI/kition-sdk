@@ -292,7 +292,7 @@ export function generate(schema) {
     for (const name of Object.keys(fields).sort()) {
       const field = fields[name]
       fieldTypeNames(field, shared)
-      const notes = [field.optional && 'optional', field.readOnly && 'read-only', field.owns && 'owns', field.position && 'position', field.label && `"${field.label}"`, field.minimum !== undefined && `≥ ${field.minimum}`, field.maximum !== undefined && `≤ ${field.maximum}`, field.description].filter(Boolean)
+      const notes = [field.optional && 'optional', field.readOnly && 'read-only', field.owns && 'owns', field.position && 'position', field.bookkeeping && 'bookkeeping (left out of change sets)', field.label && `"${field.label}"`, field.minimum !== undefined && `≥ ${field.minimum}`, field.maximum !== undefined && `≤ ${field.maximum}`, field.description].filter(Boolean)
       lines.push(`| \`${name}\` | ${field.kind} | ${cell(fieldValue(field, ctx))} | ${cell(notes.join(', '))} |`)
       const whole = wholeValue(field)
       const path = `${ty}.${name}`

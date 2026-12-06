@@ -92,6 +92,12 @@ export interface FieldDef {
   display?: { kind: 'time'; perSecond: number; fps?: number }
   /** Whether a training environment may sample an edit of it, as the Rust `FieldDef::sample`. */
   sample?: boolean
+  /**
+   * A field the kit keeps for its own records rather than as what a write did (a time it stamps
+   * on every write): stored, synced, undone and saved like any other, but left out of change sets
+   * (M4d, as the Rust `FieldDef::bookkeeping`). Only fields that hold a value take it.
+   */
+  bookkeeping?: boolean
 }
 
 /** How a mark grows when text is inserted at one of its ends. */
@@ -342,7 +348,7 @@ const WHOLE_VALUE_KEYS = ['valueKind', 'const', 'format', 'minLength', 'maxLengt
 /** One field definition as written, checked for shape only. */
 function readField(where: string, raw: unknown, known: Known = isSharedTypeName, units: Known = isUnit): FieldDef {
   if (!isRecord(raw)) throw errors.schema(`${where}: a field definition is an object`)
-  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries', 'prefixes', 'entriesType', 'description', 'unit', ...WHOLE_VALUE_KEYS])
+  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries', 'prefixes', 'entriesType', 'description', 'unit', 'bookkeeping', ...WHOLE_VALUE_KEYS])
   if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) throw errors.schema(`${where}: unknown kind \`${String(raw.kind)}\``)
   const field: FieldDef = { kind: raw.kind as FieldKind }
   if (raw.label !== undefined && raw.label !== null) {
@@ -460,6 +466,10 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName,
   if (raw.sample !== undefined && raw.sample !== null) {
     if (typeof raw.sample !== 'boolean') throw errors.schema(`${where}: \`sample\` is a boolean`)
     field.sample = raw.sample
+  }
+  if (raw.bookkeeping !== undefined) {
+    if (typeof raw.bookkeeping !== 'boolean') throw errors.schema(`${where}: \`bookkeeping\` is a boolean`)
+    if (raw.bookkeeping) field.bookkeeping = true
   }
   return field
 }
@@ -876,6 +886,9 @@ function checkSchema(schema: Schema): void {
         throw errors.schema(`\`${ty}.${name}\`: only ref fields take \`owns\` (list and tree fields always own their items)`)
       }
       if (field.owns && field.kind !== 'ref' && field.kind !== 'map') throw errors.schema(`\`${ty}.${name}\`: only ref and map fields take \`owns\``)
+      if (field.bookkeeping && (field.kind === 'list' || field.kind === 'tree' || field.owns)) {
+        throw errors.schema(`\`${ty}.${name}\`: only fields that hold a value take \`bookkeeping\` (not list or tree fields, nor a ref or map declared \`owns\`)`)
+      }
       if (field.values?.length && field.kind !== 'enum' && field.kind !== 'json') throw errors.schema(`\`${ty}.${name}\`: only enum fields take \`values\` (and json fields, for a word value)`)
       if (field.kind === 'json') {
         const kind = impliedKind({ ...fieldValueDescription(field), ...(field.type !== undefined ? { type: field.type } : {}) })

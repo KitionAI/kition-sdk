@@ -1,0 +1,15 @@
+format: 1
+id: sdk.model.bookkeeping/schema
+feature: sdk.model.bookkeeping
+intent: >-
+  The TypeScript schema parser (`@kition/sdk/kdm`) reads `bookkeeping` on a field (KitModel M4d) as the Rust one does:
+  a boolean, taken only by fields that hold a value (not list or tree fields, nor a ref or map declared `owns`).
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-06-table-no-sqlite stage 3, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/schema.test.ts, -t, bookkeeping] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

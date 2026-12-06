@@ -572,7 +572,7 @@ fn candidates(start: &Snapshot, kinds: Option<&[String]>, inverse: bool) -> Vec<
         {
             for (field, def) in start.fields(&ty) {
                 let kind = def["kind"].as_str().unwrap_or_default();
-                if start.kept(&ty, &field) || def["sample"] == false {
+                if start.kept(&ty, &field) || def["sample"] == false || def["bookkeeping"] == true {
                     continue;
                 }
                 if kind == "json" {
@@ -600,7 +600,7 @@ fn candidates(start: &Snapshot, kinds: Option<&[String]>, inverse: bool) -> Vec<
             let label = start.text_field(&ty);
             for (field, def) in start.fields(&ty) {
                 // A field the kit says is no edit to sample.
-                if start.kept(&ty, &field) || def["sample"] == false {
+                if start.kept(&ty, &field) || def["sample"] == false || def["bookkeeping"] == true {
                     continue;
                 }
                 let kind = def["kind"].as_str().unwrap_or_default();
@@ -642,6 +642,7 @@ fn candidates(start: &Snapshot, kinds: Option<&[String]>, inverse: bool) -> Vec<
                 && start.value_at(&id, label).is_string()
                 && !start.kept(&ty, field)
                 && start.type_def(&ty)["fields"][field]["sample"] != false
+                && start.type_def(&ty)["fields"][field]["bookkeeping"] != true
         }) {
             found.push(Candidate::ReplaceText { id: id.clone(), field: label });
         }

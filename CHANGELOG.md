@@ -5,6 +5,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A schema field may be declared `"bookkeeping": true` (KitModel M4d): a field the kit keeps
+  for its own records, such as an `updatedAt` time it stamps on every write. It is stored,
+  synced, undone and saved like any other field, but every change set leaves it out (write
+  receipts and `model.changes`, draft comparisons, merge summaries, two reads compared): a write
+  that also stamps it answers the receipt of the write alone, and a write that only stamps
+  answers an empty one. `StateDiff::without_bookkeeping` applies it to a `diff_states` result.
+
 ## 0.1.2
 
 - The kit registry (`@kition/sdk/script/kits/<kit>`) registers the schemas of the kit packages

@@ -1498,11 +1498,15 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     changes
                 } else {
                     let now = replica.state_json().map_err(|error| RpcError::internal(error.to_string()))?;
-                    kition_kit::kdm::diff::diff_states(&plan.before_model, &now).without_texts().with_leaf_edits(replica.schema()).with_tool_ids(
-                        replica.schema(),
-                        &kition_kit::kdm::tool_ids::ToolIds::of_state(replica.schema(), &plan.before_model),
-                        &replica.tool_ids(),
-                    )
+                    kition_kit::kdm::diff::diff_states(&plan.before_model, &now)
+                        .without_texts()
+                        .without_bookkeeping(replica.schema())
+                        .with_leaf_edits(replica.schema())
+                        .with_tool_ids(
+                            replica.schema(),
+                            &kition_kit::kdm::tool_ids::ToolIds::of_state(replica.schema(), &plan.before_model),
+                            &replica.tool_ids(),
+                        )
                 }
                 .to_recorded_json(replica.schema());
                 plan.step = params.get("step").and_then(Value::as_u64).unwrap_or(plan.operations as u64) as usize;

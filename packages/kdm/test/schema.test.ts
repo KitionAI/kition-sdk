@@ -55,6 +55,22 @@ describe('schema', () => {
     }
   })
 
+  it('reads bookkeeping fields, which only fields holding a value take (M4d)', () => {
+    const schema = (fields: object) => ({ kdm: 1, kit: 'k', schemaVersion: 1, root: 'A', types: { A: { fields } } })
+    const read = parseSchema(schema({ updatedAt: { kind: 'string', bookkeeping: true, optional: true }, n: { kind: 'number', bookkeeping: false }, look: { kind: 'json', bookkeeping: true } }))
+    expect(read.types.A.fields.updatedAt?.bookkeeping).toBe(true)
+    expect(read.types.A.fields.look?.bookkeeping).toBe(true)
+    expect(read.types.A.fields.n?.bookkeeping).toBeUndefined()
+    for (const bad of [
+      { f: { kind: 'string', bookkeeping: 'yes' } },
+      { f: { kind: 'list', of: 'A', bookkeeping: true } },
+      { f: { kind: 'tree', of: 'A', bookkeeping: true } },
+      { f: { kind: 'ref', of: 'A', owns: true, bookkeeping: true } },
+    ]) {
+      expect(reason(() => parseSchema(schema(bad))), JSON.stringify(bad)).toBe('schema')
+    }
+  })
+
   it('requires position paths for move consequences', () => {
     for (const [path, valid] of [['address.container',true],['address',true],['name',false],['missing',false],['address.',false]]) {
       const value = {kdm:1,kit:'k',schemaVersion:1,root:'A',types:{A:{fields:{address:{kind:'json',position:true},name:{kind:'string'}},moveConsequences:[path]}}}

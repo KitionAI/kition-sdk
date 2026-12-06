@@ -497,7 +497,9 @@ available" rather than as nothing changed.
   KitObjectModel OM9). A created object is `{ id, type, fields, values, at? }`,
   a changed one `{ id, type, fields, edits: [{ field, before, after }] }`, a
   moved one `{ id, type, from, to }` with positions `{ parent, field, index }`,
-  a deleted one `{ id, type, fields: [] }`. Values are given as they are,
+  a deleted one `{ id, type, fields: [] }`. A field the schema declares
+  `bookkeeping` (`KitModel` M4d) is in none of them, and an object whose
+  only change is such a field is not listed. Values are given as they are,
   except texts longer than 80 characters (`{ excerpt, length }`, the excerpt
   at most 80 characters, cut with `…`) and blob `after` values (`{ size }`);
   blob `before` values retain the whole asset reference (`{ asset, mime, name?, size? }`, `KitModel` M30) so a kit can identify

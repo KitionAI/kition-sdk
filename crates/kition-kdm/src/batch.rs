@@ -1397,6 +1397,9 @@ pub fn describe(replica: &Replica) -> Value {
                     if let Some(sample) = field.sample {
                         out.insert("sample".into(), Value::Bool(sample));
                     }
+                    if field.bookkeeping {
+                        out.insert("bookkeeping".into(), Value::Bool(true));
+                    }
                     (name.clone(), Value::Object(out))
                 })
                 .collect();

@@ -514,6 +514,55 @@ impl StateDiff {
         self
     }
 
+    /// The difference without the fields `schema` declares `bookkeeping` (`KitModel` M4d): taken
+    /// out of a created object's `fields` and `values`, a changed object's `fields` and `edits`,
+    /// `texts`, and the values kept of deleted objects; a changed object left with no field is no
+    /// longer changed. The rest is as it was, so a write that also stamps such a field answers
+    /// the change set of the write without the stamp. Apply it to the difference as
+    /// [`diff_states`] or [`crate::Replica::changes_since`]'s reads answer it, before
+    /// [`StateDiff::with_tool_ids`] puts a held object's fields under its holder; it reads a
+    /// path inside a field (a leaf edit, `attrs.stretch`) as that field.
+    pub fn without_bookkeeping(mut self, schema: &Schema) -> Self {
+        if !schema.has_bookkeeping() {
+            return self;
+        }
+        let kept = |ty: &str, field: &str| !schema.is_bookkeeping(ty, field);
+        let mut types: BTreeMap<String, String> = BTreeMap::new();
+        for change in &mut self.created {
+            types.insert(change.id.clone(), change.ty.clone());
+            let ty = change.ty.as_str();
+            change.fields.retain(|field| kept(ty, field));
+            if let Some(values) = change.values.as_mut() {
+                values.retain(|field, _| kept(ty, field));
+            }
+        }
+        for change in &mut self.changed {
+            types.insert(change.id.clone(), change.ty.clone());
+            let ty = change.ty.as_str();
+            change.fields.retain(|field| kept(ty, field));
+            if let Some(edits) = change.edits.as_mut() {
+                edits.retain(|edit| kept(ty, &edit.field));
+            }
+        }
+        self.changed.retain(|change| !change.fields.is_empty());
+        for change in &self.deleted {
+            types.insert(change.id.clone(), change.ty.clone());
+            if let Some(values) = self.gone.get_mut(&change.id) {
+                values.retain(|field, _| kept(&change.ty, field));
+            }
+        }
+        let ty_of = |id: &str| types.get(id).map(String::as_str).unwrap_or_default();
+        self.texts.retain(|text| kept(ty_of(&text.id), &text.field));
+        for by_field in [&mut self.text_basis, &mut self.spans] {
+            for (id, fields) in by_field.iter_mut() {
+                let ty = ty_of(id);
+                fields.retain(|field, _| kept(ty, field));
+            }
+            by_field.retain(|_, fields| !fields.is_empty());
+        }
+        self
+    }
+
     /// The difference as a receipt gives it: without `texts`.
     pub fn without_texts(mut self) -> Self {
         self.full_texts = false;

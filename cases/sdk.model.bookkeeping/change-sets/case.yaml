@@ -1,0 +1,17 @@
+format: 1
+id: sdk.model.bookkeeping/change-sets
+feature: sdk.model.bookkeeping
+intent: >-
+  A field a schema declares `bookkeeping` (KitModel M4d, a time a kit stamps on every write) is left out of change sets:
+  a write that also stamps it answers the same receipt (`changes_since`) and comparison (`diff_states`) as the write
+  without the stamp, a created object's `values` omit it, and an object whose only change is a stamp is not reported
+  (receipt, draft comparison, merge summary); the field is still undone, synced and saved with the write.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: plan 2026-12-06-table-no-sqlite stage 3, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: bookkeeping }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

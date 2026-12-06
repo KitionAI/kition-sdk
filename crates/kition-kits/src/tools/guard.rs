@@ -4841,6 +4841,7 @@ pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before:
             // Keep raw ids for history across list edits, with the same member precision
             // as the public diff. Whole-register edits would also hold untouched members.
             let raw = kition_kdm::diff::diff_states(&pairing.renamed(schema, &before), &after)
+                .without_bookkeeping(schema)
                 .with_leaf_edits(schema)
                 .without_texts()
                 .to_recorded_json(schema);
