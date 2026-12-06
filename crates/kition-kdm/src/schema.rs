@@ -116,7 +116,7 @@ pub struct FieldDef {
 
 /// One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1), and what the
 /// member is. Only the limits are checked against values.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NumberLimits {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -257,14 +257,46 @@ impl Expand {
     }
 }
 
-/// One mark a `text` field declares: `{ "expand": "after" | "before" | "both" | "none", "type"? }`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One mark a `text` field declares: `{ "expand": "after" | "before" | "both" | "none", "type"?, ... }`,
+/// the other keys describing its value as a member's do (M4c, M31): `unit`, `values`, numeric
+/// limits, `default`, `description`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkDef {
     pub expand: Expand,
     /// The shared type of the mark's value (M31), one of [`SHARED_TYPES`].
-    #[serde(default, rename = "type")]
     pub value_type: Option<String>,
+    /// The rest of the description of the mark's value (M31), as a member's; its `value_type` is
+    /// always `None` (the mark's `type` is [`MarkDef::value_type`]). Empty when the mark says only
+    /// how it grows.
+    pub value: NumberLimits,
+}
+
+impl<'de> Deserialize<'de> for MarkDef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let mut raw = serde_json::Map::<String, Value>::deserialize(deserializer)?;
+        let expand = raw.remove("expand").ok_or_else(|| D::Error::missing_field("expand"))?;
+        let expand = Expand::deserialize(expand).map_err(D::Error::custom)?;
+        let value_type = match raw.remove("type") {
+            None | Some(Value::Null) => None,
+            Some(name) => Some(String::deserialize(name).map_err(D::Error::custom)?),
+        };
+        let value = NumberLimits::deserialize(Value::Object(raw)).map_err(D::Error::custom)?;
+        Ok(MarkDef { expand, value_type, value })
+    }
+}
+
+impl MarkDef {
+    /// The whole description of the mark's value: [`MarkDef::value`] with its `type`.
+    pub fn value_description(&self) -> NumberLimits {
+        NumberLimits { value_type: self.value_type.clone(), ..self.value.clone() }
+    }
+
+    /// Whether the definition says what the mark's value is (M31): a `type`, or a description of
+    /// its own (a unit, words, numeric limits).
+    pub fn is_described(&self) -> bool {
+        self.value_type.is_some() || self.value.says_what()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -767,8 +799,9 @@ impl Schema {
 
     /// The values whose shape the schema does not describe (M31), as `Type.field` (a `json` field
     /// without `type` or `members`, a `map` field without `type`, `entries` or `members`) and
-    /// `Type.field mark key` (a mark without `type`), in order. A report, not an error: a kit's
-    /// schema is complete when it is empty.
+    /// `Type.field mark key` (a mark that says neither its `type` nor what its value is,
+    /// [`MarkDef::is_described`]), in order. A report, not an error: a kit's schema is complete
+    /// when it is empty.
     pub fn undescribed(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (ty, def) in &self.types {
@@ -778,7 +811,7 @@ impl Schema {
                     out.push(format!("{ty}.{name}"));
                 }
                 for (key, mark) in &field.marks {
-                    if mark.value_type.is_none() {
+                    if !mark.is_described() {
                         out.push(format!("{ty}.{name} mark {key}"));
                     }
                 }
@@ -872,6 +905,17 @@ impl Schema {
 }
 
 impl NumberLimits {
+    /// Whether the description says what the value is (M31): a `type`, a `unit`, words, or
+    /// numeric limits. A `description`, `optional` or `default` alone does not.
+    pub fn says_what(&self) -> bool {
+        self.value_type.is_some()
+            || self.unit.is_some()
+            || !self.values.is_empty()
+            || self.minimum.is_some()
+            || self.maximum.is_some()
+            || self.multiple_of.is_some()
+    }
+
     /// Whether `value` meets the member's numeric limits. A member described by `type` or
     /// `values` and without limits is not a number: any value meets it (M31 changes no value's
     /// validity).
@@ -1009,6 +1053,33 @@ fn bad_description(field: &FieldDef) -> Option<String> {
         if !shared(&mark.value_type) {
             return Some(format!("mark `{key}`: `type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
         }
+        if let Some(reason) = bad_member(&mark.value) {
+            return Some(format!("mark `{key}`: {reason}"));
+        }
+        if mark.value.optional || mark.value.nullable {
+            return Some(format!("mark `{key}`: a mark is never `optional` or `nullable` (a character without it has no mark)"));
+        }
+    }
+    None
+}
+
+/// What is wrong with one member, entry or mark description (M31), or `None`: a `type` that is
+/// not a shared type, a `unit` not in [`UNITS`], an empty word in `values`, numeric limits with
+/// minimum above maximum or a step that is not positive.
+fn bad_member(member: &NumberLimits) -> Option<String> {
+    if member.value_type.as_deref().is_some_and(|name| !SHARED_TYPES.contains(&name)) {
+        return Some(format!("`type` names no shared type (one of {})", SHARED_TYPES.join(", ")));
+    }
+    if member.unit.as_deref().is_some_and(|unit| !UNITS.contains(&unit)) {
+        return Some(format!("`unit` is one of {}", UNITS.join(", ")));
+    }
+    if member.values.iter().any(String::is_empty) {
+        return Some("`values` are words, not empty".into());
+    }
+    if member.minimum.as_ref().zip(member.maximum.as_ref()).is_some_and(|(min, max)| min.as_f64() > max.as_f64())
+        || member.multiple_of.as_ref().is_some_and(|step| step.as_f64().is_none_or(|step| !step.is_finite() || step <= 0.0))
+    {
+        return Some("numeric limits need minimum <= maximum and a positive multipleOf".into());
     }
     None
 }

@@ -71,11 +71,13 @@ export interface FieldDef {
 /** How a mark grows when text is inserted at one of its ends. */
 export type Expand = 'after' | 'before' | 'both' | 'none'
 
-/** One mark a `text` field declares. */
-export interface MarkDef {
+/**
+ * One mark a `text` field declares (M4c): how it grows, and a description of its value as a
+ * member's (M31: `type`, `unit`, `values`, numeric limits, `default`, `description`; never
+ * `optional` or `nullable`).
+ */
+export interface MarkDef extends Omit<MemberDef, 'optional' | 'nullable'> {
   expand: Expand
-  /** The shared type of the mark's value (M31). */
-  type?: string
 }
 
 /** One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1) and what the member is. Only the limits are checked against values. */
@@ -299,11 +301,10 @@ function readField(where: string, raw: unknown): FieldDef {
     for (const key of sortedKeys(raw.marks)) {
       const mark = raw.marks[key]
       if (!isRecord(mark)) throw errors.schema(`${where} mark \`${key}\`: a mark definition is an object`)
-      onlyKeys(`${where} mark \`${key}\``, mark, ['expand', 'type'])
       if (typeof mark.expand !== 'string' || !EXPANDS.includes(mark.expand)) throw errors.schema(`${where} mark \`${key}\`: \`expand\` is after, before, both, or none`)
-      const def: MarkDef = { expand: mark.expand as Expand }
-      if (mark.type !== undefined && mark.type !== null) def.type = sharedType(`${where} mark \`${key}\``, mark.type)
-      setKey(marks, key, def)
+      const { expand, ...value } = mark
+      if (value.optional === true || value.nullable === true) throw errors.schema(`${where} mark \`${key}\`: a mark is never \`optional\` or \`nullable\``)
+      setKey(marks, key, { expand: expand as Expand, ...readMember(`${where} mark \`${key}\``, value, true) })
     }
     field.marks = marks
   }
@@ -380,10 +381,16 @@ function readMember(where: string, raw: unknown, limits: boolean): MemberDef {
   return member
 }
 
+/** Whether a member or mark description says what its value is (M31), as the Rust `NumberLimits::says_what`. */
+export function saysWhat(def: MemberDef | MarkDef): boolean {
+  return def.type !== undefined || def.unit !== undefined || (def.values ?? []).length > 0 || def.minimum !== undefined || def.maximum !== undefined || def.multipleOf !== undefined
+}
+
 /**
  * The values whose shape `schema` does not describe (M31): `Type.field` for a `json` field
  * without `type` or `members` and a `map` field without `type`, `entries` or `members`, and
- * `Type.field mark key` for a mark without `type`. A report, not an error.
+ * `Type.field mark key` for a mark that says neither its `type` nor what its value is
+ * (`saysWhat`). A report, not an error.
  */
 export function undescribed(schema: Schema): string[] {
   const out: string[] = []
@@ -394,7 +401,7 @@ export function undescribed(schema: Schema): string[] {
       if (!field) continue
       const described = field.type !== undefined || Object.keys(field.members ?? {}).length > 0 || Object.keys(field.entries ?? {}).length > 0
       if ((field.kind === 'json' || field.kind === 'map') && !described) out.push(`${ty}.${name}`)
-      for (const key of sortedKeys(field.marks ?? {})) if (field.marks?.[key]?.type === undefined) out.push(`${ty}.${name} mark ${key}`)
+      for (const key of sortedKeys(field.marks ?? {})) if (!saysWhat(field.marks?.[key] ?? {})) out.push(`${ty}.${name} mark ${key}`)
     }
   }
   return out

@@ -846,7 +846,9 @@ A kit that keeps a paragraph's characters as KDM rich text (`KitModel` M4c) stor
 property as a mark under the member's name, with the member's value as written above
 (`kition_office_core::stored::RUN_MARKS`, `RunProps::to_marks`, `RunProps::from_marks`). A link
 does not grow (`expand: none`); every other mark grows after. The marks marked shared are the ones
-doc, sheet and slide all declare for their text, with these names and values.
+doc, sheet and slide all declare for their text, with these names and values. `RunMark::definition`
+gives a mark's definition for a schema (`KitModel` M4c, M31): `expand`, and `type` for a shared
+type, `unit` for a number and `values` for a word (`"size": {"expand": "after", "unit": "pt"}`).
 
 | Mark | Value | Shared |
 | --- | --- | --- |

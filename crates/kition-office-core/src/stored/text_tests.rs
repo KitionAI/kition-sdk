@@ -513,3 +513,23 @@ fn t12_model_text_converts_both_ways() {
         .is_err()
     );
 }
+
+/// `KitModel` M31: a run mark's definition says what its value is, so a schema built from
+/// `RUN_MARKS` describes its numbers (with their unit) and its words as well as its shared types.
+#[test]
+fn t12_run_mark_definitions_describe_numbers_and_words() {
+    assert_eq!(run_mark("size").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "pt" }));
+    assert_eq!(run_mark("baseline").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "ratio" }));
+    assert_eq!(run_mark("strike").unwrap().definition(), serde_json::json!({ "expand": "after", "values": ["none", "single", "double"] }));
+    let styles: Vec<&str> = Underline::STYLES.to_vec();
+    assert_eq!(run_mark("underlineStyle").unwrap().definition(), serde_json::json!({ "expand": "after", "values": styles }));
+    for mark in RUN_MARKS {
+        let def = mark.definition();
+        match mark.value {
+            MarkValue::Number(unit) => assert_eq!(def["unit"], unit, "{}", mark.name),
+            MarkValue::Words(words) => assert_eq!(def["values"], serde_json::json!(words), "{}", mark.name),
+            MarkValue::Type(name) => assert_eq!(def["type"], name, "{}", mark.name),
+            MarkValue::Bool | MarkValue::Text => assert_eq!(def.as_object().map(serde_json::Map::len), Some(1), "{}", mark.name),
+        }
+    }
+}

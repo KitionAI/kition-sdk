@@ -254,3 +254,40 @@ fn json_map_and_mark_values_are_described() {
         assert!(matches!(Schema::parse(&schema(bad.clone())), Err(KdmError::Schema(_))), "{bad}");
     }
 }
+
+/// KitModel M4c, M31: a mark definition describes its value as a member does (`unit`, `values`,
+/// numeric limits, `default`, `description`) beside `expand` and `type`; such a mark is described,
+/// a definition with only `expand` still loads and is listed, and a wrong unit, an empty word, an
+/// `optional` mark or a mark without `expand` is refused.
+#[test]
+fn marks_are_described_like_members() {
+    let schema = |marks: serde_json::Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "body": { "kind": "text", "marks": marks } } } } })
+            .to_string()
+    };
+    let described = Schema::parse(&schema(json!({
+        "size": { "expand": "after", "unit": "pt", "minimum": 1, "description": "The size." },
+        "strike": { "expand": "after", "values": ["none", "single", "double"], "default": "none" },
+        "color": { "expand": "after", "type": "office.Color" },
+        "bold": { "expand": "after" }
+    })))
+    .unwrap();
+    assert_eq!(described.undescribed(), ["A.body mark bold"]);
+    let marks = &described.types["A"].fields["body"].marks;
+    assert_eq!(marks["size"].value.unit.as_deref(), Some("pt"));
+    assert_eq!(marks["size"].value.description.as_deref(), Some("The size."));
+    assert_eq!(marks["strike"].value.values, ["none", "single", "double"]);
+    assert_eq!(marks["strike"].value.default, Some(json!("none")));
+    assert_eq!(marks["color"].value_description().value_type.as_deref(), Some("office.Color"));
+    assert!(marks["bold"].value == kition_kdm::NumberLimits::default() && !marks["bold"].is_described());
+    for bad in [
+        json!({ "size": { "expand": "after", "unit": "emu" } }),
+        json!({ "strike": { "expand": "after", "values": ["none", ""] } }),
+        json!({ "size": { "expand": "after", "unit": "pt", "optional": true } }),
+        json!({ "size": { "unit": "pt" } }),
+        json!({ "size": { "expand": "after", "colour": "red" } }),
+        json!({ "size": { "expand": "after", "minimum": 2, "maximum": 1 } }),
+    ] {
+        assert!(matches!(Schema::parse(&schema(bad.clone())), Err(KdmError::Schema(_))), "{bad}");
+    }
+}

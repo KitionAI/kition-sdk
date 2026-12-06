@@ -1263,12 +1263,22 @@ pub fn run_mark(name: &str) -> Option<&'static RunMark> {
 
 impl RunMark {
     /// Its definition in a KDM schema's `marks` (`KitModel` M4c, M31): `expand`, and `type` for
-    /// a mark whose value is a shared type.
+    /// a mark whose value is a shared type, `unit` for a number (`{"expand":"after","unit":"pt"}`)
+    /// and `values` for a word.
     pub fn definition(&self) -> Value {
         let mut def = serde_json::Map::new();
         def.insert("expand".into(), Value::from(self.expand.name()));
-        if let MarkValue::Type(name) = self.value {
-            def.insert("type".into(), Value::from(name));
+        match self.value {
+            MarkValue::Type(name) => {
+                def.insert("type".into(), Value::from(name));
+            }
+            MarkValue::Number(unit) => {
+                def.insert("unit".into(), Value::from(unit));
+            }
+            MarkValue::Words(words) => {
+                def.insert("values".into(), Value::from(words.to_vec()));
+            }
+            MarkValue::Bool | MarkValue::Text => {}
         }
         Value::Object(def)
     }

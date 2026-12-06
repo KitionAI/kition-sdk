@@ -1,0 +1,17 @@
+format: 1
+id: sdk.model.described-values/marks
+feature: sdk.model.described-values
+intent: >-
+  A mark definition describes its value as a member does (KitModel M4c, M31: `unit`, `values`, numeric limits,
+  `default`, `description` beside `expand` and `type`), so a scalar mark such as a size in points or a strike word is
+  described; a definition with only `expand` still loads and is reported as undescribed, and a wrong unit, an empty
+  word or an optional mark is refused.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-05-office-shared-types step 7, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: schema, filter: marks_are_described_like_members }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-05"

@@ -257,3 +257,32 @@ describe('canonical text', () => {
     for (const [value, text] of cases) expect(formatNumber(value), String(value)).toBe(text)
   })
 })
+
+describe('mark descriptions', () => {
+  it('describe a mark value as a member is described (M4c, M31)', () => {
+    const schema = (marks: object) => ({ kdm: 1, kit: 'kit.t', schemaVersion: 1, root: 'A', types: { A: { fields: { body: { kind: 'text', marks } } } } })
+    const described = parseSchema(
+      schema({
+        size: { expand: 'after', unit: 'pt', minimum: 1, description: 'The size.' },
+        strike: { expand: 'after', values: ['none', 'single', 'double'], default: 'none' },
+        color: { expand: 'after', type: 'office.Color' },
+        bold: { expand: 'after' },
+      }),
+    )
+    expect(undescribed(described)).toEqual(['A.body mark bold'])
+    const marks = described.types.A?.fields.body?.marks ?? {}
+    expect(marks.size).toEqual({ expand: 'after', unit: 'pt', minimum: 1, description: 'The size.' })
+    expect(marks.strike).toEqual({ expand: 'after', values: ['none', 'single', 'double'], default: 'none' })
+    expect(marks.bold).toEqual({ expand: 'after' })
+    for (const bad of [
+      { size: { expand: 'after', unit: 'emu' } },
+      { strike: { expand: 'after', values: ['none', ''] } },
+      { size: { expand: 'after', unit: 'pt', optional: true } },
+      { size: { unit: 'pt' } },
+      { size: { expand: 'after', colour: 'red' } },
+      { size: { expand: 'after', minimum: 2, maximum: 1 } },
+    ]) {
+      expect(() => parseSchema(schema(bad)), JSON.stringify(bad)).toThrow(KdmError)
+    }
+  })
+})

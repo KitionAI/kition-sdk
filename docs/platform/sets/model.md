@@ -93,8 +93,11 @@ A kit on the KDM ships `model/schema.json`:
   ```
 
   `expand` is `after` (text typed right after the range takes the mark: bold,
-  italic), `before`, `both`, or `none` (links, anchors); it is required, and
-  the mark definition's only other key is `type` (M31). Only `text` fields take
+  italic), `before`, `both`, or `none` (links, anchors); it is required. The
+  definition's other keys describe the mark's value as a member's are
+  described (M31): `type`, `unit`, `values`, numeric limits, `default` and
+  `description` (`"size": { "expand": "after", "unit": "pt" }`); a mark is
+  never `optional` or `nullable`. Only `text` fields take
   `marks`. A mark key is not empty, does not start with `$`, holds no `:`,
   and is not `__proto__`; one key has one `expand` across the whole schema.
   A schema that breaks any of these is refused.
@@ -169,7 +172,10 @@ A kit on the KDM ships `model/schema.json`:
   lists an object's members; a member also takes `type`, `unit` (`pt`,
   `deg`, `ratio`, `ms`, `px`, `m`, M29), `values` (the words of an enumerated
   member, M28(b)), `optional`, `default` and `description`. `entries` does
-  the same for the keys of a `map`, and a mark takes `type` beside `expand`.
+  the same for the keys of a `map`. A mark takes the same keys as a member
+  beside `expand` (M4c), except `optional` and `nullable`, so a scalar mark
+  says what it holds (`"size": { "expand": "after", "unit": "pt" }`,
+  `"strike": { "expand": "after", "values": ["none", "single", "double"] }`).
   A name a schema gives in `type` that is not a shared type, a `unit` not in
   this list, or a `values` that is not a list of strings makes the schema
   refused; so does `type` on a field that is not `json` or `map`, `entries`
@@ -179,9 +185,11 @@ A kit on the KDM ships `model/schema.json`:
   `type` or `values` and without limits is not required to be a number. The
   shared type names are `kition_kdm::SHARED_TYPES` (`@kition/sdk/kdm`'s
   `SHARED_TYPES`), the units `UNITS`; `Schema::undescribed` (`undescribed`)
-  lists what has no described shape. `check-schema` (M6) reports
-  every `json` field, `map` field and mark without a described shape; a
-  kit's schema is complete when there are none.
+  lists what has no described shape: a `json` field without `type` or
+  `members`, a `map` field without `type`, `entries` or `members`, and a mark
+  that gives neither `type` nor a `unit`, `values` or numeric limits
+  (`MarkDef::is_described`, `saysWhat`). `check-schema` (M6) reports
+  every one of them; a kit's schema is complete when there are none.
 
 ## Stored values
 

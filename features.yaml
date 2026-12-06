@@ -2790,7 +2790,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kdm/src/schema.rs, crates/kition-kdm/examples/check-schema.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
-    cases: [sdk.model.described-values/schema]
+    cases: [sdk.model.described-values/schema, sdk.model.described-values/marks]
     since: "2026-12-05"
 
   - id: sdk.office.stored-types
