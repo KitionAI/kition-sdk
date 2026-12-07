@@ -18,7 +18,7 @@ use super::fill::Fill;
 use super::line::Line;
 use super::{is_false, join_paint, split_paint};
 use crate::math::Math;
-pub use crate::model::Warp;
+pub use crate::model::{Autofit, Warp};
 use kition_kdm::color::Color;
 
 // ---------------------------------------------------------------------------------------------
@@ -67,24 +67,6 @@ impl VerticalAlign {
     pub fn from_ooxml(name: &str) -> Option<VerticalAlign> {
         VerticalAlign::ALL.into_iter().find(|a| a.ooxml() == name)
     }
-}
-
-/// How text and its box fit each other.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Autofit {
-    /// Neither changes.
-    #[default]
-    None,
-    /// The text shrinks to the box: its size scaled by `font_scale` and its line spacing reduced
-    /// by `line_reduction` (fractions), as last laid out.
-    Shrink { font_scale: f64, line_reduction: f64 },
-    /// The box grows or shrinks to its text.
-    Resize,
-}
-
-impl Autofit {
-    /// Shrinking text, before it is laid out (no scale, no reduction).
-    pub const SHRINK: Autofit = Autofit::Shrink { font_scale: 1.0, line_reduction: 0.0 };
 }
 
 /// The way lines run.
@@ -155,9 +137,10 @@ impl TextDirection {
 /// is described with its resolved value.
 ///
 /// Written as `KitDrawing` writes `text`: `paragraphs`, `verticalAlign`, `insets` (`[left, top, right,
-/// bottom]`, or `{"left": …}` with only the sides that are set), `wrap`, `autofit` (`none`,
-/// `shrink`, `resize`; a shrink's `fontScale` and `lineReduction` beside it) and `warp`, then the
-/// other members.
+/// bottom]`, or `{"left": …}` with only the sides that are set), `wrap`, `autofit`
+/// (`{"kind": "none" | "shrink" | "resize"}`, a shrink with its `fontScale` and
+/// `lineSpacingReduction`) and `warp`, then the other members. A member it does not name is
+/// refused.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "BodyRepr", into = "BodyRepr")]
 pub struct TextBody {
@@ -212,16 +195,8 @@ struct Sides {
     bottom: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum AutofitWord {
-    None,
-    Shrink,
-    Resize,
-}
-
 #[derive(Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct BodyRepr {
     paragraphs: Vec<Paragraph>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -231,11 +206,7 @@ struct BodyRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     wrap: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    autofit: Option<AutofitWord>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    font_scale: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    line_reduction: Option<f64>,
+    autofit: Option<Autofit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     warp: Option<Warp>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -269,22 +240,12 @@ impl From<TextBody> for BodyRepr {
             [Some(l), Some(t), Some(r), Some(bo)] => Some(InsetsRepr::Four([l, t, r, bo])),
             [left, top, right, bottom] => Some(InsetsRepr::Sides(Sides { left, top, right, bottom })),
         };
-        let (autofit, font_scale, line_reduction) = match b.autofit {
-            None => (None, None, None),
-            Some(Autofit::None) => (Some(AutofitWord::None), None, None),
-            Some(Autofit::Resize) => (Some(AutofitWord::Resize), None, None),
-            Some(Autofit::Shrink { font_scale, line_reduction }) => {
-                (Some(AutofitWord::Shrink), (font_scale != 1.0).then_some(font_scale), (line_reduction != 0.0).then_some(line_reduction))
-            }
-        };
         BodyRepr {
             paragraphs: b.paragraphs,
             vertical_align: b.vertical_align,
             insets,
             wrap: b.wrap,
-            autofit,
-            font_scale,
-            line_reduction,
+            autofit: b.autofit,
             warp: b.warp,
             horizontal_center: b.horizontal_center,
             direction: b.direction,
@@ -315,23 +276,12 @@ impl TryFrom<BodyRepr> for TextBody {
                 sides
             }
         };
-        let shrink_members = r.font_scale.is_some() || r.line_reduction.is_some();
-        let autofit = match r.autofit {
-            None if shrink_members => return Err("`fontScale` and `lineReduction` go with `\"autofit\": \"shrink\"`".into()),
-            None => None,
-            Some(AutofitWord::Shrink) => {
-                Some(Autofit::Shrink { font_scale: r.font_scale.unwrap_or(1.0), line_reduction: r.line_reduction.unwrap_or(0.0) })
-            }
-            Some(_) if shrink_members => return Err("`fontScale` and `lineReduction` go with `\"autofit\": \"shrink\"`".into()),
-            Some(AutofitWord::None) => Some(Autofit::None),
-            Some(AutofitWord::Resize) => Some(Autofit::Resize),
-        };
         Ok(TextBody {
             paragraphs: r.paragraphs,
             vertical_align: r.vertical_align,
             insets,
             wrap: r.wrap,
-            autofit,
+            autofit: r.autofit,
             warp: r.warp,
             horizontal_center: r.horizontal_center,
             direction: r.direction,
@@ -1554,11 +1504,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
             }),
             insets: b.insets.map(Some),
             wrap: Some(b.wrap),
-            autofit: Some(match b.autofit {
-                model::Autofit::None => Autofit::None,
-                model::Autofit::Shrink => Autofit::SHRINK,
-                model::Autofit::Resize => Autofit::Resize,
-            }),
+            autofit: Some(b.autofit),
             warp: b.warp.clone(),
             ..Default::default()
         })
@@ -1604,11 +1550,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
             },
             insets: b.resolved_insets(),
             wrap: b.wrap.unwrap_or(true),
-            autofit: match b.autofit {
-                Some(Autofit::Shrink { .. }) => model::Autofit::Shrink,
-                Some(Autofit::Resize) => model::Autofit::Resize,
-                _ => model::Autofit::None,
-            },
+            autofit: b.autofit.unwrap_or_default(),
             warp: b.warp.clone(),
         })
     }

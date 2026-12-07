@@ -129,7 +129,7 @@ describe('aliasVerdict', () => {
     // line as a number (a line of text), size as {width, height}, alpha inside a colour, a hue's h, a quaternion's w
     expect(verdict({ name: 'line', kind: 'integer' })).toBeNull()
     expect(verdict({ name: 'size', kind: 'object', members: ['width', 'height'], typeName: 'Page' })).toBeNull()
-    expect(verdict({ name: 'alpha', siblings: ['rgb', 'alpha'], typeName: 'office.Color' })).toBeNull()
+    expect(verdict({ name: 'alpha', siblings: ['rgb', 'alpha'], typeName: 'kdm.Color' })).toBeNull()
     expect(verdict({ name: 'h', siblings: ['h', 's', 'l'] })).toBeNull()
     expect(verdict({ name: 'w', siblings: ['x', 'y', 'z', 'w'] })).toBeNull()
     // anchor as a comment's place, or a nine-point resize anchor
@@ -159,7 +159,18 @@ function workspace() {
   fs.mkdirSync(path.join(kit, 'bindings/wasm/src'), { recursive: true })
   fs.writeFileSync(path.join(sdk, 'schemas/shared-types.json'), JSON.stringify({
     format: 1,
-    types: { 'office.Color': { members: { rgb: { kind: 'string' }, theme: { kind: 'string' }, alpha: { kind: 'number', unit: 'ratio' } } } },
+    // The one colour type is told apart by its variants, each a base with its opacity; film and
+    // motion's time is the shared tick type.
+    types: {
+      'kdm.Tick': { kind: 'integer', unit: 'tick' },
+      'office.Effect': { members: { delay: { kind: 'number', unit: 'tick' } } },
+      'kdm.Color': {
+        variants: {
+          rgb: { members: { rgb: { kind: 'string' }, alpha: { kind: 'number', unit: 'ratio' } } },
+          theme: { members: { theme: { kind: 'string' }, alpha: { kind: 'number', unit: 'ratio' } } },
+        },
+      },
+    },
   }))
   fs.writeFileSync(path.join(kit, 'crates/kdm/kdm-model/model/schema.json'), JSON.stringify({
     kdm: 1, kit: 'kit.slide', schemaVersion: 1, root: 'File',
@@ -170,11 +181,17 @@ function workspace() {
           xfrm: { kind: 'json', members: { x: { kind: 'number', unit: 'pt' }, y: { kind: 'number', unit: 'pt' }, w: { kind: 'number', unit: 'pt' }, h: { kind: 'number', unit: 'pt' } } },
           anchor: { values: ['t', 'ctr', 'b'] },
           opacity: { kind: 'number', unit: 'percent' },
-          fill: { kind: 'json', tag: 'type', variants: { solid: { members: { color: { type: 'office.Color' } } }, none: {} } },
+          fill: { kind: 'json', tag: 'type', variants: { solid: { members: { color: { type: 'kdm.Color' } } }, none: {} } },
+          lineColor: { kind: 'json', tuple: [{ kind: 'integer' }, { kind: 'integer' }, { kind: 'integer' }] },
+          textColor: { kind: 'string' },
+          glowColor: { type: 'GlowColor' },
         },
       },
     },
-    definitions: { Color: { members: { rgb: { kind: 'string' }, theme: { kind: 'string' }, alpha: { kind: 'number' } } } },
+    definitions: {
+      Color: { members: { rgb: { kind: 'string' }, theme: { kind: 'string' }, alpha: { kind: 'number' } } },
+      GlowColor: { members: { hex: { kind: 'string' } } },
+    },
   }))
   fs.writeFileSync(path.join(sdk, 'packages/script/kits/slide.ts'), `// Generated.
 // Kit package: @kition/slide@0.1.1 (commit 0000000).
@@ -203,7 +220,21 @@ describe('analyze', () => {
     expect(has('W6', 'tag', 'type')).toBe(true)
     expect(has('S4', 'abbreviation', 'ctr')).toBe(true)
     expect(has('S3', 'ratio', 'percent')).toBe(true)
-    expect(findings.find((f) => f.rule === 'S2' && f.check === 'copy')).toMatchObject({ current: 'Color', target: 'office.Color', severity: 'violation' })
+    expect(findings.find((f) => f.rule === 'S2' && f.check === 'copy')).toMatchObject({ current: 'Color', target: 'kdm.Color', severity: 'violation' })
+  })
+
+  it('points every colour that is not the shared colour type at kdm.Color', () => {
+    const colours = findings.filter((f) => f.rule === 'S2' && f.check === 'color')
+    expect(colours.find((f) => f.path.endsWith('lineColor'))).toMatchObject({ current: '[n, n, n] tuple', target: 'kdm.Color', severity: 'violation' })
+    expect(colours.find((f) => f.path.endsWith('textColor'))).toMatchObject({ current: 'string', target: 'kdm.Color', severity: 'review' })
+    expect(colours.find((f) => f.current === 'GlowColor')).toMatchObject({ target: 'kdm.Color', severity: 'review' })
+    expect(colours.some((f) => f.current === 'kdm.Color' || f.path.includes('fill'))).toBe(false)
+    expect(findings.some((f) => f.target === 'office.Color')).toBe(false)
+  })
+
+  it('takes ticks as the time of the shared tick type alone', () => {
+    expect(findings.some((f) => f.kit === 'sdk' && f.path === 'kdm.Tick')).toBe(false)
+    expect(findings.find((f) => f.kit === 'sdk' && f.path === 'office.Effect.delay')).toMatchObject({ rule: 'S3', check: 'time', current: 'tick', target: 'ms' })
   })
 
   it('finds the command findings: aliases, enums, directions, read names', () => {

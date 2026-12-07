@@ -16,7 +16,7 @@ import type { RasterRect } from './engine/rasterViewport'
 import { agentCommands, notAllowed, refusedStep, uiState } from './uiConfig'
 import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
 import { KitModelError, type ModelErrorData } from './engine/kitModel'
-import { KitEngineRefusal, KitParamsError, UNSUPPORTED_REASON } from './engine/refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
 import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
@@ -71,6 +71,24 @@ function stepFailure(error: unknown, command: string, step: number) {
   if (error instanceof KitEngineRefusal) return new KitRpcError(-32000, `${what}: ${error.message}`, { reason: error.reason, command, step })
   if (error instanceof KitRpcError) return new KitRpcError(error.code, `${what}: ${error.message}`, error.data)
   return new Error(`${what}: ${errorText(error)}`)
+}
+
+/**
+ * A premise plan's step that failed on its own, as the protocol answers it: the step's own text,
+ * `step` (its index in the plan's request), its command, and what names its failure: a refusal's
+ * reason with the engine's errors, a failed command's reason, or an object-model refusal's `code`
+ * and `index`. A host tells it from a failure of the plan itself by `step`.
+ */
+export function planStepFailure(error: KitPlanStepError): KitRpcError {
+  const { step, command, failure } = error
+  const named = { step, ...(command === undefined ? {} : { command }) }
+  if (failure instanceof KitModelError) return new KitRpcError(-32000, failure.message, { ...failure.data, ...named })
+  if (failure instanceof KitParamsError) return new KitRpcError(-32000, failure.message, { reason: INVALID_PARAMS_REASON, ...named, errors: failure.errors })
+  if (failure instanceof KitEngineRefusal || failure instanceof KitCommandFailure || isReadOnlyError(failure)) {
+    return new KitRpcError(-32000, failure.message, { reason: failure.reason, ...named })
+  }
+  if (failure instanceof KitRpcError) return new KitRpcError(failure.code, failure.message, { ...(typeof failure.data === 'object' ? failure.data : {}), ...named })
+  return new KitRpcError(-32000, errorText(failure), named)
 }
 
 /** One step an `ai/run` ran: its command, whether it changed the document, and its result. */
@@ -677,7 +695,13 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     }
     peer.handle('ai/version', () => replicaCall(async () => ({ version: await latest.current.model.version() })))
     peer.handle('ai/changes', (params) => replicaCall(() => latest.current.model.changes(String(params?.since ?? ''))))
-    peer.handle('ai/premise', ({ method, params }) => opened().premiseRead(method, params))
+    peer.handle('ai/premise', async ({ method, params }) => {
+      try {
+        return await opened().premiseRead(method, params)
+      } catch (error) {
+        throw error instanceof KitPlanStepError ? planStepFailure(error) : error
+      }
+    })
     peer.handle('model/batch', (params) =>
       modelCall(async () => {
         // The engine describes its own schema: a host's `schema` is not passed on.

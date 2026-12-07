@@ -17,7 +17,7 @@ use super::chart::LabelPos;
 use super::effects::RectAlign;
 use super::line::{DashPreset, LineEndSize, PenAlign};
 use super::picture::TileFlip;
-use super::text::{Align, FontAlign, TextDirection, Underline, VerticalAlign};
+use super::text::{Align, Autofit, FontAlign, TextDirection, Underline, VerticalAlign};
 
 /// Every `office.*` shared type and part, by name.
 pub fn shared_type_definitions() -> Map<String, Value> {
@@ -79,6 +79,11 @@ fn number() -> Value {
 
 fn unit(unit: &str) -> Value {
     json!({ "kind": "number", "unit": unit })
+}
+
+/// A ratio from `minimum` to `maximum`.
+fn ratio(minimum: f64, maximum: f64) -> Value {
+    json!({ "kind": "number", "unit": "ratio", "minimum": minimum, "maximum": maximum })
 }
 
 fn whole(minimum: u64, maximum: u64) -> Value {
@@ -692,7 +697,6 @@ fn text(put: &mut impl FnMut(&str, Value)) {
         "office.TextBody",
         json!({
             "description": "The text of a shape or a text box (section 10.8). Every frame member is optional: one left out is inherited.",
-            "tag": "autofit",
             "members": {
                 "paragraphs": described(defaulting(array_of(typed("office.Paragraph")), json!([])), "The paragraphs; always written."),
                 "verticalAlign": described(optional(words(&names!(VerticalAlign))), "Where the text sits up and down in its box."),
@@ -701,6 +705,7 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                     object(json!({ "left": optional(unit("pt")), "top": optional(unit("pt")), "right": optional(unit("pt")), "bottom": optional(unit("pt")) }))
                 ] })), "The margins inside the box: `[l, t, r, b]`, or an object of the sides set."),
                 "wrap": described(optional(boolean()), "Lines wrap at the box's width."),
+                "autofit": described(optional(typed("office.TextBody.Autofit")), "How the text and its box fit each other."),
                 "warp": described(optional(typed("office.TextBody.Warp")), "A preset text warp."),
                 "horizontalCenter": described(optional(boolean()), "The text block is centred left to right in the box."),
                 "direction": optional(words(&names!(TextDirection))),
@@ -713,15 +718,21 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                 "listStyle": optional(typed("office.TextBody.ListStyle")),
                 "rawScene3d": text_member("3-D text as read (`a:scene3d`), written back unchanged."),
                 "rawText3d": text_member("3-D text as read (`a:sp3d` or `a:flatTx`), written back unchanged."),
-            },
+            }
+        }),
+    );
+    put(
+        "office.TextBody.Autofit",
+        json!({
+            "description": "How text and its box fit each other: neither changes, the text shrinks to the box, or the box takes the text's size.",
+            "tag": "kind",
             "variants": {
-                "*": {},
-                "none": {},
-                "resize": {},
-                "shrink": object(json!({
-                    "fontScale": described(defaulting(unit("ratio"), json!(1)), "The font size scale as last laid out."),
-                    "lineReduction": described(defaulting(unit("ratio"), json!(0)), "The line spacing reduction as last laid out."),
-                }))
+                "none": described(json!({}), "Neither changes."),
+                "resize": described(json!({}), "The box grows or shrinks to its text."),
+                "shrink": described(object(json!({
+                    "fontScale": described(defaulting(ratio(Autofit::MIN_FONT_SCALE, 1.0), json!(1)), "The font size scale as last laid out."),
+                    "lineSpacingReduction": described(defaulting(ratio(0.0, 1.0), json!(0)), "The line spacing reduction as last laid out."),
+                })), "The text shrinks to the box.")
             }
         }),
     );

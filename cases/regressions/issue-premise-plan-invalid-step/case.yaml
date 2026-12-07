@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-premise-plan-invalid-step
+feature: sdk.agent.step-premises
+intent: >-
+  A guarded run whose earlier step fails on its own (a value its parameter does not list) answers that step's own error, invalid-params at its index with the parameter and the values it takes, though a later step's premises can only be checked after it; never "Premise plan unavailable" and no conflict, and nothing runs. The kit says which errors are a step's own with data.step (Kit Process Protocol section 10; the editor's ai/premise answers it as ai/run answers a failed step), so the guard reads no error code or message to tell a step's error from a failure to plan. A premise plan runs each step through the gate command.execute applies.
+layer: gate
+source: { kind: synthetic, from: Vocabulary unification phase A review, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: conflict_an_invalid_earlier_step_ }
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: conflict_an_invalid_earlier_step_, env: { KITION_TEST_READER: editor } }
+  - cargo-test: { package: kition-kits, filter: an_invalid_earlier_step_is_its_own_error_not_a_premise_conflict }
+  - cargo-test: { package: kition-kits, filter: a_step_the_kit_names_is_kept }
+  - cargo-test: { package: kition-kit-process-protocol, filter: a_step_of_a_plan_is_named_in_data }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.worker.test.ts, packages/kit-editor/src/useKitSession.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-06"

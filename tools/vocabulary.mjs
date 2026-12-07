@@ -712,6 +712,13 @@ export function analyze(model, concepts) {
     })
   }
   const unitsOf = (kit) => (kit === 'sdk' ? { length: 'pt', fontSize: 'pt', time: 'ms' } : concepts.kitUnits[kit])
+  // The one colour type (section 3: `units.color.use`), and the namespaces of the shared types.
+  const COLOR = concepts.units.color.use
+  // The shared tick type (`units.time.filmMotionType`, `kdm.Tick`) is film and motion's time: ticks.
+  const tickType = concepts.units.time.filmMotionType
+  const unitsFor = (e) =>
+    e.kit === 'sdk' && (e.path === tickType || e.path?.startsWith(`${tickType}.`)) ? { ...unitsOf('sdk'), time: concepts.units.time.filmMotion } : unitsOf(e.kit)
+  const isShared = (ref) => ref.startsWith('office.') || ref.startsWith('kdm.')
 
   // Storage and shared types: S3 (keys, null, units), W1 (aliases), W6 (tags), S4 (enums), S2 (copies, colours)
   const sharedPt = sharedTypesWithUnit(model.shared, 'pt')
@@ -735,17 +742,17 @@ export function analyze(model, concepts) {
       if (storageSide && e.tickString) add({ ...e, rule: 'S3', check: 'time', current: 'ticks as a decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'section 3.2 and decision 3: one spelling, a JSON integer' })
       if (storageSide && e.twoSpellings) add({ ...e, rule: 'S3', check: 'time', current: 'integer or decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'two spellings of one value; decision 3 keeps only the integer' })
       if (e.defaultNull && storageSide) add({ ...e, rule: 'S3', check: 'null', current: 'default null', target: 'leave the value out', severity: 'violation' })
-      for (const u of unitVerdicts(e, unitsOf(e.kit))) add({ ...e, rule: storageSide ? 'S3' : 'C1', check: u.check, current: u.current, target: u.target, severity: u.severity, note: u.note })
+      for (const u of unitVerdicts(e, unitsFor(e))) add({ ...e, rule: storageSide ? 'S3' : 'C1', check: u.check, current: u.current, target: u.target, severity: u.severity, note: u.note })
       if (storageSide && e.name && DATE_NAMES.test(e.name) && numeric(e) && !(e.unit && unitCategory(e.unit) === 'time' && /duration/i.test(e.description ?? ''))) {
         add({ ...e, rule: 'S3', check: 'dateTime', current: e.kind, target: 'ISO 8601 string', severity: /unix|epoch|since 1970/i.test(e.description ?? '') ? 'violation' : 'review' })
       }
       if (storageSide && e.owner && /colou?r$/i.test(e.owner) && e.where !== 'item') {
         const members = e.members ?? []
-        if (e.tuple >= 3 && e.inner.every((k) => k === 'number' || k === 'integer')) add({ ...e, rule: 'S2', check: 'color', current: `[${e.inner.map(() => 'n').join(', ')}] tuple`, target: 'office.Color', severity: 'violation' })
-        else if (['r', 'g', 'b'].every((m) => members.includes(m))) add({ ...e, rule: 'S2', check: 'color', current: `{${members.join(', ')}}`, target: 'office.Color', severity: 'violation' })
-        else if (e.kind === 'list' && ['number', 'integer'].includes(e.itemKind)) add({ ...e, rule: 'S2', check: 'color', current: 'number list', target: 'office.Color', severity: 'violation' })
-        else if (e.kind === 'string' && e.side === 'storage') add({ ...e, rule: 'S2', check: 'color', current: 'string', target: 'office.Color', severity: 'review', note: 'a colour as a string, not office.Color' })
-        else if (e.ref && !e.ref.startsWith('office.') && /colou?r/i.test(e.ref) && e.side === 'storage') {
+        if (e.tuple >= 3 && e.inner.every((k) => k === 'number' || k === 'integer')) add({ ...e, rule: 'S2', check: 'color', current: `[${e.inner.map(() => 'n').join(', ')}] tuple`, target: COLOR, severity: 'violation' })
+        else if (['r', 'g', 'b'].every((m) => members.includes(m))) add({ ...e, rule: 'S2', check: 'color', current: `{${members.join(', ')}}`, target: COLOR, severity: 'violation' })
+        else if (e.kind === 'list' && ['number', 'integer'].includes(e.itemKind)) add({ ...e, rule: 'S2', check: 'color', current: 'number list', target: COLOR, severity: 'violation' })
+        else if (e.kind === 'string' && e.side === 'storage') add({ ...e, rule: 'S2', check: 'color', current: 'string', target: COLOR, severity: 'review', note: `a colour as a string, not ${COLOR}` })
+        else if (e.ref && !isShared(e.ref) && /colou?r/i.test(e.ref) && e.side === 'storage') {
           const key = `${e.kit} ${e.ref}`
           ownColor.set(key, [...(ownColor.get(key) ?? []), e])
         }
@@ -768,7 +775,7 @@ export function analyze(model, concepts) {
 
   for (const [, uses] of ownColor) {
     const e = uses[0]
-    add({ ...e, path: e.ref, name: e.ref, rule: 'S2', check: 'color', current: e.ref, target: 'office.Color', severity: 'review', note: `the kit's own colour type, used by ${uses.length} value(s): ${uses.slice(0, 4).map((u) => u.path).join(', ')}${uses.length > 4 ? ', ...' : ''}` })
+    add({ ...e, path: e.ref, name: e.ref, rule: 'S2', check: 'color', current: e.ref, target: COLOR, severity: 'review', note: `the kit's own colour type, used by ${uses.length} value(s): ${uses.slice(0, 4).map((u) => u.path).join(', ')}${uses.length > 4 ? ', ...' : ''}` })
   }
 
   // S2: kit definitions that copy a shared type
@@ -951,7 +958,10 @@ export function buildModel({ root, kits = KITS, catalogues = [], idMap = null, c
   const parts = []
   const sharedWalk = walkStorage('sdk', { types: shared.types }, sharedFile, 'shared')
   parts.push({ kit: 'sdk', side: 'shared', file: sharedFile, schema: shared, ...sharedWalk })
-  const sharedShapes = new Map(Object.entries(shared.types).filter(([, t]) => t.members).map(([name, t]) => [name, { keys: Object.keys(t.members) }]))
+  // A shared type's members: its own and, for a type told apart by its variants (`kdm.Color`), every
+  // variant's.
+  const membersOf = (t) => [...new Set([...Object.keys(t.members ?? {}), ...Object.values(t.variants ?? {}).flatMap((v) => Object.keys(v?.members ?? {}))])]
+  const sharedShapes = new Map(Object.entries(shared.types).map(([name, t]) => [name, { keys: membersOf(t) }]).filter(([, info]) => info.keys.length))
   const loaded = []
   for (const kit of kits) {
     const k = loadKit(root, kit, { catalogues, idMap, catalogueDate, sdk })

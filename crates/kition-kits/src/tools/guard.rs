@@ -2660,28 +2660,41 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
 enum StepFailure {
     /// The kit could not establish the document after the earlier step: a premise conflict.
     Conflict(Box<Conflict>),
-    /// The earlier step itself is invalid (its parameters, or its operation's value): the
+    /// The earlier step itself failed (its parameters, its command, its operation's value): the
     /// earlier step's own error, which the call answers instead of a premise conflict.
-    Invalid(super::KitToolError),
+    Failed(super::KitToolError),
 }
 
-/// What a kit answers when planning itself fails (limits, an expired token, a request without
-/// steps), not one of the planned steps: these stay a premise conflict.
-const PLANNING_FAILURES: [&str; 6] = ["premise plan", "plan limit", "plan unavailable", "token required", "steps required", "step command required"];
-
-/// Whether a kit's refusal to plan past a step is that step's own error: invalid parameters, an
-/// invalid operation or value, as running the step would answer.
-fn step_error(error: &super::KitToolError) -> bool {
+/// Whether an error is about the step itself, whatever document it runs on: its parameters, its
+/// operation or value, its command. A step that fails for what it finds in the document (an
+/// object gone, a command disabled there) is not: the document may have changed under it.
+fn about_the_step_itself(code: super::ErrorCode) -> bool {
     use kition_kdm::batch::BatchErrorCode;
-    let invalid =
-        matches!(error.code, super::ErrorCode::InvalidParams | super::ErrorCode::Batch(BatchErrorCode::InvalidValue | BatchErrorCode::InvalidOp));
-    let lower = error.message.to_lowercase();
-    invalid && !PLANNING_FAILURES.iter().any(|planning| lower.contains(planning))
+    matches!(
+        code,
+        super::ErrorCode::InvalidParams
+            | super::ErrorCode::UnknownCommand
+            | super::ErrorCode::Batch(BatchErrorCode::InvalidValue | BatchErrorCode::InvalidOp)
+    )
+}
+
+/// A kit's refusal to plan past the earlier step `index`, `what` (`step` or `operation`) `prior`:
+/// that step's own error when the kit names the step (`data.step`, [`super::KitToolError::step`])
+/// and the error is about the step itself ([`about_the_step_itself`]), answered at the step's
+/// index; the error back (`Err`), a premise conflict, when the plan itself failed (a limit, an
+/// expired token) or the step failed on what it found in the document.
+fn earlier_step_failed(error: super::KitToolError, what: &str, index: usize, prior: &str) -> Result<super::KitToolError, super::KitToolError> {
+    match error.step {
+        Some(_) if about_the_step_itself(error.code) => {
+            Ok(error.context(&format!("{what} {index} (`{prior}`) failed, so nothing was run: ")).at(Some(index)))
+        }
+        _ => Err(error),
+    }
 }
 
 /// Read the document after the preceding step, preserving both the replay error and
 /// the command whose premises would have been checked on that document. When the preceding
-/// step is itself invalid, its own error (with its index), not a premise conflict.
+/// step itself fails, its own error (with its index), not a premise conflict.
 async fn after_step(
     kits: &KitManager,
     view: Reader<'_>,
@@ -2703,12 +2716,10 @@ async fn after_step(
     let why = match answer {
         Ok(Some(plan)) if plan["token"].is_string() || (!batch && plan["closed"] == true) => return Ok(plan),
         Ok(_) => "the kit returned no plan token".into(),
-        Err(error) if step_error(&error) => {
-            let what = if batch { "operation" } else { "step" };
-            let context = format!("{what} {} `{prior}` is invalid, so nothing was run: ", index - 1);
-            return Err(StepFailure::Invalid(error.context(&context).at(Some(index - 1))));
-        }
-        Err(error) => error.message,
+        Err(error) => match earlier_step_failed(error, if batch { "operation" } else { "step" }, index - 1, prior) {
+            Ok(own) => return Err(StepFailure::Failed(own)),
+            Err(planning) => planning.message,
+        },
     };
     let detail = format!(
         "checking step {index} `{command}` after step {} `{prior}`: {why}. To retry, split the plan into smaller guarded calls and use the ids returned by earlier calls",
@@ -2758,7 +2769,7 @@ pub(crate) async fn batch_conflicts(
                     add_to(&mut found, *conflict);
                     break;
                 }
-                Err(StepFailure::Invalid(error)) => {
+                Err(StepFailure::Failed(error)) => {
                     end_plan(kits, view, active).await;
                     return Err(error);
                 }
@@ -2846,7 +2857,7 @@ pub(crate) async fn conflicts(
                     add_to(&mut found, *conflict);
                     break;
                 }
-                Err(StepFailure::Invalid(error)) => {
+                Err(StepFailure::Failed(error)) => {
                     end_plan(kits, view, active).await;
                     return Err(error);
                 }
@@ -5005,23 +5016,35 @@ mod tests {
     unknown_message!(unknown_cause_messages_are_specific_type, Type, "Object type changed:");
     unknown_message!(unknown_cause_messages_are_specific_selector, Selector, "Selector identity unprovable:");
 
-    /// A kit that cannot plan past a step because the step's own parameters are invalid answers
-    /// that step's error (step index, field, allowed values); a planning failure stays a premise
-    /// conflict.
+    /// A kit that cannot plan past a step because the step itself fails names the step
+    /// (`data.step`): the call answers that step's error (step index, field, allowed values). An
+    /// error that names no step is the plan's own failure, a premise conflict, whatever its code
+    /// or words.
     #[test]
     fn an_invalid_earlier_step_is_its_own_error_not_a_premise_conflict() {
+        use super::super::{ErrorCode, KitToolError};
         use kition_kdm::batch::BatchErrorCode;
-        let own = super::super::KitToolError::invalid("`drawing.insert`: `kind` is one of `shape`, `textBox`, not `circle`");
-        assert!(step_error(&own));
-        let reported = own.context("step 0 `drawing.insert` is invalid, so nothing was run: ").at(Some(0));
+        let named = |error: KitToolError| KitToolError { step: Some(0), ..error };
+        let own = named(KitToolError::invalid("invalid command parameters: `kind` is one of `shape`, `textBox`, not `circle`"));
+        let reported = earlier_step_failed(own, "step", 0, "drawing.insert").unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(reported.to_json()["code"], "invalid-params");
         assert_eq!(reported.to_json()["index"], 0);
+        assert!(reported.message.starts_with("step 0 (`drawing.insert`) failed, so nothing was run: "), "{}", reported.message);
         assert!(reported.message.contains("`kind` is one of `shape`, `textBox`"), "{}", reported.message);
-        assert!(step_error(&super::super::KitToolError::new(super::super::ErrorCode::Batch(BatchErrorCode::InvalidValue), "`fill`: not a colour")));
+        let value = named(KitToolError::new(ErrorCode::Batch(BatchErrorCode::InvalidValue), "`fill`: not a colour"));
+        let reported = earlier_step_failed(value, "operation", 3, "set").unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!((reported.code, reported.index), (ErrorCode::Batch(BatchErrorCode::InvalidValue), Some(3)));
+        assert!(earlier_step_failed(named(KitToolError::new(ErrorCode::UnknownCommand, "no command `x`")), "step", 1, "x").is_ok());
+        // A step that fails on what it finds in the document stays a premise conflict, even when
+        // the kit names the step: the document may have changed under it.
+        assert!(earlier_step_failed(named(KitToolError::new(ErrorCode::NOT_FOUND, "no object `a`")), "step", 1, "x").is_err());
+        assert!(earlier_step_failed(named(KitToolError::new(ErrorCode::Failed, "the command failed")), "step", 1, "x").is_err());
         for planning in ["premise planning limit exceeded", "premise plan unavailable", "plan limit", "token required", "steps required"] {
-            assert!(!step_error(&super::super::KitToolError::invalid(planning)), "{planning}");
+            assert!(earlier_step_failed(KitToolError::invalid(planning), "step", 0, "x").is_err(), "{planning}");
         }
-        assert!(!step_error(&super::super::KitToolError::new(super::super::ErrorCode::Failed, "the kit stopped")));
+        // Words that read like a step's error do not make one: only `data.step` does.
+        assert!(earlier_step_failed(KitToolError::invalid("`kind` is one of `shape`, `textBox`, not `circle`"), "step", 0, "x").is_err());
+        assert!(earlier_step_failed(KitToolError::new(ErrorCode::Failed, "the kit stopped"), "step", 0, "x").is_err());
     }
 
     #[test]

@@ -565,13 +565,142 @@ pub enum VerticalAlign {
     Bottom,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// How text and its box fit each other (DR8), told apart by `kind`: `{"kind": "none"}`,
+/// `{"kind": "resize"}`, or `{"kind": "shrink", "fontScale"?, "lineSpacingReduction"?}`. The one
+/// form a stored text body, a description and a command's `text` all use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "AutofitRepr", into = "AutofitRepr")]
 pub enum Autofit {
+    /// Neither changes.
     #[default]
+    None,
+    /// The text shrinks to the box: its font sizes scaled by `font_scale` (a ratio from
+    /// [`Autofit::MIN_FONT_SCALE`] to 1) and its line spacing reduced by `line_spacing_reduction`
+    /// (a ratio from 0 to 1), as last laid out.
+    Shrink { font_scale: f64, line_spacing_reduction: f64 },
+    /// The box grows or shrinks to its text.
+    Resize,
+}
+
+impl Autofit {
+    /// Shrinking text before it is laid out: no scale, no reduction.
+    pub const SHRINK: Autofit = Autofit::Shrink { font_scale: 1.0, line_spacing_reduction: 0.0 };
+    /// The smallest font scale: DrawingML's 1%.
+    pub const MIN_FONT_SCALE: f64 = 0.01;
+
+    /// The words of `kind`.
+    pub const KINDS: [&'static str; 3] = ["none", "shrink", "resize"];
+
+    /// DrawingML's element for this autofit by its local name (`noAutofit`, `normAutofit`,
+    /// `spAutoFit`), with `normAutofit`'s `fontScale` and `lnSpcReduction` in DrawingML's
+    /// thousandths of a percent, each left out at its default (100% and 0).
+    pub fn ooxml(&self) -> (&'static str, Vec<(&'static str, i64)>) {
+        match *self {
+            Autofit::None => ("noAutofit", Vec::new()),
+            Autofit::Resize => ("spAutoFit", Vec::new()),
+            Autofit::Shrink { font_scale, line_spacing_reduction } => {
+                let scale = to_percent_thousandths(font_scale.clamp(Self::MIN_FONT_SCALE, 1.0));
+                let reduction = to_percent_thousandths(line_spacing_reduction.clamp(0.0, 1.0));
+                let mut attributes = Vec::new();
+                if scale != 100_000 {
+                    attributes.push(("fontScale", scale));
+                }
+                if reduction != 0 {
+                    attributes.push(("lnSpcReduction", reduction));
+                }
+                ("normAutofit", attributes)
+            }
+        }
+    }
+
+    /// The autofit a `bodyPr` child names by its local name, `normAutofit`'s attributes read
+    /// through `attribute` (thousandths of a percent, or a percentage such as `62.5%`) and kept
+    /// within their ranges; `None` for an element that is no autofit.
+    pub fn from_ooxml<'a>(local: &str, attribute: impl Fn(&str) -> Option<&'a str>) -> Option<Autofit> {
+        let ratio = |name: &str| attribute(name).and_then(from_percent);
+        match local {
+            "noAutofit" => Some(Autofit::None),
+            "spAutoFit" => Some(Autofit::Resize),
+            "normAutofit" => Some(Autofit::Shrink {
+                font_scale: ratio("fontScale").unwrap_or(1.0).clamp(Self::MIN_FONT_SCALE, 1.0),
+                line_spacing_reduction: ratio("lnSpcReduction").unwrap_or(0.0).clamp(0.0, 1.0),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// A ratio in DrawingML's thousandths of a percent (`ST_Percentage`).
+fn to_percent_thousandths(ratio: f64) -> i64 {
+    (ratio * 100_000.0).round() as i64
+}
+
+/// A DrawingML percentage as a ratio: thousandths of a percent (`62500`) or a percentage
+/// (`62.5%`).
+fn from_percent(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let ratio = match text.strip_suffix('%') {
+        Some(percent) => percent.trim().parse::<f64>().ok()? / 100.0,
+        None => text.parse::<f64>().ok()? / 100_000.0,
+    };
+    ratio.is_finite().then_some(ratio)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum AutofitKind {
     None,
     Shrink,
     Resize,
+}
+
+/// An autofit as written: its `kind`, and a shrink's members.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AutofitRepr {
+    kind: AutofitKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    font_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    line_spacing_reduction: Option<f64>,
+}
+
+impl From<Autofit> for AutofitRepr {
+    fn from(autofit: Autofit) -> AutofitRepr {
+        match autofit {
+            Autofit::None => AutofitRepr { kind: AutofitKind::None, font_scale: None, line_spacing_reduction: None },
+            Autofit::Resize => AutofitRepr { kind: AutofitKind::Resize, font_scale: None, line_spacing_reduction: None },
+            Autofit::Shrink { font_scale, line_spacing_reduction } => AutofitRepr {
+                kind: AutofitKind::Shrink,
+                font_scale: (font_scale != 1.0).then_some(font_scale),
+                line_spacing_reduction: (line_spacing_reduction != 0.0).then_some(line_spacing_reduction),
+            },
+        }
+    }
+}
+
+impl TryFrom<AutofitRepr> for Autofit {
+    type Error = String;
+    fn try_from(r: AutofitRepr) -> Result<Autofit, String> {
+        match r.kind {
+            AutofitKind::Shrink => {
+                let font_scale = r.font_scale.unwrap_or(1.0);
+                let line_spacing_reduction = r.line_spacing_reduction.unwrap_or(0.0);
+                if !(Autofit::MIN_FONT_SCALE..=1.0).contains(&font_scale) {
+                    return Err(format!("`fontScale` is a ratio from {} to 1, not {font_scale}", Autofit::MIN_FONT_SCALE));
+                }
+                if !(0.0..=1.0).contains(&line_spacing_reduction) {
+                    return Err(format!("`lineSpacingReduction` is a ratio from 0 to 1, not {line_spacing_reduction}"));
+                }
+                Ok(Autofit::Shrink { font_scale, line_spacing_reduction })
+            }
+            _ if r.font_scale.is_some() || r.line_spacing_reduction.is_some() => {
+                Err("`fontScale` and `lineSpacingReduction` go with `\"kind\": \"shrink\"`".into())
+            }
+            AutofitKind::None => Ok(Autofit::None),
+            AutofitKind::Resize => Ok(Autofit::Resize),
+        }
+    }
 }
 
 /// Describes several objects at once (a selection, DR10): every member whose values differ

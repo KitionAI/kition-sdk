@@ -448,6 +448,50 @@ mod tests {
         assert_eq!(preset_color_ooxml(&preset_color_from_ooxml("lightGray")), "ltGray");
     }
 
+    /// An autofit's stored form and its DrawingML element round-trip: the kind is the element,
+    /// a shrink's ratios are `normAutofit`'s thousandths of a percent (left out at their
+    /// defaults), a percentage string reads too, values out of range are kept within it, and an
+    /// element that is no autofit names none.
+    #[test]
+    fn autofits_and_their_drawingml_elements_round_trip() {
+        use crate::model::Autofit;
+        for (autofit, element, attributes) in [
+            (Autofit::None, "noAutofit", vec![]),
+            (Autofit::Resize, "spAutoFit", vec![]),
+            (Autofit::SHRINK, "normAutofit", vec![]),
+            (
+                Autofit::Shrink { font_scale: 0.625, line_spacing_reduction: 0.2 },
+                "normAutofit",
+                vec![("fontScale", 62_500), ("lnSpcReduction", 20_000)],
+            ),
+            (Autofit::Shrink { font_scale: 0.9, line_spacing_reduction: 0.0 }, "normAutofit", vec![("fontScale", 90_000)]),
+            (Autofit::Shrink { font_scale: 1.0, line_spacing_reduction: 0.1 }, "normAutofit", vec![("lnSpcReduction", 10_000)]),
+        ] {
+            assert_eq!(autofit.ooxml(), (element, attributes.clone()), "{autofit:?}");
+            let written: Vec<(&str, String)> = attributes.iter().map(|(name, value)| (*name, value.to_string())).collect();
+            let back = Autofit::from_ooxml(element, |name| written.iter().find(|(key, _)| *key == name).map(|(_, value)| value.as_str()));
+            assert_eq!(back, Some(autofit), "{element} {attributes:?}");
+        }
+        let given =
+            |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| *value);
+        assert_eq!(
+            Autofit::from_ooxml("normAutofit", given(&[("fontScale", "62.5%"), ("lnSpcReduction", "20%")])),
+            Some(Autofit::Shrink { font_scale: 0.625, line_spacing_reduction: 0.2 })
+        );
+        assert_eq!(
+            Autofit::from_ooxml("normAutofit", given(&[("fontScale", "0"), ("lnSpcReduction", "150000")])),
+            Some(Autofit::Shrink { font_scale: Autofit::MIN_FONT_SCALE, line_spacing_reduction: 1.0 })
+        );
+        assert_eq!(Autofit::from_ooxml("normAutofit", given(&[("fontScale", "big")])), Some(Autofit::SHRINK));
+        assert_eq!(Autofit::from_ooxml("prstTxWarp", given(&[])), None);
+        assert_eq!(Autofit::from_ooxml("shrink", given(&[])), None, "a stored word is not a DrawingML element");
+        // A value out of range is written within it.
+        assert_eq!(
+            Autofit::Shrink { font_scale: 0.0, line_spacing_reduction: 2.0 }.ooxml(),
+            ("normAutofit", vec![("fontScale", 1_000), ("lnSpcReduction", 100_000)])
+        );
+    }
+
     const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 
     /// The element `name` with `attrs` and `body`, parsed.

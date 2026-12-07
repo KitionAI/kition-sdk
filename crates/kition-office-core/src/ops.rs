@@ -667,7 +667,10 @@ mod tests {
         let bad = DrawingOp::parse("drawing.insert", &json!({ "kind": "picture" })).unwrap_err();
         assert_eq!((bad.code, bad.property.as_deref()), ("unsupported", Some("kind")));
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "geometry": { "preset": "noSuchShape" } })).unwrap_err().code, "unsupported");
-        assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "frame": { "x": 0, "y": 0, "width": -5, "height": 1 } })).unwrap_err().code, "invalid");
+        assert_eq!(
+            DrawingOp::parse("drawing.insert", &json!({ "frame": { "x": 0, "y": 0, "width": -5, "height": 1 } })).unwrap_err().code,
+            "invalid"
+        );
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "fill": { "color": "nope" } })).unwrap_err().code, "invalid");
     }
 

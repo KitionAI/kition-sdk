@@ -8,6 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import type { KitModuleDocument } from './kitModule'
 import { premisePlan, replicaBlobsSince, replicaDocId } from './kitEngine.worker'
+import { KitCommandFailure, KitParamsError, KitPlanStepError } from './refusal'
+import { KitModelError } from './kitModel'
 
 /**
  * A document of one counter as an engine answers it: its replica's version is the number of edits
@@ -141,6 +143,43 @@ describe('replicaDocId', () => {
       await premisePlan({ action: 'end', token: plan.token })
     }
     await expect(premisePlan({ action: 'read', token: plan.token, method: 'under' })).rejects.toThrow(/unavailable/)
+    doc.free()
+  })
+  it('names the step whose own error stops a premise plan, and no step when the plan itself fails', async () => {
+    const doc = counterDoc((counter, command) => {
+      if (command === 'shade') throw new Error('`shade` is one of `light`, `dark`, not "grey"\u001e[{"path":"/shade","message":"`shade` is one of `light`, `dark`, not \\"grey\\"","expected":"one of `light`, `dark`"}]')
+      if (command === 'locked') throw new Error('the shape is locked\u001fcommand_disabled')
+      counter.value++
+      return '{}'
+    })
+    const fork = doc.forkForPremises!.bind(doc)
+    doc.forkForPremises = () => Object.assign(fork(), {
+      modelBatch: (request: string) => {
+        if (JSON.parse(request).ops?.length > 1) throw new Error(JSON.stringify({ code: 'invalid-value', index: 1, message: '`opacity` is a ratio from 0 to 1' }))
+        return JSON.stringify({ refs: {}, results: [], loaded: [] })
+      },
+    })
+    const refused = await premisePlan({ action: 'begin', steps: [{ command: 'increment' }, { command: 'shade', params: { shade: 'grey' } }] }, doc).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(KitPlanStepError)
+    const own = refused as KitPlanStepError
+    expect([own.step, own.command]).toEqual([1, 'shade'])
+    expect(own.failure).toBeInstanceOf(KitParamsError)
+    expect((own.failure as KitParamsError).errors).toEqual([{ path: '/shade', message: '`shade` is one of `light`, `dark`, not "grey"', expected: 'one of `light`, `dark`' }])
+    expect(own.message).toBe('`shade` is one of `light`, `dark`, not "grey"')
+    // Steps are counted after the request's operations.
+    const locked = await premisePlan({ action: 'begin', ops: [{ op: 'set' }], steps: [{ command: 'locked' }] }, doc).catch((error: unknown) => error) as KitPlanStepError
+    expect(locked).toBeInstanceOf(KitPlanStepError)
+    expect([locked.step, locked.command, (locked.failure as KitCommandFailure).reason]).toEqual([1, 'locked', 'command_disabled'])
+    expect(locked.message).toBe('the shape is locked')
+    const op = await premisePlan({ action: 'begin', ops: [{ op: 'set' }, { op: 'set' }], steps: [] }, doc).catch((error: unknown) => error) as KitPlanStepError
+    expect(op).toBeInstanceOf(KitPlanStepError)
+    expect(op.failure).toBeInstanceOf(KitModelError)
+    expect([op.step, op.command, (op.failure as KitModelError).data.code]).toEqual([1, undefined, 'invalid-value'])
+    const limit = await premisePlan({ action: 'begin', steps: Array.from({ length: 300 }, () => ({ command: 'increment' })) }, doc).catch((error: unknown) => error)
+    expect(limit).not.toBeInstanceOf(KitPlanStepError)
+    expect((limit as Error).message).toMatch(/limit/)
+    const unknown = await premisePlan({ action: 'advance', token: 'no-such-plan', steps: [] }).catch((error: unknown) => error)
+    expect(unknown).not.toBeInstanceOf(KitPlanStepError)
     doc.free()
   })
   it('refuses a premise plan on a fork that cannot say what changed', async () => {

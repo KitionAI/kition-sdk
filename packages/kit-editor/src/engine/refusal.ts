@@ -67,6 +67,24 @@ export function paramsRefusal(error: unknown): KitParamsError | null {
   return new KitParamsError(text.slice(0, at), errors)
 }
 
+/**
+ * One step of a premise plan failed on its own (Kit Process Protocol `data.step`): `step` is its
+ * index in the plan's request (its `ops`, then its `steps`), `command` the step's command when it
+ * is one, and `failure` the step's own error (a `KitParamsError`, a `KitCommandFailure`, a
+ * `KitModelError`, …), whose text it keeps. A plan's error that is no `KitPlanStepError` is the
+ * plan's own failure (a limit, an expired token).
+ */
+export class KitPlanStepError extends Error {
+  constructor(
+    readonly step: number,
+    readonly command: string | undefined,
+    readonly failure: unknown,
+  ) {
+    super(failure instanceof Error ? failure.message : String(failure))
+    this.name = 'KitPlanStepError'
+  }
+}
+
 /** Separates a command failure's text from its reason (`kition_kit::failure::FAILURE_SEPARATOR`). */
 export const FAILURE_SEPARATOR = '\u001f'
 

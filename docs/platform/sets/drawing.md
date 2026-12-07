@@ -99,8 +99,12 @@ version that standardizes it.
 - **DR8** `text` lists paragraphs of runs with their properties
   (`fontFamily`, `fontSize` in points, `bold`, `italic`, `underline`,
   `color`) and the body's `verticalAlign` (`top`, `center`, `bottom`),
-  `insets` (left, top, right, bottom, points), `wrap`, and `autofit` (`none`,
-  `shrink`, `resize`). A paragraph's `align` is `left`, `center`, `right` or
+  `insets` (left, top, right, bottom, points), `wrap`, and `autofit`, a value
+  told apart by `kind`: `{ "kind": "none" }`, `{ "kind": "resize" }` (the box
+  takes the text's size), or `{ "kind": "shrink", "fontScale"?,
+  "lineSpacingReduction"? }` (the text shrinks to the box; the font size scale,
+  0.01 to 1, default 1, and the line spacing reduction, 0 to 1, default 0, are
+  ratios, as last laid out). A paragraph's `align` is `left`, `center`, `right` or
   `justify`. A member the description does not name is refused, not ignored.
 - **DR29** The `text` that `drawing.insert` and `drawing.text` take is a
   string (a line break starts a paragraph) or the text object
@@ -807,8 +811,7 @@ story in the document's own paragraphs and uses the frame members only.
 | `verticalAlign` | `top`, `center`, `bottom`, `justified`, `distributed` | | inherited | Where the text sits up and down. |
 | `insets` | `[l, t, r, b]`, or an object of the sides set (`left`, `top`, `right`, `bottom`) | points | inherited | The margins inside the box. |
 | `wrap` | boolean | | inherited | Lines wrap at the box's width. |
-| `autofit` | `none`, `shrink`, `resize` | | inherited | The text shrinks to the box, or the box takes the text's size. |
-| `fontScale`, `lineReduction` | number | fraction | 1, 0 | A shrink's font size scale and line spacing reduction as last laid out. Only with `shrink`. |
+| `autofit` | Autofit (below) | | inherited | How the text and its box fit each other. |
 | `warp` | `{preset, adjust}` | `adjust`: guide values | none | A preset text warp (DR26). |
 | `horizontalCenter` | boolean | | inherited | The text block is centred left to right. |
 | `direction` | `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eastAsianVertical`, `mongolianVertical` | | inherited | The way lines run. |
@@ -818,6 +821,19 @@ story in the document's own paragraphs and uses the frame members only.
 | `compatLineSpacing` | boolean | | inherited | The file's compatible line spacing. |
 | `listStyle` | ListStyle | | empty | The body's paragraph and run defaults by level. |
 | `rawScene3d`, `rawText3d` | string | | none | 3-D text as read (`a:scene3d`; `a:sp3d` or `a:flatTx`), each inherited whole and written back unchanged. |
+
+An Autofit (`office.TextBody.Autofit`) is told apart by `kind` (DR8): `none` (neither changes),
+`resize` (the box grows or shrinks to its text), or `shrink` (the text shrinks to the box), whose
+members are what the last layout found:
+
+| Member | Type | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `fontScale` | number, 0.01 to 1 | ratio | 1 | The font sizes' scale. |
+| `lineSpacingReduction` | number, 0 to 1 | ratio | 0 | How much the line spacing is reduced. |
+
+A member of another kind is refused. In DrawingML the kinds are `a:noAutofit`, `a:spAutoFit` and
+`a:normAutofit` (`fontScale`, `lnSpcReduction` in thousandths of a percent);
+`Autofit::ooxml` and `Autofit::from_ooxml` convert at that boundary.
 
 A Paragraph (`office.Paragraph`) has its properties as its own members, then `level` (0 to 8,
 default 0), `runs` (always written) and `endProps` (the run properties of its end mark, what an
@@ -872,7 +888,7 @@ A ListStyle has `levels`, an object of the levels set by their number `"1"` to `
 (`a:defPPr`).
 
 ```json
-{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
+{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
 ```
 
 #### 10.8.1 Run marks

@@ -4207,6 +4207,11 @@
     "office.TextBody": {
       "description": "The text of a shape or a text box (section 10.8). Every frame member is optional: one left out is inherited.",
       "members": {
+        "autofit": {
+          "description": "How the text and its box fit each other.",
+          "optional": true,
+          "type": "office.TextBody.Autofit"
+        },
         "columnSpacing": {
           "kind": "number",
           "optional": true,
@@ -4345,24 +4350,35 @@
           "kind": "boolean",
           "optional": true
         }
-      },
-      "tag": "autofit",
+      }
+    },
+    "office.TextBody.Autofit": {
+      "description": "How text and its box fit each other: neither changes, the text shrinks to the box, or the box takes the text's size.",
+      "tag": "kind",
       "variants": {
-        "*": {},
-        "none": {},
-        "resize": {},
+        "none": {
+          "description": "Neither changes."
+        },
+        "resize": {
+          "description": "The box grows or shrinks to its text."
+        },
         "shrink": {
+          "description": "The text shrinks to the box.",
           "members": {
             "fontScale": {
               "default": 1,
               "description": "The font size scale as last laid out.",
               "kind": "number",
+              "maximum": 1.0,
+              "minimum": 0.01,
               "unit": "ratio"
             },
-            "lineReduction": {
+            "lineSpacingReduction": {
               "default": 0,
               "description": "The line spacing reduction as last laid out.",
               "kind": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
               "unit": "ratio"
             }
           }

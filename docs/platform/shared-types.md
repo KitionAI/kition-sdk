@@ -935,6 +935,7 @@ The text of a shape or a text box (section 10.8). Every frame member is optional
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `autofit` | [`office.TextBody.Autofit`](#officetextbodyautofit) |  |  | How the text and its box fit each other. |
 | `columnSpacing` | number | points |  |  |
 | `columns` | integer (≥ 0, ≤ 4294967295) |  |  |  |
 | `compatLineSpacing` | boolean |  |  |  |
@@ -952,12 +953,17 @@ The text of a shape or a text box (section 10.8). Every frame member is optional
 | `warp` | [`office.TextBody.Warp`](#officetextbodywarp) |  |  | A preset text warp. |
 | `wrap` | boolean |  |  | Lines wrap at the box's width. |
 
-Told apart by `autofit`:
+## office.TextBody.Autofit
 
-- none of them: no further members
+How text and its box fit each other: neither changes, the text shrinks to the box, or the box takes the text's size.
+
+Value: object tagged by `kind`: `none`, `resize`, `shrink`.
+
+Told apart by `kind`:
+
 - `none`: no further members
 - `resize`: no further members
-- `shrink`: `fontScale`: number (optional); `lineReduction`: number (optional)
+- `shrink`: `fontScale`: number (≥ 0.01, ≤ 1) (optional); `lineSpacingReduction`: number (≥ 0, ≤ 1) (optional)
 
 ## office.TextBody.Level
 

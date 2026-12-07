@@ -224,6 +224,23 @@ and release plans after refusal, errors and document closure. Planning the copy
 lets the guard refuse the entire run before any live write, without depending
 on undo to roll a partially executed run back.
 
+Run each step as `command.execute` runs it for the agent (the command is listed
+and offered to the agent, its parameters are those its schema states) and each
+operation as `model.batch` runs it. When one of them fails, answer its own
+error, as running it answers it (`invalid_params` with `data.errors`,
+`command_not_found`, an object-model `data.model`, ...), with `data.step`: its
+index in the request, counting the request's `ops` first and then its `steps`
+(an editor answers `ai/premise` with `data.step` and the step's `reason`,
+`command` and `errors`, as `ai/run` answers a failed step). An error without
+`data.step` is the plan's own failure (a limit, an unknown token, a context the
+copy cannot take). The guard answers a step's own error as that step's error,
+at its index (`invalid-params` with its field and the values it takes), when
+the error is about the step itself, whatever document it runs on: invalid
+parameters, an invalid operation or value, an unknown command. A step that
+fails on what it finds in the document (an object that is gone, a command
+disabled there, a command that fails) and the plan's own failure stay a premise
+the guard cannot check: the document may have changed under the step.
+
 If a planned command successfully returns `{closed:true}`, stop that prefix
 immediately and return `{closed:true}` instead of a token. Release its scratch
 plan without reading the closed model or editor state. The guard checks no

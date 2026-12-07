@@ -277,8 +277,9 @@ fn notification_shapes_match_the_schema() {
 #[test]
 fn error_data_matches_the_schema() {
     for reason in ErrorReason::ALL {
-        round_trip("errorData", &ErrorData { reason, detail: Some("detail".into()), errors: None });
+        round_trip("errorData", &ErrorData { reason, detail: Some("detail".into()), errors: None, step: None });
     }
+    round_trip("errorData", &ErrorData { reason: ErrorReason::InvalidParams, detail: Some("detail".into()), errors: None, step: Some(2) });
 }
 
 #[test]

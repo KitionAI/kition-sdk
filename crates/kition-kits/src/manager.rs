@@ -72,14 +72,16 @@ pub enum KitError {
     #[error("{0}")]
     Unavailable(String),
     /// The kit's refusal: its reason, its message, and for `invalid_params` the wrong
-    /// parameters (`data.errors`, `{ path, message, expected? }` each).
+    /// parameters (`data.errors`, `{ path, message, expected? }` each). `step` is the step of a
+    /// premise plan's request whose own error this is (`data.step`).
     #[error("{message}")]
-    Kit { reason: Option<ErrorReason>, message: String, errors: Vec<Value> },
+    Kit { reason: Option<ErrorReason>, message: String, errors: Vec<Value>, step: Option<usize> },
     /// An object-model failure (`model.batch`, `model.describe`): the kit's `data.model`, whose
     /// `code` is a `BatchErrorCode` (`invalid-op`, `not-found`, `invalid-value`, `read-only`,
-    /// `command-failed`) and `index` the operation that failed.
+    /// `command-failed`) and `index` the operation that failed. `step` is the step of a premise
+    /// plan's request whose own error this is (`data.step`).
     #[error("{message}")]
-    Model { code: String, index: Option<usize>, message: String },
+    Model { code: String, index: Option<usize>, message: String, step: Option<usize> },
 }
 
 impl KitError {
@@ -91,6 +93,7 @@ impl KitError {
                     code: model["code"].as_str().unwrap_or("invalid-op").to_owned(),
                     index: model["index"].as_u64().and_then(|index| usize::try_from(index).ok()),
                     message: model["message"].as_str().map_or_else(|| error.message.clone(), str::to_owned),
+                    step: error.step(),
                 }
             }
             ClientError::Rpc(error) => {
@@ -100,13 +103,13 @@ impl KitError {
                     _ => error.message.clone(),
                 };
                 let errors = error.data.as_ref().and_then(|data| data.get("errors")).and_then(Value::as_array).cloned().unwrap_or_default();
-                Self::Kit { reason: error.reason(), message, errors }
+                Self::Kit { reason: error.reason(), message, errors, step: error.step() }
             }
             ClientError::Closed | ClientError::Io(_) => Self::Stopped { name: kit.name },
             ClientError::Timeout(method) => Self::Timeout { name: kit.name, method },
             ClientError::MemoryLimit => Self::MemoryLimit { name: kit.name },
             ClientError::Cancelled => Self::Cancelled,
-            other => Self::Kit { reason: None, message: other.to_string(), errors: Vec::new() },
+            other => Self::Kit { reason: None, message: other.to_string(), errors: Vec::new(), step: None },
         }
     }
 }
@@ -896,6 +899,7 @@ impl KitManager {
                 reason: error.reason(),
                 message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
                 errors: Vec::new(),
+                step: None,
             }
         })
     }
@@ -1119,6 +1123,7 @@ impl KitManager {
             reason: Some(ErrorReason::DocumentNotFound),
             message: "the document is not open".into(),
             errors: Vec::new(),
+            step: None,
         })?;
         Ok((running, state))
     }
@@ -1179,6 +1184,7 @@ impl KitManager {
             reason: None,
             message: format!("the kit sent an unreadable image: {error}"),
             errors: Vec::new(),
+            step: None,
         })
     }
 
@@ -1653,6 +1659,7 @@ impl KitManager {
                 reason: Some(ErrorReason::IoError),
                 message: format!("could not save `{path}`: {}", error.kind()),
                 errors: Vec::new(),
+                step: None,
             });
         }
         Ok(())
@@ -1679,6 +1686,7 @@ impl KitManager {
             reason: Some(ErrorReason::IoError),
             message: format!("could not make the folder of `{path}`: {}", error.kind()),
             errors: Vec::new(),
+            step: None,
         })
     }
 

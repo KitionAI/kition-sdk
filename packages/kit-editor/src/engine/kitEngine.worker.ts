@@ -12,7 +12,7 @@ import type { LazyFonts } from './lazyFonts'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commenterHistory, editsDocument } from './readOnly'
-import { KitEngineRefusal, KitParamsError, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -140,16 +140,31 @@ export async function premisePlan(params: Record<string, unknown>, source?: KitM
           if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolve(item)]))
           return value
         }
-        Object.assign(plan.refs, planBatch(plan.doc, { ops: resolve(ops) }).refs ?? {})
+        let batch: ReturnType<typeof planBatch>
+        try {
+          batch = planBatch(plan.doc, { ops: resolve(ops) })
+        } catch (error) {
+          // An operation's own error names the operation (Kit Process Protocol `data.step`).
+          if (error instanceof KitModelError) throw new KitPlanStepError(error.data.index ?? 0, undefined, error)
+          throw error
+        }
+        Object.assign(plan.refs, batch.refs ?? {})
       }
       const scratch = plan.doc
-      for (const step of steps as { command: string; params?: Record<string, unknown>; context?: KitCallContext }[]) {
+      const firstStep = Array.isArray(ops) ? ops.length : 0
+      for (const [index, step] of (steps as { command: string; params?: Record<string, unknown>; context?: KitCallContext }[]).entries()) {
         if (step.context && Object.keys(step.context).length) {
           if (!scratch.setContext) throw new Error('the kit cannot set premise context')
           scratch.setContext(JSON.stringify(step.context))
         }
         if (!scratch.executeAs) throw new Error('the kit cannot execute premise plans as the agent')
-        const result = scratch.executeAs(step.command, JSON.stringify(step.params ?? {}), encodeOrigin({ kind: 'agent', principal: 'premise-plan' }))
+        let result: string
+        try {
+          result = scratch.executeAs(step.command, JSON.stringify(step.params ?? {}), encodeOrigin({ kind: 'agent', principal: 'premise-plan' }))
+        } catch (error) {
+          // The step fails as running it would: its own error, which names the step.
+          throw new KitPlanStepError(firstStep + index, step.command, paramsRefusal(error) ?? commandFailure(error) ?? error)
+        }
         if (closedResult(result)) {
           scratch.free()
           return { closed: true }
@@ -1020,11 +1035,17 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest }>
     try {
       const { value, transfer = [] } = await handle(request)
       self.postMessage({ id, ok: true, value } satisfies KitEngineResponse, transfer)
-    } catch (error) {
-      const reason = error instanceof ReadOnlyError || error instanceof KitParamsError || error instanceof KitEngineRefusal ? error.reason : undefined
+    } catch (thrown) {
+      // A premise plan's step that failed on its own is sent as that step's error and its step.
+      const step = thrown instanceof KitPlanStepError ? { step: thrown.step, command: thrown.command } : {}
+      const error = thrown instanceof KitPlanStepError ? thrown.failure : thrown
+      const reason =
+        error instanceof ReadOnlyError || error instanceof KitParamsError || error instanceof KitEngineRefusal || (step.step !== undefined && error instanceof KitCommandFailure)
+          ? error.reason
+          : undefined
       const data = error instanceof KitModelError ? error.data : undefined
       const errors = error instanceof KitParamsError ? error.errors : undefined
-      self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error), reason, data, errors } satisfies KitEngineResponse)
+      self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error), reason, data, errors, ...step } satisfies KitEngineResponse)
     }
     // Text this request laid out may have wanted a face the engine has not got yet.
     fonts?.check()

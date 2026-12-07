@@ -48,8 +48,13 @@ impl KitDocument for Closing {
     fn inspect(&self) -> Result<Value, String> {
         self.0.as_ref().ok_or("closed")?.inspect()
     }
+    /// The commands its plans run: a premise plan runs a step as `command.execute` does, so only
+    /// a listed command.
     fn commands(&self) -> Vec<KitCommand> {
-        vec![]
+        ["close", "close.cancel", "close.fail", "before", "later"]
+            .into_iter()
+            .map(|id| KitCommand { id: id.into(), title: id.into(), mutates: true, enabled: true, ..Default::default() })
+            .collect()
     }
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
         self.0.as_ref().ok_or("closed")?.save(name)
@@ -106,7 +111,9 @@ fn terminal_premise_plans_skip_closed_state_and_release_scratch() {
         assert!(kit.docs[0].doc.0.is_some(), "the live model must survive the scratch close");
     }
     let error = kit.context_plan(&info.id, &params(json!({"action":"begin","steps":[{"command":"close.fail"},{"command":"later"}]}))).unwrap_err();
-    assert!(error.message.contains("close failed"), "{error:?}");
+    // The step's own error, as `command.execute` answers it, naming the step.
+    assert!(error.data.as_ref().and_then(|data| data["detail"].as_str()).is_some_and(|detail| detail.contains("close failed")), "{error:?}");
+    assert_eq!(error.step(), Some(0), "{error:?}");
     assert!(kit.plans.is_empty());
     assert!(kit.docs[0].doc.0.is_some());
 }

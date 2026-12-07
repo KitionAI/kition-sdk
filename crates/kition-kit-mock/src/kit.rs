@@ -1892,6 +1892,10 @@ impl Kit {
         let given = &params.params;
         let invalid =
             |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see slide.inspect" })]);
+        let unlisted = unlisted_values(&params.command, given);
+        if !unlisted.is_empty() {
+            return Err(invalid_command_params(unlisted));
+        }
         let origin = match params.origin {
             kition_kit_process_protocol::types::Origin::User => Origin::person("person:local"),
             kition_kit_process_protocol::types::Origin::Agent => Origin::agent("person:local"),
@@ -2268,26 +2272,37 @@ impl Kit {
                         let bound =
                             refs.iter().filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), ObjectId::from_string(value)))).collect();
                         let ops = batch::resolve_values(ops, &bound);
-                        let answer = self.dispatch(
-                            Role::Agent,
-                            "model.batch",
-                            json!({"documentId":token,"ops":ops,"origin":{"kind":"agent","principal":"premise-plan"}}),
-                            &mut Step::default(),
-                        )?;
+                        // An operation's own error names the operation (`data.step`).
+                        let answer = self
+                            .dispatch(
+                                Role::Agent,
+                                "model.batch",
+                                json!({"documentId":token,"ops":ops,"origin":{"kind":"agent","principal":"premise-plan"}}),
+                                &mut Step::default(),
+                            )
+                            .map_err(|error| {
+                                let index = error.data.as_ref().and_then(|data| data["model"]["index"].as_u64()).unwrap_or(0);
+                                error.at_step(usize::try_from(index).unwrap_or(0))
+                            })?;
                         refs.extend(answer["refs"].as_object().into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())));
                     }
-                    for step in steps {
+                    let first_step = params["ops"].as_array().map_or(0, Vec::len);
+                    for (at, step) in steps.iter().enumerate() {
                         if let Some(context) = step.get("context") {
                             let mut context = context.as_object().cloned().unwrap_or_default();
                             context.insert("documentId".into(), json!(token));
                             self.context("context.set", &json!(context))?;
                         }
-                        let answer = self.dispatch(
-                            Role::Agent,
-                            "command.execute",
-                            json!({"documentId":token,"command":step["command"],"params":step.get("params").cloned().unwrap_or(json!({})),"origin":"agent"}),
-                            &mut Step::default(),
-                        )?;
+                        // The step runs as `command.execute` and fails as it would: its own error,
+                        // which names the step (`data.step`).
+                        let answer = self
+                            .dispatch(
+                                Role::Agent,
+                                "command.execute",
+                                json!({"documentId":token,"command":step["command"],"params":step.get("params").cloned().unwrap_or(json!({})),"origin":"agent"}),
+                                &mut Step::default(),
+                            )
+                            .map_err(|error| error.at_step(first_step + at))?;
                         if answer["result"]["closed"] == true {
                             return Ok(json!({"closed":true}));
                         }
@@ -2534,6 +2549,23 @@ fn tracks_commands() -> Vec<CommandInfo> {
         shortcut: None,
     });
     commands
+}
+
+/// The parameters of a deck command ([`deck::commands`]) whose values its schema lists (`enum`)
+/// and that `given` sets to another value, each as a kit refuses a wrong parameter: its path, what
+/// is wrong, and the values it takes.
+fn unlisted_values(command: &str, given: &Map<String, Value>) -> Vec<Value> {
+    let Some((_, _, schema)) = deck::commands().into_iter().find(|(id, _, _)| *id == command) else { return Vec::new() };
+    let properties = schema["properties"].as_object().cloned().unwrap_or_default();
+    properties
+        .iter()
+        .filter_map(|(key, node)| {
+            let values = node["enum"].as_array()?;
+            let value = given.get(key).filter(|value| !values.contains(value))?;
+            let listed = values.iter().map(|value| format!("`{}`", value.as_str().unwrap_or_default())).collect::<Vec<_>>().join(", ");
+            Some(json!({ "path": format!("/{key}"), "message": format!("`{key}` is one of {listed}, not {value}"), "expected": format!("one of {listed}") }))
+        })
+        .collect()
 }
 
 /// The commands a deck offers ([`DECK`]).
@@ -3025,5 +3057,5 @@ fn to_value<T: Serialize>(value: T) -> Handled {
 
 fn invalid_command_params(errors: Vec<Value>) -> RpcError {
     let detail = errors.first().and_then(|error| error["message"].as_str()).map(str::to_owned);
-    RpcError::kit_data(ErrorData { reason: ErrorReason::InvalidParams, detail, errors: Some(errors) })
+    RpcError::kit_data(ErrorData { reason: ErrorReason::InvalidParams, detail, errors: Some(errors), step: None })
 }

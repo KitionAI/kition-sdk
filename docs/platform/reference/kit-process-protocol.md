@@ -850,6 +850,14 @@ keep their meaning. Kit errors carry a stable string `data.reason`:
 | -32045 | `preview_failed` | The target's kit failed to draw |
 | -32800 | `request_cancelled` | Cancelled by `$/cancelRequest` |
 
+**A step of a premise plan.** `context.plan` runs steps and operations on a
+copy of the document ([call context](../kits/call-context.md)). When one of
+them fails, the kit answers its own error, as `command.execute` or
+`model.batch` answers it, with `data.step`: its index in the request, counting
+`ops` first, then `steps`. An error without `data.step` is the plan's own
+failure. `data.step` is additive (section 12): a host that does not read it
+takes the error as a failure to plan, as before.
+
 **Not found or not allowed.** A host answers a kit's request for a file by
 path (`storage.resolve`) in this order. It first runs every check of its
 confinement ([host contract](../kits/host.md) H3, LR2; [`KitFiles 1.2`](../sets/files.md)

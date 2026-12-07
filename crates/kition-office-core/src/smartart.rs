@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::drawingml::{color, opacity, over_white};
 use crate::kurbo::{Affine, BezPath, PathEl, Point, Vec2};
+use crate::model::Autofit;
 use crate::preset::FillMode;
 use crate::xml::Xml;
 use kition_kdm::color::Rgb;
@@ -496,9 +497,13 @@ fn spacing<E: Xml>(ppr: Option<&E>, level: Option<&E>, name: &str) -> Option<Spa
 fn text<E: Xml>(sp: &E, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, prompts: &[Option<&str>], out: &mut Vec<Item>) {
     let Some(tb) = sp.qchild("dsp:txBody") else { return };
     let body = tb.qchild("a:bodyPr");
-    let autofit = body.and_then(|p| p.qchild("a:normAutofit"));
-    let scale = autofit.and_then(|n| n.qattr("fontScale")).and_then(int).map_or(1.0, |v| (v as f32 / 100_000.0).clamp(0.1, 1.0));
-    let reduce = autofit.and_then(|n| n.qattr("lnSpcReduction")).and_then(int).map_or(0.0, |v| (v as f32 / 100_000.0).clamp(0.0, 0.9));
+    let autofit = body.and_then(|p| p.qchild("a:normAutofit")).and_then(|n| Autofit::from_ooxml("normAutofit", |name| n.qattr(name)));
+    let (scale, reduce) = match autofit {
+        Some(Autofit::Shrink { font_scale, line_spacing_reduction }) => {
+            ((font_scale as f32).clamp(0.1, 1.0), (line_spacing_reduction as f32).clamp(0.0, 0.9))
+        }
+        _ => (1.0, 0.0),
+    };
     let inset = |n: &str, def: f64| body.and_then(|p| p.qattr(n)).and_then(int).map_or(def, |v| (v as f64).clamp(0.0, MAX_EMU));
     let (l, t, r, bo) = (inset("lIns", 91_440.0), inset("tIns", 45_720.0), inset("rIns", 91_440.0), inset("bIns", 45_720.0));
     let tx = sp.qchild("dsp:txXfrm");

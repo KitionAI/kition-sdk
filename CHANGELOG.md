@@ -25,9 +25,23 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `frame` as an integer, or `color`, `size` and the times as a string or a number, so a command
   takes every form they have (`drawing.insert` takes the text object `drawing.describe` gives,
   DR29).
-- When a later step of a guarded run or batch cannot be planned because an earlier step is
-  invalid, the call answers that step's own error (`invalid-params`, with its index, field and
-  allowed values) instead of "Premise plan unavailable".
+- A text body's `autofit` is a value told apart by `kind`: `{"kind": "none"}`,
+  `{"kind": "resize"}`, or `{"kind": "shrink", "fontScale"?, "lineSpacingReduction"?}` (ratios,
+  0.01 to 1 and 0 to 1), in the stored text body, in `drawing.describe` and in the `text` a
+  command takes; a description keeps a shrink's scale and reduction. `Autofit::ooxml` and
+  `Autofit::from_ooxml` convert it to and from DrawingML's `a:noAutofit`, `a:spAutoFit` and
+  `a:normAutofit`. A stored text body refuses a member it does not name, so `fontScale` and
+  `lineReduction` beside `autofit` are refused.
+- When a later step of a guarded run or batch cannot be planned because an earlier step fails,
+  the call answers that step's own error (`invalid-params` with its index, field and allowed
+  values, an invalid operation or value, `unknown-command`) instead of "Premise plan unavailable".
+  A step that fails on what it finds in the document (`not-found`, a disabled or failing command)
+  stays a premise conflict, since the document may have changed under it. The guard tells them
+  apart by the error's code, not its words. The steps of a premise plan now pass the command gate
+  as `command.execute` does: a command not listed or not offered to the agent is refused. A kit's premise plan
+  (`context.plan`, `ai/premise` `plan`) answers a step's own error as running the step would,
+  with `data.step`, the step's index in the request (its `ops`, then its `steps`); an error
+  without it is a failure to plan.
 
 - A schema field may be declared `"bookkeeping": true` (KitModel M4d): a field the kit keeps
   for its own records, such as an `updatedAt` time it stamps on every write. It is stored,

@@ -579,8 +579,37 @@ fn refusal_error(refusal: &Refusal, detail: String) -> RpcError {
             reason: ErrorReason::InvalidParams,
             detail: Some(detail),
             errors: Some(refusal.errors.iter().map(|error| serde_json::to_value(error).unwrap_or(Value::Null)).collect()),
+            step: None,
         }),
     }
+}
+
+/// Runs `run` (one command) under `gate`, which holds for what the engine dispatches while it
+/// runs: its error as `command.execute` answers it, a refusal of the gate's included.
+fn run_gated(gate: CommandGate, run: impl FnOnce() -> Result<Value, String>) -> Result<Value, RpcError> {
+    dispatch::with_gate(Arc::new(gate), run).map_err(|message| match dispatch::take_refusal() {
+        Some(refusal) => nested_refusal(&refusal),
+        None => command_error(message),
+    })
+}
+
+/// Runs `command` on `doc` as `command.execute` runs it for the gate's caller: the gate's checks
+/// (the command is listed and offered, its parameters are those its schema states), then the
+/// command as `origin` when the kit runs commands as an origin, and the error `command.execute`
+/// answers when it fails.
+fn execute_gated<D: KitDocument>(
+    gate: CommandGate,
+    doc: &mut D,
+    run_as: Option<RunAs<D>>,
+    command: &str,
+    params: Value,
+    origin: &kition_kit::kdm::Origin,
+) -> Result<Value, RpcError> {
+    gate.check(command, &params).map_err(|refusal| refusal_error(&refusal, refusal.message.clone()))?;
+    run_gated(gate, || match run_as {
+        Some(run) => run(doc, command, params, origin),
+        None => doc.execute(command, params),
+    })
 }
 
 /// A refusal inside a command the caller may run (a step the kit's own dispatcher was refused),
@@ -709,6 +738,7 @@ fn command_error(message: String) -> RpcError {
             reason: ErrorReason::InvalidParams,
             detail: Some(detail.to_owned()),
             errors: Some(errors.iter().map(|error| serde_json::to_value(error).unwrap_or(Value::Null)).collect()),
+            step: None,
         });
     }
     let lower = message.to_ascii_lowercase();
@@ -915,15 +945,11 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let run_as = self.run_as;
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let before = open.doc.revision();
-        let result = dispatch::with_gate(Arc::new(gate), || match (acting, run_as) {
+        let result = run_gated(gate, || match (acting, run_as) {
             (Acting::Agent, Some(run_as)) => run_as(&mut open.doc, command, params, &kition_kit::kdm::Origin::agent(HOST_PERSON)),
             // A host's change is no undo step in any history (Kit Process Protocol section 6, KitModel M12a).
             (Acting::System(label), Some(run_as)) => run_as(&mut open.doc, command, params, &kition_kit::kdm::Origin::system(label)),
             _ => open.doc.execute(command, params),
-        })
-        .map_err(|message| match dispatch::take_refusal() {
-            Some(refusal) => nested_refusal(&refusal),
-            None => command_error(message),
         })?;
         if result["closed"] == true {
             self.docs.remove(index);
@@ -1453,16 +1479,18 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                         .filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), kition_kit::kdm::ObjectId::from_string(value))))
                         .collect();
                     let ops = kition_kit::kdm::batch::resolve_values(&json!(ops), &refs);
+                    // An operation's own error, as `model.batch` answers it, names the operation.
                     let answer = (hooks.batch)(
                         &mut plan.doc,
                         &mut plan.exchange,
                         &json!({"ops":ops,"origin":{"kind":"agent","principal":"premise-plan"}}),
                         false,
                     )
-                    .map_err(|error| model_error(&error))?;
+                    .map_err(|error| model_error(&error).at_step(error.index.unwrap_or(0)))?;
                     plan.refs.extend(answer["refs"].as_object().into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())));
                 }
-                for step in steps {
+                let first_step = ops.map_or(0, Vec::len);
+                for (at, step) in steps.iter().enumerate() {
                     let command = step["command"].as_str().ok_or_else(|| RpcError::invalid_params("step command required"))?;
                     let given = step.get("params").cloned().unwrap_or(json!({}));
                     if let Some(context) = step.get("context") {
@@ -1470,12 +1498,11 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                             serde_json::from_value(context.clone()).map_err(|error| RpcError::invalid_params(format!("step context: {error}")))?;
                         plan.doc.set_context(&context).map_err(RpcError::invalid_params)?;
                     }
-                    dispatch::may_run(command, &given).map_err(RpcError::invalid_params)?;
-                    let result = match self.run_as {
-                        Some(run) => run(&mut plan.doc, command, given, &kition_kit::kdm::Origin::agent("premise-plan")),
-                        None => plan.doc.execute(command, given),
-                    }
-                    .map_err(RpcError::invalid_params)?;
+                    // The step runs as `command.execute` runs it for the agent, and fails as it
+                    // would: its own error, which names the step (`data.step`).
+                    let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent);
+                    let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &kition_kit::kdm::Origin::agent("premise-plan"))
+                        .map_err(|error| error.at_step(first_step + at))?;
                     // Closing can destroy the replica and editor state. There is no next
                     // premise to read, and the consumed scratch plan is released here.
                     if result["closed"] == true {

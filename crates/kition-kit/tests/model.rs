@@ -203,7 +203,11 @@ impl KitDocument for NotesDocument {
         Ok(json!({ "canUndo": self.0.can_undo(), "canRedo": self.0.can_redo(), "notes": self.0.model().0 }))
     }
     fn commands(&self) -> Vec<KitCommand> {
-        vec![KitCommand { id: "note.clear".into(), title: "Clear notes".into(), mutates: true, enabled: true, ..Default::default() }]
+        vec![
+            KitCommand { id: "note.clear".into(), title: "Clear notes".into(), mutates: true, enabled: true, ..Default::default() },
+            KitCommand { id: "board.new".into(), title: "New board".into(), mutates: true, enabled: true, ..Default::default() },
+            KitCommand { id: "projection.rename".into(), title: "Rename the board".into(), mutates: true, enabled: true, ..Default::default() },
+        ]
     }
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
         Ok(self.0.export(name.unwrap_or("ideas.notes"))?)

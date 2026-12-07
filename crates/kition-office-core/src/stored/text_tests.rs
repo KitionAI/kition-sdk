@@ -106,7 +106,7 @@ pub(super) fn two_paragraphs() -> TextBody {
         vertical_align: Some(VerticalAlign::Center),
         insets: [Some(7.2), None, Some(7.2), None],
         wrap: Some(true),
-        autofit: Some(Autofit::Shrink { font_scale: 0.9, line_reduction: 0.1 }),
+        autofit: Some(Autofit::Shrink { font_scale: 0.9, line_spacing_reduction: 0.1 }),
         warp: Some(Warp { preset: "textArchUp".into(), adjust: BTreeMap::from([("adj".to_string(), 10_800_000.0)]) }),
         direction: Some(TextDirection::EastAsianVertical),
         columns: Some(2),
@@ -115,7 +115,7 @@ pub(super) fn two_paragraphs() -> TextBody {
     }
 }
 
-pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
+pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
 
 #[test]
 fn t12_text_bodies() {
@@ -124,7 +124,7 @@ fn t12_text_bodies() {
     same(&TextBody::plain(""), r#"{"paragraphs":[{"runs":[]}]}"#);
     same(&two_paragraphs(), TWO_PARAGRAPHS);
     assert_eq!(two_paragraphs().text(), "Revenue up 12%\n3\u{b}Q3");
-    // All four insets are an array; a shrink without a scale or a reduction is the word alone.
+    // All four insets are an array; a shrink without a scale or a reduction is its kind alone.
     same(
         &TextBody {
             vertical_align: Some(VerticalAlign::Top),
@@ -133,7 +133,7 @@ fn t12_text_bodies() {
             autofit: Some(Autofit::SHRINK),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"verticalAlign":"top","insets":[7.2,3.6,7.2,3.6],"wrap":true,"autofit":"shrink"}"#,
+        r#"{"paragraphs":[],"verticalAlign":"top","insets":[7.2,3.6,7.2,3.6],"wrap":true,"autofit":{"kind":"shrink"}}"#,
     );
     let mut list_style = ListStyle::default();
     list_style.set(
@@ -167,7 +167,7 @@ fn t12_text_bodies() {
             raw_text3d: Some("<a:flatTx/>".into()),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"wrap":false,"autofit":"resize","horizontalCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"autoNum","scheme":"arabicPeriod","startAt":3}},"run":{"fontSize":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
+        r#"{"paragraphs":[],"wrap":false,"autofit":{"kind":"resize"},"horizontalCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"autoNum","scheme":"arabicPeriod","startAt":3}},"run":{"fontSize":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
     );
     for d in [
         TextDirection::Horizontal,
@@ -305,13 +305,20 @@ fn t12_malformed_text_is_refused() {
     }
     for bad in [
         r#"{"paragraphs":[],"fontScale":0.9}"#,
-        r#"{"paragraphs":[],"autofit":"resize","lineReduction":0.1}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"none","fontScale":0.9}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"resize","lineSpacingReduction":0.1}}"#,
+        r#"{"paragraphs":[],"autofit":"shrink"}"#,
+        r#"{"paragraphs":[],"autofit":{}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","fontScale":0}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","fontScale":1.5}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","lineSpacingReduction":-0.1}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","lineReduction":0.1}}"#,
         r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#,
         r#"{"paragraphs":[],"insets":{}}"#,
         r#"{"paragraphs":[],"insets":{"inside":2}}"#,
         r#"{"paragraphs":[],"verticalAlign":"ctr"}"#,
         r#"{"paragraphs":[],"verticalAlign":"middle"}"#,
-        r#"{"paragraphs":[],"autofit":"shape"}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shape"}}"#,
         r#"{"paragraphs":[],"listStyle":{"levels":{"10":{}}}}"#,
         r#"{"paragraphs":[{"lineSpacing":{"kind":"pct","v":1.0},"runs":[]}]}"#,
     ] {
@@ -328,8 +335,8 @@ fn t12_members_left_out_read_as_their_defaults() {
     assert_eq!(serde_json::from_str::<ListStyle>("{}").unwrap(), ListStyle::default());
     assert_eq!(serde_json::from_str::<Run>(r#"{"text":"a","kind":"text"}"#).unwrap(), Run::new("a"));
     assert_eq!(serde_json::from_str::<TabStop>(r#"{"pos":10}"#).unwrap(), TabStop { pos: 10.0, align: TabAlign::Left });
-    let body: TextBody = serde_json::from_str(r#"{"autofit":"shrink","fontScale":0.8}"#).unwrap();
-    assert_eq!(body.autofit, Some(Autofit::Shrink { font_scale: 0.8, line_reduction: 0.0 }));
+    let body: TextBody = serde_json::from_str(r#"{"autofit":{"kind":"shrink","fontScale":0.8}}"#).unwrap();
+    assert_eq!(body.autofit, Some(Autofit::Shrink { font_scale: 0.8, line_spacing_reduction: 0.0 }));
     assert_eq!(body.resolved_insets(), TextBody::DEFAULT_INSETS);
 }
 
@@ -444,7 +451,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
         vertical_align: model::VerticalAlign::Bottom,
         insets: [0.0, 1.5, 0.0, 1.5],
         wrap: false,
-        autofit: model::Autofit::Shrink,
+        autofit: model::Autofit::Shrink { font_scale: 0.75, line_spacing_reduction: 0.2 },
         warp: Some(Warp { preset: "textWave1".into(), adjust: BTreeMap::from([("adj1".to_string(), 12500.0)]) }),
     };
     described_reads_as_stored(&full);
@@ -495,7 +502,7 @@ fn t12_model_text_converts_both_ways() {
     // description has no word for left out.
     let described = model::TextBody::try_from(&two_paragraphs()).unwrap();
     assert_eq!((described.vertical_align, described.insets, described.wrap), (model::VerticalAlign::Center, [7.2, 3.6, 7.2, 3.6], true));
-    assert_eq!(described.autofit, model::Autofit::Shrink);
+    assert_eq!(described.autofit, model::Autofit::Shrink { font_scale: 0.9, line_spacing_reduction: 0.1 });
     assert_eq!(described.text(), "Revenue up 12%\n3\u{b}Q3");
     let up = &described.paragraphs[0].runs[1];
     assert_eq!((up.underline, up.italic, up.color.as_ref()), (Some(true), Some(true), None), "a gradient paint has no described colour");

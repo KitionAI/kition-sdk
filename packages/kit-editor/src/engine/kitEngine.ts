@@ -6,7 +6,7 @@ import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type Mode
 import type { Origin, StateDiff } from '@kition/kdm'
 import { KitModelError, type KitModelSupport, type ModelErrorData } from './kitModel'
 import { READ_ONLY_REASON, ReadOnlyError } from './readOnly'
-import { KitEngineRefusal, KitParamsError, UNSUPPORTED_REASON, type KitParamError } from './refusal'
+import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON, type KitParamError } from './refusal'
 
 /** What the page keeps in sync about the open document after every request that can change it. */
 export type KitEngineInfo = {
@@ -129,7 +129,9 @@ export type KitToolMethod = 'tools' | 'tool' | 'selectTool' | 'pointer' | 'point
  * `unsupported`), so the page can tell it from a failure; a refused object-model batch carries
  * the protocol's error `data`.
  */
-export type KitEngineResponse = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: string; reason?: string; data?: ModelErrorData; errors?: KitParamError[] }
+export type KitEngineResponse =
+  | { id: number; ok: true; value: unknown }
+  | { id: number; ok: false; error: string; reason?: string; data?: ModelErrorData; errors?: KitParamError[]; step?: number; command?: string }
 
 /**
  * What the worker tells the page unasked: `fonts`, how many of the manifest's `lazyFonts` the
@@ -145,6 +147,17 @@ const CLOSED_INFO: KitEngineInfo = { width: 0, height: 0, pinned: { left: 0, top
  * The page's handle on one document open in a kit engine worker. Every call
  * is asynchronous and answered in order; `info` is current after each change.
  */
+/** A worker's failure as the error it was: an object-model refusal, a refusal by its reason, else a plain error. */
+function engineFailure(response: Extract<KitEngineResponse, { ok: false }>): Error {
+  if (response.data) return new KitModelError(response.data)
+  if (response.reason === READ_ONLY_REASON) return new ReadOnlyError('', response.error)
+  if (response.reason === INVALID_PARAMS_REASON) return new KitParamsError(response.error, response.errors ?? [])
+  if (response.reason === UNSUPPORTED_REASON) return new KitEngineRefusal(UNSUPPORTED_REASON, response.error)
+  const failed = COMMAND_FAILURES.find((reason) => reason === response.reason)
+  if (failed) return new KitCommandFailure(failed, response.error)
+  return new Error(response.error)
+}
+
 export class KitEngine {
   closed = false
   private readonly pending = new Map<number, Pending>()
@@ -219,12 +232,10 @@ export class KitEngine {
     const waiting = this.pending.get(response.id)
     if (!waiting) return
     this.pending.delete(response.id)
-    if (response.ok === true) waiting.resolve(response.value)
-    else if (response.data) waiting.reject(new KitModelError(response.data))
-    else if (response.reason === READ_ONLY_REASON) waiting.reject(new ReadOnlyError('', response.error))
-    else if (response.reason === INVALID_PARAMS_REASON) waiting.reject(new KitParamsError(response.error, response.errors ?? []))
-    else if (response.reason === UNSUPPORTED_REASON) waiting.reject(new KitEngineRefusal(UNSUPPORTED_REASON, response.error))
-    else waiting.reject(new Error(response.error))
+    if (response.ok === true) return waiting.resolve(response.value)
+    const failure = engineFailure(response)
+    // A premise plan's step that failed on its own stays that step's error.
+    waiting.reject(response.step === undefined ? failure : new KitPlanStepError(response.step, response.command, failure))
   }
 
   private fail(error: Error) {

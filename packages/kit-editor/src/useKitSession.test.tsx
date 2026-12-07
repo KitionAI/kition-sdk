@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectHost, type HostConnection } from './host'
 import { kitModuleCommands, type KitCommand, type KitModuleManifest } from './engine/kitModule'
 import { useKitSession, type KitSessionOptions } from './useKitSession'
-import { KitParamsError } from './engine/refusal'
+import { KitCommandFailure, KitParamsError, KitPlanStepError } from './engine/refusal'
+import { KitModelError } from './engine/kitModel'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -893,6 +894,35 @@ describe('useKitSession', () => {
       expect(session.run).toHaveBeenLastCalledWith('edit.undo', { scope: 'agent' }, null, { origin: expect.objectContaining({ kind: 'agent' }), agent: { state: first.agent.state, set: null } })
     })
   })
+  /**
+   * A premise plan (`ai/premise` `plan`) stopped by one of its steps answers that step's own
+   * error with the step it names (`data.step`), as `ai/run` answers a failed step, so the host
+   * answers it rather than a failure to plan; the plan's own failure names no step.
+   */
+  describe("a premise plan's failed step", () => {
+    it('answers the step, its reason or code, and the engine\'s errors', async () => {
+      const { hostPeer, doc } = await mount()
+      const errors = [{ path: '/shade', message: '`shade` is one of `light`, `dark`, not "grey"', expected: 'one of `light`, `dark`' }]
+      const failures: unknown[] = [
+        new KitPlanStepError(1, 'shape.shade', new KitParamsError(errors[0].message, errors)),
+        new KitPlanStepError(0, 'shape.lock', new KitCommandFailure('command_disabled', 'the shape is locked')),
+        new KitPlanStepError(2, undefined, new KitModelError({ code: 'invalid-value', index: 2, message: '`opacity` is a ratio from 0 to 1' })),
+        new Error('premise plan limit'),
+      ]
+      Object.assign(doc, { premiseRead: vi.fn(async () => { throw failures.shift() }) })
+      const ask = () => act(async () => hostPeer.request('ai/premise', { method: 'plan', params: { action: 'begin', steps: [] } }).catch((error: unknown) => error)) as Promise<KitRpcError>
+      const invalid = await ask()
+      expect(invalid).toBeInstanceOf(KitRpcError)
+      expect(invalid.message).toBe(errors[0].message)
+      expect(invalid.data).toEqual({ reason: 'invalid-params', step: 1, command: 'shape.shade', errors })
+      expect((await ask()).data).toEqual({ reason: 'command_disabled', step: 0, command: 'shape.lock' })
+      expect((await ask()).data).toEqual({ code: 'invalid-value', index: 2, message: '`opacity` is a ratio from 0 to 1', step: 2 })
+      const planning = await ask()
+      expect(planning.message).toBe('premise plan limit')
+      expect(planning.data).toBeUndefined()
+    })
+  })
+
   /**
    * Receipts on the live document (C3b): an engine that keeps a replica (`info.changes`) answers
    * the replica's version and the change set since one, so the agent's write in the open editor

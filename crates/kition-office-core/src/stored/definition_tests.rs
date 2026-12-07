@@ -259,11 +259,18 @@ fn values_the_types_refuse_fail_their_definitions() {
     }
     for bad in [
         r#"{"paragraphs":[],"fontScale":0.9}"#,
-        r#"{"paragraphs":[],"autofit":"resize","lineReduction":0.1}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"none","fontScale":0.9}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"resize","lineSpacingReduction":0.1}}"#,
+        r#"{"paragraphs":[],"autofit":"shrink"}"#,
+        r#"{"paragraphs":[],"autofit":{}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","fontScale":0}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","fontScale":1.5}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","lineSpacingReduction":-0.1}}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shrink","lineReduction":0.1}}"#,
         r#"{"paragraphs":[],"insets":{"inside":2}}"#,
         r#"{"paragraphs":[],"verticalAlign":"ctr"}"#,
         r#"{"paragraphs":[],"verticalAlign":"middle"}"#,
-        r#"{"paragraphs":[],"autofit":"shape"}"#,
+        r#"{"paragraphs":[],"autofit":{"kind":"shape"}}"#,
         r#"{"paragraphs":[],"listStyle":{"levels":{"10":{}}}}"#,
         r#"{"paragraphs":[{"lineSpacing":{"kind":"pct","v":1.0},"runs":[]}]}"#,
     ] {

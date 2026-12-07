@@ -101,7 +101,7 @@
     "presetColorPrefix": {"lt":"light","dk":"dark","med":"medium"}
   },
   "sources": {
-    "shared": {"file":"kition-sdk schemas/shared-types.json","commit":"d9358e9d7ba5cd46ddec5a0eac079b2364b72497","date":"2026-12-05T23:59:55-08:00"},
+    "shared": {"file":"kition-sdk schemas/shared-types.json","commit":"5b48a2facd23fd36c8a2ad37aca30004b7e40c6d","date":"2026-12-06T18:40:09-08:00"},
     "kits": {
       "board": {
         "schema": {
@@ -130,8 +130,8 @@
       "doc": {
         "schema": {
           "file": "kition-doc crates/kdm/kdm-model/model/schema.json",
-          "commit": "21be33a4b3d66a2560e5cf2b20b415864b02afcb",
-          "date": "2026-12-06T11:53:39-08:00"
+          "commit": "ba83cf75d4ba11f603662c6a8342d0215a429387",
+          "date": "2026-12-06T16:02:30-08:00"
         },
         "commands": [{"source":"kition-doc bindings/wasm/src/commands.json","commit":"26f33dabfe2976e3cfc02a94e5f3cfddcbec51fc","date":"2026-12-05T15:56:32-08:00","commands":485,"partial":true,"olderThanSchema":true},{"source":"kition-sdk packages/script/kits/doc.ts","package":"@kition/doc@0.1.1","commit":"4d2b8bc399deed3a7b8bcb8826ef8716e045eff2","date":"2026-12-04T09:00:32-08:00","commands":485,"olderThanSchema":true}]
       },
@@ -216,8 +216,8 @@
         "commands": [{"source":"kition-sdk packages/script/kits/slide.ts","package":"@kition/slide@0.1.1","commit":"a155f86c6565f276f17c969ed02f3fb91a976771","date":"2026-12-04T08:22:59-08:00","commands":264,"olderThanSchema":true}]
       },
       "table": {
-        "schema": {"file":"kition-table model/schema.json","commit":"85a4f610cd4b6e87526cfff3e1c81f4962c69e95","date":"2026-12-06T11:49:23-08:00"},
-        "commands": [{"source":"kition-table agent/commands.json","commit":"57e43cf4031748ca2ab472ed9e8bc416e5abb647","date":"2026-12-02T04:54:48-08:00","commands":59,"partial":true,"olderThanSchema":true},{"source":"kition-sdk packages/script/kits/table.ts","package":"@kition/table@0.1.1","commit":"7bf6ffe8ce212261f53b42661c315e5e94410124","date":"2026-12-04T13:24:20-08:00","commands":59,"olderThanSchema":true}]
+        "schema": {"file":"kition-table model/schema.json","commit":"fe96b90677f759eda5211763a60915facec6d23f","date":"2026-12-06T16:39:43-08:00"},
+        "commands": [{"source":"kition-table agent/commands.json","commit":"a2d20b3ee3489c824de27cc4a9ceb21edef002b5","date":"2026-12-06T17:21:39-08:00","commands":59,"partial":true},{"source":"kition-sdk packages/script/kits/table.ts","package":"@kition/table@0.1.1","commit":"7bf6ffe8ce212261f53b42661c315e5e94410124","date":"2026-12-04T13:24:20-08:00","commands":59,"olderThanSchema":true}]
       },
       "vector": {
         "schema": {
@@ -293,7 +293,8 @@
     "office.ShapeStyle": "effectRef,fillRef,fontRef,lineRef",
     "office.ShapeStyle.FontRef": "color,idx",
     "office.ShapeStyle.Ref": "color,idx",
-    "office.TextBody": "columnSpacing,columns,compatLineSpacing,direction,horizontalCenter,insets,listStyle,paragraphs,rawScene3d,rawText3d,rotation,rtlColumns,upright,verticalAlign,warp,wrap",
+    "office.TextBody": "autofit,columnSpacing,columns,compatLineSpacing,direction,horizontalCenter,insets,listStyle,paragraphs,rawScene3d,rawText3d,rotation,rtlColumns,upright,verticalAlign,warp,wrap",
+    "office.TextBody.Autofit": "<none|resize|shrink>",
     "office.TextBody.Level": "para,run",
     "office.TextBody.ListStyle": "defaultLevel,levels",
     "office.TextBody.Warp": "adjust,preset",
@@ -885,6 +886,8 @@
       "office.ShapeStyle.fillRef": "ref -> office.ShapeStyle.Ref",
       "office.ShapeStyle.fontRef": "ref -> office.ShapeStyle.FontRef",
       "office.ShapeStyle.lineRef": "ref -> office.ShapeStyle.Ref",
+      "office.TextBody.Autofit<shrink>.fontScale": "number ratio [0.01, 1]",
+      "office.TextBody.Autofit<shrink>.lineSpacingReduction": "number ratio [0, 1]",
       "office.TextBody.Level.para": "ref -> office.Paragraph.Props",
       "office.TextBody.Level.run": "ref -> office.RunProps",
       "office.TextBody.ListStyle.defaultLevel": "ref -> office.TextBody.Level",
@@ -900,6 +903,7 @@
       "office.TextBody.ListStyle.levels.9": "ref -> office.TextBody.Level",
       "office.TextBody.Warp.adjust": "object",
       "office.TextBody.Warp.preset": "string",
+      "office.TextBody.autofit": "ref -> office.TextBody.Autofit",
       "office.TextBody.columnSpacing": "number pt",
       "office.TextBody.columns": "integer [0, 4294967295]",
       "office.TextBody.compatLineSpacing": "boolean",
@@ -924,8 +928,6 @@
       "office.TextBody.verticalAlign": "enum {top|center|bottom|justified|distributed}",
       "office.TextBody.warp": "ref -> office.TextBody.Warp",
       "office.TextBody.wrap": "boolean",
-      "office.TextBody<shrink>.fontScale": "number ratio",
-      "office.TextBody<shrink>.lineReduction": "number ratio",
       "office.Theme.ColorScheme.accent1": "string format:rgb",
       "office.Theme.ColorScheme.accent2": "string format:rgb",
       "office.Theme.ColorScheme.accent3": "string format:rgb",
@@ -2700,16 +2702,12 @@
       "Inline.value": "json",
       "Inline.value<bookmarkEnd>.name": "string",
       "Inline.value<bookmarkStart>.name": "string",
-      "Inline.value<commentEnd>.id": "ref -> ObjectRef",
-      "Inline.value<commentStart>.id": "ref -> ObjectRef",
       "Inline.value<fieldStart>.instr": "string",
       "Inline.value<fieldStart>.locked": "boolean",
       "Inline.value<graphic>.alt": "string",
       "Inline.value<graphic>.graphic": "ref -> Graphic",
       "InlineObject<bookmarkEnd>.name": "string",
       "InlineObject<bookmarkStart>.name": "string",
-      "InlineObject<commentEnd>.id": "ref -> ObjectRef",
-      "InlineObject<commentStart>.id": "ref -> ObjectRef",
       "InlineObject<fieldStart>.instr": "string",
       "InlineObject<fieldStart>.locked": "boolean",
       "KeptPart.rels": "list",
@@ -8200,7 +8198,6 @@
       "AiConfig.sourceField": "string",
       "AiConfig.sourceFieldName": "string",
       "AiConfig.targetLanguage": "string",
-      "Attachment.packed": "any",
       "Base.color": "string",
       "Base.createdAt": "string",
       "Base.dashboards": "list",

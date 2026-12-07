@@ -3309,6 +3309,30 @@ async fn conflict_field_precision_a_batch_conflicts_on_the_field_it_replaces_a_c
     f.shutdown().await;
 }
 
+/// An earlier step that fails on its own (here a value its parameter does not list) is answered as
+/// that step's error, with its index, its parameter and the values it takes, though a later
+/// step's premises can only be checked after it: never "Premise plan unavailable", and no
+/// conflict. Nothing runs. The same steps with a listed value run.
+#[tokio::test]
+async fn conflict_an_invalid_earlier_step_answers_its_own_error_not_a_premise_conflict() {
+    let Some(f) = Fixture::deck("gdinvalid") else { return };
+    let basis = f.revision(ME).await;
+    let before = f.read();
+    let shade = |shade: &str| json!({ "command": "shape.shade", "on": ["shape:1"], "params": { "shade": shade } });
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [shade("grey"), text_of("shape:1", "Mine")] })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+    assert_eq!(refused["error"]["index"], 0, "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("step 0 (`shape.shade`)"), "{refused}");
+    assert!(message.contains(r#"`shade` is one of `light`, `dark`, not "grey""#), "{refused}");
+    assert!(!message.contains("Premise plan unavailable"), "{refused}");
+    assert!(refused.get("conflicts").is_none(), "an invalid step is no conflict: {refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [shade("dark"), text_of("shape:1", "Mine")] })).await;
+    assert!(f.read().starts_with("1:1=Mine#dark|2=Body"), "{}", f.read());
+    f.shutdown().await;
+}
+
 // ---- Changes made outside (A56) ----
 
 #[tokio::test]
