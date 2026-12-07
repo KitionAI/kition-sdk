@@ -8,6 +8,9 @@
 //! let found = Diagnostic::new("slide.text-overflow", Severity::Warning, "The text does not fit its box.")
 //!     .on(Target { slide: Some(2), object_id: Some("shape-7".into()), ..Target::default() });
 //! assert_eq!(serde_json::to_value(&found).unwrap()["target"]["slide"], 2);
+//! // An id of the type the kit's objects have: an integer stays an integer.
+//! let numbered = Target { object_id: Some(7.into()), ..Target::default() };
+//! assert_eq!(serde_json::to_value(&numbered).unwrap()["objectId"], 7);
 //! ```
 
 use serde::{Deserialize, Serialize};
@@ -25,14 +28,105 @@ pub enum Severity {
     Info,
 }
 
+/// An object's id as the kit's object model gives it (`model.describe`, `inspect`): an integer
+/// for a kit whose objects are numbered, else a string. It is written as given, so an agent passes
+/// back the same value it read.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ObjectRef {
+    Integer(i64),
+    Text(String),
+}
+
+impl ObjectRef {
+    /// The id as text: a string as it is, an integer's digits.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.to_string()
+    }
+
+    /// The string id, when the id is a string.
+    #[must_use]
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            ObjectRef::Text(text) => Some(text),
+            ObjectRef::Integer(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ObjectRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ObjectRef::Integer(number) => write!(f, "{number}"),
+            ObjectRef::Text(text) => f.write_str(text),
+        }
+    }
+}
+
+impl From<&str> for ObjectRef {
+    fn from(text: &str) -> Self {
+        ObjectRef::Text(text.to_owned())
+    }
+}
+
+impl From<String> for ObjectRef {
+    fn from(text: String) -> Self {
+        ObjectRef::Text(text)
+    }
+}
+
+impl From<&String> for ObjectRef {
+    fn from(text: &String) -> Self {
+        ObjectRef::Text(text.clone())
+    }
+}
+
+macro_rules! integer_ref {
+    ($($t:ty),*) => {$(
+        impl From<$t> for ObjectRef {
+            fn from(number: $t) -> Self {
+                ObjectRef::Integer(i64::from(number))
+            }
+        }
+    )*};
+}
+integer_ref!(i32, u32, i64);
+
+impl TryFrom<u64> for ObjectRef {
+    type Error = std::num::TryFromIntError;
+    fn try_from(number: u64) -> Result<Self, Self::Error> {
+        i64::try_from(number).map(ObjectRef::Integer)
+    }
+}
+
+impl PartialEq<str> for ObjectRef {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == Some(other)
+    }
+}
+
+impl PartialEq<&str> for ObjectRef {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == Some(*other)
+    }
+}
+
+impl PartialEq<i64> for ObjectRef {
+    fn eq(&self, other: &i64) -> bool {
+        matches!(self, ObjectRef::Integer(number) if number == other)
+    }
+}
+
 /// What a diagnostic is about. Every field is optional; none set means the whole document.
 /// Numbers count from 1, as people see them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
-    /// The object's id in the kit's object model (`model.describe`), when it has one.
+    /// The object's id in the kit's object model (`model.describe`), when it has one, of the
+    /// type the kit's ids have ([`ObjectRef`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object_id: Option<String>,
+    pub object_id: Option<ObjectRef>,
     /// A path inside the document: a part (`ppt/slides/slide3.xml`), a layer path, or a field
     /// path from the root (`slides.2.shapes.4`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,6 +231,20 @@ pub fn check_diagnostics(diagnostics: &[Diagnostic]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An object id keeps the type the kit gave it, both ways: an integer is no string.
+    #[test]
+    fn an_object_id_keeps_its_type() {
+        for (id, json) in [(ObjectRef::from(4), serde_json::json!(4)), (ObjectRef::from("shape:4"), serde_json::json!("shape:4"))] {
+            let target = Target { object_id: Some(id.clone()), ..Target::default() };
+            let written = serde_json::to_value(&target).unwrap();
+            assert_eq!(written, serde_json::json!({ "objectId": json }));
+            assert_eq!(serde_json::from_value::<Target>(written).unwrap(), target);
+        }
+        let read: Target = serde_json::from_value(serde_json::json!({ "objectId": 4 })).unwrap();
+        assert_eq!(read.object_id, Some(ObjectRef::Integer(4)));
+        assert_ne!(read.object_id, Some(ObjectRef::from("4")), "the number 4 is not the string \"4\"");
+    }
 
     #[test]
     fn codes_are_dotted_lowercase_words() {

@@ -101,7 +101,7 @@ fn diagnostic_schema() -> Value {
             "target": {
                 "type": "object",
                 "properties": {
-                    "objectId": { "type": "string" },
+                    "objectId": { "type": ["string", "integer"], "description": "The object's id as the kit gives it: an integer where its objects are numbered." },
                     "path": { "type": "string" },
                     "page": { "type": "integer", "minimum": 1 },
                     "slide": { "type": "integer", "minimum": 1 },

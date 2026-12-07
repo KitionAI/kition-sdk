@@ -365,7 +365,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                 "properties": {
                     "path": path_property(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview image of what you look at. Defaults to false: pass true when you need to see it (layout, overlaps, colours)." },
-                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": "string" }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
+                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "Preview pixels per document unit, up to 2 (default 1). A kit that cannot draw that scale fails the preview with `unsupported`, saying the scale it draws at most." },
                     "maxSize": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "The most preview pixels on the longer side (default 1024 for kits without their own render command)." },
                     "basis": basis_property(),
@@ -1089,7 +1089,12 @@ fn view_refused(kit: &KitDefinition, command: &str, view: &RenderView, refused: 
 /// `{"time":3} of `a.kfilm``.
 fn rendered_caption(kit: &KitDefinition, params: &Map<String, Value>, file: &str) -> String {
     let what = if let Some(target) = params.get("target") {
-        match target.get("path").or_else(|| target.get("objectId")).and_then(Value::as_str) {
+        let named = target.get("path").or_else(|| target.get("objectId")).and_then(|id| match id {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(number) => Some(number.to_string()),
+            _ => None,
+        });
+        match named {
             Some(named) => format!("Preview of {named} in `{file}`"),
             None => format!("Preview of {target} in `{file}`"),
         }

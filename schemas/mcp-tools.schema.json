@@ -39,7 +39,11 @@
               "type": "string"
             },
             "objectId": {
-              "type": "string"
+              "description": "The object's id as the kit gives it: an integer where its objects are numbered.",
+              "type": [
+                "string",
+                "integer"
+              ]
             },
             "page": {
               "minimum": 1,
@@ -1560,7 +1564,11 @@
                 "type": "integer"
               },
               "objectId": {
-                "type": "string"
+                "description": "An object's id as the kit gives it: an integer where its objects are numbered.",
+                "type": [
+                  "string",
+                  "integer"
+                ]
               },
               "page": {
                 "minimum": 1,
