@@ -739,7 +739,9 @@ fn held_path(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, target
                     let mut keys: Vec<String> =
                         tx.map_entries(&at, name).unwrap_or_default().into_iter().map(|(key, _)| names.map_key(&key)).collect();
                     keys.sort();
-                    let some = if keys.len() > 8 { format!("{}, and {} more", listed(&keys[..8]), keys.len() - 8) } else { listed(&keys) };
+                    let more = keys.len().saturating_sub(8);
+                    keys.truncate(8);
+                    let some = if more > 0 { format!("{}, and {more} more", listed(&keys)) } else { listed(&keys) };
                     let has = if keys.is_empty() { "no entries".to_owned() } else { format!("the entries {some}") };
                     return Err(refuse(format!(
                         "`{ty}.{name}` has no entry `{given}` (it has {has}): `set` changes an entry that is there; the kit's commands add one"
