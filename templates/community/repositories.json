@@ -186,8 +186,7 @@
         "pnpm --dir web engine         # bindings/wasm -> web/public/engine",
         "pnpm --dir web test           # the built engine from Node",
         "pnpm --dir web test:unit      # the editor's own specs (vitest, jsdom)"
-      ],
-      "notes": "SQLite needs a C compiler that targets wasm32: Homebrew's LLVM (`brew install llvm`), or `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown`."
+      ]
     },
     "kition-vector": {
       "profile": "kit",
