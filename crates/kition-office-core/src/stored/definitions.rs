@@ -1153,7 +1153,7 @@ fn other(put: &mut impl FnMut(&str, Value)) {
                     "nor": flagged(false),
                     "lit": flagged(false),
                     "fontSize": optional(unit("pt")),
-                    "color": optional(rgb()),
+                    "color": optional(typed("kdm.Color")),
                     "fontFamily": optional(string()),
                     "brk": optional(whole(0, 255)),
                 })),

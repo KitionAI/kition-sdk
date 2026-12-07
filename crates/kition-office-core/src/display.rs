@@ -98,6 +98,16 @@ pub fn resolve(c: &Color, res: &dyn Resources) -> Option<Rgba> {
     Some(Rgba(r, g, b, a))
 }
 
+/// The sRGB a colour shows as: its base ([`base_rgb`]) with its luminance transforms applied, its
+/// opacity left aside. `None` where the base has no value of its own here.
+pub fn shown_rgb(c: &Color, theme: &dyn Fn(&str) -> Option<Rgb>) -> Option<Rgb> {
+    let Rgb(mut r, mut g, mut b) = base_rgb(c, theme)?;
+    for m in &c.mods {
+        (r, g, b) = apply_mod(m, (r, g, b));
+    }
+    Some(Rgb(r, g, b))
+}
+
 /// The sRGB a colour's base shows as, before its transforms: `theme` resolves a theme slot by
 /// name. `None` for a base with no value of its own here (`auto`, `byLayer`, `byBlock`, a drawing
 /// index, a preset name this crate does not know, an unresolved theme slot).

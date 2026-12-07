@@ -319,7 +319,7 @@ fn wrpr<E: Xml>(pr: Option<&E>, out: &mut MRun) {
         }
     }
     if let Some(c) = pr.qchild("w:color").and_then(|c| c.qattr("w:val")).and_then(Rgb::parse) {
-        out.color = Some(c);
+        out.color = Some(kition_kdm::color::Color::rgb(c));
     }
     if out.nor {
         if let Some(f) = pr.qchild("w:rFonts").and_then(|f| f.qattr("w:ascii").or_else(|| f.qattr("w:hAnsi"))) {
@@ -348,7 +348,7 @@ fn arpr<E: Xml>(pr: Option<&E>, out: &mut MRun) {
         }
     }
     if let Some(c) = pr.qchild("a:solidFill").and_then(|f| f.qchild("a:srgbClr")).and_then(|c| c.qattr("val")).and_then(Rgb::parse) {
-        out.color = Some(c);
+        out.color = Some(kition_kdm::color::Color::rgb(c));
     }
     if out.nor {
         if let Some(f) = pr.qchild("a:latin").and_then(|f| f.qattr("typeface")).filter(|f| !f.is_empty()) {
@@ -413,7 +413,7 @@ mod tests {
         let x = r#"<m:oMath><m:r><a:rPr sz="2400"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><m:t>x</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><a:rPr sz="1800" b="1"><a:latin typeface="Inter"/></a:rPr><m:t>if</m:t></m:r></m:oMath>"#;
         let nodes = read(&crate::xml::parse(x).unwrap().root);
         let [MNode::Run(a), MNode::Run(b)] = nodes.as_slice() else { panic!("{nodes:?}") };
-        assert_eq!((a.size, a.color), (Some(24.0), Some(Rgb(0xC0, 0, 0))));
+        assert_eq!((a.size, a.color.clone()), (Some(24.0), Some(kition_kdm::color::Color::rgb(Rgb(0xC0, 0, 0)))));
         assert_eq!((b.size, b.font.as_deref(), b.sty), (Some(18.0), Some("Inter"), Some(MSty::Bold)));
     }
 }

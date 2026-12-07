@@ -700,7 +700,7 @@ Told apart by `kind`:
 - `nary`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `grow`: boolean (optional); `limLoc`: one of `undOvr`, `subSup` (optional); `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `subHide`: boolean (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional); `supHide`: boolean (optional)
 - `phant`: `e`: array of [`office.Math.Node`](#officemathnode); `show`: boolean (optional); `zeroAsc`: boolean (optional); `zeroDesc`: boolean (optional); `zeroWid`: boolean (optional)
 - `rad`: `deg`: array of [`office.Math.Node`](#officemathnode) (optional); `degHide`: boolean (optional); `e`: array of [`office.Math.Node`](#officemathnode)
-- `run`: `brk`: integer (≥ 0, ≤ 255) (optional); `color`: `#RRGGBB` (optional); `fontFamily`: string (optional); `fontSize`: number (optional); `lit`: boolean (optional); `nor`: boolean (optional); `scr`: one of `roman`, `script`, `fraktur`, `doubleStruck`, `sansSerif`, `monospace` (optional); `sty`: one of `plain`, `bold`, `italic`, `boldItalic` (optional); `text`: string
+- `run`: `brk`: integer (≥ 0, ≤ 255) (optional); `color`: [`kdm.Color`](#kdmcolor) (optional); `fontFamily`: string (optional); `fontSize`: number (optional); `lit`: boolean (optional); `nor`: boolean (optional); `scr`: one of `roman`, `script`, `fraktur`, `doubleStruck`, `sansSerif`, `monospace` (optional); `sty`: one of `plain`, `bold`, `italic`, `boldItalic` (optional); `text`: string
 - `script`: `base`: array of [`office.Math.Node`](#officemathnode); `form`: one of `sup`, `sub`, `subSup`, `pre`; `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional)
 
 ## office.Paragraph

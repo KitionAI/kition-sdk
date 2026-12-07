@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- An equation run's colour (`office.Math` run `color`) is the shared `kdm.Color`, any base kept as
+  written (`{"rgb": "#RRGGBB"}`, not the bare string); layout and the OMML writer use the colour as it
+  shows (`display::shown_rgb`). The bare `"#RRGGBB"` is still read while the kits move off it.
 - `office.Paragraph.Spacing` (`lineSpacing`, `spaceBefore`, `spaceAfter`) is stored and read as a
   number of lines (`1.25`) or `{"points": n}` for an exact size, in place of `{kind, value}`.
 - Pattern fill presets and automatic numbering styles are stored as plain words
@@ -141,6 +144,9 @@ kits that report diagnostics (board, note) change these, all in their own code a
   {paragraphs}}`.
 - `ink.state` answers `color` as a colour object and `ink.pen`/`ink.pencil`/`ink.highlighter` take
   one (`DrawState.color` in `@kition/kit-editor`).
+- Equation runs (slide, doc): `MRun.color` is `Option<kdm::color::Color>`; build one with
+  `Color::rgb(rgb)`, read its display value with `display::shown_rgb`, and regenerate stored files
+  and fixtures that hold an equation run's colour as a bare string.
 - Stored text and fills (slide, doc, sheet): `Spacing` keeps its variants, but its JSON is now a
   number or `{"points": n}`; the pptx, docx and xlsx codecs map `a:buAutoNum@type` through
   `drawingml::numbering_style_from_ooxml` / `numbering_style_ooxml` and `a:pattFill@prst` through

@@ -378,7 +378,8 @@ fn run(w: &mut W, r: &MRun) {
     w.open("w:rPr", &[]);
     let font = r.font.as_deref().filter(|_| r.nor).unwrap_or("Cambria Math");
     w.empty("w:rFonts", &[("w:ascii", font), ("w:hAnsi", font)]);
-    if let Some(c) = r.color {
+    // WordprocessingML holds an sRGB run colour: the colour as it shows.
+    if let Some(c) = r.color.as_ref().and_then(|c| crate::display::shown_rgb(c, &|_| None)) {
         w.val("w:color", &format!("{:02X}{:02X}{:02X}", c.0, c.1, c.2));
     }
     if let Some(sz) = r.size {

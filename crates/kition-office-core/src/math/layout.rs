@@ -789,7 +789,9 @@ impl<F: MathFonts> Ctx<'_, F> {
     fn run_atoms(&self, r: &MRun, st: St, u0: usize, path: &[(usize, usize)]) -> Vec<RunPart> {
         let mut out = Vec::new();
         let size = r.size.filter(|s| s.is_finite()).unwrap_or(self.base).clamp(1.0, 1638.0) * self.scale(st.level);
-        let color = r.color.map_or(self.color, |c| Rgb(c.0, c.1, c.2));
+        // The colour as it shows: its base as sRGB with its transforms; a theme slot, which an
+        // equation has no theme for, takes the equation's colour.
+        let color = r.color.as_ref().and_then(|c| crate::display::shown_rgb(c, &|_| None)).unwrap_or(self.color);
         if r.nor {
             // Normal text: the text font, upright unless asked.
             let fam = r.font.clone().filter(|f| !f.eq_ignore_ascii_case("Cambria Math")).unwrap_or_else(|| self.text_font.clone());

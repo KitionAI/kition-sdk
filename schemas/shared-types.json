@@ -3417,8 +3417,8 @@
               "optional": true
             },
             "color": {
-              "format": "rgb",
-              "optional": true
+              "optional": true,
+              "type": "kdm.Color"
             },
             "fontFamily": {
               "kind": "string",

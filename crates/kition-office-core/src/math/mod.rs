@@ -155,8 +155,10 @@ pub struct MRun {
     /// Font size, points (`fontSize`).
     #[serde(default, rename = "fontSize", skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<Rgb>,
+    /// The run's colour (`kdm.Color`, any base, as written). Its short string form
+    /// (`"#RRGGBB"`) is still read while the kits move off it ([`crate::model::parse_color`]).
+    #[serde(default, deserialize_with = "crate::model::lenient::option", skip_serializing_if = "Option::is_none")]
+    pub color: Option<kition_kdm::color::Color>,
     /// Font family for normal text (`fontFamily`).
     #[serde(default, rename = "fontFamily", skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
@@ -798,6 +800,7 @@ pub fn resolve_numbers(math: &Math, display: bool, counter: &mut u32) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kition_kdm::color::Color;
 
     fn run(t: &str) -> MNode {
         MNode::Run(MRun::new(t))
@@ -805,11 +808,38 @@ mod tests {
 
     #[test]
     fn a_runs_colour_is_hex_only() {
-        // A colour is `#RRGGBB`; `[r, g, b]` is not a colour (KitModel M29).
+        // A colour is the colour object (`{"rgb": "#RRGGBB"}`); `[r, g, b]` is not a colour
+        // (KitModel M29).
         assert!(serde_json::from_str::<MRun>(r#"{"text":"x","color":[1,2,3]}"#).is_err());
-        let hex: MRun = serde_json::from_str(r##"{"text":"x","color":"#010203","fontSize":12.0,"fontFamily":"Inter"}"##).unwrap();
-        assert_eq!((hex.color, hex.size, hex.font.as_deref()), (Some(Rgb(1, 2, 3)), Some(12.0), Some("Inter")));
-        assert!(serde_json::to_string(&hex).unwrap().contains(r##""color":"#010203""##));
+        let hex: MRun = serde_json::from_str(r##"{"text":"x","color":{"rgb":"#010203"},"fontSize":12.0,"fontFamily":"Inter"}"##).unwrap();
+        assert_eq!((hex.color.clone(), hex.size, hex.font.as_deref()), (Some(Color::rgb(Rgb(1, 2, 3))), Some(12.0), Some("Inter")));
+        assert!(serde_json::to_string(&hex).unwrap().contains(r##""color":{"rgb":"#010203"}"##));
+    }
+
+    /// A run's colour is the shared `kdm.Color`: every base is written and read back as it is
+    /// (vocabulary 7.1-51), and laid out as the sRGB it shows as.
+    #[test]
+    fn a_runs_colour_keeps_every_base() {
+        use kition_kdm::color::{ColorMod, SchemeSlot};
+        for color in [
+            Color::rgb(Rgb(1, 2, 3)),
+            Color::rgb_float(1.5, 0.25, -0.5).with_alpha(0.5),
+            Color::gray(0.25),
+            Color::cmyk(0.1, 0.2, 0.3, 0.4),
+            Color::theme(SchemeSlot::Accent2).with(ColorMod::LumMod(75_000)),
+            Color::lab(50.0, 10.0, -20.0),
+        ] {
+            let run = MRun { color: Some(color.clone()), ..MRun::new("x") };
+            let written = serde_json::to_value(&run).unwrap();
+            assert_eq!(written["color"], serde_json::to_value(&color).unwrap());
+            let read: MRun = serde_json::from_value(written).unwrap();
+            assert_eq!(read, run, "{color:?}");
+            let node = serde_json::to_value(MNode::Run(run.clone())).unwrap();
+            assert_eq!(serde_json::from_value::<MNode>(node).unwrap(), MNode::Run(run));
+        }
+        // The short string form is still read, as its object.
+        let short: MRun = serde_json::from_str(r##"{"text":"x","color":"#010203"}"##).unwrap();
+        assert_eq!(short.color, Some(Color::rgb(Rgb(1, 2, 3))));
     }
 
     /// N1 and N2: members in lower camel case, a member not set left out, never `null`; the

@@ -572,20 +572,25 @@ fn spacing_is_a_number_of_lines_or_points() {
 /// refused with the word it stands for and every word listed, and each code maps to one word.
 #[test]
 fn numbering_styles_and_pattern_presets_are_words() {
-    use crate::drawingml::{NUMBERING_STYLES, PATTERN_PRESETS, numbering_style_from_ooxml, numbering_style_ooxml, pattern_preset_from_ooxml, pattern_preset_ooxml};
+    use crate::drawingml::{
+        NUMBERING_STYLES, PATTERN_PRESETS, numbering_style_from_ooxml, numbering_style_ooxml, pattern_preset_from_ooxml, pattern_preset_ooxml,
+    };
     for (word, code) in NUMBERING_STYLES {
         assert_eq!((numbering_style_ooxml(word), numbering_style_from_ooxml(code)), (Some(code), Some(word)));
         same(&Bullet::AutoNum { scheme: word.into(), start_at: 1 }, &format!(r#"{{"kind":"autoNum","scheme":"{word}"}}"#));
     }
     for (word, code) in PATTERN_PRESETS {
         assert_eq!((pattern_preset_ooxml(word), pattern_preset_from_ooxml(code)), (Some(code), Some(word)));
-        let fill: super::fill::Fill = serde_json::from_str(&format!(r##"{{"pattern":{{"preset":"{word}","fg":{{"rgb":"#000000"}},"bg":{{"rgb":"#FFFFFF"}}}}}}"##)).unwrap();
+        let fill: super::fill::Fill =
+            serde_json::from_str(&format!(r##"{{"pattern":{{"preset":"{word}","fg":{{"rgb":"#000000"}},"bg":{{"rgb":"#FFFFFF"}}}}}}"##)).unwrap();
         assert!(matches!(fill, super::fill::Fill::Pattern(ref p) if p.preset == word));
     }
     let words = |table: &[(&str, &str)]| table.iter().map(|(w, _)| *w).collect::<std::collections::BTreeSet<_>>().len();
     assert_eq!((words(&NUMBERING_STYLES), words(&PATTERN_PRESETS)), (NUMBERING_STYLES.len(), PATTERN_PRESETS.len()), "one word each");
     let error = serde_json::from_str::<Bullet>(r#"{"kind":"autoNum","scheme":"romanUcPeriod"}"#).unwrap_err().to_string();
     assert!(error.starts_with("`romanUcPeriod` is not a numbering style (write `upperRomanPeriod`): one of lowerLetterParenBoth, "), "{error}");
-    let error = serde_json::from_str::<super::fill::Fill>(r##"{"pattern":{"preset":"pct50","fg":{"rgb":"#000000"},"bg":{"rgb":"#FFFFFF"}}}"##).unwrap_err().to_string();
+    let error = serde_json::from_str::<super::fill::Fill>(r##"{"pattern":{"preset":"pct50","fg":{"rgb":"#000000"},"bg":{"rgb":"#FFFFFF"}}}"##)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("`pct50` is not a pattern preset (write `percent50`): one of percent5, "), "{error}");
 }

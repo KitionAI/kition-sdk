@@ -144,7 +144,11 @@ fn t2_fills() {
     );
     same(&Fill::Gradient(Gradient { scaled: true, ..Gradient::linear(Vec::new(), 45.0) }), r#"{"gradient":{"stops":[],"angle":45.0,"scaled":true}}"#);
     same(
-        &Fill::Pattern(PatternFill { preset: "darkDownwardDiagonal".into(), fg: Color::theme(SchemeSlot::Accent1), bg: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)) }),
+        &Fill::Pattern(PatternFill {
+            preset: "darkDownwardDiagonal".into(),
+            fg: Color::theme(SchemeSlot::Accent1),
+            bg: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)),
+        }),
         r##"{"pattern":{"preset":"darkDownwardDiagonal","fg":{"theme":"accent1"},"bg":{"rgb":"#FFFFFF"}}}"##,
     );
     for bad in [r#"{}"#, r#"{"none":false}"#, r##"{"none":true,"color":{"rgb":"#000000"}}"##, r#"{"kind":"picture"}"#, r#""none""#] {
