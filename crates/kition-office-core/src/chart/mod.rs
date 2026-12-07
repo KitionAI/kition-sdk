@@ -372,7 +372,7 @@ impl SeriesFormat {
         let color = match p.get("color") {
             None => None,
             Some(Value::Null) => Some(None),
-            Some(c) => Some(Some(Color::from_value(c).ok_or_else(|| DrawingError::invalid("a series colour"))?)),
+            Some(c) => Some(Some(crate::model::color_param(c).map_err(|e| DrawingError::invalid(format!("a series colour: {e}")))?)),
         };
         let smooth = match p.get("smooth") {
             None => None,
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn a_change_parses_and_applies() {
         let mut c = ChartSpec::sample(ChartKind::Column);
-        c.series[0].color = Some(Color::theme("accent2"));
+        c.series[0].color = Some(Color::theme(crate::model::SchemeSlot::Accent2));
         let ch = ChartChange::parse(
             &json!({ "kind": "line", "title": null, "legend": "top", "categories": ["A", "B"], "series": [{ "name": "X", "values": [1, null] }] }),
         )
@@ -701,7 +701,7 @@ mod tests {
         assert_eq!((c.kind.clone(), c.title.clone(), c.legend), (ChartKind::Line, None, Some(LegendPos::Top)));
         assert_eq!(c.series.len(), 1);
         assert_eq!(c.series[0].values, vec![Some(1.0), None]);
-        assert_eq!(c.series[0].color, Some(Color::theme("accent2")), "the series keeps its colour");
+        assert_eq!(c.series[0].color, Some(Color::theme(crate::model::SchemeSlot::Accent2)), "the series keeps its colour");
         // Fewer categories than values: values follow the categories.
         ChartChange::parse(&json!({ "categories": ["A"] })).unwrap().apply(&mut c).unwrap();
         assert_eq!(c.series[0].values, vec![Some(1.0)]);
@@ -725,7 +725,7 @@ mod tests {
             "yAxis": { "min": 0, "max": 100, "major": 20, "numberFormat": "0%" },
             "xAxis": { "hidden": true },
             "dataLabelPosition": "top",
-            "seriesFormat": [{ "index": 1, "lineWidth": 3, "marker": "circle", "smooth": true, "color": "#FF0000" }]
+            "seriesFormat": [{ "index": 1, "lineWidth": 3, "marker": "circle", "smooth": true, "color": { "rgb": "#FF0000" } }]
         }))
         .unwrap();
         assert!(!change.touches_data(), "formatting is not data");

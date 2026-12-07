@@ -5,6 +5,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A drawing object's colour is the shared colour `kdm.Color` (`kition_office_core::model::Color`
+  is now `kition_kdm::color::Color`): a drawing stores and describes every base (`rgb`,
+  `rgbFloat`, `theme`, `gray`, `cmyk`, `lab`, `preset`, `system`, `spot`, `index`) with its
+  `alpha` and `mods` exactly as written; only painting converts to display sRGB
+  (`display::base_rgb`). `auto`, `byLayer` and `byBlock` stay out of drawings. The stored and
+  described colours are the same, so `stored_colour` and `described_colour` replace the
+  `TryFrom` conversions and keep every base (an `rgbFloat` is no longer rounded to 8 bits, a
+  preset, system or spot colour no longer replaced).
+- `null` written with `set` at a path inside a `json` value takes that member out, as for a map
+  entry, so a change set's `null` before or after a member writes back.
+
 - The shared drawing commands (`drawing.insert`, `drawing.format`, `drawing.text`, ink strokes)
   take every colour as the colour object `drawing.describe` gives (`{"rgb": "#RRGGBB"}`,
   `{"theme": "accent1"}`, with `alpha` and `mods`): a colour written as a string is refused,
@@ -98,6 +109,35 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (Kition Vector's plain SVG beside its editable `.svg`); Save and Save As still write the
   document. `tools/check-manifest.mjs` no longer refuses such a manifest, and the Export dialog
   still offers exactly `exports` (KitCommon CM-F4).
+
+### Migrating a kit to these changes
+
+Kits that use the shared drawing commands or the office drawing model (slide, sheet, doc) and
+kits that report diagnostics (board, note) change these, all in their own code and tests:
+
+- Drawing colours in code: `dm::Color::from_value(v)` → `dm::color_from_value(v)` (still takes
+  `"#RRGGBB"` and a theme slot's name while kits move off them; commands use
+  `dm::color_param`, objects only); `Color::parse` → `dm::parse_color`; `Color::param` →
+  `dm::color_param`; `c.is_valid()` → `dm::colour_is_valid(&c)`; `Color::theme("accent1")` →
+  `Color::theme(SchemeSlot::Accent1)`; `ColorBase::Rgb { rgb }` → `ColorBase::Rgb(rgb)`,
+  `ColorBase::Theme { theme }` → `ColorBase::Theme(slot)` (`slot.name()` for its name), and a
+  `match` on the base gains the other bases (paint them with `display::base_rgb`);
+  `model::Color::try_from(&stored)` / `Color::try_from(&described)` →
+  `stored::described_colour` / `stored::stored_colour`. Files to check: slide
+  `cmd/{drawing,ink,design,inspect}.rs`, `engine/model/src/lib.rs`; sheet `cmd/{draw,drawing,ink}.rs`,
+  `bindings/wasm/src/objects.rs`, `engine/chart/src/shape.rs`; doc `cmd/{draw,drawing,objects}.rs`,
+  `engine/doc/src/drawing.rs`, `bindings/wasm/src/objects.rs`.
+- Drawing command parameters in tests and cases: every colour as an object
+  (`"fill": "#FF0000"` → `"fill": {"color": {"rgb": "#FF0000"}}`, `"color": "accent2"` →
+  `"color": {"theme": "accent2"}`, gradient stops, strokes, shadows, glows, run colours, chart
+  series colours, ink strokes), and `drawing.text {id, paragraphs}` → `drawing.text {id, text:
+  {paragraphs}}`.
+- `ink.state` answers `color` as a colour object and `ink.pen`/`ink.pencil`/`ink.highlighter` take
+  one (`DrawState.color` in `@kition/kit-editor`).
+- `Target.object_id` is an `ObjectRef`: `Some(id.to_owned())` → `Some(id.into())` (an integer id
+  as `Some(n.into())`), and `object_id.as_deref() == Some(x)` → `object_id == Some(x.into())` or
+  `object_id.as_ref().and_then(ObjectRef::as_str)` (board `crates/engine/check`, note
+  `crates/engine/check`).
 
 ## 0.1.2
 

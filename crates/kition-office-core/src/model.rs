@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use kition_kdm::color::{ColorMod, RawMod, Rgb, fold_alpha};
+#[cfg(test)]
+use kition_kdm::color::ColorMod;
+use kition_kdm::color::{RawMod, Rgb, fold_alpha};
 
 use crate::geom::Xfrm;
 
@@ -72,6 +74,7 @@ impl Effects {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shadow {
+    #[serde(deserialize_with = "lenient::colour")]
     pub color: Color,
     pub blur: f64,
     pub distance: f64,
@@ -82,6 +85,7 @@ pub struct Shadow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Glow {
+    #[serde(deserialize_with = "lenient::colour")]
     pub color: Color,
     pub size: f64,
 }
@@ -212,121 +216,119 @@ pub const THEME_SLOTS: [&str; 16] = [
     "followedHyperlink",
 ];
 
-/// A color: explicit or a theme slot, with opacity and DrawingML transforms (DR7). Read as
-/// `{rgb|theme, alpha?, mods?}`, or as `#RRGGBB` or a theme slot's name alone, wherever a
-/// colour goes.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Color {
-    #[serde(flatten)]
-    pub base: ColorBase,
-    /// Opacity 0 (clear) to 1 (opaque).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alpha: Option<f64>,
-    /// DrawingML colour transforms with their amounts as fractions (`["lumMod", 0.75]`; degrees
-    /// for `hue` and `hueOff`), in order (DR-S2). An `alpha` transform given to a command is
-    /// read into `alpha` (DR-S3).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mods: Vec<ColorMod>,
+/// A colour of a drawing object (DR7): the shared colour every kit stores, `kdm.Color`, with
+/// every base it has (`rgb`, `rgbFloat`, `theme`, `preset`, `system`, `cmyk`, `gray`, `lab`,
+/// `spot`, `index`), its opacity and its transforms, written and read back as it is. A drawing
+/// leaves a colour it inherits out, so `auto`, `byLayer` and `byBlock` are not a drawing's
+/// colours ([`drawing_colour`]); nor is the theme's `placeholder` slot.
+pub use kition_kdm::color::{Color, ColorBase, SchemeSlot};
+
+/// Why `c` is not a colour a drawing object holds, if it is not: a base the drawing leaves out
+/// (`auto`, `byLayer`, `byBlock`, the `placeholder` slot), an opacity outside 0 to 1, more than
+/// 16 transforms.
+pub fn drawing_colour(c: &Color) -> Result<(), String> {
+    match &c.base {
+        ColorBase::Auto | ColorBase::ByLayer | ColorBase::ByBlock => {
+            return Err(
+                "a drawing's colour is a colour of its own (`auto`, `byLayer` and `byBlock` are not): leave the member out to inherit it".into()
+            );
+        }
+        ColorBase::Theme(SchemeSlot::Placeholder) => {
+            return Err(format!("`placeholder` is not a theme slot a drawing names: one of {}", THEME_SLOTS.join(", ")));
+        }
+        _ => {}
+    }
+    if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
+        return Err("a colour's `alpha` is from 0 (clear) to 1 (opaque)".into());
+    }
+    if c.mods.len() > 16 {
+        return Err("a colour has at most 16 transforms".into());
+    }
+    Ok(())
 }
 
-/// [`Color`]'s object form, as read.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ColorObject {
-    #[serde(flatten)]
-    base: ColorBase,
-    #[serde(default)]
-    alpha: Option<f64>,
-    #[serde(default)]
-    mods: Vec<RawMod>,
+/// Whether `c` is a colour a drawing object holds ([`drawing_colour`]).
+pub fn colour_is_valid(c: &Color) -> bool {
+    drawing_colour(c).is_ok()
 }
 
-impl ColorObject {
-    /// The colour written as the object `v`: exactly one of `rgb` and `theme`, no other member
-    /// than `alpha` and `mods`, an `alpha` from 0 to 1. An `alpha` transform is folded into the
-    /// opacity and an opacity of 1 left out (one encoding, DR-S3); anything else is refused with
-    /// the reason, never dropped.
-    fn read(v: &serde_json::Value) -> Result<Color, String> {
-        if let serde_json::Value::Object(members) = v {
-            if let Some(k) = members.keys().find(|k| !["rgb", "theme", "alpha", "mods"].contains(&k.as_str())) {
-                return Err(format!("a colour has no member `{k}`: it is {{rgb|theme, alpha?, mods?}}"));
-            }
-            if members.contains_key("rgb") && members.contains_key("theme") {
-                return Err("a colour has one of `rgb` and `theme`, not both".into());
-            }
+/// The colour object `v`, as a command gives it: one base (`{"rgb": "#RRGGBB"}`, `{"theme":
+/// "accent1"}`, `{"cmyk": [c, m, y, k]}` …), `alpha` from 0 to 1, and `mods`, where an `alpha`
+/// transform is read into the opacity (DR-S3). Refused, with the reason: a string, a member no
+/// colour has, a base a drawing leaves out ([`drawing_colour`]).
+pub fn colour_object(v: &serde_json::Value) -> Result<Color, String> {
+    let serde_json::Value::Object(members) = v else {
+        return Err(match v {
+            serde_json::Value::String(s) => string_colour(s),
+            _ => COLOUR_FORMS.into(),
+        });
+    };
+    let mut members = members.clone();
+    if let Some(mods) = members.remove("mods") {
+        let mut alpha = match members.get("alpha") {
+            None => None,
+            Some(a) => Some(a.as_f64().ok_or("a colour's `alpha` is a number from 0 (clear) to 1 (opaque)")?),
+        };
+        let raw: Vec<RawMod> = serde_json::from_value(mods).map_err(|e| e.to_string())?;
+        let mods = fold_alpha(raw, &mut alpha)?;
+        if let Some(a) = alpha {
+            members.insert("alpha".into(), serde_json::json!(a));
         }
-        let o: ColorObject = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
-        if let Some(a) = o.alpha.filter(|a| !(a.is_finite() && (0.0..=1.0).contains(a))) {
-            return Err(format!("a colour's `alpha` is from 0 (clear) to 1 (opaque), not {a}"));
+        if !mods.is_empty() {
+            members.insert("mods".into(), serde_json::to_value(&mods).map_err(|e| e.to_string())?);
         }
-        let mut alpha = o.alpha;
-        let mods = fold_alpha(o.mods, &mut alpha)?;
-        Ok(Color { base: o.base, alpha: alpha.filter(|a| *a < 1.0), mods })
+    }
+    let color: Color = serde_json::from_value(serde_json::Value::Object(members)).map_err(|e| e.to_string())?;
+    drawing_colour(&color)?;
+    Ok(color)
+}
+
+/// A colour a command parameter gives (the shared drawing commands): the colour object only
+/// ([`colour_object`]); a string (`"#FF0000"`, `"accent1"`) is refused with the object it stands
+/// for.
+pub fn color_param(v: &serde_json::Value) -> Result<Color, String> {
+    colour_object(v)
+}
+
+/// A colour a kit passes in its own code: the colour object ([`colour_object`]), or, until the
+/// kits have moved to the object, `"#RRGGBB"` or a theme slot's name alone. Commands take the
+/// object only ([`color_param`]).
+pub fn parse_color(v: &serde_json::Value) -> Result<Color, String> {
+    match v {
+        serde_json::Value::String(s) if THEME_SLOTS.contains(&s.as_str()) => Ok(Color::theme(SchemeSlot::parse(s).ok_or_else(|| string_colour(s))?)),
+        serde_json::Value::String(s) => Rgb::parse(s).map(Color::rgb).ok_or_else(|| format!("`{s}` is not a #RRGGBB colour or a theme slot")),
+        other => colour_object(other),
     }
 }
 
-impl<'de> Deserialize<'de> for Color {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+/// [`parse_color`], `None` for a value that is no colour.
+pub fn color_from_value(v: &serde_json::Value) -> Option<Color> {
+    parse_color(v).ok()
+}
+
+/// Reads a drawing object's colour member as [`parse_color`] does: the colour object, or, until
+/// the kits have moved to the object, its short string forms.
+pub(crate) mod lenient {
+    use super::{Color, parse_color};
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer};
+
+    pub fn colour<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
+        parse_color(&serde_json::Value::deserialize(d)?).map_err(D::Error::custom)
+    }
+
+    pub fn option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
         match serde_json::Value::deserialize(d)? {
-            serde_json::Value::String(s) if THEME_SLOTS.contains(&s.as_str()) => Ok(Color::theme(&s)),
-            serde_json::Value::String(s) => {
-                Rgb::parse(&s).map(Color::rgb).ok_or_else(|| D::Error::custom(format!("`{s}` is not a #RRGGBB colour or a theme slot")))
-            }
-            other => ColorObject::read(&other).map_err(D::Error::custom),
+            serde_json::Value::Null => Ok(None),
+            v => parse_color(&v).map(Some).map_err(D::Error::custom),
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ColorBase {
-    Rgb { rgb: Rgb },
-    Theme { theme: String },
-}
-
-impl Color {
-    pub fn rgb(rgb: Rgb) -> Self {
-        Color { base: ColorBase::Rgb { rgb }, alpha: None, mods: Vec::new() }
-    }
-    pub fn theme(slot: &str) -> Self {
-        Color { base: ColorBase::Theme { theme: slot.into() }, alpha: None, mods: Vec::new() }
-    }
-    /// A color written in a command: `"#RRGGBB"`, a theme slot name, or the object form.
-    pub fn from_value(v: &serde_json::Value) -> Option<Color> {
-        Color::parse(v).ok()
-    }
-    /// [`Color::from_value`], with the reason a value is refused (a transform amount outside
-    /// its range, such as `75000` for 75%, names its range).
-    pub fn parse(v: &serde_json::Value) -> Result<Color, String> {
-        let color = match v {
-            serde_json::Value::String(s) if THEME_SLOTS.contains(&s.as_str()) => Color::theme(s),
-            serde_json::Value::String(s) => Rgb::parse(s).map(Color::rgb).ok_or_else(|| format!("`{s}` is not a #RRGGBB colour or a theme slot"))?,
-            other => ColorObject::read(other)?,
-        };
-        if color.is_valid() {
-            Ok(color)
-        } else {
-            Err("a colour is {rgb|theme, alpha? (0 to 1), mods? (at most 16)} with a theme slot DR7 names".into())
-        }
-    }
-    /// A colour a command parameter gives (the shared drawing commands): the colour object
-    /// only, `{rgb|theme, alpha?, mods?}`, as [`Color::parse`] reads it; a string (`"#FF0000"`,
-    /// `"accent1"`) is refused with the object it stands for.
-    pub fn param(v: &serde_json::Value) -> Result<Color, String> {
-        match v {
-            serde_json::Value::String(s) => Err(string_colour(s)),
-            other => Color::parse(other),
-        }
-    }
-    pub fn is_valid(&self) -> bool {
-        let base = match &self.base {
-            ColorBase::Rgb { .. } => true,
-            ColorBase::Theme { theme } => THEME_SLOTS.contains(&theme.as_str()),
-        };
-        base && self.alpha.is_none_or(|a| (0.0..=1.0).contains(&a)) && self.mods.len() <= 16
-    }
-}
+/// The colour objects a drawing takes, for an error.
+pub const COLOUR_FORMS: &str = "a colour is one of {\"rgb\": \"#RRGGBB\"}, {\"theme\": \"accent1\"}, {\"rgbFloat\": [r, g, b]}, {\"gray\": 0.5}, \
+     {\"cmyk\": [c, m, y, k]}, {\"lab\": [l, a, b]}, {\"preset\": \"lightGray\"}, {\"system\": \"windowText\", \"last\": \"#RRGGBB\"}, \
+     {\"spot\": \"<ink>\", \"fallback\": {...}} or {\"index\": n}, with `alpha` (0 to 1) and `mods` when needed";
 
 /// Why a command refuses the colour `s` given as a string: the colour object it stands for.
 pub fn string_colour(s: &str) -> String {
@@ -337,9 +339,7 @@ pub fn string_colour(s: &str) -> String {
     } else {
         "{\"rgb\": \"#RRGGBB\"}".to_owned()
     };
-    format!(
-        "a colour is an object, not the string `{s:?}`: write {object}; the forms are {{\"rgb\": \"#RRGGBB\"}} and {{\"theme\": \"accent1\"}}, with `alpha` (0 to 1) and `mods` when needed"
-    )
+    format!("a colour is an object, not the string `{s:?}`: write {object}; {COLOUR_FORMS}")
 }
 
 /// A fill: a color, or none (DR7). A kit describes fills `KitDrawing 1.0` cannot set (a
@@ -357,6 +357,7 @@ pub enum Fill {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GradientStop {
     pub pos: f64,
+    #[serde(deserialize_with = "lenient::colour")]
     pub color: Color,
 }
 
@@ -378,7 +379,7 @@ pub const GRADIENT_PATHS: [&str; 3] = ["circle", "rect", "shape"];
 impl Gradient {
     pub fn is_valid(&self) -> bool {
         (2..=10).contains(&self.stops.len())
-            && self.stops.iter().all(|s| s.pos.is_finite() && (0.0..=1.0).contains(&s.pos) && s.color.is_valid())
+            && self.stops.iter().all(|s| s.pos.is_finite() && (0.0..=1.0).contains(&s.pos) && colour_is_valid(&s.color))
             && self.stops.windows(2).all(|w| w[0].pos <= w[1].pos)
             && self.angle.is_finite()
             && self.path.as_deref().is_none_or(|p| GRADIENT_PATHS.contains(&p))
@@ -410,7 +411,7 @@ impl Fill {
     pub fn from_value(v: &serde_json::Value) -> Option<Fill> {
         // Shorthand: a colour alone (`"#102D39"`, `"accent1"`) is a solid fill, `"none"` no fill.
         if let serde_json::Value::String(s) = v {
-            return if s.eq_ignore_ascii_case("none") { Some(Fill::None) } else { Color::from_value(v).map(Fill::Solid) };
+            return if s.eq_ignore_ascii_case("none") { Some(Fill::None) } else { color_from_value(v).map(Fill::Solid) };
         }
         if v.get("none").and_then(serde_json::Value::as_bool) == Some(true) {
             return Some(Fill::None);
@@ -420,7 +421,7 @@ impl Fill {
                 .get("stops")?
                 .as_array()?
                 .iter()
-                .map(|st| Some(GradientStop { pos: st.get("pos")?.as_f64()?, color: Color::from_value(st.get("color")?)? }))
+                .map(|st| Some(GradientStop { pos: st.get("pos")?.as_f64()?, color: color_from_value(st.get("color")?)? }))
                 .collect::<Option<Vec<_>>>()?;
             let angle = match g.get("angle") {
                 None => 0.0,
@@ -433,7 +434,7 @@ impl Fill {
             let g = Gradient { stops, angle: angle.rem_euclid(360.0), path };
             return g.is_valid().then_some(Fill::Gradient(g));
         }
-        v.get("color").and_then(Color::from_value).map(Fill::Solid)
+        v.get("color").and_then(color_from_value).map(Fill::Solid)
     }
 }
 
@@ -444,6 +445,7 @@ pub struct Stroke {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub none: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "lenient::option")]
     pub color: Option<Color>,
     /// Points.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -566,6 +568,7 @@ pub struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "lenient::option")]
     pub color: Option<Color>,
 }
 
@@ -808,52 +811,52 @@ mod tests {
 
     #[test]
     fn colors_from_commands() {
-        assert_eq!(Color::from_value(&json!("#ff0000")), Some(Color::rgb(Rgb(255, 0, 0))));
-        assert_eq!(Color::from_value(&json!("accent2")), Some(Color::theme("accent2")));
-        assert_eq!(Color::from_value(&json!("magenta")), None);
-        assert_eq!(Color::from_value(&json!({ "theme": "accent9" })), None);
-        assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": 2.0 })), None);
-        assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": -0.5 })), None);
-        assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": "0.5" })), None);
-        let e = Color::parse(&json!({ "rgb": "#000000", "alpha": 2.0 })).unwrap_err();
+        assert_eq!(color_from_value(&json!("#ff0000")), Some(Color::rgb(Rgb(255, 0, 0))));
+        assert_eq!(color_from_value(&json!("accent2")), Some(Color::theme(SchemeSlot::Accent2)));
+        assert_eq!(color_from_value(&json!("magenta")), None);
+        assert_eq!(color_from_value(&json!({ "theme": "accent9" })), None);
+        assert_eq!(color_from_value(&json!({ "rgb": "#000000", "alpha": 2.0 })), None);
+        assert_eq!(color_from_value(&json!({ "rgb": "#000000", "alpha": -0.5 })), None);
+        assert_eq!(color_from_value(&json!({ "rgb": "#000000", "alpha": "0.5" })), None);
+        let e = parse_color(&json!({ "rgb": "#000000", "alpha": 2.0 })).unwrap_err();
         assert!(e.contains("alpha"), "{e}");
         assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "alpha": 2.0 })).is_err());
         assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "alpha": -0.5 })).is_err());
         assert_eq!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "alpha": 1.0 })).unwrap(), Color::rgb(Rgb(0, 0, 0)));
-        assert!(Color::parse(&json!({ "rgb": "#000000", "theme": "accent1" })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "alpah": 0.5 })).is_err());
-        assert!(Color::parse(&json!({ "auto": true })).is_err());
-        assert!(Color::parse(&json!({ "auto": true, "alpha": 0.5 })).is_err());
-        assert!(Color::parse(&json!({ "auto": true, "mods": [["lumMod", 0.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "theme": "accent1" })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "alpah": 0.5 })).is_err());
+        assert!(parse_color(&json!({ "auto": true })).is_err());
+        assert!(parse_color(&json!({ "auto": true, "alpha": 0.5 })).is_err());
+        assert!(parse_color(&json!({ "auto": true, "mods": [["lumMod", 0.5]] })).is_err());
         assert_eq!(Fill::from_value(&json!({ "none": true })), Some(Fill::None));
     }
 
     #[test]
     fn colour_transforms_take_fractions() {
-        let c = Color::from_value(&json!({ "theme": "accent1", "mods": [["lumMod", 0.75], ["hueOff", -30], ["comp"]] })).unwrap();
+        let c = color_from_value(&json!({ "theme": "accent1", "mods": [["lumMod", 0.75], ["hueOff", -30], ["comp"]] })).unwrap();
         assert_eq!(c.mods, vec![ColorMod::LumMod(75_000), ColorMod::HueOff(-1_800_000), ColorMod::Comp]);
         assert_eq!(serde_json::to_value(&c).unwrap(), json!({ "theme": "accent1", "mods": [["lumMod", 0.75], ["hueOff", -30.0], ["comp"]] }));
         // A value in DrawingML's unit is refused, with the range.
-        let e = Color::parse(&json!({ "theme": "accent1", "mods": [["lumMod", 75000]] })).unwrap_err();
+        let e = parse_color(&json!({ "theme": "accent1", "mods": [["lumMod", 75000]] })).unwrap_err();
         assert!(e.contains("lumMod") && e.contains("0.75"), "{e}");
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["hueOff", 400]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["comp", 0]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["hueOff", 400]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["comp", 0]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_err());
         // An `alpha` transform is the opacity: read into `alpha`, never written as a transform.
-        let c = Color::from_value(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
+        let c = color_from_value(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
         assert_eq!((c.alpha, c.mods.len()), (Some(0.4), 0));
         assert_eq!(serde_json::to_value(&c).unwrap(), json!({ "rgb": "#000000", "alpha": 0.4 }));
-        assert!(Color::parse(&json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "alpha": 1, "mods": [["alpha", 0.4]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4], ["alpha", 0.5]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["alpha", 1.5]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["alpha"]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["tint", 1.5]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["lumMod", -0.5]] })).is_err());
-        assert!(Color::parse(&json!({ "rgb": "#000000", "mods": [["hue", 360]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "alpha": 1, "mods": [["alpha", 0.4]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4], ["alpha", 0.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["alpha", 1.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["alpha"]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["tint", 1.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["lumMod", -0.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["hue", 360]] })).is_err());
         assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "mods": [["lumOff", 1.5]] })).is_err());
         // An opaque colour has no `alpha`.
-        assert_eq!(Color::from_value(&json!({ "rgb": "#000000", "alpha": 1 })), Some(Color::rgb(Rgb(0, 0, 0))));
+        assert_eq!(color_from_value(&json!({ "rgb": "#000000", "alpha": 1 })), Some(Color::rgb(Rgb(0, 0, 0))));
     }
 
     #[test]
@@ -861,7 +864,7 @@ mod tests {
         let r: Run = serde_json::from_value(json!({ "text": "a", "color": "#C00000" })).unwrap();
         assert_eq!(r.color, Some(Color::rgb(Rgb(0xC0, 0, 0))));
         let r: Run = serde_json::from_value(json!({ "text": "a", "color": "accent2" })).unwrap();
-        assert_eq!(r.color, Some(Color::theme("accent2")));
+        assert_eq!(r.color, Some(Color::theme(SchemeSlot::Accent2)));
         let r: Run = serde_json::from_value(json!({ "text": "a", "color": { "rgb": "#000000", "alpha": 0.5 } })).unwrap();
         assert_eq!(r.color.unwrap().alpha, Some(0.5));
         assert!(serde_json::from_value::<Run>(json!({ "text": "a", "color": "red" })).is_err());
@@ -901,7 +904,7 @@ mod tests {
     #[test]
     fn a_selection_reports_mixed_values() {
         let a = DrawingObject { id: "1".into(), fill: Some(Fill::None), ..Default::default() };
-        let b = DrawingObject { id: "2".into(), fill: Some(Fill::Solid(Color::theme("accent1"))), ..Default::default() };
+        let b = DrawingObject { id: "2".into(), fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))), ..Default::default() };
         let d = describe_many(&[a, b]);
         assert_eq!(d["fill"], json!({ "mixed": true }));
         assert_eq!(d["kind"], json!("shape"));

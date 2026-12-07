@@ -510,11 +510,12 @@ fn n3_values_lie_on_the_grid() {
 
 #[test]
 fn described_values_read_as_stored_values_unchanged() {
-    let accent = model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
-    for c in [model::Color::rgb(Rgb(0x56, 0x45, 0xD4)), model::Color::theme("background1"), accent.clone()] {
+    let accent = Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..Color::theme(SchemeSlot::Accent1) };
+    for c in [Color::rgb(Rgb(0x56, 0x45, 0xD4)), Color::theme(SchemeSlot::Background1), accent.clone()] {
         described_reads_as_stored::<_, Color>(&c);
     }
-    let stops = vec![model::GradientStop { pos: 0.0, color: accent.clone() }, model::GradientStop { pos: 1.0, color: model::Color::theme("text1") }];
+    let stops =
+        vec![model::GradientStop { pos: 0.0, color: accent.clone() }, model::GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Text1) }];
     for f in [
         model::Fill::None,
         model::Fill::Solid(accent.clone()),
@@ -534,7 +535,7 @@ fn described_values_read_as_stored_values_unchanged() {
         model::Effects::default(),
         model::Effects {
             shadow: Some(model::Shadow { color: accent.clone(), blur: 4.0, distance: 3.0, angle: 45.0 }),
-            glow: Some(model::Glow { color: model::Color::rgb(Rgb(0xFF, 0xC0, 0)), size: 5.0 }),
+            glow: Some(model::Glow { color: Color::rgb(Rgb(0xFF, 0xC0, 0)), size: 5.0 }),
         },
     ] {
         described_reads_as_stored::<_, Effects>(&e);
@@ -565,49 +566,121 @@ fn described_values_read_as_stored_values_unchanged() {
 
 #[test]
 fn model_colours_convert_both_ways() {
-    let described = model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
-    let stored = Color::try_from(&described).unwrap();
+    let described = Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..Color::theme(SchemeSlot::Accent1) };
+    let stored = stored_colour(&described).unwrap();
     assert_eq!(stored, Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)));
-    assert_eq!(model::Color::try_from(&stored).unwrap(), described);
+    assert_eq!(described_colour(&stored).unwrap(), described);
     // An `alpha` transform becomes the opacity.
-    let transform = model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
-    assert_eq!(Color::try_from(&transform).unwrap(), Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4));
-    assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_none());
-    assert!(Color::try_from(&model::Color::theme("accent9")).is_err());
+    let transform = model::color_from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
+    assert_eq!(stored_colour(&transform).unwrap(), Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4));
+    assert!(model::color_from_value(&serde_json::json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_none());
+    assert!(model::color_from_value(&serde_json::json!({ "theme": "accent9" })).is_none());
     // An opacity outside 0 to 1 is refused both ways, not dropped; 1 is no opacity.
-    assert!(Color::try_from(&model::Color { alpha: Some(2.0), ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
-    assert!(Color::try_from(&model::Color { alpha: Some(-0.5), ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
-    assert!(Color::try_from(&model::Color { alpha: Some(f64::NAN), ..model::Color::rgb(Rgb(0, 0, 0)) }).is_err());
-    assert!(model::Color::try_from(&Color { alpha: Some(2.0), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
-    assert!(model::Color::try_from(&Color { alpha: Some(-0.5), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
-    assert!(model::Color::try_from(&Color { alpha: Some(f64::NAN), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
-    assert_eq!(model::Color::try_from(&Color { alpha: Some(1.0), ..Color::rgb(Rgb(0, 0, 0)) }).unwrap(), model::Color::rgb(Rgb(0, 0, 0)));
-    assert_eq!(Color::try_from(&model::Color { alpha: Some(1.0), ..model::Color::rgb(Rgb(0, 0, 0)) }).unwrap(), Color::rgb(Rgb(0, 0, 0)));
-    assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_none());
-    assert_eq!(model::Color::try_from(&Color::preset("red")).unwrap(), model::Color::rgb(Rgb(255, 0, 0)));
-    // A floating-point colour is described as 8 bits a component, clamped to 0 to 1, then rounded;
-    // its opacity and transforms are kept.
-    assert_eq!(
-        model::Color::try_from(&Color::rgb_float(4.5, -0.25, 0.5).with_alpha(0.5).with(ColorMod::LumMod(75_000))).unwrap(),
-        model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::rgb(Rgb(255, 0, 128)) },
-    );
-    assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());
-    assert_eq!(model::Color::try_from(&Color::system("window", Rgb(0xFF, 0xFF, 0xFE))).unwrap(), model::Color::rgb(Rgb(0xFF, 0xFF, 0xFE)));
-    assert_eq!(model::Color::try_from(&Color::theme(SchemeSlot::Placeholder)).unwrap(), model::Color::theme("placeholder"));
+    assert!(stored_colour(&Color { alpha: Some(2.0), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(stored_colour(&Color { alpha: Some(-0.5), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(stored_colour(&Color { alpha: Some(f64::NAN), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(described_colour(&Color { alpha: Some(2.0), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(described_colour(&Color { alpha: Some(-0.5), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert!(described_colour(&Color { alpha: Some(f64::NAN), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
+    assert_eq!(described_colour(&Color { alpha: Some(1.0), ..Color::rgb(Rgb(0, 0, 0)) }).unwrap(), Color::rgb(Rgb(0, 0, 0)));
+    assert_eq!(stored_colour(&Color { alpha: Some(1.0), ..Color::rgb(Rgb(0, 0, 0)) }).unwrap(), Color::rgb(Rgb(0, 0, 0)));
+    assert!(model::color_from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_none());
+    // Every other base is described as it is stored, nothing rounded or replaced (vocabulary 7.1-51):
+    // a preset, a floating-point colour with its opacity and transforms, a system colour, a spot
+    // colour with its fallback, a theme's placeholder slot.
+    for kept in [
+        Color::preset("red"),
+        Color::preset("chartreuse"),
+        Color::rgb_float(4.5, -0.25, 0.5).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
+        Color::system("window", Rgb(0xFF, 0xFF, 0xFE)),
+        Color::cmyk(0.1, 0.2, 0.3, 0.4),
+        Color::gray(0.25),
+        Color::lab(50.0, 10.0, -20.0),
+        Color::spot("PANTONE 185 C", Color::rgb(Rgb(0xE4, 0x00, 0x2B))).with(ColorMod::Tint(50_000)),
+        Color::index(3),
+        Color::theme(SchemeSlot::Placeholder),
+    ] {
+        assert_eq!(described_colour(&kept).unwrap(), kept);
+        assert_eq!(stored_colour(&kept).unwrap(), kept);
+    }
     // An automatic colour has no described value; a line in it is described without its colour.
-    assert!(model::Color::try_from(&Color::auto()).is_err());
+    assert!(described_colour(&Color::auto()).is_err());
     assert_eq!(model::Stroke::try_from(&Line::solid(Color::auto(), 1.0)).unwrap(), model::Stroke { width: Some(1.0), ..Default::default() });
+}
+
+/// Every base a drawing's colour has is written and read back as it is, alone and in one drawing
+/// with every member coloured in a different base, through the description, the stored form and
+/// a command (vocabulary 7.1-51).
+#[test]
+fn every_colour_base_round_trips_through_a_drawing() {
+    let forms = [
+        (Color::rgb(Rgb(0x15, 0x60, 0x82)), r##"{"rgb":"#156082"}"##),
+        (Color::rgb_float(1.5, -0.25, 0.5).with_alpha(0.5), r#"{"rgbFloat":[1.5,-0.25,0.5],"alpha":0.5}"#),
+        (Color::gray(0.25), r#"{"gray":0.25}"#),
+        (Color::cmyk(0.1, 0.2, 0.3, 0.4), r#"{"cmyk":[0.1,0.2,0.3,0.4]}"#),
+        (
+            Color::theme(SchemeSlot::Accent1).with_alpha(0.4).with(ColorMod::LumMod(75_000)),
+            r#"{"theme":"accent1","alpha":0.4,"mods":[["lumMod",0.75]]}"#,
+        ),
+        (Color::lab(50.0, 10.0, -20.0), r#"{"lab":[50.0,10.0,-20.0]}"#),
+        (Color::preset("lightGray"), r#"{"preset":"lightGray"}"#),
+        (Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##),
+        (
+            Color::spot("PANTONE 185 C", Color::cmyk(0.0, 0.9, 0.8, 0.0)).with(ColorMod::Tint(50_000)),
+            r#"{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.9,0.8,0.0]},"mods":[["tint",0.5]]}"#,
+        ),
+        (Color::index(3), r#"{"index":3}"#),
+    ];
+    for (color, json) in &forms {
+        same(color, json);
+        let described: Color = serde_json::from_str(json).unwrap();
+        assert_eq!(&described, color, "{json} reads as the described colour");
+        assert_eq!(model::color_param(&serde_json::from_str(json).unwrap()).unwrap(), *color, "{json} as a command gives it");
+        described_reads_as_stored::<_, Color>(&described);
+        assert_eq!(described_colour(&stored_colour(&described).unwrap()).unwrap(), *color, "{json}");
+    }
+    // One drawing in every base at once.
+    let colours: Vec<Color> = forms.iter().map(|(c, _)| c.clone()).collect();
+    let o = model::DrawingObject {
+        id: "7".into(),
+        fill: Some(model::Fill::Gradient(model::Gradient {
+            stops: colours.iter().enumerate().map(|(i, c)| model::GradientStop { pos: i as f64 / 9.0, color: c.clone() }).collect(),
+            angle: 90.0,
+            path: None,
+        })),
+        stroke: Some(model::Stroke { color: Some(colours[3].clone()), width: Some(2.0), ..Default::default() }),
+        effects: Some(model::Effects {
+            shadow: Some(model::Shadow { color: colours[1].clone(), blur: 4.0, distance: 3.0, angle: 45.0 }),
+            glow: Some(model::Glow { color: colours[4].clone(), size: 5.0 }),
+        }),
+        text: Some(model::TextBody {
+            paragraphs: vec![model::Paragraph {
+                runs: colours.iter().map(|c| model::Run { text: "x".into(), color: Some(c.clone()), ..Default::default() }).collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let written = serde_json::to_value(&o).unwrap();
+    let read: model::DrawingObject = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!(read, o, "{written}");
+    assert_eq!(serde_json::to_value(&read).unwrap(), written);
+    let fill = o.fill.as_ref().unwrap();
+    assert_eq!(model::Fill::try_from(&Fill::try_from(fill).unwrap()).unwrap(), *fill, "the gradient through its stored form");
+    let stroke = o.stroke.as_ref().unwrap();
+    assert_eq!(model::Stroke::try_from(&Line::try_from(stroke).unwrap()).unwrap(), *stroke, "the outline through its stored form");
 }
 
 #[test]
 fn model_fills_convert_both_ways() {
-    let solid = model::Fill::Solid(model::Color::theme("accent2"));
+    let solid = model::Fill::Solid(Color::theme(SchemeSlot::Accent2));
     assert_eq!(Fill::try_from(&solid).unwrap(), Fill::Solid(Color::theme(SchemeSlot::Accent2)));
     assert_eq!(model::Fill::try_from(&Fill::try_from(&solid).unwrap()).unwrap(), solid);
     assert_eq!(Fill::try_from(&model::Fill::None).unwrap(), Fill::None);
     let stops = vec![
-        model::GradientStop { pos: 0.0, color: model::Color::rgb(Rgb(0, 0, 0)) },
-        model::GradientStop { pos: 1.0, color: model::Color::theme("accent1") },
+        model::GradientStop { pos: 0.0, color: Color::rgb(Rgb(0, 0, 0)) },
+        model::GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Accent1) },
     ];
     let linear = model::Fill::Gradient(model::Gradient { stops: stops.clone(), angle: 45.0, path: None });
     let Fill::Gradient(g) = Fill::try_from(&linear).unwrap() else { panic!("not a gradient") };
@@ -626,7 +699,7 @@ fn model_fills_convert_both_ways() {
 
 #[test]
 fn model_strokes_convert_both_ways() {
-    let stroke = model::Stroke { none: false, color: Some(model::Color::rgb(Rgb(0x11, 0x22, 0x33))), width: Some(2.0), dash: Some("dash".into()) };
+    let stroke = model::Stroke { none: false, color: Some(Color::rgb(Rgb(0x11, 0x22, 0x33))), width: Some(2.0), dash: Some("dash".into()) };
     let line = Line::try_from(&stroke).unwrap();
     assert_eq!(line, Line { dash: Some(Dash::Preset(DashPreset::Dash)), ..Line::solid(Color::rgb(Rgb(0x11, 0x22, 0x33)), 2.0) });
     assert_eq!(model::Stroke::try_from(&line).unwrap(), stroke);
@@ -641,8 +714,8 @@ fn model_strokes_convert_both_ways() {
 #[test]
 fn model_effects_convert_both_ways() {
     let described = model::Effects {
-        shadow: Some(model::Shadow { color: model::Color::rgb(Rgb(0, 0, 0)), blur: 4.0, distance: 3.0, angle: 45.0 }),
-        glow: Some(model::Glow { color: model::Color::theme("accent1"), size: 5.0 }),
+        shadow: Some(model::Shadow { color: Color::rgb(Rgb(0, 0, 0)), blur: 4.0, distance: 3.0, angle: 45.0 }),
+        glow: Some(model::Glow { color: Color::theme(SchemeSlot::Accent1), size: 5.0 }),
     };
     let stored = Effects::try_from(&described).unwrap();
     assert_eq!(

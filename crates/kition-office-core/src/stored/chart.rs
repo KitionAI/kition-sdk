@@ -20,7 +20,6 @@ use super::theme::ColorScheme;
 use super::{is_false, is_zero};
 use crate::chart::{self as described, AxisSpec, ChartKind, ChartSpec, LegendPos, SeriesSpec};
 use crate::model;
-use kition_kdm::color::Color;
 
 // ---------------------------------------------------------------------------------------------
 // Data
@@ -979,13 +978,13 @@ impl Chart {
 // The description
 
 fn stored_color(c: &model::Color) -> Result<Fill, ConvertError> {
-    Ok(Fill::Solid(Color::try_from(c)?))
+    Ok(Fill::Solid(super::convert::stored_colour(c)?))
 }
 
 /// A stored paint as a described series colour: one colour, not the automatic one.
 fn described_color(fill: &Option<Fill>) -> Result<Option<model::Color>, ConvertError> {
     match fill {
-        Some(Fill::Solid(c)) if !c.is_auto() => Ok(Some(model::Color::try_from(c)?)),
+        Some(Fill::Solid(c)) if !c.is_auto() => Ok(Some(super::convert::described_colour(c)?)),
         _ => Ok(None),
     }
 }

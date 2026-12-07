@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::geom::Xfrm;
-use crate::model::{self, Color, DrawingObject, Fill, Geometry, ObjectKind, Placement, Stroke, TextBody};
+use crate::model::{self, DrawingObject, Fill, Geometry, ObjectKind, Placement, Stroke, TextBody};
 
 /// Largest frame side or offset a command may set, points (about 55 m).
 pub const MAX_LENGTH: f64 = 158_400.0;
@@ -393,8 +393,8 @@ fn effects(e: &Value) -> Result<Format> {
         shadow = Some(match v {
             Value::Null => None,
             v => {
-                let color =
-                    Color::param(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
+                let color = model::color_param(v.get("color").unwrap_or(&Value::Null))
+                    .map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
                 let blur = number(v, "blur")?.unwrap_or(4.0);
                 let distance = number(v, "distance")?.unwrap_or(3.0);
                 let angle = number(v, "angle")?.unwrap_or(45.0);
@@ -410,7 +410,7 @@ fn effects(e: &Value) -> Result<Format> {
             Value::Null => None,
             v => {
                 let color =
-                    Color::param(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
+                    model::color_param(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
                 let size = number(v, "size")?.unwrap_or(5.0);
                 if !(0.0..=150.0).contains(&size) {
                     return Err(DrawingError::invalid("a glow is 0 to 150 pt"));
@@ -427,7 +427,7 @@ const FILL_FORMS: &str = "a fill is {color}, {gradient: {stops: [{pos, color}], 
      {rgb|theme, alpha?, mods?}";
 
 /// A fill a command gives: `{color}`, `{gradient}` or `{none: true}`, each colour an object
-/// ([`Color::param`]). A string is refused with the object it stands for; so is any colour that
+/// ([`model::color_param`]). A string is refused with the object it stands for; so is any colour that
 /// does not read, with its reason.
 fn fill(v: &Value) -> Result<Fill> {
     if let Value::String(s) = v {
@@ -440,7 +440,7 @@ fn fill(v: &Value) -> Result<Fill> {
     }
     let stops = v.pointer("/gradient/stops").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("color"));
     for c in v.get("color").into_iter().chain(stops) {
-        if let Err(e) = Color::param(c) {
+        if let Err(e) = model::color_param(c) {
             return Err(DrawingError::invalid(format!("fill colour: {e}")));
         }
     }
@@ -466,7 +466,7 @@ fn stroke(v: &Value) -> Result<Stroke> {
     }
     let color = match v.get("color") {
         None => None,
-        Some(c) => Some(Color::param(c).map_err(|e| DrawingError::invalid(format!("stroke color: {e}")))?),
+        Some(c) => Some(model::color_param(c).map_err(|e| DrawingError::invalid(format!("stroke color: {e}")))?),
     };
     let width = number(v, "width")?;
     if width.is_some_and(|w| !(0.0..=1584.0).contains(&w)) {
@@ -646,7 +646,7 @@ fn check_text(body: &TextBody) -> Result<()> {
         if r.font_size.is_some_and(|s| !(1.0..=4000.0).contains(&s)) {
             return Err(DrawingError::invalid("`fontSize` is 1 to 4000 pt"));
         }
-        if r.color.as_ref().is_some_and(|c| !c.is_valid()) {
+        if r.color.as_ref().is_some_and(|c| !model::colour_is_valid(c)) {
             return Err(DrawingError::invalid("run color"));
         }
     }
@@ -720,6 +720,7 @@ fn insert(p: &Value) -> Result<DrawingObject> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Color;
     use kition_kdm::color::Rgb;
 
     #[test]
@@ -767,7 +768,7 @@ mod tests {
     fn format_merges_the_stroke() {
         let mut o = DrawingObject {
             id: "1".into(),
-            stroke: Some(Stroke { width: Some(2.0), color: Some(Color::theme("accent1")), ..Default::default() }),
+            stroke: Some(Stroke { width: Some(2.0), color: Some(Color::theme(crate::model::SchemeSlot::Accent1)), ..Default::default() }),
             ..Default::default()
         };
         DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "color": { "rgb": "#000000" } } })).unwrap().apply(&mut o).unwrap();
@@ -969,16 +970,13 @@ mod tests {
         for (command, p, start) in cases {
             let message = refused(command, p.clone());
             assert!(message.starts_with(start), "{command} {p}: {message}");
-            assert!(
-                message.contains("the forms are {\"rgb\": \"#RRGGBB\"} and {\"theme\": \"accent1\"}") || message.contains("{none: true}"),
-                "{message}"
-            );
+            assert!(message.contains(model::COLOUR_FORMS) || message.contains("{none: true}"), "{message}");
         }
         // The same colours as objects are taken.
         let given = json!({ "fill": { "color": { "theme": "accent1" } }, "stroke": { "color": { "rgb": "#000000", "alpha": 0.5 } },
             "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": { "rgb": "#FFFFFF" } }] }] } });
         let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", &given).unwrap() else { panic!() };
-        assert_eq!(o.fill, Some(Fill::Solid(Color::theme("accent1"))));
+        assert_eq!(o.fill, Some(Fill::Solid(Color::theme(crate::model::SchemeSlot::Accent1))));
         assert_eq!(o.text.unwrap().paragraphs[0].runs[0].color, Some(Color::rgb(Rgb(255, 255, 255))));
     }
 

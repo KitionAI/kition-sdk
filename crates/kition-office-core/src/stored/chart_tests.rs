@@ -425,7 +425,7 @@ fn full_spec() -> ChartSpec {
             SeriesSpec {
                 name: "One".into(),
                 values: vec![Some(1.0), None, Some(3.5)],
-                color: Some(model::Color { mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") }),
+                color: Some(model::Color { mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme(SchemeSlot::Accent1) }),
                 kind: None,
                 line_width: Some(2.25),
                 marker: Some("diamond".into()),
@@ -487,7 +487,7 @@ fn t11_model_charts_convert_both_ways() {
     assert!(Chart::try_from(&ChartSpec { data_label_position: Some("middle".into()), ..Default::default() }).is_err());
     // The stored chart described: what the description has no word for is left out.
     let described = ChartSpec::try_from(&inline_chart()).unwrap();
-    assert_eq!(described.series[0].color, Some(model::Color::theme("accent1")));
+    assert_eq!(described.series[0].color, Some(model::Color::theme(SchemeSlot::Accent1)));
     assert_eq!(described.series[0].line_width, Some(1.5));
     assert_eq!(described.series[0].values, vec![Some(10.0), None, Some(30.0)]);
     let mut formatted = inline_chart();

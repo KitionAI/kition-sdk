@@ -1488,7 +1488,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     bold: r.bold,
                     italic: r.italic,
                     underline: r.underline.map(|u| if u { Underline::Single } else { Underline::None }),
-                    fill: r.color.as_ref().map(|c| Color::try_from(c).map(Fill::Solid)).transpose()?,
+                    fill: r.color.as_ref().map(|c| super::convert::stored_colour(c).map(Fill::Solid)).transpose()?,
                     ..Default::default()
                 };
                 runs.push(Run::with(&r.text, props));
@@ -1526,7 +1526,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
             let mut runs = Vec::with_capacity(p.runs.len());
             for r in &p.runs {
                 let color = match &r.props.fill {
-                    Some(Fill::Solid(c)) if !c.is_auto() => Some(model::Color::try_from(c)?),
+                    Some(Fill::Solid(c)) if !c.is_auto() => Some(super::convert::described_colour(c)?),
                     _ => None,
                 };
                 runs.push(model::Run {

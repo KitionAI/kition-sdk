@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use kition_kdm::color::{Color, ColorBase, Rgb, SchemeSlot, preset_rgb};
+use kition_kdm::color::{Color, ColorBase};
 
 use super::effects::{Effects, Glow, Shadow};
 use super::fill::{Fill, Gradient, GradientPath, GradientStop};
@@ -32,59 +32,25 @@ fn err<T>(message: String) -> Result<T, ConvertError> {
     Err(ConvertError(message))
 }
 
-/// The described colour. Both hold the same transforms; the description has already read an
-/// `alpha` transform into its opacity (DR-S3).
-impl TryFrom<&model::Color> for Color {
-    type Error = ConvertError;
-    fn try_from(c: &model::Color) -> Result<Color, ConvertError> {
-        let base = match &c.base {
-            model::ColorBase::Rgb { rgb } => ColorBase::Rgb(*rgb),
-            model::ColorBase::Theme { theme } => match SchemeSlot::parse(theme) {
-                Some(slot) => ColorBase::Theme(slot),
-                None => return err(format!("`{theme}` is not a theme slot")),
-            },
-        };
-        if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
-            return err("a colour's `alpha` is 0 to 1".into());
-        }
-        Ok(Color { base, alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone() })
+/// The colour a described colour is stored as: the same colour (both are `kdm.Color`), with an
+/// opacity of 1 written as none. Refused: an opacity outside 0 to 1, which a colour built in code
+/// may hold and no file does.
+pub fn stored_colour(c: &Color) -> Result<Color, ConvertError> {
+    if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
+        return err("a colour's `alpha` is 0 to 1".into());
     }
+    Ok(Color { alpha: c.alpha.filter(|a| *a < 1.0), ..c.clone() })
 }
 
-/// The stored colour, described: a preset colour as its value, a system colour as its last
-/// value, a floating-point colour as the nearest 8-bit one (clamped to 0 to 1, then rounded), a
-/// spot colour as its fallback. An automatic, CMYK, Lab, index or by-layer colour has no
-/// described value and fails ([`ConvertError`]): the kit leaves
-/// the described member out (a line's colour, [`model::Stroke`], is left out by this module).
-impl TryFrom<&Color> for model::Color {
-    type Error = ConvertError;
-    fn try_from(c: &Color) -> Result<model::Color, ConvertError> {
-        let base = match &c.base {
-            ColorBase::Rgb(rgb) => model::ColorBase::Rgb { rgb: *rgb },
-            // KitDrawing and DrawingML (`a:srgbClr`) hold 8 bits a component.
-            ColorBase::RgbFloat(rgb) => model::ColorBase::Rgb { rgb: Rgb::from_float(*rgb) },
-            ColorBase::Theme(slot) => model::ColorBase::Theme { theme: slot.name().into() },
-            ColorBase::Preset(name) => match preset_rgb(name) {
-                Some(rgb) => model::ColorBase::Rgb { rgb },
-                None => return err(format!("the preset colour `{name}` has no known value")),
-            },
-            ColorBase::System { last, .. } => model::ColorBase::Rgb { rgb: *last },
-            ColorBase::Auto => return err("an automatic colour has no described value; leave the member out".into()),
-            // An ink is described as the colour that stands for it.
-            ColorBase::Spot { fallback, .. } => {
-                let described = model::Color::try_from(fallback.as_ref())?;
-                return Ok(model::Color { alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone(), ..described });
-            }
-            ColorBase::Cmyk(_) | ColorBase::Gray(_) | ColorBase::Lab(_) | ColorBase::Index(_) | ColorBase::ByLayer | ColorBase::ByBlock => {
-                return err("a CMYK, Lab, index or by-layer colour has no described value in KitDrawing; leave the member out".into());
-            }
-        };
-        // The members are public, so a colour built in code may hold an opacity no file holds.
-        if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
-            return err("a colour's `alpha` is 0 to 1".into());
-        }
-        Ok(model::Color { base, alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone() })
+/// The stored colour, described: the same colour, every base kept as it is (an `rgbFloat`, a
+/// `cmyk`, a spot colour with its fallback). An automatic or by-layer/by-block colour has no
+/// described value and fails ([`ConvertError`]): the kit leaves the described member out (a
+/// line's colour, [`model::Stroke`], is left out by this module).
+pub fn described_colour(c: &Color) -> Result<Color, ConvertError> {
+    if matches!(c.base, ColorBase::Auto | ColorBase::ByLayer | ColorBase::ByBlock) {
+        return err("an automatic, by-layer or by-block colour has no described value; leave the member out".into());
     }
+    stored_colour(c)
 }
 
 impl TryFrom<&model::Gradient> for Gradient {
@@ -92,7 +58,7 @@ impl TryFrom<&model::Gradient> for Gradient {
     fn try_from(g: &model::Gradient) -> Result<Gradient, ConvertError> {
         let mut stops = Vec::with_capacity(g.stops.len());
         for s in &g.stops {
-            stops.push(GradientStop { pos: s.pos, color: Color::try_from(&s.color)? });
+            stops.push(GradientStop { pos: s.pos, color: stored_colour(&s.color)? });
         }
         let path = match g.path.as_deref() {
             None => None,
@@ -111,7 +77,7 @@ impl TryFrom<&Gradient> for model::Gradient {
     fn try_from(g: &Gradient) -> Result<model::Gradient, ConvertError> {
         let mut stops = Vec::with_capacity(g.stops.len());
         for s in &g.stops {
-            stops.push(model::GradientStop { pos: s.pos, color: model::Color::try_from(&s.color)? });
+            stops.push(model::GradientStop { pos: s.pos, color: described_colour(&s.color)? });
         }
         Ok(model::Gradient { stops, angle: g.angle, path: g.path.map(|p| p.name().to_string()) })
     }
@@ -122,7 +88,7 @@ impl TryFrom<&model::Fill> for Fill {
     fn try_from(f: &model::Fill) -> Result<Fill, ConvertError> {
         Ok(match f {
             model::Fill::None => Fill::None,
-            model::Fill::Solid(c) => Fill::Solid(Color::try_from(c)?),
+            model::Fill::Solid(c) => Fill::Solid(stored_colour(c)?),
             model::Fill::Gradient(g) => Fill::Gradient(Gradient::try_from(g)?),
             model::Fill::Other(kind) => return err(format!("a described `{kind}` fill has no stored value")),
         })
@@ -136,7 +102,7 @@ impl TryFrom<&Fill> for model::Fill {
     fn try_from(f: &Fill) -> Result<model::Fill, ConvertError> {
         Ok(match f {
             Fill::None => model::Fill::None,
-            Fill::Solid(color) => model::Fill::Solid(model::Color::try_from(color)?),
+            Fill::Solid(color) => model::Fill::Solid(described_colour(color)?),
             Fill::Gradient(g) => model::Fill::Gradient(model::Gradient::try_from(g)?),
             Fill::Picture(_) => model::Fill::Other("picture".into()),
             Fill::Pattern(_) => model::Fill::Other("pattern".into()),
@@ -154,7 +120,7 @@ impl TryFrom<&model::Stroke> for Line {
             Some(Fill::None)
         } else {
             match &s.color {
-                Some(c) => Some(Fill::Solid(Color::try_from(c)?)),
+                Some(c) => Some(Fill::Solid(stored_colour(c)?)),
                 None => None,
             }
         };
@@ -177,7 +143,7 @@ impl TryFrom<&Line> for model::Stroke {
         let (none, color) = match &l.fill {
             Some(Fill::None) => (true, None),
             Some(Fill::Solid(color)) if color.is_auto() => (false, None),
-            Some(Fill::Solid(color)) => (false, Some(model::Color::try_from(color)?)),
+            Some(Fill::Solid(color)) => (false, Some(described_colour(color)?)),
             _ => (false, None),
         };
         let dash = match &l.dash {
@@ -191,7 +157,7 @@ impl TryFrom<&Line> for model::Stroke {
 impl TryFrom<&model::Shadow> for Shadow {
     type Error = ConvertError;
     fn try_from(s: &model::Shadow) -> Result<Shadow, ConvertError> {
-        Ok(Shadow { blur: s.blur, distance: s.distance, angle: s.angle, ..Shadow::new(Color::try_from(&s.color)?) })
+        Ok(Shadow { blur: s.blur, distance: s.distance, angle: s.angle, ..Shadow::new(stored_colour(&s.color)?) })
     }
 }
 
@@ -199,21 +165,21 @@ impl TryFrom<&model::Shadow> for Shadow {
 impl TryFrom<&Shadow> for model::Shadow {
     type Error = ConvertError;
     fn try_from(s: &Shadow) -> Result<model::Shadow, ConvertError> {
-        Ok(model::Shadow { color: model::Color::try_from(&s.color)?, blur: s.blur, distance: s.distance, angle: s.angle })
+        Ok(model::Shadow { color: described_colour(&s.color)?, blur: s.blur, distance: s.distance, angle: s.angle })
     }
 }
 
 impl TryFrom<&model::Glow> for Glow {
     type Error = ConvertError;
     fn try_from(g: &model::Glow) -> Result<Glow, ConvertError> {
-        Ok(Glow { color: Color::try_from(&g.color)?, size: g.size })
+        Ok(Glow { color: stored_colour(&g.color)?, size: g.size })
     }
 }
 
 impl TryFrom<&Glow> for model::Glow {
     type Error = ConvertError;
     fn try_from(g: &Glow) -> Result<model::Glow, ConvertError> {
-        Ok(model::Glow { color: model::Color::try_from(&g.color)?, size: g.size })
+        Ok(model::Glow { color: described_colour(&g.color)?, size: g.size })
     }
 }
 

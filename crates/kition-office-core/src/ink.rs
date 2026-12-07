@@ -299,7 +299,7 @@ fn parse_stroke(s: &Value, defaults: &InkStroke) -> Result<InkStroke, DrawingErr
     };
     let color = match s.get("color") {
         None | Some(Value::Null) => defaults.color.clone(),
-        Some(c) => Some(Color::param(c).map_err(|e| DrawingError::invalid(format!("a stroke's colour: {e}")))?),
+        Some(c) => Some(crate::model::color_param(c).map_err(|e| DrawingError::invalid(format!("a stroke's colour: {e}")))?),
     };
     let width = match s.get("width") {
         None | Some(Value::Null) => {

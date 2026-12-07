@@ -429,7 +429,7 @@ fn t12_run_marks_are_the_run_properties() {
 fn t12_described_text_reads_as_stored_text_unchanged() {
     described_reads_as_stored(&model::TextBody::default());
     described_reads_as_stored(&model::TextBody::plain("one\ntwo"));
-    let accent = model::Color { mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
+    let accent = model::Color { mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme(SchemeSlot::Accent1) };
     let full = model::TextBody {
         paragraphs: vec![
             model::Paragraph {
@@ -481,7 +481,7 @@ fn t12_model_text_converts_both_ways() {
                 bold: Some(true),
                 italic: Some(true),
                 underline: Some(true),
-                color: Some(model::Color::theme("accent2")),
+                color: Some(model::Color::theme(SchemeSlot::Accent2)),
             }],
         }],
         vertical_align: model::VerticalAlign::Center,
@@ -506,7 +506,7 @@ fn t12_model_text_converts_both_ways() {
     assert_eq!(described.text(), "Revenue up 12%\n3\u{b}Q3");
     let up = &described.paragraphs[0].runs[1];
     assert_eq!((up.underline, up.italic, up.color.as_ref()), (Some(true), Some(true), None), "a gradient paint has no described colour");
-    assert_eq!(described.paragraphs[0].runs[0].color, Some(model::Color::theme("accent1")));
+    assert_eq!(described.paragraphs[0].runs[0].color, Some(model::Color::theme(SchemeSlot::Accent1)));
     let auto = TextBody {
         paragraphs: vec![Paragraph {
             props: ParaProps { align: Some(Align::Distributed), ..Default::default() },
@@ -520,16 +520,8 @@ fn t12_model_text_converts_both_ways() {
     assert_eq!(described.paragraphs[0].align, Some(model::Align::Justify));
     assert_eq!(described.vertical_align, model::VerticalAlign::Top);
     assert_eq!((described.paragraphs[0].runs[0].color.as_ref(), described.paragraphs[0].runs[0].underline), (None, Some(false)));
-    assert!(
-        TextBody::try_from(&model::TextBody {
-            paragraphs: vec![model::Paragraph {
-                align: None,
-                runs: vec![model::Run { color: Some(model::Color::theme("accent9")), ..Default::default() }]
-            }],
-            ..Default::default()
-        })
-        .is_err()
-    );
+    // A theme slot no theme has is no colour: the description refuses it where it is read.
+    assert!(serde_json::from_value::<model::Run>(serde_json::json!({ "text": "", "color": { "theme": "accent9" } })).is_err());
 }
 
 /// `KitModel` M31: a run mark's definition says what its value is, so a schema built from

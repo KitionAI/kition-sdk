@@ -404,7 +404,7 @@ mod tests {
             id: id.into(),
             frame: Xfrm::new(x, y, 100.0, 50.0),
             geometry: Geometry::preset("ellipse"),
-            fill: Some(Fill::Solid(Color::theme("accent1"))),
+            fill: Some(Fill::Solid(Color::theme(crate::model::SchemeSlot::Accent1))),
             ..Default::default()
         }
     }

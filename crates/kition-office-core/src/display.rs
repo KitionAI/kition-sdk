@@ -86,17 +86,54 @@ pub fn display_list(o: &DrawingObject, res: &dyn Resources) -> DisplayList {
     DisplayList { transform: o.frame.affine(), items, text_rect: g.text_rect }
 }
 
-/// A color resolved against the kit's theme, its transforms applied.
+/// A color resolved against the kit's theme, its transforms applied: what is painted. Every base
+/// becomes display sRGB here, at the edge, and nowhere before: a floating-point colour clamped to
+/// 0 to 1 and rounded, a grey level, a CMYK or Lab colour converted ([`base_rgb`]).
 pub fn resolve(c: &Color, res: &dyn Resources) -> Option<Rgba> {
-    let Rgb(mut r, mut g, mut b) = match &c.base {
-        ColorBase::Rgb { rgb } => *rgb,
-        ColorBase::Theme { theme } => res.theme_color(theme)?,
-    };
+    let Rgb(mut r, mut g, mut b) = base_rgb(c, &|slot: &str| res.theme_color(slot))?;
     for m in &c.mods {
         (r, g, b) = apply_mod(m, (r, g, b));
     }
     let a = c.alpha.map_or(255, |a| (a.clamp(0.0, 1.0) * 255.0).round() as u8);
     Some(Rgba(r, g, b, a))
+}
+
+/// The sRGB a colour's base shows as, before its transforms: `theme` resolves a theme slot by
+/// name. `None` for a base with no value of its own here (`auto`, `byLayer`, `byBlock`, a drawing
+/// index, a preset name this crate does not know, an unresolved theme slot).
+pub fn base_rgb(c: &Color, theme: &dyn Fn(&str) -> Option<Rgb>) -> Option<Rgb> {
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(match &c.base {
+        ColorBase::Rgb(rgb) => *rgb,
+        ColorBase::RgbFloat(rgb) => Rgb::from_float(*rgb),
+        ColorBase::Theme(slot) => theme(slot.name())?,
+        ColorBase::Preset(name) => kition_kdm::color::preset_rgb(name)?,
+        ColorBase::System { last, .. } => *last,
+        ColorBase::Gray(level) => Rgb(byte(*level), byte(*level), byte(*level)),
+        // Device CMYK without a profile, as a display shows it.
+        ColorBase::Cmyk([c, m, y, k]) => Rgb(byte((1.0 - c) * (1.0 - k)), byte((1.0 - m) * (1.0 - k)), byte((1.0 - y) * (1.0 - k))),
+        ColorBase::Lab([l, a, b]) => lab_rgb(*l, *a, *b),
+        ColorBase::Spot { fallback, .. } => base_rgb(fallback, theme)?,
+        ColorBase::Auto | ColorBase::ByLayer | ColorBase::ByBlock | ColorBase::Index(_) => return None,
+    })
+}
+
+/// CIE L*a*b* (D50) as sRGB (D65, Bradford-adapted), each component clamped to the gamut.
+fn lab_rgb(l: f64, a: f64, b: f64) -> Rgb {
+    let fy = (l + 16.0) / 116.0;
+    let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);
+    let inverse = |t: f64| if t > 6.0 / 29.0 { t * t * t } else { 3.0 * (6.0f64 / 29.0).powi(2) * (t - 4.0 / 29.0) };
+    let (x, y, z) = (0.96422 * inverse(fx), inverse(fy), 0.82521 * inverse(fz));
+    // XYZ (D50) to linear sRGB.
+    let r = 3.1338561 * x - 1.6168667 * y - 0.4906146 * z;
+    let g = -0.9787684 * x + 1.9161415 * y + 0.0334540 * z;
+    let bl = 0.0719453 * x - 0.2289914 * y + 1.4052427 * z;
+    let encode = |v: f64| {
+        let v = v.clamp(0.0, 1.0);
+        let v = if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        (v * 255.0).round() as u8
+    };
+    Rgb(encode(r), encode(g), encode(bl))
 }
 
 /// The DrawingML luminance transforms most theme colors use (`lumMod`, `lumOff`, `tint`,
@@ -215,7 +252,7 @@ mod tests {
         let o = DrawingObject {
             frame: Xfrm::new(10.0, 10.0, 100.0, 50.0),
             geometry: Geometry::preset("ellipse"),
-            fill: Some(Fill::Solid(Color::theme("accent1"))),
+            fill: Some(Fill::Solid(Color::theme(kition_kdm::color::SchemeSlot::Accent1))),
             stroke: Some(Stroke { width: Some(2.0), dash: Some("dash".into()), ..Default::default() }),
             ..Default::default()
         };
@@ -223,6 +260,31 @@ mod tests {
         assert!(matches!(&d.items[0], Item::Fill { paint: Rgba(0x44, 0x72, 0xC4, 255), .. }));
         assert!(matches!(&d.items[1], Item::Stroke { paint: Rgba(0, 0, 0, 255), width, dash, .. } if *width == 2.0 && dash == &vec![8.0, 6.0]));
         assert_eq!(d.transform * kurbo::Point::ZERO, kurbo::Point::new(10.0, 10.0));
+    }
+
+    /// Every base becomes display sRGB when it is painted, and only then.
+    #[test]
+    fn every_colour_base_is_painted_as_srgb() {
+        use kition_kdm::color::SchemeSlot;
+        let theme = |slot: &str| (slot == "accent1").then_some(Rgb(0x44, 0x72, 0xC4));
+        for (color, rgb) in [
+            (Color::rgb(Rgb(1, 2, 3)), Some(Rgb(1, 2, 3))),
+            (Color::rgb_float(1.5, -0.25, 0.5), Some(Rgb(255, 0, 128))),
+            (Color::gray(0.25), Some(Rgb(64, 64, 64))),
+            (Color::cmyk(0.0, 0.0, 0.0, 0.5), Some(Rgb(128, 128, 128))),
+            (Color::cmyk(1.0, 0.0, 1.0, 0.0), Some(Rgb(0, 255, 0))),
+            (Color::lab(100.0, 0.0, 0.0), Some(Rgb(255, 255, 255))),
+            (Color::lab(0.0, 0.0, 0.0), Some(Rgb(0, 0, 0))),
+            (Color::theme(SchemeSlot::Accent1), Some(Rgb(0x44, 0x72, 0xC4))),
+            (Color::theme(SchemeSlot::Accent2), None),
+            (Color::preset("red"), Some(Rgb(255, 0, 0))),
+            (Color::system("windowText", Rgb(9, 9, 9)), Some(Rgb(9, 9, 9))),
+            (Color::spot("ink", Color::gray(0.0)), Some(Rgb(0, 0, 0))),
+            (Color::index(3), None),
+        ] {
+            assert_eq!(base_rgb(&color, &theme), rgb, "{color:?}");
+        }
+        assert_eq!(resolve(&Color::gray(1.0).with_alpha(0.5), &Theme), Some(Rgba(255, 255, 255, 128)));
     }
 
     #[test]
@@ -239,7 +301,7 @@ mod tests {
         assert!(r < 0x44 && g < 0x72 && b < 0xC4);
         c.mods = vec![ColorMod::parse("shade", Some(0.5)).unwrap()];
         assert_eq!(resolve(&c, &Theme), Some(Rgba(0x22, 0x39, 0x62, 255)));
-        let missing = Color::theme("accent6");
+        let missing = Color::theme(kition_kdm::color::SchemeSlot::Accent6);
         assert_eq!(resolve(&missing, &Theme), None);
     }
 

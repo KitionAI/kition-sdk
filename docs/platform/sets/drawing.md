@@ -82,14 +82,20 @@ version that standardizes it.
   shape name (ECMA-376 Part 1, 20.1.10.56) with adjust values by guide name,
   or `{ "paths" }` for custom geometry. A kit MUST accept `rect`,
   `roundRect`, and `ellipse` in 1.0 and SHOULD accept every preset it draws.
-- **DR7** A color is `{ "rgb": "#RRGGBB" }` or `{ "theme": slot }`, where
-  `slot` is a theme colour slot (`accent1` to `accent6`, `text1`,
-  `background1`, `text2`, `background2`, `dark1`, `light1`, `dark2`,
-  `light2`, `hyperlink`, `followedHyperlink`), with optional `alpha` (0 to 1)
+- **DR7** A color is the shared colour `kdm.Color` (section 10.1), kept as it is
+  written: `{ "rgb": "#RRGGBB" }`, `{ "theme": slot }`, `{ "rgbFloat": [r, g, b] }`,
+  `{ "gray": level }`, `{ "cmyk": [c, m, y, k] }`, `{ "lab": [l, a, b] }`,
+  `{ "preset": name }`, `{ "system": name, "last": "#RRGGBB" }`,
+  `{ "spot": ink, "fallback": colour }` or `{ "index": n }`, where `slot` is a theme colour slot
+  (`accent1` to `accent6`, `text1`, `background1`, `text2`, `background2`, `dark1`, `light1`,
+  `dark2`, `light2`, `hyperlink`, `followedHyperlink`), with optional `alpha` (0 to 1)
   and `mods` (DrawingML color transforms in order, each `[name, amount]`
   with the amount a fraction, `["lumMod", 0.75]` for 75%, or degrees for
   `hue` and `hueOff`; `[name]` for `comp`, `inv`, `gray`, `gamma` and
-  `invGamma`; DR-S2). Every colour a command takes is this object, as
+  `invGamma`; DR-S2). A drawing stores every one of these and `drawing.describe` gives it back
+  unchanged: nothing is rounded to 8 bits or converted to RGB until the drawing is painted.
+  A colour the object inherits is left out, so `{ "auto": true }`, `byLayer` and `byBlock` are
+  not a drawing's colours. Every colour a command takes is this object, as
   `drawing.describe` gives it: a colour written as a string (`"#FF0000"`,
   `"accent1"`) is refused, and the error names the object it stands for. `fill` is
   `{ "color" }` or `{ "none": true }`; `stroke` is `{ "color", "width",
@@ -465,7 +471,7 @@ shared value, and an editor or an agent never reads it.
 
 | Type | Beyond what `drawing.describe` lists |
 | --- | --- |
-| `kdm.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}`, `{"auto": true}`, and the bases of the other kits (`rgbFloat`, `cmyk`, `gray`, `lab`, `spot`, `index`, `byLayer`, `byBlock`); every transform |
+| `kdm.Color` | `{"auto": true}`, `byLayer`, `byBlock` (a described colour is left out instead); every transform |
 | `office.Fill` | `pattern`, `picture`, `group` and `background` fills; a gradient's focus, scaling, tile rectangle and rotation |
 | `office.Line` | fill, dash (preset or custom), cap, join, compound, head and tail ends, pen alignment, miter limit |
 | `office.Effects` | inner shadow, soft edge, reflection, bevel, kept 3-D settings; a shadow's scale, skew and alignment |

@@ -11,7 +11,7 @@
 use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, LegendPos, MAX_POINTS, MAX_SERIES, SeriesSpec, Trendline};
 use kition_kdm::color::Rgb;
 
-use crate::model::{Color, ColorBase};
+use crate::model::{Color, ColorBase, SchemeSlot};
 use crate::xml::{self, Element, Node};
 use kition_kdm::color::ColorMod;
 
@@ -139,7 +139,7 @@ fn color_of(sppr: Option<&Element>) -> Option<Color> {
     let c = fill.child("schemeClr")?;
     // A slot DrawingML names outside the slots a description names (`phClr`) reads as the text
     // colour.
-    let slot = crate::drawingml::scheme_slot_from_ooxml(c.attr("val")?).map_or("text1", |slot| slot.name());
+    let slot = crate::drawingml::scheme_slot_from_ooxml(c.attr("val")?).unwrap_or(SchemeSlot::Text1);
     let mut color = Color::theme(slot);
     for m in c.elements() {
         let v = m.attr("val").and_then(|v| v.parse::<i32>().ok());
@@ -165,9 +165,7 @@ impl BaseOk for Color {
     /// colour.
     fn base_ok(self) -> Self {
         match &self.base {
-            ColorBase::Theme { theme } if !crate::model::THEME_SLOTS.contains(&theme.as_str()) => {
-                Color { base: ColorBase::Theme { theme: "text1".into() }, ..self }
-            }
+            ColorBase::Theme(SchemeSlot::Placeholder) => Color { base: ColorBase::Theme(SchemeSlot::Text1), ..self },
             _ => self,
         }
     }
@@ -337,12 +335,17 @@ fn title_el(text: &str) -> Element {
     Element::new("c:title").with_child(Element::new("c:tx").with_child(rich)).with_child(val("c:overlay", "0"))
 }
 
+fn hex(rgb: Rgb) -> String {
+    format!("{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2)
+}
+
 fn color_el(c: &Color) -> Element {
     let mut e = match &c.base {
-        ColorBase::Rgb { rgb } => val("a:srgbClr", &format!("{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2)),
-        ColorBase::Theme { theme } => {
-            val("a:schemeClr", kition_kdm::color::SchemeSlot::parse(theme).map_or("tx1", crate::drawingml::scheme_slot_ooxml))
-        }
+        ColorBase::Theme(slot) => val("a:schemeClr", crate::drawingml::scheme_slot_ooxml(*slot)),
+        ColorBase::Preset(name) => val("a:prstClr", &crate::drawingml::preset_color_ooxml(name)),
+        ColorBase::System { name, last } => val("a:sysClr", name).with_attr("lastClr", &hex(*last)),
+        // A chart part holds sRGB: any other base is written as the colour it shows as.
+        _ => val("a:srgbClr", &hex(crate::display::base_rgb(c, &|_| None).unwrap_or(Rgb(0, 0, 0)))),
     };
     for m in &c.mods {
         e = e.with_child(match m.units() {
@@ -1325,7 +1328,7 @@ mod tests {
         assert_eq!(s.categories, ["Q1", "Q2"]);
         assert_eq!(s.series.len(), 1);
         assert_eq!((s.series[0].name.as_str(), s.series[0].values.clone()), ("East", vec![Some(10.0), Some(20.5)]));
-        assert_eq!(s.series[0].color, Some(Color::theme("accent1")));
+        assert_eq!(s.series[0].color, Some(Color::theme(SchemeSlot::Accent1)));
         assert_eq!((s.legend, s.gridlines, s.data_labels), (Some(LegendPos::Bottom), true, false));
     }
 
@@ -1371,7 +1374,7 @@ mod tests {
         let back = read(&out).unwrap();
         assert_eq!(back.kind, ChartKind::Line);
         assert_eq!(back.series[0].values, s.series[0].values);
-        assert_eq!(back.series[0].color, Some(Color::theme("accent1")), "the series keeps its look");
+        assert_eq!(back.series[0].color, Some(Color::theme(SchemeSlot::Accent1)), "the series keeps its look");
         assert!(out.contains(r#"<c:axId val="11"/>"#) && out.contains("<keep/>"), "the axes and extensions stay");
         s.kind = ChartKind::Pie;
         let pie = patch(BAR, &s).unwrap();

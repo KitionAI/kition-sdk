@@ -48,7 +48,7 @@ pub use chart::{
     ElementFormat, ErrorBars, LabelFormat, LabelPos, ManualLayout, NumberData, PointLabels, Series, SeriesName, TickLabelPos, TickMark, Trendline,
     UpDownBars, View3d,
 };
-pub use convert::ConvertError;
+pub use convert::{ConvertError, described_colour, stored_colour};
 pub use definitions::shared_type_definitions;
 pub use effects::{Effects, Glow, RectAlign, Reflection, Shadow};
 pub use fill::{CENTRE, Fill, Gradient, GradientPath, GradientStop, PatternFill};
