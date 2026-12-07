@@ -67,3 +67,31 @@ fn a_json_value_read_with_tool_ids_is_written_back_by_set() {
     assert_eq!(replica.state_json().unwrap(), after);
     assert_eq!(replica.state_json().unwrap()["objects"]["link"]["look"], json!({ "kind": { "start": "a", "end": "c" }, "note": "shape:9" }));
 }
+
+/// A member a change takes out of a json value is told with `null` after it, and one it adds with
+/// `null` before it: `null` written at that path takes the member out, so the values on either
+/// side, written back, give that side's value again (vocabulary 7.1-52).
+#[test]
+fn null_written_inside_a_json_value_takes_the_member_out() {
+    let mut replica = board();
+    let (version, before) = (replica.version(), replica.state_json().unwrap());
+    run(
+        &mut replica,
+        &json!({ "ops": [{ "op": "set", "target": "shape:4", "field": "look", "value": { "kind": { "start": "a", "end": "b" }, "dash": "long" } }] }),
+    );
+    let after = replica.state_json().unwrap();
+    let receipt = replica.changes_since(&version).unwrap().to_json();
+    let edits = receipt["changed"][0]["edits"].as_array().unwrap().clone();
+    assert_eq!(
+        edits,
+        vec![json!({ "field": "look.dash", "before": null, "after": "long" }), json!({ "field": "look.note", "before": "shape:9", "after": null })],
+        "{receipt}"
+    );
+    for (side, expected) in [("before", &before), ("after", &after)] {
+        let ops: Vec<Value> =
+            edits.iter().map(|edit| json!({ "op": "set", "target": "shape:4", "field": edit["field"], "value": edit[side] })).collect();
+        run(&mut replica, &json!({ "ops": ops }));
+        assert_eq!(&replica.state_json().unwrap(), expected, "{side}");
+    }
+    assert!(replica.state_json().unwrap()["objects"]["link"]["look"].get("note").is_none(), "taken out, not set to null");
+}

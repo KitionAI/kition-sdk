@@ -854,30 +854,7 @@ fn write_entry(
     let owns = tx.object_type(owner).ok().and_then(|ty| schema.field(&ty, field).ok().map(|def| def.owns)).unwrap_or(false);
     let value = if owns { value } else { by_object_id(names, &value, &|id| tx.exists(id)) };
     let mut entry = was.clone();
-    match inner.split_last() {
-        None => entry = value,
-        Some((last, way)) if value.is_null() => {
-            let mut at = Some(&mut entry);
-            for step in way {
-                at = at.and_then(|at| match step.parse::<usize>() {
-                    Ok(item) if at.is_array() => at.get_mut(item),
-                    _ => at.get_mut(step.as_str()),
-                });
-            }
-            match at {
-                Some(Value::Object(members)) => {
-                    members.remove(last.as_str());
-                }
-                Some(Value::Array(items)) => {
-                    if let Some(slot) = last.parse::<usize>().ok().and_then(|item| items.get_mut(item)) {
-                        *slot = Value::Null;
-                    }
-                }
-                _ => {}
-            }
-        }
-        Some(_) => set_inside(&mut entry, inner, value).map_err(&refuse)?,
-    }
+    write_inside(&mut entry, inner, value).map_err(&refuse)?;
     if !owns {
         return tx.map_set(owner, field, key, entry).map_err(|error| BatchError::kdm(Some(index), error));
     }
@@ -959,6 +936,38 @@ fn text_field(
         return Err(BatchError::op(index, format!("`field` `{path}`: `{op}` {verb} a text field, not a path inside a value")));
     }
     Ok((id, field))
+}
+
+/// `value` with `inner` (a path of object members and array indexes) set to `new`; `null` takes
+/// the member out (an array's item becomes `null`), as a change set tells a member that is not
+/// there. An empty `inner` is the whole value.
+fn write_inside(value: &mut Value, inner: &[String], new: Value) -> Result<(), String> {
+    let Some((last, way)) = inner.split_last() else {
+        *value = new;
+        return Ok(());
+    };
+    if !new.is_null() {
+        return set_inside(value, inner, new);
+    }
+    let mut at = Some(value);
+    for step in way {
+        at = at.and_then(|at| match step.parse::<usize>() {
+            Ok(item) if at.is_array() => at.get_mut(item),
+            _ => at.get_mut(step.as_str()),
+        });
+    }
+    match at {
+        Some(Value::Object(members)) => {
+            members.remove(last.as_str());
+        }
+        Some(Value::Array(items)) => {
+            if let Some(slot) = last.parse::<usize>().ok().and_then(|item| items.get_mut(item)) {
+                *slot = Value::Null;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// `value` with `inner` (a path of object members and array indexes) set to `new`.
@@ -1185,7 +1194,7 @@ fn apply(
                         value
                     } else {
                         let mut whole = tx.get(&held, &name).unwrap_or(Value::Null);
-                        set_inside(&mut whole, &inner, value).map_err(|why| BatchError::op(index, format!("`field` `{field}`: {why}")))?;
+                        write_inside(&mut whole, &inner, value).map_err(|why| BatchError::op(index, format!("`field` `{field}`: {why}")))?;
                         whole
                     };
                     (held, name, value)
