@@ -350,23 +350,36 @@ pub(crate) fn map_membership(changes: &Value, snapshot: &Snapshot) -> Option<Map
     let parent = changed["id"].as_str()?;
     let edits = changed["edits"].as_array()?;
     let [edit] = edits.as_slice() else { return None };
-    let field = edit["field"].as_str()?;
+    let path = edit["field"].as_str()?;
+    // A map that owns is told by key (`catalog.<key>`, `null` on the side the entry is not);
+    // a map told whole, as two maps that differ by that one entry.
+    let (field, told_key) = match path.split_once('.') {
+        Some((field, key)) if !key.contains('.') => (field, Some(key)),
+        _ => (path, None),
+    };
     let ty = snapshot.type_of(parent)?;
     let def = &snapshot.type_def(ty)["fields"][field];
     if def["kind"] != "map" || def["owns"] != true {
         return None;
     }
     let (small, big) = if creating { (&edit["before"], &edit["after"]) } else { (&edit["after"], &edit["before"]) };
-    let (small, big) = (small.as_object()?, big.as_object()?);
-    if big.len() != small.len() + 1 || small.iter().any(|(key, value)| big.get(key) != Some(value)) {
-        return None;
-    }
-    let (key, value) = big.iter().find(|(key, _)| !small.contains_key(*key))?;
+    let (key, value) = match told_key {
+        Some(key) if small.is_null() && !big.is_null() => (key, big),
+        Some(_) => return None,
+        None => {
+            let (small, big) = (small.as_object()?, big.as_object()?);
+            if big.len() != small.len() + 1 || small.iter().any(|(key, value)| big.get(key) != Some(value)) {
+                return None;
+            }
+            let (key, value) = big.iter().find(|(key, _)| !small.contains_key(*key))?;
+            (key.as_str(), value)
+        }
+    };
     let held = kition_kdm::FieldDef::map_held(&json!({"entry":value}), |candidate| candidate == id || snapshot.objects.contains_key(candidate));
     if held.len() != 1 || held[0].0 != id {
         return None;
     }
-    Some(MapMembership { id: id.into(), parent: parent.into(), field: field.into(), key: key.clone(), value: value.clone(), creating })
+    Some(MapMembership { id: id.into(), parent: parent.into(), field: field.into(), key: key.to_owned(), value: value.clone(), creating })
 }
 
 /// One structural move with only opted-in position edits on its owned subtree.
@@ -827,6 +840,22 @@ mod tests {
                 match extra {
                     "edit" => changes["changed"][0]["edits"].as_array_mut().unwrap().push(json!({"field":"other","before":0,"after":1})),
                     "reference" => changes["changed"][0]["edits"][0]["after"]["old"] = json!("different"),
+                    _ => changes["created"].as_array_mut().unwrap().push(json!({"id":"extra","type":"Item","values":{}})),
+                }
+                assert!(!instruction_complete(&changes, &snapshot), "{extra}: {changes}");
+            }
+            // The same change told by key, as a change set tells a map that owns.
+            let by_key = json!({"created":base["created"],"deleted":[],"moved":[],
+                "changed":[{"id":"root","type":"Root","fields":["catalog.new"],"edits":[{"field":"catalog.new","before":null,"after":value}]}]});
+            assert!(instruction_complete(&by_key, &snapshot), "{by_key}");
+            for extra in ["edit", "reference", "create", "changed-entry"] {
+                let mut changes = by_key.clone();
+                match extra {
+                    "edit" => changes["changed"][0]["edits"].as_array_mut().unwrap().push(json!({"field":"other","before":0,"after":1})),
+                    "reference" => {
+                        changes["changed"][0]["edits"].as_array_mut().unwrap().push(json!({"field":"catalog.old","before":"old","after":"different"}))
+                    }
+                    "changed-entry" => changes["changed"][0]["edits"][0]["before"] = json!("old"),
                     _ => changes["created"].as_array_mut().unwrap().push(json!({"id":"extra","type":"Item","values":{}})),
                 }
                 assert!(!instruction_complete(&changes, &snapshot), "{extra}: {changes}");
