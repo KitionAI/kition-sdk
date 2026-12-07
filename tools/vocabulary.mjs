@@ -134,6 +134,12 @@ export function findSchema(repo) {
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
+/** An input schema's properties, each one its `required` list names marked `required: true`. */
+const withRequired = (schema) => {
+  const required = new Set(Array.isArray(schema?.required) ? schema.required : [])
+  return Object.fromEntries(Object.entries(schema?.properties ?? {}).map(([name, node]) => [name, required.has(name) && node && typeof node === 'object' ? { ...node, required: true } : node]))
+}
+
 /** The command catalogues a kit's repository holds: `[{file, commands: Map<id, {params?, output?}>}]`. */
 export function repoCatalogues(repo) {
   const out = []
@@ -149,7 +155,7 @@ export function repoCatalogues(repo) {
   add('bindings/wasm/src/param_types.json', (data) => new Map(Object.entries(data).map(([id, params]) => [id, { params }])))
   add('bindings/wasm/src/outputs.json', (data) => new Map(Object.entries(data).map(([id, output]) => [id, { output }])))
   add('agent/commands.json', (data) =>
-    new Map((data.commands ?? []).map((c) => [c.command ?? c.id, { params: c.inputSchema?.properties ?? {}, output: c.outputSchema, description: c.description }])),
+    new Map((data.commands ?? []).map((c) => [c.command ?? c.id, { params: withRequired(c.inputSchema), output: c.outputSchema, description: c.description }])),
   )
   return out
 }
@@ -332,10 +338,11 @@ export function loadKit(root, kit, options = {}) {
   const fill = (id, entry, label, { create }) => {
     if (!commands.has(id)) {
       if (!create) return
-      commands.set(id, { params: null, paramsFrom: null, output: null, outputFrom: null })
+      commands.set(id, { params: null, paramsFrom: null, output: null, outputFrom: null, description: null })
     }
     const c = commands.get(id)
     if (c.params == null && entry.params && typeof entry.params === 'object') { c.params = entry.params; c.paramsFrom = label }
+    if (!c.description && typeof entry.description === 'string' && entry.description) c.description = entry.description
     if (c.output == null && entry.output && typeof entry.output === 'object') { c.output = entry.output; c.outputFrom = label }
   }
   // 1. the kit's own JSON
@@ -354,7 +361,7 @@ export function loadKit(root, kit, options = {}) {
     const label = `kition-sdk packages/script/kits/${kit}.ts`
     const list = parseTsCatalogue(text)
     sources.push({ source: label, kind: 'sdk-typescript', package: origin.package, commit: origin.commit, date, commands: list.length, partial: false })
-    for (const c of list) fill(c.id, { params: c.params }, label, { create: true })
+    for (const c of list) fill(c.id, { params: c.params, description: c.description }, label, { create: true })
   }
   // 3. an engine export given on the command line
   for (const dir of options.catalogues ?? []) {
@@ -369,7 +376,7 @@ export function loadKit(root, kit, options = {}) {
     for (const c of Array.isArray(data) ? data : []) {
       const id = map[c.id] ?? c.id
       if (id !== c.id) renamed++
-      fill(id, { params: c.schema ?? c.params, output: c.outputSchema ?? c.output }, label, { create })
+      fill(id, { params: c.schema ?? c.params, output: c.outputSchema ?? c.output, description: c.description }, label, { create })
     }
     sources.push({ source: label, kind: 'export', date: options.catalogueDate ?? stat.mtime.toISOString(), commands: Array.isArray(data) ? data.length : 0, renamedIds: renamed, partial: !create, note: 'used only for what the sources above lack' })
   }
