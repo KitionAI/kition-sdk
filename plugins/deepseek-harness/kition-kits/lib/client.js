@@ -651,8 +651,16 @@ var _kit_extensions_default = {
 		"kit": "board",
 		"view": false
 	},
+	"kcad": {
+		"kit": "cad",
+		"view": false
+	},
 	"kdesign": {
 		"kit": "design",
+		"view": false
+	},
+	"kdoc": {
+		"kit": "doc",
 		"view": false
 	},
 	"kfilm": {
@@ -673,6 +681,10 @@ var _kit_extensions_default = {
 	},
 	"kscene": {
 		"kit": "scene",
+		"view": false
+	},
+	"ksheet": {
+		"kit": "sheet",
 		"view": false
 	},
 	"kslide": {
@@ -721,7 +733,7 @@ var _kit_extensions_default = {
 	},
 	"svg": {
 		"kit": "vector",
-		"view": true
+		"view": false
 	},
 	"xls": {
 		"kit": "sheet",
