@@ -198,12 +198,13 @@ impl<'a> Tx<'a> {
         let was: Vec<char> = self.text(id, field)?.chars().collect();
         let now: Vec<char> = text.chars().collect();
         let start = was.iter().zip(&now).take_while(|(a, b)| a == b).count();
-        let end = was[start..].iter().rev().zip(now[start..].iter().rev()).take_while(|(a, b)| a == b).count();
+        // `start` is at most the shorter length, and `end` at most what is left of either after it.
+        let end = was.iter().skip(start).rev().zip(now.iter().skip(start).rev()).take_while(|(a, b)| a == b).count();
         let removed = was.len() - start - end;
         if removed > 0 {
             self.text_delete(id, field, start, removed)?;
         }
-        let added: String = now[start..now.len() - end].iter().collect();
+        let added: String = now.iter().skip(start).take(now.len() - start - end).collect();
         if !added.is_empty() {
             self.text_insert(id, field, start, &added)?;
         }
