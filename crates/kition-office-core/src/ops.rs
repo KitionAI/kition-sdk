@@ -837,7 +837,7 @@ mod tests {
         assert_eq!((t.text().as_str(), t.vertical_align), ("new", model::VerticalAlign::Center));
         for wrong in [json!({ "text": "Kition" }), json!(["Kition"]), json!(7)] {
             let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": wrong })).unwrap_err();
-            assert!(e.message.starts_with("`text` is a string") && e.message.contains("{paragraphs: [{runs: [{text"), "{}", e.message);
+            assert!(e.message.starts_with("`text` is a string") && e.message.contains("{paragraphs?: [{runs: [{text"), "{}", e.message);
         }
     }
 
