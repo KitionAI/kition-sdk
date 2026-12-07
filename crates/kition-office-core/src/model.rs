@@ -310,6 +310,15 @@ impl Color {
             Err("a colour is {rgb|theme, alpha? (0 to 1), mods? (at most 16)} with a theme slot DR7 names".into())
         }
     }
+    /// A colour a command parameter gives (the shared drawing commands): the colour object
+    /// only, `{rgb|theme, alpha?, mods?}`, as [`Color::parse`] reads it; a string (`"#FF0000"`,
+    /// `"accent1"`) is refused with the object it stands for.
+    pub fn param(v: &serde_json::Value) -> Result<Color, String> {
+        match v {
+            serde_json::Value::String(s) => Err(string_colour(s)),
+            other => Color::parse(other),
+        }
+    }
     pub fn is_valid(&self) -> bool {
         let base = match &self.base {
             ColorBase::Rgb { .. } => true,
@@ -317,6 +326,20 @@ impl Color {
         };
         base && self.alpha.is_none_or(|a| (0.0..=1.0).contains(&a)) && self.mods.len() <= 16
     }
+}
+
+/// Why a command refuses the colour `s` given as a string: the colour object it stands for.
+pub fn string_colour(s: &str) -> String {
+    let object = if THEME_SLOTS.contains(&s) {
+        format!("{{\"theme\": \"{s}\"}}")
+    } else if let Some(rgb) = Rgb::parse(s) {
+        format!("{{\"rgb\": \"{rgb}\"}}")
+    } else {
+        "{\"rgb\": \"#RRGGBB\"}".to_owned()
+    };
+    format!(
+        "a colour is an object, not the string `{s:?}`: write {object}; the forms are {{\"rgb\": \"#RRGGBB\"}} and {{\"theme\": \"accent1\"}}, with `alpha` (0 to 1) and `mods` when needed"
+    )
 }
 
 /// A fill: a color, or none (DR7). A kit describes fills `KitDrawing 1.0` cannot set (a

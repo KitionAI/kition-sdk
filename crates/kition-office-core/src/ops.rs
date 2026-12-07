@@ -144,14 +144,15 @@ impl DrawingOp {
                     Some(Value::Number(n)) => n.to_string(),
                     _ => return Err(DrawingError::invalid("missing `id`")),
                 };
+                no_paragraphs("drawing.text", p)?;
                 let warp = warp(p)?;
-                let paragraphs = p.get("paragraphs").is_some() || text_has_paragraphs(p);
+                let paragraphs = text_has_paragraphs(p);
                 let layout = text_lays_out(p);
                 let body = match (paragraphs, layout) {
                     (true, _) => text(p)?,
                     (false, true) => layout_only(p)?,
                     (false, false) if warp.is_some() => TextBody::default(),
-                    (false, false) => return Err(DrawingError::invalid("give `text`, `paragraphs`, or `warp`")),
+                    (false, false) => return Err(DrawingError::invalid("give `text` or `warp`")),
                 };
                 Ok(DrawingOp::Text { id: id.into(), body, layout, paragraphs, warp })
             }
@@ -363,7 +364,7 @@ fn transform(p: &Value) -> Result<DrawingOp> {
 fn format(p: &Value) -> Result<Format> {
     let fill = match p.get("fill") {
         None => None,
-        Some(v) => Some(Fill::from_value(v).ok_or_else(|| fill_error(v))?),
+        Some(v) => Some(fill(v)?),
     };
     let stroke = match p.get("stroke") {
         None => None,
@@ -393,7 +394,7 @@ fn effects(e: &Value) -> Result<Format> {
             Value::Null => None,
             v => {
                 let color =
-                    Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
+                    Color::param(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
                 let blur = number(v, "blur")?.unwrap_or(4.0);
                 let distance = number(v, "distance")?.unwrap_or(3.0);
                 let angle = number(v, "angle")?.unwrap_or(45.0);
@@ -409,7 +410,7 @@ fn effects(e: &Value) -> Result<Format> {
             Value::Null => None,
             v => {
                 let color =
-                    Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
+                    Color::param(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
                 let size = number(v, "size")?.unwrap_or(5.0);
                 if !(0.0..=150.0).contains(&size) {
                     return Err(DrawingError::invalid("a glow is 0 to 150 pt"));
@@ -421,16 +422,42 @@ fn effects(e: &Value) -> Result<Format> {
     Ok(Format { shadow, glow, ..Format::default() })
 }
 
-/// Why a fill is refused: the reason of its first colour that does not read, or its form.
-fn fill_error(v: &Value) -> DrawingError {
+/// The forms of a fill a command takes.
+const FILL_FORMS: &str = "a fill is {color}, {gradient: {stops: [{pos, color}], angle?, path?}}, or {none: true}, each colour \
+     {rgb|theme, alpha?, mods?}";
+
+/// A fill a command gives: `{color}`, `{gradient}` or `{none: true}`, each colour an object
+/// ([`Color::param`]). A string is refused with the object it stands for; so is any colour that
+/// does not read, with its reason.
+fn fill(v: &Value) -> Result<Fill> {
+    if let Value::String(s) = v {
+        let why = if s.eq_ignore_ascii_case("none") {
+            format!("fill is an object, not the string `{s:?}`: write {{\"none\": true}}")
+        } else {
+            format!("fill: {}, inside {{\"color\": ...}}", model::string_colour(s))
+        };
+        return Err(DrawingError::invalid(format!("{why}; {FILL_FORMS}")));
+    }
     let stops = v.pointer("/gradient/stops").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("color"));
-    let colours = v.get("color").into_iter().chain(stops).chain(v.is_string().then_some(v));
-    for c in colours {
-        if let Err(e) = Color::parse(c) {
-            return DrawingError::invalid(format!("fill colour: {e}"));
+    for c in v.get("color").into_iter().chain(stops) {
+        if let Err(e) = Color::param(c) {
+            return Err(DrawingError::invalid(format!("fill colour: {e}")));
         }
     }
-    DrawingError::invalid("a fill is a colour (\"#rrggbb\", \"accent1\"), {color}, {gradient}, or {none: true}")
+    Fill::from_value(v).ok_or_else(|| DrawingError::invalid(FILL_FORMS))
+}
+
+/// The first run colour of `paras` (at `at`, `text.paragraphs`) given as a string, refused with
+/// the colour object it stands for.
+fn run_colours(paras: &Value, at: &str) -> Result<()> {
+    for (i, para) in paras.as_array().into_iter().flatten().enumerate() {
+        for (j, run) in para.get("runs").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            if let Some(Value::String(s)) = run.get("color") {
+                return Err(DrawingError::invalid(format!("{at}[{i}].runs[{j}].color: {}", model::string_colour(s))));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn stroke(v: &Value) -> Result<Stroke> {
@@ -439,7 +466,7 @@ fn stroke(v: &Value) -> Result<Stroke> {
     }
     let color = match v.get("color") {
         None => None,
-        Some(c) => Some(Color::parse(c).map_err(|e| DrawingError::invalid(format!("stroke color: `#RRGGBB`, a theme slot, or {{rgb|theme}}: {e}")))?),
+        Some(c) => Some(Color::param(c).map_err(|e| DrawingError::invalid(format!("stroke color: {e}")))?),
     };
     let width = number(v, "width")?;
     if width.is_some_and(|w| !(0.0..=1584.0).contains(&w)) {
@@ -518,6 +545,9 @@ fn text_object(p: &Value) -> Result<Option<TextBody>> {
         None | Some(Value::String(_)) => Ok(None),
         Some(Value::Object(o)) if TEXT_MEMBERS.iter().any(|k| o.contains_key(*k)) => {
             // The warp is read by `warp`, which also takes a preset's name alone.
+            if let Some(paras) = o.get("paragraphs") {
+                run_colours(paras, "text.paragraphs")?;
+            }
             let mut t = o.clone();
             t.remove("warp");
             serde_json::from_value(Value::Object(t)).map(Some).map_err(|e| match o.get("paragraphs") {
@@ -561,14 +591,21 @@ fn layout_only(p: &Value) -> Result<TextBody> {
 fn text(p: &Value) -> Result<TextBody> {
     let given = text_object(p)?;
     let mut body = layout(given.as_ref());
-    body.paragraphs = match (p.get("paragraphs"), p.get("text"), given) {
-        (Some(paras), _, _) => serde_json::from_value(paras.clone()).map_err(|e| paragraphs_error(paras, "paragraphs", &e))?,
-        (None, Some(Value::String(t)), _) => TextBody::plain(t).paragraphs,
-        (None, _, Some(given)) => given.paragraphs,
-        _ => return Err(DrawingError::invalid("give `text` or `paragraphs`")),
+    body.paragraphs = match (p.get("text"), given) {
+        (Some(Value::String(t)), _) => TextBody::plain(t).paragraphs,
+        (_, Some(given)) => given.paragraphs,
+        _ => return Err(DrawingError::invalid(format!("give `text`; {TEXT_FORMS}"))),
     };
     check_text(&body)?;
     Ok(body)
+}
+
+/// Refuses paragraphs given beside `text` (`command` names the command): they go in `text`.
+fn no_paragraphs(command: &str, p: &Value) -> Result<()> {
+    if p.get("paragraphs").is_some() {
+        return Err(DrawingError::invalid(format!("{command} has no `paragraphs`: give the paragraphs in `text`; {TEXT_FORMS}")));
+    }
+    Ok(())
 }
 
 /// `warp`: a preset name, `{preset, adjust}`, or `null` to remove the warp; `None` when absent.
@@ -658,7 +695,7 @@ fn insert(p: &Value) -> Result<DrawingObject> {
         o.placement = serde_json::from_value::<Placement>(pl.clone()).map_err(|e| DrawingError::invalid(format!("placement: {e}")))?;
     }
     if let Some(v) = p.get("fill") {
-        o.fill = Some(Fill::from_value(v).ok_or_else(|| fill_error(v))?);
+        o.fill = Some(fill(v)?);
     }
     if let Some(v) = p.get("stroke") {
         o.stroke = Some(stroke(v)?);
@@ -668,9 +705,7 @@ fn insert(p: &Value) -> Result<DrawingObject> {
         let e = model::Effects { shadow: shadow.flatten(), glow: glow.flatten() };
         o.effects = (!e.is_empty()).then_some(e);
     }
-    if p.get("paragraphs").is_some() {
-        return Err(DrawingError::invalid(format!("drawing.insert has no `paragraphs`: give the paragraphs in `text`; {TEXT_FORMS}")));
-    }
+    no_paragraphs("drawing.insert", p)?;
     if p.get("text").is_some() {
         o.text = Some(text(p)?);
     } else if kind == ObjectKind::TextBox {
@@ -691,7 +726,7 @@ mod tests {
     fn insert_takes_defaults_and_checks_values() {
         let op = DrawingOp::parse(
             "drawing.insert",
-            &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 10, "y": 20, "width": 100, "height": 50 }, "fill": { "color": "#FF0000" }, "text": "Hi" }),
+            &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 10, "y": 20, "width": 100, "height": 50 }, "fill": { "color": { "rgb": "#FF0000" } }, "text": "Hi" }),
         )
         .unwrap();
         let DrawingOp::Insert(o) = op else { panic!() };
@@ -735,7 +770,7 @@ mod tests {
             stroke: Some(Stroke { width: Some(2.0), color: Some(Color::theme("accent1")), ..Default::default() }),
             ..Default::default()
         };
-        DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "color": "#000000" } })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "color": { "rgb": "#000000" } } })).unwrap().apply(&mut o).unwrap();
         let s = o.stroke.clone().unwrap();
         assert_eq!((s.width, s.color), (Some(2.0), Some(Color::rgb(Rgb(0, 0, 0)))));
         DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "none": true }, "fill": { "none": true } }))
@@ -749,7 +784,7 @@ mod tests {
         let mut o = DrawingObject { id: "1".into(), ..Default::default() };
         DrawingOp::parse(
             "drawing.format",
-            &json!({ "id": "1", "effects": { "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 } }, "glow": { "color": "#5645D4", "size": 6 } } }),
+            &json!({ "id": "1", "effects": { "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 } }, "glow": { "color": { "rgb": "#5645D4" }, "size": 6 } } }),
         )
         .unwrap()
         .apply(&mut o)
@@ -760,7 +795,10 @@ mod tests {
         assert!(o.effects.as_ref().is_some_and(|e| e.shadow.is_none() && e.glow.is_some()));
         DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": { "glow": null } })).unwrap().apply(&mut o).unwrap();
         assert_eq!(o.effects, None);
-        assert!(DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": { "shadow": { "color": "#000000", "blur": 900 } } })).is_err());
+        assert!(
+            DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": { "shadow": { "color": { "rgb": "#000000" }, "blur": 900 } } }))
+                .is_err()
+        );
         assert!(DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "dash": "wavy" } })).is_err());
     }
 
@@ -769,14 +807,21 @@ mod tests {
         let op = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "a\nb" })).unwrap();
         let DrawingOp::Text { body, .. } = &op else { panic!() };
         assert_eq!(body.paragraphs.len(), 2);
-        let op =
-            DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "align": "right", "runs": [{ "text": "x", "fontSize": 30 }] }] }))
-                .unwrap();
+        let op = DrawingOp::parse(
+            "drawing.text",
+            &json!({ "id": "1", "text": { "paragraphs": [{ "align": "right", "runs": [{ "text": "x", "fontSize": 30 }] }] } }),
+        )
+        .unwrap();
         let DrawingOp::Text { body, .. } = &op else { panic!() };
         assert_eq!(body.paragraphs[0].runs[0].font_size, Some(30.0));
-        assert!(DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "x", "fontSize": 0 }] }] })).is_err());
+        assert!(
+            DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "x", "fontSize": 0 }] }] } }))
+                .is_err()
+        );
         // The old member names are refused, not ignored.
-        assert!(DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "x", "size": 30 }] }] })).is_err());
+        assert!(
+            DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "x", "size": 30 }] }] } })).is_err()
+        );
         assert!(DrawingOp::parse("drawing.text", &json!({ "text": "x" })).is_err());
     }
 
@@ -819,10 +864,10 @@ mod tests {
         assert_eq!((t.text().as_str(), t.vertical_align, t.insets, t.wrap), ("Kept", model::VerticalAlign::Center, [0.0; 4], false));
         assert_eq!(t.warp.unwrap().preset, "textArchUp", "the warp stays too");
         let none = DrawingOp::parse("drawing.text", &json!({ "id": "1" })).unwrap_err();
-        assert_eq!(none.message, "give `text`, `paragraphs`, or `warp`");
+        assert_eq!(none.message, "give `text` or `warp`");
         // `body` is not a parameter: it is refused with the forms `text` takes, not read.
         let body = DrawingOp::parse("drawing.text", &json!({ "id": "1", "body": { "verticalAlign": "center" } })).unwrap_err();
-        assert_eq!(body.message, "give `text`, `paragraphs`, or `warp`");
+        assert_eq!(body.message, "give `text` or `warp`");
         let warped = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "warp": "textWave1" } })).unwrap();
         warped.apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
@@ -835,7 +880,7 @@ mod tests {
     #[test]
     fn text_takes_the_text_object_describe_gives() {
         let given = json!({ "kind": "textBox", "text": {
-            "paragraphs": [{ "runs": [{ "text": "Q3 review", "fontSize": 48, "bold": true, "color": "#FFFFFF" }] }],
+            "paragraphs": [{ "runs": [{ "text": "Q3 review", "fontSize": 48, "bold": true, "color": { "rgb": "#FFFFFF" } }] }],
             "verticalAlign": "bottom",
         } });
         let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", &given).unwrap() else { panic!() };
@@ -865,10 +910,10 @@ mod tests {
         assert!(e.message.starts_with("text.paragraphs[0].runs[0]: ") && e.message.contains("fields of the run itself"), "{}", e.message);
         let e = DrawingOp::parse(
             "drawing.text",
-            &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] }),
+            &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] } }),
         )
         .unwrap_err();
-        assert!(e.message.starts_with("paragraphs[1].runs[0]: "), "{}", e.message);
+        assert!(e.message.starts_with("text.paragraphs[1].runs[0]: "), "{}", e.message);
     }
 
     /// `drawing.insert` takes the text only as `text`: `paragraphs` is refused, naming `text`.
@@ -879,12 +924,70 @@ mod tests {
         assert!(e.message.starts_with("drawing.insert has no `paragraphs`: give the paragraphs in `text`; `text` is a string"), "{}", e.message);
     }
 
+    /// `drawing.text` takes the text only as `text` too, with the same refusal as `drawing.insert`.
+    #[test]
+    fn drawing_text_takes_paragraphs_only_in_text() {
+        let given = json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "a" }] }] });
+        let e = DrawingOp::parse("drawing.text", &given).unwrap_err();
+        assert_eq!(e.code, "invalid");
+        let insert = DrawingOp::parse("drawing.insert", &json!({ "paragraphs": given["paragraphs"] })).unwrap_err();
+        assert_eq!(e.message, insert.message.replacen("drawing.insert", "drawing.text", 1));
+        assert!(e.message.starts_with("drawing.text has no `paragraphs`: give the paragraphs in `text`; `text` is a string"), "{}", e.message);
+    }
+
+    /// Every colour of the drawing commands is a colour object: a string is refused with the
+    /// object it stands for, in a fill, a gradient stop, a stroke, a shadow, a glow and a run.
+    #[test]
+    fn colour_parameters_take_only_the_colour_object() {
+        let refused = |command: &str, p: Value| DrawingOp::parse(command, &p).unwrap_err().message;
+        let cases = [
+            (
+                "drawing.insert",
+                json!({ "fill": "#FF0000" }),
+                "fill: a colour is an object, not the string `\"#FF0000\"`: write {\"rgb\": \"#FF0000\"}",
+            ),
+            ("drawing.insert", json!({ "fill": "none" }), "fill is an object, not the string `\"none\"`: write {\"none\": true}"),
+            (
+                "drawing.insert",
+                json!({ "fill": { "color": "accent1" } }),
+                "fill colour: a colour is an object, not the string `\"accent1\"`: write {\"theme\": \"accent1\"}",
+            ),
+            (
+                "drawing.format",
+                json!({ "id": "1", "fill": { "gradient": { "stops": [{ "pos": 0, "color": "#000000" }, { "pos": 1, "color": { "rgb": "#FFFFFF" } }] } } }),
+                "fill colour: a colour is an object, not the string `\"#000000\"`",
+            ),
+            ("drawing.format", json!({ "id": "1", "stroke": { "color": "#000000" } }), "stroke color: a colour is an object"),
+            ("drawing.format", json!({ "id": "1", "effects": { "shadow": { "color": "#000000" } } }), "a shadow's colour: a colour is an object"),
+            ("drawing.insert", json!({ "effects": { "glow": { "color": "#000000" } } }), "a glow's colour: a colour is an object"),
+            (
+                "drawing.text",
+                json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": "#FFFFFF" }] }] } }),
+                "text.paragraphs[0].runs[0].color: a colour is an object, not the string `\"#FFFFFF\"`: write {\"rgb\": \"#FFFFFF\"}",
+            ),
+        ];
+        for (command, p, start) in cases {
+            let message = refused(command, p.clone());
+            assert!(message.starts_with(start), "{command} {p}: {message}");
+            assert!(
+                message.contains("the forms are {\"rgb\": \"#RRGGBB\"} and {\"theme\": \"accent1\"}") || message.contains("{none: true}"),
+                "{message}"
+            );
+        }
+        // The same colours as objects are taken.
+        let given = json!({ "fill": { "color": { "theme": "accent1" } }, "stroke": { "color": { "rgb": "#000000", "alpha": 0.5 } },
+            "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": { "rgb": "#FFFFFF" } }] }] } });
+        let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", &given).unwrap() else { panic!() };
+        assert_eq!(o.fill, Some(Fill::Solid(Color::theme("accent1"))));
+        assert_eq!(o.text.unwrap().paragraphs[0].runs[0].color, Some(Color::rgb(Rgb(255, 255, 255))));
+    }
+
     /// `drawing.insert` takes the `effects` `drawing.describe` gives: an object described and
     /// inserted again has the same shadow and glow.
     #[test]
     fn insert_takes_the_effects_describe_gives() {
         let mut o = DrawingObject { id: "1".into(), ..Default::default() };
-        let effects = json!({ "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 }, "blur": 6, "distance": 2, "angle": 90 }, "glow": { "color": "#5645D4", "size": 6 } });
+        let effects = json!({ "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 }, "blur": 6, "distance": 2, "angle": 90 }, "glow": { "color": { "rgb": "#5645D4" }, "size": 6 } });
         DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": effects })).unwrap().apply(&mut o).unwrap();
         let described = serde_json::to_value(&o).unwrap();
         let DrawingOp::Insert(again) = DrawingOp::parse("drawing.insert", &json!({ "effects": described["effects"] })).unwrap() else { panic!() };
@@ -892,7 +995,7 @@ mod tests {
         assert!(again.effects.as_ref().is_some_and(|e| e.shadow.is_some() && e.glow.is_some()));
         let DrawingOp::Insert(plain) = DrawingOp::parse("drawing.insert", &json!({ "effects": { "shadow": null } })).unwrap() else { panic!() };
         assert_eq!(plain.effects, None, "no effect given is none");
-        assert!(DrawingOp::parse("drawing.insert", &json!({ "effects": { "glow": { "color": "#000000", "size": 900 } } })).is_err());
+        assert!(DrawingOp::parse("drawing.insert", &json!({ "effects": { "glow": { "color": { "rgb": "#000000" }, "size": 900 } } })).is_err());
         assert!(DrawingOp::parse("drawing.insert", &json!({ "effects": "shadow" })).is_err());
     }
 

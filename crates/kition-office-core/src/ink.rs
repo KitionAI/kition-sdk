@@ -299,7 +299,7 @@ fn parse_stroke(s: &Value, defaults: &InkStroke) -> Result<InkStroke, DrawingErr
     };
     let color = match s.get("color") {
         None | Some(Value::Null) => defaults.color.clone(),
-        Some(c) => Some(Color::from_value(c).ok_or_else(|| DrawingError::invalid("a stroke's colour"))?),
+        Some(c) => Some(Color::param(c).map_err(|e| DrawingError::invalid(format!("a stroke's colour: {e}")))?),
     };
     let width = match s.get("width") {
         None | Some(Value::Null) => {
@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn strokes_and_erasers_parse_from_command_parameters() {
         let pen = InkStroke { tool: InkTool::Pencil, width: 3.0, ..Default::default() };
-        let s = parse_strokes(&json!({ "strokes": [{ "points": [[1, 2], [3, 4, 0.9], ["x", 1], [f64::MAX, 0]] }, { "tool": "highlighter", "color": "#FFFF00", "points": [[0, 0]] }] }), &pen).unwrap();
+        let s = parse_strokes(&json!({ "strokes": [{ "points": [[1, 2], [3, 4, 0.9], ["x", 1], [f64::MAX, 0]] }, { "tool": "highlighter", "color": { "rgb": "#FFFF00" }, "points": [[0, 0]] }] }), &pen).unwrap();
         assert_eq!((s[0].tool, s[0].width, s[0].points.clone()), (InkTool::Pencil, 3.0, vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.9]]));
         assert_eq!((s[1].tool, s[1].width), (InkTool::Highlighter, 3.0));
         assert!(s[1].color.is_some());

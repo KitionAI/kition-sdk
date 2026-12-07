@@ -89,7 +89,9 @@ version that standardizes it.
   and `mods` (DrawingML color transforms in order, each `[name, amount]`
   with the amount a fraction, `["lumMod", 0.75]` for 75%, or degrees for
   `hue` and `hueOff`; `[name]` for `comp`, `inv`, `gray`, `gamma` and
-  `invGamma`; DR-S2). `fill` is
+  `invGamma`; DR-S2). Every colour a command takes is this object, as
+  `drawing.describe` gives it: a colour written as a string (`"#FF0000"`,
+  `"accent1"`) is refused, and the error names the object it stands for. `fill` is
   `{ "color" }` or `{ "none": true }`; `stroke` is `{ "color", "width",
   "dash"? }` or `{ "none": true }`, `dash` one of `solid`, `dot`, `dash`,
   `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`,
@@ -112,8 +114,9 @@ version that standardizes it.
   A text object without `paragraphs` (`{ verticalAlign?, insets?, wrap?,
   autofit?, warp? }`) lays the text out: `drawing.text` with such an object
   or with only `warp` keeps the paragraphs. There is no `body` parameter, and
-  `drawing.insert` has no `paragraphs` parameter: its paragraphs are those of
-  `text`.
+  neither `drawing.insert` nor `drawing.text` has a `paragraphs` parameter:
+  the paragraphs are those of `text`, and a top-level `paragraphs` is refused
+  with the same error by both.
 
 ## 3. Commands
 

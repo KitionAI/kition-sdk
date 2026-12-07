@@ -5,6 +5,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The shared drawing commands (`drawing.insert`, `drawing.format`, `drawing.text`, ink strokes)
+  take every colour as the colour object `drawing.describe` gives (`{"rgb": "#RRGGBB"}`,
+  `{"theme": "accent1"}`, with `alpha` and `mods`): a colour written as a string is refused,
+  naming the object it stands for, and so is a fill written as a string. `drawing.text` refuses a
+  top-level `paragraphs` as `drawing.insert` does: the paragraphs go in `text`. The kit editor's
+  Draw tab and shape format menus send colour objects, and `ink.state`'s `color` is one
+  (`DrawState`, the exported `Color` type).
+- A diagnostic's `target.objectId` keeps the type of the kit's ids: an integer for numbered
+  objects (`ObjectRef`), a string otherwise.
+- A command's parameter and output schemas declare a number's unit (`"unit": "pt"`), which the
+  command catalogue carries.
+- A batch's `set` on a `json` field takes the objects named inside the value by their tool ids,
+  as change sets and replies show them there.
 - A batch's `set` writes a text field: it takes the whole text as a string (`null`: no text) and
   replaces the characters the field holds, keeping those the two share at the start and the end
   with their marks; the characters put in take their marks from their neighbours, as
