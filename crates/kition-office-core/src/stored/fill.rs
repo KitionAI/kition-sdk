@@ -3,9 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::color::Color;
 use super::picture::PictureFill;
 use super::{is_false, is_true, yes};
+use kition_kdm::color::Color;
 
 /// How an area is filled. Written as an object with one member, the fill's kind:
 /// `{"none":true}`, `{"color":{…}}`, `{"gradient":{…}}`, `{"picture":{…}}`, `{"pattern":{…}}`,

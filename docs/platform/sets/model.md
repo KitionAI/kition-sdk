@@ -201,13 +201,14 @@ A kit on the KDM ships `model/schema.json`:
   "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0 }, "top": { "unit": "pt", "minimum": 0 } } }
   ```
 
-  `type` names a shared type: `kdm.AssetRef` (M30), `kdm.CommentAnchor`
-  (M23), `kdm.Link` ([`KitLinks`](links.md) LR-S1), or a type of a set the
-  kit declares (`office.Color`, `office.Fill`, ... from
+  `type` names a shared type: `kdm.AssetRef` (M30), `kdm.Color` and
+  `kdm.Tick` (M29), `kdm.CommentAnchor` (M23), `kdm.Link`
+  ([`KitLinks`](links.md) LR-S1), or a type of a set the
+  kit declares (`office.Fill`, `office.Line`, ... from
   [`KitDrawing`](drawing.md)), or a part of one, its name and one or more
   upper camel case segments (`office.Chart.Series`). `members` (since 1.1, for numeric limits)
   lists an object's members; a member also takes `type`, `unit` (`pt`,
-  `deg`, `ratio`, `ms`, `px`, `m`, M29, or a unit the schema declares in
+  `deg`, `ratio`, `ms`, `tick`, `px`, `m`, M29, or a unit the schema declares in
   `units`, below), `values` (the words of an enumerated member, M28(b); a
   word may be the empty string, a member that is `""` when it is none of the
   others, except a mark's word), `optional`, `default` and `description`. `entries` does
@@ -279,7 +280,7 @@ A kit on the KDM ships `model/schema.json`:
   any `unit` beside M29's:
 
   ```json
-  "units": { "tick": { "description": "1/254016000000 s" }, "du": { "description": "a drawing unit, the length the file's units name" } }
+  "units": { "du": { "description": "a drawing unit, the length the file's units name" }, "beat": { "description": "a beat of the music" } }
   ```
 
   A unit's name is a word of ASCII letters, digits and `_` starting with a
@@ -335,7 +336,11 @@ format page.
 - **M28** *(1.2)* Value form.
   - (a) Member names are lower camel case (`flipH`, `lineSpacing`).
   - (b) A value that is one of a fixed set of words is a lower camel case
-    string (`"moveAndSize"`, `"thickThin"`).
+    string of plain words (`"moveAndSize"`, `"thickThin"`, `"shortDot"`),
+    never a file format's abbreviation (`"sysDot"`, `"dk1"`), a label, an
+    ordinal standing for a word, or a word with underscores or hyphens. A
+    file format's spelling appears only in the code that reads and writes
+    that format.
   - (c) A value that is one of several shapes is an object told apart by a
     `kind` member naming the shape (`{"kind":"tile","sx":0.5}`), or, where
     the set that defines the type says so, by the one member that names its
@@ -348,24 +353,38 @@ format page.
   - (e) A fixed-length tuple of numbers of one meaning MAY be an array
     (`[left, top, right, bottom]`); its order is stated where it is defined.
     Anything else is an object.
-- **M29** *(1.2)* Units. A length is a number in points (1/72 inch). An angle
-  is a number in degrees, clockwise, in a space whose y axis points down. A
+- **M29** *(1.2)* Units. A name carries no unit (`duration`, not
+  `durationMs`); the unit is in the schema's `unit`. A length is a number in
+  the unit of the kit's standard file format, one unit in the whole kit:
+  points (1/72 inch, `pt`) in the Office kits (doc, sheet, slide) and the
+  print kits (pdf, layout), pixels (`px`) in vector, design, board, html,
+  photo, film, motion, note and table, metres (`m`) in scene, and the
+  drawing's own unit in cad (a unit its schema declares). A font size follows
+  the same format (points in photo too). The pixel size of a bitmap or a
+  render is pixels in every kit (`pixelWidth`, `pixelHeight`), and is not a
+  second length unit. An angle is a number in degrees, positive from the x
+  axis towards the y axis (clockwise where the y axis points down, as on a
+  slide or a page; anticlockwise where it points up, as in a drawing). A
   ratio (an opacity, a position along a gradient, a crop, the amount of a
   colour transform, a scale) is a fraction, 1 being 100%. A duration, a
-  delay or a position in time is an integer number of milliseconds; a date is
-  an ISO 8601 UTC string (`2026-12-06`, `2026-12-06T10:00:00Z`; M31's
-  `format` `date`). A colour as text is `#RRGGBB`. A kit whose domain
-  has another natural unit (the pixels of a bitmap, the metres of a 3-D
-  scene, a spreadsheet's column width in characters) uses it only
-  for the values of that domain and states it in its format page, and a
-  unit that is not one of `pt`, `deg`, `ratio`, `ms`, `px`, `m` it declares in
-  its schema's `units` (M31) so that a `unit` can name it; it MUST
-  NOT use a file format's internal units (EMU, twips, half-points, 1/60,000
-  degree, 1/1,000 percent) in a stored value, except where the set that
-  defines a value says so (`KitDrawing`'s preset geometry `adjust` values
-  are DrawingML guide values). A kit whose domain needs exact frame or sample
-  positions (film, motion) states its own time unit (a rational time, or
-  frames at a rate) in its format page in the same way.
+  delay or a position in time is an integer number of milliseconds, except
+  in film and motion, where it is `kdm.Tick`: an integer number of ticks,
+  254,016,000,000 a second (`tick`), written as a JSON integer within ±2^53
+  (about 9.85 hours); a larger value is refused, and a command's time
+  parameter also takes `{"seconds": x}`, the nearest tick. A date is an ISO
+  8601 UTC string (`2026-12-06`, `2026-12-06T10:00:00Z`; M31's `format`
+  `date`). A colour is `kdm.Color` (`{"rgb":"#RRGGBB"}`, a theme slot, a
+  process, Lab or spot colour, an index or layer colour, with `alpha` and
+  `mods`), never a bare string, an array or fractions. A value whose
+  domain has another natural unit (a spreadsheet's column width in
+  characters) uses it only for the values of that domain and states it in
+  the kit's format page, and a unit that is not one of `pt`, `deg`, `ratio`,
+  `ms`, `tick`, `px`, `m` the kit declares in its schema's `units` (M31) so
+  that a `unit` can name it; it MUST NOT use a file format's internal units
+  (EMU, twips, half-points, 1/60,000 degree, 1/1,000 percent) in a stored
+  value, except where the set that defines a value says so
+  (`KitDrawing`'s preset geometry `adjust` values are DrawingML guide
+  values).
 
   A kit converts at the boundary of an interchange format and rounds a
   stored number to the precision that format holds (for OOXML: whole EMU for

@@ -245,7 +245,7 @@ fn json_map_and_mark_values_are_described() {
     assert!(described.check_value("A", "xfrm", &json!({ "anything": true })).is_ok());
     for bad in [
         json!({ "x": { "kind": "json", "type": "office.Nope" } }),
-        json!({ "x": { "kind": "string", "type": "office.Color" } }),
+        json!({ "x": { "kind": "string", "type": "kdm.Color" } }),
         json!({ "x": { "kind": "json", "entries": { "a": { "type": "office.Fill" } } } }),
         json!({ "x": { "kind": "map", "entries": { "a": { "minimum": 0 } } } }),
         json!({ "x": { "kind": "json", "members": { "a": { "unit": "emu" } } } }),
@@ -268,7 +268,7 @@ fn marks_are_described_like_members() {
     let described = Schema::parse(&schema(json!({
         "size": { "expand": "after", "unit": "pt", "minimum": 1, "description": "The size." },
         "strike": { "expand": "after", "values": ["none", "single", "double"], "default": "none" },
-        "color": { "expand": "after", "type": "office.Color" },
+        "color": { "expand": "after", "type": "kdm.Color" },
         "bold": { "expand": "after" }
     })))
     .unwrap();
@@ -278,7 +278,7 @@ fn marks_are_described_like_members() {
     assert_eq!(marks["size"].value.description.as_deref(), Some("The size."));
     assert_eq!(marks["strike"].value.values, ["none", "single", "double"]);
     assert_eq!(marks["strike"].value.default, Some(json!("none")));
-    assert_eq!(marks["color"].value_description().value_type.as_deref(), Some("office.Color"));
+    assert_eq!(marks["color"].value_description().value_type.as_deref(), Some("kdm.Color"));
     assert!(marks["bold"].value == kition_kdm::NumberLimits::default() && !marks["bold"].is_described());
     for bad in [
         json!({ "size": { "expand": "after", "unit": "emu" } }),

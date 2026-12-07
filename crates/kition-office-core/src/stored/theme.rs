@@ -6,11 +6,11 @@ use serde::de::Error as _;
 use serde::ser::SerializeMap as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::color::{Color, SchemeSlot};
 use super::effects::Effects;
 use super::fill::Fill;
 use super::line::Line;
-use crate::model::Rgb;
+use kition_kdm::color::Rgb;
+use kition_kdm::color::{Color, SchemeSlot};
 
 /// A theme: its colours, fonts and format scheme.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -58,18 +58,18 @@ pub struct SystemColor {
 pub struct ColorScheme {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
-    pub dk1: Rgb,
-    pub lt1: Rgb,
-    pub dk2: Rgb,
-    pub lt2: Rgb,
+    pub dark1: Rgb,
+    pub light1: Rgb,
+    pub dark2: Rgb,
+    pub light2: Rgb,
     pub accent1: Rgb,
     pub accent2: Rgb,
     pub accent3: Rgb,
     pub accent4: Rgb,
     pub accent5: Rgb,
     pub accent6: Rgb,
-    pub hlink: Rgb,
-    pub fol_hlink: Rgb,
+    pub hyperlink: Rgb,
+    pub followed_hyperlink: Rgb,
 }
 
 impl Default for ColorScheme {
@@ -77,107 +77,107 @@ impl Default for ColorScheme {
     fn default() -> Self {
         ColorScheme {
             name: String::new(),
-            dk1: Rgb(0x00, 0x00, 0x00),
-            lt1: Rgb(0xFF, 0xFF, 0xFF),
-            dk2: Rgb(0x1E, 0x2B, 0x3C),
-            lt2: Rgb(0xED, 0xEB, 0xE7),
+            dark1: Rgb(0x00, 0x00, 0x00),
+            light1: Rgb(0xFF, 0xFF, 0xFF),
+            dark2: Rgb(0x1E, 0x2B, 0x3C),
+            light2: Rgb(0xED, 0xEB, 0xE7),
             accent1: Rgb(0x2E, 0x6F, 0xD8),
             accent2: Rgb(0xF2, 0x6B, 0x1D),
             accent3: Rgb(0x2E, 0xA3, 0x6F),
             accent4: Rgb(0x8A, 0x5C, 0xD8),
             accent5: Rgb(0xD8, 0x3F, 0x6B),
             accent6: Rgb(0xE3, 0xB2, 0x1C),
-            hlink: Rgb(0x2E, 0x6F, 0xD8),
-            fol_hlink: Rgb(0x7A, 0x5B, 0xA6),
+            hyperlink: Rgb(0x2E, 0x6F, 0xD8),
+            followed_hyperlink: Rgb(0x7A, 0x5B, 0xA6),
         }
     }
 }
 
 impl ColorScheme {
-    /// The colour of one of the twelve scheme slots; `None` for the mapped slots (`bg1`, `tx1`…)
-    /// and `phClr`, which [`ColorScheme::resolve`] resolves.
+    /// The colour of one of the twelve scheme slots; `None` for the mapped slots (`background1`,
+    /// `text1`…) and `placeholder`, which [`ColorScheme::resolve`] resolves.
     pub fn get(&self, slot: SchemeSlot) -> Option<Rgb> {
         Some(match slot {
-            SchemeSlot::Dk1 => self.dk1,
-            SchemeSlot::Lt1 => self.lt1,
-            SchemeSlot::Dk2 => self.dk2,
-            SchemeSlot::Lt2 => self.lt2,
+            SchemeSlot::Dark1 => self.dark1,
+            SchemeSlot::Light1 => self.light1,
+            SchemeSlot::Dark2 => self.dark2,
+            SchemeSlot::Light2 => self.light2,
             SchemeSlot::Accent1 => self.accent1,
             SchemeSlot::Accent2 => self.accent2,
             SchemeSlot::Accent3 => self.accent3,
             SchemeSlot::Accent4 => self.accent4,
             SchemeSlot::Accent5 => self.accent5,
             SchemeSlot::Accent6 => self.accent6,
-            SchemeSlot::Hlink => self.hlink,
-            SchemeSlot::FolHlink => self.fol_hlink,
-            SchemeSlot::Bg1 | SchemeSlot::Tx1 | SchemeSlot::Bg2 | SchemeSlot::Tx2 | SchemeSlot::PhClr => return None,
+            SchemeSlot::Hyperlink => self.hyperlink,
+            SchemeSlot::FollowedHyperlink => self.followed_hyperlink,
+            SchemeSlot::Background1 | SchemeSlot::Text1 | SchemeSlot::Background2 | SchemeSlot::Text2 | SchemeSlot::Placeholder => return None,
         })
     }
     /// Sets one of the twelve scheme slots; the others are ignored.
     pub fn set(&mut self, slot: SchemeSlot, c: Rgb) {
         let field = match slot {
-            SchemeSlot::Dk1 => &mut self.dk1,
-            SchemeSlot::Lt1 => &mut self.lt1,
-            SchemeSlot::Dk2 => &mut self.dk2,
-            SchemeSlot::Lt2 => &mut self.lt2,
+            SchemeSlot::Dark1 => &mut self.dark1,
+            SchemeSlot::Light1 => &mut self.light1,
+            SchemeSlot::Dark2 => &mut self.dark2,
+            SchemeSlot::Light2 => &mut self.light2,
             SchemeSlot::Accent1 => &mut self.accent1,
             SchemeSlot::Accent2 => &mut self.accent2,
             SchemeSlot::Accent3 => &mut self.accent3,
             SchemeSlot::Accent4 => &mut self.accent4,
             SchemeSlot::Accent5 => &mut self.accent5,
             SchemeSlot::Accent6 => &mut self.accent6,
-            SchemeSlot::Hlink => &mut self.hlink,
-            SchemeSlot::FolHlink => &mut self.fol_hlink,
-            SchemeSlot::Bg1 | SchemeSlot::Tx1 | SchemeSlot::Bg2 | SchemeSlot::Tx2 | SchemeSlot::PhClr => return,
+            SchemeSlot::Hyperlink => &mut self.hyperlink,
+            SchemeSlot::FollowedHyperlink => &mut self.followed_hyperlink,
+            SchemeSlot::Background1 | SchemeSlot::Text1 | SchemeSlot::Background2 | SchemeSlot::Text2 | SchemeSlot::Placeholder => return,
         };
         *field = c;
     }
-    /// The colour a slot stands for under `map`; `phClr` is `placeholder` (the colour a theme
-    /// style is applied with), accent 1 without one.
+    /// The colour a slot stands for under `map`; the slot `placeholder` is the colour
+    /// `placeholder` (the colour a theme style is applied with), accent 1 without one.
     pub fn resolve(&self, slot: SchemeSlot, map: &ColorMap, placeholder: Option<Rgb>) -> Rgb {
         let slot = match slot {
-            SchemeSlot::PhClr => return placeholder.unwrap_or(self.accent1),
+            SchemeSlot::Placeholder => return placeholder.unwrap_or(self.accent1),
             other => map.map(other),
         };
-        self.get(slot).unwrap_or(self.dk1)
+        self.get(slot).unwrap_or(self.dark1)
     }
 }
 
 /// The colour map (`p:clrMap`, `w:clrSchemeMapping`): which scheme colour each mapped slot and
 /// each scheme slot stands for. Written as the entries that differ from the default map
-/// (`bg1` → `lt1`, `tx1` → `dk1`, `bg2` → `lt2`, `tx2` → `dk2`, every other slot itself):
-/// `{"bg1":"dk1","tx1":"lt1"}` for a dark background.
+/// (`background1` → `light1`, `text1` → `dark1`, `background2` → `light2`, `text2` → `dark2`,
+/// every other slot itself): `{"background1":"dark1","text1":"light1"}` for a dark background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ColorMap {
-    pub bg1: SchemeSlot,
-    pub tx1: SchemeSlot,
-    pub bg2: SchemeSlot,
-    pub tx2: SchemeSlot,
+    pub background1: SchemeSlot,
+    pub text1: SchemeSlot,
+    pub background2: SchemeSlot,
+    pub text2: SchemeSlot,
     pub accent1: SchemeSlot,
     pub accent2: SchemeSlot,
     pub accent3: SchemeSlot,
     pub accent4: SchemeSlot,
     pub accent5: SchemeSlot,
     pub accent6: SchemeSlot,
-    pub hlink: SchemeSlot,
-    pub fol_hlink: SchemeSlot,
+    pub hyperlink: SchemeSlot,
+    pub followed_hyperlink: SchemeSlot,
 }
 
 impl Default for ColorMap {
     fn default() -> Self {
         ColorMap {
-            bg1: SchemeSlot::Lt1,
-            tx1: SchemeSlot::Dk1,
-            bg2: SchemeSlot::Lt2,
-            tx2: SchemeSlot::Dk2,
+            background1: SchemeSlot::Light1,
+            text1: SchemeSlot::Dark1,
+            background2: SchemeSlot::Light2,
+            text2: SchemeSlot::Dark2,
             accent1: SchemeSlot::Accent1,
             accent2: SchemeSlot::Accent2,
             accent3: SchemeSlot::Accent3,
             accent4: SchemeSlot::Accent4,
             accent5: SchemeSlot::Accent5,
             accent6: SchemeSlot::Accent6,
-            hlink: SchemeSlot::Hlink,
-            fol_hlink: SchemeSlot::FolHlink,
+            hyperlink: SchemeSlot::Hyperlink,
+            followed_hyperlink: SchemeSlot::FollowedHyperlink,
         }
     }
 }
@@ -186,40 +186,40 @@ impl ColorMap {
     /// The map's entries: the slot mapped, and what it maps to.
     pub fn entries(&self) -> [(SchemeSlot, SchemeSlot); 12] {
         [
-            (SchemeSlot::Bg1, self.bg1),
-            (SchemeSlot::Tx1, self.tx1),
-            (SchemeSlot::Bg2, self.bg2),
-            (SchemeSlot::Tx2, self.tx2),
+            (SchemeSlot::Background1, self.background1),
+            (SchemeSlot::Text1, self.text1),
+            (SchemeSlot::Background2, self.background2),
+            (SchemeSlot::Text2, self.text2),
             (SchemeSlot::Accent1, self.accent1),
             (SchemeSlot::Accent2, self.accent2),
             (SchemeSlot::Accent3, self.accent3),
             (SchemeSlot::Accent4, self.accent4),
             (SchemeSlot::Accent5, self.accent5),
             (SchemeSlot::Accent6, self.accent6),
-            (SchemeSlot::Hlink, self.hlink),
-            (SchemeSlot::FolHlink, self.fol_hlink),
+            (SchemeSlot::Hyperlink, self.hyperlink),
+            (SchemeSlot::FollowedHyperlink, self.followed_hyperlink),
         ]
     }
 
     fn entry_mut(&mut self, slot: SchemeSlot) -> Option<&mut SchemeSlot> {
         Some(match slot {
-            SchemeSlot::Bg1 => &mut self.bg1,
-            SchemeSlot::Tx1 => &mut self.tx1,
-            SchemeSlot::Bg2 => &mut self.bg2,
-            SchemeSlot::Tx2 => &mut self.tx2,
+            SchemeSlot::Background1 => &mut self.background1,
+            SchemeSlot::Text1 => &mut self.text1,
+            SchemeSlot::Background2 => &mut self.background2,
+            SchemeSlot::Text2 => &mut self.text2,
             SchemeSlot::Accent1 => &mut self.accent1,
             SchemeSlot::Accent2 => &mut self.accent2,
             SchemeSlot::Accent3 => &mut self.accent3,
             SchemeSlot::Accent4 => &mut self.accent4,
             SchemeSlot::Accent5 => &mut self.accent5,
             SchemeSlot::Accent6 => &mut self.accent6,
-            SchemeSlot::Hlink => &mut self.hlink,
-            SchemeSlot::FolHlink => &mut self.fol_hlink,
-            SchemeSlot::Dk1 | SchemeSlot::Lt1 | SchemeSlot::Dk2 | SchemeSlot::Lt2 | SchemeSlot::PhClr => return None,
+            SchemeSlot::Hyperlink => &mut self.hyperlink,
+            SchemeSlot::FollowedHyperlink => &mut self.followed_hyperlink,
+            SchemeSlot::Dark1 | SchemeSlot::Light1 | SchemeSlot::Dark2 | SchemeSlot::Light2 | SchemeSlot::Placeholder => return None,
         })
     }
 
-    /// The scheme slot `slot` stands for (`dk1` … `folHlink`, and `phClr` as itself).
+    /// The scheme slot `slot` stands for (`dark1` … `followedHyperlink`, and `placeholder` as itself).
     pub fn map(&self, slot: SchemeSlot) -> SchemeSlot {
         self.entries().into_iter().find(|(from, _)| *from == slot).map_or(slot, |(_, to)| to)
     }
@@ -265,25 +265,25 @@ pub struct FontScheme {
     pub minor: FontSet,
 }
 
-/// One set of theme fonts: Latin, East Asian (`ea`), complex script (`cs`), and per-script
-/// fonts, in the theme's order. Empty names are left out.
+/// One set of theme fonts: Latin, East Asian, complex script, and per-script fonts, in the
+/// theme's order. Empty names are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FontSet {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub latin: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    pub ea: String,
+    pub east_asian: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    pub cs: String,
+    pub complex_script: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<ScriptFont>,
 }
 
 impl FontSet {
-    /// The typeface the theme gives `script` (`"Arab"`), if any.
+    /// The font family the theme gives `script` (`"Arab"`), if any.
     pub fn script(&self, script: &str) -> Option<&str> {
-        self.scripts.iter().find(|f| f.script.eq_ignore_ascii_case(script) && !f.typeface.is_empty()).map(|f| f.typeface.as_str())
+        self.scripts.iter().find(|f| f.script.eq_ignore_ascii_case(script) && !f.font_family.is_empty()).map(|f| f.font_family.as_str())
     }
 }
 
@@ -292,7 +292,7 @@ impl FontSet {
 #[serde(rename_all = "camelCase")]
 pub struct ScriptFont {
     pub script: String,
-    pub typeface: String,
+    pub font_family: String,
 }
 
 /// The theme's style matrix: three fills, lines and effects (subtle, moderate, intense; style
@@ -331,7 +331,7 @@ pub struct ShapeStyle {
 }
 
 /// An entry of the style matrix (`idx`: 0 none, 1 to 3, or 1001 to 1003 for background fills)
-/// applied with `color` as its `phClr`.
+/// applied with `color` as its `placeholder` colour.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StyleRef {

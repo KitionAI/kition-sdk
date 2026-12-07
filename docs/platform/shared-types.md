@@ -17,6 +17,62 @@ Bytes the document names but does not hold: a picture, a clip, a font, a kept pa
 | `name` | string |  |  | The name the bytes had where they were added. |
 | `size` | integer (≥ 0) |  |  | The number of bytes. |
 
+## kdm.Color
+
+A colour: a base, its opacity and its transforms (KitModel M29, KitDrawing DR7). It has exactly one base member; every kit stores its colours as this type.
+
+Value: object that is one of `auto`, `byBlock`, `byLayer`, `cmyk`, `index`, `lab`, `preset`, `rgb`, `spot`, `system`, `theme`.
+
+Told apart by the one member it holds:
+
+- `auto`: `auto`: `true`
+- `byBlock`: `byBlock`: `true`
+- `byLayer`: `byLayer`: `true`
+- `cmyk`: `alpha`: number (≥ 0, ≤ 1) (optional); `cmyk`: [number (≥ 0, ≤ 1), number (≥ 0, ≤ 1), number (≥ 0, ≤ 1), number (≥ 0, ≤ 1)]; `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
+- `index`: `alpha`: number (≥ 0, ≤ 1) (optional); `index`: integer (≥ 1, ≤ 255); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
+- `lab`: `alpha`: number (≥ 0, ≤ 1) (optional); `lab`: [number (≥ 0, ≤ 100), number (≥ -128, ≤ 127), number (≥ -128, ≤ 127)]; `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
+- `preset`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `preset`: string
+- `rgb`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `rgb`: `#RRGGBB`
+- `spot`: `alpha`: number (≥ 0, ≤ 1) (optional); `fallback`: [`kdm.Color`](#kdmcolor); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `spot`: a string, not empty
+- `system`: `alpha`: number (≥ 0, ≤ 1) (optional); `last`: `#RRGGBB`; `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `system`: string
+- `theme`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `theme`: one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more
+
+## kdm.Color.Mod
+
+One colour transform, `[name, amount]` or `[name]`, told apart by its name: a ratio as a fraction (`["lumMod", 0.75]`), `hue` and `hueOff` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.
+
+Value: array that is one of `alphaMod`, `alphaOff`, `blue`, `blueMod`, `blueOff`, `comp`, `gamma`, `gray`, `green`, `greenMod`, `greenOff`, `hue` and 15 more.
+
+Told apart by the first item:
+
+- `alphaMod`: [`"alphaMod"`, number (≥ 0, ≤ 10)]
+- `alphaOff`: [`"alphaOff"`, number (≥ -1, ≤ 1)]
+- `blue`: [`"blue"`, number (≥ 0, ≤ 1)]
+- `blueMod`: [`"blueMod"`, number (≥ 0, ≤ 10)]
+- `blueOff`: [`"blueOff"`, number (≥ -1, ≤ 1)]
+- `comp`: [`"comp"`]
+- `gamma`: [`"gamma"`]
+- `gray`: [`"gray"`]
+- `green`: [`"green"`, number (≥ 0, ≤ 1)]
+- `greenMod`: [`"greenMod"`, number (≥ 0, ≤ 10)]
+- `greenOff`: [`"greenOff"`, number (≥ -1, ≤ 1)]
+- `hue`: [`"hue"`, number (≥ 0, ≤ 360)]
+- `hueMod`: [`"hueMod"`, number (≥ 0, ≤ 10)]
+- `hueOff`: [`"hueOff"`, number (≥ -360, ≤ 360)]
+- `inv`: [`"inv"`]
+- `invGamma`: [`"invGamma"`]
+- `lum`: [`"lum"`, number (≥ 0, ≤ 1)]
+- `lumMod`: [`"lumMod"`, number (≥ 0, ≤ 10)]
+- `lumOff`: [`"lumOff"`, number (≥ -1, ≤ 1)]
+- `red`: [`"red"`, number (≥ 0, ≤ 1)]
+- `redMod`: [`"redMod"`, number (≥ 0, ≤ 10)]
+- `redOff`: [`"redOff"`, number (≥ -1, ≤ 1)]
+- `sat`: [`"sat"`, number (≥ 0, ≤ 1)]
+- `satMod`: [`"satMod"`, number (≥ 0, ≤ 10)]
+- `satOff`: [`"satOff"`, number (≥ -1, ≤ 1)]
+- `shade`: [`"shade"`, number (≥ 0, ≤ 1)]
+- `tint`: [`"tint"`, number (≥ 0, ≤ 1)]
+
 ## kdm.CommentAnchor
 
 Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.
@@ -41,6 +97,12 @@ A stored link to another document or a web address (KitLinks LR-S1).
 | `target` | object: `docId`, `name`, `path`, `url` |  | required | What the link names: a path, a name, a document id, a web address. |
 | `view` | object |  |  | What part of the target is shown, in the target kit's terms (`{"slide": "s-3"}`). |
 
+## kdm.Tick
+
+A time or a duration in ticks, 254,016,000,000 a second, written as a JSON integer within ±2^53 (about 9.85 hours). A command may also take `{"seconds": x}`.
+
+Value: integer (≥ -9007199254740992, ≤ 9007199254740992).
+
 ## office.Chart
 
 A chart (section 10.9): its data inline or as references into a workbook.
@@ -55,7 +117,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `categoryFormat` | string |  |  | The number format of numeric categories. |
 | `chartArea` | [`office.Chart.Area`](#officechartarea) |  |  |  |
 | `colorScheme` | [`office.Theme.ColorScheme`](#officethemecolorscheme) |  |  | The colours a theme override gives the chart. |
-| `dataLabelPosition` | one of `bestFit`, `b`, `ctr`, `inBase`, `inEnd`, `l`, `outEnd`, `r`, `t` |  |  |  |
+| `dataLabelPosition` | one of `bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top` |  |  |  |
 | `dataLabels` | boolean |  | `false` | The data labels show the values; always written. |
 | `dataTable` | [`office.Chart.DataTable`](#officechartdatatable) |  |  |  |
 | `dropLines` | [`office.Line`](#officeline) |  |  |  |
@@ -104,7 +166,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `effects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `layout` | [`office.Chart.Layout`](#officechartlayout) |  |  |  |
-| `line` | [`office.Line`](#officeline) |  |  |  |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 
 ## office.Chart.Axis
 
@@ -120,7 +182,6 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `labelOffset` | number | fraction |  |  |
 | `labelPosition` | one of `nextTo`, `low`, `high`, `none` |  |  |  |
 | `labelSkip` | integer (≥ 0, ≤ 4294967295) |  |  |  |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `logBase` | number |  |  |  |
 | `major` | number |  |  |  |
 | `majorGridlines` | [`office.Line`](#officeline) |  |  |  |
@@ -133,6 +194,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `numberFormat` | string |  |  |  |
 | `position` | one of `bottom`, `left`, `right`, `top` |  | `"bottom"` |  |
 | `reversed` | boolean |  | `false` | The axis runs from its maximum. |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `title` | string |  |  |  |
 | `titleFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
@@ -161,7 +223,7 @@ Also has every member of [`office.Chart.LabelFormat`](#officechartlabelformat).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `position` | one of `bestFit`, `b`, `ctr`, `inBase`, `inEnd`, `l`, `outEnd`, `r`, `t` |  |  |  |
+| `position` | one of `bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top` |  |  |  |
 | `value` | boolean |  | `false` | The labels show the value. |
 
 ## office.Chart.DataPoint
@@ -175,12 +237,12 @@ A point with its own look.
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `index` | integer (≥ 0) |  | `0` |  |
 | `invertIfNegative` | boolean |  |  |  |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `marker` | string |  |  | A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`. |
 | `markerEffects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `markerFill` | [`office.Fill`](#officefill) |  |  |  |
-| `markerLine` | [`office.Line`](#officeline) |  |  |  |
 | `markerSize` | number | points |  |  |
+| `markerStroke` | [`office.Line`](#officeline) |  |  |  |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 
 ## office.Chart.DataTable
 
@@ -188,8 +250,8 @@ A point with its own look.
 | --- | --- | --- | --- | --- |
 | `horizontal` | boolean |  | `false` | Horizontal borders. |
 | `keys` | boolean |  | `false` | Legend keys. |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `outline` | boolean |  | `false` | An outline. |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `vertical` | boolean |  | `false` | Vertical borders. |
 
@@ -200,8 +262,8 @@ A point with its own look.
 | `effects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `layout` | [`office.Chart.Layout`](#officechartlayout) |  |  |  |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `overlay` | boolean |  | `false` | The element overlays the plot area. |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 
 ## office.Chart.ErrorBars
@@ -210,10 +272,10 @@ A point with its own look.
 | --- | --- | --- | --- | --- |
 | `barType` | one of `both`, `plus`, `minus` |  | `"both"` |  |
 | `kind` | string |  | `""` | `fixedVal`, `percentage` (5 is 5%), `stdDev`, `stdErr` or `cust`. |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `minus` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | Custom amounts below. |
 | `noEndCap` | boolean |  | `false` | The bars have no end caps. |
 | `plus` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | Custom amounts above. |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 | `value` | number |  |  |  |
 
 ## office.Chart.Kept
@@ -239,12 +301,12 @@ Value: one of `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `layout` | [`office.Chart.Layout`](#officechartlayout) |  |  |  |
 | `legendKey` | boolean |  | `false` | The labels show the legend key. |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `numberFormat` | string |  |  |  |
 | `percent` | boolean |  | `false` | The labels show the percentage. |
 | `points` | array of [`office.Chart.PointLabels`](#officechartpointlabels) |  |  | Labels of single points. |
 | `separator` | string |  |  |  |
 | `series` | boolean |  | `false` | The labels show the series name. |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 
 ## office.Chart.Layout
@@ -253,9 +315,9 @@ A manual layout, in fractions of the chart's size.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `h` | number | fraction |  |  |
+| `height` | number | fraction |  |  |
 | `inner` | boolean |  | `false` | The layout is the plot area's inner box. |
-| `w` | number | fraction |  |  |
+| `width` | number | fraction |  |  |
 | `x` | number | fraction |  |  |
 | `xEdge` | boolean |  | `false` | `x` is the left edge, not a factor. |
 | `y` | number | fraction |  |  |
@@ -290,13 +352,12 @@ A series: its data, its paint (at most one of `color` and `fill`) and its look.
 | `invertIfNegative` | boolean |  | `false` | A negative bar is drawn inverted. |
 | `kind` | [`office.Chart.Kind`](#officechartkind) |  |  | Its own type in a combination. |
 | `labels` | [`office.Chart.DataLabels`](#officechartdatalabels) |  |  |  |
-| `line` | [`office.Line.Pen`](#officelinepen) |  |  | The rest of its pen. |
 | `lineWidth` | number | points |  | Its line's or outline's width. |
 | `marker` | string |  |  | A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`. |
 | `markerEffects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `markerFill` | [`office.Fill`](#officefill) |  |  |  |
-| `markerLine` | [`office.Line`](#officeline) |  |  |  |
 | `markerSize` | number | points |  |  |
+| `markerStroke` | [`office.Line`](#officeline) |  |  |  |
 | `moreErrorBars` | array of [`office.Chart.ErrorBars`](#officecharterrorbars) |  |  |  |
 | `moreTrendlines` | array of [`office.Chart.Trendline`](#officecharttrendline) |  |  |  |
 | `moreXErrorBars` | array of [`office.Chart.ErrorBars`](#officecharterrorbars) |  |  |  |
@@ -306,6 +367,7 @@ A series: its data, its paint (at most one of `color` and `fill`) and its look.
 | `secondary` | boolean |  | `false` | On the secondary value axis. |
 | `sizes` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | A bubble series' sizes. |
 | `smooth` | boolean |  | `false` | The line is smoothed. |
+| `stroke` | [`office.Line.Pen`](#officelinepen) |  |  | The rest of its pen. |
 | `totals` | array of integer (≥ 0) |  |  | A waterfall's total points. |
 | `trendline` | [`office.Chart.Trendline`](#officecharttrendline) |  |  |  |
 | `values` | [`office.Chart.Numbers`](#officechartnumbers) |  | `[]` | One value per category; always written. |
@@ -315,7 +377,7 @@ A series: its data, its paint (at most one of `color` and `fill`) and its look.
 Told apart by the one member it holds:
 
 - none of them: no further members
-- `color`: `color`: [`office.Color`](#officecolor)
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
 - `fill`: `fill`: [`office.Fill.Other`](#officefillother)
 
 ## office.Chart.Text
@@ -337,78 +399,28 @@ Also has every member of [`office.RunProps`](#officerunprops).
 | `forward` | number |  |  |  |
 | `intercept` | number |  |  |  |
 | `kind` | string |  | `""` | `linear`, `exp`, `log`, `poly`, `power` or `movingAvg`. |
-| `line` | [`office.Line`](#officeline) |  |  |  |
 | `name` | string |  |  |  |
 | `order` | integer (≥ 0, ≤ 4294967295) |  |  |  |
 | `period` | integer (≥ 0, ≤ 4294967295) |  |  |  |
+| `stroke` | [`office.Line`](#officeline) |  |  |  |
 
 ## office.Chart.UpDownBars
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `down` | [`office.Fill`](#officefill) |  |  |  |
-| `downLine` | [`office.Line`](#officeline) |  |  |  |
+| `downStroke` | [`office.Line`](#officeline) |  |  |  |
 | `gapWidth` | number | fraction |  |  |
 | `up` | [`office.Fill`](#officefill) |  |  |  |
-| `upLine` | [`office.Line`](#officeline) |  |  |  |
+| `upStroke` | [`office.Line`](#officeline) |  |  |  |
 
 ## office.Chart.View3d
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `depth` | number | fraction |  | The depth, a fraction of the width. |
-| `rotX` | number | degrees | `0` |  |
-| `rotY` | number | degrees | `0` |  |
-
-## office.Color
-
-A colour: a base, its opacity and its transforms (KitDrawing DR7, section 10.1). It has exactly one base member.
-
-Value: object that is one of `auto`, `preset`, `rgb`, `system`, `theme`.
-
-Told apart by the one member it holds:
-
-- `auto`: `auto`: `true`
-- `preset`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`office.Color.Mod`](#officecolormod) (optional); `preset`: string
-- `rgb`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`office.Color.Mod`](#officecolormod) (optional); `rgb`: `#RRGGBB`
-- `system`: `alpha`: number (≥ 0, ≤ 1) (optional); `last`: `#RRGGBB`; `mods`: array of [`office.Color.Mod`](#officecolormod) (optional); `system`: string
-- `theme`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`office.Color.Mod`](#officecolormod) (optional); `theme`: one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more
-
-## office.Color.Mod
-
-One colour transform, `[name, amount]` or `[name]`, told apart by its name: a ratio as a fraction (`["lumMod", 0.75]`), `hue` and `hueOff` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.
-
-Value: array that is one of `alphaMod`, `alphaOff`, `blue`, `blueMod`, `blueOff`, `comp`, `gamma`, `gray`, `green`, `greenMod`, `greenOff`, `hue` and 15 more.
-
-Told apart by the first item:
-
-- `alphaMod`: [`"alphaMod"`, number (≥ 0, ≤ 10)]
-- `alphaOff`: [`"alphaOff"`, number (≥ -1, ≤ 1)]
-- `blue`: [`"blue"`, number (≥ 0, ≤ 1)]
-- `blueMod`: [`"blueMod"`, number (≥ 0, ≤ 10)]
-- `blueOff`: [`"blueOff"`, number (≥ -1, ≤ 1)]
-- `comp`: [`"comp"`]
-- `gamma`: [`"gamma"`]
-- `gray`: [`"gray"`]
-- `green`: [`"green"`, number (≥ 0, ≤ 1)]
-- `greenMod`: [`"greenMod"`, number (≥ 0, ≤ 10)]
-- `greenOff`: [`"greenOff"`, number (≥ -1, ≤ 1)]
-- `hue`: [`"hue"`, number (≥ 0, ≤ 360)]
-- `hueMod`: [`"hueMod"`, number (≥ 0, ≤ 10)]
-- `hueOff`: [`"hueOff"`, number (≥ -360, ≤ 360)]
-- `inv`: [`"inv"`]
-- `invGamma`: [`"invGamma"`]
-- `lum`: [`"lum"`, number (≥ 0, ≤ 1)]
-- `lumMod`: [`"lumMod"`, number (≥ 0, ≤ 10)]
-- `lumOff`: [`"lumOff"`, number (≥ -1, ≤ 1)]
-- `red`: [`"red"`, number (≥ 0, ≤ 1)]
-- `redMod`: [`"redMod"`, number (≥ 0, ≤ 10)]
-- `redOff`: [`"redOff"`, number (≥ -1, ≤ 1)]
-- `sat`: [`"sat"`, number (≥ 0, ≤ 1)]
-- `satMod`: [`"satMod"`, number (≥ 0, ≤ 10)]
-- `satOff`: [`"satOff"`, number (≥ -1, ≤ 1)]
-- `shade`: [`"shade"`, number (≥ 0, ≤ 1)]
-- `tint`: [`"tint"`, number (≥ 0, ≤ 1)]
+| `rotationX` | number | degrees | `0` |  |
+| `rotationY` | number | degrees | `0` |  |
 
 ## office.ColorMap
 
@@ -416,18 +428,18 @@ Which scheme colour each mapped slot stands for, as the entries that differ from
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `accent1` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `accent2` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `accent3` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `accent4` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `accent5` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `accent6` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `bg1` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `bg2` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `folHlink` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `hlink` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `tx1` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
-| `tx2` | one of `dk1`, `lt1`, `dk2`, `lt2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hlink`, `folHlink` and 5 more |  |  |  |
+| `accent1` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `accent2` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `accent3` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `accent4` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `accent5` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `accent6` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `background1` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `background2` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `followedHyperlink` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `hyperlink` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `text1` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
+| `text2` | one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more |  |  |  |
 
 ## office.Crop
 
@@ -477,7 +489,7 @@ Value: object that is one of `background`, `color`, `gradient`, `group`, `none`,
 Told apart by the one member it holds:
 
 - `background`: `background`: `true`
-- `color`: `color`: [`office.Color`](#officecolor)
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
 - `gradient`: `gradient`: [`office.Gradient`](#officegradient)
 - `group`: `group`: `true`
 - `none`: `none`: `true`
@@ -503,8 +515,8 @@ Told apart by the one member it holds:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `bg` | [`office.Color`](#officecolor) |  | required | The background colour. |
-| `fg` | [`office.Color`](#officecolor) |  | required | The foreground colour. |
+| `bg` | [`kdm.Color`](#kdmcolor) |  | required | The background colour. |
+| `fg` | [`kdm.Color`](#kdmcolor) |  | required | The foreground colour. |
 | `preset` | string |  | required | A DrawingML pattern name (`dkDnDiag`). |
 
 ## office.Geom
@@ -524,16 +536,16 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `d` | string |  | `""` | SVG path data (`M`, `L`, `C`, `Q`, `Z`, absolute). |
 | `filled` | boolean |  | `false` | The path is filled. |
-| `h` | number |  | `0` | The height of the path's coordinate space. |
+| `height` | number |  | `0` | The height of the path's coordinate space. |
 | `shade` | one of `lighten`, `lightenLess`, `darken`, `darkenLess` |  |  | How a filled path shades the fill. |
 | `stroked` | boolean |  | `false` | The path is stroked. |
-| `w` | number |  | `0` | The width of the path's coordinate space. |
+| `width` | number |  | `0` | The width of the path's coordinate space. |
 
 ## office.Glow
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `color` | [`office.Color`](#officecolor) |  | required |  |
+| `color` | [`kdm.Color`](#kdmcolor) |  | required |  |
 | `size` | number | points | required | The glow's radius. |
 
 ## office.Gradient
@@ -577,7 +589,7 @@ One ink stroke (section 7).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `color` | [`office.Color`](#officecolor) |  |  | Left out: the stroke has no colour of its own. |
+| `color` | [`kdm.Color`](#kdmcolor) |  |  | Left out: the stroke has no colour of its own. |
 | `points` | array of [number, number, number] |  | `[]` | `[x, y, pressure]`, in the kit's coordinates. |
 | `tool` | one of `pen`, `pencil`, `highlighter` |  | `"pen"` |  |
 | `width` | number | points | `0` |  |
@@ -594,14 +606,14 @@ A stroke (section 10.3): at most one of `none`, `color` and `fill`, and the pen.
 | `head` | [`office.Line.End`](#officelineend) |  |  | The line end at the start. |
 | `join` | one of `round`, `bevel`, `miter` |  |  |  |
 | `miterLimit` | number |  |  |  |
-| `penAlign` | one of `ctr`, `in` |  |  | Where the pen sits on the outline. |
+| `penAlign` | one of `center`, `inside` |  |  | Where the pen sits on the outline: centred on it or inside it. |
 | `tail` | [`office.Line.End`](#officelineend) |  |  | The line end at the end. |
 | `width` | number | points |  | The stroke width. |
 
 Told apart by the one member it holds:
 
 - none of them: no further members
-- `color`: `color`: [`office.Color`](#officecolor)
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
 - `fill`: `fill`: [`office.Line.Fill`](#officelinefill)
 - `none`: `none`: `true`
 
@@ -609,15 +621,15 @@ Told apart by the one member it holds:
 
 A preset dash, or custom `[dash, space]` pairs in multiples of the line width.
 
-Value: one of `solid`, `dot`, `dash`, `lgDash`, `dashDot`, `lgDashDot`, `lgDashDotDot`, `sysDash`, `sysDot`, `sysDashDot`, `sysDashDotDot`, or array of [number, number].
+Value: one of `solid`, `dot`, `dash`, `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`, `shortDot`, `shortDashDot`, `shortDashDotDot`, or array of [number, number].
 
 ## office.Line.End
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `kind` | one of `none`, `triangle`, `stealth`, `diamond`, `oval`, `arrow` |  | required |  |
-| `len` | one of `sm`, `med`, `lg` |  | `"med"` | The end's length. |
-| `w` | one of `sm`, `med`, `lg` |  | `"med"` | The end's width. |
+| `length` | one of `small`, `medium`, `large` |  | `"medium"` | The end's length, relative to the line. |
+| `width` | one of `small`, `medium`, `large` |  | `"medium"` | The end's width, relative to the line. |
 
 ## office.Line.Fill
 
@@ -645,19 +657,19 @@ A line without `width`: a chart series' pen, whose width is the series' `lineWid
 | `head` | [`office.Line.End`](#officelineend) |  |  | The line end at the start. |
 | `join` | one of `round`, `bevel`, `miter` |  |  |  |
 | `miterLimit` | number |  |  |  |
-| `penAlign` | one of `ctr`, `in` |  |  | Where the pen sits on the outline. |
+| `penAlign` | one of `center`, `inside` |  |  | Where the pen sits on the outline: centred on it or inside it. |
 | `tail` | [`office.Line.End`](#officelineend) |  |  | The line end at the end. |
 
 Told apart by the one member it holds:
 
 - none of them: no further members
-- `color`: `color`: [`office.Color`](#officecolor)
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
 - `fill`: `fill`: [`office.Line.Fill`](#officelinefill)
 - `none`: `none`: `true`
 
 ## office.Math
 
-An equation (section 9): its nodes, tagged by `t`.
+An equation (section 9): its nodes, tagged by `kind`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -668,17 +680,17 @@ An equation (section 9): its nodes, tagged by `t`.
 
 ## office.Math.Node
 
-Value: object tagged by `t`: `acc`, `bar`, `borderBox`, `boxed`, `delim`, `eqArr`, `frac`, `func`, `groupChr`, `lim`, `matrix`, `nary` and 4 more.
+Value: object tagged by `kind`: `acc`, `bar`, `borderBox`, `boxed`, `delim`, `eqArr`, `frac`, `func`, `groupChr`, `lim`, `matrix`, `nary` and 4 more.
 
-Told apart by `t`:
+Told apart by `kind`:
 
 - `acc`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode)
 - `bar`: `e`: array of [`office.Math.Node`](#officemathnode); `top`: boolean
-- `borderBox`: `e`: array of [`office.Math.Node`](#officemathnode); `hide`: [boolean, boolean, boolean, boolean] (optional); `strike`: [boolean, boolean, boolean, boolean] (optional)
+- `borderBox`: `e`: array of [`office.Math.Node`](#officemathnode); `hide`: [boolean, boolean, boolean, boolean] (optional); `strikethrough`: [boolean, boolean, boolean, boolean] (optional)
 - `boxed`: `e`: array of [`office.Math.Node`](#officemathnode)
 - `delim`: `beg`: one character (optional); `elems`: array of array of [`office.Math.Node`](#officemathnode); `end`: one character (optional); `grow`: boolean (optional); `sep`: one character (optional); `shpMatch`: boolean (optional)
 - `eqArr`: `rows`: array of array of [`office.Math.Node`](#officemathnode)
-- `frac`: `den`: array of [`office.Math.Node`](#officemathnode); `kind`: one of `bar`, `skewed`, `linear`, `noBar` (optional); `num`: array of [`office.Math.Node`](#officemathnode)
+- `frac`: `den`: array of [`office.Math.Node`](#officemathnode); `form`: one of `bar`, `skewed`, `linear`, `noBar` (optional); `num`: array of [`office.Math.Node`](#officemathnode)
 - `func`: `e`: array of [`office.Math.Node`](#officemathnode); `name`: array of [`office.Math.Node`](#officemathnode)
 - `groupChr`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `top`: boolean
 - `lim`: `e`: array of [`office.Math.Node`](#officemathnode); `lim`: array of [`office.Math.Node`](#officemathnode); `upper`: boolean
@@ -686,8 +698,8 @@ Told apart by `t`:
 - `nary`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `grow`: boolean (optional); `limLoc`: one of `undOvr`, `subSup` (optional); `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `subHide`: boolean (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional); `supHide`: boolean (optional)
 - `phant`: `e`: array of [`office.Math.Node`](#officemathnode); `show`: boolean (optional); `zeroAsc`: boolean (optional); `zeroDesc`: boolean (optional); `zeroWid`: boolean (optional)
 - `rad`: `deg`: array of [`office.Math.Node`](#officemathnode) (optional); `degHide`: boolean (optional); `e`: array of [`office.Math.Node`](#officemathnode)
-- `run`: `brk`: integer (≥ 0, ≤ 255) (optional); `color`: `#RRGGBB` (optional); `font`: string (optional); `lit`: boolean (optional); `nor`: boolean (optional); `scr`: one of `roman`, `script`, `fraktur`, `doubleStruck`, `sansSerif`, `monospace` (optional); `size`: number (optional); `sty`: one of `plain`, `bold`, `italic`, `boldItalic` (optional); `text`: string
-- `script`: `base`: array of [`office.Math.Node`](#officemathnode); `kind`: one of `sup`, `sub`, `subSup`, `pre`; `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional)
+- `run`: `brk`: integer (≥ 0, ≤ 255) (optional); `color`: `#RRGGBB` (optional); `fontFamily`: string (optional); `fontSize`: number (optional); `lit`: boolean (optional); `nor`: boolean (optional); `scr`: one of `roman`, `script`, `fraktur`, `doubleStruck`, `sansSerif`, `monospace` (optional); `sty`: one of `plain`, `bold`, `italic`, `boldItalic` (optional); `text`: string
+- `script`: `base`: array of [`office.Math.Node`](#officemathnode); `form`: one of `sup`, `sub`, `subSup`, `pre`; `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional)
 
 ## office.Paragraph
 
@@ -718,14 +730,14 @@ Paragraph properties, each inherited when left out.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `align` | one of `left`, `center`, `right`, `justify`, `justLow`, `distributed` |  |  |  |
+| `align` | one of `left`, `center`, `right`, `justify`, `justifyLow`, `distributed` |  |  |  |
 | `bullet` | [`office.Paragraph.Bullet`](#officeparagraphbullet) |  |  |  |
-| `bulletColor` | [`office.Color`](#officecolor) |  |  | Left out: the text's. |
-| `bulletFont` | string |  |  | Left out: the text's. |
-| `bulletSize` | number | fraction |  | A fraction of the text's size; left out: the text's. |
+| `bulletColor` | [`kdm.Color`](#kdmcolor) |  |  | Left out: the text's. |
+| `bulletFontFamily` | string |  |  | Left out: the text's. |
+| `bulletSize` | number | fraction |  | A fraction of the text's font size; left out: the text's. |
 | `defaultTab` | number | points |  | The distance between default stops. |
 | `eastAsianLineBreak` | boolean |  |  |  |
-| `fontAlign` | string |  |  | How characters of different sizes line up: `auto`, `t`, `ctr`, `base`, `b`. |
+| `fontAlign` | one of `auto`, `top`, `center`, `baseline`, `bottom` |  |  | How characters of different sizes line up. |
 | `hangingPunct` | boolean |  |  |  |
 | `indent` | number | points |  | The first line's indent from the left margin (negative: hanging). |
 | `latinLineBreak` | boolean |  |  |  |
@@ -803,7 +815,7 @@ Value: object tagged by `kind`: `stretch`, `tile`.
 Told apart by `kind`:
 
 - `stretch`: `fillRect`: [number, number, number, number] (optional)
-- `tile`: `align`: one of `tl`, `t`, `tr`, `l`, `ctr`, `r`, `bl`, `b`, `br` (optional); `flip`: one of `none`, `x`, `y`, `xy` (optional); `sx`: number (optional); `sy`: number (optional); `tx`: number (optional); `ty`: number (optional)
+- `tile`: `align`: one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` (optional); `flip`: one of `none`, `horizontal`, `vertical`, `both` (optional); `sx`: number (optional); `sy`: number (optional); `tx`: number (optional); `ty`: number (optional)
 
 ## office.PictureAdjust
 
@@ -811,13 +823,13 @@ A picture's corrections (section 10.7); every member at its default leaves the p
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `alpha` | number | fraction | `1` | The picture's opacity. |
 | `biLevel` | number |  |  | Black and white at this luminance threshold, 0 to 1. |
 | `brightness` | number |  | `0` | -1 to 1. |
 | `clearColor` | `#RRGGBB` |  |  | The colour made transparent. |
 | `contrast` | number |  | `0` | -1 to 1. |
-| `duotone` | [[`office.Color`](#officecolor), [`office.Color`](#officecolor)] |  |  | Recoloured between a dark and a light colour. |
+| `duotone` | [[`kdm.Color`](#kdmcolor), [`kdm.Color`](#kdmcolor)] |  |  | Recoloured between a dark and a light colour. |
 | `grayscale` | boolean |  | `false` | Grey scale. |
+| `opacity` | number | fraction | `1` | The picture's opacity. |
 | `saturation` | number |  |  | 0 to 4; 1 keeps the colours. |
 | `sharpen` | number |  | `0` | Soften (negative) or sharpen, -1 to 1. |
 
@@ -825,7 +837,7 @@ A picture's corrections (section 10.7); every member at its default leaves the p
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `align` | one of `tl`, `t`, `tr`, `l`, `ctr`, `r`, `bl`, `b`, `br` |  | `"bl"` | The point it is scaled and skewed from. |
+| `align` | one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` |  | `"bottomLeft"` | The point it is scaled and skewed from. |
 | `angle` | number | degrees | `90` | The offset direction. |
 | `blur` | number | points | `0` | The blur radius. |
 | `distance` | number | points | `0` | The gap between the shape and its reflection. |
@@ -847,44 +859,44 @@ Run properties (section 10.8), each inherited when left out: at most one of `col
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `altLang` | string |  |  | The input language the file keeps. |
-| `baseline` | number | fraction |  | Raised or lowered by this fraction of the size (0.3 superscript, -0.25 subscript). |
+| `baseline` | number | fraction |  | Raised or lowered by this fraction of the font size (0.3 superscript, -0.25 subscript). |
 | `bold` | boolean |  |  |  |
 | `caps` | one of `none`, `small`, `all` |  |  |  |
 | `dirty` | boolean |  |  |  |
 | `effects` | [`office.Effects`](#officeeffects) |  |  | The glyphs' effects; `{}` clears inherited ones. |
-| `font` | string |  |  | The Latin typeface; a theme font is `+mj-lt`, `+mn-lt`. |
-| `fontCs` | string |  |  | The complex script typeface. |
-| `fontEa` | string |  |  | The East Asian typeface. |
-| `fontSym` | string |  |  | The symbol typeface. |
-| `highlight` | [`office.Color`](#officecolor) |  |  |  |
+| `fontFamily` | string |  |  | The Latin font family; a theme font is `+mj-lt`, `+mn-lt`. |
+| `fontFamilyComplexScript` | string |  |  | The complex script font family. |
+| `fontFamilyEastAsian` | string |  |  | The East Asian font family. |
+| `fontFamilySymbol` | string |  |  | The symbol font family. |
+| `fontSize` | number | points |  | The font size, on the 1/100 point grid. |
+| `highlight` | [`kdm.Color`](#kdmcolor) |  |  |  |
 | `italic` | boolean |  |  |  |
 | `kern` | number | points |  | Kerning from this size up. |
 | `lang` | string |  |  | The language, a BCP 47 tag. |
 | `link` | [`office.Hyperlink`](#officehyperlink) |  |  |  |
 | `noProof` | boolean |  |  |  |
-| `outline` | [`office.Line`](#officeline) |  |  | The glyphs' outline. |
-| `size` | number | points |  | The size, on the 1/100 point grid. |
 | `smtClean` | boolean |  |  |  |
 | `spacing` | number | points |  | Space between characters. |
-| `strike` | one of `none`, `single`, `double` |  |  |  |
+| `strikethrough` | one of `none`, `single`, `double` |  |  |  |
+| `stroke` | [`office.Line`](#officeline) |  |  | The glyphs' outline. |
 | `underline` | boolean |  |  | Underlined (`false` overrides an inherited underline). |
-| `underlineColor` | [`office.Color`](#officecolor) |  |  |  |
-| `underlineStyle` | one of `words`, `dbl`, `heavy`, `dotted`, `dottedHeavy`, `dash`, `dashHeavy`, `dashLong`, `dashLongHeavy`, `dotDash`, `dotDashHeavy`, `dotDotDash` and 4 more |  |  | A line other than a single one; only with `"underline": true`. |
+| `underlineColor` | [`kdm.Color`](#kdmcolor) |  |  |  |
+| `underlineStyle` | one of `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash` and 4 more |  |  | A line other than a single one; only with `"underline": true`. |
 
 Told apart by the one member it holds:
 
 - none of them: no further members
-- `color`: `color`: [`office.Color`](#officecolor)
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
 - `fill`: `fill`: [`office.Fill.Other`](#officefillother)
 
 ## office.Shadow
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `align` | one of `tl`, `t`, `tr`, `l`, `ctr`, `r`, `bl`, `b`, `br` |  |  | The point it is scaled and skewed from; left out: the format's default. |
+| `align` | one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` |  |  | The point it is scaled and skewed from; left out: the format's default. |
 | `angle` | number | degrees | required | The direction, clockwise from right (90 is down). |
 | `blur` | number | points | required | The blur radius. |
-| `color` | [`office.Color`](#officecolor) |  | required | The shadow's colour and opacity. |
+| `color` | [`kdm.Color`](#kdmcolor) |  | required | The shadow's colour and opacity. |
 | `distance` | number | points | required | How far the shadow is cast. |
 | `kx` | number | degrees | `0` | Horizontal skew. |
 | `ky` | number | degrees | `0` | Vertical skew. |
@@ -907,14 +919,14 @@ A shape's references into its theme (section 10.5.3).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `color` | [`office.Color`](#officecolor) |  |  |  |
+| `color` | [`kdm.Color`](#kdmcolor) |  |  |  |
 | `idx` | one of `major`, `minor`, `none` |  | required | The theme font. |
 
 ## office.ShapeStyle.Ref
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `color` | [`office.Color`](#officecolor) |  | required | The entry's `phClr`. |
+| `color` | [`kdm.Color`](#kdmcolor) |  | required | The colour the entry is painted in (its slot `placeholder`). |
 | `idx` | integer (≥ 0, ≤ 4294967295) |  | required | The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills. |
 
 ## office.TextBody
@@ -923,12 +935,11 @@ The text of a shape or a text box (section 10.8). Every frame member is optional
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `anchor` | one of `top`, `middle`, `bottom`, `justified`, `distributed` |  |  |  |
-| `anchorCenter` | boolean |  |  |  |
 | `columnSpacing` | number | points |  |  |
 | `columns` | integer (≥ 0, ≤ 4294967295) |  |  |  |
 | `compatLineSpacing` | boolean |  |  |  |
-| `direction` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eaVertical`, `mongolianVertical` |  |  |  |
+| `direction` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eastAsianVertical`, `mongolianVertical` |  |  |  |
+| `horizontalCenter` | boolean |  |  | The text block is centred left to right in the box. |
 | `insets` | [number, number, number, number], or object: `bottom`, `left`, `right`, `top` |  |  | The margins inside the box: `[l, t, r, b]`, or an object of the sides set. |
 | `listStyle` | [`office.TextBody.ListStyle`](#officetextbodyliststyle) |  |  |  |
 | `paragraphs` | array of [`office.Paragraph`](#officeparagraph) |  | `[]` | The paragraphs; always written. |
@@ -937,6 +948,7 @@ The text of a shape or a text box (section 10.8). Every frame member is optional
 | `rotation` | number | degrees |  | Turns the text in its box. |
 | `rtlColumns` | boolean |  |  |  |
 | `upright` | boolean |  |  |  |
+| `verticalAlign` | one of `top`, `center`, `bottom`, `justified`, `distributed` |  |  | Where the text sits up and down in its box. |
 | `warp` | [`office.TextBody.Warp`](#officetextbodywarp) |  |  | A preset text warp. |
 | `wrap` | boolean |  |  | Lines wrap at the box's width. |
 
@@ -993,12 +1005,12 @@ The twelve colours of a theme; all twelve are written.
 | `accent4` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
 | `accent5` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
 | `accent6` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `dk1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `dk2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `folHlink` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `hlink` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `lt1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `lt2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `dark1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `dark2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `followedHyperlink` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `hyperlink` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `light1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `light2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
 | `name` | string |  | `""` | The colour scheme's name. |
 
 ## office.Theme.FontScheme
@@ -1013,14 +1025,14 @@ The twelve colours of a theme; all twelve are written.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `cs` | string |  | `""` | Complex script. |
-| `ea` | string |  | `""` | East Asian. |
+| `complexScript` | string |  | `""` | The complex script font family. |
+| `eastAsian` | string |  | `""` | The East Asian font family. |
 | `latin` | string |  | `""` |  |
-| `scripts` | array of object: `script`, `typeface` |  |  | Typefaces by script. |
+| `scripts` | array of object: `fontFamily`, `script` |  |  | Font families by script. |
 
 ## office.Theme.FormatScheme
 
-The style matrix: subtle, moderate and intense entries, painted in `phClr`.
+The style matrix: subtle, moderate and intense entries, painted in the slot `placeholder`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1038,8 +1050,8 @@ A shape's frame (section 10.6.1).
 | --- | --- | --- | --- | --- |
 | `flipH` | boolean |  | `false` | Mirrored left to right. |
 | `flipV` | boolean |  | `false` | Mirrored top to bottom. |
-| `h` | number | points | `0` | The height. |
-| `rot` | number | degrees | `0` | The rotation about the centre, clockwise. |
-| `w` | number | points | `0` | The width. |
+| `height` | number | points | `0` |  |
+| `rotation` | number | degrees | `0` | The rotation about the centre, clockwise. |
+| `width` | number | points | `0` |  |
 | `x` | number | points | `0` |  |
 | `y` | number | points | `0` |  |

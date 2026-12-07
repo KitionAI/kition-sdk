@@ -167,10 +167,11 @@ export interface MemberDef {
 /** The shared type names a `type` annotation may give (M31); the same list as kition-kdm's `SHARED_TYPES`. */
 export const SHARED_TYPES: readonly string[] = [
   'kdm.AssetRef',
+  'kdm.Color',
   'kdm.CommentAnchor',
   'kdm.Link',
+  'kdm.Tick',
   'office.Chart',
-  'office.Color',
   'office.ColorMap',
   'office.Crop',
   'office.DocProps',
@@ -196,7 +197,7 @@ export const SHARED_TYPES: readonly string[] = [
 ]
 
 /** The units a `unit` annotation may give in every schema (M29, M31); a schema may declare its domain's own in `units`. */
-export const UNITS: readonly string[] = ['pt', 'deg', 'ratio', 'ms', 'px', 'm']
+export const UNITS: readonly string[] = ['pt', 'deg', 'ratio', 'ms', 'tick', 'px', 'm']
 
 /** One unit a schema declares for its domain (M29, M31), as the Rust `UnitDef`. */
 export interface UnitDef {

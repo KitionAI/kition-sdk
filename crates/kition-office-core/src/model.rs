@@ -3,13 +3,13 @@
 //! converts its own object to it and writes changed members back, keeping what it does not cover.
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use kition_kdm::color::{ColorMod, RawMod, Rgb, fold_alpha};
+
 use crate::geom::Xfrm;
-use crate::stored::{ColorMod, RawMod, fold_alpha};
 
 /// Longest text a description or a command carries in one object (characters).
 pub const MAX_TEXT: usize = 1_000_000;
@@ -179,12 +179,12 @@ pub fn guide_index(name: &str) -> Option<usize> {
     }
 }
 
-/// One custom path in its own coordinate space `w` × `h`, stretched over the frame.
+/// One custom path in its own coordinate space `width` × `height`, stretched over the frame.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CustomPath {
-    pub w: f64,
-    pub h: f64,
+    pub width: f64,
+    pub height: f64,
     /// SVG path data in the path's space (`M`, `L`, `C`, `Q`, `Z`, absolute).
     pub d: String,
     /// Filled (false for an open line).
@@ -192,53 +192,25 @@ pub struct CustomPath {
     pub stroked: bool,
 }
 
-/// `#RRGGBB`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Rgb(pub u8, pub u8, pub u8);
-
-impl Rgb {
-    pub fn parse(text: &str) -> Option<Rgb> {
-        let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
-        if hex.len() != 6 || !hex.is_ascii() {
-            return None;
-        }
-        let byte = |at: usize| hex.get(at..at + 2).and_then(|b| u8::from_str_radix(b, 16).ok());
-        Some(Rgb(byte(0)?, byte(2)?, byte(4)?))
-    }
-}
-
-impl fmt::Display for Rgb {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "#{:02X}{:02X}{:02X}", self.0, self.1, self.2)
-    }
-}
-
-impl Serialize for Rgb {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&self.to_string())
-    }
-}
-
-/// Read from `#RRGGBB` or `RRGGBB`, or from `[r, g, b]` (the form Doc's documents carried their
-/// equation colours in).
-impl<'de> Deserialize<'de> for Rgb {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Form {
-            Text(String),
-            Parts(u8, u8, u8),
-        }
-        match Form::deserialize(d)? {
-            Form::Text(text) => Rgb::parse(&text).ok_or_else(|| D::Error::custom(format!("`{text}` is not a #RRGGBB color"))),
-            Form::Parts(r, g, b) => Ok(Rgb(r, g, b)),
-        }
-    }
-}
-
-/// DrawingML scheme color names (DR7).
-pub const THEME_SLOTS: [&str; 16] =
-    ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "tx1", "bg1", "tx2", "bg2", "dk1", "lt1", "dk2", "lt2", "hlink", "folHlink"];
+/// The theme colour slots a description names (DR7).
+pub const THEME_SLOTS: [&str; 16] = [
+    "accent1",
+    "accent2",
+    "accent3",
+    "accent4",
+    "accent5",
+    "accent6",
+    "text1",
+    "background1",
+    "text2",
+    "background2",
+    "dark1",
+    "light1",
+    "dark2",
+    "light2",
+    "hyperlink",
+    "followedHyperlink",
+];
 
 /// A color: explicit or a theme slot, with opacity and DrawingML transforms (DR7). Read as
 /// `{rgb|theme, alpha?, mods?}`, or as `#RRGGBB` or a theme slot's name alone, wherever a
@@ -453,21 +425,22 @@ pub struct Stroke {
     /// Points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
-    /// DrawingML preset dash (`solid`, `dash`, `sysDot`…).
+    /// A preset dash (`solid`, `dash`, `shortDot`…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dash: Option<String>,
 }
 
-/// DrawingML preset dashes.
+/// The preset dashes.
 pub const DASHES: [&str; 11] =
-    ["solid", "dot", "dash", "lgDash", "dashDot", "lgDashDot", "lgDashDotDot", "sysDash", "sysDot", "sysDashDot", "sysDashDotDot"];
+    ["solid", "dot", "dash", "longDash", "dashDot", "longDashDot", "longDashDotDot", "shortDash", "shortDot", "shortDashDot", "shortDashDotDot"];
 
-/// A text body (DR8).
+/// A text body (DR8). A member this description does not name is refused, not ignored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct TextBody {
     pub paragraphs: Vec<Paragraph>,
-    pub anchor: TextAnchor,
+    /// Where the text sits up and down in its box.
+    pub vertical_align: VerticalAlign,
     /// Left, top, right, bottom, points. Read also as one number for all four, or as
     /// `{left, top, right, bottom}` (any missing side 0).
     #[serde(deserialize_with = "insets")]
@@ -517,7 +490,14 @@ pub struct Warp {
 impl Default for TextBody {
     fn default() -> Self {
         // DrawingML's defaults: 0.1" left and right, 0.05" top and bottom, wrapped.
-        TextBody { paragraphs: Vec::new(), anchor: TextAnchor::Top, insets: [7.2, 3.6, 7.2, 3.6], wrap: true, autofit: Autofit::None, warp: None }
+        TextBody {
+            paragraphs: Vec::new(),
+            vertical_align: VerticalAlign::Top,
+            insets: [7.2, 3.6, 7.2, 3.6],
+            wrap: true,
+            autofit: Autofit::None,
+            warp: None,
+        }
     }
 }
 
@@ -546,15 +526,16 @@ pub struct Paragraph {
     pub runs: Vec<Run>,
 }
 
+/// A run (DR8). A member this description does not name is refused, not ignored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Run {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub font: Option<String>,
+    pub font_family: Option<String>,
     /// Points.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub size: Option<f64>,
+    pub font_size: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -568,26 +549,19 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Align {
-    // Short alignment names are read here and written in full.
-    #[serde(alias = "l")]
     Left,
-    #[serde(alias = "c", alias = "ctr", alias = "middle")]
     Center,
-    #[serde(alias = "r")]
     Right,
-    #[serde(alias = "j", alias = "just")]
     Justify,
 }
 
+/// Where text sits up and down in its box (DR8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum TextAnchor {
+pub enum VerticalAlign {
     #[default]
-    #[serde(alias = "t")]
     Top,
-    #[serde(alias = "m", alias = "ctr", alias = "center")]
-    Middle,
-    #[serde(alias = "b")]
+    Center,
     Bottom,
 }
 
@@ -625,14 +599,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn short_names_and_other_inset_shapes_read() {
-        let body: TextBody = serde_json::from_value(json!({"anchor": "b", "insets": {"left": 10, "right": 10}})).unwrap();
-        assert_eq!((body.anchor, body.insets), (TextAnchor::Bottom, [10.0, 0.0, 10.0, 0.0]));
-        let body: TextBody = serde_json::from_value(json!({"anchor": "center", "insets": 4})).unwrap();
-        assert_eq!((body.anchor, body.insets), (TextAnchor::Middle, [4.0; 4]));
-        let p: Paragraph = serde_json::from_value(json!({"align": "l", "runs": []})).unwrap();
+    fn plain_words_and_other_inset_shapes_read() {
+        let body: TextBody = serde_json::from_value(json!({"verticalAlign": "bottom", "insets": {"left": 10, "right": 10}})).unwrap();
+        assert_eq!((body.vertical_align, body.insets), (VerticalAlign::Bottom, [10.0, 0.0, 10.0, 0.0]));
+        let body: TextBody = serde_json::from_value(json!({"verticalAlign": "center", "insets": 4})).unwrap();
+        assert_eq!((body.vertical_align, body.insets), (VerticalAlign::Center, [4.0; 4]));
+        let p: Paragraph = serde_json::from_value(json!({"align": "left", "runs": []})).unwrap();
         assert_eq!(p.align, Some(Align::Left));
         assert_eq!(serde_json::to_value(Align::Left).unwrap(), json!("left"), "written in full");
+        // A file format's short names are not words of the description.
+        for short in ["b", "t", "ctr", "middle"] {
+            assert!(serde_json::from_value::<TextBody>(json!({"verticalAlign": short})).is_err(), "{short}");
+        }
+        for short in ["l", "ctr", "just"] {
+            assert!(serde_json::from_value::<Paragraph>(json!({"align": short, "runs": []})).is_err(), "{short}");
+        }
     }
 
     #[test]
@@ -648,17 +629,19 @@ mod tests {
         let v = json!({
           "id": "s-12",
           "kind": "shape",
-          "frame": { "x": 72, "y": 144, "w": 216, "h": 108 },
+          "frame": { "x": 72, "y": 144, "width": 216, "height": 108 },
           "placement": { "kind": "slide" },
           "geometry": { "preset": "ellipse", "adjust": {} },
           "fill": { "color": { "rgb": "#5645D4" } },
           "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1.0 },
-          "text": { "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "size": 18.0, "bold": true }] }], "anchor": "middle", "insets": [7.2, 3.6, 7.2, 3.6] }
+          "text": { "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18.0, "bold": true }] }], "verticalAlign": "center", "insets": [7.2, 3.6, 7.2, 3.6] }
         });
         let o: DrawingObject = serde_json::from_value(v).unwrap();
         assert_eq!(o.fill, Some(Fill::Solid(Color::rgb(Rgb(0x56, 0x45, 0xD4)))));
         assert_eq!(o.stroke.as_ref().unwrap().color.as_ref().unwrap().mods, vec![ColorMod::LumMod(75_000)]);
         assert_eq!(o.text.as_ref().unwrap().text(), "Q3");
+        assert_eq!((o.frame.width, o.frame.height), (216.0, 108.0));
+        assert_eq!(o.text.as_ref().unwrap().vertical_align, VerticalAlign::Center);
         let back = serde_json::to_value(&o).unwrap();
         let again: DrawingObject = serde_json::from_value(back).unwrap();
         assert_eq!(o, again);

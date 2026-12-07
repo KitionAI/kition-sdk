@@ -388,10 +388,11 @@ fn is_utc_date(text: &str) -> bool {
 /// that define stored types (`KitDrawing` section 10, `KitCommon` CM-P1, `KitLinks` LR-S1).
 pub const SHARED_TYPES: &[&str] = &[
     "kdm.AssetRef",
+    "kdm.Color",
     "kdm.CommentAnchor",
     "kdm.Link",
+    "kdm.Tick",
     "office.Chart",
-    "office.Color",
     "office.ColorMap",
     "office.Crop",
     "office.DocProps",
@@ -418,9 +419,9 @@ pub const SHARED_TYPES: &[&str] = &[
 
 /// The units a `unit` annotation may give in every schema (M29, M31). A schema may declare more,
 /// its domain's own, in its `units` ([`Schema::units`]).
-pub const UNITS: &[&str] = &["pt", "deg", "ratio", "ms", "px", "m"];
+pub const UNITS: &[&str] = &["pt", "deg", "ratio", "ms", "tick", "px", "m"];
 
-/// One unit a schema declares for its domain (M29, M31): `"tick": { "description": "1/254016000000 s" }`.
+/// One unit a schema declares for its domain (M29, M31): `"du": { "description": "a drawing unit" }`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitDef {
@@ -786,7 +787,7 @@ pub struct Schema {
     /// kit's name and a `.`; it is never a shared type's (`office.`, `kdm.`) nor an object type's.
     pub definitions: BTreeMap<String, NumberLimits>,
     /// The units of the kit's domain (M29, M31), by name, that a `unit` anywhere in the schema may
-    /// name beside [`UNITS`] (`"tick"`, `"du"`). A name is a word of ASCII letters, digits and `_`
+    /// name beside [`UNITS`] (`"du"`, `"beat"`). A name is a word of ASCII letters, digits and `_`
     /// starting with a letter, and never one of [`UNITS`].
     pub units: BTreeMap<String, UnitDef>,
 }

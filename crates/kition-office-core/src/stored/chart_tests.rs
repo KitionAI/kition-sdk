@@ -9,6 +9,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use kition_kdm::color::{Color, ColorMod, Rgb, SchemeSlot};
+
 use super::*;
 use crate::chart::{AxisSpec, ChartKind, ChartSpec, LegendPos, SeriesSpec};
 use crate::model;
@@ -72,7 +74,7 @@ fn grid() -> Line {
 }
 
 fn size(pt: f64) -> ChartText {
-    ChartText { props: RunProps { size: Some(pt), ..Default::default() }, ..Default::default() }
+    ChartText { props: RunProps { font_size: Some(pt), ..Default::default() }, ..Default::default() }
 }
 
 /// A chart with inline data: the first example of `KitDrawing` section 10.9.
@@ -83,8 +85,8 @@ pub(super) fn inline_chart() -> Chart {
         categories: vec!["Q1".into(), "Q2".into(), "Q3".into()],
         series: vec![Series {
             fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))),
-            line: Line { width: Some(1.5), ..Default::default() },
-            labels: Some(DataLabels { value: true, position: Some(LabelPos::OutEnd), ..Default::default() }),
+            stroke: Line { width: Some(1.5), ..Default::default() },
+            labels: Some(DataLabels { value: true, position: Some(LabelPos::OutsideEnd), ..Default::default() }),
             points: vec![DataPoint { index: 2, fill: Some(Fill::Solid(Color::rgb(Rgb(0xC0, 0, 0)))), ..Default::default() }],
             ..Series::inline("East", vec![Some(10.0), None, Some(30.0)])
         }],
@@ -100,7 +102,7 @@ pub(super) fn inline_chart() -> Chart {
     }
 }
 
-pub(super) const INLINE_CHART: &str = r##"{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}"##;
+pub(super) const INLINE_CHART: &str = r##"{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outsideEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}"##;
 
 /// A chart whose data are a workbook's cells: the second example of `KitDrawing` section 10.9.
 pub(super) fn ref_chart() -> Chart {
@@ -177,13 +179,13 @@ fn t11_pie_labels_titles_areas_and_kept_parts() {
         }],
         legend: Some(LegendPos::Right),
         data_labels: true,
-        data_label_position: Some(LabelPos::Ctr),
+        data_label_position: Some(LabelPos::Center),
         labels: LabelFormat {
             category: true,
             separator: Some("; ".into()),
-            text: ChartText { props: RunProps { size: Some(9.0), bold: Some(true), ..Default::default() }, ..Default::default() },
+            text: ChartText { props: RunProps { font_size: Some(9.0), bold: Some(true), ..Default::default() }, ..Default::default() },
             deleted: vec![0],
-            points: vec![PointLabels { index: 1, labels: DataLabels { value: true, position: Some(LabelPos::OutEnd), ..Default::default() } }],
+            points: vec![PointLabels { index: 1, labels: DataLabels { value: true, position: Some(LabelPos::OutsideEnd), ..Default::default() } }],
             ..Default::default()
         },
         title_format: ElementFormat {
@@ -192,18 +194,18 @@ fn t11_pie_labels_titles_areas_and_kept_parts() {
             overlay: true,
             ..Default::default()
         },
-        legend_format: ElementFormat { fill: Some(Fill::None), line: Line::none(), ..Default::default() },
+        legend_format: ElementFormat { fill: Some(Fill::None), stroke: Line::none(), ..Default::default() },
         legend_deleted: vec![1],
         style: Some(26),
         palette: Some("colorful2".into()),
         vary_colors: true,
         first_slice_angle: 90.0,
         three_d: true,
-        view3d: Some(View3d { rot_x: 30.0, rot_y: 0.0, depth: Some(1.0) }),
-        text: ChartText { props: RunProps { font: Some("Inter".into()), ..Default::default() }, ..Default::default() },
+        view3d: Some(View3d { rotation_x: 30.0, rotation_y: 0.0, depth: Some(1.0) }),
+        text: ChartText { props: RunProps { font_family: Some("Inter".into()), ..Default::default() }, ..Default::default() },
         chart_area: Area {
             fill: Some(Fill::Solid(white())),
-            line: Line::none(),
+            stroke: Line::none(),
             effects: Effects {
                 shadow: Some(Shadow { blur: 4.0, distance: 2.0, angle: 90.0, ..Shadow::new(black().with_alpha(0.4)) }),
                 ..Default::default()
@@ -211,7 +213,7 @@ fn t11_pie_labels_titles_areas_and_kept_parts() {
             layout: None,
         },
         plot_area: Area {
-            layout: Some(ManualLayout { inner: true, x: Some(0.1), y: Some(0.1), w: Some(0.8), h: Some(0.8), ..Default::default() }),
+            layout: Some(ManualLayout { inner: true, x: Some(0.1), y: Some(0.1), width: Some(0.8), height: Some(0.8), ..Default::default() }),
             ..Default::default()
         },
         rounded_corners: true,
@@ -228,7 +230,7 @@ fn t11_pie_labels_titles_areas_and_kept_parts() {
     };
     same(
         &chart,
-        r##"{"kind":"pie","title":"Share","categories":["A","B"],"series":[{"name":"","values":[3.0,1.0],"index":0,"labels":{"position":"bestFit","percent":true,"numberFormat":"0%"},"points":[{"index":1,"fill":{"color":{"theme":"accent2"}},"explosion":0.1}],"explosion":0.05}],"legend":"right","dataLabels":true,"gridlines":false,"dataLabelPosition":"ctr","labels":{"category":true,"separator":"; ","text":{"size":9.0,"bold":true},"deleted":[0],"points":[{"index":1,"value":true,"position":"outEnd"}]},"titleFormat":{"text":{"size":14.0},"layout":{"x":0.1,"y":0.02,"xEdge":true,"yEdge":true},"overlay":true},"legendFormat":{"fill":{"none":true},"line":{"none":true}},"legendDeleted":[1],"style":26,"palette":"colorful2","varyColors":true,"firstSliceAngle":90.0,"threeD":true,"view3d":{"rotX":30.0,"rotY":0.0,"depth":1.0},"text":{"font":"Inter"},"chartArea":{"fill":{"color":{"rgb":"#FFFFFF"}},"line":{"none":true},"effects":{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4.0,"distance":2.0,"angle":90.0}}},"plotArea":{"layout":{"inner":true,"x":0.1,"y":0.1,"w":0.8,"h":0.8}},"roundedCorners":true,"kept":{"xml":"<c:chartSpace/>","rels":[{"id":"rId1","relType":"http://schemas.microsoft.com/office/2011/relationships/chartStyle","media":"9"}]}}"##,
+        r##"{"kind":"pie","title":"Share","categories":["A","B"],"series":[{"name":"","values":[3.0,1.0],"index":0,"labels":{"position":"bestFit","percent":true,"numberFormat":"0%"},"points":[{"index":1,"fill":{"color":{"theme":"accent2"}},"explosion":0.1}],"explosion":0.05}],"legend":"right","dataLabels":true,"gridlines":false,"dataLabelPosition":"center","labels":{"category":true,"separator":"; ","text":{"fontSize":9.0,"bold":true},"deleted":[0],"points":[{"index":1,"value":true,"position":"outsideEnd"}]},"titleFormat":{"text":{"fontSize":14.0},"layout":{"x":0.1,"y":0.02,"xEdge":true,"yEdge":true},"overlay":true},"legendFormat":{"fill":{"none":true},"stroke":{"none":true}},"legendDeleted":[1],"style":26,"palette":"colorful2","varyColors":true,"firstSliceAngle":90.0,"threeD":true,"view3d":{"rotationX":30.0,"rotationY":0.0,"depth":1.0},"text":{"fontFamily":"Inter"},"chartArea":{"fill":{"color":{"rgb":"#FFFFFF"}},"stroke":{"none":true},"effects":{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4.0,"distance":2.0,"angle":90.0}}},"plotArea":{"layout":{"inner":true,"x":0.1,"y":0.1,"width":0.8,"height":0.8}},"roundedCorners":true,"kept":{"xml":"<c:chartSpace/>","rels":[{"id":"rId1","relType":"http://schemas.microsoft.com/office/2011/relationships/chartStyle","media":"9"}]}}"##,
     );
 }
 
@@ -239,11 +241,11 @@ fn t11_axes_series_formats_and_the_rest() {
             vec![GradientStop { pos: 0.0, color: white() }, GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Accent1) }],
             90.0,
         ))),
-        line: Line { width: Some(0.75), dash: Some(Dash::Preset(DashPreset::Dash)), ..Default::default() },
+        stroke: Line { width: Some(0.75), dash: Some(Dash::Preset(DashPreset::Dash)), ..Default::default() },
         marker: Some("square".into()),
         marker_size: Some(7.0),
         marker_fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))),
-        marker_line: Some(Line::none()),
+        marker_stroke: Some(Line::none()),
         marker_effects: Some(Effects::default()),
         trendline: Some(Trendline {
             kind: "poly".into(),
@@ -252,7 +254,7 @@ fn t11_axes_series_formats_and_the_rest() {
             backward: Some(0.5),
             intercept: Some(0.0),
             name: Some("Fit".into()),
-            line: Line::solid(Color::rgb(Rgb(0xFF, 0, 0)), 1.0),
+            stroke: Line::solid(Color::rgb(Rgb(0xFF, 0, 0)), 1.0),
             period: None,
         }),
         more_trendlines: vec![Trendline { kind: "movingAvg".into(), period: Some(2), ..Default::default() }],
@@ -261,7 +263,7 @@ fn t11_axes_series_formats_and_the_rest() {
             value: None,
             bar_type: BarType::Plus,
             no_end_cap: true,
-            line: Line::solid(black(), 0.75),
+            stroke: Line::solid(black(), 0.75),
             plus: Some(NumberData::Values(vec![Some(1.0), Some(0.5)])),
             minus: Some(NumberData::Ref(CellRef::new("Sheet1!$D$2:$D$3"))),
         }),
@@ -278,7 +280,7 @@ fn t11_axes_series_formats_and_the_rest() {
         major_tick: Some(TickMark::Out),
         minor_tick: Some(TickMark::None),
         label_position: Some(TickLabelPos::NextTo),
-        line: Some(grid()),
+        stroke: Some(grid()),
         text: size(9.0),
         cross_axis: 2,
         crosses: Some(Crosses::AutoZero),
@@ -322,7 +324,7 @@ fn t11_axes_series_formats_and_the_rest() {
             gap_width: Some(1.5),
             up: Some(Fill::Solid(white())),
             down: Some(Fill::Solid(black())),
-            down_line: Line::none(),
+            down_stroke: Line::none(),
             ..Default::default()
         }),
         data_table: Some(DataTable { horizontal: true, vertical: true, outline: true, keys: true, text: size(8.0), ..Default::default() }),
@@ -330,7 +332,7 @@ fn t11_axes_series_formats_and_the_rest() {
     };
     same(
         &chart,
-        r##"{"kind":"column","categories":["Jan","Feb"],"series":[{"name":"Profit","values":[5.0,-2.0],"fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}},"lineWidth":0.75,"line":{"dash":"dash"},"marker":"square","markerSize":7.0,"markerFill":{"color":{"theme":"accent1"}},"markerLine":{"none":true},"markerEffects":{},"trendline":{"kind":"poly","order":3,"forward":0.5,"backward":0.5,"intercept":0.0,"name":"Fit","line":{"color":{"rgb":"#FF0000"},"width":1.0}},"moreTrendlines":[{"kind":"movingAvg","period":2}],"errorBars":{"kind":"cust","barType":"plus","noEndCap":true,"line":{"color":{"rgb":"#000000"},"width":0.75},"plus":[1.0,0.5],"minus":{"ref":"Sheet1!$D$2:$D$3"}},"axes":[1,2],"invertIfNegative":true,"numberFormat":"0.0","totals":[1]}],"dataLabels":false,"gridlines":true,"yTitle":"USD","yAxis":{"min":0.0,"max":100.0,"major":20.0,"numberFormat":"0"},"axes":[{"id":1,"kind":"category","position":"bottom","majorTick":"out","minorTick":"none","labelPosition":"nextTo","line":{"color":{"rgb":"#D9D9D9"},"width":0.75},"text":{"size":9.0},"crossAxis":2,"crosses":"autoZero","labelSkip":1,"labelOffset":1.0},{"id":2,"kind":"value","position":"left","reversed":true,"min":0.0,"max":100.0,"major":20.0,"minor":5.0,"logBase":10.0,"numberFormat":"0","majorGridlines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"title":"USD","titleFormat":{"text":{"rotation":-90.0}},"crossAxis":1,"crossesAt":0.0,"crossBetween":"between"}],"gapWidth":1.5,"overlap":1.0,"blanksAs":"gap","categoryFormat":"mmm yy","dropLines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"upDownBars":{"gapWidth":1.5,"up":{"color":{"rgb":"#FFFFFF"}},"down":{"color":{"rgb":"#000000"}},"downLine":{"none":true}},"dataTable":{"horizontal":true,"vertical":true,"outline":true,"keys":true,"text":{"size":8.0}}}"##,
+        r##"{"kind":"column","categories":["Jan","Feb"],"series":[{"name":"Profit","values":[5.0,-2.0],"fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}},"lineWidth":0.75,"stroke":{"dash":"dash"},"marker":"square","markerSize":7.0,"markerFill":{"color":{"theme":"accent1"}},"markerStroke":{"none":true},"markerEffects":{},"trendline":{"kind":"poly","order":3,"forward":0.5,"backward":0.5,"intercept":0.0,"name":"Fit","stroke":{"color":{"rgb":"#FF0000"},"width":1.0}},"moreTrendlines":[{"kind":"movingAvg","period":2}],"errorBars":{"kind":"cust","barType":"plus","noEndCap":true,"stroke":{"color":{"rgb":"#000000"},"width":0.75},"plus":[1.0,0.5],"minus":{"ref":"Sheet1!$D$2:$D$3"}},"axes":[1,2],"invertIfNegative":true,"numberFormat":"0.0","totals":[1]}],"dataLabels":false,"gridlines":true,"yTitle":"USD","yAxis":{"min":0.0,"max":100.0,"major":20.0,"numberFormat":"0"},"axes":[{"id":1,"kind":"category","position":"bottom","majorTick":"out","minorTick":"none","labelPosition":"nextTo","stroke":{"color":{"rgb":"#D9D9D9"},"width":0.75},"text":{"fontSize":9.0},"crossAxis":2,"crosses":"autoZero","labelSkip":1,"labelOffset":1.0},{"id":2,"kind":"value","position":"left","reversed":true,"min":0.0,"max":100.0,"major":20.0,"minor":5.0,"logBase":10.0,"numberFormat":"0","majorGridlines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"title":"USD","titleFormat":{"text":{"rotation":-90.0}},"crossAxis":1,"crossesAt":0.0,"crossBetween":"between"}],"gapWidth":1.5,"overlap":1.0,"blanksAs":"gap","categoryFormat":"mmm yy","dropLines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"upDownBars":{"gapWidth":1.5,"up":{"color":{"rgb":"#FFFFFF"}},"down":{"color":{"rgb":"#000000"}},"downStroke":{"none":true}},"dataTable":{"horizontal":true,"vertical":true,"outline":true,"keys":true,"text":{"fontSize":8.0}}}"##,
     );
     same(&Axis::default(), r#"{"id":0,"kind":"category","position":"bottom"}"#);
     for p in LabelPos::ALL {
@@ -343,14 +345,15 @@ fn t11_axes_series_formats_and_the_rest() {
 #[test]
 fn t11_malformed_charts_are_refused() {
     for bad in [
-        r#"{"series":[{"lineWidth":1.0,"line":{"width":2.0}}]}"#,
-        r#"{"series":[{"line":{"width":2.0}}]}"#,
+        r#"{"series":[{"lineWidth":1.0,"stroke":{"width":2.0}}]}"#,
+        r#"{"series":[{"stroke":{"width":2.0}}]}"#,
         r##"{"series":[{"fill":{"color":{"rgb":"#000000"}}}]}"##,
         r##"{"series":[{"color":{"rgb":"#000000"},"fill":{"none":true}}]}"##,
         r#"{"series":[{"values":{"ref":"A1:A3","cached":[1]}}]}"#,
         r#"{"series":[{"values":["a"]}]}"#,
         r#"{"series":[{"name":3}]}"#,
         r#"{"dataLabelPosition":"middle"}"#,
+        r#"{"dataLabelPosition":"outEnd"}"#,
         r#"{"legend":"b"}"#,
         r#"{"kind":"columnClustered"}"#,
         r#"{"axes":[{"id":1,"position":"b"}]}"#,
@@ -369,7 +372,7 @@ fn t11_members_left_out_read_as_their_defaults() {
     assert_eq!(serde_json::from_str::<DataLabels>("{}").unwrap(), DataLabels::default());
     assert_eq!(serde_json::from_str::<ErrorBars>(r#"{"kind":"stdErr"}"#).unwrap(), ErrorBars { kind: "stdErr".into(), ..Default::default() });
     let s: Series = serde_json::from_str(r#"{"lineWidth":2}"#).unwrap();
-    assert_eq!(s.line, Line { width: Some(2.0), ..Default::default() });
+    assert_eq!(s.stroke, Line { width: Some(2.0), ..Default::default() });
 }
 
 #[test]
@@ -446,7 +449,7 @@ fn full_spec() -> ChartSpec {
         y_title: Some("Y".into()),
         x_axis: AxisSpec { hidden: true, ..Default::default() },
         y_axis: AxisSpec { min: Some(-1.0), max: Some(5.0), major: Some(1.0), number_format: Some("0.0".into()), hidden: false },
-        data_label_position: Some("t".into()),
+        data_label_position: Some("top".into()),
     }
 }
 
@@ -477,8 +480,8 @@ fn t11_model_charts_convert_both_ways() {
     let spec = full_spec();
     let stored = Chart::try_from(&spec).unwrap();
     assert_eq!(stored.series[0].fill, Some(Fill::Solid(Color::theme(SchemeSlot::Accent1).with(ColorMod::LumMod(75_000)))));
-    assert_eq!(stored.series[0].line.width, Some(2.25));
-    assert_eq!(stored.data_label_position, Some(LabelPos::T));
+    assert_eq!(stored.series[0].stroke.width, Some(2.25));
+    assert_eq!(stored.data_label_position, Some(LabelPos::Top));
     assert_eq!(ChartSpec::try_from(&stored).unwrap(), spec);
     assert_eq!(ChartSpec::try_from(&Chart::sample(ChartKind::Pie)).unwrap(), ChartSpec::sample(ChartKind::Pie));
     assert!(Chart::try_from(&ChartSpec { data_label_position: Some("middle".into()), ..Default::default() }).is_err());

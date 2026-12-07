@@ -71,14 +71,14 @@ impl Geom {
     }
 }
 
-/// One custom sub-path in its own coordinate space `w` × `h`: SVG path data `d` (`M`, `L`, `C`,
+/// One custom sub-path in its own coordinate space `width` × `height`: SVG path data `d` (`M`, `L`, `C`,
 /// `Q`, `Z`, absolute), whether it is filled and stroked, and how a filled path is shaded
 /// (`shade`, left out for the shape's fill as it is).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CustomPath {
-    pub w: f64,
-    pub h: f64,
+    pub width: f64,
+    pub height: f64,
     pub d: String,
     pub filled: bool,
     pub stroked: bool,
@@ -121,6 +121,6 @@ impl CustomPath {
             FillMode::Darken => (true, Some(PathShade::Darken)),
             FillMode::DarkenLess => (true, Some(PathShade::DarkenLess)),
         };
-        CustomPath { w, h, d: d.into(), filled, stroked, shade }
+        CustomPath { width: w, height: h, d: d.into(), filled, stroked, shade }
     }
 }

@@ -2,7 +2,7 @@
 //! effects, themes, frames, geometry, pictures, the text of shapes ([`TextBody`]), charts
 //! ([`Chart`]) and document properties. Each type here is the one stored form of its value in all
 //! three kits; the kits keep their own placement, body text and table types and use these for the
-//! rest.
+//! rest. The colour is `kition_kdm::color::Color` (`kdm.Color`), the one every kit stores.
 //!
 //! The JSON follows the drawing description of the `KitDrawing` set wherever that set names a
 //! member (`docs/platform/sets/drawing.md`): a colour, a fill, a stroke, effects, geometry and a
@@ -22,7 +22,6 @@
 //! in this module ([`ConvertError`]).
 
 mod chart;
-mod color;
 mod convert;
 mod definitions;
 mod effects;
@@ -49,8 +48,6 @@ pub use chart::{
     ElementFormat, ErrorBars, LabelFormat, LabelPos, ManualLayout, NumberData, PointLabels, Series, SeriesName, TickLabelPos, TickMark, Trendline,
     UpDownBars, View3d,
 };
-pub use color::{Color, ColorBase, ColorMod, ModAmount, SchemeSlot, preset_rgb};
-pub(crate) use color::{RawMod, fold_alpha};
 pub use convert::ConvertError;
 pub use definitions::shared_type_definitions;
 pub use effects::{Effects, Glow, RectAlign, Reflection, Shadow};
@@ -60,8 +57,8 @@ pub use line::{Compound, Dash, DashPreset, Line, LineCap, LineEnd, LineEndKind, 
 pub use picture::{Crop, KeptRel, NO_CROP, PictureAdjust, PictureFill, PictureMode, TileFlip};
 pub use props::{DocProps, PropValue};
 pub use text::{
-    Action, Align, Anchor, Autofit, Bullet, Caps, Expand, Hyperlink, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run, RunKind,
-    RunMark, RunProps, Spacing, Strike, TabAlign, TabStop, TextBody, TextDirection, Underline, Warp, run_mark,
+    Action, Align, Autofit, Bullet, Caps, Expand, FontAlign, Hyperlink, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run,
+    RunKind, RunMark, RunProps, Spacing, Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign, Warp, run_mark,
 };
 pub use theme::{
     ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, SystemColor, Theme,
@@ -69,10 +66,10 @@ pub use theme::{
 
 /// A shape's frame (offset, size, rotation, flips): the same type the drawing description uses.
 pub use crate::geom::Xfrm;
-/// `#RRGGBB`.
-pub use crate::model::Rgb;
 
 // serde helpers shared by the files of this module.
+
+use kition_kdm::color::Color;
 
 /// A paint as written where `KitDrawing` names a `color`: one colour is `color`, any other paint
 /// (a gradient, a picture, a pattern, none) is `fill`.
@@ -98,7 +95,8 @@ mod paint {
     use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use super::{Color, Fill};
+    use super::Fill;
+    use kition_kdm::color::Color;
 
     #[derive(Default, Serialize, Deserialize)]
     #[serde(default)]

@@ -9,9 +9,11 @@
 //! - [`write`]: a new chart part from a spec (an inserted chart).
 
 use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, LegendPos, MAX_POINTS, MAX_SERIES, SeriesSpec, Trendline};
-use crate::model::{Color, ColorBase, Rgb};
-use crate::stored::ColorMod;
+use kition_kdm::color::Rgb;
+
+use crate::model::{Color, ColorBase};
 use crate::xml::{self, Element, Node};
+use kition_kdm::color::ColorMod;
 
 /// A part that cannot be read or patched.
 #[derive(Clone, Debug, PartialEq)]
@@ -135,7 +137,10 @@ fn color_of(sppr: Option<&Element>) -> Option<Color> {
         return Rgb::parse(c.attr("val")?).map(Color::rgb);
     }
     let c = fill.child("schemeClr")?;
-    let mut color = Color::theme(c.attr("val")?);
+    // A slot DrawingML names outside the slots a description names (`phClr`) reads as the text
+    // colour.
+    let slot = crate::drawingml::scheme_slot_from_ooxml(c.attr("val")?).map_or("text1", |slot| slot.name());
+    let mut color = Color::theme(slot);
     for m in c.elements() {
         let v = m.attr("val").and_then(|v| v.parse::<i32>().ok());
         if m.local() == "alpha" {
@@ -156,11 +161,12 @@ trait BaseOk {
 }
 
 impl BaseOk for Color {
-    /// A scheme colour named outside the shared slots (`phClr`) is described as the text colour.
+    /// A scheme colour named outside the shared slots (`placeholder`) is described as the text
+    /// colour.
     fn base_ok(self) -> Self {
         match &self.base {
             ColorBase::Theme { theme } if !crate::model::THEME_SLOTS.contains(&theme.as_str()) => {
-                Color { base: ColorBase::Theme { theme: "tx1".into() }, ..self }
+                Color { base: ColorBase::Theme { theme: "text1".into() }, ..self }
             }
             _ => self,
         }
@@ -309,7 +315,8 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
         .iter()
         .find_map(|t| t.path("dLbls/dLblPos").or_else(|| t.elements().filter(|e| e.local() == "ser").find_map(|s| s.path("dLbls/dLblPos"))))
         .and_then(|e| e.attr("val"))
-        .map(str::to_string);
+        .and_then(crate::stored::LabelPos::from_ooxml)
+        .map(|position| position.name().to_string());
     spec.x_title = cat_ax.and_then(|a| title_of(a.child("title")));
     spec.y_title = val_ax.and_then(|a| title_of(a.child("title")));
     Ok(spec)
@@ -333,7 +340,9 @@ fn title_el(text: &str) -> Element {
 fn color_el(c: &Color) -> Element {
     let mut e = match &c.base {
         ColorBase::Rgb { rgb } => val("a:srgbClr", &format!("{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2)),
-        ColorBase::Theme { theme } => val("a:schemeClr", theme),
+        ColorBase::Theme { theme } => {
+            val("a:schemeClr", kition_kdm::color::SchemeSlot::parse(theme).map_or("tx1", crate::drawingml::scheme_slot_ooxml))
+        }
     };
     for m in &c.mods {
         e = e.with_child(match m.units() {
@@ -659,10 +668,18 @@ fn type_el(kind: &ChartKind, spec: &ChartSpec, series: &[(usize, &SeriesSpec)], 
     e
 }
 
+/// The DrawingML word of a described data label position (`outsideEnd` is `outEnd`).
+fn label_position_ooxml(position: &str) -> String {
+    match crate::stored::LabelPos::parse(position) {
+        Some(known) => known.ooxml().to_string(),
+        None => position.to_string(),
+    }
+}
+
 fn dlbls(position: Option<&str>) -> Element {
     let mut d = Element::new("c:dLbls");
     if let Some(p) = position {
-        d = d.with_child(val("c:dLblPos", p));
+        d = d.with_child(val("c:dLblPos", &label_position_ooxml(p)));
     }
     for (k, v) in
         [("showLegendKey", "0"), ("showVal", "1"), ("showCatName", "0"), ("showSerName", "0"), ("showPercent", "0"), ("showBubbleSize", "0")]
@@ -1145,7 +1162,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                 }
                 for d in lists {
                     match &spec.data_label_position {
-                        Some(p) => d.put(val("c:dLblPos", p), &["dLbl", "delete", "numFmt", "spPr", "txPr"]),
+                        Some(p) => d.put(val("c:dLblPos", &label_position_ooxml(p)), &["dLbl", "delete", "numFmt", "spPr", "txPr"]),
                         None => {
                             d.remove_children("dLblPos");
                         }
@@ -1430,7 +1447,7 @@ mod tests {
         spec.y_axis = AxisSpec { min: Some(0.0), max: Some(10.0), major: Some(2.5), number_format: Some("0.0%".into()), hidden: false };
         spec.x_axis = AxisSpec { hidden: true, ..Default::default() };
         spec.data_labels = true;
-        spec.data_label_position = Some("t".into());
+        spec.data_label_position = Some("top".into());
         spec.series[0].line_width = Some(2.25);
         spec.series[0].marker = Some("diamond".into());
         spec.series[1].smooth = true;
@@ -1446,9 +1463,10 @@ mod tests {
         s.x_axis.hidden = true;
         s.series[0].line_width = Some(1.5);
         s.data_labels = true;
-        s.data_label_position = Some("outEnd".into());
+        s.data_label_position = Some("outsideEnd".into());
         let out = patch(BAR, &s).unwrap();
         assert_eq!(read(&out).unwrap(), s);
+        assert!(out.contains(r#"<c:dLblPos val="outEnd"/>"#), "the file holds DrawingML's word: {out}");
         assert!(out.contains(r#"<c:gapWidth val="219"/>"#) && out.contains("<keep/>") && out.contains("<c:f>Sheet1!$B$2:$B$3</c:f>"), "{out}");
         // And back: the automatic scale again.
         let mut auto = s.clone();

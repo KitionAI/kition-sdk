@@ -9,6 +9,8 @@ use std::fmt::Debug;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use kition_kdm::color::{Color, ColorMod, Rgb, SchemeSlot};
+
 use super::*;
 use crate::model;
 
@@ -63,7 +65,7 @@ pub(super) fn two_paragraphs() -> TextBody {
                     Run::with(
                         "Revenue ",
                         RunProps {
-                            size: Some(18.0),
+                            font_size: Some(18.0),
                             bold: Some(true),
                             fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))),
                             ..Default::default()
@@ -72,7 +74,7 @@ pub(super) fn two_paragraphs() -> TextBody {
                     Run::with(
                         "up 12%",
                         RunProps {
-                            size: Some(18.0),
+                            font_size: Some(18.0),
                             italic: Some(true),
                             underline: Some(Underline::Double),
                             fill: Some(Fill::Gradient(Gradient::linear(two_stops(), 90.0))),
@@ -80,7 +82,7 @@ pub(super) fn two_paragraphs() -> TextBody {
                         },
                     ),
                 ],
-                end_props: RunProps { size: Some(18.0), ..Default::default() },
+                end_props: RunProps { font_size: Some(18.0), ..Default::default() },
                 ..Default::default()
             },
             Paragraph {
@@ -101,19 +103,19 @@ pub(super) fn two_paragraphs() -> TextBody {
                 ..Default::default()
             },
         ],
-        anchor: Some(Anchor::Middle),
+        vertical_align: Some(VerticalAlign::Center),
         insets: [Some(7.2), None, Some(7.2), None],
         wrap: Some(true),
         autofit: Some(Autofit::Shrink { font_scale: 0.9, line_reduction: 0.1 }),
         warp: Some(Warp { preset: "textArchUp".into(), adjust: BTreeMap::from([("adj".to_string(), 10_800_000.0)]) }),
-        direction: Some(TextDirection::EaVertical),
+        direction: Some(TextDirection::EastAsianVertical),
         columns: Some(2),
         column_spacing: Some(9.0),
         ..Default::default()
     }
 }
 
-pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","size":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","size":18.0,"italic":true,"underline":true,"underlineStyle":"dbl","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"size":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"anchor":"middle","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eaVertical","columns":2,"columnSpacing":9.0}"##;
+pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
 
 #[test]
 fn t12_text_bodies() {
@@ -125,13 +127,13 @@ fn t12_text_bodies() {
     // All four insets are an array; a shrink without a scale or a reduction is the word alone.
     same(
         &TextBody {
-            anchor: Some(Anchor::Top),
+            vertical_align: Some(VerticalAlign::Top),
             insets: [Some(7.2), Some(3.6), Some(7.2), Some(3.6)],
             wrap: Some(true),
             autofit: Some(Autofit::SHRINK),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"anchor":"top","insets":[7.2,3.6,7.2,3.6],"wrap":true,"autofit":"shrink"}"#,
+        r#"{"paragraphs":[],"verticalAlign":"top","insets":[7.2,3.6,7.2,3.6],"wrap":true,"autofit":"shrink"}"#,
     );
     let mut list_style = ListStyle::default();
     list_style.set(
@@ -142,7 +144,7 @@ fn t12_text_bodies() {
                 bullet: Some(Bullet::AutoNum { scheme: "arabicPeriod".into(), start_at: 3 }),
                 ..Default::default()
             },
-            run: RunProps { size: Some(28.0), ..Default::default() },
+            run: RunProps { font_size: Some(28.0), ..Default::default() },
         },
     );
     list_style.set(2, LevelStyle { run: RunProps { bold: Some(true), ..Default::default() }, ..Default::default() });
@@ -152,7 +154,7 @@ fn t12_text_bodies() {
         &TextBody {
             wrap: Some(false),
             autofit: Some(Autofit::Resize),
-            anchor_center: Some(true),
+            horizontal_center: Some(true),
             direction: Some(TextDirection::Vertical270),
             rotation: Some(90.0),
             upright: Some(true),
@@ -165,7 +167,7 @@ fn t12_text_bodies() {
             raw_text3d: Some("<a:flatTx/>".into()),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"wrap":false,"autofit":"resize","anchorCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"autoNum","scheme":"arabicPeriod","startAt":3}},"run":{"size":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
+        r#"{"paragraphs":[],"wrap":false,"autofit":"resize","horizontalCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"autoNum","scheme":"arabicPeriod","startAt":3}},"run":{"fontSize":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
     );
     for d in [
         TextDirection::Horizontal,
@@ -173,13 +175,13 @@ fn t12_text_bodies() {
         TextDirection::Vertical270,
         TextDirection::Stacked,
         TextDirection::StackedRtl,
-        TextDirection::EaVertical,
+        TextDirection::EastAsianVertical,
         TextDirection::MongolianVertical,
     ] {
         let name = serde_json::to_string(&d).unwrap();
         assert_eq!(serde_json::from_str::<TextDirection>(&name).unwrap(), d);
     }
-    assert_eq!(serde_json::to_string(&Anchor::Distributed).unwrap(), r#""distributed""#);
+    assert_eq!(serde_json::to_string(&VerticalAlign::Distributed).unwrap(), r#""distributed""#);
 }
 
 #[test]
@@ -188,7 +190,7 @@ fn t12_paragraphs() {
     same(
         &Paragraph {
             props: ParaProps {
-                align: Some(Align::JustLow),
+                align: Some(Align::JustifyLow),
                 margin_left: Some(36.0),
                 margin_right: Some(0.0),
                 indent: Some(-18.0),
@@ -196,20 +198,20 @@ fn t12_paragraphs() {
                 space_before: Some(Spacing::Points { value: 12.0 }),
                 space_after: Some(Spacing::Lines { value: 0.5 }),
                 bullet: Some(Bullet::Picture { media: "4".into() }),
-                bullet_font: Some("Wingdings".into()),
+                bullet_font_family: Some("Wingdings".into()),
                 bullet_color: Some(Color::theme(SchemeSlot::Accent1)),
                 bullet_size: Some(0.8),
                 tabs: Some(vec![TabStop { pos: 72.0, align: TabAlign::Left }, TabStop { pos: 144.0, align: TabAlign::Decimal }]),
                 default_tab: Some(36.0),
                 rtl: Some(true),
-                font_align: Some("base".into()),
+                font_align: Some(FontAlign::Baseline),
                 east_asian_line_break: Some(false),
                 latin_line_break: Some(true),
                 hanging_punct: Some(true),
             },
             ..Default::default()
         },
-        r#"{"align":"justLow","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.0},"spaceBefore":{"kind":"points","value":12.0},"spaceAfter":{"kind":"lines","value":0.5},"bullet":{"kind":"picture","media":"4"},"bulletFont":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"base","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
+        r#"{"align":"justifyLow","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.0},"spaceBefore":{"kind":"points","value":12.0},"spaceAfter":{"kind":"lines","value":0.5},"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
     );
     same(&Bullet::None, r#"{"kind":"none"}"#);
     same(&Bullet::AutoNum { scheme: "romanUcPeriod".into(), start_at: 1 }, r#"{"kind":"autoNum","scheme":"romanUcPeriod"}"#);
@@ -227,22 +229,22 @@ fn t12_runs() {
     assert_eq!(serde_json::to_string(&math).unwrap(), math_json);
     assert_eq!(serde_json::from_str::<Run>(&math_json).unwrap(), math);
     let all = RunProps {
-        font: Some("Inter".into()),
-        font_ea: Some("Noto Sans SC".into()),
-        font_cs: Some("Noto Naskh Arabic".into()),
-        font_sym: Some("Wingdings".into()),
-        size: Some(12.5),
+        font_family: Some("Inter".into()),
+        font_family_east_asian: Some("Noto Sans SC".into()),
+        font_family_complex_script: Some("Noto Naskh Arabic".into()),
+        font_family_symbol: Some("Wingdings".into()),
+        font_size: Some(12.5),
         bold: Some(true),
         italic: Some(false),
         underline: Some(Underline::Wavy),
         underline_color: Some(Color::theme(SchemeSlot::Accent2)),
-        strike: Some(Strike::Double),
+        strikethrough: Some(Strikethrough::Double),
         baseline: Some(0.3),
         caps: Some(Caps::Small),
         spacing: Some(1.5),
         kern: Some(12.0),
         fill: Some(Fill::None),
-        outline: Some(Line::solid(black(), 0.5)),
+        stroke: Some(Line::solid(black(), 0.5)),
         highlight: Some(Color::rgb(Rgb(0xFF, 0xFF, 0))),
         link: Some(Hyperlink { action: Action::Slide { slide: "s-3".into() }, tooltip: String::new(), highlight_click: true }),
         lang: Some("zh-CN".into()),
@@ -254,7 +256,7 @@ fn t12_runs() {
     };
     same(
         &all,
-        r##"{"font":"Inter","fontEa":"Noto Sans SC","fontCs":"Noto Naskh Arabic","fontSym":"Wingdings","size":12.5,"bold":true,"italic":false,"underline":true,"underlineStyle":"wavy","underlineColor":{"theme":"accent2"},"strike":"double","baseline":0.3,"caps":"small","spacing":1.5,"kern":12.0,"fill":{"none":true},"outline":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"s-3","highlightClick":true},"lang":"zh-CN","altLang":"en-US","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"noProof":true,"dirty":false,"smtClean":false}"##,
+        r##"{"fontFamily":"Inter","fontFamilyEastAsian":"Noto Sans SC","fontFamilyComplexScript":"Noto Naskh Arabic","fontFamilySymbol":"Wingdings","fontSize":12.5,"bold":true,"italic":false,"underline":true,"underlineStyle":"wavy","underlineColor":{"theme":"accent2"},"strikethrough":"double","baseline":0.3,"caps":"small","spacing":1.5,"kern":12.0,"fill":{"none":true},"stroke":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"s-3","highlightClick":true},"lang":"zh-CN","altLang":"en-US","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"noProof":true,"dirty":false,"smtClean":false}"##,
     );
     // An underline: `false` overrides an inherited one; a single line is `true` alone.
     same(&RunProps { underline: Some(Underline::None), ..Default::default() }, r#"{"underline":false}"#);
@@ -281,14 +283,16 @@ fn t12_runs() {
 #[test]
 fn t12_malformed_text_is_refused() {
     for bad in [
-        r#"{"underlineStyle":"dbl"}"#,
-        r#"{"underline":false,"underlineStyle":"dbl"}"#,
-        r#"{"underline":true,"underlineStyle":"sng"}"#,
+        r#"{"underlineStyle":"double"}"#,
+        r#"{"underline":false,"underlineStyle":"double"}"#,
+        r#"{"underline":true,"underlineStyle":"single"}"#,
         r#"{"underline":true,"underlineStyle":"none"}"#,
-        r#"{"underline":"dbl"}"#,
+        r#"{"underline":"double"}"#,
+        r#"{"underline":true,"underlineStyle":"dbl"}"#,
+        r#"{"strikethrough":"sngStrike"}"#,
         r##"{"color":{"rgb":"#000000"},"fill":{"none":true}}"##,
         r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
-        r#"{"strike":true}"#,
+        r#"{"strikethrough":true}"#,
         r#"{"caps":"smallCaps"}"#,
         r#"{"link":{"url":"https://kition.ai"}}"#,
     ] {
@@ -305,7 +309,8 @@ fn t12_malformed_text_is_refused() {
         r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#,
         r#"{"paragraphs":[],"insets":{}}"#,
         r#"{"paragraphs":[],"insets":{"inside":2}}"#,
-        r#"{"paragraphs":[],"anchor":"ctr"}"#,
+        r#"{"paragraphs":[],"verticalAlign":"ctr"}"#,
+        r#"{"paragraphs":[],"verticalAlign":"middle"}"#,
         r#"{"paragraphs":[],"autofit":"shape"}"#,
         r#"{"paragraphs":[],"listStyle":{"levels":{"10":{}}}}"#,
         r#"{"paragraphs":[{"lineSpacing":{"kind":"pct","v":1.0},"runs":[]}]}"#,
@@ -331,7 +336,7 @@ fn t12_members_left_out_read_as_their_defaults() {
 #[test]
 fn t12_frames_paragraphs_and_runs_inherit() {
     let master = TextBody {
-        anchor: Some(Anchor::Bottom),
+        vertical_align: Some(VerticalAlign::Bottom),
         insets: [Some(1.0), Some(2.0), Some(3.0), Some(4.0)],
         wrap: Some(true),
         raw_scene3d: Some("<a:scene3d/>".into()),
@@ -339,13 +344,13 @@ fn t12_frames_paragraphs_and_runs_inherit() {
     };
     let mut own = TextBody { insets: [None, Some(9.0), None, None], paragraphs: vec![Paragraph::plain("x")], ..Default::default() };
     own.inherit(&master);
-    assert_eq!((own.anchor, own.insets, own.wrap), (Some(Anchor::Bottom), [Some(1.0), Some(9.0), Some(3.0), Some(4.0)], Some(true)));
+    assert_eq!((own.vertical_align, own.insets, own.wrap), (Some(VerticalAlign::Bottom), [Some(1.0), Some(9.0), Some(3.0), Some(4.0)], Some(true)));
     assert_eq!(own.raw_scene3d.as_deref(), Some("<a:scene3d/>"));
     assert_eq!(own.paragraphs, vec![Paragraph::plain("x")], "paragraphs are not inherited");
     assert!(own.frame().paragraphs.is_empty());
     let mut run = RunProps { bold: Some(true), dirty: Some(true), ..Default::default() };
-    run.inherit(&RunProps { bold: Some(false), size: Some(18.0), smt_clean: Some(true), ..Default::default() });
-    assert_eq!(run, RunProps { bold: Some(true), size: Some(18.0), dirty: Some(true), ..Default::default() });
+    run.inherit(&RunProps { bold: Some(false), font_size: Some(18.0), smt_clean: Some(true), ..Default::default() });
+    assert_eq!(run, RunProps { bold: Some(true), font_size: Some(18.0), dirty: Some(true), ..Default::default() });
     let mut para = ParaProps { indent: Some(0.0), ..Default::default() };
     para.inherit(&ParaProps { indent: Some(-18.0), margin_left: Some(18.0), ..Default::default() });
     assert_eq!((para.indent, para.margin_left), (Some(0.0), Some(18.0)));
@@ -355,7 +360,7 @@ fn t12_frames_paragraphs_and_runs_inherit() {
 fn t12_run_marks_are_the_run_properties() {
     // Every member a run's properties write is a mark of the same name, and every mark is one.
     let all: RunProps = serde_json::from_str(
-        r##"{"font":"a","fontEa":"a","fontCs":"a","fontSym":"a","size":1,"bold":true,"italic":true,"underline":true,"underlineStyle":"dbl","underlineColor":{"theme":"tx1"},"strike":"single","baseline":0.3,"caps":"all","spacing":1,"kern":1,"fill":{"none":true},"outline":{"none":true},"highlight":{"theme":"tx1"},"link":{"kind":"url","url":"u"},"lang":"en","altLang":"en","effects":{},"noProof":true,"dirty":true,"smtClean":true}"##,
+        r##"{"fontFamily":"a","fontFamilyEastAsian":"a","fontFamilyComplexScript":"a","fontFamilySymbol":"a","fontSize":1,"bold":true,"italic":true,"underline":true,"underlineStyle":"double","underlineColor":{"theme":"text1"},"strikethrough":"single","baseline":0.3,"caps":"all","spacing":1,"kern":1,"fill":{"none":true},"stroke":{"none":true},"highlight":{"theme":"text1"},"link":{"kind":"url","url":"u"},"lang":"en","altLang":"en","effects":{},"noProof":true,"dirty":true,"smtClean":true}"##,
     )
     .unwrap();
     let mut written: BTreeSet<String> = all.to_marks().into_keys().collect();
@@ -369,15 +374,15 @@ fn t12_run_marks_are_the_run_properties() {
     assert_eq!(
         shared,
         [
-            "font",
-            "fontEa",
-            "fontCs",
-            "size",
+            "fontFamily",
+            "fontFamilyEastAsian",
+            "fontFamilyComplexScript",
+            "fontSize",
             "bold",
             "italic",
             "underline",
             "underlineStyle",
-            "strike",
+            "strikethrough",
             "baseline",
             "color",
             "highlight",
@@ -385,16 +390,16 @@ fn t12_run_marks_are_the_run_properties() {
             "lang"
         ]
     );
-    assert_eq!(run_mark("color").unwrap().definition(), serde_json::json!({ "expand": "after", "type": "office.Color" }));
+    assert_eq!(run_mark("color").unwrap().definition(), serde_json::json!({ "expand": "after", "type": "kdm.Color" }));
     assert_eq!(run_mark("link").unwrap().definition(), serde_json::json!({ "expand": "none", "type": "office.Hyperlink" }));
     assert_eq!(run_mark("bold").unwrap().definition(), serde_json::json!({ "expand": "after" }));
-    assert_eq!(run_mark("size").unwrap().value, MarkValue::Number("pt"));
+    assert_eq!(run_mark("fontSize").unwrap().value, MarkValue::Number("pt"));
     assert!(run_mark("seg").is_none());
     // Properties to marks and back; a kit's own marks are ignored; a mark that does not read is
     // refused, by name.
     let props = RunProps {
         bold: Some(true),
-        size: Some(18.0),
+        font_size: Some(18.0),
         underline: Some(Underline::Double),
         fill: Some(Fill::Solid(Color::theme(SchemeSlot::Accent1))),
         link: Some(Hyperlink::url("https://kition.ai")),
@@ -403,14 +408,14 @@ fn t12_run_marks_are_the_run_properties() {
     let marks = props.to_marks();
     assert_eq!(
         serde_json::to_value(&marks).unwrap(),
-        serde_json::json!({ "bold": true, "color": { "theme": "accent1" }, "link": { "kind": "url", "url": "https://kition.ai" }, "size": 18.0, "underline": true, "underlineStyle": "dbl" })
+        serde_json::json!({ "bold": true, "color": { "theme": "accent1" }, "link": { "kind": "url", "url": "https://kition.ai" }, "fontSize": 18.0, "underline": true, "underlineStyle": "double" })
     );
     let mut with_own = marks.clone();
     with_own.insert("seg".into(), serde_json::json!(1));
     assert_eq!(RunProps::from_marks(with_own.iter().map(|(k, v)| (k.as_str(), v))).unwrap(), props);
-    let bad = BTreeMap::from([("bold".to_string(), serde_json::json!(true)), ("size".to_string(), serde_json::json!("big"))]);
+    let bad = BTreeMap::from([("bold".to_string(), serde_json::json!(true)), ("fontSize".to_string(), serde_json::json!("big"))]);
     let error = RunProps::from_marks(bad.iter().map(|(k, v)| (k.as_str(), v))).unwrap_err();
-    assert!(error.0.contains("`size`"), "{error}");
+    assert!(error.0.contains("`fontSize`"), "{error}");
 }
 
 #[test]
@@ -423,10 +428,10 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
             model::Paragraph {
                 align: Some(model::Align::Center),
                 runs: vec![
-                    model::Run { text: "Q3".into(), size: Some(18.0), bold: Some(true), ..Default::default() },
+                    model::Run { text: "Q3".into(), font_size: Some(18.0), bold: Some(true), ..Default::default() },
                     model::Run {
                         text: " up".into(),
-                        font: Some("Inter".into()),
+                        font_family: Some("Inter".into()),
                         italic: Some(false),
                         underline: Some(true),
                         color: Some(accent),
@@ -436,7 +441,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
             },
             model::Paragraph { align: None, runs: vec![model::Run { text: "x".into(), underline: Some(false), ..Default::default() }] },
         ],
-        anchor: model::TextAnchor::Bottom,
+        vertical_align: model::VerticalAlign::Bottom,
         insets: [0.0, 1.5, 0.0, 1.5],
         wrap: false,
         autofit: model::Autofit::Shrink,
@@ -445,11 +450,11 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
     described_reads_as_stored(&full);
     // The example of `KitDrawing` DR1, as `drawing.describe` writes it.
     let example: model::DrawingObject = serde_json::from_value(serde_json::json!({
-        "frame": { "x": 72, "y": 144, "w": 216, "h": 108 },
+        "frame": { "x": 72, "y": 144, "width": 216, "height": 108 },
         "geometry": { "preset": "ellipse", "adjust": {} },
         "text": {
-            "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "size": 18, "bold": true }] }],
-            "anchor": "middle",
+            "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18, "bold": true }] }],
+            "verticalAlign": "center",
             "insets": [7.2, 3.6, 7.2, 3.6]
         }
     }))
@@ -464,15 +469,15 @@ fn t12_model_text_converts_both_ways() {
             align: Some(model::Align::Right),
             runs: vec![model::Run {
                 text: "Q3".into(),
-                font: Some("Inter".into()),
-                size: Some(18.0),
+                font_family: Some("Inter".into()),
+                font_size: Some(18.0),
                 bold: Some(true),
                 italic: Some(true),
                 underline: Some(true),
                 color: Some(model::Color::theme("accent2")),
             }],
         }],
-        anchor: model::TextAnchor::Middle,
+        vertical_align: model::VerticalAlign::Center,
         insets: [1.0, 2.0, 3.0, 4.0],
         wrap: false,
         autofit: model::Autofit::Resize,
@@ -481,12 +486,15 @@ fn t12_model_text_converts_both_ways() {
     let stored = TextBody::try_from(&described).unwrap();
     assert_eq!(stored.paragraphs[0].runs[0].props.fill, Some(Fill::Solid(Color::theme(SchemeSlot::Accent2))));
     assert_eq!(stored.paragraphs[0].runs[0].props.underline, Some(Underline::Single));
-    assert_eq!((stored.anchor, stored.insets, stored.wrap), (Some(Anchor::Middle), [Some(1.0), Some(2.0), Some(3.0), Some(4.0)], Some(false)));
+    assert_eq!(
+        (stored.vertical_align, stored.insets, stored.wrap),
+        (Some(VerticalAlign::Center), [Some(1.0), Some(2.0), Some(3.0), Some(4.0)], Some(false))
+    );
     assert_eq!(model::TextBody::try_from(&stored).unwrap(), described);
     // Described from the stored text: defaults for what is not set, a break as U+000B, what the
     // description has no word for left out.
     let described = model::TextBody::try_from(&two_paragraphs()).unwrap();
-    assert_eq!((described.anchor, described.insets, described.wrap), (model::TextAnchor::Middle, [7.2, 3.6, 7.2, 3.6], true));
+    assert_eq!((described.vertical_align, described.insets, described.wrap), (model::VerticalAlign::Center, [7.2, 3.6, 7.2, 3.6], true));
     assert_eq!(described.autofit, model::Autofit::Shrink);
     assert_eq!(described.text(), "Revenue up 12%\n3\u{b}Q3");
     let up = &described.paragraphs[0].runs[1];
@@ -498,12 +506,12 @@ fn t12_model_text_converts_both_ways() {
             runs: vec![Run::with("a", RunProps { fill: Some(Fill::Solid(Color::auto())), underline: Some(Underline::None), ..Default::default() })],
             ..Default::default()
         }],
-        anchor: Some(Anchor::Justified),
+        vertical_align: Some(VerticalAlign::Justified),
         ..Default::default()
     };
     let described = model::TextBody::try_from(&auto).unwrap();
     assert_eq!(described.paragraphs[0].align, Some(model::Align::Justify));
-    assert_eq!(described.anchor, model::TextAnchor::Top);
+    assert_eq!(described.vertical_align, model::VerticalAlign::Top);
     assert_eq!((described.paragraphs[0].runs[0].color.as_ref(), described.paragraphs[0].runs[0].underline), (None, Some(false)));
     assert!(
         TextBody::try_from(&model::TextBody {
@@ -521,9 +529,9 @@ fn t12_model_text_converts_both_ways() {
 /// `RUN_MARKS` describes its numbers (with their unit) and its words as well as its shared types.
 #[test]
 fn t12_run_mark_definitions_describe_numbers_and_words() {
-    assert_eq!(run_mark("size").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "pt" }));
+    assert_eq!(run_mark("fontSize").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "pt" }));
     assert_eq!(run_mark("baseline").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "ratio" }));
-    assert_eq!(run_mark("strike").unwrap().definition(), serde_json::json!({ "expand": "after", "values": ["none", "single", "double"] }));
+    assert_eq!(run_mark("strikethrough").unwrap().definition(), serde_json::json!({ "expand": "after", "values": ["none", "single", "double"] }));
     let styles: Vec<&str> = Underline::STYLES.to_vec();
     assert_eq!(run_mark("underlineStyle").unwrap().definition(), serde_json::json!({ "expand": "after", "values": styles }));
     for mark in RUN_MARKS {
@@ -541,8 +549,8 @@ fn t12_run_mark_definitions_describe_numbers_and_words() {
 #[test]
 fn t12_complete_run_mark_definitions_describe_every_mark() {
     assert_eq!(run_mark("bold").unwrap().complete_definition(), serde_json::json!({ "expand": "after", "kind": "boolean" }));
-    assert_eq!(run_mark("font").unwrap().complete_definition(), serde_json::json!({ "expand": "after", "kind": "string" }));
-    assert_eq!(run_mark("size").unwrap().complete_definition(), run_mark("size").unwrap().definition());
+    assert_eq!(run_mark("fontFamily").unwrap().complete_definition(), serde_json::json!({ "expand": "after", "kind": "string" }));
+    assert_eq!(run_mark("fontSize").unwrap().complete_definition(), run_mark("fontSize").unwrap().definition());
     let marks: serde_json::Map<String, serde_json::Value> = RUN_MARKS.iter().map(|m| (m.name.to_owned(), m.complete_definition())).collect();
     let schema = serde_json::json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "text": { "kind": "text", "marks": marks } } } } });
     let schema = kition_kdm::Schema::parse(&schema.to_string()).unwrap();

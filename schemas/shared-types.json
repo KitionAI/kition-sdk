@@ -26,1234 +26,142 @@
         }
       }
     },
-    "kdm.CommentAnchor": {
-      "description": "Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.",
-      "members": {
-        "field": {
-          "description": "The field of the first object, when the anchor is inside one.",
-          "kind": "string",
-          "optional": true
-        },
-        "ids": {
-          "description": "The commented objects, by id.",
-          "items": {
-            "kind": "string"
-          },
-          "optional": true
-        },
-        "label": {
-          "description": "A short name of the place (`B4`, `Slide 3`).",
-          "kind": "string",
-          "optional": true
-        },
-        "page": {
-          "description": "The page, slide, sheet or artboard, by id.",
-          "kind": "string",
-          "optional": true
-        },
-        "point": {
-          "description": "A point in document units, relative to the object or the page.",
-          "members": {
-            "x": {
-              "kind": "number"
-            },
-            "y": {
-              "kind": "number"
-            }
-          },
-          "optional": true
-        },
-        "quote": {
-          "description": "The text the range held when the thread was made.",
-          "kind": "string",
-          "optional": true
-        },
-        "range": {
-          "description": "A range `[start, end)` of characters in a text field when the thread was made, or of cells.",
-          "members": {
-            "end": {
-              "kind": "integer",
-              "minimum": 0
-            },
-            "start": {
-              "kind": "integer",
-              "minimum": 0
-            }
-          },
-          "optional": true
-        }
-      }
-    },
-    "kdm.Link": {
-      "description": "A stored link to another document or a web address (KitLinks LR-S1).",
-      "members": {
-        "kind": {
-          "description": "How the target is shown: a link, an embedded view, a card, or media.",
-          "values": [
-            "link",
-            "embed",
-            "card",
-            "media"
-          ]
-        },
-        "target": {
-          "description": "What the link names: a path, a name, a document id, a web address.",
-          "members": {
-            "docId": {
-              "description": "The target document's id.",
-              "kind": "string",
-              "optional": true
-            },
-            "name": {
-              "description": "The target's name, to find it again when the path no longer resolves.",
-              "kind": "string",
-              "optional": true
-            },
-            "path": {
-              "description": "A path relative to the linking document.",
-              "kind": "string",
-              "optional": true
-            },
-            "url": {
-              "description": "A web address.",
-              "kind": "string",
-              "optional": true
-            }
-          }
-        },
-        "view": {
-          "description": "What part of the target is shown, in the target kit's terms (`{\"slide\": \"s-3\"}`).",
-          "kind": "object",
-          "optional": true
-        }
-      }
-    },
-    "office.Chart": {
-      "description": "A chart (section 10.9): its data inline or as references into a workbook.",
-      "members": {
-        "axes": {
-          "description": "Every axis, in full, when the file gives them.",
-          "items": {
-            "type": "office.Chart.Axis"
-          },
-          "optional": true
-        },
-        "blanksAs": {
-          "description": "How missing points are drawn: `gap`, `span` or `zero`.",
-          "kind": "string",
-          "optional": true
-        },
-        "bubbleScale": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "byRows": {
-          "default": false,
-          "description": "Its series are the source's rows.",
-          "kind": "boolean"
-        },
-        "categories": {
-          "default": [],
-          "description": "The categories of a chart with inline data; always written.",
-          "items": {
-            "kind": "string"
-          }
-        },
-        "categoryFormat": {
-          "description": "The number format of numeric categories.",
-          "kind": "string",
-          "optional": true
-        },
-        "chartArea": {
-          "optional": true,
-          "type": "office.Chart.Area"
-        },
-        "colorScheme": {
-          "description": "The colours a theme override gives the chart.",
-          "optional": true,
-          "type": "office.Theme.ColorScheme"
-        },
-        "dataLabelPosition": {
-          "optional": true,
-          "values": [
-            "bestFit",
-            "b",
-            "ctr",
-            "inBase",
-            "inEnd",
-            "l",
-            "outEnd",
-            "r",
-            "t"
-          ]
-        },
-        "dataLabels": {
-          "default": false,
-          "description": "The data labels show the values; always written.",
-          "kind": "boolean"
-        },
-        "dataTable": {
-          "optional": true,
-          "type": "office.Chart.DataTable"
-        },
-        "dropLines": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "firstSliceAngle": {
-          "default": 0,
-          "description": "Where a pie starts.",
-          "kind": "number",
-          "unit": "deg"
-        },
-        "gapWidth": {
-          "description": "The gap between bars, a fraction of a bar's width.",
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "gridlines": {
-          "default": false,
-          "description": "The value axis has major gridlines; always written.",
-          "kind": "boolean"
-        },
-        "hiLowLines": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "holeSize": {
-          "description": "A doughnut's hole.",
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "kept": {
-          "description": "The chart part as read; an editor or an agent never reads it.",
-          "optional": true,
-          "type": "office.Chart.Kept"
-        },
-        "kind": {
-          "default": "column",
-          "description": "The chart's type; always written.",
-          "type": "office.Chart.Kind"
-        },
-        "labels": {
-          "optional": true,
-          "type": "office.Chart.LabelFormat"
-        },
-        "legend": {
-          "description": "Where the legend is; left out: no legend.",
-          "optional": true,
-          "values": [
-            "top",
-            "bottom",
-            "left",
-            "right",
-            "topRight"
-          ]
-        },
-        "legendDeleted": {
-          "description": "Legend entries deleted, by index.",
-          "items": {
-            "kind": "integer",
-            "minimum": 0
-          },
-          "optional": true
-        },
-        "legendFormat": {
-          "optional": true,
-          "type": "office.Chart.ElementFormat"
-        },
-        "ofPie": {
-          "description": "`pie` or `bar`: a pie of a pie or a bar of a pie.",
-          "kind": "string",
-          "optional": true
-        },
-        "overlap": {
-          "description": "Bar overlap, a fraction of a bar's width.",
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "palette": {
-          "description": "The colour palette (`colorful1`).",
-          "kind": "string",
-          "optional": true
-        },
-        "percentStacked": {
-          "default": false,
-          "description": "Its stacked line and stacked area plots are stacked to 100%.",
-          "kind": "boolean"
-        },
-        "plotArea": {
-          "optional": true,
-          "type": "office.Chart.Area"
-        },
-        "radarStyle": {
-          "description": "`standard`, `marker` or `filled`.",
-          "kind": "string",
-          "optional": true
-        },
-        "roundedCorners": {
-          "default": false,
-          "description": "The chart area has rounded corners.",
-          "kind": "boolean"
-        },
-        "scatterStyle": {
-          "description": "`marker`, `lineMarker`, `line`, `smooth`, `smoothMarker` or `none`.",
-          "kind": "string",
-          "optional": true
-        },
-        "secondPieSize": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "series": {
-          "default": [],
-          "description": "The series, in order; always written.",
-          "items": {
-            "type": "office.Chart.Series"
-          }
-        },
-        "seriesLines": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "source": {
-          "description": "The range a chart made from cells came from.",
-          "optional": true,
-          "type": "office.Chart.CellRef"
-        },
-        "splitPos": {
-          "kind": "number",
-          "optional": true
-        },
-        "splitType": {
-          "description": "`auto`, `cust`, `percent`, `pos` or `val`.",
-          "kind": "string",
-          "optional": true
-        },
-        "style": {
-          "description": "The chart style, 1 to 48.",
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0,
-          "optional": true
-        },
-        "text": {
-          "description": "Every text's defaults.",
-          "optional": true,
-          "type": "office.Chart.Text"
-        },
-        "threeD": {
-          "default": false,
-          "description": "Drawn in 3-D.",
-          "kind": "boolean"
-        },
-        "title": {
-          "description": "The title's text.",
-          "kind": "string",
-          "optional": true
-        },
-        "titleFormat": {
-          "optional": true,
-          "type": "office.Chart.ElementFormat"
-        },
-        "upDownBars": {
-          "optional": true,
-          "type": "office.Chart.UpDownBars"
-        },
-        "varyColors": {
-          "default": false,
-          "description": "Each point of a one-series chart takes its own colour.",
-          "kind": "boolean"
-        },
-        "view3d": {
-          "optional": true,
-          "type": "office.Chart.View3d"
-        },
-        "xAxis": {
-          "optional": true,
-          "type": "office.Chart.AxisScale"
-        },
-        "xTitle": {
-          "description": "The category axis title.",
-          "kind": "string",
-          "optional": true
-        },
-        "yAxis": {
-          "optional": true,
-          "type": "office.Chart.AxisScale"
-        },
-        "yTitle": {
-          "description": "The value axis title.",
-          "kind": "string",
-          "optional": true
-        }
-      }
-    },
-    "office.Chart.Area": {
-      "members": {
-        "effects": {
-          "optional": true,
-          "type": "office.Effects"
-        },
-        "fill": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "layout": {
-          "optional": true,
-          "type": "office.Chart.Layout"
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        }
-      }
-    },
-    "office.Chart.Axis": {
-      "members": {
-        "crossAxis": {
-          "default": 0,
-          "description": "The id of the axis it crosses.",
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0
-        },
-        "crossBetween": {
-          "optional": true,
-          "values": [
-            "between",
-            "midCat"
-          ]
-        },
-        "crosses": {
-          "optional": true,
-          "values": [
-            "autoZero",
-            "min",
-            "max"
-          ]
-        },
-        "crossesAt": {
-          "kind": "number",
-          "optional": true
-        },
-        "hidden": {
-          "default": false,
-          "description": "The axis is hidden.",
-          "kind": "boolean"
-        },
-        "id": {
-          "default": 0,
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0
-        },
-        "kind": {
-          "default": "category",
-          "values": [
-            "category",
-            "value",
-            "date",
-            "series"
-          ]
-        },
-        "labelOffset": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "labelPosition": {
-          "optional": true,
-          "values": [
-            "nextTo",
-            "low",
-            "high",
-            "none"
-          ]
-        },
-        "labelSkip": {
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0,
-          "optional": true
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "logBase": {
-          "kind": "number",
-          "optional": true
-        },
-        "major": {
-          "kind": "number",
-          "optional": true
-        },
-        "majorGridlines": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "majorTick": {
-          "optional": true,
-          "values": [
-            "none",
-            "in",
-            "out",
-            "cross"
-          ]
-        },
-        "max": {
-          "kind": "number",
-          "optional": true
-        },
-        "min": {
-          "kind": "number",
-          "optional": true
-        },
-        "minor": {
-          "kind": "number",
-          "optional": true
-        },
-        "minorGridlines": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "minorTick": {
-          "optional": true,
-          "values": [
-            "none",
-            "in",
-            "out",
-            "cross"
-          ]
-        },
-        "numberFormat": {
-          "kind": "string",
-          "optional": true
-        },
-        "position": {
-          "default": "bottom",
-          "values": [
-            "bottom",
-            "left",
-            "right",
-            "top"
-          ]
-        },
-        "reversed": {
-          "default": false,
-          "description": "The axis runs from its maximum.",
-          "kind": "boolean"
-        },
-        "text": {
-          "optional": true,
-          "type": "office.Chart.Text"
-        },
-        "title": {
-          "kind": "string",
-          "optional": true
-        },
-        "titleFormat": {
-          "optional": true,
-          "type": "office.Chart.ElementFormat"
-        }
-      }
-    },
-    "office.Chart.AxisScale": {
-      "members": {
-        "hidden": {
-          "default": false,
-          "description": "The axis is hidden.",
-          "kind": "boolean"
-        },
-        "major": {
-          "description": "The major unit.",
-          "kind": "number",
-          "optional": true
-        },
-        "max": {
-          "kind": "number",
-          "optional": true
-        },
-        "min": {
-          "kind": "number",
-          "optional": true
-        },
-        "numberFormat": {
-          "description": "The labels' number format.",
-          "kind": "string",
-          "optional": true
-        }
-      }
-    },
-    "office.Chart.CellRef": {
-      "description": "A reference into a workbook.",
-      "members": {
-        "ref": {
-          "description": "A formula naming cells (`Sheet1!$B$2:$B$5`).",
-          "kind": "string"
-        }
-      }
-    },
-    "office.Chart.DataLabels": {
-      "members": {
-        "position": {
-          "optional": true,
-          "values": [
-            "bestFit",
-            "b",
-            "ctr",
-            "inBase",
-            "inEnd",
-            "l",
-            "outEnd",
-            "r",
-            "t"
-          ]
-        },
-        "value": {
-          "default": false,
-          "description": "The labels show the value.",
-          "kind": "boolean"
-        }
-      },
-      "type": "office.Chart.LabelFormat"
-    },
-    "office.Chart.DataPoint": {
-      "description": "A point with its own look.",
-      "members": {
-        "effects": {
-          "optional": true,
-          "type": "office.Effects"
-        },
-        "explosion": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "fill": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "index": {
-          "default": 0,
-          "kind": "integer",
-          "minimum": 0
-        },
-        "invertIfNegative": {
-          "kind": "boolean",
-          "optional": true
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "marker": {
-          "description": "A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`.",
-          "kind": "string",
-          "optional": true
-        },
-        "markerEffects": {
-          "optional": true,
-          "type": "office.Effects"
-        },
-        "markerFill": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "markerLine": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "markerSize": {
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        }
-      }
-    },
-    "office.Chart.DataTable": {
-      "members": {
-        "horizontal": {
-          "default": false,
-          "description": "Horizontal borders.",
-          "kind": "boolean"
-        },
-        "keys": {
-          "default": false,
-          "description": "Legend keys.",
-          "kind": "boolean"
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "outline": {
-          "default": false,
-          "description": "An outline.",
-          "kind": "boolean"
-        },
-        "text": {
-          "optional": true,
-          "type": "office.Chart.Text"
-        },
-        "vertical": {
-          "default": false,
-          "description": "Vertical borders.",
-          "kind": "boolean"
-        }
-      }
-    },
-    "office.Chart.ElementFormat": {
-      "members": {
-        "effects": {
-          "optional": true,
-          "type": "office.Effects"
-        },
-        "fill": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "layout": {
-          "optional": true,
-          "type": "office.Chart.Layout"
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "overlay": {
-          "default": false,
-          "description": "The element overlays the plot area.",
-          "kind": "boolean"
-        },
-        "text": {
-          "optional": true,
-          "type": "office.Chart.Text"
-        }
-      }
-    },
-    "office.Chart.ErrorBars": {
-      "members": {
-        "barType": {
-          "default": "both",
-          "values": [
-            "both",
-            "plus",
-            "minus"
-          ]
-        },
-        "kind": {
-          "default": "",
-          "description": "`fixedVal`, `percentage` (5 is 5%), `stdDev`, `stdErr` or `cust`.",
-          "kind": "string"
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "minus": {
-          "description": "Custom amounts below.",
-          "optional": true,
-          "type": "office.Chart.Numbers"
-        },
-        "noEndCap": {
-          "default": false,
-          "description": "The bars have no end caps.",
-          "kind": "boolean"
-        },
-        "plus": {
-          "description": "Custom amounts above.",
-          "optional": true,
-          "type": "office.Chart.Numbers"
-        },
-        "value": {
-          "kind": "number",
-          "optional": true
-        }
-      }
-    },
-    "office.Chart.Kept": {
-      "members": {
-        "rels": {
-          "description": "The parts it names.",
-          "items": {
-            "type": "office.Picture.KeptRel"
-          },
-          "optional": true
-        },
-        "xml": {
-          "description": "The chart part as read.",
-          "kind": "string",
-          "optional": true
-        }
-      }
-    },
-    "office.Chart.Kind": {
-      "description": "A KitDrawing DR15 chart type, or `{\"other\": element}` for a type that is kept as read.",
-      "oneOf": [
-        {
-          "values": [
-            "column",
-            "stackedColumn",
-            "percentColumn",
-            "bar",
-            "stackedBar",
-            "percentBar",
-            "line",
-            "lineMarkers",
-            "stackedLine",
-            "area",
-            "stackedArea",
-            "pie",
-            "doughnut",
-            "scatter",
-            "radar"
-          ]
-        },
-        {
-          "members": {
-            "other": {
-              "description": "The chart element's name.",
-              "kind": "string"
-            }
-          }
-        }
-      ]
-    },
-    "office.Chart.LabelFormat": {
-      "members": {
-        "bubbleSize": {
-          "default": false,
-          "description": "The labels show the bubble size.",
-          "kind": "boolean"
-        },
-        "category": {
-          "default": false,
-          "description": "The labels show the category.",
-          "kind": "boolean"
-        },
-        "deleted": {
-          "description": "Labels deleted, by point index.",
-          "items": {
-            "kind": "integer",
-            "minimum": 0
-          },
-          "optional": true
-        },
-        "fill": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "layout": {
-          "optional": true,
-          "type": "office.Chart.Layout"
-        },
-        "legendKey": {
-          "default": false,
-          "description": "The labels show the legend key.",
-          "kind": "boolean"
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "numberFormat": {
-          "kind": "string",
-          "optional": true
-        },
-        "percent": {
-          "default": false,
-          "description": "The labels show the percentage.",
-          "kind": "boolean"
-        },
-        "points": {
-          "description": "Labels of single points.",
-          "items": {
-            "type": "office.Chart.PointLabels"
-          },
-          "optional": true
-        },
-        "separator": {
-          "kind": "string",
-          "optional": true
-        },
-        "series": {
-          "default": false,
-          "description": "The labels show the series name.",
-          "kind": "boolean"
-        },
-        "text": {
-          "optional": true,
-          "type": "office.Chart.Text"
-        }
-      }
-    },
-    "office.Chart.Layout": {
-      "description": "A manual layout, in fractions of the chart's size.",
-      "members": {
-        "h": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "inner": {
-          "default": false,
-          "description": "The layout is the plot area's inner box.",
-          "kind": "boolean"
-        },
-        "w": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "x": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "xEdge": {
-          "default": false,
-          "description": "`x` is the left edge, not a factor.",
-          "kind": "boolean"
-        },
-        "y": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "yEdge": {
-          "default": false,
-          "description": "`y` is the top edge, not a factor.",
-          "kind": "boolean"
-        }
-      }
-    },
-    "office.Chart.Numbers": {
-      "description": "Inline numbers, `null` a missing point, or a reference into a workbook.",
-      "oneOf": [
-        {
-          "items": {
-            "kind": "number",
-            "nullable": true
-          }
-        },
-        {
-          "type": "office.Chart.CellRef"
-        }
-      ]
-    },
-    "office.Chart.PointLabels": {
-      "members": {
-        "index": {
-          "kind": "integer",
-          "minimum": 0
-        }
-      },
-      "type": "office.Chart.DataLabels"
-    },
-    "office.Chart.Series": {
-      "description": "A series: its data, its paint (at most one of `color` and `fill`) and its look.",
-      "members": {
-        "axes": {
-          "description": "The axes it is plotted against, by id.",
-          "items": {
-            "kind": "integer",
-            "maximum": 4294967295,
-            "minimum": 0
-          },
-          "optional": true
-        },
-        "categories": {
-          "description": "A reference to the series' categories.",
-          "optional": true,
-          "type": "office.Chart.CellRef"
-        },
-        "effects": {
-          "optional": true,
-          "type": "office.Effects"
-        },
-        "errorBars": {
-          "optional": true,
-          "type": "office.Chart.ErrorBars"
-        },
-        "explosion": {
-          "default": 0,
-          "description": "Pie slices pulled out, a fraction of the radius.",
-          "kind": "number",
-          "unit": "ratio"
-        },
-        "index": {
-          "description": "Its place in the automatic colour sequence.",
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0,
-          "optional": true
-        },
-        "invertIfNegative": {
-          "default": false,
-          "description": "A negative bar is drawn inverted.",
-          "kind": "boolean"
-        },
-        "kind": {
-          "description": "Its own type in a combination.",
-          "optional": true,
-          "type": "office.Chart.Kind"
-        },
-        "labels": {
-          "optional": true,
-          "type": "office.Chart.DataLabels"
-        },
-        "line": {
-          "description": "The rest of its pen.",
-          "optional": true,
-          "type": "office.Line.Pen"
-        },
-        "lineWidth": {
-          "description": "Its line's or outline's width.",
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        },
-        "marker": {
-          "description": "A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`.",
-          "kind": "string",
-          "optional": true
-        },
-        "markerEffects": {
-          "optional": true,
-          "type": "office.Effects"
-        },
-        "markerFill": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "markerLine": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "markerSize": {
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        },
-        "moreErrorBars": {
-          "items": {
-            "type": "office.Chart.ErrorBars"
-          },
-          "optional": true
-        },
-        "moreTrendlines": {
-          "items": {
-            "type": "office.Chart.Trendline"
-          },
-          "optional": true
-        },
-        "moreXErrorBars": {
-          "items": {
-            "type": "office.Chart.ErrorBars"
-          },
-          "optional": true
-        },
-        "name": {
-          "default": "",
-          "description": "The series' name; always written.",
-          "oneOf": [
-            {
-              "kind": "string"
-            },
-            {
-              "type": "office.Chart.CellRef"
-            }
-          ]
-        },
-        "numberFormat": {
-          "kind": "string",
-          "optional": true
-        },
-        "points": {
-          "items": {
-            "type": "office.Chart.DataPoint"
-          },
-          "optional": true
-        },
-        "secondary": {
-          "default": false,
-          "description": "On the secondary value axis.",
-          "kind": "boolean"
-        },
-        "sizes": {
-          "description": "A bubble series' sizes.",
-          "optional": true,
-          "type": "office.Chart.Numbers"
-        },
-        "smooth": {
-          "default": false,
-          "description": "The line is smoothed.",
-          "kind": "boolean"
-        },
-        "totals": {
-          "description": "A waterfall's total points.",
-          "items": {
-            "kind": "integer",
-            "minimum": 0
-          },
-          "optional": true
-        },
-        "trendline": {
-          "optional": true,
-          "type": "office.Chart.Trendline"
-        },
-        "values": {
-          "default": [],
-          "description": "One value per category; always written.",
-          "type": "office.Chart.Numbers"
-        },
-        "xErrorBars": {
-          "optional": true,
-          "type": "office.Chart.ErrorBars"
-        },
-        "xValues": {
-          "description": "A scatter or bubble series' X values.",
-          "optional": true,
-          "type": "office.Chart.Numbers"
-        }
-      },
-      "variants": {
-        "*": {},
-        "color": {
-          "members": {
-            "color": {
-              "description": "One colour.",
-              "type": "office.Color"
-            }
-          }
-        },
-        "fill": {
-          "members": {
-            "fill": {
-              "description": "A paint other than one colour.",
-              "type": "office.Fill.Other"
-            }
-          }
-        }
-      }
-    },
-    "office.Chart.Text": {
-      "description": "A chart text's run properties, its rotation and whether it runs vertically.",
-      "members": {
-        "rotation": {
-          "kind": "number",
-          "optional": true,
-          "unit": "deg"
-        },
-        "vertical": {
-          "default": false,
-          "description": "The text runs vertically.",
-          "kind": "boolean"
-        }
-      },
-      "type": "office.RunProps"
-    },
-    "office.Chart.Trendline": {
-      "members": {
-        "backward": {
-          "kind": "number",
-          "optional": true
-        },
-        "forward": {
-          "kind": "number",
-          "optional": true
-        },
-        "intercept": {
-          "kind": "number",
-          "optional": true
-        },
-        "kind": {
-          "default": "",
-          "description": "`linear`, `exp`, `log`, `poly`, `power` or `movingAvg`.",
-          "kind": "string"
-        },
-        "line": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "name": {
-          "kind": "string",
-          "optional": true
-        },
-        "order": {
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0,
-          "optional": true
-        },
-        "period": {
-          "kind": "integer",
-          "maximum": 4294967295,
-          "minimum": 0,
-          "optional": true
-        }
-      }
-    },
-    "office.Chart.UpDownBars": {
-      "members": {
-        "down": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "downLine": {
-          "optional": true,
-          "type": "office.Line"
-        },
-        "gapWidth": {
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "up": {
-          "optional": true,
-          "type": "office.Fill"
-        },
-        "upLine": {
-          "optional": true,
-          "type": "office.Line"
-        }
-      }
-    },
-    "office.Chart.View3d": {
-      "members": {
-        "depth": {
-          "description": "The depth, a fraction of the width.",
-          "kind": "number",
-          "optional": true,
-          "unit": "ratio"
-        },
-        "rotX": {
-          "default": 0,
-          "kind": "number",
-          "unit": "deg"
-        },
-        "rotY": {
-          "default": 0,
-          "kind": "number",
-          "unit": "deg"
-        }
-      }
-    },
-    "office.Color": {
-      "description": "A colour: a base, its opacity and its transforms (KitDrawing DR7, section 10.1). It has exactly one base member.",
+    "kdm.Color": {
+      "description": "A colour: a base, its opacity and its transforms (KitModel M29, KitDrawing DR7). It has exactly one base member; every kit stores its colours as this type.",
       "variants": {
         "auto": {
           "members": {
             "auto": {
               "const": true,
               "description": "The application picks the colour; written alone, without `alpha` or `mods`."
+            }
+          }
+        },
+        "byBlock": {
+          "members": {
+            "byBlock": {
+              "const": true,
+              "description": "The colour of the block the object is drawn in; written alone."
+            }
+          }
+        },
+        "byLayer": {
+          "members": {
+            "byLayer": {
+              "const": true,
+              "description": "The colour of the object's layer; written alone."
+            }
+          }
+        },
+        "cmyk": {
+          "members": {
+            "alpha": {
+              "description": "The opacity, 0 (clear) to 1; left out: opaque (1 is not written).",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "optional": true,
+              "unit": "ratio"
+            },
+            "cmyk": {
+              "description": "Cyan, magenta, yellow and black, each 0 to 1.",
+              "tuple": [
+                {
+                  "kind": "number",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "unit": "ratio"
+                },
+                {
+                  "kind": "number",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "unit": "ratio"
+                },
+                {
+                  "kind": "number",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "unit": "ratio"
+                },
+                {
+                  "kind": "number",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "unit": "ratio"
+                }
+              ]
+            },
+            "mods": {
+              "description": "Transforms, applied in order; left out: none.",
+              "items": {
+                "type": "kdm.Color.Mod"
+              },
+              "optional": true
+            }
+          }
+        },
+        "index": {
+          "members": {
+            "alpha": {
+              "description": "The opacity, 0 (clear) to 1; left out: opaque (1 is not written).",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "optional": true,
+              "unit": "ratio"
+            },
+            "index": {
+              "description": "A colour of a drawing's 255-colour index (ACI).",
+              "kind": "integer",
+              "maximum": 255,
+              "minimum": 1
+            },
+            "mods": {
+              "description": "Transforms, applied in order; left out: none.",
+              "items": {
+                "type": "kdm.Color.Mod"
+              },
+              "optional": true
+            }
+          }
+        },
+        "lab": {
+          "members": {
+            "alpha": {
+              "description": "The opacity, 0 (clear) to 1; left out: opaque (1 is not written).",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "optional": true,
+              "unit": "ratio"
+            },
+            "lab": {
+              "description": "CIE L*a*b* (D50): lightness 0 to 100, then a and b, -128 to 127.",
+              "tuple": [
+                {
+                  "kind": "number",
+                  "maximum": 100,
+                  "minimum": 0
+                },
+                {
+                  "kind": "number",
+                  "maximum": 127,
+                  "minimum": -128
+                },
+                {
+                  "kind": "number",
+                  "maximum": 127,
+                  "minimum": -128
+                }
+              ]
+            },
+            "mods": {
+              "description": "Transforms, applied in order; left out: none.",
+              "items": {
+                "type": "kdm.Color.Mod"
+              },
+              "optional": true
             }
           }
         },
@@ -1270,12 +178,12 @@
             "mods": {
               "description": "Transforms, applied in order; left out: none.",
               "items": {
-                "type": "office.Color.Mod"
+                "type": "kdm.Color.Mod"
               },
               "optional": true
             },
             "preset": {
-              "description": "A DrawingML preset colour name (`red`, `ltGray`).",
+              "description": "A named colour (`red`, `lightGray`).",
               "kind": "string"
             }
           }
@@ -1293,13 +201,40 @@
             "mods": {
               "description": "Transforms, applied in order; left out: none.",
               "items": {
-                "type": "office.Color.Mod"
+                "type": "kdm.Color.Mod"
               },
               "optional": true
             },
             "rgb": {
               "description": "An sRGB colour, `#RRGGBB`.",
               "format": "rgb"
+            }
+          }
+        },
+        "spot": {
+          "members": {
+            "alpha": {
+              "description": "The opacity, 0 (clear) to 1; left out: opaque (1 is not written).",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "optional": true,
+              "unit": "ratio"
+            },
+            "fallback": {
+              "description": "The RGB, CMYK or Lab colour that stands for the ink where it is not available.",
+              "type": "kdm.Color"
+            },
+            "mods": {
+              "description": "Transforms, applied in order; left out: none.",
+              "items": {
+                "type": "kdm.Color.Mod"
+              },
+              "optional": true
+            },
+            "spot": {
+              "description": "The ink's name (`PANTONE 185 C`); a tint of it is the transform `tint`.",
+              "format": "nonEmpty"
             }
           }
         },
@@ -1320,7 +255,7 @@
             "mods": {
               "description": "Transforms, applied in order; left out: none.",
               "items": {
-                "type": "office.Color.Mod"
+                "type": "kdm.Color.Mod"
               },
               "optional": true
             },
@@ -1343,37 +278,37 @@
             "mods": {
               "description": "Transforms, applied in order; left out: none.",
               "items": {
-                "type": "office.Color.Mod"
+                "type": "kdm.Color.Mod"
               },
               "optional": true
             },
             "theme": {
               "description": "A slot of the document's theme.",
               "values": [
-                "dk1",
-                "lt1",
-                "dk2",
-                "lt2",
+                "dark1",
+                "light1",
+                "dark2",
+                "light2",
                 "accent1",
                 "accent2",
                 "accent3",
                 "accent4",
                 "accent5",
                 "accent6",
-                "hlink",
-                "folHlink",
-                "bg1",
-                "tx1",
-                "bg2",
-                "tx2",
-                "phClr"
+                "hyperlink",
+                "followedHyperlink",
+                "background1",
+                "text1",
+                "background2",
+                "text2",
+                "placeholder"
               ]
             }
           }
         }
       }
     },
-    "office.Color.Mod": {
+    "kdm.Color.Mod": {
       "description": "One colour transform, `[name, amount]` or `[name]`, told apart by its name: a ratio as a fraction (`[\"lumMod\", 0.75]`), `hue` and `hueOff` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.",
       "kind": "array",
       "variants": {
@@ -1700,271 +635,1498 @@
         }
       }
     },
+    "kdm.CommentAnchor": {
+      "description": "Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.",
+      "members": {
+        "field": {
+          "description": "The field of the first object, when the anchor is inside one.",
+          "kind": "string",
+          "optional": true
+        },
+        "ids": {
+          "description": "The commented objects, by id.",
+          "items": {
+            "kind": "string"
+          },
+          "optional": true
+        },
+        "label": {
+          "description": "A short name of the place (`B4`, `Slide 3`).",
+          "kind": "string",
+          "optional": true
+        },
+        "page": {
+          "description": "The page, slide, sheet or artboard, by id.",
+          "kind": "string",
+          "optional": true
+        },
+        "point": {
+          "description": "A point in document units, relative to the object or the page.",
+          "members": {
+            "x": {
+              "kind": "number"
+            },
+            "y": {
+              "kind": "number"
+            }
+          },
+          "optional": true
+        },
+        "quote": {
+          "description": "The text the range held when the thread was made.",
+          "kind": "string",
+          "optional": true
+        },
+        "range": {
+          "description": "A range `[start, end)` of characters in a text field when the thread was made, or of cells.",
+          "members": {
+            "end": {
+              "kind": "integer",
+              "minimum": 0
+            },
+            "start": {
+              "kind": "integer",
+              "minimum": 0
+            }
+          },
+          "optional": true
+        }
+      }
+    },
+    "kdm.Link": {
+      "description": "A stored link to another document or a web address (KitLinks LR-S1).",
+      "members": {
+        "kind": {
+          "description": "How the target is shown: a link, an embedded view, a card, or media.",
+          "values": [
+            "link",
+            "embed",
+            "card",
+            "media"
+          ]
+        },
+        "target": {
+          "description": "What the link names: a path, a name, a document id, a web address.",
+          "members": {
+            "docId": {
+              "description": "The target document's id.",
+              "kind": "string",
+              "optional": true
+            },
+            "name": {
+              "description": "The target's name, to find it again when the path no longer resolves.",
+              "kind": "string",
+              "optional": true
+            },
+            "path": {
+              "description": "A path relative to the linking document.",
+              "kind": "string",
+              "optional": true
+            },
+            "url": {
+              "description": "A web address.",
+              "kind": "string",
+              "optional": true
+            }
+          }
+        },
+        "view": {
+          "description": "What part of the target is shown, in the target kit's terms (`{\"slide\": \"s-3\"}`).",
+          "kind": "object",
+          "optional": true
+        }
+      }
+    },
+    "kdm.Tick": {
+      "description": "A time or a duration in ticks, 254,016,000,000 a second, written as a JSON integer within ±2^53 (about 9.85 hours). A command may also take `{\"seconds\": x}`.",
+      "kind": "integer",
+      "maximum": 9007199254740992,
+      "minimum": -9007199254740992,
+      "unit": "tick"
+    },
+    "office.Chart": {
+      "description": "A chart (section 10.9): its data inline or as references into a workbook.",
+      "members": {
+        "axes": {
+          "description": "Every axis, in full, when the file gives them.",
+          "items": {
+            "type": "office.Chart.Axis"
+          },
+          "optional": true
+        },
+        "blanksAs": {
+          "description": "How missing points are drawn: `gap`, `span` or `zero`.",
+          "kind": "string",
+          "optional": true
+        },
+        "bubbleScale": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "byRows": {
+          "default": false,
+          "description": "Its series are the source's rows.",
+          "kind": "boolean"
+        },
+        "categories": {
+          "default": [],
+          "description": "The categories of a chart with inline data; always written.",
+          "items": {
+            "kind": "string"
+          }
+        },
+        "categoryFormat": {
+          "description": "The number format of numeric categories.",
+          "kind": "string",
+          "optional": true
+        },
+        "chartArea": {
+          "optional": true,
+          "type": "office.Chart.Area"
+        },
+        "colorScheme": {
+          "description": "The colours a theme override gives the chart.",
+          "optional": true,
+          "type": "office.Theme.ColorScheme"
+        },
+        "dataLabelPosition": {
+          "optional": true,
+          "values": [
+            "bestFit",
+            "bottom",
+            "center",
+            "insideBase",
+            "insideEnd",
+            "left",
+            "outsideEnd",
+            "right",
+            "top"
+          ]
+        },
+        "dataLabels": {
+          "default": false,
+          "description": "The data labels show the values; always written.",
+          "kind": "boolean"
+        },
+        "dataTable": {
+          "optional": true,
+          "type": "office.Chart.DataTable"
+        },
+        "dropLines": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "firstSliceAngle": {
+          "default": 0,
+          "description": "Where a pie starts.",
+          "kind": "number",
+          "unit": "deg"
+        },
+        "gapWidth": {
+          "description": "The gap between bars, a fraction of a bar's width.",
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "gridlines": {
+          "default": false,
+          "description": "The value axis has major gridlines; always written.",
+          "kind": "boolean"
+        },
+        "hiLowLines": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "holeSize": {
+          "description": "A doughnut's hole.",
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "kept": {
+          "description": "The chart part as read; an editor or an agent never reads it.",
+          "optional": true,
+          "type": "office.Chart.Kept"
+        },
+        "kind": {
+          "default": "column",
+          "description": "The chart's type; always written.",
+          "type": "office.Chart.Kind"
+        },
+        "labels": {
+          "optional": true,
+          "type": "office.Chart.LabelFormat"
+        },
+        "legend": {
+          "description": "Where the legend is; left out: no legend.",
+          "optional": true,
+          "values": [
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "topRight"
+          ]
+        },
+        "legendDeleted": {
+          "description": "Legend entries deleted, by index.",
+          "items": {
+            "kind": "integer",
+            "minimum": 0
+          },
+          "optional": true
+        },
+        "legendFormat": {
+          "optional": true,
+          "type": "office.Chart.ElementFormat"
+        },
+        "ofPie": {
+          "description": "`pie` or `bar`: a pie of a pie or a bar of a pie.",
+          "kind": "string",
+          "optional": true
+        },
+        "overlap": {
+          "description": "Bar overlap, a fraction of a bar's width.",
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "palette": {
+          "description": "The colour palette (`colorful1`).",
+          "kind": "string",
+          "optional": true
+        },
+        "percentStacked": {
+          "default": false,
+          "description": "Its stacked line and stacked area plots are stacked to 100%.",
+          "kind": "boolean"
+        },
+        "plotArea": {
+          "optional": true,
+          "type": "office.Chart.Area"
+        },
+        "radarStyle": {
+          "description": "`standard`, `marker` or `filled`.",
+          "kind": "string",
+          "optional": true
+        },
+        "roundedCorners": {
+          "default": false,
+          "description": "The chart area has rounded corners.",
+          "kind": "boolean"
+        },
+        "scatterStyle": {
+          "description": "`marker`, `lineMarker`, `line`, `smooth`, `smoothMarker` or `none`.",
+          "kind": "string",
+          "optional": true
+        },
+        "secondPieSize": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "series": {
+          "default": [],
+          "description": "The series, in order; always written.",
+          "items": {
+            "type": "office.Chart.Series"
+          }
+        },
+        "seriesLines": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "source": {
+          "description": "The range a chart made from cells came from.",
+          "optional": true,
+          "type": "office.Chart.CellRef"
+        },
+        "splitPos": {
+          "kind": "number",
+          "optional": true
+        },
+        "splitType": {
+          "description": "`auto`, `cust`, `percent`, `pos` or `val`.",
+          "kind": "string",
+          "optional": true
+        },
+        "style": {
+          "description": "The chart style, 1 to 48.",
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "optional": true
+        },
+        "text": {
+          "description": "Every text's defaults.",
+          "optional": true,
+          "type": "office.Chart.Text"
+        },
+        "threeD": {
+          "default": false,
+          "description": "Drawn in 3-D.",
+          "kind": "boolean"
+        },
+        "title": {
+          "description": "The title's text.",
+          "kind": "string",
+          "optional": true
+        },
+        "titleFormat": {
+          "optional": true,
+          "type": "office.Chart.ElementFormat"
+        },
+        "upDownBars": {
+          "optional": true,
+          "type": "office.Chart.UpDownBars"
+        },
+        "varyColors": {
+          "default": false,
+          "description": "Each point of a one-series chart takes its own colour.",
+          "kind": "boolean"
+        },
+        "view3d": {
+          "optional": true,
+          "type": "office.Chart.View3d"
+        },
+        "xAxis": {
+          "optional": true,
+          "type": "office.Chart.AxisScale"
+        },
+        "xTitle": {
+          "description": "The category axis title.",
+          "kind": "string",
+          "optional": true
+        },
+        "yAxis": {
+          "optional": true,
+          "type": "office.Chart.AxisScale"
+        },
+        "yTitle": {
+          "description": "The value axis title.",
+          "kind": "string",
+          "optional": true
+        }
+      }
+    },
+    "office.Chart.Area": {
+      "members": {
+        "effects": {
+          "optional": true,
+          "type": "office.Effects"
+        },
+        "fill": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "layout": {
+          "optional": true,
+          "type": "office.Chart.Layout"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        }
+      }
+    },
+    "office.Chart.Axis": {
+      "members": {
+        "crossAxis": {
+          "default": 0,
+          "description": "The id of the axis it crosses.",
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "crossBetween": {
+          "optional": true,
+          "values": [
+            "between",
+            "midCat"
+          ]
+        },
+        "crosses": {
+          "optional": true,
+          "values": [
+            "autoZero",
+            "min",
+            "max"
+          ]
+        },
+        "crossesAt": {
+          "kind": "number",
+          "optional": true
+        },
+        "hidden": {
+          "default": false,
+          "description": "The axis is hidden.",
+          "kind": "boolean"
+        },
+        "id": {
+          "default": 0,
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "kind": {
+          "default": "category",
+          "values": [
+            "category",
+            "value",
+            "date",
+            "series"
+          ]
+        },
+        "labelOffset": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "labelPosition": {
+          "optional": true,
+          "values": [
+            "nextTo",
+            "low",
+            "high",
+            "none"
+          ]
+        },
+        "labelSkip": {
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "optional": true
+        },
+        "logBase": {
+          "kind": "number",
+          "optional": true
+        },
+        "major": {
+          "kind": "number",
+          "optional": true
+        },
+        "majorGridlines": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "majorTick": {
+          "optional": true,
+          "values": [
+            "none",
+            "in",
+            "out",
+            "cross"
+          ]
+        },
+        "max": {
+          "kind": "number",
+          "optional": true
+        },
+        "min": {
+          "kind": "number",
+          "optional": true
+        },
+        "minor": {
+          "kind": "number",
+          "optional": true
+        },
+        "minorGridlines": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "minorTick": {
+          "optional": true,
+          "values": [
+            "none",
+            "in",
+            "out",
+            "cross"
+          ]
+        },
+        "numberFormat": {
+          "kind": "string",
+          "optional": true
+        },
+        "position": {
+          "default": "bottom",
+          "values": [
+            "bottom",
+            "left",
+            "right",
+            "top"
+          ]
+        },
+        "reversed": {
+          "default": false,
+          "description": "The axis runs from its maximum.",
+          "kind": "boolean"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "text": {
+          "optional": true,
+          "type": "office.Chart.Text"
+        },
+        "title": {
+          "kind": "string",
+          "optional": true
+        },
+        "titleFormat": {
+          "optional": true,
+          "type": "office.Chart.ElementFormat"
+        }
+      }
+    },
+    "office.Chart.AxisScale": {
+      "members": {
+        "hidden": {
+          "default": false,
+          "description": "The axis is hidden.",
+          "kind": "boolean"
+        },
+        "major": {
+          "description": "The major unit.",
+          "kind": "number",
+          "optional": true
+        },
+        "max": {
+          "kind": "number",
+          "optional": true
+        },
+        "min": {
+          "kind": "number",
+          "optional": true
+        },
+        "numberFormat": {
+          "description": "The labels' number format.",
+          "kind": "string",
+          "optional": true
+        }
+      }
+    },
+    "office.Chart.CellRef": {
+      "description": "A reference into a workbook.",
+      "members": {
+        "ref": {
+          "description": "A formula naming cells (`Sheet1!$B$2:$B$5`).",
+          "kind": "string"
+        }
+      }
+    },
+    "office.Chart.DataLabels": {
+      "members": {
+        "position": {
+          "optional": true,
+          "values": [
+            "bestFit",
+            "bottom",
+            "center",
+            "insideBase",
+            "insideEnd",
+            "left",
+            "outsideEnd",
+            "right",
+            "top"
+          ]
+        },
+        "value": {
+          "default": false,
+          "description": "The labels show the value.",
+          "kind": "boolean"
+        }
+      },
+      "type": "office.Chart.LabelFormat"
+    },
+    "office.Chart.DataPoint": {
+      "description": "A point with its own look.",
+      "members": {
+        "effects": {
+          "optional": true,
+          "type": "office.Effects"
+        },
+        "explosion": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "fill": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "index": {
+          "default": 0,
+          "kind": "integer",
+          "minimum": 0
+        },
+        "invertIfNegative": {
+          "kind": "boolean",
+          "optional": true
+        },
+        "marker": {
+          "description": "A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`.",
+          "kind": "string",
+          "optional": true
+        },
+        "markerEffects": {
+          "optional": true,
+          "type": "office.Effects"
+        },
+        "markerFill": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "markerSize": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "markerStroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        }
+      }
+    },
+    "office.Chart.DataTable": {
+      "members": {
+        "horizontal": {
+          "default": false,
+          "description": "Horizontal borders.",
+          "kind": "boolean"
+        },
+        "keys": {
+          "default": false,
+          "description": "Legend keys.",
+          "kind": "boolean"
+        },
+        "outline": {
+          "default": false,
+          "description": "An outline.",
+          "kind": "boolean"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "text": {
+          "optional": true,
+          "type": "office.Chart.Text"
+        },
+        "vertical": {
+          "default": false,
+          "description": "Vertical borders.",
+          "kind": "boolean"
+        }
+      }
+    },
+    "office.Chart.ElementFormat": {
+      "members": {
+        "effects": {
+          "optional": true,
+          "type": "office.Effects"
+        },
+        "fill": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "layout": {
+          "optional": true,
+          "type": "office.Chart.Layout"
+        },
+        "overlay": {
+          "default": false,
+          "description": "The element overlays the plot area.",
+          "kind": "boolean"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "text": {
+          "optional": true,
+          "type": "office.Chart.Text"
+        }
+      }
+    },
+    "office.Chart.ErrorBars": {
+      "members": {
+        "barType": {
+          "default": "both",
+          "values": [
+            "both",
+            "plus",
+            "minus"
+          ]
+        },
+        "kind": {
+          "default": "",
+          "description": "`fixedVal`, `percentage` (5 is 5%), `stdDev`, `stdErr` or `cust`.",
+          "kind": "string"
+        },
+        "minus": {
+          "description": "Custom amounts below.",
+          "optional": true,
+          "type": "office.Chart.Numbers"
+        },
+        "noEndCap": {
+          "default": false,
+          "description": "The bars have no end caps.",
+          "kind": "boolean"
+        },
+        "plus": {
+          "description": "Custom amounts above.",
+          "optional": true,
+          "type": "office.Chart.Numbers"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "value": {
+          "kind": "number",
+          "optional": true
+        }
+      }
+    },
+    "office.Chart.Kept": {
+      "members": {
+        "rels": {
+          "description": "The parts it names.",
+          "items": {
+            "type": "office.Picture.KeptRel"
+          },
+          "optional": true
+        },
+        "xml": {
+          "description": "The chart part as read.",
+          "kind": "string",
+          "optional": true
+        }
+      }
+    },
+    "office.Chart.Kind": {
+      "description": "A KitDrawing DR15 chart type, or `{\"other\": element}` for a type that is kept as read.",
+      "oneOf": [
+        {
+          "values": [
+            "column",
+            "stackedColumn",
+            "percentColumn",
+            "bar",
+            "stackedBar",
+            "percentBar",
+            "line",
+            "lineMarkers",
+            "stackedLine",
+            "area",
+            "stackedArea",
+            "pie",
+            "doughnut",
+            "scatter",
+            "radar"
+          ]
+        },
+        {
+          "members": {
+            "other": {
+              "description": "The chart element's name.",
+              "kind": "string"
+            }
+          }
+        }
+      ]
+    },
+    "office.Chart.LabelFormat": {
+      "members": {
+        "bubbleSize": {
+          "default": false,
+          "description": "The labels show the bubble size.",
+          "kind": "boolean"
+        },
+        "category": {
+          "default": false,
+          "description": "The labels show the category.",
+          "kind": "boolean"
+        },
+        "deleted": {
+          "description": "Labels deleted, by point index.",
+          "items": {
+            "kind": "integer",
+            "minimum": 0
+          },
+          "optional": true
+        },
+        "fill": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "layout": {
+          "optional": true,
+          "type": "office.Chart.Layout"
+        },
+        "legendKey": {
+          "default": false,
+          "description": "The labels show the legend key.",
+          "kind": "boolean"
+        },
+        "numberFormat": {
+          "kind": "string",
+          "optional": true
+        },
+        "percent": {
+          "default": false,
+          "description": "The labels show the percentage.",
+          "kind": "boolean"
+        },
+        "points": {
+          "description": "Labels of single points.",
+          "items": {
+            "type": "office.Chart.PointLabels"
+          },
+          "optional": true
+        },
+        "separator": {
+          "kind": "string",
+          "optional": true
+        },
+        "series": {
+          "default": false,
+          "description": "The labels show the series name.",
+          "kind": "boolean"
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "text": {
+          "optional": true,
+          "type": "office.Chart.Text"
+        }
+      }
+    },
+    "office.Chart.Layout": {
+      "description": "A manual layout, in fractions of the chart's size.",
+      "members": {
+        "height": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "inner": {
+          "default": false,
+          "description": "The layout is the plot area's inner box.",
+          "kind": "boolean"
+        },
+        "width": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "x": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "xEdge": {
+          "default": false,
+          "description": "`x` is the left edge, not a factor.",
+          "kind": "boolean"
+        },
+        "y": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "yEdge": {
+          "default": false,
+          "description": "`y` is the top edge, not a factor.",
+          "kind": "boolean"
+        }
+      }
+    },
+    "office.Chart.Numbers": {
+      "description": "Inline numbers, `null` a missing point, or a reference into a workbook.",
+      "oneOf": [
+        {
+          "items": {
+            "kind": "number",
+            "nullable": true
+          }
+        },
+        {
+          "type": "office.Chart.CellRef"
+        }
+      ]
+    },
+    "office.Chart.PointLabels": {
+      "members": {
+        "index": {
+          "kind": "integer",
+          "minimum": 0
+        }
+      },
+      "type": "office.Chart.DataLabels"
+    },
+    "office.Chart.Series": {
+      "description": "A series: its data, its paint (at most one of `color` and `fill`) and its look.",
+      "members": {
+        "axes": {
+          "description": "The axes it is plotted against, by id.",
+          "items": {
+            "kind": "integer",
+            "maximum": 4294967295,
+            "minimum": 0
+          },
+          "optional": true
+        },
+        "categories": {
+          "description": "A reference to the series' categories.",
+          "optional": true,
+          "type": "office.Chart.CellRef"
+        },
+        "effects": {
+          "optional": true,
+          "type": "office.Effects"
+        },
+        "errorBars": {
+          "optional": true,
+          "type": "office.Chart.ErrorBars"
+        },
+        "explosion": {
+          "default": 0,
+          "description": "Pie slices pulled out, a fraction of the radius.",
+          "kind": "number",
+          "unit": "ratio"
+        },
+        "index": {
+          "description": "Its place in the automatic colour sequence.",
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "optional": true
+        },
+        "invertIfNegative": {
+          "default": false,
+          "description": "A negative bar is drawn inverted.",
+          "kind": "boolean"
+        },
+        "kind": {
+          "description": "Its own type in a combination.",
+          "optional": true,
+          "type": "office.Chart.Kind"
+        },
+        "labels": {
+          "optional": true,
+          "type": "office.Chart.DataLabels"
+        },
+        "lineWidth": {
+          "description": "Its line's or outline's width.",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "marker": {
+          "description": "A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`.",
+          "kind": "string",
+          "optional": true
+        },
+        "markerEffects": {
+          "optional": true,
+          "type": "office.Effects"
+        },
+        "markerFill": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "markerSize": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "markerStroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "moreErrorBars": {
+          "items": {
+            "type": "office.Chart.ErrorBars"
+          },
+          "optional": true
+        },
+        "moreTrendlines": {
+          "items": {
+            "type": "office.Chart.Trendline"
+          },
+          "optional": true
+        },
+        "moreXErrorBars": {
+          "items": {
+            "type": "office.Chart.ErrorBars"
+          },
+          "optional": true
+        },
+        "name": {
+          "default": "",
+          "description": "The series' name; always written.",
+          "oneOf": [
+            {
+              "kind": "string"
+            },
+            {
+              "type": "office.Chart.CellRef"
+            }
+          ]
+        },
+        "numberFormat": {
+          "kind": "string",
+          "optional": true
+        },
+        "points": {
+          "items": {
+            "type": "office.Chart.DataPoint"
+          },
+          "optional": true
+        },
+        "secondary": {
+          "default": false,
+          "description": "On the secondary value axis.",
+          "kind": "boolean"
+        },
+        "sizes": {
+          "description": "A bubble series' sizes.",
+          "optional": true,
+          "type": "office.Chart.Numbers"
+        },
+        "smooth": {
+          "default": false,
+          "description": "The line is smoothed.",
+          "kind": "boolean"
+        },
+        "stroke": {
+          "description": "The rest of its pen.",
+          "optional": true,
+          "type": "office.Line.Pen"
+        },
+        "totals": {
+          "description": "A waterfall's total points.",
+          "items": {
+            "kind": "integer",
+            "minimum": 0
+          },
+          "optional": true
+        },
+        "trendline": {
+          "optional": true,
+          "type": "office.Chart.Trendline"
+        },
+        "values": {
+          "default": [],
+          "description": "One value per category; always written.",
+          "type": "office.Chart.Numbers"
+        },
+        "xErrorBars": {
+          "optional": true,
+          "type": "office.Chart.ErrorBars"
+        },
+        "xValues": {
+          "description": "A scatter or bubble series' X values.",
+          "optional": true,
+          "type": "office.Chart.Numbers"
+        }
+      },
+      "variants": {
+        "*": {},
+        "color": {
+          "members": {
+            "color": {
+              "description": "One colour.",
+              "type": "kdm.Color"
+            }
+          }
+        },
+        "fill": {
+          "members": {
+            "fill": {
+              "description": "A paint other than one colour.",
+              "type": "office.Fill.Other"
+            }
+          }
+        }
+      }
+    },
+    "office.Chart.Text": {
+      "description": "A chart text's run properties, its rotation and whether it runs vertically.",
+      "members": {
+        "rotation": {
+          "kind": "number",
+          "optional": true,
+          "unit": "deg"
+        },
+        "vertical": {
+          "default": false,
+          "description": "The text runs vertically.",
+          "kind": "boolean"
+        }
+      },
+      "type": "office.RunProps"
+    },
+    "office.Chart.Trendline": {
+      "members": {
+        "backward": {
+          "kind": "number",
+          "optional": true
+        },
+        "forward": {
+          "kind": "number",
+          "optional": true
+        },
+        "intercept": {
+          "kind": "number",
+          "optional": true
+        },
+        "kind": {
+          "default": "",
+          "description": "`linear`, `exp`, `log`, `poly`, `power` or `movingAvg`.",
+          "kind": "string"
+        },
+        "name": {
+          "kind": "string",
+          "optional": true
+        },
+        "order": {
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "optional": true
+        },
+        "period": {
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "optional": true
+        },
+        "stroke": {
+          "optional": true,
+          "type": "office.Line"
+        }
+      }
+    },
+    "office.Chart.UpDownBars": {
+      "members": {
+        "down": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "downStroke": {
+          "optional": true,
+          "type": "office.Line"
+        },
+        "gapWidth": {
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "up": {
+          "optional": true,
+          "type": "office.Fill"
+        },
+        "upStroke": {
+          "optional": true,
+          "type": "office.Line"
+        }
+      }
+    },
+    "office.Chart.View3d": {
+      "members": {
+        "depth": {
+          "description": "The depth, a fraction of the width.",
+          "kind": "number",
+          "optional": true,
+          "unit": "ratio"
+        },
+        "rotationX": {
+          "default": 0,
+          "kind": "number",
+          "unit": "deg"
+        },
+        "rotationY": {
+          "default": 0,
+          "kind": "number",
+          "unit": "deg"
+        }
+      }
+    },
     "office.ColorMap": {
       "description": "Which scheme colour each mapped slot stands for, as the entries that differ from the default map (section 10.5.2).",
       "members": {
         "accent1": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
         "accent2": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
         "accent3": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
         "accent4": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
         "accent5": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
         "accent6": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
-        "bg1": {
+        "background1": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
-        "bg2": {
+        "background2": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
-        "folHlink": {
+        "followedHyperlink": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
-        "hlink": {
+        "hyperlink": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
-        "tx1": {
+        "text1": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         },
-        "tx2": {
+        "text2": {
           "optional": true,
           "values": [
-            "dk1",
-            "lt1",
-            "dk2",
-            "lt2",
+            "dark1",
+            "light1",
+            "dark2",
+            "light2",
             "accent1",
             "accent2",
             "accent3",
             "accent4",
             "accent5",
             "accent6",
-            "hlink",
-            "folHlink",
-            "bg1",
-            "tx1",
-            "bg2",
-            "tx2",
-            "phClr"
+            "hyperlink",
+            "followedHyperlink",
+            "background1",
+            "text1",
+            "background2",
+            "text2",
+            "placeholder"
           ]
         }
       }
@@ -2124,7 +2286,7 @@
           "members": {
             "color": {
               "description": "One colour.",
-              "type": "office.Color"
+              "type": "kdm.Color"
             }
           }
         },
@@ -2221,11 +2383,11 @@
       "members": {
         "bg": {
           "description": "The background colour.",
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "fg": {
           "description": "The foreground colour.",
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "preset": {
           "description": "A DrawingML pattern name (`dkDnDiag`).",
@@ -2281,7 +2443,7 @@
           "description": "The path is filled.",
           "kind": "boolean"
         },
-        "h": {
+        "height": {
           "default": 0,
           "description": "The height of the path's coordinate space.",
           "kind": "number"
@@ -2301,7 +2463,7 @@
           "description": "The path is stroked.",
           "kind": "boolean"
         },
-        "w": {
+        "width": {
           "default": 0,
           "description": "The width of the path's coordinate space.",
           "kind": "number"
@@ -2311,7 +2473,7 @@
     "office.Glow": {
       "members": {
         "color": {
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "size": {
           "description": "The glow's radius.",
@@ -2379,7 +2541,7 @@
           "items": {
             "members": {
               "color": {
-                "type": "office.Color"
+                "type": "kdm.Color"
               },
               "pos": {
                 "description": "Where the stop is along the gradient.",
@@ -2473,7 +2635,7 @@
         "color": {
           "description": "Left out: the stroke has no colour of its own.",
           "optional": true,
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "points": {
           "default": [],
@@ -2554,11 +2716,11 @@
           "optional": true
         },
         "penAlign": {
-          "description": "Where the pen sits on the outline.",
+          "description": "Where the pen sits on the outline: centred on it or inside it.",
           "optional": true,
           "values": [
-            "ctr",
-            "in"
+            "center",
+            "inside"
           ]
         },
         "tail": {
@@ -2579,7 +2741,7 @@
           "members": {
             "color": {
               "description": "One colour.",
-              "type": "office.Color"
+              "type": "kdm.Color"
             }
           }
         },
@@ -2609,14 +2771,14 @@
             "solid",
             "dot",
             "dash",
-            "lgDash",
+            "longDash",
             "dashDot",
-            "lgDashDot",
-            "lgDashDotDot",
-            "sysDash",
-            "sysDot",
-            "sysDashDot",
-            "sysDashDotDot"
+            "longDashDot",
+            "longDashDotDot",
+            "shortDash",
+            "shortDot",
+            "shortDashDot",
+            "shortDashDotDot"
           ]
         },
         {
@@ -2645,22 +2807,22 @@
             "arrow"
           ]
         },
-        "len": {
-          "default": "med",
-          "description": "The end's length.",
+        "length": {
+          "default": "medium",
+          "description": "The end's length, relative to the line.",
           "values": [
-            "sm",
-            "med",
-            "lg"
+            "small",
+            "medium",
+            "large"
           ]
         },
-        "w": {
-          "default": "med",
-          "description": "The end's width.",
+        "width": {
+          "default": "medium",
+          "description": "The end's width, relative to the line.",
           "values": [
-            "sm",
-            "med",
-            "lg"
+            "small",
+            "medium",
+            "large"
           ]
         }
       }
@@ -2751,11 +2913,11 @@
           "optional": true
         },
         "penAlign": {
-          "description": "Where the pen sits on the outline.",
+          "description": "Where the pen sits on the outline: centred on it or inside it.",
           "optional": true,
           "values": [
-            "ctr",
-            "in"
+            "center",
+            "inside"
           ]
         },
         "tail": {
@@ -2770,7 +2932,7 @@
           "members": {
             "color": {
               "description": "One colour.",
-              "type": "office.Color"
+              "type": "kdm.Color"
             }
           }
         },
@@ -2793,7 +2955,7 @@
       }
     },
     "office.Math": {
-      "description": "An equation (section 9): its nodes, tagged by `t`.",
+      "description": "An equation (section 9): its nodes, tagged by `kind`.",
       "members": {
         "jc": {
           "default": "centerGroup",
@@ -2823,7 +2985,7 @@
       }
     },
     "office.Math.Node": {
-      "tag": "t",
+      "tag": "kind",
       "variants": {
         "acc": {
           "members": {
@@ -2878,7 +3040,7 @@
                 }
               ]
             },
-            "strike": {
+            "strikethrough": {
               "default": [
                 false,
                 false,
@@ -2960,7 +3122,7 @@
                 "type": "office.Math.Node"
               }
             },
-            "kind": {
+            "form": {
               "default": "bar",
               "values": [
                 "bar",
@@ -3144,9 +3306,14 @@
               "format": "rgb",
               "optional": true
             },
-            "font": {
+            "fontFamily": {
               "kind": "string",
               "optional": true
+            },
+            "fontSize": {
+              "kind": "number",
+              "optional": true,
+              "unit": "pt"
             },
             "lit": {
               "default": false,
@@ -3166,11 +3333,6 @@
                 "sansSerif",
                 "monospace"
               ]
-            },
-            "size": {
-              "kind": "number",
-              "optional": true,
-              "unit": "pt"
             },
             "sty": {
               "optional": true,
@@ -3193,7 +3355,7 @@
                 "type": "office.Math.Node"
               }
             },
-            "kind": {
+            "form": {
               "values": [
                 "sup",
                 "sub",
@@ -3287,7 +3449,7 @@
             "center",
             "right",
             "justify",
-            "justLow",
+            "justifyLow",
             "distributed"
           ]
         },
@@ -3298,15 +3460,15 @@
         "bulletColor": {
           "description": "Left out: the text's.",
           "optional": true,
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
-        "bulletFont": {
+        "bulletFontFamily": {
           "description": "Left out: the text's.",
           "kind": "string",
           "optional": true
         },
         "bulletSize": {
-          "description": "A fraction of the text's size; left out: the text's.",
+          "description": "A fraction of the text's font size; left out: the text's.",
           "kind": "number",
           "optional": true,
           "unit": "ratio"
@@ -3322,9 +3484,15 @@
           "optional": true
         },
         "fontAlign": {
-          "description": "How characters of different sizes line up: `auto`, `t`, `ctr`, `base`, `b`.",
-          "kind": "string",
-          "optional": true
+          "description": "How characters of different sizes line up.",
+          "optional": true,
+          "values": [
+            "auto",
+            "top",
+            "center",
+            "baseline",
+            "bottom"
+          ]
         },
         "hangingPunct": {
           "kind": "boolean",
@@ -3554,26 +3722,27 @@
         "tile": {
           "members": {
             "align": {
-              "default": "tl",
+              "default": "topLeft",
               "values": [
-                "tl",
-                "t",
-                "tr",
-                "l",
-                "ctr",
-                "r",
-                "bl",
-                "b",
-                "br"
+                "topLeft",
+                "top",
+                "topRight",
+                "left",
+                "center",
+                "right",
+                "bottomLeft",
+                "bottom",
+                "bottomRight"
               ]
             },
             "flip": {
               "default": "none",
+              "description": "Tiles mirrored left to right, top to bottom, or both.",
               "values": [
                 "none",
-                "x",
-                "y",
-                "xy"
+                "horizontal",
+                "vertical",
+                "both"
               ]
             },
             "sx": {
@@ -3607,12 +3776,6 @@
     "office.PictureAdjust": {
       "description": "A picture's corrections (section 10.7); every member at its default leaves the picture as it is.",
       "members": {
-        "alpha": {
-          "default": 1,
-          "description": "The picture's opacity.",
-          "kind": "number",
-          "unit": "ratio"
-        },
         "biLevel": {
           "description": "Black and white at this luminance threshold, 0 to 1.",
           "kind": "number",
@@ -3638,10 +3801,10 @@
           "optional": true,
           "tuple": [
             {
-              "type": "office.Color"
+              "type": "kdm.Color"
             },
             {
-              "type": "office.Color"
+              "type": "kdm.Color"
             }
           ]
         },
@@ -3649,6 +3812,12 @@
           "default": false,
           "description": "Grey scale.",
           "kind": "boolean"
+        },
+        "opacity": {
+          "default": 1,
+          "description": "The picture's opacity.",
+          "kind": "number",
+          "unit": "ratio"
         },
         "saturation": {
           "description": "0 to 4; 1 keeps the colours.",
@@ -3665,18 +3834,18 @@
     "office.Reflection": {
       "members": {
         "align": {
-          "default": "bl",
+          "default": "bottomLeft",
           "description": "The point it is scaled and skewed from.",
           "values": [
-            "tl",
-            "t",
-            "tr",
-            "l",
-            "ctr",
-            "r",
-            "bl",
-            "b",
-            "br"
+            "topLeft",
+            "top",
+            "topRight",
+            "left",
+            "center",
+            "right",
+            "bottomLeft",
+            "bottom",
+            "bottomRight"
           ]
         },
         "angle": {
@@ -3767,7 +3936,7 @@
           "optional": true
         },
         "baseline": {
-          "description": "Raised or lowered by this fraction of the size (0.3 superscript, -0.25 subscript).",
+          "description": "Raised or lowered by this fraction of the font size (0.3 superscript, -0.25 subscript).",
           "kind": "number",
           "optional": true,
           "unit": "ratio"
@@ -3793,29 +3962,35 @@
           "optional": true,
           "type": "office.Effects"
         },
-        "font": {
-          "description": "The Latin typeface; a theme font is `+mj-lt`, `+mn-lt`.",
+        "fontFamily": {
+          "description": "The Latin font family; a theme font is `+mj-lt`, `+mn-lt`.",
           "kind": "string",
           "optional": true
         },
-        "fontCs": {
-          "description": "The complex script typeface.",
+        "fontFamilyComplexScript": {
+          "description": "The complex script font family.",
           "kind": "string",
           "optional": true
         },
-        "fontEa": {
-          "description": "The East Asian typeface.",
+        "fontFamilyEastAsian": {
+          "description": "The East Asian font family.",
           "kind": "string",
           "optional": true
         },
-        "fontSym": {
-          "description": "The symbol typeface.",
+        "fontFamilySymbol": {
+          "description": "The symbol font family.",
           "kind": "string",
           "optional": true
+        },
+        "fontSize": {
+          "description": "The font size, on the 1/100 point grid.",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
         },
         "highlight": {
           "optional": true,
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "italic": {
           "kind": "boolean",
@@ -3840,17 +4015,6 @@
           "kind": "boolean",
           "optional": true
         },
-        "outline": {
-          "description": "The glyphs' outline.",
-          "optional": true,
-          "type": "office.Line"
-        },
-        "size": {
-          "description": "The size, on the 1/100 point grid.",
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        },
         "smtClean": {
           "kind": "boolean",
           "optional": true
@@ -3861,13 +4025,18 @@
           "optional": true,
           "unit": "pt"
         },
-        "strike": {
+        "strikethrough": {
           "optional": true,
           "values": [
             "none",
             "single",
             "double"
           ]
+        },
+        "stroke": {
+          "description": "The glyphs' outline.",
+          "optional": true,
+          "type": "office.Line"
         },
         "underline": {
           "description": "Underlined (`false` overrides an inherited underline).",
@@ -3876,28 +4045,28 @@
         },
         "underlineColor": {
           "optional": true,
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "underlineStyle": {
           "description": "A line other than a single one; only with `\"underline\": true`.",
           "optional": true,
           "values": [
             "words",
-            "dbl",
-            "heavy",
+            "double",
+            "thick",
             "dotted",
-            "dottedHeavy",
-            "dash",
-            "dashHeavy",
-            "dashLong",
-            "dashLongHeavy",
+            "dottedThick",
+            "dashed",
+            "dashedThick",
+            "longDashed",
+            "longDashedThick",
             "dotDash",
-            "dotDashHeavy",
+            "dotDashThick",
             "dotDotDash",
-            "dotDotDashHeavy",
+            "dotDotDashThick",
             "wavy",
-            "wavyHeavy",
-            "wavyDbl"
+            "wavyThick",
+            "wavyDouble"
           ]
         }
       },
@@ -3907,7 +4076,7 @@
           "members": {
             "color": {
               "description": "One colour.",
-              "type": "office.Color"
+              "type": "kdm.Color"
             }
           }
         },
@@ -3927,15 +4096,15 @@
           "description": "The point it is scaled and skewed from; left out: the format's default.",
           "optional": true,
           "values": [
-            "tl",
-            "t",
-            "tr",
-            "l",
-            "ctr",
-            "r",
-            "bl",
-            "b",
-            "br"
+            "topLeft",
+            "top",
+            "topRight",
+            "left",
+            "center",
+            "right",
+            "bottomLeft",
+            "bottom",
+            "bottomRight"
           ]
         },
         "angle": {
@@ -3950,7 +4119,7 @@
         },
         "color": {
           "description": "The shadow's colour and opacity.",
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "distance": {
           "description": "How far the shadow is cast.",
@@ -4009,7 +4178,7 @@
       "members": {
         "color": {
           "optional": true,
-          "type": "office.Color"
+          "type": "kdm.Color"
         },
         "idx": {
           "description": "The theme font.",
@@ -4024,8 +4193,8 @@
     "office.ShapeStyle.Ref": {
       "members": {
         "color": {
-          "description": "The entry's `phClr`.",
-          "type": "office.Color"
+          "description": "The colour the entry is painted in (its slot `placeholder`).",
+          "type": "kdm.Color"
         },
         "idx": {
           "description": "The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills.",
@@ -4038,20 +4207,6 @@
     "office.TextBody": {
       "description": "The text of a shape or a text box (section 10.8). Every frame member is optional: one left out is inherited.",
       "members": {
-        "anchor": {
-          "optional": true,
-          "values": [
-            "top",
-            "middle",
-            "bottom",
-            "justified",
-            "distributed"
-          ]
-        },
-        "anchorCenter": {
-          "kind": "boolean",
-          "optional": true
-        },
         "columnSpacing": {
           "kind": "number",
           "optional": true,
@@ -4075,9 +4230,14 @@
             "vertical270",
             "stacked",
             "stackedRtl",
-            "eaVertical",
+            "eastAsianVertical",
             "mongolianVertical"
           ]
+        },
+        "horizontalCenter": {
+          "description": "The text block is centred left to right in the box.",
+          "kind": "boolean",
+          "optional": true
         },
         "insets": {
           "description": "The margins inside the box: `[l, t, r, b]`, or an object of the sides set.",
@@ -4164,6 +4324,17 @@
           "kind": "boolean",
           "optional": true
         },
+        "verticalAlign": {
+          "description": "Where the text sits up and down in its box.",
+          "optional": true,
+          "values": [
+            "top",
+            "center",
+            "bottom",
+            "justified",
+            "distributed"
+          ]
+        },
         "warp": {
           "description": "A preset text warp.",
           "optional": true,
@@ -4184,7 +4355,7 @@
           "members": {
             "fontScale": {
               "default": 1,
-              "description": "The size scale as last laid out.",
+              "description": "The font size scale as last laid out.",
               "kind": "number",
               "unit": "ratio"
             },
@@ -4319,23 +4490,23 @@
               },
               "slot": {
                 "values": [
-                  "dk1",
-                  "lt1",
-                  "dk2",
-                  "lt2",
+                  "dark1",
+                  "light1",
+                  "dark2",
+                  "light2",
                   "accent1",
                   "accent2",
                   "accent3",
                   "accent4",
                   "accent5",
                   "accent6",
-                  "hlink",
-                  "folHlink",
-                  "bg1",
-                  "tx1",
-                  "bg2",
-                  "tx2",
-                  "phClr"
+                  "hyperlink",
+                  "followedHyperlink",
+                  "background1",
+                  "text1",
+                  "background2",
+                  "text2",
+                  "placeholder"
                 ]
               }
             }
@@ -4377,32 +4548,32 @@
           "format": "rgb",
           "optional": true
         },
-        "dk1": {
+        "dark1": {
           "description": "Left out when read: Kition's default colour for the slot.",
           "format": "rgb",
           "optional": true
         },
-        "dk2": {
+        "dark2": {
           "description": "Left out when read: Kition's default colour for the slot.",
           "format": "rgb",
           "optional": true
         },
-        "folHlink": {
+        "followedHyperlink": {
           "description": "Left out when read: Kition's default colour for the slot.",
           "format": "rgb",
           "optional": true
         },
-        "hlink": {
+        "hyperlink": {
           "description": "Left out when read: Kition's default colour for the slot.",
           "format": "rgb",
           "optional": true
         },
-        "lt1": {
+        "light1": {
           "description": "Left out when read: Kition's default colour for the slot.",
           "format": "rgb",
           "optional": true
         },
-        "lt2": {
+        "light2": {
           "description": "Left out when read: Kition's default colour for the slot.",
           "format": "rgb",
           "optional": true
@@ -4434,14 +4605,14 @@
     },
     "office.Theme.FontSet": {
       "members": {
-        "cs": {
+        "complexScript": {
           "default": "",
-          "description": "Complex script.",
+          "description": "The complex script font family.",
           "kind": "string"
         },
-        "ea": {
+        "eastAsian": {
           "default": "",
-          "description": "East Asian.",
+          "description": "The East Asian font family.",
           "kind": "string"
         },
         "latin": {
@@ -4449,14 +4620,14 @@
           "kind": "string"
         },
         "scripts": {
-          "description": "Typefaces by script.",
+          "description": "Font families by script.",
           "items": {
             "members": {
-              "script": {
-                "description": "An ISO 15924 tag (`Arab`).",
+              "fontFamily": {
                 "kind": "string"
               },
-              "typeface": {
+              "script": {
+                "description": "An ISO 15924 tag (`Arab`).",
                 "kind": "string"
               }
             }
@@ -4466,7 +4637,7 @@
       }
     },
     "office.Theme.FormatScheme": {
-      "description": "The style matrix: subtle, moderate and intense entries, painted in `phClr`.",
+      "description": "The style matrix: subtle, moderate and intense entries, painted in the slot `placeholder`.",
       "members": {
         "bgFills": {
           "description": "The background fills (style index 1001 to 1003).",
@@ -4512,21 +4683,19 @@
           "description": "Mirrored top to bottom.",
           "kind": "boolean"
         },
-        "h": {
+        "height": {
           "default": 0,
-          "description": "The height.",
           "kind": "number",
           "unit": "pt"
         },
-        "rot": {
+        "rotation": {
           "default": 0,
           "description": "The rotation about the centre, clockwise.",
           "kind": "number",
           "unit": "deg"
         },
-        "w": {
+        "width": {
           "default": 0,
-          "description": "The width.",
           "kind": "number",
           "unit": "pt"
         },

@@ -144,10 +144,13 @@ impl SharedTypes {
     }
 }
 
-/// The definitions of the KDM's own shared types: `kdm.AssetRef`, `kdm.CommentAnchor`, `kdm.Link`.
+/// The definitions of the KDM's own shared types: `kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`,
+/// `kdm.Link`, `kdm.Tick`.
 pub fn kdm_type_definitions() -> Map<String, Value> {
     let mut out = Map::new();
     out.insert("kdm.AssetRef".into(), crate::asset::AssetRef::definition());
+    out.extend(crate::color::Color::definitions());
+    out.insert("kdm.Tick".into(), crate::tick::Tick::definition());
     out.insert("kdm.CommentAnchor".into(), crate::comment::CommentAnchor::definition());
     out.insert("kdm.Link".into(), crate::link::Link::definition());
     out

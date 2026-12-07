@@ -2656,8 +2656,32 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
     Ok(guarded)
 }
 
+/// Why a later step's premises could not be checked after an earlier step.
+enum StepFailure {
+    /// The kit could not establish the document after the earlier step: a premise conflict.
+    Conflict(Box<Conflict>),
+    /// The earlier step itself is invalid (its parameters, or its operation's value): the
+    /// earlier step's own error, which the call answers instead of a premise conflict.
+    Invalid(super::KitToolError),
+}
+
+/// What a kit answers when planning itself fails (limits, an expired token, a request without
+/// steps), not one of the planned steps: these stay a premise conflict.
+const PLANNING_FAILURES: [&str; 6] = ["premise plan", "plan limit", "plan unavailable", "token required", "steps required", "step command required"];
+
+/// Whether a kit's refusal to plan past a step is that step's own error: invalid parameters, an
+/// invalid operation or value, as running the step would answer.
+fn step_error(error: &super::KitToolError) -> bool {
+    use kition_kdm::batch::BatchErrorCode;
+    let invalid =
+        matches!(error.code, super::ErrorCode::InvalidParams | super::ErrorCode::Batch(BatchErrorCode::InvalidValue | BatchErrorCode::InvalidOp));
+    let lower = error.message.to_lowercase();
+    invalid && !PLANNING_FAILURES.iter().any(|planning| lower.contains(planning))
+}
+
 /// Read the document after the preceding step, preserving both the replay error and
-/// the command whose premises would have been checked on that document.
+/// the command whose premises would have been checked on that document. When the preceding
+/// step is itself invalid, its own error (with its index), not a premise conflict.
 async fn after_step(
     kits: &KitManager,
     view: Reader<'_>,
@@ -2665,7 +2689,7 @@ async fn after_step(
     index: usize,
     previous: &Value,
     command: &str,
-) -> Result<Value, Box<Conflict>> {
+) -> Result<Value, StepFailure> {
     let mut params = Map::from_iter([
         ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
         ("token".into(), json!(active)),
@@ -2675,19 +2699,24 @@ async fn after_step(
     let batch = previous.get("op").is_some();
     params.insert(if batch { "ops" } else { "steps" }.into(), json!([previous]));
     let answer = view.context(kits, "plan", params).await;
+    let prior = step_name(previous);
     let why = match answer {
         Ok(Some(plan)) if plan["token"].is_string() || (!batch && plan["closed"] == true) => return Ok(plan),
         Ok(_) => "the kit returned no plan token".into(),
+        Err(error) if step_error(&error) => {
+            let what = if batch { "operation" } else { "step" };
+            let context = format!("{what} {} `{prior}` is invalid, so nothing was run: ", index - 1);
+            return Err(StepFailure::Invalid(error.context(&context).at(Some(index - 1))));
+        }
         Err(error) => error.message,
     };
-    let prior = step_name(previous);
     let detail = format!(
         "checking step {index} `{command}` after step {} `{prior}`: {why}. To retry, split the plan into smaller guarded calls and use the ids returned by earlier calls",
         index - 1
     );
     let mut conflict = Conflict::unknown().because(Unavailable::Plan);
     conflict.place = Some(json!({"step":index,"command":command,"unknown":detail}));
-    Err(Box::new(conflict))
+    Err(StepFailure::Conflict(Box::new(conflict)))
 }
 
 fn step_name(step: &Value) -> &str {
@@ -2709,13 +2738,13 @@ pub(crate) async fn batch_conflicts(
     agent: &str,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
-) -> Vec<Conflict> {
+) -> Result<Vec<Conflict>, super::KitToolError> {
     let (ops, acts) = batch;
     if entries.is_empty()
         && let Ok(contract) = batch_contract(kits, view, ops).await
         && contract.iter().all(|op| op["op"] != "command")
     {
-        return conflicts_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await;
+        return Ok(conflicts_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await);
     }
     let mut found = BTreeMap::new();
     let mut active: Option<String> = None;
@@ -2725,9 +2754,13 @@ pub(crate) async fn batch_conflicts(
         } else {
             match after_step(kits, view, active.as_deref(), index, &ops[index - 1], step_name(&ops[index])).await {
                 Ok(plan) => Some(plan),
-                Err(conflict) => {
+                Err(StepFailure::Conflict(conflict)) => {
                     add_to(&mut found, *conflict);
                     break;
+                }
+                Err(StepFailure::Invalid(error)) => {
+                    end_plan(kits, view, active).await;
+                    return Err(error);
                 }
             }
         };
@@ -2771,10 +2804,15 @@ pub(crate) async fn batch_conflicts(
             break;
         }
     }
+    end_plan(kits, view, active).await;
+    Ok(found.into_values().collect())
+}
+
+/// Ends the premise plan `active`, when one was begun.
+async fn end_plan(kits: &KitManager, view: Reader<'_>, active: Option<String>) {
     if let Some(token) = active {
         let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
     }
-    found.into_values().collect()
 }
 
 pub(crate) async fn conflicts(
@@ -2785,9 +2823,9 @@ pub(crate) async fn conflicts(
     agent: &str,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
-) -> Vec<Conflict> {
+) -> Result<Vec<Conflict>, super::KitToolError> {
     if premises.steps.len() < 2 || premises.raw_values.is_some() {
-        return conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await;
+        return Ok(conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await);
     }
     let mut found = BTreeMap::new();
     let mut previous = None;
@@ -2804,9 +2842,13 @@ pub(crate) async fn conflicts(
             match after_step(kits, view, active.as_deref(), index, previous, &step.ask.command).await {
                 Ok(plan) if plan["closed"] == true => break,
                 Ok(plan) => Some(plan),
-                Err(conflict) => {
+                Err(StepFailure::Conflict(conflict)) => {
                     add_to(&mut found, *conflict);
                     break;
+                }
+                Err(StepFailure::Invalid(error)) => {
+                    end_plan(kits, view, active).await;
+                    return Err(error);
                 }
             }
         } else {
@@ -2845,10 +2887,8 @@ pub(crate) async fn conflicts(
             break;
         }
     }
-    if let Some(token) = active {
-        let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
-    }
-    found.into_values().collect()
+    end_plan(kits, view, active).await;
+    Ok(found.into_values().collect())
 }
 
 async fn conflicts_at(
@@ -4964,6 +5004,25 @@ mod tests {
     unknown_message!(unknown_cause_messages_are_specific_renumbered, Renumbered, "Objects renumbered:");
     unknown_message!(unknown_cause_messages_are_specific_type, Type, "Object type changed:");
     unknown_message!(unknown_cause_messages_are_specific_selector, Selector, "Selector identity unprovable:");
+
+    /// A kit that cannot plan past a step because the step's own parameters are invalid answers
+    /// that step's error (step index, field, allowed values); a planning failure stays a premise
+    /// conflict.
+    #[test]
+    fn an_invalid_earlier_step_is_its_own_error_not_a_premise_conflict() {
+        use kition_kdm::batch::BatchErrorCode;
+        let own = super::super::KitToolError::invalid("`drawing.insert`: `kind` is one of `shape`, `textBox`, not `circle`");
+        assert!(step_error(&own));
+        let reported = own.context("step 0 `drawing.insert` is invalid, so nothing was run: ").at(Some(0));
+        assert_eq!(reported.to_json()["code"], "invalid-params");
+        assert_eq!(reported.to_json()["index"], 0);
+        assert!(reported.message.contains("`kind` is one of `shape`, `textBox`"), "{}", reported.message);
+        assert!(step_error(&super::super::KitToolError::new(super::super::ErrorCode::Batch(BatchErrorCode::InvalidValue), "`fill`: not a colour")));
+        for planning in ["premise planning limit exceeded", "premise plan unavailable", "plan limit", "token required", "steps required"] {
+            assert!(!step_error(&super::super::KitToolError::invalid(planning)), "{planning}");
+        }
+        assert!(!step_error(&super::super::KitToolError::new(super::super::ErrorCode::Failed, "the kit stopped")));
+    }
 
     #[test]
     fn merged_located_spans_keep_each_transition_and_bound_the_answer() {

@@ -31,7 +31,7 @@ fn shared() -> SharedTypes {
             "variants": { "*": {}, "solid": {}, "dash": { "members": { "pattern": { "items": { "kind": "number", "nullable": true } } } } }
         },
         "office.Chart": { "members": { "name": { "oneOf": [{ "kind": "string" }, { "members": { "ref": { "kind": "string" } } }] } } },
-        "office.Color": { "kind": "array", "variants": { "comp": { "tuple": [{ "const": "comp" }] }, "lumMod": { "tuple": [{ "const": "lumMod" }, { "minimum": 0, "maximum": 10 }] } } }
+        "kdm.Color": { "kind": "array", "variants": { "comp": { "tuple": [{ "const": "comp" }] }, "lumMod": { "tuple": [{ "const": "lumMod" }, { "minimum": 0, "maximum": 10 }] } } }
     });
     for (name, def) in more.as_object().unwrap() {
         types.insert(name.clone(), serde_json::from_value(def.clone()).unwrap());
@@ -161,11 +161,11 @@ fn variants_alternatives_and_tuples() {
     assert!(check("office.Chart", json!({ "name": { "ref": "A1" } })).is_empty());
     assert_eq!(check("office.Chart", json!({ "name": 3 })), ["name: expects one of: string, object; not a number"]);
     assert_eq!(check("office.Chart", json!({ "name": null })), ["name: is null; a member that is not set is left out (KitModel M28(d))"]);
-    assert!(check("office.Color", json!(["lumMod", 0.75])).is_empty());
-    assert!(check("office.Color", json!(["comp"])).is_empty());
-    assert_eq!(check("office.Color", json!(["lumMod", 75000])), ["[1]: is 75000, not at least 0 and at most 10"]);
-    assert_eq!(check("office.Color", json!(["alpha", 0.5])), ["[0]: is `alpha`, not one of `comp`, `lumMod`"]);
-    assert_eq!(check("office.Color", json!({ "op": "comp" })), [": expects an array, not an object"]);
+    assert!(check("kdm.Color", json!(["lumMod", 0.75])).is_empty());
+    assert!(check("kdm.Color", json!(["comp"])).is_empty());
+    assert_eq!(check("kdm.Color", json!(["lumMod", 75000])), ["[1]: is 75000, not at least 0 and at most 10"]);
+    assert_eq!(check("kdm.Color", json!(["alpha", 0.5])), ["[0]: is `alpha`, not one of `comp`, `lumMod`"]);
+    assert_eq!(check("kdm.Color", json!({ "op": "comp" })), [": expects an array, not an object"]);
     assert_eq!(check("office.Nope", json!(1)), [": `office.Nope` names no shared type"]);
 }
 
@@ -366,10 +366,10 @@ fn whole_values_prefixes_entry_types_and_definitions_are_checked() {
 fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
     let schema = Schema::parse(
         &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A",
-            "units": { "tick": { "description": "1/254016000000 s" }, "du": {} },
+            "units": { "beat": { "description": "a beat of the music" }, "du": {} },
             "definitions": { "Vector": { "items": { "kind": "number" } } },
             "types": { "A": { "fields": {
-                "start": { "kind": "integer", "unit": "tick" },
+                "start": { "kind": "integer", "unit": "beat" },
                 "turn": { "kind": "number", "unit": "deg", "description": "The rotation, clockwise." },
                 "at": { "kind": "json", "type": "Vector", "unit": "m" },
                 "fingerprint": { "kind": "json", "format": "hex", "minLength": 8, "maxLength": 8 },
@@ -383,7 +383,7 @@ fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
         .to_string(),
     )
     .unwrap();
-    assert_eq!(schema.units["tick"].description.as_deref(), Some("1/254016000000 s"));
+    assert_eq!(schema.units["beat"].description.as_deref(), Some("a beat of the music"));
     assert!(schema.knows_unit("du") && schema.knows_unit("pt") && !schema.knows_unit("emu"));
     assert_eq!(schema.types["A"].fields["turn"].unit.as_deref(), Some("deg"));
     assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
@@ -448,14 +448,15 @@ fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
         .is_err()
     };
     for (fields, units) in [
-        (json!({ "x": { "kind": "number", "unit": "tick" } }), json!({})),
-        (json!({ "x": { "kind": "json", "members": { "a": { "unit": "tick" } } } }), json!({ "ticks": {} })),
+        (json!({ "x": { "kind": "number", "unit": "beat" } }), json!({})),
+        (json!({ "x": { "kind": "json", "members": { "a": { "unit": "beat" } } } }), json!({ "beats": {} })),
         (json!({ "x": { "kind": "string", "unit": "pt" } }), json!({})),
         (json!({ "x": { "kind": "map", "unit": "pt" } }), json!({})),
         (json!({ "x": { "kind": "json", "unit": "pt", "members": { "a": {} } } }), json!({})),
         (json!({ "x": { "kind": "number" } }), json!({ "pt": {} })),
+        (json!({ "x": { "kind": "number" } }), json!({ "tick": {} })),
         (json!({ "x": { "kind": "number" } }), json!({ "1/s": {} })),
-        (json!({ "x": { "kind": "number" } }), json!({ "tick": { "size": 1 } })),
+        (json!({ "x": { "kind": "number" } }), json!({ "beat": { "size": 1 } })),
         (json!({ "x": { "kind": "json", "members": { "a": { "minLength": 3, "maxLength": 2 } } } }), json!({})),
         (json!({ "x": { "kind": "json", "members": { "a": { "kind": "number", "maxLength": 2 } } } }), json!({})),
         (json!({ "x": { "kind": "json", "members": { "a": { "format": "hex", "members": { "b": {} } } } } }), json!({})),
@@ -466,7 +467,7 @@ fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
         assert!(refused(fields.clone(), units.clone()), "{fields} {units}");
     }
     assert!(!refused(json!({ "x": { "kind": "json", "values": ["a", ""] }, "y": { "kind": "enum", "values": ["", "b"] } }), json!({})));
-    assert!(!refused(json!({ "x": { "kind": "text", "marks": { "m": { "expand": "after", "unit": "tick" } } } }), json!({ "tick": {} })));
+    assert!(!refused(json!({ "x": { "kind": "text", "marks": { "m": { "expand": "after", "unit": "beat" } } } }), json!({ "beat": {} })));
 }
 
 /// KitModel M23, M31: `COMMENT_THREAD_TYPE_DESCRIBED_JSON` is the reserved thread type with its

@@ -19,7 +19,7 @@ pub mod table;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::Rgb;
+use kition_kdm::color::Rgb;
 
 /// A sequence of math nodes (OMML's `m:e`, `m:num`, `m:sub`…).
 pub type Arg = Vec<MNode>;
@@ -152,13 +152,13 @@ pub struct MRun {
     /// Literal: no automatic operator handling.
     #[serde(default, skip_serializing_if = "is_default")]
     pub lit: bool,
-    /// Font size, points.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Font size, points (`fontSize`).
+    #[serde(default, rename = "fontSize", skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Rgb>,
-    /// Font for normal text.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Font family for normal text (`fontFamily`).
+    #[serde(default, rename = "fontFamily", skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
     /// A manual line break before this run in a display equation (`m:brk`): `Some(0)` wraps as
     /// usual, `Some(n)` aligns the new line at the `n`th operator of the first line (`m:alnAt`).
@@ -219,23 +219,23 @@ pub enum ColJc {
     Right,
 }
 
-/// A math node. Written as an object tagged by `t` (the node's kind in lower camel case), its
-/// members in lower camel case (`degHide`, `limLoc`, `colJc`); a member not set is left out. The
-/// tag is `t`, not `kind`, because `Frac` and `Script` have a member named `kind` (an exception to
-/// `KitModel` M28(c), stated in `KitDrawing`).
+/// A math node. Written as an object tagged by `kind` (the node's kind in lower camel case), its
+/// members in lower camel case (`degHide`, `limLoc`, `colJc`); a member not set is left out. A
+/// fraction's and a script's own form (`bar`, `skewed`; `sup`, `sub`) is their member `form`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum MNode {
     Run(MRun),
     /// `m:f`.
     Frac {
-        #[serde(default)]
+        #[serde(default, rename = "form")]
         kind: FracKind,
         num: Arg,
         den: Arg,
     },
     /// `m:sSup`, `m:sSub`, `m:sSubSup`, `m:sPre`.
     Script {
+        #[serde(rename = "form")]
         kind: ScriptKind,
         base: Arg,
         #[serde(default)]
@@ -307,12 +307,12 @@ pub enum MNode {
         top: bool,
         e: Arg,
     },
-    /// `m:borderBox`. `hide`: top, bottom, left, right. `strike`: horizontal, vertical,
+    /// `m:borderBox`. `hide`: top, bottom, left, right. `strike` (`strikethrough`): horizontal, vertical,
     /// bottom-left→top-right, top-left→bottom-right.
     BorderBox {
         #[serde(default)]
         hide: [bool; 4],
-        #[serde(default)]
+        #[serde(default, rename = "strikethrough")]
         strike: [bool; 4],
         e: Arg,
     },
@@ -804,18 +804,16 @@ mod tests {
     }
 
     #[test]
-    fn a_runs_colour_reads_from_parts_or_hex_and_writes_hex() {
-        // Doc's documents carried equation colours as `[r, g, b]`; the shared model writes `#RRGGBB`
-        // and still reads them.
-        let parts: MRun = serde_json::from_str(r#"{"text":"x","color":[1,2,3]}"#).unwrap();
-        let hex: MRun = serde_json::from_str(r##"{"text":"x","color":"#010203"}"##).unwrap();
-        assert_eq!(parts.color, Some(Rgb(1, 2, 3)));
-        assert_eq!(parts, hex);
-        assert!(serde_json::to_string(&parts).unwrap().contains(r##""color":"#010203""##));
+    fn a_runs_colour_is_hex_only() {
+        // A colour is `#RRGGBB`; `[r, g, b]` is not a colour (KitModel M29).
+        assert!(serde_json::from_str::<MRun>(r#"{"text":"x","color":[1,2,3]}"#).is_err());
+        let hex: MRun = serde_json::from_str(r##"{"text":"x","color":"#010203","fontSize":12.0,"fontFamily":"Inter"}"##).unwrap();
+        assert_eq!((hex.color, hex.size, hex.font.as_deref()), (Some(Rgb(1, 2, 3)), Some(12.0), Some("Inter")));
+        assert!(serde_json::to_string(&hex).unwrap().contains(r##""color":"#010203""##));
     }
 
     /// N1 and N2: members in lower camel case, a member not set left out, never `null`; the
-    /// node's kind is the tag `t`.
+    /// node's kind is the tag `kind`.
     #[test]
     fn nodes_are_written_in_camel_case_without_null() {
         let nodes = vec![
@@ -826,10 +824,10 @@ mod tests {
             MNode::Phant { show: true, zero_wid: true, zero_asc: false, zero_desc: false, e: Vec::new() },
         ];
         let json = serde_json::to_value(&nodes).unwrap();
-        assert_eq!(json[0], serde_json::json!({ "t": "rad", "deg": [], "degHide": true, "e": [{ "t": "run", "text": "x" }] }));
+        assert_eq!(json[0], serde_json::json!({ "kind": "rad", "deg": [], "degHide": true, "e": [{ "kind": "run", "text": "x" }] }));
         assert_eq!(
             json[1],
-            serde_json::json!({ "t": "delim", "end": ")", "grow": true, "shpMatch": true, "elems": [[{ "t": "run", "text": "a" }]] })
+            serde_json::json!({ "kind": "delim", "end": ")", "grow": true, "shpMatch": true, "elems": [[{ "kind": "run", "text": "a" }]] })
         );
         assert_eq!(json[2]["subHide"], serde_json::json!(true));
         assert!(json[2].get("limLoc").is_none());

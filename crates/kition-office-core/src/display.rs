@@ -5,9 +5,10 @@
 
 use kurbo::{Affine, BezPath, Rect};
 
-use crate::model::{Color, ColorBase, CustomPath, DrawingObject, Fill, ObjectKind, Rgb};
+use kition_kdm::color::{ColorMod, Rgb};
+
+use crate::model::{Color, ColorBase, CustomPath, DrawingObject, Fill, ObjectKind};
 use crate::preset::FillMode;
-use crate::stored::ColorMod;
 
 /// What the kit resolves for the shared code.
 pub trait Resources {
@@ -28,7 +29,7 @@ pub trait Resources {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgba(pub u8, pub u8, pub u8, pub u8);
 
-/// One thing to paint, in object-local space (0..w, 0..h); `transform` maps it to the parent.
+/// One thing to paint, in object-local space (0..width, 0..height); `transform` maps it to the parent.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Fill { path: BezPath, paint: Rgba, even_odd: bool },
@@ -170,21 +171,10 @@ fn shade(c: Rgba, mode: FillMode) -> Rgba {
     Rgba(f(c.0), f(c.1), f(c.2), c.3)
 }
 
-/// A preset dash as multiples of the line width (DrawingML's preset patterns).
+/// A preset dash (`shortDot`, `longDash`) as multiples of the line width; empty for a solid line
+/// or a name that is not a preset.
 pub fn dash_pattern(name: &str) -> Vec<f64> {
-    match name {
-        "dot" => vec![1.0, 3.0],
-        "sysDot" => vec![1.0, 1.0],
-        "dash" => vec![4.0, 3.0],
-        "sysDash" => vec![3.0, 1.0],
-        "lgDash" => vec![8.0, 3.0],
-        "dashDot" => vec![4.0, 3.0, 1.0, 3.0],
-        "sysDashDot" => vec![3.0, 1.0, 1.0, 1.0],
-        "lgDashDot" => vec![8.0, 3.0, 1.0, 3.0],
-        "lgDashDotDot" => vec![8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-        "sysDashDotDot" => vec![3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-        _ => Vec::new(),
-    }
+    crate::stored::DashPreset::parse(name).map(|preset| preset.pattern().to_vec()).unwrap_or_default()
 }
 
 /// Custom paths stretched over `w` × `h`.
@@ -192,8 +182,8 @@ pub fn custom_geometry(paths: &[CustomPath], w: f64, h: f64) -> Option<crate::pr
     let mut subs = Vec::new();
     for p in paths.iter().take(1000) {
         let path = BezPath::from_svg(&p.d).ok()?;
-        let sx = if p.w > 1e-9 { w / p.w } else { 1.0 };
-        let sy = if p.h > 1e-9 { h / p.h } else { 1.0 };
+        let sx = if p.width > 1e-9 { w / p.width } else { 1.0 };
+        let sy = if p.height > 1e-9 { h / p.height } else { 1.0 };
         subs.push(crate::preset::SubPath {
             path: Affine::scale_non_uniform(sx, sy) * path,
             fill: if p.filled { FillMode::Norm } else { FillMode::None },
@@ -256,7 +246,8 @@ mod tests {
     #[test]
     fn custom_paths_stretch_over_the_frame() {
         let g =
-            custom_geometry(&[CustomPath { w: 10.0, h: 10.0, d: "M0 0 L10 0 L10 10 Z".into(), filled: true, stroked: true }], 100.0, 50.0).unwrap();
+            custom_geometry(&[CustomPath { width: 10.0, height: 10.0, d: "M0 0 L10 0 L10 10 Z".into(), filled: true, stroked: true }], 100.0, 50.0)
+                .unwrap();
         let bb = kurbo::Shape::bounding_box(&g.paths[0].path);
         assert_eq!((bb.width(), bb.height()), (100.0, 50.0));
         assert!(custom_geometry(&[CustomPath { d: "not a path".into(), ..Default::default() }], 1.0, 1.0).is_none());

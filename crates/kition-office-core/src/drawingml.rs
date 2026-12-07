@@ -2,8 +2,14 @@
 //! its modifiers applied, its opacity, and the paint of a fill or line (solid, the first stop of
 //! a gradient, a pattern's foreground) or a gradient's stops. Generic over the kit's XML tree
 //! ([`crate::xml::Xml`]).
+//!
+//! It is also where a colour's stored words meet DrawingML's spelling: the theme slots
+//! ([`scheme_slot_ooxml`], `dark1` is `dk1`) and the preset colour names
+//! ([`preset_color_ooxml`], `lightGray` is `ltGray`). The other stored enums give their DrawingML
+//! words with their own `ooxml` and `from_ooxml` (`DashPreset::ooxml`, `RectAlign::ooxml`…).
 
-use crate::model::Rgb;
+use kition_kdm::color::{Rgb, SchemeSlot};
+
 use crate::xml::Xml;
 
 /// The default Office theme's colours by slot: dk1, lt1, dk2, lt2, accent1..6, hlink, folHlink.
@@ -198,9 +204,249 @@ fn from_hsl(h: f64, s: f64, l: f64) -> Rgb {
     Rgb(channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0))
 }
 
+/// The DrawingML name of a theme colour slot (`ST_SchemeColorVal`): `dk1` for `dark1`,
+/// `folHlink` for `followedHyperlink`, `phClr` for `placeholder`.
+pub fn scheme_slot_ooxml(slot: SchemeSlot) -> &'static str {
+    match slot {
+        SchemeSlot::Dark1 => "dk1",
+        SchemeSlot::Light1 => "lt1",
+        SchemeSlot::Dark2 => "dk2",
+        SchemeSlot::Light2 => "lt2",
+        SchemeSlot::Accent1 => "accent1",
+        SchemeSlot::Accent2 => "accent2",
+        SchemeSlot::Accent3 => "accent3",
+        SchemeSlot::Accent4 => "accent4",
+        SchemeSlot::Accent5 => "accent5",
+        SchemeSlot::Accent6 => "accent6",
+        SchemeSlot::Hyperlink => "hlink",
+        SchemeSlot::FollowedHyperlink => "folHlink",
+        SchemeSlot::Background1 => "bg1",
+        SchemeSlot::Text1 => "tx1",
+        SchemeSlot::Background2 => "bg2",
+        SchemeSlot::Text2 => "tx2",
+        SchemeSlot::Placeholder => "phClr",
+    }
+}
+
+/// The theme colour slot a DrawingML `val` names (`dk1`, `accent1`, `phClr`).
+pub fn scheme_slot_from_ooxml(name: &str) -> Option<SchemeSlot> {
+    SchemeSlot::ALL.into_iter().find(|slot| scheme_slot_ooxml(*slot) == name)
+}
+
+/// The prefixes DrawingML shortens in preset colour names (`ST_PresetColorVal`): `ltGray`,
+/// `dkBlue`, `medOrchid`.
+const PRESET_PREFIXES: [(&str, &str); 3] = [("light", "lt"), ("dark", "dk"), ("medium", "med")];
+
+/// The stored name of a DrawingML preset colour: `lightGray` for `ltGray`, `darkBlue` for
+/// `dkBlue`, `mediumOrchid` for `medOrchid`; other names as they are.
+pub fn preset_color_from_ooxml(name: &str) -> String {
+    for (word, short) in PRESET_PREFIXES {
+        if let Some(rest) = name.strip_prefix(short).filter(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase())) {
+            return format!("{word}{rest}");
+        }
+    }
+    name.to_owned()
+}
+
+/// The DrawingML name of a stored preset colour: `ltGray` for `lightGray`, `dkBlue` for
+/// `darkBlue`, `medOrchid` for `mediumOrchid` (the spelling every edition of `ST_PresetColorVal`
+/// has); other names as they are.
+pub fn preset_color_ooxml(name: &str) -> String {
+    for (word, short) in PRESET_PREFIXES {
+        if let Some(rest) = name.strip_prefix(word).filter(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase())) {
+            return format!("{short}{rest}");
+        }
+    }
+    name.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stored::{
+        Align, Compound, DashPreset, FontAlign, LabelPos, LineCap, LineEndSize, PenAlign, RectAlign, Strikethrough, TextDirection, TileFlip,
+        Underline, VerticalAlign,
+    };
+
+    /// Every stored word maps to one DrawingML word and back, and the DrawingML word is not a
+    /// stored word of another value (a file's spelling never reads as a stored value by accident).
+    macro_rules! round_trip {
+        ($ty:ty, [$(($value:expr, $ooxml:expr)),* $(,)?]) => {{
+            let pairs: &[($ty, &str)] = &[$(($value, $ooxml)),*];
+            assert_eq!(pairs.len(), <$ty>::ALL.len(), "every {} is listed", stringify!($ty));
+            for &(value, ooxml) in pairs {
+                assert_eq!(value.ooxml(), ooxml);
+                assert_eq!(<$ty>::from_ooxml(ooxml), Some(value));
+            }
+        }};
+    }
+
+    #[test]
+    fn stored_words_and_drawingml_words_round_trip() {
+        round_trip!(
+            DashPreset,
+            [
+                (DashPreset::Solid, "solid"),
+                (DashPreset::Dot, "dot"),
+                (DashPreset::Dash, "dash"),
+                (DashPreset::LongDash, "lgDash"),
+                (DashPreset::DashDot, "dashDot"),
+                (DashPreset::LongDashDot, "lgDashDot"),
+                (DashPreset::LongDashDotDot, "lgDashDotDot"),
+                (DashPreset::ShortDash, "sysDash"),
+                (DashPreset::ShortDot, "sysDot"),
+                (DashPreset::ShortDashDot, "sysDashDot"),
+                (DashPreset::ShortDashDotDot, "sysDashDotDot"),
+            ]
+        );
+        round_trip!(LineEndSize, [(LineEndSize::Small, "sm"), (LineEndSize::Medium, "med"), (LineEndSize::Large, "lg")]);
+        round_trip!(PenAlign, [(PenAlign::Center, "ctr"), (PenAlign::Inside, "in")]);
+        round_trip!(LineCap, [(LineCap::Flat, "flat"), (LineCap::Round, "rnd"), (LineCap::Square, "sq")]);
+        round_trip!(
+            Compound,
+            [
+                (Compound::Single, "sng"),
+                (Compound::Double, "dbl"),
+                (Compound::ThickThin, "thickThin"),
+                (Compound::ThinThick, "thinThick"),
+                (Compound::Triple, "tri"),
+            ]
+        );
+        round_trip!(
+            RectAlign,
+            [
+                (RectAlign::TopLeft, "tl"),
+                (RectAlign::Top, "t"),
+                (RectAlign::TopRight, "tr"),
+                (RectAlign::Left, "l"),
+                (RectAlign::Center, "ctr"),
+                (RectAlign::Right, "r"),
+                (RectAlign::BottomLeft, "bl"),
+                (RectAlign::Bottom, "b"),
+                (RectAlign::BottomRight, "br"),
+            ]
+        );
+        round_trip!(TileFlip, [(TileFlip::None, "none"), (TileFlip::Horizontal, "x"), (TileFlip::Vertical, "y"), (TileFlip::Both, "xy")]);
+        round_trip!(
+            LabelPos,
+            [
+                (LabelPos::BestFit, "bestFit"),
+                (LabelPos::Bottom, "b"),
+                (LabelPos::Center, "ctr"),
+                (LabelPos::InsideBase, "inBase"),
+                (LabelPos::InsideEnd, "inEnd"),
+                (LabelPos::Left, "l"),
+                (LabelPos::OutsideEnd, "outEnd"),
+                (LabelPos::Right, "r"),
+                (LabelPos::Top, "t"),
+            ]
+        );
+        round_trip!(
+            VerticalAlign,
+            [
+                (VerticalAlign::Top, "t"),
+                (VerticalAlign::Center, "ctr"),
+                (VerticalAlign::Bottom, "b"),
+                (VerticalAlign::Justified, "just"),
+                (VerticalAlign::Distributed, "dist"),
+            ]
+        );
+        round_trip!(
+            Align,
+            [
+                (Align::Left, "l"),
+                (Align::Center, "ctr"),
+                (Align::Right, "r"),
+                (Align::Justify, "just"),
+                (Align::JustifyLow, "justLow"),
+                (Align::Distributed, "dist"),
+            ]
+        );
+        round_trip!(
+            FontAlign,
+            [(FontAlign::Auto, "auto"), (FontAlign::Top, "t"), (FontAlign::Center, "ctr"), (FontAlign::Baseline, "base"), (FontAlign::Bottom, "b")]
+        );
+        round_trip!(
+            TextDirection,
+            [
+                (TextDirection::Horizontal, "horz"),
+                (TextDirection::Vertical, "vert"),
+                (TextDirection::Vertical270, "vert270"),
+                (TextDirection::Stacked, "wordArtVert"),
+                (TextDirection::StackedRtl, "wordArtVertRtl"),
+                (TextDirection::EastAsianVertical, "eaVert"),
+                (TextDirection::MongolianVertical, "mongolianVert"),
+            ]
+        );
+        round_trip!(Strikethrough, [(Strikethrough::None, "noStrike"), (Strikethrough::Single, "sngStrike"), (Strikethrough::Double, "dblStrike")]);
+        round_trip!(
+            Underline,
+            [
+                (Underline::None, "none"),
+                (Underline::Single, "sng"),
+                (Underline::Words, "words"),
+                (Underline::Double, "dbl"),
+                (Underline::Thick, "heavy"),
+                (Underline::Dotted, "dotted"),
+                (Underline::DottedThick, "dottedHeavy"),
+                (Underline::Dashed, "dash"),
+                (Underline::DashedThick, "dashHeavy"),
+                (Underline::LongDashed, "dashLong"),
+                (Underline::LongDashedThick, "dashLongHeavy"),
+                (Underline::DotDash, "dotDash"),
+                (Underline::DotDashThick, "dotDashHeavy"),
+                (Underline::DotDotDash, "dotDotDash"),
+                (Underline::DotDotDashThick, "dotDotDashHeavy"),
+                (Underline::Wavy, "wavy"),
+                (Underline::WavyThick, "wavyHeavy"),
+                (Underline::WavyDouble, "wavyDbl"),
+            ]
+        );
+        // The stored words are plain: no DrawingML abbreviation reads as one.
+        for short in ["lgDash", "sysDot"] {
+            assert!(serde_json::from_value::<DashPreset>(serde_json::json!(short)).is_err(), "{short}");
+        }
+        for short in ["sm", "med", "lg"] {
+            assert!(serde_json::from_value::<LineEndSize>(serde_json::json!(short)).is_err(), "{short}");
+        }
+        for short in ["tl", "ctr", "bl"] {
+            assert!(serde_json::from_value::<RectAlign>(serde_json::json!(short)).is_err(), "{short}");
+        }
+        assert_eq!(Underline::parse("dbl"), None);
+        assert_eq!(LabelPos::parse("outEnd"), None);
+    }
+
+    #[test]
+    fn theme_slots_and_preset_colours_round_trip() {
+        let expected = [
+            (SchemeSlot::Dark1, "dk1"),
+            (SchemeSlot::Light1, "lt1"),
+            (SchemeSlot::Dark2, "dk2"),
+            (SchemeSlot::Light2, "lt2"),
+            (SchemeSlot::Accent1, "accent1"),
+            (SchemeSlot::Accent6, "accent6"),
+            (SchemeSlot::Hyperlink, "hlink"),
+            (SchemeSlot::FollowedHyperlink, "folHlink"),
+            (SchemeSlot::Background1, "bg1"),
+            (SchemeSlot::Text1, "tx1"),
+            (SchemeSlot::Background2, "bg2"),
+            (SchemeSlot::Text2, "tx2"),
+            (SchemeSlot::Placeholder, "phClr"),
+        ];
+        for (slot, ooxml) in expected {
+            assert_eq!(scheme_slot_ooxml(slot), ooxml);
+        }
+        for slot in SchemeSlot::ALL {
+            assert_eq!(scheme_slot_from_ooxml(scheme_slot_ooxml(slot)), Some(slot));
+        }
+        assert_eq!(scheme_slot_from_ooxml("dark1"), None, "a stored name is not a DrawingML one");
+        for (ooxml, stored) in [("ltGray", "lightGray"), ("dkBlue", "darkBlue"), ("medOrchid", "mediumOrchid"), ("red", "red"), ("lime", "lime")] {
+            assert_eq!(preset_color_from_ooxml(ooxml), stored);
+            assert_eq!(preset_color_ooxml(stored), ooxml);
+        }
+        // `lightGray` read from a file is stored as itself and written in the short spelling.
+        assert_eq!(preset_color_ooxml(&preset_color_from_ooxml("lightGray")), "ltGray");
+    }
 
     const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 

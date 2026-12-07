@@ -1,8 +1,8 @@
 //! OMML → math tree.
 
 use crate::math::{Arg, BrkBin, BrkBinSub, ColJc, FracKind, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, MathJc, MathProps, ScriptKind, merge_runs};
-use crate::model::Rgb;
 use crate::xml::Xml;
+use kition_kdm::color::Rgb;
 
 /// The nodes of an `m:oMath` element (or any math container: `m:e`, `m:num`…).
 pub fn read<E: Xml>(e: &E) -> Arg {

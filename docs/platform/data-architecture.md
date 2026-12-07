@@ -15,8 +15,8 @@ object types it has and which fields each type has (its schema).
 
 ```text
 5  the kit's schema    one per kit: object types and fields (Slide, Shape, Paragraph, ...)
-4  shared types        general: comment anchor, asset reference, link
-                       office (doc, sheet, slide): colour, fill, line, effects, theme, frame,
+4  shared types        general: colour, time (ticks), comment anchor, asset reference, link
+                       office (doc, sheet, slide): fill, line, effects, theme, frame,
                        geometry, picture, text, chart, document properties, ink, equation
 3  value rules         member names, no null, units
 2  content encoding    content.json: how an object table is written
@@ -31,7 +31,7 @@ the code and tests that pin it.
 | 1 Container | [`KitModel`](sets/model.md#files) M25 to M27 | `crates/kition-container` | the crate's tests; case `sdk.file.container/layout` |
 | 2 Content encoding | [`KitModel`](sets/model.md#content-encoding) C1 to C16 | `crates/kition-kdm` (`Replica::content_snapshot`, `Replica::load`) | `crates/kition-kdm/tests/content.rs` and the fixtures under `tests/fixtures/content/` |
 | 3 Value rules | [`KitModel`](sets/model.md#stored-values) M28, M29 | each type's serde | the exact JSON examples of each shared type |
-| 4 Shared types | [`KitModel`](sets/model.md#schema) M30, M23; [`KitDrawing`](sets/drawing.md) section 10; [`KitCommon`](sets/common.md) CM-P1; [`KitLinks`](sets/links.md) LR-S1; definitions in [`schemas/shared-types.json`](../../schemas/shared-types.json) ([reference page](shared-types.md)) | `kition_kdm::asset`, `comment`, `link`; `kition_office_core::stored` | `crates/kition-office-core/src/stored/*tests.rs`, `crates/kition-kdm/tests/conformance.rs` |
+| 4 Shared types | [`KitModel`](sets/model.md#schema) M29, M30, M23; [`KitDrawing`](sets/drawing.md) section 10; [`KitCommon`](sets/common.md) CM-P1; [`KitLinks`](sets/links.md) LR-S1; definitions in [`schemas/shared-types.json`](../../schemas/shared-types.json) ([reference page](shared-types.md)) | `kition_kdm::asset`, `color`, `comment`, `link`, `tick`; `kition_office_core::stored` | `crates/kition-office-core/src/stored/*tests.rs`, `crates/kition-kdm/tests/conformance.rs` |
 | 5 The kit's schema | [`KitModel`](sets/model.md#schema) M4 to M6, M31; the kit's format page ([template](kit-format-page.md)) | the kit's `model/schema.json` (`crates/kdm/kdm-model/model/schema.json` in most kits) | the kit's conformance test (section 7) |
 
 A rule is in a set when two implementations must agree on it to read each other's files. How
@@ -101,14 +101,14 @@ field, a `map` value and a mark value ([`KitModel`](sets/model.md#stored-values)
 
 | Rule | What it says | Example |
 | --- | --- | --- |
-| M28(a), (b) | Member names and words are lower camel case | `"flipH"`, `"moveAndSize"` |
+| M28(a), (b) | Member names and words are lower camel case plain words, never a file format's abbreviation | `"flipH"`, `"moveAndSize"`, `"shortDot"` (not `"sysDot"`) |
 | M28(c) | A value of several shapes is tagged by `kind`, or, where the set says so, by the one member it holds | `{"kind":"tile",...}`, `{"gradient":{...}}` |
 | M28(d) | A member that is not set is left out; `null` is never written | `{"width":1.5}` |
-| M29 | Lengths in points, angles in degrees clockwise, ratios as fractions, durations in whole milliseconds, dates as ISO 8601 UTC, a colour as text `#RRGGBB` | width `1.5`, rotation `90`, opacity `0.4`, duration `500` |
+| M29 | Lengths in the unit of the kit's standard file format (points for the Office, PDF and layout kits, pixels for most others, metres in scene), angles in degrees from the x axis towards the y axis, ratios as fractions, durations in whole milliseconds (film and motion: `kdm.Tick`), dates as ISO 8601 UTC, a colour as `kdm.Color`; a name carries no unit | width `1.5`, rotation `90`, opacity `0.4`, duration `500`, colour `{"rgb":"#2E6FD8"}` |
 
-A kit whose domain has another natural unit (metres in scene, pixels of a bitmap in photo, a
-column width in characters in sheet) uses it for that domain's values and says so in its format
-page. No stored value uses a file format's internal unit (EMU, twips, 1/60,000 degree); a kit
+The unit of a length follows the kit's standard file format (the unified vocabulary, section 3);
+the pixel size of a bitmap or a render is pixels in every kit, and a value with another natural
+unit (a column width in characters in sheet) says so in its format page. No stored value uses a file format's internal unit (EMU, twips, 1/60,000 degree); a kit
 converts at the boundary of the interchange format and rounds to the precision that format holds
 (`kition_office_core::stored::quant`).
 
@@ -124,6 +124,8 @@ name with one more segment (`office.Chart.Series`) is a part of a shared type.
 
 | Type | Form | Defined in | Code |
 | --- | --- | --- | --- |
+| `kdm.Color` | one base (`rgb`, `theme`, `preset`, `system`, `auto`, `cmyk`, `lab`, `spot` with `fallback`, `index`, `byLayer`, `byBlock`), `alpha` (0 to 1) and `mods` (`[["lumMod",0.75]]`): `{"theme":"accent1","alpha":0.5}` | `KitModel` M29, `KitDrawing` DR7 and section 10.1 | `kition_kdm::color` |
+| `kdm.Tick` | a time or a duration in film and motion: a JSON integer of ticks, 254,016,000,000 a second, within ±2^53 (about 9.85 hours); a command may also take `{"seconds": x}` | `KitModel` M29 | `kition_kdm::tick` |
 | `kdm.CommentAnchor` | `{ids?, field?, range?, point?, page?, quote?, label?}`; comment threads and comments are the reserved types `CommentThread` and `Comment` | `KitModel` M23, `KitCommon` CM-C3 | `kition_kdm::comment` |
 | `kdm.AssetRef` | `{"asset":"kition-asset:<sha256>","mime":"image/png","name"?,"size"?}` | `KitModel` M30 | `kition_kdm::asset` |
 | `kdm.Link` | `{"kind":"link"\|"embed"\|"card"\|"media","target":{"path"?,"name"?,"docId"?,"url"?},"view"?:{...}}` | `KitLinks` LR-S1 | `kition_kdm::link` |
@@ -142,12 +144,11 @@ the same in the description and in the file.
 
 | Type | What it holds |
 | --- | --- |
-| `office.Color` | an RGB, theme, preset, system or automatic colour, its opacity and its transforms (`[["lumMod",0.75]]`, fractions) |
 | `office.Fill`, `office.Gradient`, `office.Picture`, `office.PictureAdjust`, `office.Crop` | none, one colour, a gradient, a picture, a pattern, the group's or the background's fill |
 | `office.Line` | paint, width, dash, cap, join, compound, line ends, pen alignment |
 | `office.Effects`, `office.Shadow`, `office.Glow`, `office.Reflection` | outer and inner shadow, glow, soft edge, reflection, bevel |
 | `office.Theme`, `office.ColorMap`, `office.ShapeStyle` | colour, font and format schemes; the colour map; a shape's references into its theme |
-| `office.Xfrm`, `office.Geom` | a frame `{x, y, w, h, rot?, flipH?, flipV?}`; a preset or custom geometry |
+| `office.Xfrm`, `office.Geom` | a frame `{x, y, width, height, rotation?, flipH?, flipV?}`; a preset or custom geometry |
 | `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the text of a shape: frame, paragraphs, runs, list styles, links |
 | `office.Chart` | a chart, its data inline or as references into a workbook |
 | `office.DocProps` | title, author, keywords, dates, custom properties (`KitCommon` CM-P1) |
@@ -156,21 +157,19 @@ the same in the description and in the file.
 `kition-office-core` also holds what these objects do: preset outlines, the `drawing.*` commands,
 handles and gestures, chart reading and writing. Each kit keeps its own body text and table types
 (doc's paragraphs and character properties, sheet's cell formats); the run marks the three share
-(`font`, `size`, `bold`, `italic`, `underline`, `strike`, `baseline`, `color`, `highlight`, `link`,
-`lang`) have one name and one value in all three ([`KitDrawing`](sets/drawing.md) 10.8.1).
+(`fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `strikethrough`, `baseline`, `color`,
+`highlight`, `link`, `lang`) have one name and one value in all three ([`KitDrawing`](sets/drawing.md) 10.8.1).
 
-### 6.3 Print: layout and vector
+### 6.3 One colour for every kit
 
-Layout and vector keep colours in the model a person picked them in, an object tagged by `model`:
-`rgb`, `cmyk`, `gray`, and in vector also `lab`. Each kit defines this type in its own code
-(`crates/support/color`); there is no shared definition of it yet, and no set that specifies it.
-
-### 6.4 Why there are two colour types
-
-An Office colour must say "the theme's first accent colour, 25% lighter" and follow the theme when
-it changes. A print colour must say "this CMYK value" or "this Lab value" and go through colour
-management. One type for both would make every kit handle cases it never uses, so they stay
-separate, and each kit's format page says which one it stores.
+Every kit stores a colour as `kdm.Color` (`kition_kdm::color::Color`): an Office kit's theme colour
+(`{"theme":"accent1","mods":[["lumMod",0.75]]}`), a print kit's process, Lab or spot colour
+(`{"cmyk":[0,0.5,1,0]}`, `{"lab":[53.2,80.1,67.2]}`,
+`{"spot":"PANTONE 185 C","fallback":{"cmyk":[0,0.91,0.76,0]}}`), a drawing's index or layer colour
+(`{"index":1}`, `{"byLayer":true}`). It lives in `kition-kdm`, so a kit uses it without depending on
+Office code. A kit uses the bases its domain has; a reader refuses a value with none or two of them.
+No kit stores a colour as a bare `"#RRGGBB"` string, an `[r, g, b]` array, fractions of 0 to 1 or a
+type of its own.
 
 ## 7. A kit's files
 
@@ -234,15 +233,15 @@ A document refers to something outside itself in three ways:
 ## 9. Where the code is and which way dependencies go
 
 ```text
-kit (doc, sheet, slide) ──► kition-office-core ──► kurbo, serde, serde_json, zip
+kit (doc, sheet, slide) ──► kition-office-core ──► kition-kdm, kurbo, serde, serde_json, zip
 kit (every kit)         ──► kition-kit, kition-kdm, kition-container (the kits with the container)
 kition (the command line, the gateway)  runs kits it installs from npm; it compiles no kit's code
 ```
 
 - Dependencies go one way: a kit depends on kition-sdk's crates, through git. kition-sdk depends
   on no kit, and no kit depends on another.
-- `kition-office-core` depends on no other kition-sdk crate (kition-kdm only in its tests) and
-  knows no kit.
+- `kition-office-core` depends on one other kition-sdk crate, `kition-kdm` (for the shared colour,
+  `kition_kdm::color`), and knows no kit.
 - A change to a shared type reaches a kit when the kit moves to the kition-sdk commit that has it.
 
 Inside most kits the crates follow one layout:

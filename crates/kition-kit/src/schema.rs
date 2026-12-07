@@ -353,18 +353,22 @@ fn any_id() -> Value {
 }
 
 /// The type of a key written without one (`{x, y, width, height}`), when its name says it
-/// unambiguously. Names that could mean several things (`target`, `fill`, `library`) stay untyped.
+/// unambiguously. Names that could mean several things stay untyped: `target`, `fill`, `library`,
+/// and the names the unified vocabulary gives a structured value or more than one form, so a kit
+/// that writes them bare takes every form they have: `text` (a string or a text object,
+/// `KitDrawing` DR29), `frame` (`{x, y, width, height, rotation?}`), `color` (a colour object or
+/// its short forms), `size` (`{width, height}` in some kits), and the times `time`, `start`,
+/// `end` and `duration` (ticks or `{"seconds": x}` in film and motion).
 fn bare_key(key: &str) -> Option<Value> {
     let lower = key.to_ascii_lowercase();
     let kind = match lower.as_str() {
-        "x" | "y" | "x0" | "y0" | "x1" | "y1" | "x2" | "y2" | "cx" | "cy" | "dx" | "dy" | "width" | "height" | "w" | "h" | "radius" | "size"
-        | "angle" | "rotation" | "scale" | "opacity" | "weight" | "left" | "top" | "right" | "bottom" | "seconds" | "time" | "duration" | "start"
-        | "end" | "offset" | "spacing" => "number",
+        "x" | "y" | "x0" | "y0" | "x1" | "y1" | "x2" | "y2" | "cx" | "cy" | "dx" | "dy" | "width" | "height" | "w" | "h" | "radius" | "fontsize"
+        | "angle" | "rotation" | "scale" | "opacity" | "weight" | "left" | "top" | "right" | "bottom" | "offset" | "spacing" => "number",
         // An object id is a number in some kits and a string in others (KitDrawing ids are strings,
         // DR2; Slide takes both): either, so the check never refuses a kit's own ids.
         "id" => return Some(any_id()),
-        "index" | "page" | "count" | "item" | "layer" | "artboard" | "frame" | "column" | "row" | "columns" | "rows" => "integer",
-        "name" | "title" | "text" | "path" | "url" | "file" | "font" | "family" | "style" | "color" | "label" | "preset" | "prefix" | "suffix" => {
+        "index" | "page" | "count" | "item" | "layer" | "artboard" | "column" | "row" | "columns" | "rows" => "integer",
+        "name" | "title" | "path" | "url" | "file" | "font" | "family" | "fontfamily" | "style" | "label" | "preset" | "prefix" | "suffix" => {
             "string"
         }
         "copy" | "visible" | "hidden" | "closed" | "locked" | "enabled" | "selected" | "recursive" | "all" => "boolean",
@@ -1535,6 +1539,22 @@ mod tests {
         // Alternatives of quoted keys still split.
         let alternatives = convert(r#"{"time":ticks|"frame":i64}"#);
         assert!(alternatives["time"].is_object() && alternatives["frame"].is_object());
+    }
+
+    #[test]
+    fn bare_keys_whose_values_have_several_forms_stay_untyped() {
+        // `drawing.insert {kind, frame, text?}`: `text` takes a string or the text object
+        // `drawing.describe` gives (KitDrawing DR29), `frame` an object; a colour, a size and a
+        // time have more than one form too (the unified vocabulary).
+        let schema = convert("{kind, frame, text?, color?, size?, time?, start?, end?, duration?, fontSize?, fontFamily?}");
+        for key in ["frame", "text", "color", "size", "time", "start", "end", "duration"] {
+            assert_eq!(schema[key]["type"], "json", "{key}: {schema}");
+        }
+        assert_eq!(schema["fontSize"]["type"], "number");
+        assert_eq!(schema["fontFamily"]["type"], "string");
+        let text = json!({ "paragraphs": [{ "runs": [{ "text": "Q3" }] }], "verticalAlign": "center" });
+        let given = json!({ "kind": "textBox", "frame": { "x": 0, "y": 0, "width": 100, "height": 50 }, "text": text });
+        assert!(param_errors(&schema, given.as_object().unwrap()).is_empty(), "{schema}");
     }
 
     #[test]

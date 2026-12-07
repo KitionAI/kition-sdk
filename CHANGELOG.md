@@ -5,6 +5,30 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The shared types and `KitDrawing` follow the unified vocabulary: one name per concept and plain
+  words for every value. A frame is `{x, y, width, height, rotation?, flipH?, flipV?}` (not
+  `w`, `h`, `rot`); a text body's vertical alignment is `verticalAlign` (`top`, `center`,
+  `bottom`), not `anchor`; a run's `fontFamily`, `fontSize`, `strikethrough` and `stroke` (not
+  `font`, `size`, `strike`, `outline`); a chart's and a run's outline is `stroke`; enum values are
+  words (`shortDot`, `longDash`, `small`, `inside`, `topLeft`, `outsideEnd`, `double`, `thick`,
+  `dark1`, `light1`, `background1`, `text1`, `placeholder`), and DrawingML's spellings are
+  converted only where an Office file is read and written (each enum's `ooxml`/`from_ooxml`,
+  `kition_office_core::drawingml`). Preset shape names keep DrawingML's names. A described
+  frame, run or text body refuses a member it does not name. No old name is read.
+- One colour for every kit, `kdm.Color` (`kition_kdm::color`), replaces `office.Color`: besides
+  RGB, theme, preset, system and automatic colours it holds CMYK, Lab, spot (with a fallback),
+  index (ACI), by-layer and by-block colours. A colour is never read from `[r, g, b]`.
+- A time in film and motion is `kdm.Tick` (`kition_kdm::tick`): a JSON integer of ticks,
+  254,016,000,000 a second, within ±2^53; a command's time also takes `{"seconds": x}`. `tick` is
+  a unit of every schema (KitModel M29), no longer one a kit declares.
+- A key the plain-key notation writes without a type is no longer typed `text` as a string,
+  `frame` as an integer, or `color`, `size` and the times as a string or a number, so a command
+  takes every form they have (`drawing.insert` takes the text object `drawing.describe` gives,
+  DR29).
+- When a later step of a guarded run or batch cannot be planned because an earlier step is
+  invalid, the call answers that step's own error (`invalid-params`, with its index, field and
+  allowed values) instead of "Premise plan unavailable".
+
 - A schema field may be declared `"bookkeeping": true` (KitModel M4d): a field the kit keeps
   for its own records, such as an `updatedAt` time it stamps on every write. It is stored,
   synced, undone and saved like any other field, but every change set leaves it out (write

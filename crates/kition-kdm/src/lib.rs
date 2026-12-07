@@ -12,6 +12,7 @@
 pub mod asset;
 pub mod batch;
 mod changes;
+pub mod color;
 pub mod comment;
 pub mod conformance;
 mod content;
@@ -32,6 +33,7 @@ pub mod reread;
 mod schema;
 mod store;
 pub mod testing;
+pub mod tick;
 pub mod tool_ids;
 mod tx;
 mod value;

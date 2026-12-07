@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::color::Color;
 use super::fill::Fill;
+use kition_kdm::color::Color;
 
 /// A pen. Every member is optional: one left out is inherited (from the theme style, the
 /// placeholder, the default line).
@@ -157,6 +157,24 @@ pub enum LineCap {
     Square,
 }
 
+impl LineCap {
+    pub const ALL: [LineCap; 3] = [LineCap::Flat, LineCap::Round, LineCap::Square];
+
+    /// Its DrawingML name (`ST_LineCap`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            LineCap::Flat => "flat",
+            LineCap::Round => "rnd",
+            LineCap::Square => "sq",
+        }
+    }
+
+    /// The cap a DrawingML `cap` names.
+    pub fn from_ooxml(name: &str) -> Option<LineCap> {
+        LineCap::ALL.into_iter().find(|c| c.ooxml() == name)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LineJoin {
@@ -166,7 +184,8 @@ pub enum LineJoin {
     Miter,
 }
 
-/// Single, double or triple lines (DrawingML `ST_CompoundLine`).
+/// Single, double or triple lines (DrawingML `ST_CompoundLine`, whose words these are except
+/// `sng`, `dbl` and `tri`: [`Compound::ooxml`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Compound {
@@ -178,16 +197,61 @@ pub enum Compound {
     Triple,
 }
 
-/// Where the pen runs (DrawingML `ST_PenAlignment`): `ctr`, centred on the path, or `in`, inside it.
+impl Compound {
+    pub const ALL: [Compound; 5] = [Compound::Single, Compound::Double, Compound::ThickThin, Compound::ThinThick, Compound::Triple];
+
+    /// Its DrawingML name (`ST_CompoundLine`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            Compound::Single => "sng",
+            Compound::Double => "dbl",
+            Compound::ThickThin => "thickThin",
+            Compound::ThinThick => "thinThick",
+            Compound::Triple => "tri",
+        }
+    }
+
+    /// The compound line a DrawingML `cmpd` names.
+    pub fn from_ooxml(name: &str) -> Option<Compound> {
+        Compound::ALL.into_iter().find(|c| c.ooxml() == name)
+    }
+}
+
+/// Where the pen runs: centred on the path, or inside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PenAlign {
     #[default]
-    Ctr,
-    In,
+    Center,
+    Inside,
 }
 
-/// A dash: a preset's name (`"sysDot"`, as `KitDrawing` writes it) or custom dash and gap
+impl PenAlign {
+    pub const ALL: [PenAlign; 2] = [PenAlign::Center, PenAlign::Inside];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            PenAlign::Center => "center",
+            PenAlign::Inside => "inside",
+        }
+    }
+
+    /// Its DrawingML name (`ST_PenAlignment`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            PenAlign::Center => "ctr",
+            PenAlign::Inside => "in",
+        }
+    }
+
+    /// The alignment a DrawingML `algn` names.
+    pub fn from_ooxml(name: &str) -> Option<PenAlign> {
+        PenAlign::ALL.into_iter().find(|p| p.ooxml() == name)
+    }
+}
+
+/// A dash: a preset's name (`"shortDot"`, as `KitDrawing` writes it) or custom dash and gap
 /// lengths in multiples of the line's width (`[[4.0,3.0],[1.0,3.0]]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -206,7 +270,8 @@ impl Dash {
     }
 }
 
-/// The DrawingML preset dashes (`ST_PresetLineDashVal`).
+/// The preset dashes. The `long` ones have long dashes; the `short` ones are the system dashes,
+/// drawn with short dashes and gaps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DashPreset {
@@ -214,14 +279,14 @@ pub enum DashPreset {
     Solid,
     Dot,
     Dash,
-    LgDash,
+    LongDash,
     DashDot,
-    LgDashDot,
-    LgDashDotDot,
-    SysDash,
-    SysDot,
-    SysDashDot,
-    SysDashDotDot,
+    LongDashDot,
+    LongDashDotDot,
+    ShortDash,
+    ShortDot,
+    ShortDashDot,
+    ShortDashDotDot,
 }
 
 impl DashPreset {
@@ -229,35 +294,57 @@ impl DashPreset {
         DashPreset::Solid,
         DashPreset::Dot,
         DashPreset::Dash,
-        DashPreset::LgDash,
+        DashPreset::LongDash,
         DashPreset::DashDot,
-        DashPreset::LgDashDot,
-        DashPreset::LgDashDotDot,
-        DashPreset::SysDash,
-        DashPreset::SysDot,
-        DashPreset::SysDashDot,
-        DashPreset::SysDashDotDot,
+        DashPreset::LongDashDot,
+        DashPreset::LongDashDotDot,
+        DashPreset::ShortDash,
+        DashPreset::ShortDot,
+        DashPreset::ShortDashDot,
+        DashPreset::ShortDashDotDot,
     ];
 
-    /// Its name, as stored and as DrawingML writes it.
+    /// Its name, as stored.
     pub fn name(self) -> &'static str {
         match self {
             DashPreset::Solid => "solid",
             DashPreset::Dot => "dot",
             DashPreset::Dash => "dash",
-            DashPreset::LgDash => "lgDash",
+            DashPreset::LongDash => "longDash",
             DashPreset::DashDot => "dashDot",
-            DashPreset::LgDashDot => "lgDashDot",
-            DashPreset::LgDashDotDot => "lgDashDotDot",
-            DashPreset::SysDash => "sysDash",
-            DashPreset::SysDot => "sysDot",
-            DashPreset::SysDashDot => "sysDashDot",
-            DashPreset::SysDashDotDot => "sysDashDotDot",
+            DashPreset::LongDashDot => "longDashDot",
+            DashPreset::LongDashDotDot => "longDashDotDot",
+            DashPreset::ShortDash => "shortDash",
+            DashPreset::ShortDot => "shortDot",
+            DashPreset::ShortDashDot => "shortDashDot",
+            DashPreset::ShortDashDotDot => "shortDashDotDot",
         }
     }
 
     pub fn parse(name: &str) -> Option<DashPreset> {
         DashPreset::ALL.into_iter().find(|d| d.name() == name)
+    }
+
+    /// Its DrawingML name (`ST_PresetLineDashVal`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            DashPreset::Solid => "solid",
+            DashPreset::Dot => "dot",
+            DashPreset::Dash => "dash",
+            DashPreset::LongDash => "lgDash",
+            DashPreset::DashDot => "dashDot",
+            DashPreset::LongDashDot => "lgDashDot",
+            DashPreset::LongDashDotDot => "lgDashDotDot",
+            DashPreset::ShortDash => "sysDash",
+            DashPreset::ShortDot => "sysDot",
+            DashPreset::ShortDashDot => "sysDashDot",
+            DashPreset::ShortDashDotDot => "sysDashDotDot",
+        }
+    }
+
+    /// The preset a DrawingML `prstDash` names.
+    pub fn from_ooxml(name: &str) -> Option<DashPreset> {
+        DashPreset::ALL.into_iter().find(|d| d.ooxml() == name)
     }
 
     /// Dash and gap lengths in multiples of the line's width, as the preset's definition draws
@@ -267,27 +354,28 @@ impl DashPreset {
             DashPreset::Solid => &[],
             DashPreset::Dot => &[1.0, 3.0],
             DashPreset::Dash => &[4.0, 3.0],
-            DashPreset::LgDash => &[8.0, 3.0],
+            DashPreset::LongDash => &[8.0, 3.0],
             DashPreset::DashDot => &[4.0, 3.0, 1.0, 3.0],
-            DashPreset::LgDashDot => &[8.0, 3.0, 1.0, 3.0],
-            DashPreset::LgDashDotDot => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-            DashPreset::SysDash => &[3.0, 1.0],
-            DashPreset::SysDot => &[1.0, 1.0],
-            DashPreset::SysDashDot => &[3.0, 1.0, 1.0, 1.0],
-            DashPreset::SysDashDotDot => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            DashPreset::LongDashDot => &[8.0, 3.0, 1.0, 3.0],
+            DashPreset::LongDashDotDot => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
+            DashPreset::ShortDash => &[3.0, 1.0],
+            DashPreset::ShortDot => &[1.0, 1.0],
+            DashPreset::ShortDashDot => &[3.0, 1.0, 1.0, 1.0],
+            DashPreset::ShortDashDotDot => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
         }
     }
 }
 
-/// An arrowhead: its kind, width and length (each `sm`, `med` or `lg`; `med` is left out).
+/// An arrowhead: its kind, width and length (each `small`, `medium` or `large`; `medium` is left
+/// out).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LineEnd {
     pub kind: LineEndKind,
-    #[serde(default, skip_serializing_if = "LineEndSize::is_med")]
-    pub w: LineEndSize,
-    #[serde(default, skip_serializing_if = "LineEndSize::is_med")]
-    pub len: LineEndSize,
+    #[serde(default, skip_serializing_if = "LineEndSize::is_medium")]
+    pub width: LineEndSize,
+    #[serde(default, skip_serializing_if = "LineEndSize::is_medium")]
+    pub length: LineEndSize,
 }
 
 /// The DrawingML arrowheads (`ST_LineEndType`).
@@ -303,18 +391,44 @@ pub enum LineEndKind {
     Arrow,
 }
 
-/// An arrowhead's width or length relative to the line (`ST_LineEndWidth`, `ST_LineEndLength`).
+/// An arrowhead's width or length relative to the line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LineEndSize {
-    Sm,
+    Small,
     #[default]
-    Med,
-    Lg,
+    Medium,
+    Large,
 }
 
 impl LineEndSize {
-    fn is_med(&self) -> bool {
-        *self == LineEndSize::Med
+    pub const ALL: [LineEndSize; 3] = [LineEndSize::Small, LineEndSize::Medium, LineEndSize::Large];
+
+    fn is_medium(&self) -> bool {
+        *self == LineEndSize::Medium
+    }
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            LineEndSize::Small => "small",
+            LineEndSize::Medium => "medium",
+            LineEndSize::Large => "large",
+        }
+    }
+
+    /// Its DrawingML name (`ST_LineEndWidth`, `ST_LineEndLength`), for the readers and writers of
+    /// Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            LineEndSize::Small => "sm",
+            LineEndSize::Medium => "med",
+            LineEndSize::Large => "lg",
+        }
+    }
+
+    /// The size a DrawingML `w` or `len` names.
+    pub fn from_ooxml(name: &str) -> Option<LineEndSize> {
+        LineEndSize::ALL.into_iter().find(|s| s.ooxml() == name)
     }
 }

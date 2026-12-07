@@ -193,8 +193,8 @@ fn is_false(v: &bool) -> bool {
 
 /// The markers a series takes (DrawingML `ST_MarkerStyle`).
 pub const MARKERS: [&str; 11] = ["none", "auto", "circle", "dash", "diamond", "dot", "plus", "square", "star", "triangle", "x"];
-/// Where data labels sit (DrawingML `ST_DLblPos`).
-pub const LABEL_POSITIONS: [&str; 9] = ["bestFit", "b", "ctr", "inBase", "inEnd", "l", "outEnd", "r", "t"];
+/// Where data labels sit (`KitDrawing` DR16a; `stored::LabelPos` names their DrawingML words).
+pub const LABEL_POSITIONS: [&str; 9] = ["bestFit", "bottom", "center", "insideBase", "insideEnd", "left", "outsideEnd", "right", "top"];
 
 /// An axis's scale and labels; members left `None` are automatic.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -724,7 +724,7 @@ mod tests {
         let change = ChartChange::parse(&json!({
             "yAxis": { "min": 0, "max": 100, "major": 20, "numberFormat": "0%" },
             "xAxis": { "hidden": true },
-            "dataLabelPosition": "t",
+            "dataLabelPosition": "top",
             "seriesFormat": [{ "index": 1, "lineWidth": 3, "marker": "circle", "smooth": true, "color": "#FF0000" }]
         }))
         .unwrap();
@@ -732,7 +732,7 @@ mod tests {
         change.apply(&mut c).unwrap();
         assert_eq!((c.y_axis.min, c.y_axis.max, c.y_axis.major, c.y_axis.number_format.as_deref()), (Some(0.0), Some(100.0), Some(20.0), Some("0%")));
         assert!(c.x_axis.hidden);
-        assert_eq!(c.data_label_position.as_deref(), Some("t"));
+        assert_eq!(c.data_label_position.as_deref(), Some("top"));
         assert_eq!((c.series[1].line_width, c.series[1].marker.as_deref(), c.series[1].smooth), (Some(3.0), Some("circle"), true));
         // null returns a member to automatic; an axis's min stays below its max.
         ChartChange::parse(&json!({ "yAxis": { "max": null } })).unwrap().apply(&mut c).unwrap();
@@ -746,6 +746,7 @@ mod tests {
         );
         assert!(ChartChange::parse(&json!({ "yAxis": { "major": 0 } })).is_err());
         assert!(ChartChange::parse(&json!({ "dataLabelPosition": "middle" })).is_err());
+        assert!(ChartChange::parse(&json!({ "dataLabelPosition": "t" })).is_err(), "a file format's short name is not a position");
         assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "marker": "heart" }] })).is_err());
         // A series' own type and axis; a pie series has no secondary axis.
         let mut combo = ChartSpec::sample(ChartKind::Column);

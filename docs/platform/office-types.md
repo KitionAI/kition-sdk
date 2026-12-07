@@ -4,8 +4,9 @@ Kition Doc, Kition Sheet and Kition Slide store some values the same way: colour
 effects, themes, frames, geometry, pictures, the text of shapes, charts and document properties,
 inside their `content.json`
 ([`KitModel`, "Content encoding"](sets/model.md#content-encoding)). The types are in
-`kition-office-core` (`kition_office_core::stored`). The asset reference, which every kit uses, is
-in `kition-kdm` (`kition_kdm::asset`).
+`kition-office-core` (`kition_office_core::stored`). The asset reference and the colour, which every
+kit uses, are in `kition-kdm` (`kition_kdm::asset`, `kition_kdm::color`: `Color`, `ColorBase`,
+`ColorMod`, `SchemeSlot`, `Rgb`).
 
 The format of each value (its members, units, defaults and examples) is in one place,
 [`KitDrawing`, section 10 "Stored members"](sets/drawing.md#10-stored-members-15); the asset
@@ -26,7 +27,7 @@ What the set does not name follows three rules, which are `KitModel` M28 and M29
 
 | Rule | What it says |
 | --- | --- |
-| N1 | Keys are lower camel case. A value of a unit enum is a lower camel case string (`"sysDot"`). An enum that carries data is an object tagged by `kind` (`{"kind":"tile",...}`). |
+| N1 | Keys are lower camel case. A value of a unit enum is a plain word in lower camel case (`"shortDot"`, never DrawingML's `"sysDot"`). An enum that carries data is an object tagged by `kind` (`{"kind":"tile",...}`). |
 | N2 | A member that is not set is left out. No member is ever `null`. A member equal to the default given in its table is left out too, so one state has one encoding. Reading, a member left out takes its default. |
 | N3 | Lengths are points. Angles are degrees, clockwise. Ratios are fractions, 1 being 100% (opacity, gradient stop positions, crops, colour transform amounts). The file has no EMU, no 1/60,000 degree and no 1/1,000 percent. |
 
@@ -35,6 +36,20 @@ geometry are told apart by their member (`{"color":...}`, `{"preset":...}`), not
 geometry's `adjust` is written when it is empty; and a shadow's `blur`, `distance` and `angle` are
 written when they are 0. A colour transform's amount follows N3 (`KitDrawing` DR-S2): a fraction,
 degrees for `hue` and `hueOff`.
+
+### 1.0 DrawingML words
+
+A stored word is a plain word; DrawingML's spelling is converted where an Office file is read and
+written, both ways. Each stored enum that has a DrawingML word gives it with `ooxml()` and reads
+it with `from_ooxml(&str)`: `DashPreset` (`shortDot` is `sysDot`), `LineEndSize` (`small` is `sm`),
+`PenAlign`, `LineCap`, `Compound`, `RectAlign` (`topLeft` is `tl`), `TileFlip` (`both` is `xy`),
+`LabelPos` (`outsideEnd` is `outEnd`), `VerticalAlign` (a body's `anchor`: `center` is `ctr`),
+`Align`, `FontAlign`, `TextDirection`, `Underline` (`double` is `dbl`) and `Strikethrough`.
+`kition_office_core::drawingml` converts the colour words `kition_kdm::color` cannot know:
+`scheme_slot_ooxml` and `scheme_slot_from_ooxml` (`dark1` is `dk1`, `placeholder` is `phClr`),
+`preset_color_ooxml` and `preset_color_from_ooxml` (`lightGray` is `ltGray`). Its tests hold every
+pair. Preset shape names, preset text warps, pattern and bevel names, numbering schemes and colour
+transform names keep DrawingML's names.
 
 ### 1.1 The grid
 
@@ -63,13 +78,13 @@ the two forms.
 
 | Stored | Described | Lost when described |
 | --- | --- | --- |
-| `Color` | `model::Color` | A preset colour becomes its RGB value; an unknown preset name fails. A system colour becomes its `last` value. An automatic colour fails; a line in it is described without `color`. |
+| `Color` (`kition_kdm::color`) | `model::Color` | A preset colour becomes its RGB value; an unknown preset name fails. A system colour becomes its `last` value, a spot colour its `fallback`. An automatic, CMYK, Lab, index or by-layer colour fails; a line in it is described without `color`. |
 | `Fill` | `model::Fill` | A picture, pattern, group or background fill becomes `Other("<kind>")`. |
 | `Gradient` | `model::Gradient` | The focus, `scaled`, the tile rectangle and `rotateWithShape`. |
 | `Line` | `model::Stroke` | Everything but `none`, a solid colour, the width and a preset dash. |
 | `Effects`, `Shadow`, `Glow` | `model::Effects`, `model::Shadow`, `model::Glow` | The inner shadow, soft edges, reflection, bevel, and a shadow's scale, skew, alignment and rotation. |
 | `Geom` | `model::Geometry` | A custom path's shading and the kept `a:custGeom`. |
-| `TextBody` | `model::TextBody` | A frame member not set takes DrawingML's default (top, 7.2 and 3.6 point insets, wrapped, no autofit); a justified or distributed anchor is `top`, a `justLow` or distributed alignment `justify`. A run keeps its text (a break as `U+000B`), Latin font, size, bold, italic, whether it is underlined, and its colour when its paint is one colour other than the automatic one. Everything else. |
+| `TextBody` | `model::TextBody` | A frame member not set takes DrawingML's default (top, 7.2 and 3.6 point insets, wrapped, no autofit); a justified or distributed vertical alignment is `top`, a `justifyLow` or distributed alignment `justify`. A run keeps its text (a break as `U+000B`), Latin font family, font size, bold, italic, whether it is underlined, and its colour when its paint is one colour other than the automatic one. Everything else. |
 | `Chart` | `chart::ChartSpec` | A series' colour when its paint is not one colour (or is the automatic one); trendlines after the first; error bars that are custom, one-sided or along X, and every set after the first; a stacked line or area plot stacked to 100% (`percentStacked`, described by its stacked kind); every member the description does not name. A chart whose data are references fails: describe `Chart::resolved(&mut cells)`, which reads the references through the kit's `Cells`. A scatter chart without categories is described with its first series' X values. |
 
 A description converts to a stored value without loss. Both hold the same transforms
@@ -92,7 +107,7 @@ M31). The table is [`KitDrawing` 10.8.1](sets/drawing.md#1081-run-marks).
 
 `stored::shared_type_definitions()` gives every `office.*` type and its parts in the description
 language of `KitModel` M31; `cargo run -p kition-office-core --example shared-types` writes them,
-with the KDM's own, to `schemas/shared-types.json`, which `node tools/format-page.mjs
+with the KDM's own (`kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`, `kdm.Link`, `kdm.Tick`), to `schemas/shared-types.json`, which `node tools/format-page.mjs
 --shared-types` renders as the [shared types page](shared-types.md). The types' serde stays the
 authority: the tests check every exact JSON example of the stored types against its definition
 (`stored::definition_tests`), and every value a type refuses against its definition where the

@@ -174,6 +174,6 @@ describe('format page', () => {
   it('keeps the shared types page up to date with schemas/shared-types.json', () => {
     const page = sharedTypesPage(JSON.parse(fs.readFileSync(SHARED_TYPES, 'utf8')))
     expect(fs.readFileSync(path.join(root, SHARED_PAGE), 'utf8')).toBe(page)
-    expect(page).toContain('## office.Color')
+    expect(page).toContain('## kdm.Color')
   })
 })

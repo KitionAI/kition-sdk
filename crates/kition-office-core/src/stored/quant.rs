@@ -76,8 +76,3 @@ pub fn text_points_units(pt: f64) -> i64 {
 pub fn text_points(pt: f64) -> f64 {
     text_points_units(pt) as f64 / 100.0
 }
-
-/// `units` as an `i32` (the width of DrawingML's percentage and angle attributes), saturating.
-pub(crate) fn to_i32(units: i64) -> i32 {
-    i32::try_from(units).unwrap_or(if units < 0 { i32::MIN } else { i32::MAX })
-}

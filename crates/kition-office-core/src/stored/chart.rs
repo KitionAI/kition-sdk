@@ -10,7 +10,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::color::Color;
 use super::convert::ConvertError;
 use super::effects::Effects;
 use super::fill::Fill;
@@ -21,6 +20,7 @@ use super::theme::ColorScheme;
 use super::{is_false, is_zero};
 use crate::chart::{self as described, AxisSpec, ChartKind, ChartSpec, LegendPos, SeriesSpec};
 use crate::model;
+use kition_kdm::color::Color;
 
 // ---------------------------------------------------------------------------------------------
 // Data
@@ -123,7 +123,8 @@ impl ChartText {
 }
 
 /// A manual layout (`c:manualLayout`), fractions of the chart's size: `x`, `y` from its top left
-/// corner when `xEdge`/`yEdge`, else offsets from the automatic position; `w`, `h` a size.
+/// corner when `xEdge`/`yEdge`, else offsets from the automatic position; `width`, `height` a
+/// size.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ManualLayout {
@@ -135,9 +136,9 @@ pub struct ManualLayout {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub w: Option<f64>,
+    pub width: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub h: Option<f64>,
+    pub height: Option<f64>,
     #[serde(skip_serializing_if = "is_false")]
     pub x_edge: bool,
     #[serde(skip_serializing_if = "is_false")]
@@ -154,7 +155,7 @@ pub struct ElementFormat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
     #[serde(skip_serializing_if = "no_effects")]
     pub effects: Effects,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -180,7 +181,7 @@ pub struct Area {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
     #[serde(skip_serializing_if = "no_effects")]
     pub effects: Effects,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,42 +197,71 @@ impl Area {
 // ---------------------------------------------------------------------------------------------
 // Labels
 
-/// Where a data label sits (DrawingML `ST_DLblPos`, as `KitDrawing` DR16a names them).
+/// Where a data label sits (`KitDrawing` DR16a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LabelPos {
     BestFit,
-    B,
-    Ctr,
-    InBase,
-    InEnd,
-    L,
-    OutEnd,
-    R,
-    T,
+    Bottom,
+    Center,
+    InsideBase,
+    InsideEnd,
+    Left,
+    OutsideEnd,
+    Right,
+    Top,
 }
 
 impl LabelPos {
-    pub const ALL: [LabelPos; 9] =
-        [LabelPos::BestFit, LabelPos::B, LabelPos::Ctr, LabelPos::InBase, LabelPos::InEnd, LabelPos::L, LabelPos::OutEnd, LabelPos::R, LabelPos::T];
+    pub const ALL: [LabelPos; 9] = [
+        LabelPos::BestFit,
+        LabelPos::Bottom,
+        LabelPos::Center,
+        LabelPos::InsideBase,
+        LabelPos::InsideEnd,
+        LabelPos::Left,
+        LabelPos::OutsideEnd,
+        LabelPos::Right,
+        LabelPos::Top,
+    ];
 
-    /// Its name, as `KitDrawing` and DrawingML write it.
+    /// Its name, as `KitDrawing` and the stored chart write it.
     pub fn name(self) -> &'static str {
         match self {
             LabelPos::BestFit => "bestFit",
-            LabelPos::B => "b",
-            LabelPos::Ctr => "ctr",
-            LabelPos::InBase => "inBase",
-            LabelPos::InEnd => "inEnd",
-            LabelPos::L => "l",
-            LabelPos::OutEnd => "outEnd",
-            LabelPos::R => "r",
-            LabelPos::T => "t",
+            LabelPos::Bottom => "bottom",
+            LabelPos::Center => "center",
+            LabelPos::InsideBase => "insideBase",
+            LabelPos::InsideEnd => "insideEnd",
+            LabelPos::Left => "left",
+            LabelPos::OutsideEnd => "outsideEnd",
+            LabelPos::Right => "right",
+            LabelPos::Top => "top",
         }
     }
 
     pub fn parse(name: &str) -> Option<LabelPos> {
         LabelPos::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// Its DrawingML name (`ST_DLblPos`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            LabelPos::BestFit => "bestFit",
+            LabelPos::Bottom => "b",
+            LabelPos::Center => "ctr",
+            LabelPos::InsideBase => "inBase",
+            LabelPos::InsideEnd => "inEnd",
+            LabelPos::Left => "l",
+            LabelPos::OutsideEnd => "outEnd",
+            LabelPos::Right => "r",
+            LabelPos::Top => "t",
+        }
+    }
+
+    /// The position a DrawingML `dLblPos` names.
+    pub fn from_ooxml(name: &str) -> Option<LabelPos> {
+        LabelPos::ALL.into_iter().find(|p| p.ooxml() == name)
     }
 }
 
@@ -263,7 +293,7 @@ pub struct LabelFormat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<ManualLayout>,
     /// Points whose label is deleted, by index.
@@ -326,7 +356,7 @@ pub struct Trendline {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
 }
 
 /// Which way error bars reach from a point (DrawingML `ST_ErrBarType`).
@@ -361,7 +391,7 @@ pub struct ErrorBars {
     #[serde(skip_serializing_if = "is_false")]
     pub no_end_cap: bool,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
     /// A custom amount's plus and minus values per point.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plus: Option<NumberData>,
@@ -377,7 +407,7 @@ pub struct DataPoint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
     #[serde(skip_serializing_if = "no_effects")]
     pub effects: Effects,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -387,7 +417,7 @@ pub struct DataPoint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marker_fill: Option<Fill>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub marker_line: Option<Line>,
+    pub marker_stroke: Option<Line>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marker_effects: Option<Effects>,
     /// A pie slice pulled out, as a fraction of the radius.
@@ -400,7 +430,7 @@ pub struct DataPoint {
 /// One series, with `KitDrawing` DR15 and DR16a to DR16c's members first.
 ///
 /// Its paint is `color` when it is one colour and `fill` otherwise; its pen's width is
-/// `lineWidth` and the rest of the pen `line`.
+/// `lineWidth` and the rest of the pen `stroke`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Series {
@@ -423,7 +453,7 @@ pub struct Series {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ChartKind>,
     #[serde(flatten, with = "pen")]
-    pub line: Line,
+    pub stroke: Line,
     /// Its marker symbol: one of `chart::MARKERS`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<String>,
@@ -433,7 +463,7 @@ pub struct Series {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker_fill: Option<Fill>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marker_line: Option<Line>,
+    pub marker_stroke: Option<Line>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker_effects: Option<Effects>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -485,7 +515,7 @@ pub struct Series {
     pub totals: Vec<usize>,
 }
 
-/// A series' pen as written: its width `lineWidth` (`KitDrawing` DR16a), the rest `line`.
+/// A series' pen as written: its width `lineWidth` (`KitDrawing` DR16a), the rest `stroke`.
 mod pen {
     use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -498,19 +528,19 @@ mod pen {
         #[serde(skip_serializing_if = "Option::is_none")]
         line_width: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        line: Option<Line>,
+        stroke: Option<Line>,
     }
 
-    pub fn serialize<S: Serializer>(line: &Line, s: S) -> Result<S::Ok, S::Error> {
-        let rest = Line { width: None, ..line.clone() };
-        Pen { line_width: line.width, line: (!rest.is_empty()).then_some(rest) }.serialize(s)
+    pub fn serialize<S: Serializer>(stroke: &Line, s: S) -> Result<S::Ok, S::Error> {
+        let rest = Line { width: None, ..stroke.clone() };
+        Pen { line_width: stroke.width, stroke: (!rest.is_empty()).then_some(rest) }.serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Line, D::Error> {
         let pen = Pen::deserialize(d)?;
-        let mut line = pen.line.unwrap_or_default();
+        let mut line = pen.stroke.unwrap_or_default();
         if line.width.is_some() {
-            return Err(D::Error::custom("a series' line width is `lineWidth`, not `line.width`"));
+            return Err(D::Error::custom("a series' line width is `lineWidth`, not `stroke.width`"));
         }
         line.width = pen.line_width;
         Ok(line)
@@ -635,7 +665,7 @@ pub struct Axis {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label_position: Option<TickLabelPos>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<Line>,
+    pub stroke: Option<Line>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub major_gridlines: Option<Line>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -681,9 +711,9 @@ pub struct UpDownBars {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub down: Option<Fill>,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub up_line: Line,
+    pub up_stroke: Line,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub down_line: Line,
+    pub down_stroke: Line,
 }
 
 /// A data table under the plot area (`c:dTable`): which borders it draws, whether it shows the
@@ -700,7 +730,7 @@ pub struct DataTable {
     #[serde(skip_serializing_if = "is_false")]
     pub keys: bool,
     #[serde(skip_serializing_if = "Line::is_empty")]
-    pub line: Line,
+    pub stroke: Line,
     #[serde(skip_serializing_if = "ChartText::is_default")]
     pub text: ChartText,
 }
@@ -709,8 +739,8 @@ pub struct DataTable {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct View3d {
-    pub rot_x: f64,
-    pub rot_y: f64,
+    pub rotation_x: f64,
+    pub rotation_y: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<f64>,
 }
@@ -975,7 +1005,7 @@ impl TryFrom<&ChartSpec> for Chart {
                 values: NumberData::Values(s.values.clone()),
                 fill: s.color.as_ref().map(stored_color).transpose()?,
                 kind: s.kind.clone(),
-                line: Line { width: s.line_width, ..Default::default() },
+                stroke: Line { width: s.line_width, ..Default::default() },
                 marker: s.marker.clone(),
                 smooth: s.smooth,
                 trendline: s.trendline.as_ref().map(|t| Trendline {
@@ -1036,7 +1066,7 @@ impl TryFrom<&Chart> for ChartSpec {
                 values: values.clone(),
                 color: described_color(&s.fill)?,
                 kind: s.kind.clone(),
-                line_width: s.line.width,
+                line_width: s.stroke.width,
                 marker: s.marker.clone(),
                 smooth: s.smooth,
                 trendline: s.trendline.as_ref().map(|t| described::Trendline {

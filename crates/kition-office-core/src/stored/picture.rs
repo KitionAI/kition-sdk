@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::color::Color;
+use kition_kdm::color::{Color, Rgb};
+
 use super::{is_false, is_one, is_true, is_zero, yes};
-use crate::model::Rgb;
 
 /// What is cut off a picture: left, top, right, bottom, as fractions of its size. A negative
 /// value pads that side.
@@ -47,7 +47,7 @@ pub struct PictureAdjust {
     pub sharpen: f64,
     /// The picture's opacity, 0 to 1.
     #[serde(skip_serializing_if = "is_one")]
-    pub alpha: f64,
+    pub opacity: f64,
 }
 
 impl Default for PictureAdjust {
@@ -61,7 +61,7 @@ impl Default for PictureAdjust {
             duotone: None,
             clear_color: None,
             sharpen: 0.0,
-            alpha: 1.0,
+            opacity: 1.0,
         }
     }
 }
@@ -96,7 +96,7 @@ pub enum PictureMode {
         sy: f64,
         #[serde(default, skip_serializing_if = "TileFlip::is_none")]
         flip: TileFlip,
-        #[serde(default, skip_serializing_if = "is_tl")]
+        #[serde(default, skip_serializing_if = "is_top_left")]
         align: super::effects::RectAlign,
     },
 }
@@ -113,24 +113,52 @@ impl PictureMode {
     }
 }
 
-fn is_tl(a: &super::effects::RectAlign) -> bool {
-    *a == super::effects::RectAlign::Tl
+fn is_top_left(a: &super::effects::RectAlign) -> bool {
+    *a == super::effects::RectAlign::TopLeft
 }
 
-/// How tiles are mirrored (DrawingML `ST_TileFlipMode`).
+/// How tiles are mirrored: not, left to right (`horizontal`), top to bottom (`vertical`), or
+/// both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TileFlip {
     #[default]
     None,
-    X,
-    Y,
-    Xy,
+    Horizontal,
+    Vertical,
+    Both,
 }
 
 impl TileFlip {
+    pub const ALL: [TileFlip; 4] = [TileFlip::None, TileFlip::Horizontal, TileFlip::Vertical, TileFlip::Both];
+
     fn is_none(&self) -> bool {
         *self == TileFlip::None
+    }
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            TileFlip::None => "none",
+            TileFlip::Horizontal => "horizontal",
+            TileFlip::Vertical => "vertical",
+            TileFlip::Both => "both",
+        }
+    }
+
+    /// Its DrawingML name (`ST_TileFlipMode`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            TileFlip::None => "none",
+            TileFlip::Horizontal => "x",
+            TileFlip::Vertical => "y",
+            TileFlip::Both => "xy",
+        }
+    }
+
+    /// The mirroring a DrawingML `flip` names.
+    pub fn from_ooxml(name: &str) -> Option<TileFlip> {
+        TileFlip::ALL.into_iter().find(|f| f.ooxml() == name)
     }
 }
 

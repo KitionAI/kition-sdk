@@ -281,7 +281,7 @@ pub fn moved(f: &Xfrm, dx: f64, dy: f64, rotate_by: f64, flip_h: bool, flip_v: b
     let mut n = *f;
     n.x += dx;
     n.y += dy;
-    n.rot = (n.rot + rotate_by).rem_euclid(360.0);
+    n.rotation = (n.rotation + rotate_by).rem_euclid(360.0);
     n.flip_h ^= flip_h;
     n.flip_v ^= flip_v;
     check_frame(&n)?;
@@ -293,7 +293,7 @@ pub fn check_frame(f: &Xfrm) -> Result<()> {
     if !f.is_finite() {
         return Err(DrawingError::invalid("the frame has a value that is not a number"));
     }
-    if f.w < 0.0 || f.h < 0.0 || f.w > MAX_LENGTH || f.h > MAX_LENGTH || f.x.abs() > MAX_LENGTH || f.y.abs() > MAX_LENGTH {
+    if f.width < 0.0 || f.height < 0.0 || f.width > MAX_LENGTH || f.height > MAX_LENGTH || f.x.abs() > MAX_LENGTH || f.y.abs() > MAX_LENGTH {
         return Err(DrawingError::invalid(format!("frame sizes are 0 to {MAX_LENGTH} pt and offsets within ±{MAX_LENGTH} pt")));
     }
     Ok(())
@@ -462,7 +462,8 @@ fn geometry(v: &Value) -> Result<Geometry> {
             }
         }
         Geometry::Custom { paths } => {
-            if paths.is_empty() || paths.len() > 1000 || paths.iter().any(|p| p.d.len() > 1_000_000 || !(p.w.is_finite() && p.h.is_finite())) {
+            if paths.is_empty() || paths.len() > 1000 || paths.iter().any(|p| p.d.len() > 1_000_000 || !(p.width.is_finite() && p.height.is_finite()))
+            {
                 return Err(DrawingError::invalid("1 to 1000 custom paths of reasonable size"));
             }
         }
@@ -472,7 +473,7 @@ fn geometry(v: &Value) -> Result<Geometry> {
 
 /// What `text` is, for the error when it is neither.
 const TEXT_FORMS: &str = "`text` is a string (a line break starts a new paragraph), or the text object `drawing.describe` gives: \
-     {paragraphs: [{runs: [{text, font?, size?, bold?, color?}], align?}], anchor?, insets?, wrap?, autofit?}";
+     {paragraphs: [{runs: [{text, fontFamily?, fontSize?, bold?, color?}], align?}], verticalAlign?, insets?, wrap?, autofit?}";
 
 /// Where paragraphs (`at`, e.g. `paragraphs` or `text.paragraphs`) fail to read: the first run or
 /// paragraph serde refuses, with serde's reason, so the agent sees which field is wrong.
@@ -481,8 +482,8 @@ fn paragraphs_error(paras: &Value, at: &str, e: &serde_json::Error) -> DrawingEr
     for (i, para) in list.iter().enumerate() {
         for (j, run) in para.get("runs").and_then(Value::as_array).into_iter().flatten().enumerate() {
             if let Err(e) = serde_json::from_value::<model::Run>(run.clone()) {
-                let hint = if run.get("font").is_some_and(Value::is_object) {
-                    "; `font` is the family's name, and size, bold, italic, underline and color are fields of the run itself"
+                let hint = if run.get("fontFamily").is_some_and(Value::is_object) {
+                    "; `fontFamily` is the family's name, and fontSize, bold, italic, underline and color are fields of the run itself"
                 } else {
                     ""
                 };
@@ -510,14 +511,14 @@ fn text_object(p: &Value) -> Result<Option<TextBody>> {
 
 /// Whether `text` is a text object that says how the body is laid out.
 fn text_lays_out(p: &Value) -> bool {
-    p.get("text").and_then(Value::as_object).is_some_and(|t| ["anchor", "insets", "wrap", "autofit"].iter().any(|k| t.contains_key(*k)))
+    p.get("text").and_then(Value::as_object).is_some_and(|t| ["verticalAlign", "insets", "wrap", "autofit"].iter().any(|k| t.contains_key(*k)))
 }
 
 /// The body's layout from `body`, else from a text object; its paragraphs are left to the caller.
 fn layout(p: &Value, given: Option<&TextBody>) -> Result<TextBody> {
     match p.get("body") {
         Some(b @ Value::Object(_)) => serde_json::from_value::<TextBody>(b.clone()).map_err(|e| DrawingError::invalid(format!("body: {e}"))),
-        Some(_) => Err(DrawingError::invalid("`body` is {anchor, insets, wrap, autofit}")),
+        Some(_) => Err(DrawingError::invalid("`body` is {verticalAlign, insets, wrap, autofit}")),
         None => Ok(given.map(|g| TextBody { paragraphs: Vec::new(), ..g.clone() }).unwrap_or_default()),
     }
 }
@@ -577,8 +578,8 @@ fn check_text(body: &TextBody) -> Result<()> {
         return Err(DrawingError::invalid("insets are 0 to 1584 pt"));
     }
     for r in body.paragraphs.iter().flat_map(|p| &p.runs) {
-        if r.size.is_some_and(|s| !(1.0..=4000.0).contains(&s)) {
-            return Err(DrawingError::invalid("text size is 1 to 4000 pt"));
+        if r.font_size.is_some_and(|s| !(1.0..=4000.0).contains(&s)) {
+            return Err(DrawingError::invalid("`fontSize` is 1 to 4000 pt"));
         }
         if r.color.as_ref().is_some_and(|c| !c.is_valid()) {
             return Err(DrawingError::invalid("run color"));
@@ -648,13 +649,13 @@ fn insert(p: &Value) -> Result<DrawingObject> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Rgb;
+    use kition_kdm::color::Rgb;
 
     #[test]
     fn insert_takes_defaults_and_checks_values() {
         let op = DrawingOp::parse(
             "drawing.insert",
-            &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 10, "y": 20, "w": 100, "h": 50 }, "fill": { "color": "#FF0000" }, "text": "Hi" }),
+            &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 10, "y": 20, "width": 100, "height": 50 }, "fill": { "color": "#FF0000" }, "text": "Hi" }),
         )
         .unwrap();
         let DrawingOp::Insert(o) = op else { panic!() };
@@ -666,7 +667,7 @@ mod tests {
         let bad = DrawingOp::parse("drawing.insert", &json!({ "kind": "picture" })).unwrap_err();
         assert_eq!((bad.code, bad.property.as_deref()), ("unsupported", Some("kind")));
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "geometry": { "preset": "noSuchShape" } })).unwrap_err().code, "unsupported");
-        assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "frame": { "x": 0, "y": 0, "w": -5, "h": 1 } })).unwrap_err().code, "invalid");
+        assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "frame": { "x": 0, "y": 0, "width": -5, "height": 1 } })).unwrap_err().code, "invalid");
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "fill": { "color": "nope" } })).unwrap_err().code, "invalid");
     }
 
@@ -677,11 +678,11 @@ mod tests {
             .unwrap()
             .apply(&mut o)
             .unwrap();
-        assert_eq!((o.frame.x, o.frame.y, o.frame.rot, o.frame.flip_h), (5.0, -2.0, 90.0, true));
-        let set = DrawingOp::parse("drawing.transform", &json!({ "id": "7", "frame": { "x": 1, "y": 2, "w": 3, "h": 4 } })).unwrap();
+        assert_eq!((o.frame.x, o.frame.y, o.frame.rotation, o.frame.flip_h), (5.0, -2.0, 90.0, true));
+        let set = DrawingOp::parse("drawing.transform", &json!({ "id": "7", "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } })).unwrap();
         set.apply(&mut o).unwrap();
         assert_eq!(o.frame, Xfrm::new(1.0, 2.0, 3.0, 4.0));
-        assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1", "2"], "frame": { "x": 1, "y": 2, "w": 3, "h": 4 } })).is_err());
+        assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1", "2"], "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } })).is_err());
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": [] })).is_err());
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1"], "dx": "far" })).is_err());
         let far = DrawingOp::parse("drawing.transform", &json!({ "ids": ["7"], "dx": MAX_LENGTH })).unwrap();
@@ -729,11 +730,14 @@ mod tests {
         let op = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "a\nb" })).unwrap();
         let DrawingOp::Text { body, .. } = &op else { panic!() };
         assert_eq!(body.paragraphs.len(), 2);
-        let op = DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "align": "right", "runs": [{ "text": "x", "size": 30 }] }] }))
-            .unwrap();
+        let op =
+            DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "align": "right", "runs": [{ "text": "x", "fontSize": 30 }] }] }))
+                .unwrap();
         let DrawingOp::Text { body, .. } = &op else { panic!() };
-        assert_eq!(body.paragraphs[0].runs[0].size, Some(30.0));
-        assert!(DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "x", "size": 0 }] }] })).is_err());
+        assert_eq!(body.paragraphs[0].runs[0].font_size, Some(30.0));
+        assert!(DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "x", "fontSize": 0 }] }] })).is_err());
+        // The old member names are refused, not ignored.
+        assert!(DrawingOp::parse("drawing.text", &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "x", "size": 30 }] }] })).is_err());
         assert!(DrawingOp::parse("drawing.text", &json!({ "text": "x" })).is_err());
     }
 
@@ -765,11 +769,11 @@ mod tests {
             text: Some(TextBody { warp: Some(model::Warp { preset: "textArchUp".into(), ..Default::default() }), ..TextBody::plain("Kept") }),
             ..Default::default()
         };
-        let op =
-            DrawingOp::parse("drawing.text", &json!({ "id": 1, "body": { "anchor": "middle", "insets": [0, 0, 0, 0], "wrap": false } })).unwrap();
+        let op = DrawingOp::parse("drawing.text", &json!({ "id": 1, "body": { "verticalAlign": "center", "insets": [0, 0, 0, 0], "wrap": false } }))
+            .unwrap();
         op.apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
-        assert_eq!((t.text().as_str(), t.anchor, t.insets, t.wrap), ("Kept", model::TextAnchor::Middle, [0.0; 4], false));
+        assert_eq!((t.text().as_str(), t.vertical_align, t.insets, t.wrap), ("Kept", model::VerticalAlign::Center, [0.0; 4], false));
         assert_eq!(t.warp.unwrap().preset, "textArchUp", "the warp stays too");
         let none = DrawingOp::parse("drawing.text", &json!({ "id": "1" })).unwrap_err();
         assert_eq!(none.message, "give `text`, `paragraphs`, `body`, or `warp`");
@@ -779,19 +783,22 @@ mod tests {
     #[test]
     fn text_takes_the_text_object_describe_gives() {
         let given = json!({ "kind": "textBox", "text": {
-            "paragraphs": [{ "runs": [{ "text": "Q3 review", "size": 48, "bold": true, "color": "#FFFFFF" }] }],
-            "anchor": "bottom",
+            "paragraphs": [{ "runs": [{ "text": "Q3 review", "fontSize": 48, "bold": true, "color": "#FFFFFF" }] }],
+            "verticalAlign": "bottom",
         } });
         let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", &given).unwrap() else { panic!() };
         let t = o.text.unwrap();
-        assert_eq!((t.text().as_str(), t.anchor, t.paragraphs[0].runs[0].size), ("Q3 review", model::TextAnchor::Bottom, Some(48.0)));
+        assert_eq!((t.text().as_str(), t.vertical_align, t.paragraphs[0].runs[0].font_size), ("Q3 review", model::VerticalAlign::Bottom, Some(48.0)));
         let mut o = DrawingObject { id: "1".into(), text: Some(TextBody::plain("old")), ..Default::default() };
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "new" }] }], "anchor": "middle" } }))
-            .unwrap()
-            .apply(&mut o)
-            .unwrap();
+        DrawingOp::parse(
+            "drawing.text",
+            &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "new" }] }], "verticalAlign": "center" } }),
+        )
+        .unwrap()
+        .apply(&mut o)
+        .unwrap();
         let t = o.text.unwrap();
-        assert_eq!((t.text().as_str(), t.anchor), ("new", model::TextAnchor::Middle));
+        assert_eq!((t.text().as_str(), t.vertical_align), ("new", model::VerticalAlign::Center));
         for wrong in [json!({ "text": "Kition" }), json!(["Kition"]), json!(7)] {
             let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": wrong })).unwrap_err();
             assert!(e.message.starts_with("`text` is a string") && e.message.contains("{paragraphs: [{runs: [{text"), "{}", e.message);
@@ -801,12 +808,12 @@ mod tests {
     /// An invalid font value names the run and the field's place in the error.
     #[test]
     fn a_wrong_run_field_is_named() {
-        let run = json!({ "runs": [{ "text": "Title", "font": { "size": 48, "bold": true, "family": "Calibri" } }] });
+        let run = json!({ "runs": [{ "text": "Title", "fontFamily": { "fontSize": 48, "bold": true, "name": "Calibri" } }] });
         let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": { "paragraphs": [run] } })).unwrap_err();
         assert!(e.message.starts_with("text.paragraphs[0].runs[0]: ") && e.message.contains("fields of the run itself"), "{}", e.message);
         let e = DrawingOp::parse(
             "drawing.insert",
-            &json!({ "kind": "textBox", "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "size": "big" }] }] }),
+            &json!({ "kind": "textBox", "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] }),
         )
         .unwrap_err();
         assert!(e.message.starts_with("paragraphs[1].runs[0]: "), "{}", e.message);
@@ -816,14 +823,14 @@ mod tests {
     fn plain_text_keeps_the_body_layout() {
         let mut o = DrawingObject {
             id: "1".into(),
-            text: Some(TextBody { insets: [0.0; 4], anchor: model::TextAnchor::Bottom, ..TextBody::plain("old") }),
+            text: Some(TextBody { insets: [0.0; 4], vertical_align: model::VerticalAlign::Bottom, ..TextBody::plain("old") }),
             ..Default::default()
         };
         DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "new" })).unwrap().apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
-        assert_eq!((t.text().as_str(), t.insets, t.anchor), ("new", [0.0; 4], model::TextAnchor::Bottom));
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "x", "body": { "anchor": "middle" } })).unwrap().apply(&mut o).unwrap();
-        assert_eq!(o.text.unwrap().anchor, model::TextAnchor::Middle);
+        assert_eq!((t.text().as_str(), t.insets, t.vertical_align), ("new", [0.0; 4], model::VerticalAlign::Bottom));
+        DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "x", "body": { "verticalAlign": "center" } })).unwrap().apply(&mut o).unwrap();
+        assert_eq!(o.text.unwrap().vertical_align, model::VerticalAlign::Center);
     }
 
     #[test]

@@ -413,7 +413,7 @@ pub fn parse_path(d: &str) -> Vec<(char, Vec<f64>)> {
 pub fn write_cust_geom(out: &mut String, paths: &[CustomPath]) {
     out.push_str("<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l=\"l\" t=\"t\" r=\"r\" b=\"b\"/><a:pathLst>");
     for p in paths {
-        let (pw, ph) = (finite(p.w).abs(), finite(p.h).abs());
+        let (pw, ph) = (finite(p.width).abs(), finite(p.height).abs());
         let m = pw.max(ph);
         let integral = [pw, ph].into_iter().chain(parse_path(&p.d).into_iter().flat_map(|(_, v)| v)).all(|v| v.fract() == 0.0);
         let k = if m > 0.0 && m < 20_000.0 && !integral { 100_000.0 / m } else { 1.0 };
@@ -533,7 +533,7 @@ mod tests {
         let mut w = String::new();
         write_cust_geom(&mut w, std::slice::from_ref(&p));
         let back = read_cust_geom(&parse(&w).unwrap().root, 1.0, 1.0);
-        assert_eq!(back[0].w, 100_000.0);
+        assert_eq!(back[0].width, 100_000.0);
         assert_eq!(back[0].d, "M 0 0 L 100000 0 C 100000 10000 90000 50000 50000 50000 Q 0 50000 500 0 Z");
 
         // Fill modes and an unstroked path survive.

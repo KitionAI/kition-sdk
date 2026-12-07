@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::color::Color;
 use super::convert::ConvertError;
 use super::effects::Effects;
 use super::fill::Fill;
@@ -20,20 +19,54 @@ use super::line::Line;
 use super::{is_false, join_paint, split_paint};
 use crate::math::Math;
 pub use crate::model::Warp;
+use kition_kdm::color::Color;
 
 // ---------------------------------------------------------------------------------------------
 // The body
 
-/// Where the text sits up and down in its box (DrawingML `ST_TextAnchoringType`).
+/// Where the text sits up and down in its box: at the top, the center or the bottom, or its lines
+/// spread over the box's height (`justified`, `distributed`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Anchor {
+pub enum VerticalAlign {
     #[default]
     Top,
-    Middle,
+    Center,
     Bottom,
     Justified,
     Distributed,
+}
+
+impl VerticalAlign {
+    pub const ALL: [VerticalAlign; 5] =
+        [VerticalAlign::Top, VerticalAlign::Center, VerticalAlign::Bottom, VerticalAlign::Justified, VerticalAlign::Distributed];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            VerticalAlign::Top => "top",
+            VerticalAlign::Center => "center",
+            VerticalAlign::Bottom => "bottom",
+            VerticalAlign::Justified => "justified",
+            VerticalAlign::Distributed => "distributed",
+        }
+    }
+
+    /// Its DrawingML name (`ST_TextAnchoringType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            VerticalAlign::Top => "t",
+            VerticalAlign::Center => "ctr",
+            VerticalAlign::Bottom => "b",
+            VerticalAlign::Justified => "just",
+            VerticalAlign::Distributed => "dist",
+        }
+    }
+
+    /// The alignment a DrawingML `anchor` names.
+    pub fn from_ooxml(name: &str) -> Option<VerticalAlign> {
+        VerticalAlign::ALL.into_iter().find(|a| a.ooxml() == name)
+    }
 }
 
 /// How text and its box fit each other.
@@ -54,31 +87,74 @@ impl Autofit {
     pub const SHRINK: Autofit = Autofit::Shrink { font_scale: 1.0, line_reduction: 0.0 };
 }
 
-/// The way lines run (DrawingML `ST_TextVerticalType`).
+/// The way lines run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TextDirection {
     #[default]
     Horizontal,
-    /// Turned 90 degrees clockwise (`vert`).
+    /// Turned 90 degrees clockwise.
     Vertical,
-    /// Turned 270 degrees (`vert270`).
+    /// Turned 270 degrees.
     Vertical270,
-    /// Letters stacked top to bottom (`wordArtVert`).
+    /// Letters stacked top to bottom.
     Stacked,
-    /// Stacked, right to left (`wordArtVertRtl`).
+    /// Stacked, right to left.
     StackedRtl,
-    /// East Asian vertical: CJK upright, Latin turned (`eaVert`).
-    EaVertical,
-    /// Mongolian vertical: columns left to right (`mongolianVert`).
+    /// East Asian vertical: CJK upright, Latin turned.
+    EastAsianVertical,
+    /// Mongolian vertical: columns left to right.
     MongolianVertical,
+}
+
+impl TextDirection {
+    pub const ALL: [TextDirection; 7] = [
+        TextDirection::Horizontal,
+        TextDirection::Vertical,
+        TextDirection::Vertical270,
+        TextDirection::Stacked,
+        TextDirection::StackedRtl,
+        TextDirection::EastAsianVertical,
+        TextDirection::MongolianVertical,
+    ];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            TextDirection::Horizontal => "horizontal",
+            TextDirection::Vertical => "vertical",
+            TextDirection::Vertical270 => "vertical270",
+            TextDirection::Stacked => "stacked",
+            TextDirection::StackedRtl => "stackedRtl",
+            TextDirection::EastAsianVertical => "eastAsianVertical",
+            TextDirection::MongolianVertical => "mongolianVertical",
+        }
+    }
+
+    /// Its DrawingML name (`ST_TextVerticalType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            TextDirection::Horizontal => "horz",
+            TextDirection::Vertical => "vert",
+            TextDirection::Vertical270 => "vert270",
+            TextDirection::Stacked => "wordArtVert",
+            TextDirection::StackedRtl => "wordArtVertRtl",
+            TextDirection::EastAsianVertical => "eaVert",
+            TextDirection::MongolianVertical => "mongolianVert",
+        }
+    }
+
+    /// The direction a DrawingML `vert` names.
+    pub fn from_ooxml(name: &str) -> Option<TextDirection> {
+        TextDirection::ALL.into_iter().find(|d| d.ooxml() == name)
+    }
 }
 
 /// The text of a shape: its paragraphs and how its frame lays them out. Every frame member is
 /// optional: one left out is inherited (from the placeholder, the master, the kit's default) and
 /// is described with its resolved value.
 ///
-/// Written as `KitDrawing` writes `text`: `paragraphs`, `anchor`, `insets` (`[left, top, right,
+/// Written as `KitDrawing` writes `text`: `paragraphs`, `verticalAlign`, `insets` (`[left, top, right,
 /// bottom]`, or `{"left": …}` with only the sides that are set), `wrap`, `autofit` (`none`,
 /// `shrink`, `resize`; a shrink's `fontScale` and `lineReduction` beside it) and `warp`, then the
 /// other members.
@@ -86,7 +162,7 @@ pub enum TextDirection {
 #[serde(try_from = "BodyRepr", into = "BodyRepr")]
 pub struct TextBody {
     pub paragraphs: Vec<Paragraph>,
-    pub anchor: Option<Anchor>,
+    pub vertical_align: Option<VerticalAlign>,
     /// Left, top, right, bottom, points; a side `None` is inherited.
     pub insets: [Option<f64>; 4],
     /// Lines wrap at the box's width.
@@ -94,8 +170,8 @@ pub struct TextBody {
     pub autofit: Option<Autofit>,
     /// Art text's preset warp (DR26).
     pub warp: Option<Warp>,
-    /// The text block is centred left to right in the box (`anchorCtr`).
-    pub anchor_center: Option<bool>,
+    /// The text block is centred left to right in the box.
+    pub horizontal_center: Option<bool>,
     pub direction: Option<TextDirection>,
     /// Turns the text in its box, degrees clockwise.
     pub rotation: Option<f64>,
@@ -149,7 +225,7 @@ enum AutofitWord {
 struct BodyRepr {
     paragraphs: Vec<Paragraph>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    anchor: Option<Anchor>,
+    vertical_align: Option<VerticalAlign>,
     #[serde(skip_serializing_if = "Option::is_none")]
     insets: Option<InsetsRepr>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,7 +239,7 @@ struct BodyRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     warp: Option<Warp>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    anchor_center: Option<bool>,
+    horizontal_center: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     direction: Option<TextDirection>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -203,14 +279,14 @@ impl From<TextBody> for BodyRepr {
         };
         BodyRepr {
             paragraphs: b.paragraphs,
-            anchor: b.anchor,
+            vertical_align: b.vertical_align,
             insets,
             wrap: b.wrap,
             autofit,
             font_scale,
             line_reduction,
             warp: b.warp,
-            anchor_center: b.anchor_center,
+            horizontal_center: b.horizontal_center,
             direction: b.direction,
             rotation: b.rotation,
             upright: b.upright,
@@ -252,12 +328,12 @@ impl TryFrom<BodyRepr> for TextBody {
         };
         Ok(TextBody {
             paragraphs: r.paragraphs,
-            anchor: r.anchor,
+            vertical_align: r.vertical_align,
             insets,
             wrap: r.wrap,
             autofit,
             warp: r.warp,
-            anchor_center: r.anchor_center,
+            horizontal_center: r.horizontal_center,
             direction: r.direction,
             rotation: r.rotation,
             upright: r.upright,
@@ -300,7 +376,7 @@ impl TextBody {
     /// Fills the frame members not set from `parent` (the placeholder's or the master's body);
     /// the paragraphs are not touched. A list style inherits level by level.
     pub fn inherit(&mut self, parent: &TextBody) {
-        self.anchor = self.anchor.or(parent.anchor);
+        self.vertical_align = self.vertical_align.or(parent.vertical_align);
         for (side, inherited) in self.insets.iter_mut().zip(parent.insets) {
             *side = side.or(inherited);
         }
@@ -309,7 +385,7 @@ impl TextBody {
         if self.warp.is_none() {
             self.warp.clone_from(&parent.warp);
         }
-        self.anchor_center = self.anchor_center.or(parent.anchor_center);
+        self.horizontal_center = self.horizontal_center.or(parent.horizontal_center);
         self.direction = self.direction.or(parent.direction);
         self.rotation = self.rotation.or(parent.rotation);
         self.upright = self.upright.or(parent.upright);
@@ -341,7 +417,7 @@ impl TextBody {
 // ---------------------------------------------------------------------------------------------
 // Paragraphs
 
-/// A paragraph's alignment (DrawingML `ST_TextAlignType`).
+/// A paragraph's alignment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Align {
@@ -349,10 +425,85 @@ pub enum Align {
     Center,
     Right,
     Justify,
-    /// Justified with kashida elongation for Arabic (`justLow`).
-    JustLow,
-    /// Every line justified, the last one too (`dist`).
+    /// Justified with kashida elongation for Arabic.
+    JustifyLow,
+    /// Every line justified, the last one too.
     Distributed,
+}
+
+impl Align {
+    pub const ALL: [Align; 6] = [Align::Left, Align::Center, Align::Right, Align::Justify, Align::JustifyLow, Align::Distributed];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            Align::Left => "left",
+            Align::Center => "center",
+            Align::Right => "right",
+            Align::Justify => "justify",
+            Align::JustifyLow => "justifyLow",
+            Align::Distributed => "distributed",
+        }
+    }
+
+    /// Its DrawingML name (`ST_TextAlignType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            Align::Left => "l",
+            Align::Center => "ctr",
+            Align::Right => "r",
+            Align::Justify => "just",
+            Align::JustifyLow => "justLow",
+            Align::Distributed => "dist",
+        }
+    }
+
+    /// The alignment a DrawingML `algn` names.
+    pub fn from_ooxml(name: &str) -> Option<Align> {
+        Align::ALL.into_iter().find(|a| a.ooxml() == name)
+    }
+}
+
+/// How characters of different sizes on one line line up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FontAlign {
+    Auto,
+    Top,
+    Center,
+    Baseline,
+    Bottom,
+}
+
+impl FontAlign {
+    pub const ALL: [FontAlign; 5] = [FontAlign::Auto, FontAlign::Top, FontAlign::Center, FontAlign::Baseline, FontAlign::Bottom];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            FontAlign::Auto => "auto",
+            FontAlign::Top => "top",
+            FontAlign::Center => "center",
+            FontAlign::Baseline => "baseline",
+            FontAlign::Bottom => "bottom",
+        }
+    }
+
+    /// Its DrawingML name (`ST_TextFontAlignType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            FontAlign::Auto => "auto",
+            FontAlign::Top => "t",
+            FontAlign::Center => "ctr",
+            FontAlign::Baseline => "base",
+            FontAlign::Bottom => "b",
+        }
+    }
+
+    /// The alignment a DrawingML `fontAlgn` names.
+    pub fn from_ooxml(name: &str) -> Option<FontAlign> {
+        FontAlign::ALL.into_iter().find(|a| a.ooxml() == name)
+    }
 }
 
 /// Line spacing, or space before or after a paragraph: a multiple of the line (`lines`, 1 is
@@ -439,9 +590,9 @@ pub struct ParaProps {
     pub space_after: Option<Spacing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bullet: Option<Bullet>,
-    /// The bullet's font; left out: the text's.
+    /// The bullet's font family; left out: the text's.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub bullet_font: Option<String>,
+    pub bullet_font_family: Option<String>,
     /// The bullet's colour; left out: the text's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bullet_color: Option<Color>,
@@ -457,9 +608,9 @@ pub struct ParaProps {
     /// Right to left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rtl: Option<bool>,
-    /// How characters of different sizes line up (`auto`, `t`, `ctr`, `base`, `b`).
+    /// How characters of different sizes line up.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub font_align: Option<String>,
+    pub font_align: Option<FontAlign>,
     /// East Asian line breaking rules apply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub east_asian_line_break: Option<bool>,
@@ -490,7 +641,7 @@ impl ParaProps {
             space_before,
             space_after,
             bullet,
-            bullet_font,
+            bullet_font_family,
             bullet_color,
             bullet_size,
             tabs,
@@ -547,8 +698,8 @@ impl Paragraph {
 // ---------------------------------------------------------------------------------------------
 // Runs
 
-/// An underline (DrawingML `ST_TextUnderlineType`). Written as `underline` (`true` or `false`,
-/// as `KitDrawing` describes it) and, for a line other than a single one, `underlineStyle`.
+/// An underline. Written as `underline` (`true` or `false`, as `KitDrawing` describes it) and,
+/// for a line other than a single one, `underlineStyle`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Underline {
     /// Not underlined (overrides an inherited underline).
@@ -557,19 +708,19 @@ pub enum Underline {
     /// Words only, not the spaces between them.
     Words,
     Double,
-    Heavy,
+    Thick,
     Dotted,
-    DottedHeavy,
-    Dash,
-    DashHeavy,
-    DashLong,
-    DashLongHeavy,
+    DottedThick,
+    Dashed,
+    DashedThick,
+    LongDashed,
+    LongDashedThick,
     DotDash,
-    DotDashHeavy,
+    DotDashThick,
     DotDotDash,
-    DotDotDashHeavy,
+    DotDotDashThick,
     Wavy,
-    WavyHeavy,
+    WavyThick,
     WavyDouble,
 }
 
@@ -579,44 +730,44 @@ impl Underline {
         Underline::Single,
         Underline::Words,
         Underline::Double,
-        Underline::Heavy,
+        Underline::Thick,
         Underline::Dotted,
-        Underline::DottedHeavy,
-        Underline::Dash,
-        Underline::DashHeavy,
-        Underline::DashLong,
-        Underline::DashLongHeavy,
+        Underline::DottedThick,
+        Underline::Dashed,
+        Underline::DashedThick,
+        Underline::LongDashed,
+        Underline::LongDashedThick,
         Underline::DotDash,
-        Underline::DotDashHeavy,
+        Underline::DotDashThick,
         Underline::DotDotDash,
-        Underline::DotDotDashHeavy,
+        Underline::DotDotDashThick,
         Underline::Wavy,
-        Underline::WavyHeavy,
+        Underline::WavyThick,
         Underline::WavyDouble,
     ];
 
-    /// Its DrawingML name (`none`, `sng`, `dbl`, `wavyDbl`…); `underlineStyle` writes it for a
-    /// line other than `none` and `sng`.
+    /// Its name, as stored (`none`, `single`, `double`, `wavyDouble`…); `underlineStyle` writes it
+    /// for a line other than `none` and `single`.
     pub fn name(self) -> &'static str {
         match self {
             Underline::None => "none",
-            Underline::Single => "sng",
+            Underline::Single => "single",
             Underline::Words => "words",
-            Underline::Double => "dbl",
-            Underline::Heavy => "heavy",
+            Underline::Double => "double",
+            Underline::Thick => "thick",
             Underline::Dotted => "dotted",
-            Underline::DottedHeavy => "dottedHeavy",
-            Underline::Dash => "dash",
-            Underline::DashHeavy => "dashHeavy",
-            Underline::DashLong => "dashLong",
-            Underline::DashLongHeavy => "dashLongHeavy",
+            Underline::DottedThick => "dottedThick",
+            Underline::Dashed => "dashed",
+            Underline::DashedThick => "dashedThick",
+            Underline::LongDashed => "longDashed",
+            Underline::LongDashedThick => "longDashedThick",
             Underline::DotDash => "dotDash",
-            Underline::DotDashHeavy => "dotDashHeavy",
+            Underline::DotDashThick => "dotDashThick",
             Underline::DotDotDash => "dotDotDash",
-            Underline::DotDotDashHeavy => "dotDotDashHeavy",
+            Underline::DotDotDashThick => "dotDotDashThick",
             Underline::Wavy => "wavy",
-            Underline::WavyHeavy => "wavyHeavy",
-            Underline::WavyDouble => "wavyDbl",
+            Underline::WavyThick => "wavyThick",
+            Underline::WavyDouble => "wavyDouble",
         }
     }
 
@@ -624,35 +775,82 @@ impl Underline {
         Underline::ALL.into_iter().find(|u| u.name() == name)
     }
 
+    /// Its DrawingML name (`ST_TextUnderlineType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            Underline::None => "none",
+            Underline::Single => "sng",
+            Underline::Words => "words",
+            Underline::Double => "dbl",
+            Underline::Thick => "heavy",
+            Underline::Dotted => "dotted",
+            Underline::DottedThick => "dottedHeavy",
+            Underline::Dashed => "dash",
+            Underline::DashedThick => "dashHeavy",
+            Underline::LongDashed => "dashLong",
+            Underline::LongDashedThick => "dashLongHeavy",
+            Underline::DotDash => "dotDash",
+            Underline::DotDashThick => "dotDashHeavy",
+            Underline::DotDotDash => "dotDotDash",
+            Underline::DotDotDashThick => "dotDotDashHeavy",
+            Underline::Wavy => "wavy",
+            Underline::WavyThick => "wavyHeavy",
+            Underline::WavyDouble => "wavyDbl",
+        }
+    }
+
+    /// The underline a DrawingML `u` names.
+    pub fn from_ooxml(name: &str) -> Option<Underline> {
+        Underline::ALL.into_iter().find(|u| u.ooxml() == name)
+    }
+
     /// The words `underlineStyle` takes.
     pub const STYLES: [&'static str; 16] = [
         "words",
-        "dbl",
-        "heavy",
+        "double",
+        "thick",
         "dotted",
-        "dottedHeavy",
-        "dash",
-        "dashHeavy",
-        "dashLong",
-        "dashLongHeavy",
+        "dottedThick",
+        "dashed",
+        "dashedThick",
+        "longDashed",
+        "longDashedThick",
         "dotDash",
-        "dotDashHeavy",
+        "dotDashThick",
         "dotDotDash",
-        "dotDotDashHeavy",
+        "dotDotDashThick",
         "wavy",
-        "wavyHeavy",
-        "wavyDbl",
+        "wavyThick",
+        "wavyDouble",
     ];
 }
 
 /// A line through the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Strike {
-    /// Not struck through (overrides an inherited strike).
+pub enum Strikethrough {
+    /// Not struck through (overrides an inherited one).
     None,
     Single,
     Double,
+}
+
+impl Strikethrough {
+    pub const ALL: [Strikethrough; 3] = [Strikethrough::None, Strikethrough::Single, Strikethrough::Double];
+
+    /// Its DrawingML name (`ST_TextStrikeType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            Strikethrough::None => "noStrike",
+            Strikethrough::Single => "sngStrike",
+            Strikethrough::Double => "dblStrike",
+        }
+    }
+
+    /// The line a DrawingML `strike` names.
+    pub fn from_ooxml(name: &str) -> Option<Strikethrough> {
+        Strikethrough::ALL.into_iter().find(|s| s.ooxml() == name)
+    }
 }
 
 /// Capitals.
@@ -722,19 +920,19 @@ impl Hyperlink {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RunPropsRepr", into = "RunPropsRepr")]
 pub struct RunProps {
-    /// The Latin typeface, or a theme font (`+mj-lt`, `+mn-lt`).
-    pub font: Option<String>,
-    /// The East Asian, complex script and symbol typefaces.
-    pub font_ea: Option<String>,
-    pub font_cs: Option<String>,
-    pub font_sym: Option<String>,
+    /// The Latin font family, or a theme font (`+mj-lt`, `+mn-lt`).
+    pub font_family: Option<String>,
+    /// The East Asian, complex script and symbol font families.
+    pub font_family_east_asian: Option<String>,
+    pub font_family_complex_script: Option<String>,
+    pub font_family_symbol: Option<String>,
     /// Points.
-    pub size: Option<f64>,
+    pub font_size: Option<f64>,
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub underline: Option<Underline>,
     pub underline_color: Option<Color>,
-    pub strike: Option<Strike>,
+    pub strikethrough: Option<Strikethrough>,
     /// The baseline's shift as a fraction of the size (0.3: superscript, -0.25: subscript).
     pub baseline: Option<f64>,
     pub caps: Option<Caps>,
@@ -745,7 +943,7 @@ pub struct RunProps {
     /// The glyphs' paint.
     pub fill: Option<Fill>,
     /// The glyphs' outline.
-    pub outline: Option<Line>,
+    pub stroke: Option<Line>,
     pub highlight: Option<Color>,
     pub link: Option<Hyperlink>,
     /// A BCP 47 language tag (`en-US`).
@@ -765,15 +963,15 @@ pub struct RunProps {
 #[serde(default, rename_all = "camelCase")]
 struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
-    font: Option<String>,
+    font_family: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    font_ea: Option<String>,
+    font_family_east_asian: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    font_cs: Option<String>,
+    font_family_complex_script: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    font_sym: Option<String>,
+    font_family_symbol: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    size: Option<f64>,
+    font_size: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -785,7 +983,7 @@ struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     underline_color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    strike: Option<Strike>,
+    strikethrough: Option<Strikethrough>,
     #[serde(skip_serializing_if = "Option::is_none")]
     baseline: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -799,7 +997,7 @@ struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     fill: Option<Fill>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    outline: Option<Line>,
+    stroke: Option<Line>,
     #[serde(skip_serializing_if = "Option::is_none")]
     highlight: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -828,24 +1026,24 @@ impl From<RunProps> for RunPropsRepr {
         };
         let (color, fill) = split_paint(p.fill);
         RunPropsRepr {
-            font: p.font,
-            font_ea: p.font_ea,
-            font_cs: p.font_cs,
-            font_sym: p.font_sym,
-            size: p.size,
+            font_family: p.font_family,
+            font_family_east_asian: p.font_family_east_asian,
+            font_family_complex_script: p.font_family_complex_script,
+            font_family_symbol: p.font_family_symbol,
+            font_size: p.font_size,
             bold: p.bold,
             italic: p.italic,
             underline,
             underline_style,
             underline_color: p.underline_color,
-            strike: p.strike,
+            strikethrough: p.strikethrough,
             baseline: p.baseline,
             caps: p.caps,
             spacing: p.spacing,
             kern: p.kern,
             color,
             fill,
-            outline: p.outline,
+            stroke: p.stroke,
             highlight: p.highlight,
             link: p.link,
             lang: p.lang,
@@ -872,22 +1070,22 @@ impl TryFrom<RunPropsRepr> for RunProps {
             (_, Some(_)) => return Err("`underlineStyle` goes with `\"underline\": true`".into()),
         };
         Ok(RunProps {
-            font: r.font,
-            font_ea: r.font_ea,
-            font_cs: r.font_cs,
-            font_sym: r.font_sym,
-            size: r.size,
+            font_family: r.font_family,
+            font_family_east_asian: r.font_family_east_asian,
+            font_family_complex_script: r.font_family_complex_script,
+            font_family_symbol: r.font_family_symbol,
+            font_size: r.font_size,
             bold: r.bold,
             italic: r.italic,
             underline,
             underline_color: r.underline_color,
-            strike: r.strike,
+            strikethrough: r.strikethrough,
             baseline: r.baseline,
             caps: r.caps,
             spacing: r.spacing,
             kern: r.kern,
             fill: join_paint(r.color, r.fill)?,
-            outline: r.outline,
+            stroke: r.stroke,
             highlight: r.highlight,
             link: r.link,
             lang: r.lang,
@@ -912,22 +1110,22 @@ impl RunProps {
             ($($f:ident),*) => { $( if self.$f.is_none() { self.$f.clone_from(&parent.$f); } )* };
         }
         take!(
-            font,
-            font_ea,
-            font_cs,
-            font_sym,
-            size,
+            font_family,
+            font_family_east_asian,
+            font_family_complex_script,
+            font_family_symbol,
+            font_size,
             bold,
             italic,
             underline,
             underline_color,
-            strike,
+            strikethrough,
             baseline,
             caps,
             spacing,
             kern,
             fill,
-            outline,
+            stroke,
             highlight,
             link,
             lang,
@@ -1206,13 +1404,13 @@ pub enum MarkValue {
     Text,
     /// One of these words.
     Words(&'static [&'static str]),
-    /// A shared type's JSON (`office.Color`).
+    /// A shared type's JSON (`kdm.Color`).
     Type(&'static str),
 }
 
 /// A run property as a mark: its name (the member's name in [`RunProps`]' JSON), its value and
 /// how it grows. `shared` marks the ones doc, sheet and slide all declare for their text (doc's
-/// and sheet's body text has no outline, effects or symbol font).
+/// and sheet's body text has no stroke, effects or symbol font).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunMark {
     pub name: &'static str,
@@ -1228,25 +1426,25 @@ const fn mark(name: &'static str, value: MarkValue, shared: bool) -> RunMark {
 /// Every run property, as the mark a kit stores it as, in [`RunProps`]' JSON order. A link does
 /// not grow (`none`); every other mark grows after (text typed at its end takes it).
 pub const RUN_MARKS: &[RunMark] = &[
-    mark("font", MarkValue::Text, true),
-    mark("fontEa", MarkValue::Text, true),
-    mark("fontCs", MarkValue::Text, true),
-    mark("fontSym", MarkValue::Text, false),
-    mark("size", MarkValue::Number("pt"), true),
+    mark("fontFamily", MarkValue::Text, true),
+    mark("fontFamilyEastAsian", MarkValue::Text, true),
+    mark("fontFamilyComplexScript", MarkValue::Text, true),
+    mark("fontFamilySymbol", MarkValue::Text, false),
+    mark("fontSize", MarkValue::Number("pt"), true),
     mark("bold", MarkValue::Bool, true),
     mark("italic", MarkValue::Bool, true),
     mark("underline", MarkValue::Bool, true),
     mark("underlineStyle", MarkValue::Words(&Underline::STYLES), true),
-    mark("underlineColor", MarkValue::Type("office.Color"), false),
-    mark("strike", MarkValue::Words(&["none", "single", "double"]), true),
+    mark("underlineColor", MarkValue::Type("kdm.Color"), false),
+    mark("strikethrough", MarkValue::Words(&["none", "single", "double"]), true),
     mark("baseline", MarkValue::Number("ratio"), true),
     mark("caps", MarkValue::Words(&["none", "small", "all"]), false),
     mark("spacing", MarkValue::Number("pt"), false),
     mark("kern", MarkValue::Number("pt"), false),
-    mark("color", MarkValue::Type("office.Color"), true),
+    mark("color", MarkValue::Type("kdm.Color"), true),
     mark("fill", MarkValue::Type("office.Fill"), false),
-    mark("outline", MarkValue::Type("office.Line"), false),
-    mark("highlight", MarkValue::Type("office.Color"), true),
+    mark("stroke", MarkValue::Type("office.Line"), false),
+    mark("highlight", MarkValue::Type("kdm.Color"), true),
     RunMark { name: "link", value: MarkValue::Type("office.Hyperlink"), expand: Expand::None, shared: true },
     mark("lang", MarkValue::Text, true),
     mark("altLang", MarkValue::Text, false),
@@ -1313,14 +1511,14 @@ impl From<crate::model::Align> for Align {
     }
 }
 
-/// The described alignment: `justLow` and `distributed` are described as `justify`.
+/// The described alignment: `justifyLow` and `distributed` are described as `justify`.
 impl From<Align> for crate::model::Align {
     fn from(a: Align) -> crate::model::Align {
         match a {
             Align::Left => crate::model::Align::Left,
             Align::Center => crate::model::Align::Center,
             Align::Right => crate::model::Align::Right,
-            Align::Justify | Align::JustLow | Align::Distributed => crate::model::Align::Justify,
+            Align::Justify | Align::JustifyLow | Align::Distributed => crate::model::Align::Justify,
         }
     }
 }
@@ -1335,8 +1533,8 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
             let mut runs = Vec::with_capacity(p.runs.len());
             for r in &p.runs {
                 let props = RunProps {
-                    font: r.font.clone(),
-                    size: r.size,
+                    font_family: r.font_family.clone(),
+                    font_size: r.font_size,
                     bold: r.bold,
                     italic: r.italic,
                     underline: r.underline.map(|u| if u { Underline::Single } else { Underline::None }),
@@ -1349,10 +1547,10 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
         }
         Ok(TextBody {
             paragraphs,
-            anchor: Some(match b.anchor {
-                model::TextAnchor::Top => Anchor::Top,
-                model::TextAnchor::Middle => Anchor::Middle,
-                model::TextAnchor::Bottom => Anchor::Bottom,
+            vertical_align: Some(match b.vertical_align {
+                model::VerticalAlign::Top => VerticalAlign::Top,
+                model::VerticalAlign::Center => VerticalAlign::Center,
+                model::VerticalAlign::Bottom => VerticalAlign::Bottom,
             }),
             insets: b.insets.map(Some),
             wrap: Some(b.wrap),
@@ -1368,8 +1566,9 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 }
 
 /// The stored text body, described: a frame member not set takes DrawingML's default (top,
-/// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed anchor is
-/// described as `top`; a run gives its text (a break as `U+000B`), Latin font, size, bold,
+/// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
+/// alignment is described as `top`; a run gives its text (a break as `U+000B`), Latin font
+/// family, font size, bold,
 /// italic, whether it is underlined, and its colour when its paint is one colour that is not
 /// the automatic one. The other members are left out.
 impl TryFrom<&TextBody> for crate::model::TextBody {
@@ -1386,8 +1585,8 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                 };
                 runs.push(model::Run {
                     text: r.content().to_string(),
-                    font: r.props.font.clone(),
-                    size: r.props.size,
+                    font_family: r.props.font_family.clone(),
+                    font_size: r.props.font_size,
                     bold: r.props.bold,
                     italic: r.props.italic,
                     underline: r.props.underline.map(|u| u != Underline::None),
@@ -1398,10 +1597,10 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
         }
         Ok(model::TextBody {
             paragraphs,
-            anchor: match b.anchor {
-                Some(Anchor::Middle) => model::TextAnchor::Middle,
-                Some(Anchor::Bottom) => model::TextAnchor::Bottom,
-                _ => model::TextAnchor::Top,
+            vertical_align: match b.vertical_align {
+                Some(VerticalAlign::Center) => model::VerticalAlign::Center,
+                Some(VerticalAlign::Bottom) => model::VerticalAlign::Bottom,
+                _ => model::VerticalAlign::Top,
             },
             insets: b.resolved_insets(),
             wrap: b.wrap.unwrap_or(true),

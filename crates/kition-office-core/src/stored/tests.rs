@@ -8,6 +8,8 @@ use std::fmt::Debug;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use kition_kdm::color::{Color, ColorMod, Rgb, SchemeSlot};
+
 use super::*;
 use crate::model;
 use crate::preset::FillMode;
@@ -49,8 +51,8 @@ fn t1_colors() {
         &Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
         r#"{"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}"#,
     );
-    same(&Color::theme(SchemeSlot::FolHlink), r#"{"theme":"folHlink"}"#);
-    same(&Color::theme(SchemeSlot::PhClr), r#"{"theme":"phClr"}"#);
+    same(&Color::theme(SchemeSlot::FollowedHyperlink), r#"{"theme":"followedHyperlink"}"#);
+    same(&Color::theme(SchemeSlot::Placeholder), r#"{"theme":"placeholder"}"#);
     same(&Color::preset("red"), r#"{"preset":"red"}"#);
     same(&Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##);
     // The automatic colour: alone, no opacity, no transforms.
@@ -64,7 +66,7 @@ fn t1_colors() {
     assert_eq!(Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4).opacity(), 0.4);
     assert_eq!(Color::rgb(Rgb(0, 0, 0)).opacity(), 1.0);
     // DR-S2: amounts are fractions; a multiplier may exceed 1 (a theme's `satMod` of 350%).
-    same(&Color::theme(SchemeSlot::PhClr).with(ColorMod::SatMod(350_000)), r#"{"theme":"phClr","mods":[["satMod",3.5]]}"#);
+    same(&Color::theme(SchemeSlot::Placeholder).with(ColorMod::SatMod(350_000)), r#"{"theme":"placeholder","mods":[["satMod",3.5]]}"#);
     // DR-S3: an opaque colour has no `alpha`; one written as 1 reads as none.
     same(&Color::rgb(Rgb(0, 0, 0)).with_alpha(1.0), r##"{"rgb":"#000000"}"##);
     assert_eq!(serde_json::from_str::<Color>(r##"{"rgb":"#000000","alpha":1.0}"##).unwrap(), Color::rgb(Rgb(0, 0, 0)));
@@ -82,7 +84,8 @@ fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
         r#"{"auto":true,"alpha":0.5}"#,
         r#"{"auto":true,"mods":[["lumMod",0.5]]}"#,
         r##"{"auto":true,"rgb":"#000000"}"##,
-        r#"{"theme":"dark1"}"#,
+        r#"{"theme":"dk1"}"#,
+        r#"{"theme":"phClr"}"#,
         r#"null"#,
         r##"{"rgb":"#000000","alpha":1.5}"##,
         r##"{"rgb":"#000000","alpha":2.0}"##,
@@ -153,8 +156,8 @@ fn t2_t8_picture_fills() {
     let full = PictureFill {
         media: "7".into(),
         crop: [0.1, 0.0, 0.1, 0.0],
-        mode: PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 0.5, sy: 0.5, flip: TileFlip::Xy, align: RectAlign::Ctr },
-        adjust: PictureAdjust { brightness: 0.2, contrast: -0.1, grayscale: true, alpha: 0.5, ..Default::default() },
+        mode: PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 0.5, sy: 0.5, flip: TileFlip::Both, align: RectAlign::Center },
+        adjust: PictureAdjust { brightness: 0.2, contrast: -0.1, grayscale: true, opacity: 0.5, ..Default::default() },
         rotate_with_shape: false,
         ext: Some("<a:extLst/>".into()),
         ext_rels: vec![KeptRel {
@@ -166,7 +169,7 @@ fn t2_t8_picture_fills() {
     };
     same(
         &Fill::Picture(Box::new(full)),
-        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"xy","align":"ctr"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"alpha":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
+        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
     );
 }
 
@@ -182,16 +185,16 @@ fn t3_lines() {
         &Line {
             fill: Some(Fill::Gradient(Gradient::linear(Vec::new(), 0.0))),
             width: Some(0.75),
-            dash: Some(Dash::Preset(DashPreset::SysDot)),
+            dash: Some(Dash::Preset(DashPreset::ShortDot)),
             cap: Some(LineCap::Round),
             join: Some(LineJoin::Miter),
             compound: Some(Compound::Double),
-            head: Some(LineEnd { kind: LineEndKind::Triangle, w: LineEndSize::Lg, len: LineEndSize::Med }),
-            tail: Some(LineEnd { kind: LineEndKind::Oval, w: LineEndSize::Sm, len: LineEndSize::Sm }),
-            pen_align: Some(PenAlign::In),
+            head: Some(LineEnd { kind: LineEndKind::Triangle, width: LineEndSize::Large, length: LineEndSize::Medium }),
+            tail: Some(LineEnd { kind: LineEndKind::Oval, width: LineEndSize::Small, length: LineEndSize::Small }),
+            pen_align: Some(PenAlign::Inside),
             miter_limit: Some(8.0),
         },
-        r#"{"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"sysDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","w":"lg"},"tail":{"kind":"oval","w":"sm","len":"sm"},"penAlign":"in","miterLimit":8.0}"#,
+        r#"{"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"shortDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","width":"large"},"tail":{"kind":"oval","width":"small","length":"small"},"penAlign":"inside","miterLimit":8.0}"#,
     );
     same(&Line { dash: Some(Dash::Custom(vec![[4.0, 3.0], [1.0, 3.0]])), ..Default::default() }, r#"{"dash":[[4.0,3.0],[1.0,3.0]]}"#);
     for bad in [
@@ -209,8 +212,8 @@ fn t3_lines() {
         assert_eq!(serde_json::to_string(&d).unwrap(), format!("\"{}\"", d.name()));
     }
     let mut child = Line { width: Some(2.0), ..Default::default() };
-    child.inherit(&Line::solid(Color::theme(SchemeSlot::Tx1), 1.0));
-    assert_eq!(child, Line::solid(Color::theme(SchemeSlot::Tx1), 2.0));
+    child.inherit(&Line::solid(Color::theme(SchemeSlot::Text1), 1.0));
+    assert_eq!(child, Line::solid(Color::theme(SchemeSlot::Text1), 2.0));
 }
 
 #[test]
@@ -231,8 +234,8 @@ fn t4_effects() {
         r##"{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":6.0,"distance":3.0,"angle":90.0,"rotateWithShape":false},"innerShadow":{"color":{"rgb":"#000000"},"blur":2.0,"distance":0.0,"angle":0.0},"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0},"softEdge":2.5,"reflection":{"endPos":0.5,"distance":1.0},"bevel":"circle"}"##,
     );
     same(
-        &Shadow { distance: 2.0, angle: 45.0, sy: 0.23, kx: -20.0, align: Some(RectAlign::Bl), ..Shadow::new(black) },
-        r##"{"color":{"rgb":"#000000"},"blur":0.0,"distance":2.0,"angle":45.0,"sy":0.23,"kx":-20.0,"align":"bl"}"##,
+        &Shadow { distance: 2.0, angle: 45.0, sy: 0.23, kx: -20.0, align: Some(RectAlign::BottomLeft), ..Shadow::new(black) },
+        r##"{"color":{"rgb":"#000000"},"blur":0.0,"distance":2.0,"angle":45.0,"sy":0.23,"kx":-20.0,"align":"bottomLeft"}"##,
     );
     same(&Reflection::default(), "{}");
     same(
@@ -249,26 +252,26 @@ fn t4_effects() {
             fade_angle: 270.0,
             kx: 10.0,
             ky: -10.0,
-            align: RectAlign::Tl,
+            align: RectAlign::TopLeft,
             rotate_with_shape: true,
         },
-        r#"{"blur":0.5,"startAlpha":0.6,"startPos":0.1,"endAlpha":0.2,"endPos":0.9,"distance":4.0,"sx":0.5,"sy":-0.5,"angle":0.0,"fadeAngle":270.0,"kx":10.0,"ky":-10.0,"align":"tl","rotateWithShape":true}"#,
+        r#"{"blur":0.5,"startAlpha":0.6,"startPos":0.1,"endAlpha":0.2,"endPos":0.9,"distance":4.0,"sx":0.5,"sy":-0.5,"angle":0.0,"fadeAngle":270.0,"kx":10.0,"ky":-10.0,"align":"topLeft","rotateWithShape":true}"#,
     );
     same(&Effects { raw3d: Some("<a:sp3d/>".into()), ..Default::default() }, r#"{"raw3d":"<a:sp3d/>"}"#);
 }
 
 #[test]
 fn t5_themes() {
-    let ph = || Color::theme(SchemeSlot::PhClr);
+    let ph = || Color::theme(SchemeSlot::Placeholder);
     let theme = Theme {
         name: "Kition".into(),
         colors: ColorScheme { name: "Kition".into(), ..Default::default() },
         fonts: FontScheme {
             name: "Kition".into(),
-            major: FontSet { latin: "Inter".into(), ea: "Noto Sans SC".into(), ..Default::default() },
+            major: FontSet { latin: "Inter".into(), east_asian: "Noto Sans SC".into(), ..Default::default() },
             minor: FontSet {
                 latin: "Inter".into(),
-                scripts: vec![ScriptFont { script: "Arab".into(), typeface: "Noto Naskh Arabic".into() }],
+                scripts: vec![ScriptFont { script: "Arab".into(), font_family: "Noto Naskh Arabic".into() }],
                 ..Default::default()
             },
         },
@@ -280,17 +283,17 @@ fn t5_themes() {
             bg_fills: Vec::new(),
         },
         raw_extra: None,
-        system_colors: vec![SystemColor { slot: SchemeSlot::Dk1, name: "windowText".into(), last: Rgb(0, 0, 0) }],
+        system_colors: vec![SystemColor { slot: SchemeSlot::Dark1, name: "windowText".into(), last: Rgb(0, 0, 0) }],
     };
     same(
         &theme,
-        r##"{"name":"Kition","colors":{"name":"Kition","dk1":"#000000","lt1":"#FFFFFF","dk2":"#1E2B3C","lt2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hlink":"#2E6FD8","folHlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","ea":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","typeface":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"phClr"}}],"lines":[{"color":{"theme":"phClr"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dk1","name":"windowText","last":"#000000"}]}"##,
+        r##"{"name":"Kition","colors":{"name":"Kition","dark1":"#000000","light1":"#FFFFFF","dark2":"#1E2B3C","light2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hyperlink":"#2E6FD8","followedHyperlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dark1","name":"windowText","last":"#000000"}]}"##,
     );
-    assert_eq!(theme.system_color(SchemeSlot::Dk1).map(|c| c.name.as_str()), Some("windowText"));
+    assert_eq!(theme.system_color(SchemeSlot::Dark1).map(|c| c.name.as_str()), Some("windowText"));
     assert_eq!(theme.fonts.minor.script("arab"), Some("Noto Naskh Arabic"));
     same(
         &Theme::default(),
-        r##"{"colors":{"dk1":"#000000","lt1":"#FFFFFF","dk2":"#1E2B3C","lt2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hlink":"#2E6FD8","folHlink":"#7A5BA6"},"fonts":{"major":{},"minor":{}}}"##,
+        r##"{"colors":{"dark1":"#000000","light1":"#FFFFFF","dark2":"#1E2B3C","light2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hyperlink":"#2E6FD8","followedHyperlink":"#7A5BA6"},"fonts":{"major":{},"minor":{}}}"##,
     );
     // A colour left out takes the default scheme's.
     let partial: ColorScheme = serde_json::from_str(r##"{"accent1":"#102030"}"##).unwrap();
@@ -300,16 +303,23 @@ fn t5_themes() {
 #[test]
 fn t5_colour_maps() {
     same(&ColorMap::default(), "{}");
-    let dark = ColorMap { bg1: SchemeSlot::Dk1, tx1: SchemeSlot::Lt1, bg2: SchemeSlot::Dk2, tx2: SchemeSlot::Lt2, ..Default::default() };
-    same(&dark, r#"{"bg1":"dk1","tx1":"lt1","bg2":"dk2","tx2":"lt2"}"#);
-    assert_eq!(dark.map(SchemeSlot::Bg1), SchemeSlot::Dk1);
+    let dark = ColorMap {
+        background1: SchemeSlot::Dark1,
+        text1: SchemeSlot::Light1,
+        background2: SchemeSlot::Dark2,
+        text2: SchemeSlot::Light2,
+        ..Default::default()
+    };
+    same(&dark, r#"{"background1":"dark1","text1":"light1","background2":"dark2","text2":"light2"}"#);
+    assert_eq!(dark.map(SchemeSlot::Background1), SchemeSlot::Dark1);
     assert_eq!(dark.map(SchemeSlot::Accent3), SchemeSlot::Accent3);
-    assert_eq!(dark.map(SchemeSlot::Dk1), SchemeSlot::Dk1);
+    assert_eq!(dark.map(SchemeSlot::Dark1), SchemeSlot::Dark1);
     let scheme = ColorScheme::default();
-    assert_eq!(scheme.resolve(SchemeSlot::Tx1, &ColorMap::default(), None), Rgb(0, 0, 0));
-    assert_eq!(scheme.resolve(SchemeSlot::Tx1, &dark, None), Rgb(0xFF, 0xFF, 0xFF));
-    assert_eq!(scheme.resolve(SchemeSlot::PhClr, &dark, Some(Rgb(1, 2, 3))), Rgb(1, 2, 3));
-    for bad in [r#"{"dk1":"lt1"}"#, r#"{"phClr":"lt1"}"#, r#"{"bg1":"accent9"}"#, r#"{"bg1":null}"#] {
+    assert_eq!(scheme.resolve(SchemeSlot::Text1, &ColorMap::default(), None), Rgb(0, 0, 0));
+    assert_eq!(scheme.resolve(SchemeSlot::Text1, &dark, None), Rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(scheme.resolve(SchemeSlot::Placeholder, &dark, Some(Rgb(1, 2, 3))), Rgb(1, 2, 3));
+    for bad in [r#"{"dark1":"light1"}"#, r#"{"placeholder":"light1"}"#, r#"{"background1":"accent9"}"#, r#"{"background1":null}"#, r#"{"bg1":"dk1"}"#]
+    {
         assert!(serde_json::from_str::<ColorMap>(bad).is_err(), "{bad}");
     }
 }
@@ -322,19 +332,19 @@ fn t5_shape_styles() {
             line_ref: StyleRef { idx: 2, color: accent().with(ColorMod::Shade(50_000)) },
             fill_ref: StyleRef { idx: 1, color: accent() },
             effect_ref: StyleRef { idx: 0, color: accent() },
-            font_ref: FontRef { idx: FontCollection::Minor, color: Some(Color::theme(SchemeSlot::Lt1)) },
+            font_ref: FontRef { idx: FontCollection::Minor, color: Some(Color::theme(SchemeSlot::Light1)) },
         },
-        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}"#,
+        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}"#,
     );
     same(&FontRef { idx: FontCollection::None, color: None }, r#"{"idx":"none"}"#);
 }
 
 #[test]
 fn t6_frames() {
-    same(&Xfrm::new(72.0, 144.0, 216.0, 108.0), r#"{"x":72.0,"y":144.0,"w":216.0,"h":108.0}"#);
+    same(&Xfrm::new(72.0, 144.0, 216.0, 108.0), r#"{"x":72.0,"y":144.0,"width":216.0,"height":108.0}"#);
     same(
-        &Xfrm { rot: 30.0, flip_h: true, flip_v: true, ..Xfrm::new(0.5, 0.0, 10.0, 20.0) },
-        r#"{"x":0.5,"y":0.0,"w":10.0,"h":20.0,"rot":30.0,"flipH":true,"flipV":true}"#,
+        &Xfrm { rotation: 30.0, flip_h: true, flip_v: true, ..Xfrm::new(0.5, 0.0, 10.0, 20.0) },
+        r#"{"x":0.5,"y":0.0,"width":10.0,"height":20.0,"rotation":30.0,"flipH":true,"flipV":true}"#,
     );
 }
 
@@ -354,7 +364,7 @@ fn t7_geometry() {
             ],
             source: Some("<a:custGeom/>".into()),
         },
-        r#"{"paths":[{"w":100.0,"h":50.0,"d":"M 0 0 L 100 0 L 50 50 Z","filled":true,"stroked":true},{"w":100.0,"h":50.0,"d":"M 0 0 L 100 50","filled":false,"stroked":true},{"w":100.0,"h":50.0,"d":"M 0 0 L 100 50","filled":true,"stroked":false,"shade":"darkenLess"}],"source":"<a:custGeom/>"}"#,
+        r#"{"paths":[{"width":100.0,"height":50.0,"d":"M 0 0 L 100 0 L 50 50 Z","filled":true,"stroked":true},{"width":100.0,"height":50.0,"d":"M 0 0 L 100 50","filled":false,"stroked":true},{"width":100.0,"height":50.0,"d":"M 0 0 L 100 50","filled":true,"stroked":false,"shade":"darkenLess"}],"source":"<a:custGeom/>"}"#,
     );
     for mode in [FillMode::Norm, FillMode::None, FillMode::Lighten, FillMode::LightenLess, FillMode::Darken, FillMode::DarkenLess] {
         assert_eq!(CustomPath::with_fill_mode(1.0, 1.0, "M 0 0", mode, true).fill_mode(), mode);
@@ -376,19 +386,19 @@ fn t8_picture_adjustments() {
             saturation: Some(0.0),
             grayscale: true,
             bi_level: Some(0.5),
-            duotone: Some([Color::theme(SchemeSlot::Tx1), Color::rgb(Rgb(0xFF, 0xFF, 0xFF))]),
+            duotone: Some([Color::theme(SchemeSlot::Text1), Color::rgb(Rgb(0xFF, 0xFF, 0xFF))]),
             clear_color: Some(Rgb(0xFF, 0x00, 0xFF)),
             sharpen: -0.25,
-            alpha: 0.75,
+            opacity: 0.75,
         },
-        r##"{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"tx1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"alpha":0.75}"##,
+        r##"{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"text1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"opacity":0.75}"##,
     );
     same(&PictureMode::default(), r#"{"kind":"stretch"}"#);
     same(&PictureMode::Stretch { fill_rect: [0.1, 0.1, 0.1, 0.1] }, r#"{"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}"#);
-    same(&PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 1.0, sy: 1.0, flip: TileFlip::None, align: RectAlign::Tl }, r#"{"kind":"tile"}"#);
+    same(&PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 1.0, sy: 1.0, flip: TileFlip::None, align: RectAlign::TopLeft }, r#"{"kind":"tile"}"#);
     same(
-        &PictureMode::Tile { tx: 2.5, ty: -1.0, sx: 1.0, sy: 1.0, flip: TileFlip::Y, align: RectAlign::Br },
-        r#"{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"y","align":"br"}"#,
+        &PictureMode::Tile { tx: 2.5, ty: -1.0, sx: 1.0, sy: 1.0, flip: TileFlip::Vertical, align: RectAlign::BottomRight },
+        r#"{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"vertical","align":"bottomRight"}"#,
     );
 }
 
@@ -437,10 +447,10 @@ fn n2_members_left_out_read_as_their_defaults() {
     assert_eq!(serde_json::from_str::<DocProps>("{}").unwrap(), DocProps::default());
     assert_eq!(serde_json::from_str::<FontSet>("{}").unwrap(), FontSet::default());
     assert_eq!(serde_json::from_str::<ColorMap>("{}").unwrap(), ColorMap::default());
-    let shadow: Shadow = serde_json::from_str(r#"{"color":{"theme":"tx1"},"blur":0.0,"distance":0.0,"angle":0.0}"#).unwrap();
-    assert_eq!(shadow, Shadow::new(Color::theme(SchemeSlot::Tx1)));
+    let shadow: Shadow = serde_json::from_str(r#"{"color":{"theme":"text1"},"blur":0.0,"distance":0.0,"angle":0.0}"#).unwrap();
+    assert_eq!(shadow, Shadow::new(Color::theme(SchemeSlot::Text1)));
     let end: LineEnd = serde_json::from_str(r#"{"kind":"arrow"}"#).unwrap();
-    assert_eq!(end, LineEnd { kind: LineEndKind::Arrow, w: LineEndSize::Med, len: LineEndSize::Med });
+    assert_eq!(end, LineEnd { kind: LineEndKind::Arrow, width: LineEndSize::Medium, length: LineEndSize::Medium });
     let geom: Geom = serde_json::from_str(r#"{"preset":"ellipse"}"#).unwrap();
     assert_eq!(geom, Geom::preset("ellipse"));
     let fill: Fill = serde_json::from_str(r#"{"gradient":{"stops":[]}}"#).unwrap();
@@ -499,10 +509,10 @@ fn n3_values_lie_on_the_grid() {
 #[test]
 fn described_values_read_as_stored_values_unchanged() {
     let accent = model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme("accent1") };
-    for c in [model::Color::rgb(Rgb(0x56, 0x45, 0xD4)), model::Color::theme("bg1"), accent.clone()] {
+    for c in [model::Color::rgb(Rgb(0x56, 0x45, 0xD4)), model::Color::theme("background1"), accent.clone()] {
         described_reads_as_stored::<_, Color>(&c);
     }
-    let stops = vec![model::GradientStop { pos: 0.0, color: accent.clone() }, model::GradientStop { pos: 1.0, color: model::Color::theme("tx1") }];
+    let stops = vec![model::GradientStop { pos: 0.0, color: accent.clone() }, model::GradientStop { pos: 1.0, color: model::Color::theme("text1") }];
     for f in [
         model::Fill::None,
         model::Fill::Solid(accent.clone()),
@@ -514,7 +524,7 @@ fn described_values_read_as_stored_values_unchanged() {
     for s in [
         model::Stroke::default(),
         model::Stroke { none: true, ..Default::default() },
-        model::Stroke { color: Some(accent.clone()), width: Some(1.0), dash: Some("lgDashDot".into()), ..Default::default() },
+        model::Stroke { color: Some(accent.clone()), width: Some(1.0), dash: Some("longDashDot".into()), ..Default::default() },
     ] {
         described_reads_as_stored::<_, Line>(&s);
     }
@@ -530,14 +540,16 @@ fn described_values_read_as_stored_values_unchanged() {
     for g in [
         model::Geometry::preset("ellipse"),
         model::Geometry::Preset { preset: "roundRect".into(), adjust: BTreeMap::from([("adj".to_string(), 25000.0)]) },
-        model::Geometry::Custom { paths: vec![model::CustomPath { w: 10.0, h: 10.0, d: "M 0 0 L 10 10".into(), filled: false, stroked: true }] },
+        model::Geometry::Custom {
+            paths: vec![model::CustomPath { width: 10.0, height: 10.0, d: "M 0 0 L 10 10".into(), filled: false, stroked: true }],
+        },
     ] {
         described_reads_as_stored::<_, Geom>(&g);
     }
-    described_reads_as_stored::<_, Xfrm>(&Xfrm { rot: 15.0, flip_v: true, ..Xfrm::new(1.0, 2.0, 3.0, 4.0) });
+    described_reads_as_stored::<_, Xfrm>(&Xfrm { rotation: 15.0, flip_v: true, ..Xfrm::new(1.0, 2.0, 3.0, 4.0) });
     // The example of `KitDrawing` DR1, as `drawing.describe` writes it.
     let example: model::DrawingObject = serde_json::from_value(serde_json::json!({
-        "frame": { "x": 72, "y": 144, "w": 216, "h": 108 },
+        "frame": { "x": 72, "y": 144, "width": 216, "height": 108 },
         "geometry": { "preset": "ellipse", "adjust": {} },
         "fill": { "color": { "rgb": "#5645D4" } },
         "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1 }
@@ -573,7 +585,7 @@ fn model_colours_convert_both_ways() {
     assert_eq!(model::Color::try_from(&Color::preset("red")).unwrap(), model::Color::rgb(Rgb(255, 0, 0)));
     assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());
     assert_eq!(model::Color::try_from(&Color::system("window", Rgb(0xFF, 0xFF, 0xFE))).unwrap(), model::Color::rgb(Rgb(0xFF, 0xFF, 0xFE)));
-    assert_eq!(model::Color::try_from(&Color::theme(SchemeSlot::PhClr)).unwrap(), model::Color::theme("phClr"));
+    assert_eq!(model::Color::try_from(&Color::theme(SchemeSlot::Placeholder)).unwrap(), model::Color::theme("placeholder"));
     // An automatic colour has no described value; a line in it is described without its colour.
     assert!(model::Color::try_from(&Color::auto()).is_err());
     assert_eq!(model::Stroke::try_from(&Line::solid(Color::auto(), 1.0)).unwrap(), model::Stroke { width: Some(1.0), ..Default::default() });
@@ -644,8 +656,9 @@ fn model_geometry_converts_both_ways() {
     let geom = Geom::from(&preset);
     assert_eq!(geom, Geom::Preset { preset: "roundRect".into(), adjust: BTreeMap::from([("adj".to_string(), 25000.0)]) });
     assert_eq!(model::Geometry::from(&geom), preset);
-    let custom =
-        model::Geometry::Custom { paths: vec![model::CustomPath { w: 10.0, h: 10.0, d: "M 0 0 L 10 10".into(), filled: false, stroked: true }] };
+    let custom = model::Geometry::Custom {
+        paths: vec![model::CustomPath { width: 10.0, height: 10.0, d: "M 0 0 L 10 10".into(), filled: false, stroked: true }],
+    };
     let geom = Geom::from(&custom);
     assert_eq!(geom, Geom::Custom { paths: vec![CustomPath::with_fill_mode(10.0, 10.0, "M 0 0 L 10 10", FillMode::None, true)], source: None });
     assert_eq!(model::Geometry::from(&geom), custom);

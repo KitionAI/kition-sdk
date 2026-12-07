@@ -8,7 +8,8 @@
 
 use std::fmt;
 
-use super::color::{Color, ColorBase, SchemeSlot, preset_rgb};
+use kition_kdm::color::{Color, ColorBase, SchemeSlot, preset_rgb};
+
 use super::effects::{Effects, Glow, Shadow};
 use super::fill::{Fill, Gradient, GradientPath, GradientStop};
 use super::geom::{CustomPath, Geom};
@@ -51,7 +52,8 @@ impl TryFrom<&model::Color> for Color {
 }
 
 /// The stored colour, described: a preset colour as its value, a system colour as its last
-/// value. An automatic colour has no described value and fails ([`ConvertError`]): the kit leaves
+/// value, a spot colour as its fallback. An automatic, CMYK, Lab, index or by-layer colour has no
+/// described value and fails ([`ConvertError`]): the kit leaves
 /// the described member out (a line's colour, [`model::Stroke`], is left out by this module).
 impl TryFrom<&Color> for model::Color {
     type Error = ConvertError;
@@ -65,6 +67,14 @@ impl TryFrom<&Color> for model::Color {
             },
             ColorBase::System { last, .. } => model::ColorBase::Rgb { rgb: *last },
             ColorBase::Auto => return err("an automatic colour has no described value; leave the member out".into()),
+            // An ink is described as the colour that stands for it.
+            ColorBase::Spot { fallback, .. } => {
+                let described = model::Color::try_from(fallback.as_ref())?;
+                return Ok(model::Color { alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone(), ..described });
+            }
+            ColorBase::Cmyk(_) | ColorBase::Lab(_) | ColorBase::Index(_) | ColorBase::ByLayer | ColorBase::ByBlock => {
+                return err("a CMYK, Lab, index or by-layer colour has no described value in KitDrawing; leave the member out".into());
+            }
         };
         // The members are public, so a colour built in code may hold an opacity no file holds.
         if c.alpha.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
@@ -233,7 +243,7 @@ impl From<&model::Geometry> for Geom {
             model::Geometry::Custom { paths } => Geom::Custom {
                 paths: paths
                     .iter()
-                    .map(|p| CustomPath { w: p.w, h: p.h, d: p.d.clone(), filled: p.filled, stroked: p.stroked, shade: None })
+                    .map(|p| CustomPath { width: p.width, height: p.height, d: p.d.clone(), filled: p.filled, stroked: p.stroked, shade: None })
                     .collect(),
                 source: None,
             },
@@ -248,7 +258,10 @@ impl From<&Geom> for model::Geometry {
         match g {
             Geom::Preset { preset, adjust } => model::Geometry::Preset { preset: preset.clone(), adjust: adjust.clone() },
             Geom::Custom { paths, .. } => model::Geometry::Custom {
-                paths: paths.iter().map(|p| model::CustomPath { w: p.w, h: p.h, d: p.d.clone(), filled: p.filled, stroked: p.stroked }).collect(),
+                paths: paths
+                    .iter()
+                    .map(|p| model::CustomPath { width: p.width, height: p.height, d: p.d.clone(), filled: p.filled, stroked: p.stroked })
+                    .collect(),
             },
         }
     }

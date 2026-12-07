@@ -45,14 +45,14 @@ version that standardizes it.
 {
   "id": "s-12",
   "kind": "shape",
-  "frame": { "x": 72, "y": 144, "w": 216, "h": 108, "rot": 0, "flipH": false, "flipV": false },
+  "frame": { "x": 72, "y": 144, "width": 216, "height": 108, "rotation": 0, "flipH": false, "flipV": false },
   "placement": { "kind": "slide" },
   "geometry": { "preset": "ellipse", "adjust": {} },
   "fill": { "color": { "rgb": "#5645D4" } },
   "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1 },
   "text": {
-    "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "size": 18, "bold": true }] }],
-    "anchor": "middle",
+    "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18, "bold": true }] }],
+    "verticalAlign": "center",
     "insets": [7.2, 3.6, 7.2, 3.6]
   }
 }
@@ -67,9 +67,10 @@ version that standardizes it.
 - **DR3** `kind` is `shape` or `textBox` in 1.0 (`group` since 1.4, DR22). A kit MAY describe other
   kinds of object it holds (`picture`, `chart`, `group`) with the members it
   supports; an agent ignores kinds it does not know.
-- **DR4** `frame` is the object's unrotated box in points, in the
-  coordinate space of the slide, the page, or the sheet the object is on, with
-  `rot` in degrees clockwise about the box's centre. The frame is what the
+- **DR4** `frame` is the object's unrotated box in points (`x`, `y`,
+  `width`, `height`), in the coordinate space of the slide, the page, or the
+  sheet the object is on, with `rotation` in degrees clockwise about the box's
+  centre. The frame is what the
   person sees; a kit computes it from its placement when it is not stored.
 - **DR5** `placement` says how the frame is kept. `kind` is one of `slide`,
   `float` (a page object positioned relative to the page, a margin, a column,
@@ -82,24 +83,29 @@ version that standardizes it.
   or `{ "paths" }` for custom geometry. A kit MUST accept `rect`,
   `roundRect`, and `ellipse` in 1.0 and SHOULD accept every preset it draws.
 - **DR7** A color is `{ "rgb": "#RRGGBB" }` or `{ "theme": slot }`, where
-  `slot` is a DrawingML scheme color name (`accent1` to `accent6`, `tx1`,
-  `bg1`, `tx2`, `bg2`, `hlink`, `folHlink`), with optional `alpha` (0 to 1)
+  `slot` is a theme colour slot (`accent1` to `accent6`, `text1`,
+  `background1`, `text2`, `background2`, `dark1`, `light1`, `dark2`,
+  `light2`, `hyperlink`, `followedHyperlink`), with optional `alpha` (0 to 1)
   and `mods` (DrawingML color transforms in order, each `[name, amount]`
   with the amount a fraction, `["lumMod", 0.75]` for 75%, or degrees for
   `hue` and `hueOff`; `[name]` for `comp`, `inv`, `gray`, `gamma` and
   `invGamma`; DR-S2). `fill` is
   `{ "color" }` or `{ "none": true }`; `stroke` is `{ "color", "width",
-  "dash"? }` or `{ "none": true }`. A property inherited from a theme or a
+  "dash"? }` or `{ "none": true }`, `dash` one of `solid`, `dot`, `dash`,
+  `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`,
+  `shortDot`, `shortDashDot`, `shortDashDotDot`. A property inherited from a theme or a
   style and not set on the object is described with `"inherited": true`
   beside its resolved value.
-- **DR8** `text` lists paragraphs of runs with their properties (`font`,
-  `size` in points, `bold`, `italic`, `underline`, `color`) and the body's
-  `anchor` (`top`, `middle`, `bottom`), `insets` (left, top, right, bottom,
-  points), `wrap`, and `autofit` (`none`, `shrink`, `resize`).
+- **DR8** `text` lists paragraphs of runs with their properties
+  (`fontFamily`, `fontSize` in points, `bold`, `italic`, `underline`,
+  `color`) and the body's `verticalAlign` (`top`, `center`, `bottom`),
+  `insets` (left, top, right, bottom, points), `wrap`, and `autofit` (`none`,
+  `shrink`, `resize`). A paragraph's `align` is `left`, `center`, `right` or
+  `justify`. A member the description does not name is refused, not ignored.
 - **DR29** The `text` that `drawing.insert` and `drawing.text` take is a
   string (a line break starts a paragraph) or the text object
   `drawing.describe` gives (DR8), so an agent can pass back what it read.
-  `body` (`{ anchor, insets, wrap, autofit }`) lays the text out;
+  `body` (`{ verticalAlign, insets, wrap, autofit }`) lays the text out;
   `drawing.text` with only `body` or only `warp` keeps the paragraphs.
 
 ## 3. Commands
@@ -267,8 +273,9 @@ covers it (M24).
   `categories` and `series` with `unsupported` and edit the cells instead.
 - **DR16a** A chart also describes its axes' scale and labels, `xAxis` and
   `yAxis` (`{ min?, max?, major?, numberFormat?, hidden? }`, members left out
-  automatic), where its data labels sit (`dataLabelPosition`: `bestFit`, `b`,
-  `ctr`, `inBase`, `inEnd`, `l`, `outEnd`, `r`, `t`), and each series' look
+  automatic), where its data labels sit (`dataLabelPosition`: `bestFit`,
+  `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`,
+  `right`, `top`), and each series' look
   (`lineWidth` in points, `marker`, `smooth`). `drawing.chart` takes `xAxis`
   and `yAxis` (a `null` member returns it to automatic), `dataLabelPosition`,
   and `seriesFormat: [{ index, color?, lineWidth?, marker?, smooth? }]`, which
@@ -338,7 +345,7 @@ DrawingML preset text warp (`a:bodyPr/a:prstTxWarp`, ECMA-376 Part 1,
 - **DR27** `drawing.text` and `drawing.insert` take `warp`; `{ "warp":
   null }` removes it. A preset the kit cannot draw fails with `unsupported`
   (DR11).
-- **DR28** Runs MAY carry `outline` (a stroke, DR7) and `fill` (a fill,
+- **DR28** Runs MAY carry `stroke` (the glyphs' outline, a stroke as DR7 gives it) and `fill` (a fill,
   including a gradient, DR23) of their glyphs, and the body MAY carry
   effects (DR24) drawn under the text. A kit that does not draw them MUST
   keep them through saving.
@@ -365,8 +372,8 @@ DrawingML preset text warp (`a:bodyPr/a:prstTxWarp`, ECMA-376 Part 1,
 ## 10. Stored members (1.5)
 
 - **DR-S1** A kit that stores drawing objects stores each value this set
-  describes in the JSON this set describes it in: the frame (`x`, `y`, `w`,
-  `h`, `rot`, `flipH`, `flipV`), the geometry, colours, the fill, the stroke,
+  describes in the JSON this set describes it in: the frame (`x`, `y`,
+  `width`, `height`, `rotation`, `flipH`, `flipV`), the geometry, colours, the fill, the stroke,
   effects, text. A stored value MAY have members this set does not list for
   `drawing.describe` (the members of this section); it never has another
   shape for a member this set lists. What `drawing.describe` answers for an
@@ -376,8 +383,9 @@ DrawingML preset text warp (`a:bodyPr/a:prstTxWarp`, ECMA-376 Part 1,
 
 This section is the format of the values the Office kits (doc, sheet,
 slide) store in their `content.json`, as `kition-office-core`'s `stored`
-module writes them; the shared type names (`office.Color`, ...) are the
-names a schema gives them (`KitModel` M31). The examples show the members in
+module writes them; the shared type names (`office.Fill`, ...) are the
+names a schema gives them (`KitModel` M31). Their colours are `kdm.Color`,
+the colour every kit stores (`KitModel` M29), which section 10.1 describes. The examples show the members in
 the order the types write them; in a file the content encoding sorts the
 keys and writes whole numbers as integers (`KitModel` C4, C6): `90.0` is
 `90` there. The tests in `crates/kition-office-core/src/stored/tests.rs`
@@ -390,7 +398,15 @@ kit's schema names with `type`; a part of a type (`office.Chart.Series`,
 `office.Line.End`) is named there too.
 
 These types follow `KitModel` M28 and M29, with these departures, which
-keep the shape this set gives `drawing.describe`:
+keep the shape this set gives `drawing.describe`. Every word they hold is a
+plain word (`shortDot`, `outsideEnd`, `dark1`), never DrawingML's
+abbreviation (`sysDot`, `outEnd`, `dk1`): the readers and writers of Office
+files convert at the boundary (each stored enum's `ooxml` and `from_ooxml`,
+and `kition_office_core::drawingml` for theme slots and preset colour names).
+Preset shape names (`rtTriangle`, `snip1Rect`), preset text warps
+(`textArchUp`), pattern names (`dkDnDiag`), bevel presets, numbering schemes
+(`arabicPeriod`) and colour transform names (`lumMod`) are catalogues an
+outside standard defines and keep their names:
 
 - A fill and a geometry are told apart by the one member that names their
   shape (`{"color":...}`, `{"gradient":...}`, `{"none":true}`;
@@ -403,9 +419,9 @@ keep the shape this set gives `drawing.describe`:
   default.
 - A shadow's `blur`, `distance` and `angle` are written when they are 0.
 - An equation (`office.Math`, `kition_office_core::math`) tags its nodes by
-  `t`, not `kind`, because two node kinds (`frac`, `script`) have a member
-  named `kind`; its members are lower camel case (`degHide`, `limLoc`,
-  `colJc`) and a member not set is left out.
+  `kind`; a fraction's and a script's own form is their member `form`; its
+  members are lower camel case (`degHide`, `limLoc`, `colJc`) and a member
+  not set is left out.
 - An ink stroke (section 7) leaves `color` out when the stroke has none of
   its own.
 - A text body's `paragraphs`, a paragraph's `runs` and a run's `text` are
@@ -424,8 +440,7 @@ keep the shape this set gives `drawing.describe`:
   values, X values, sizes and categories; `drawing.describe` gives the values
   the cells hold (`Chart::resolved`). This is the one member whose stored
   shape is not the described one.
-- A chart's label positions keep the short names DR16a gives (`b`, `ctr`,
-  `t`); a `percentage` error amount is a percent (5 is 5%) and a text warp's
+- A `percentage` error amount is a percent (5 is 5%) and a text warp's
   `adjust` values are guide values, as DR16b and DR26 give them.
 
 Beside a shared value, a kit MAY keep a member of its own for what a file
@@ -438,33 +453,42 @@ shared value, and an editor or an agent never reads it.
 
 | Type | Beyond what `drawing.describe` lists |
 | --- | --- |
-| `office.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}` and `{"auto": true}` bases; every DrawingML transform |
+| `kdm.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}`, `{"auto": true}`, and the bases of the other kits (`cmyk`, `lab`, `spot`, `index`, `byLayer`, `byBlock`); every transform |
 | `office.Fill` | `pattern`, `picture`, `group` and `background` fills; a gradient's focus, scaling, tile rectangle and rotation |
 | `office.Line` | fill, dash (preset or custom), cap, join, compound, head and tail ends, pen alignment, miter limit |
 | `office.Effects` | inner shadow, soft edge, reflection, bevel, kept 3-D settings; a shadow's scale, skew and alignment |
 | `office.Theme` | colour scheme (12 slots), font scheme (major and minor, per script), format scheme; the colour map; shape style references |
 | `office.Geom` | custom paths' shading and the kept `a:custGeom` |
 | `office.Picture` | crop `[left, top, right, bottom]` as fractions, brightness, contrast, saturation, grayscale, duotone, bi-level, tile or stretch mode |
-| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, anchor centring, kept 3-D text and list styles; a shrink's scale; paragraph margins, indent, spacing, bullets, tabs, level, direction; run fonts by script, underline style and colour, strike, baseline, capitals, spacing, kerning, non-solid paint, outline, highlight, hyperlink, language, effects; fields, breaks and equations |
+| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, horizontal centring, kept 3-D text and list styles; a shrink's scale; paragraph margins, indent, spacing, bullets, tabs, level, direction; run font families by script, underline style and colour, strikethrough, baseline, capitals, spacing, kerning, non-solid paint, stroke, highlight, hyperlink, language, effects; fields, breaks and equations |
 | `office.Chart` | data as workbook references; X values and sizes; series fills, pens, markers, labels, data points, explosion, more trendlines and error bars; full axes; title, legend, chart and plot area formats; label formats; chart style, palette, gaps, 3-D view, data table, up and down bars; the kept chart part |
 
-### 10.1 Color (`office.Color`)
+### 10.1 Color (`kdm.Color`)
 
-A colour is a base, an opacity and a list of transforms (`KitDrawing` DR7).
+A colour is a base, an opacity and a list of transforms (`KitDrawing` DR7). It is the colour every
+kit stores (`KitModel` M29), defined by `kition_kdm::color`; the Office kits use the bases from
+`rgb` to `auto`, the print, design and drawing kits the others.
 
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `rgb` | `"#RRGGBB"` | | | An sRGB colour. |
-| `theme` | slot name | | | A theme slot: `dk1`, `lt1`, `dk2`, `lt2`, `accent1` to `accent6`, `hlink`, `folHlink`, `bg1`, `tx1`, `bg2`, `tx2`, `phClr`. |
-| `preset` | string | | | A DrawingML preset colour name (`red`, `ltGray`). |
+| `theme` | slot name | | | A theme slot: `dark1`, `light1`, `dark2`, `light2`, `accent1` to `accent6`, `hyperlink`, `followedHyperlink`, `background1`, `text1`, `background2`, `text2`, `placeholder` (the colour a theme style is applied with). DrawingML writes them `dk1`, `lt1`, `hlink`, `folHlink`, `bg1`, `tx1`, `phClr` (`drawingml::scheme_slot_ooxml`). |
+| `preset` | string | | | A named colour (`red`, `lightGray`, `darkBlue`, `mediumOrchid`): DrawingML's preset colour names with `lt`, `dk` and `med` written in full (`drawingml::preset_color_ooxml`). |
 | `system` | string | | | A system colour name (`windowText`). Needs `last`. |
 | `last` | `"#RRGGBB"` | | | The system colour's value when the file was saved. Only with `system`. |
 | `auto` | `true` | | | The application picks the colour: window text on the window background, or the theme's default (a word processor's or a spreadsheet's automatic colour). Written alone: no `alpha`, no `mods`. |
+| `cmyk` | `[c, m, y, k]` | fractions | | A process colour, each amount 0 to 1. |
+| `lab` | `[l, a, b]` | | | CIE L\*a\*b\* (D50): lightness 0 to 100, `a` and `b` -128 to 127. |
+| `spot` | string | | | An ink by name (`PANTONE 185 C`). Needs `fallback`; a tint of the ink is the transform `tint`. |
+| `fallback` | Color | | | The `rgb`, `cmyk` or `lab` colour that stands for a spot colour's ink. Only with `spot`. |
+| `index` | integer | | | A colour of a drawing's 255-colour index (ACI), 1 to 255. |
+| `byLayer`, `byBlock` | `true` | | | The colour of the object's layer, or of the block it is drawn in. Written alone. |
 | `alpha` | number | fraction | left out: opaque | The opacity, 0 (clear) to 1. 1 is not written. |
 | `mods` | array of `[name, amount]` or `[name]` | fraction; degrees for `hue`, `hueOff` | `[]`, left out | Transforms, applied in order. |
 
-A colour has exactly one of `rgb`, `theme`, `preset`, `system` and `auto`. `drawing.describe`
-has no automatic colour: converted to the description (`TryFrom<&Color> for model::Color`), it
+A colour has exactly one of `rgb`, `theme`, `preset`, `system`, `auto`, `cmyk`, `lab`, `spot`,
+`index`, `byLayer` and `byBlock`. `drawing.describe` describes a spot colour by its fallback, and
+has no automatic, CMYK, Lab, index or by-layer colour: converted to the description (`TryFrom<&Color> for model::Color`), it
 fails with `ConvertError` and the kit leaves the described member out; a line in it is described
 without `color`. A transform is `[name,
 amount]`, the amount a fraction (`["lumMod", 0.75]` is 75%) or, for `hue` and `hueOff`, degrees.
@@ -490,10 +514,14 @@ refused.
 {"rgb":"#156082"}
 {"theme":"accent1","mods":[["lumMod",0.75],["lumOff",0.25]]}
 {"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}
-{"theme":"phClr","mods":[["satMod",3.5]]}
+{"theme":"placeholder","mods":[["satMod",3.5]]}
 {"preset":"red"}
 {"system":"windowText","last":"#000000"}
 {"auto":true}
+{"cmyk":[0.0,0.5,1.0,0.0]}
+{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[["tint",0.5]]}
+{"index":1}
+{"byLayer":true}
 {"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}
 ```
 
@@ -548,7 +576,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 
 ```json
 {"picture":{"media":"7"}}
-{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"xy","align":"ctr"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"alpha":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
+{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
 ```
 
 ### 10.3 Line (`office.Line`)
@@ -569,20 +597,21 @@ the default line).
 | `compound` | `single`, `double`, `thickThin`, `thinThick`, `triple` | | inherited | Single or several lines. |
 | `head` | LineEnd | | inherited | The arrowhead at the start. |
 | `tail` | LineEnd | | inherited | The arrowhead at the end. |
-| `penAlign` | `ctr`, `in` | | inherited | The pen is centred on the path, or inside it. |
+| `penAlign` | `center`, `inside` | | inherited | The pen is centred on the path, or inside it. |
 | `miterLimit` | number | multiple of the width | inherited | The miter limit (8 is 800%). |
 
-A preset dash name is one of `solid`, `dot`, `dash`, `lgDash`, `dashDot`, `lgDashDot`,
-`lgDashDotDot`, `sysDash`, `sysDot`, `sysDashDot`, `sysDashDotDot`.
+A preset dash name is one of `solid`, `dot`, `dash`, `longDash`, `dashDot`, `longDashDot`,
+`longDashDotDot`, `shortDash`, `shortDot`, `shortDashDot`, `shortDashDotDot` (DrawingML's `lgDash`
+and `sysDash` families).
 
-A LineEnd is `{"kind": ..., "w": ..., "len": ...}`. `kind` is `none`, `triangle`, `stealth`,
-`diamond`, `oval` or `arrow`. `w` and `len` are `sm`, `med` or `lg`; `med` is the default and is
-left out.
+A LineEnd is `{"kind": ..., "width": ..., "length": ...}`. `kind` is `none`, `triangle`, `stealth`,
+`diamond`, `oval` or `arrow`. `width` and `length` are `small`, `medium` or `large`, relative to the
+line; `medium` is the default and is left out.
 
 ```json
 {"none":true}
 {"color":{"theme":"accent1","mods":[["shade",0.5]]},"width":1.5}
-{"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"sysDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","w":"lg"},"tail":{"kind":"oval","w":"sm","len":"sm"},"penAlign":"in","miterLimit":8.0}
+{"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"shortDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","width":"large"},"tail":{"kind":"oval","width":"small","length":"small"},"penAlign":"inside","miterLimit":8.0}
 {"dash":[[4.0,3.0],[1.0,3.0]]}
 ```
 
@@ -611,7 +640,7 @@ A Shadow:
 | `angle` | number | degrees, clockwise from right | required | The direction (90 is down). |
 | `sx`, `sy` | number | fraction | 1 | Scale, for perspective shadows. |
 | `kx`, `ky` | number | degrees | 0 | Skew, for perspective shadows. |
-| `align` | rectangle point | | left out: the format's default | The point the shadow is scaled and skewed from: `tl`, `t`, `tr`, `l`, `ctr`, `r`, `bl`, `b`, `br`. |
+| `align` | rectangle point | | left out: the format's default | The point the shadow is scaled and skewed from: `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight`. |
 | `rotateWithShape` | boolean | | `true` | The shadow turns with the shape. |
 
 A Reflection (every member has a default):
@@ -625,7 +654,7 @@ A Reflection (every member has a default):
 | `sx`, `sy` | fraction | 1, -1 | Scale of the mirror image (-1 is a full-height mirror image). |
 | `angle`, `fadeAngle` | degrees | 90, 90 | The offset direction, and the direction the fade runs in. |
 | `kx`, `ky` | degrees | 0 | Skew. |
-| `align` | rectangle point | `bl` | The point the reflection is scaled from. |
+| `align` | rectangle point | `bottomLeft` | The point the reflection is scaled from. |
 | `rotateWithShape` | boolean | `false` | The reflection turns with the shape. |
 
 ```json
@@ -645,32 +674,33 @@ A Reflection (every member has a default):
 | `rawExtra` | string | left out | Theme XML the members above do not hold (object defaults, extra colour lists, extensions), written back unchanged. |
 | `systemColors` | array of `{slot, name, last}` | `[]` | Scheme slots the file gave as system colours. A slot is written back as its system colour while it still holds `last`. |
 
-A ColorScheme has `name` (left out when empty) and the twelve colours `dk1`, `lt1`, `dk2`, `lt2`,
-`accent1` to `accent6`, `hlink`, `folHlink`, each `"#RRGGBB"`. All twelve are written. A colour
+A ColorScheme has `name` (left out when empty) and the twelve colours `dark1`, `light1`, `dark2`,
+`light2`, `accent1` to `accent6`, `hyperlink`, `followedHyperlink`, each `"#RRGGBB"`. All twelve are written. A colour
 left out when read takes Kition's default colour for that slot.
 
 A FontScheme has `name` (left out when empty), `major` (headings) and `minor` (body). Each is a
-FontSet: `latin`, `ea` (East Asian), `cs` (complex script), each left out when empty, and
-`scripts`, an array of `{script, typeface}` (an ISO 15924 tag such as `Arab`).
+FontSet: the font families `latin`, `eastAsian` and `complexScript`, each left out when empty, and
+`scripts`, an array of `{script, fontFamily}` (an ISO 15924 tag such as `Arab`).
 
 A FormatScheme has `name`, `fills`, `lines`, `effects` and `bgFills`, each left out when empty.
 `fills`, `lines` and `effects` hold the subtle, moderate and intense entries (style index 1 to 3);
-`bgFills` holds the background fills (index 1001 to 1003). They are painted in `phClr`.
+`bgFills` holds the background fills (index 1001 to 1003). They are painted in the slot
+`placeholder`.
 
 ```json
-{"name":"Kition","colors":{"name":"Kition","dk1":"#000000","lt1":"#FFFFFF","dk2":"#1E2B3C","lt2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hlink":"#2E6FD8","folHlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","ea":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","typeface":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"phClr"}}],"lines":[{"color":{"theme":"phClr"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dk1","name":"windowText","last":"#000000"}]}
+{"name":"Kition","colors":{"name":"Kition","dark1":"#000000","light1":"#FFFFFF","dark2":"#1E2B3C","light2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hyperlink":"#2E6FD8","followedHyperlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dark1","name":"windowText","last":"#000000"}]}
 ```
 
 #### 10.5.2 Colour map
 
 The colour map says which scheme colour each mapped slot stands for. It is written as the entries
-that differ from the default map. The default map is `bg1` to `lt1`, `tx1` to `dk1`, `bg2` to
-`lt2`, `tx2` to `dk2`, and every other slot (`accent1` to `accent6`, `hlink`, `folHlink`) to
-itself. A key that is not one of those twelve slots is refused.
+that differ from the default map. The default map is `background1` to `light1`, `text1` to
+`dark1`, `background2` to `light2`, `text2` to `dark2`, and every other slot (`accent1` to
+`accent6`, `hyperlink`, `followedHyperlink`) to itself. A key that is not one of those twelve slots is refused.
 
 ```json
 {}
-{"bg1":"dk1","tx1":"lt1","bg2":"dk2","tx2":"lt2"}
+{"background1":"dark1","text1":"light1","background2":"dark2","text2":"light2"}
 ```
 
 #### 10.5.3 Shape style
@@ -679,11 +709,11 @@ A shape's references into its theme (`p:style`, `wps:style`, `xdr:style`).
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `lineRef`, `fillRef`, `effectRef` | `{idx, color}` | An entry of the style matrix (`idx` 0 for none, 1 to 3, or 1001 to 1003 for background fills), painted with `color` as its `phClr`. |
+| `lineRef`, `fillRef`, `effectRef` | `{idx, color}` | An entry of the style matrix (`idx` 0 for none, 1 to 3, or 1001 to 1003 for background fills), painted with `color` as its slot `placeholder`. |
 | `fontRef` | `{idx, color?}` | The theme font of the shape's text (`major`, `minor` or `none`) and its colour. |
 
 ```json
-{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"lt1"}}}
+{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}
 ```
 
 ### 10.6 Frame and geometry
@@ -691,17 +721,18 @@ A shape's references into its theme (`p:style`, `wps:style`, `xdr:style`).
 #### 10.6.1 Frame (`office.Xfrm`)
 
 The frame is `kition_office_core::Xfrm`, the same type the drawing description uses. A kit keeps
-its own placement (Doc's floats, Sheet's cell anchors, Slide's placeholders) beside it.
+its own placement (Doc's floats, Sheet's cell anchors, Slide's placeholders) beside it. A member
+it does not name (DrawingML's `w`, `rot`) is refused.
 
 | Member | Unit | Default | Meaning |
 | --- | --- | --- | --- |
 | `x`, `y` | points | 0 | The offset. |
-| `w`, `h` | points | 0 | The size. |
-| `rot` | degrees, clockwise | 0, left out | The rotation about the centre. |
+| `width`, `height` | points | 0 | The size. |
+| `rotation` | degrees, clockwise | 0, left out | The rotation about the centre. |
 | `flipH`, `flipV` | boolean | `false`, left out | Mirrored about the centre. |
 
 ```json
-{"x":0.5,"y":0.0,"w":10.0,"h":20.0,"rot":30.0,"flipH":true,"flipV":true}
+{"x":0.5,"y":0.0,"width":10.0,"height":20.0,"rotation":30.0,"flipH":true,"flipV":true}
 ```
 
 #### 10.6.2 Geometry (`office.Geom`)
@@ -714,7 +745,7 @@ member.
 | Preset | `preset` (a DrawingML preset shape name), `adjust` (an object of values by guide name; always written, `{}` when empty) | A preset outline. A guide not given takes the preset's default. A value is in the guide's own units, as DrawingML's `a:gd` `val` gives it. |
 | Custom | `paths` (array of paths), `source` (string, left out) | Custom paths. `source` is the file's `a:custGeom`, written back while `paths` are still what it evaluates to. |
 
-A path is `{w, h, d, filled, stroked, shade?}`: its coordinate space `w` by `h`, stretched over
+A path is `{width, height, d, filled, stroked, shade?}`: its coordinate space `width` by `height`, stretched over
 the shape; SVG path data `d` (`M`, `L`, `C`, `Q`, `Z`, absolute); whether it is filled and
 stroked; and how a filled path shades the shape's fill (`lighten`, `lightenLess`, `darken`,
 `darkenLess`; left out for the fill as it is).
@@ -722,7 +753,7 @@ stroked; and how a filled path shades the shape's fill (`lighten`, `lightenLess`
 ```json
 {"preset":"rect","adjust":{}}
 {"preset":"roundRect","adjust":{"adj":16667.0}}
-{"paths":[{"w":100.0,"h":50.0,"d":"M 0 0 L 100 0 L 50 50 Z","filled":true,"stroked":true},{"w":100.0,"h":50.0,"d":"M 0 0 L 100 50","filled":true,"stroked":false,"shade":"darkenLess"}],"source":"<a:custGeom/>"}
+{"paths":[{"width":100.0,"height":50.0,"d":"M 0 0 L 100 0 L 50 50 Z","filled":true,"stroked":true},{"width":100.0,"height":50.0,"d":"M 0 0 L 100 50","filled":true,"stroked":false,"shade":"darkenLess"}],"source":"<a:custGeom/>"}
 ```
 
 ### 10.7 Pictures (`office.Picture`)
@@ -743,29 +774,29 @@ it is.
 | `duotone` | `[Color, Color]` | | left out | Recoloured between a dark and a light colour. |
 | `clearColor` | `"#RRGGBB"` | | left out | The colour made transparent. |
 | `sharpen` | number | -1 to 1 | 0 | Soften (negative) or sharpen. |
-| `alpha` | number | fraction | 1 | The picture's opacity. |
+| `opacity` | number | fraction | 1 | The picture's opacity. |
 
 A picture's mode is tagged by `kind`:
 
 | `kind` | Members |
 | --- | --- |
 | `stretch` | `fillRect` (`[l, t, r, b]` insets, fractions; default `[0,0,0,0]`, the whole box) |
-| `tile` | `tx`, `ty` (offset, points, default 0), `sx`, `sy` (scale, fraction, default 1), `flip` (`none`, `x`, `y`, `xy`; default `none`), `align` (rectangle point, default `tl`) |
+| `tile` | `tx`, `ty` (offset, points, default 0), `sx`, `sy` (scale, fraction, default 1), `flip` (`none`, `horizontal`, `vertical`, `both`; default `none`), `align` (rectangle point, default `topLeft`) |
 
 A KeptRel is a relationship that kept XML names: `id` (`rId3`), `relType` (the full URI),
 `media` (the target, by the kit's media id) and `rels` (the target's own relationships, left out
 when empty).
 
 ```json
-{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"tx1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"alpha":0.75}
+{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"text1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"opacity":0.75}
 {"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}
-{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"y","align":"br"}
+{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"vertical","align":"bottomRight"}
 ```
 
 ### 10.8 Text (`office.TextBody`)
 
 The text of a shape or a text box (`a:txBody`), written as `KitDrawing` writes `text` (DR8, DR26):
-`paragraphs`, `anchor`, `insets`, `wrap`, `autofit`, `warp`, then the other members. Every frame
+`paragraphs`, `verticalAlign`, `insets`, `wrap`, `autofit`, `warp`, then the other members. Every frame
 member is optional: one left out is inherited (from the placeholder, the master, the kit's
 default), and `drawing.describe` gives its resolved value. A word processor's text box keeps its
 story in the document's own paragraphs and uses the frame members only.
@@ -773,14 +804,14 @@ story in the document's own paragraphs and uses the frame members only.
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `paragraphs` | array of Paragraph | | `[]`, always written | The paragraphs. |
-| `anchor` | `top`, `middle`, `bottom`, `justified`, `distributed` | | inherited | Where the text sits up and down. |
+| `verticalAlign` | `top`, `center`, `bottom`, `justified`, `distributed` | | inherited | Where the text sits up and down. |
 | `insets` | `[l, t, r, b]`, or an object of the sides set (`left`, `top`, `right`, `bottom`) | points | inherited | The margins inside the box. |
 | `wrap` | boolean | | inherited | Lines wrap at the box's width. |
 | `autofit` | `none`, `shrink`, `resize` | | inherited | The text shrinks to the box, or the box takes the text's size. |
-| `fontScale`, `lineReduction` | number | fraction | 1, 0 | A shrink's size scale and line spacing reduction as last laid out. Only with `shrink`. |
+| `fontScale`, `lineReduction` | number | fraction | 1, 0 | A shrink's font size scale and line spacing reduction as last laid out. Only with `shrink`. |
 | `warp` | `{preset, adjust}` | `adjust`: guide values | none | A preset text warp (DR26). |
-| `anchorCenter` | boolean | | inherited | The text block is centred left to right. |
-| `direction` | `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eaVertical`, `mongolianVertical` | | inherited | The way lines run (`vert`, `vert270`, `wordArtVert`, `wordArtVertRtl`, `eaVert`, `mongolianVert`). |
+| `horizontalCenter` | boolean | | inherited | The text block is centred left to right. |
+| `direction` | `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eastAsianVertical`, `mongolianVertical` | | inherited | The way lines run. |
 | `rotation` | number | degrees | inherited | Turns the text in its box. |
 | `upright` | boolean | | inherited | The text stays upright when the shape turns. |
 | `columns`, `columnSpacing`, `rtlColumns` | integer, number, boolean | `columnSpacing`: points | inherited | Columns of text. |
@@ -794,15 +825,15 @@ empty paragraph types with). Its properties, each inherited when left out:
 
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `align` | `left`, `center`, `right`, `justify`, `justLow`, `distributed` | | Alignment (DR8 names the first four). |
+| `align` | `left`, `center`, `right`, `justify`, `justifyLow`, `distributed` | | Alignment (DR8 names the first four). |
 | `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
 | `lineSpacing`, `spaceBefore`, `spaceAfter` | `{"kind": "lines", "value"}` or `{"kind": "points", "value"}` | lines (1 is single) or points | Spacing. |
 | `bullet` | tagged by `kind`: `none`, `char` (`char`), `autoNum` (`scheme`, `startAt`, default 1), `picture` (`media`) | | The bullet. |
-| `bulletFont`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's size | Left out: the text's. |
+| `bulletFontFamily`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's font size | Left out: the text's. |
 | `tabs` | array of `{pos, align}` (`left` default, `center`, `right`, `decimal`) | `pos`: points | Tab stops; `[]` clears inherited ones. |
 | `defaultTab` | number | points | The distance between default stops. |
 | `rtl` | boolean | | Right to left. |
-| `fontAlign` | `auto`, `t`, `ctr`, `base`, `b` | | How characters of different sizes line up. |
+| `fontAlign` | `auto`, `top`, `center`, `baseline`, `bottom` | | How characters of different sizes line up. |
 | `eastAsianLineBreak`, `latinLineBreak`, `hangingPunct` | boolean | | Line breaking rules. |
 
 A Run has `text` (always written), `kind` (left out for text; `break`, a line break with empty
@@ -812,19 +843,19 @@ members (`office.RunProps`), each inherited when left out:
 
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `font`, `fontEa`, `fontCs`, `fontSym` | string | | The Latin, East Asian, complex script and symbol typefaces; a theme font is `+mj-lt`, `+mn-lt`. |
-| `size` | number | points (on the 1/100 point grid) | The size. |
+| `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript`, `fontFamilySymbol` | string | | The Latin, East Asian, complex script and symbol font families; a theme font is `+mj-lt`, `+mn-lt`. |
+| `fontSize` | number | points (on the 1/100 point grid) | The font size. |
 | `bold`, `italic` | boolean | | |
 | `underline` | boolean | | Underlined (`false` overrides an inherited underline). |
-| `underlineStyle` | `words`, `dbl`, `heavy`, `dotted`, `dottedHeavy`, `dash`, `dashHeavy`, `dashLong`, `dashLongHeavy`, `dotDash`, `dotDashHeavy`, `dotDotDash`, `dotDotDashHeavy`, `wavy`, `wavyHeavy`, `wavyDbl` | | A line other than a single one. Only with `"underline": true`. |
+| `underlineStyle` | `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash`, `dotDotDashThick`, `wavy`, `wavyThick`, `wavyDouble` | | A line other than a single one. Only with `"underline": true`. |
 | `underlineColor` | Color | | |
-| `strike` | `none`, `single`, `double` | | |
-| `baseline` | number | fraction of the size | 0.3 superscript, -0.25 subscript. |
+| `strikethrough` | `none`, `single`, `double` | | |
+| `baseline` | number | fraction of the font size | 0.3 superscript, -0.25 subscript. |
 | `caps` | `none`, `small`, `all` | | |
 | `spacing`, `kern` | number | points | Space between characters; kerning from this size up. |
 | `color` | Color | | The glyphs in one colour. |
 | `fill` | Fill | | The glyphs painted otherwise (a gradient, a picture, a pattern, none); never one colour. At most one of `color` and `fill`. |
-| `outline` | Line | | The glyphs' outline (DR28). |
+| `stroke` | Line | | The glyphs' outline (DR28). |
 | `highlight` | Color | | |
 | `link` | Hyperlink | | |
 | `lang`, `altLang` | BCP 47 tag | | The language, and the input language the file keeps. |
@@ -841,7 +872,7 @@ A ListStyle has `levels`, an object of the levels set by their number `"1"` to `
 (`a:defPPr`).
 
 ```json
-{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","size":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","size":18.0,"italic":true,"underline":true,"underlineStyle":"dbl","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"size":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"anchor":"middle","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eaVertical","columns":2,"columnSpacing":9.0}
+{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":"shrink","fontScale":0.9,"lineReduction":0.1,"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
 ```
 
 #### 10.8.1 Run marks
@@ -852,23 +883,23 @@ property as a mark under the member's name, with the member's value as written a
 does not grow (`expand: none`); every other mark grows after. The marks marked shared are the ones
 doc, sheet and slide all declare for their text, with these names and values. `RunMark::definition`
 gives a mark's definition for a schema (`KitModel` M4c, M31): `expand`, and `type` for a shared
-type, `unit` for a number and `values` for a word (`"size": {"expand": "after", "unit": "pt"}`).
+type, `unit` for a number and `values` for a word (`"fontSize": {"expand": "after", "unit": "pt"}`).
 
 | Mark | Value | Shared |
 | --- | --- | --- |
-| `font`, `fontEa`, `fontCs` | string | yes |
-| `fontSym` | string | |
-| `size` | number, points | yes |
+| `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript` | string | yes |
+| `fontFamilySymbol` | string | |
+| `fontSize` | number, points | yes |
 | `bold`, `italic`, `underline` | boolean | yes |
 | `underlineStyle` | word (above) | yes |
-| `underlineColor` | `office.Color` | |
-| `strike` | `none`, `single`, `double` | yes |
+| `underlineColor` | `kdm.Color` | |
+| `strikethrough` | `none`, `single`, `double` | yes |
 | `baseline` | number, fraction | yes |
 | `caps` | `none`, `small`, `all` | |
 | `spacing`, `kern` | number, points | |
-| `color`, `highlight` | `office.Color` | yes |
+| `color`, `highlight` | `kdm.Color` | yes |
 | `fill` | `office.Fill` | |
-| `outline` | `office.Line` | |
+| `stroke` | `office.Line` | |
 | `link` | `office.Hyperlink` (`expand: none`) | yes |
 | `lang` | string | yes |
 | `altLang` | string | |
@@ -894,7 +925,7 @@ same type. `drawing.describe` gives a chart whose data are references with the v
 | `gridlines` | boolean | | `false`, always written | The value axis has major gridlines. |
 | `xTitle`, `yTitle` | string | | none | The main axes' titles. |
 | `xAxis`, `yAxis` | `{min, max, major, numberFormat, hidden}` | | automatic | The main axes' scales (DR16a). |
-| `dataLabelPosition` | `bestFit`, `b`, `ctr`, `inBase`, `inEnd`, `l`, `outEnd`, `r`, `t` | | the type's | Where the data labels sit. |
+| `dataLabelPosition` | `bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top` | | the type's | Where the data labels sit. |
 | `labels` | LabelFormat | | empty | The rest of the chart's data label settings. |
 | `titleFormat`, `legendFormat` | ElementFormat | | empty | The title's and the legend's text and box. |
 | `legendDeleted` | array of integers | | `[]` | Legend entries deleted, by index. |
@@ -908,15 +939,15 @@ same type. `drawing.describe` gives a chart whose data are references with the v
 | `scatterStyle`, `radarStyle` | `marker`, `lineMarker`, `line`, `smooth`, `smoothMarker`, `none`; `standard`, `marker`, `filled` | | none | |
 | `ofPie`, `secondPieSize`, `splitType`, `splitPos` | `pie` or `bar`, fraction, `auto`, `cust`, `percent`, `pos`, `val`, number | | none | A pie of a pie or a bar of a pie. |
 | `blanksAs` | `gap`, `span`, `zero` | | none | How missing points are drawn. |
-| `threeD`, `view3d` | boolean, `{rotX, rotY, depth?}` | degrees, `depth` fraction | `false`, none | Drawn in 3-D, and its view. |
+| `threeD`, `view3d` | boolean, `{rotationX, rotationY, depth?}` | degrees, `depth` fraction | `false`, none | Drawn in 3-D, and its view. |
 | `categoryFormat` | string | | none | The number format of numeric categories. |
 | `text` | ChartText | | empty | Every text's defaults. |
-| `chartArea`, `plotArea` | `{fill?, line?, effects?, layout?}` | | empty | The areas' look; the plot area's layout. |
+| `chartArea`, `plotArea` | `{fill?, stroke?, effects?, layout?}` | | empty | The areas' look; the plot area's layout. |
 | `roundedCorners` | boolean | | `false` | |
 | `colorScheme` | ColorScheme (10.5.1) | | none | The colours a theme override gives the chart. |
 | `dropLines`, `hiLowLines`, `seriesLines` | Line | | none | |
-| `upDownBars` | `{gapWidth?, up?, down?, upLine?, downLine?}` | `gapWidth` fraction | none | A stock chart's up and down bars. |
-| `dataTable` | `{horizontal, vertical, outline, keys, line?, text?}` | | none | A data table under the plot area. |
+| `upDownBars` | `{gapWidth?, up?, down?, upStroke?, downStroke?}` | `gapWidth` fraction | none | A stock chart's up and down bars. |
+| `dataTable` | `{horizontal, vertical, outline, keys, stroke?, text?}` | | none | A data table under the plot area. |
 | `source`, `byRows` | `{"ref"}`, boolean | | none, `false` | The range a chart made from cells came from, and whether its series are its rows. |
 | `kept` | `{xml?, rels?}` | | empty | The chart part as read and the parts it names (style and colour parts, an embedded workbook, as KeptRels), written back only while the part still reads as the chart. An editor or an agent never reads it. |
 
@@ -935,20 +966,20 @@ A Series, with DR15 and DR16a to DR16c's members first:
 | `fill` | Fill | none | Painted otherwise; never one colour. |
 | `kind` | a DR15 type | none | Its own type in a combination. |
 | `lineWidth` | number, points | none | Its line's or outline's width. |
-| `line` | Line without `width` | none | The rest of its pen. |
+| `stroke` | Line without `width` | none | The rest of its pen. |
 | `marker` | `chart::MARKERS` name | none | The marker symbol. |
-| `markerSize`, `markerFill`, `markerLine`, `markerEffects` | points, Fill, Line, Effects | none | The marker's look. |
+| `markerSize`, `markerFill`, `markerStroke`, `markerEffects` | points, Fill, Line, Effects | none | The marker's look. |
 | `smooth` | boolean | `false` | |
-| `trendline` | Trendline | none | `{kind, order?, period?, forward?, backward?}` (DR16b), with `intercept`, `name` and `line`. |
+| `trendline` | Trendline | none | `{kind, order?, period?, forward?, backward?}` (DR16b), with `intercept`, `name` and `stroke`. |
 | `moreTrendlines` | array of Trendline | `[]` | Trendlines after the first. |
-| `errorBars`, `xErrorBars` | ErrorBars | none | Along the values; along X. `{kind, value?}` (DR16b, `kind` also `cust`), with `barType` (`both` default, `plus`, `minus`), `noEndCap`, `line`, and `plus`, `minus` (as `values`) for `cust`. |
+| `errorBars`, `xErrorBars` | ErrorBars | none | Along the values; along X. `{kind, value?}` (DR16b, `kind` also `cust`), with `barType` (`both` default, `plus`, `minus`), `noEndCap`, `stroke`, and `plus`, `minus` (as `values`) for `cust`. |
 | `moreErrorBars`, `moreXErrorBars` | array of ErrorBars | `[]` | The sets after the first along the values and along X (a part may give several `c:errBars` in one direction), in the part's order; empty while `errorBars` or `xErrorBars` is none. Not described; their `cust` references resolve like the others. |
 | `secondary` | boolean | `false` | On the secondary value axis. |
 | `axes` | array of axis ids | `[]` | The axes it is plotted against. |
 | `index` | integer | none | Its place in the automatic colour sequence (`c:idx`). |
 | `effects` | Effects | empty | |
 | `labels` | DataLabels | none | Its data labels. |
-| `points` | array of DataPoint | `[]` | Points with their own look: `{index, fill?, line?, effects?, marker?, markerSize?, markerFill?, markerLine?, markerEffects?, explosion?, invertIfNegative?}`. |
+| `points` | array of DataPoint | `[]` | Points with their own look: `{index, fill?, stroke?, effects?, marker?, markerSize?, markerFill?, markerStroke?, markerEffects?, explosion?, invertIfNegative?}`. |
 | `explosion` | number, fraction of the radius | 0 | Pie slices pulled out. |
 | `invertIfNegative` | boolean | `false` | |
 | `numberFormat` | string | none | The values' number format. |
@@ -956,21 +987,21 @@ A Series, with DR15 and DR16a to DR16c's members first:
 
 DataLabels are `value` (boolean), `position` (as `dataLabelPosition`) and a LabelFormat's members.
 A LabelFormat has `category`, `series`, `percent`, `bubbleSize`, `legendKey` (booleans: what the
-labels show), `numberFormat`, `separator`, `text` (ChartText), `fill`, `line`, `layout`, `deleted`
+labels show), `numberFormat`, `separator`, `text` (ChartText), `fill`, `stroke`, `layout`, `deleted`
 (point indexes) and `points` (each `{index, ...DataLabels}`). A ChartText is run properties
-(10.8) with `rotation` (degrees) and `vertical`. An ElementFormat is `{text, fill, line, effects,
-layout, overlay}`. A ManualLayout is `{inner, x, y, w, h, xEdge, yEdge}`, fractions of the
-chart's size.
+(10.8) with `rotation` (degrees) and `vertical`. An ElementFormat is `{text, fill, stroke, effects,
+layout, overlay}`. A ManualLayout is `{inner, x, y, width, height, xEdge, yEdge}`, fractions of
+the chart's size.
 
 An Axis has `id`, `kind` (`category`, `value`, `date`, `series`) and `position` (`bottom`,
 `left`, `right`, `top`), always written, then `hidden`, `reversed`, `min`, `max`, `major`,
 `minor`, `logBase`, `numberFormat`, `majorTick` and `minorTick` (`none`, `in`, `out`, `cross`),
-`labelPosition` (`nextTo`, `low`, `high`, `none`), `line`, `majorGridlines`, `minorGridlines`,
+`labelPosition` (`nextTo`, `low`, `high`, `none`), `stroke`, `majorGridlines`, `minorGridlines`,
 `text`, `title`, `titleFormat`, `crossAxis` (the id it crosses), `crosses` (`autoZero`, `min`,
 `max`), `crossesAt`, `crossBetween` (`between`, `midCat`), `labelSkip` and `labelOffset`
 (fraction).
 
 ```json
-{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}
+{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outsideEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}
 {"kind":"line","title":"Revenue","categories":[],"series":[{"name":{"ref":"Sheet1!$B$1"},"values":{"ref":"Sheet1!$B$2:$B$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"marker":"circle","smooth":true,"trendline":{"kind":"linear","forward":1.0}},{"name":{"ref":"Sheet1!$C$1"},"values":{"ref":"Sheet1!$C$2:$C$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"kind":"column","secondary":true}],"legend":"right","dataLabels":false,"gridlines":true,"source":{"ref":"Sheet1!$A$1:$C$5"}}
 ```

@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::color::Color;
 use super::{is_false, is_one, is_true, is_zero, one, yes};
+use kition_kdm::color::Color;
 
 /// A shape's effects. Every member is optional; a translucent effect has its opacity in its
 /// colour's `alpha`.
@@ -120,8 +120,8 @@ pub struct Reflection {
     pub kx: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub ky: f64,
-    /// The point the reflection is scaled from (default `bl`).
-    #[serde(skip_serializing_if = "RectAlign::is_bl")]
+    /// The point the reflection is scaled from (default `bottomLeft`).
+    #[serde(skip_serializing_if = "RectAlign::is_bottom_left")]
     pub align: RectAlign,
     /// Whether the reflection turns with the shape (default false).
     #[serde(skip_serializing_if = "is_false")]
@@ -143,7 +143,7 @@ impl Default for Reflection {
             fade_angle: 90.0,
             kx: 0.0,
             ky: 0.0,
-            align: RectAlign::Bl,
+            align: RectAlign::BottomLeft,
             rotate_with_shape: false,
         }
     }
@@ -157,25 +157,72 @@ fn is_ninety(v: &f64) -> bool {
     *v == 90.0
 }
 
-/// A point of a rectangle (DrawingML `ST_RectAlignment`): its corners, the middles of its
-/// edges, and its centre (`ctr`).
+/// A point of a rectangle: its corners, the middles of its edges, and its centre (the nine-grid
+/// words).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RectAlign {
     #[default]
-    Tl,
-    T,
-    Tr,
-    L,
-    Ctr,
-    R,
-    Bl,
-    B,
-    Br,
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
 }
 
 impl RectAlign {
-    fn is_bl(&self) -> bool {
-        *self == RectAlign::Bl
+    pub const ALL: [RectAlign; 9] = [
+        RectAlign::TopLeft,
+        RectAlign::Top,
+        RectAlign::TopRight,
+        RectAlign::Left,
+        RectAlign::Center,
+        RectAlign::Right,
+        RectAlign::BottomLeft,
+        RectAlign::Bottom,
+        RectAlign::BottomRight,
+    ];
+
+    pub(crate) fn is_bottom_left(&self) -> bool {
+        *self == RectAlign::BottomLeft
+    }
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            RectAlign::TopLeft => "topLeft",
+            RectAlign::Top => "top",
+            RectAlign::TopRight => "topRight",
+            RectAlign::Left => "left",
+            RectAlign::Center => "center",
+            RectAlign::Right => "right",
+            RectAlign::BottomLeft => "bottomLeft",
+            RectAlign::Bottom => "bottom",
+            RectAlign::BottomRight => "bottomRight",
+        }
+    }
+
+    /// Its DrawingML name (`ST_RectAlignment`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            RectAlign::TopLeft => "tl",
+            RectAlign::Top => "t",
+            RectAlign::TopRight => "tr",
+            RectAlign::Left => "l",
+            RectAlign::Center => "ctr",
+            RectAlign::Right => "r",
+            RectAlign::BottomLeft => "bl",
+            RectAlign::Bottom => "b",
+            RectAlign::BottomRight => "br",
+        }
+    }
+
+    /// The point a DrawingML `algn` names.
+    pub fn from_ooxml(name: &str) -> Option<RectAlign> {
+        RectAlign::ALL.into_iter().find(|a| a.ooxml() == name)
     }
 }

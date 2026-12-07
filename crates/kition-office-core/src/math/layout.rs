@@ -19,7 +19,7 @@ use super::{
     Arg, BrkBin, BrkBinSub, ColJc, FracKind, LimLoc, MAX_DEPTH, MClass, MNode, MRun, MScr, MSty, MathProps, ScriptKind, is_integral, math_alnum,
     parse_linear,
 };
-use crate::model::Rgb;
+use kition_kdm::color::Rgb;
 
 /// What equation layout needs from a kit's fonts. Font units are the face's own (see
 /// [`MathFonts::upem`]); bounds are y up.

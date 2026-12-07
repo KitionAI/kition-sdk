@@ -11,6 +11,8 @@ use kition_kdm::conformance::{SharedTypes, shared_types_document};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use kition_kdm::color::Color;
+
 use super::*;
 
 /// Where the definitions are published, from the repository's root.
@@ -24,7 +26,7 @@ fn shared() -> &'static SharedTypes {
 
 /// The definition each stored type has, by the type's Rust name.
 const DEFINED: &[(&str, &str)] = &[
-    ("Color", "office.Color"),
+    ("Color", "kdm.Color"),
     ("Fill", "office.Fill"),
     ("Gradient", "office.Gradient"),
     ("PatternFill", "office.Fill.Pattern"),
@@ -156,7 +158,14 @@ fn values_the_types_refuse_fail_their_definitions() {
         r#"{"auto":true,"alpha":0.5}"#,
         r#"{"auto":true,"mods":[["lumMod",0.5]]}"#,
         r##"{"auto":true,"rgb":"#000000"}"##,
-        r#"{"theme":"dark1"}"#,
+        r#"{"theme":"dk1"}"#,
+        r#"{"theme":"lt1"}"#,
+        r#"{"theme":"phClr"}"#,
+        r#"{"preset":"red","theme":"accent1"}"#,
+        r#"{"cmyk":[0,0,0,2]}"#,
+        r#"{"spot":"Ink"}"#,
+        r#"{"index":0}"#,
+        r#"{"byLayer":true,"alpha":0.5}"#,
         r#"null"#,
         r##"{"rgb":"#000000","alpha":1.5}"##,
         r##"{"rgb":"#000000","alpha":-0.1}"##,
@@ -186,10 +195,21 @@ fn values_the_types_refuse_fail_their_definitions() {
         r#"{"fill":{"none":true}}"#,
         r#"{"dash":"wavy"}"#,
         r#"{"cap":"rnd"}"#,
+        r#"{"dash":"sysDot"}"#,
+        r#"{"dash":"lgDash"}"#,
+        r#"{"penAlign":"ctr"}"#,
+        r#"{"head":{"kind":"arrow","width":"lg"}}"#,
     ] {
         refused::<Line>(bad);
     }
-    for bad in [r#"{"dk1":"lt1"}"#, r#"{"phClr":"lt1"}"#, r#"{"bg1":"accent9"}"#, r#"{"bg1":null}"#] {
+    for bad in [
+        r#"{"dark1":"light1"}"#,
+        r#"{"placeholder":"light1"}"#,
+        r#"{"background1":"accent9"}"#,
+        r#"{"background1":null}"#,
+        r#"{"bg1":"dk1"}"#,
+        r#"{"background1":"dk1"}"#,
+    ] {
         refused::<ColorMap>(bad);
     }
     for bad in [
@@ -202,14 +222,15 @@ fn values_the_types_refuse_fail_their_definitions() {
     }
     refused::<PictureMode>(r#"{"kind":"Tile"}"#);
     for bad in [
-        r#"{"series":[{"lineWidth":1.0,"line":{"width":2.0}}]}"#,
-        r#"{"series":[{"line":{"width":2.0}}]}"#,
+        r#"{"series":[{"lineWidth":1.0,"stroke":{"width":2.0}}]}"#,
+        r#"{"series":[{"stroke":{"width":2.0}}]}"#,
         r##"{"series":[{"fill":{"color":{"rgb":"#000000"}}}]}"##,
         r##"{"series":[{"color":{"rgb":"#000000"},"fill":{"none":true}}]}"##,
         r#"{"series":[{"values":{"ref":"A1:A3","cached":[1]}}]}"#,
         r#"{"series":[{"values":["a"]}]}"#,
         r#"{"series":[{"name":3}]}"#,
         r#"{"dataLabelPosition":"middle"}"#,
+        r#"{"dataLabelPosition":"outEnd"}"#,
         r#"{"legend":"b"}"#,
         r#"{"kind":"columnClustered"}"#,
         r#"{"axes":[{"id":1,"position":"b"}]}"#,
@@ -219,12 +240,13 @@ fn values_the_types_refuse_fail_their_definitions() {
         refused::<Chart>(bad);
     }
     for bad in [
-        r#"{"underline":true,"underlineStyle":"sng"}"#,
+        r#"{"underline":true,"underlineStyle":"single"}"#,
         r#"{"underline":true,"underlineStyle":"none"}"#,
-        r#"{"underline":"dbl"}"#,
+        r#"{"underline":true,"underlineStyle":"dbl"}"#,
+        r#"{"underline":"double"}"#,
         r##"{"color":{"rgb":"#000000"},"fill":{"none":true}}"##,
         r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
-        r#"{"strike":true}"#,
+        r#"{"strikethrough":true}"#,
         r#"{"caps":"smallCaps"}"#,
         r#"{"link":{"url":"https://kition.ai"}}"#,
     ] {
@@ -239,7 +261,8 @@ fn values_the_types_refuse_fail_their_definitions() {
         r#"{"paragraphs":[],"fontScale":0.9}"#,
         r#"{"paragraphs":[],"autofit":"resize","lineReduction":0.1}"#,
         r#"{"paragraphs":[],"insets":{"inside":2}}"#,
-        r#"{"paragraphs":[],"anchor":"ctr"}"#,
+        r#"{"paragraphs":[],"verticalAlign":"ctr"}"#,
+        r#"{"paragraphs":[],"verticalAlign":"middle"}"#,
         r#"{"paragraphs":[],"autofit":"shape"}"#,
         r#"{"paragraphs":[],"listStyle":{"levels":{"10":{}}}}"#,
         r#"{"paragraphs":[{"lineSpacing":{"kind":"pct","v":1.0},"runs":[]}]}"#,
@@ -254,15 +277,15 @@ fn values_the_types_refuse_fail_their_definitions() {
 fn rules_the_definitions_do_not_state() {
     for (bad, rule) in [
         (r##"{"rgb":"#000000","mods":[["hue",360.0]]}"##, "`hue` excludes 360: limits are inclusive"),
-        (r#"{"underlineStyle":"dbl"}"#, "`underlineStyle` goes with `\"underline\": true`"),
-        (r#"{"underline":false,"underlineStyle":"dbl"}"#, "`underlineStyle` goes with `\"underline\": true`"),
+        (r#"{"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
+        (r#"{"underline":false,"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
         (r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#, "insets with every side set are an array"),
         (r#"{"paragraphs":[],"insets":{}}"#, "insets with no side set are left out"),
     ] {
         let value: Value = serde_json::from_str(bad).unwrap();
         let (refused_by_serde, name) = match value.get("paragraphs") {
             Some(_) => (serde_json::from_str::<TextBody>(bad).is_err(), "office.TextBody"),
-            None if value.get("rgb").is_some() => (serde_json::from_str::<Color>(bad).is_err(), "office.Color"),
+            None if value.get("rgb").is_some() => (serde_json::from_str::<Color>(bad).is_err(), "kdm.Color"),
             None => (serde_json::from_str::<RunProps>(bad).is_err(), "office.RunProps"),
         };
         assert!(refused_by_serde, "{bad}");

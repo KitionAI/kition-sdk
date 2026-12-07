@@ -91,16 +91,17 @@ fn split_number(t: &str) -> Option<(f64, &str)> {
 }
 
 /// A shape's placement on its slide (or in its group's child space): offset, extent, rotation
-/// (degrees clockwise) and flips. Rotation and flips are about the centre.
+/// (degrees clockwise) and flips. Rotation and flips are about the centre. A member this type
+/// does not name (a file format's `w`, `rot`) is refused, not ignored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Xfrm {
     pub x: f64,
     pub y: f64,
-    pub w: f64,
-    pub h: f64,
+    pub width: f64,
+    pub height: f64,
     #[serde(skip_serializing_if = "is_zero")]
-    pub rot: f64,
+    pub rotation: f64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub flip_h: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -112,64 +113,65 @@ fn is_zero(v: &f64) -> bool {
 }
 
 impl Xfrm {
-    pub fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
-        Xfrm { x, y, w, h, ..Default::default() }
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Xfrm { x, y, width, height, ..Default::default() }
     }
     pub fn rect(&self) -> Rect {
-        Rect::new(self.x, self.y, self.x + self.w, self.y + self.h)
+        Rect::new(self.x, self.y, self.x + self.width, self.y + self.height)
     }
     pub fn center(&self) -> Point {
-        Point::new(self.x + self.w / 2.0, self.y + self.h / 2.0)
+        Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
     }
-    /// Local shape space (0..w, 0..h) → parent space, applying flips and rotation about the centre.
+    /// Local shape space (0..width, 0..height) → parent space, applying flips and rotation about the centre.
     pub fn affine(&self) -> Affine {
-        let c = Vec2::new(self.w / 2.0, self.h / 2.0);
+        let c = Vec2::new(self.width / 2.0, self.height / 2.0);
         let sx = if self.flip_h { -1.0 } else { 1.0 };
         let sy = if self.flip_v { -1.0 } else { 1.0 };
         Affine::translate(Vec2::new(self.x, self.y) + c)
-            * Affine::rotate(self.rot.to_radians())
+            * Affine::rotate(self.rotation.to_radians())
             * Affine::scale_non_uniform(sx, sy)
             * Affine::translate(-c)
     }
     /// Axis-aligned bounds of the rotated box in parent space.
     pub fn bounds(&self) -> Rect {
         let a = self.affine();
-        let pts = [Point::new(0.0, 0.0), Point::new(self.w, 0.0), Point::new(self.w, self.h), Point::new(0.0, self.h)].map(|p| a * p);
+        let pts =
+            [Point::new(0.0, 0.0), Point::new(self.width, 0.0), Point::new(self.width, self.height), Point::new(0.0, self.height)].map(|p| a * p);
         let mut r = Rect::from_points(pts[0], pts[1]);
         r = r.union_pt(pts[2]).union_pt(pts[3]);
         r
     }
     /// True when no dimension is NaN/inf.
     pub fn is_finite(&self) -> bool {
-        [self.x, self.y, self.w, self.h, self.rot].iter().all(|v| v.is_finite())
+        [self.x, self.y, self.width, self.height, self.rotation].iter().all(|v| v.is_finite())
     }
     /// Rotation normalised to 0..360.
     pub fn rot_norm(&self) -> f64 {
-        let r = self.rot % 360.0;
+        let r = self.rotation % 360.0;
         if r < 0.0 { r + 360.0 } else { r }
     }
 }
 
 /// Maps a group's child coordinate space (`ch_off`, `ch_ext`) onto the group's own box.
 pub fn group_child_affine(group: &Xfrm, ch: Rect) -> Affine {
-    let sx = if ch.width().abs() > 1e-9 { group.w / ch.width() } else { 1.0 };
-    let sy = if ch.height().abs() > 1e-9 { group.h / ch.height() } else { 1.0 };
+    let sx = if ch.width().abs() > 1e-9 { group.width / ch.width() } else { 1.0 };
+    let sy = if ch.height().abs() > 1e-9 { group.height / ch.height() } else { 1.0 };
     group.affine() * Affine::scale_non_uniform(sx, sy) * Affine::translate(-ch.origin().to_vec2())
 }
 
-/// A group child's box in the group's own, unscaled space (`0..group.w`, `0..group.h`), as
+/// A group child's box in the group's own, unscaled space (`0..group.width`, `0..group.height`), as
 /// PowerPoint draws it: the child's centre and size follow the group's scale from its child space
 /// (`ch`) to its box, but line widths, text and effects do not, so the child is drawn at the size
 /// it shows. A child turned near 90° or 270° takes the scale of the other axis for its size.
 pub fn group_child_xfrm(group: &Xfrm, ch: Rect, c: &Xfrm) -> Xfrm {
-    let sx = if ch.width().abs() > 1e-9 { (group.w / ch.width()).abs() } else { 1.0 };
-    let sy = if ch.height().abs() > 1e-9 { (group.h / ch.height()).abs() } else { 1.0 };
+    let sx = if ch.width().abs() > 1e-9 { (group.width / ch.width()).abs() } else { 1.0 };
+    let sy = if ch.height().abs() > 1e-9 { (group.height / ch.height()).abs() } else { 1.0 };
     let r = c.rot_norm();
     let turned = (45.0..135.0).contains(&r) || (225.0..315.0).contains(&r);
-    let (w, h) = if turned { (c.w * sy, c.h * sx) } else { (c.w * sx, c.h * sy) };
-    let cx = (c.x + c.w / 2.0 - ch.x0) * sx;
-    let cy = (c.y + c.h / 2.0 - ch.y0) * sy;
-    Xfrm { x: cx - w / 2.0, y: cy - h / 2.0, w, h, ..*c }
+    let (w, h) = if turned { (c.width * sy, c.height * sx) } else { (c.width * sx, c.height * sy) };
+    let cx = (c.x + c.width / 2.0 - ch.x0) * sx;
+    let cy = (c.y + c.height / 2.0 - ch.y0) * sy;
+    Xfrm { x: cx - w / 2.0, y: cy - h / 2.0, width: w, height: h, ..*c }
 }
 
 /// Distance from `p` to the segment `a`–`b`.
@@ -251,7 +253,7 @@ mod tests {
 
     #[test]
     fn xfrm_affine_rotation_about_center() {
-        let x = Xfrm { x: 10.0, y: 20.0, w: 100.0, h: 50.0, rot: 90.0, ..Default::default() };
+        let x = Xfrm { x: 10.0, y: 20.0, width: 100.0, height: 50.0, rotation: 90.0, ..Default::default() };
         let c = x.affine() * Point::new(50.0, 25.0);
         assert!((c.x - 60.0).abs() < 1e-9 && (c.y - 45.0).abs() < 1e-9);
         let b = x.bounds();
@@ -260,7 +262,7 @@ mod tests {
 
     #[test]
     fn flips_mirror_local_space() {
-        let x = Xfrm { x: 0.0, y: 0.0, w: 100.0, h: 50.0, flip_h: true, ..Default::default() };
+        let x = Xfrm { x: 0.0, y: 0.0, width: 100.0, height: 50.0, flip_h: true, ..Default::default() };
         let p = x.affine() * Point::new(0.0, 0.0);
         assert!((p.x - 100.0).abs() < 1e-9 && p.y.abs() < 1e-9);
     }
@@ -279,16 +281,16 @@ mod tests {
         let ch = Rect::new(10.0, 10.0, 110.0, 60.0);
         let c = Xfrm::new(60.0, 35.0, 50.0, 25.0);
         let m = group_child_xfrm(&g, ch, &c);
-        assert_eq!((m.x, m.y, m.w, m.h), (100.0, 50.0, 100.0, 50.0));
+        assert_eq!((m.x, m.y, m.width, m.height), (100.0, 50.0, 100.0, 50.0));
         // Same place as the scaled child box.
         let a = group_child_affine(&g, ch) * c.center();
         let b = g.affine() * m.center();
         assert!((a - b).hypot() < 1e-9);
         // Turned a quarter: the other axis' scale sizes it.
-        let t = group_child_xfrm(&g, ch, &Xfrm { rot: 90.0, ..c });
-        assert_eq!((t.w, t.h, t.rot), (100.0, 50.0, 90.0));
-        let t = group_child_xfrm(&Xfrm::new(0.0, 0.0, 300.0, 50.0), ch, &Xfrm { rot: 90.0, ..c });
-        assert_eq!((t.w, t.h), (50.0, 75.0));
+        let t = group_child_xfrm(&g, ch, &Xfrm { rotation: 90.0, ..c });
+        assert_eq!((t.width, t.height, t.rotation), (100.0, 50.0, 90.0));
+        let t = group_child_xfrm(&Xfrm::new(0.0, 0.0, 300.0, 50.0), ch, &Xfrm { rotation: 90.0, ..c });
+        assert_eq!((t.width, t.height), (50.0, 75.0));
     }
 
     #[test]

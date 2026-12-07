@@ -9,9 +9,9 @@ use std::collections::HashMap;
 
 use crate::drawingml::{color, opacity, over_white};
 use crate::kurbo::{Affine, BezPath, PathEl, Point, Vec2};
-use crate::model::Rgb;
 use crate::preset::FillMode;
 use crate::xml::Xml;
+use kition_kdm::color::Rgb;
 
 /// Something a diagram draws, in points from its top-left corner.
 #[derive(Clone, Debug, PartialEq)]

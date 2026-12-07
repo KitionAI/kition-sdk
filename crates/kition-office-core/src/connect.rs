@@ -55,13 +55,21 @@ pub fn nearest(a: &[Point], b: &[Point]) -> Option<(usize, usize)> {
 
 /// The frame of a line from `p0` to `p1`: their bounds, flipped so its start is at `p0`.
 pub fn line_frame(p0: Point, p1: Point) -> Xfrm {
-    Xfrm { x: p0.x.min(p1.x), y: p0.y.min(p1.y), w: (p1.x - p0.x).abs(), h: (p1.y - p0.y).abs(), rot: 0.0, flip_h: p1.x < p0.x, flip_v: p1.y < p0.y }
+    Xfrm {
+        x: p0.x.min(p1.x),
+        y: p0.y.min(p1.y),
+        width: (p1.x - p0.x).abs(),
+        height: (p1.y - p0.y).abs(),
+        rotation: 0.0,
+        flip_h: p1.x < p0.x,
+        flip_v: p1.y < p0.y,
+    }
 }
 
 /// Where a line's start and end are (its frame's diagonal, flips included).
 pub fn line_ends(f: &Xfrm) -> (Point, Point) {
     let a = f.affine();
-    (a * Point::new(0.0, 0.0), a * Point::new(f.w, f.h))
+    (a * Point::new(0.0, 0.0), a * Point::new(f.width, f.height))
 }
 
 /// The new frame of connector `c` (glued as `conn`) among `objects`: each glued end at its
@@ -343,7 +351,7 @@ mod tests {
         assert_eq!(q1, sites(&moved)[j]);
         // Ends pointing left and up flip the frame.
         let back = line_frame(Point::new(100.0, 100.0), Point::new(0.0, 0.0));
-        assert!(back.flip_h && back.flip_v && back.w == 100.0);
+        assert!(back.flip_h && back.flip_v && back.width == 100.0);
         // A free connector stays.
         assert!(reroute(&connector, &Connection::default(), &[a]).is_none());
     }

@@ -119,8 +119,9 @@
         "rad",
         "sixtyThousandthDeg"
       ],
-      "direction2d": "clockwise",
-      "direction3d": "rightHand"
+      "direction2d": "xTowardsY",
+      "direction3d": "rightHand",
+      "note": "positive from the x axis towards the y axis: clockwise on a y-down canvas (OOXML, SVG, CSS, screens), anticlockwise on a y-up one (cad, PDF user space); section 3.2"
     },
     "ratio": {
       "use": "ratio",
@@ -137,11 +138,14 @@
       "banned": [
         "s",
         "seconds"
-      ]
+      ],
+      "filmMotionType": "kdm.Tick",
+      "maxTicks": 9007199254740992
     },
     "color": {
-      "use": "office.Color",
+      "use": "kdm.Color",
       "banned": [
+        "\"#RRGGBB\" string",
         "[r, g, b]",
         "0-1 RGB fractions",
         "integer RGB"
@@ -227,7 +231,7 @@
         "transparency",
         "alpha"
       ],
-      "context": "alpha is a valid member of a colour"
+      "context": "alpha is a valid member of a colour; a flag for an alpha channel is alphaChannel"
     },
     {
       "concept": "text in a shape",
@@ -235,7 +239,8 @@
       "value": "office.TextBody",
       "banned": [
         "body"
-      ]
+      ],
+      "context": "body is banned only as the text of a shape; a comment's body (kdm Comment.body) and the placeholder role body stay"
     },
     {
       "concept": "effects",
@@ -321,7 +326,7 @@
     {
       "concept": "colour",
       "name": "color",
-      "value": "office.Color",
+      "value": "kdm.Color",
       "banned": [
         "colour"
       ]
@@ -419,6 +424,28 @@
       "name": "anchor",
       "value": "kdm.CommentAnchor",
       "banned": []
+    },
+    {
+      "concept": "origin of a scale or a transform",
+      "name": "origin",
+      "values": [
+        "topLeft",
+        "top",
+        "topRight",
+        "left",
+        "center",
+        "right",
+        "bottomLeft",
+        "bottom",
+        "bottomRight"
+      ],
+      "banned": [
+        "pivot"
+      ],
+      "review": [
+        "anchor"
+      ],
+      "context": "anchor is the comment place; pivot is banned in 2-D"
     }
   ],
   "enumAbbreviations": {
@@ -461,10 +488,23 @@
     "underline": {
       "sng": "single",
       "dbl": "double",
-      "heavy": "thick"
+      "heavy": "thick",
+      "wavyDbl": "wavyDouble",
+      "dottedHeavy": "dottedThick"
     },
     "verticalAlign": {
       "middle": "center"
+    },
+    "themeSlot": {
+      "lt1": "light1",
+      "lt2": "light2",
+      "dk1": "dark1",
+      "dk2": "dark2"
+    },
+    "presetColorPrefix": {
+      "lt": "light",
+      "dk": "dark",
+      "med": "medium"
     }
   },
   "abbreviationTokens": {
@@ -481,5 +521,8 @@
     "pct": "percent",
     "rt": "right",
     "lt": "left"
+  },
+  "exceptions": {
+    "presetShapeNames": "OOXML preset shape names (rtTriangle, snip1Rect, flowChartProcess, ...) keep their names (section 5)"
   }
 }

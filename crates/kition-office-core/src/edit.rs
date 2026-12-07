@@ -31,13 +31,13 @@ pub struct Mods {
 /// The 8 resize handles (NW, N, NE, E, SE, S, SW, W) and the rotation handle of a frame.
 pub fn box_handles(x: &Xfrm) -> ([Point; 8], Point) {
     let a = x.affine();
-    let (w, h) = (x.w, x.h);
+    let (w, h) = (x.width, x.height);
     let local = [(0.0, 0.0), (w / 2.0, 0.0), (w, 0.0), (w, h / 2.0), (w, h), (w / 2.0, h), (0.0, h), (0.0, h / 2.0)];
     let pts = local.map(|(px, py)| a * Point::new(px, py));
     // The rotation handle sits above the top edge, in the object's rotated frame.
     let up = if x.flip_v { 1.0 } else { -1.0 };
     let rot = Affine::translate(Vec2::new(x.x + w / 2.0, x.y + h / 2.0))
-        * Affine::rotate(x.rot.to_radians())
+        * Affine::rotate(x.rotation.to_radians())
         * Point::new(0.0, up * (h / 2.0 + ROTATE_OFFSET));
     (pts, rot)
 }
@@ -62,7 +62,7 @@ pub fn hit_handle(frame: &Xfrm, p: Point, tol: f64, rotate: bool) -> Option<Hand
 /// The built outline of an object's geometry at its frame's size (object-local space). Unknown
 /// presets and custom paths that do not parse fall back to the frame's rectangle.
 pub fn outline(o: &DrawingObject) -> crate::preset::Geometry {
-    let (w, h) = (o.frame.w.max(0.0), o.frame.h.max(0.0));
+    let (w, h) = (o.frame.width.max(0.0), o.frame.height.max(0.0));
     let built = match &o.geometry {
         Geometry::Preset { preset, .. } => crate::preset::build(preset, w, h, &o.geometry.adjust_values()),
         Geometry::Custom { paths } => crate::display::custom_geometry(paths, w, h),
@@ -82,7 +82,7 @@ pub fn hit_object(o: &DrawingObject, p: Point, tol: f64) -> bool {
         return false;
     }
     let local = o.frame.affine().inverse() * p;
-    let in_frame = local.x >= -tol && local.y >= -tol && local.x <= o.frame.w + tol && local.y <= o.frame.h + tol;
+    let in_frame = local.x >= -tol && local.y >= -tol && local.x <= o.frame.width + tol && local.y <= o.frame.height + tol;
     if !in_frame {
         return false;
     }
@@ -105,9 +105,9 @@ pub fn hit_topmost(objects: &[DrawingObject], p: Point, tol: f64) -> Option<&Dra
 /// `from_center` grows both sides; dragging past the opposite edge flips.
 pub fn resize_box(o: &Xfrm, h: u8, d: Vec2, keep_aspect: bool, from_center: bool) -> Xfrm {
     // Work in the shape's rotated frame.
-    let rot = Affine::rotate(-o.rot.to_radians());
+    let rot = Affine::rotate(-o.rotation.to_radians());
     let ld = rot * Point::new(d.x, d.y);
-    let (mut l, mut t, mut r, mut b) = (0.0, 0.0, o.w, o.h);
+    let (mut l, mut t, mut r, mut b) = (0.0, 0.0, o.width, o.height);
     let (sx, sy) = (if o.flip_h { -1.0 } else { 1.0 }, if o.flip_v { -1.0 } else { 1.0 });
     let (dx, dy) = (ld.x * sx, ld.y * sy);
     match h {
@@ -145,14 +145,14 @@ pub fn resize_box(o: &Xfrm, h: u8, d: Vec2, keep_aspect: bool, from_center: bool
             _ => 0.0,
         };
         l = -gw;
-        r = o.w + gw;
+        r = o.width + gw;
         t = -gh;
-        b = o.h + gh;
+        b = o.height + gh;
     }
     let mut w = r - l;
     let mut hh = b - t;
-    if keep_aspect && o.w > 1e-9 && o.h > 1e-9 && !matches!(h, 1 | 3 | 5 | 7) {
-        let ar = o.w / o.h;
+    if keep_aspect && o.width > 1e-9 && o.height > 1e-9 && !matches!(h, 1 | 3 | 5 | 7) {
+        let ar = o.width / o.height;
         if (w / ar).abs() > hh.abs() {
             hh = w.abs() / ar * hh.signum().max(if hh == 0.0 { 1.0 } else { hh.signum() });
         } else {
@@ -169,7 +169,7 @@ pub fn resize_box(o: &Xfrm, h: u8, d: Vec2, keep_aspect: bool, from_center: bool
             b = t + hh;
         }
         if from_center {
-            let (cx, cy) = (o.w / 2.0, o.h / 2.0);
+            let (cx, cy) = (o.width / 2.0, o.height / 2.0);
             l = cx - w / 2.0;
             r = cx + w / 2.0;
             t = cy - hh / 2.0;
@@ -188,9 +188,9 @@ pub fn resize_box(o: &Xfrm, h: u8, d: Vec2, keep_aspect: bool, from_center: bool
     }
     let (nw, nh) = (r - l, b - t);
     // New centre in the parent space: old centre + rotated offset of the local centre change.
-    let local_c = Point::new((l + r) / 2.0 * sx + if sx < 0.0 { o.w } else { 0.0 }, (t + b) / 2.0 * sy + if sy < 0.0 { o.h } else { 0.0 });
-    let c = o.affine() * Point::new(if o.flip_h { o.w - local_c.x } else { local_c.x }, if o.flip_v { o.h - local_c.y } else { local_c.y });
-    Xfrm { x: c.x - nw / 2.0, y: c.y - nh / 2.0, w: nw, h: nh, rot: o.rot, flip_h: fh, flip_v: fv }
+    let local_c = Point::new((l + r) / 2.0 * sx + if sx < 0.0 { o.width } else { 0.0 }, (t + b) / 2.0 * sy + if sy < 0.0 { o.height } else { 0.0 });
+    let c = o.affine() * Point::new(if o.flip_h { o.width - local_c.x } else { local_c.x }, if o.flip_v { o.height - local_c.y } else { local_c.y });
+    Xfrm { x: c.x - nw / 2.0, y: c.y - nh / 2.0, width: nw, height: nh, rotation: o.rotation, flip_h: fh, flip_v: fv }
 }
 
 /// A rotation of `origs` by `delta` degrees: each object turns, and with several objects their
@@ -198,17 +198,17 @@ pub fn resize_box(o: &Xfrm, h: u8, d: Vec2, keep_aspect: bool, from_center: bool
 pub fn rotate_frames(origs: &[(String, Xfrm)], center: Point, delta: f64, snap: bool) -> Vec<(String, Xfrm)> {
     let mut delta = delta;
     if snap && let Some((_, first)) = origs.first() {
-        delta = ((first.rot + delta) / 15.0).round() * 15.0 - first.rot;
+        delta = ((first.rotation + delta) / 15.0).round() * 15.0 - first.rotation;
     }
     origs
         .iter()
         .map(|(id, o)| {
             let mut n = *o;
-            n.rot = (o.rot + delta).rem_euclid(360.0);
+            n.rotation = (o.rotation + delta).rem_euclid(360.0);
             if origs.len() > 1 {
                 let c = Affine::translate(center.to_vec2()) * Affine::rotate(delta.to_radians()) * Affine::translate(-center.to_vec2()) * o.center();
-                n.x = c.x - o.w / 2.0;
-                n.y = c.y - o.h / 2.0;
+                n.x = c.x - o.width / 2.0;
+                n.y = c.y - o.height / 2.0;
             }
             (id.clone(), n)
         })
@@ -219,7 +219,7 @@ pub fn rotate_frames(origs: &[(String, Xfrm)], center: Point, delta: f64, snap: 
 /// index and where it is, in the frame's space. None for custom geometry.
 pub fn adjust_handles(frame: &Xfrm, geometry: &Geometry) -> Vec<(usize, Point)> {
     let Geometry::Preset { preset, .. } = geometry else { return Vec::new() };
-    let Some(g) = crate::preset::build(preset, frame.w.max(0.0), frame.h.max(0.0), &geometry.adjust_values()) else { return Vec::new() };
+    let Some(g) = crate::preset::build(preset, frame.width.max(0.0), frame.height.max(0.0), &geometry.adjust_values()) else { return Vec::new() };
     let a = frame.affine();
     g.handles.iter().map(|h| (h.index, a * h.pos)).collect()
 }
@@ -354,7 +354,7 @@ impl Gesture {
             }
             Gesture::Adjust { id, frame, geometry, index, current } => {
                 let Geometry::Preset { preset, .. } = &*geometry else { return Preview { frames: Vec::new() } };
-                let built = crate::preset::build(preset, frame.w.max(0.0), frame.h.max(0.0), &geometry.adjust_values());
+                let built = crate::preset::build(preset, frame.width.max(0.0), frame.height.max(0.0), &geometry.adjust_values());
                 let Some(handle) = built.as_ref().and_then(|g| g.handles.iter().find(|h| h.index == *index)) else {
                     return Preview { frames: Vec::new() };
                 };
@@ -443,7 +443,7 @@ mod tests {
 
         // A preset with several values names each one; a rotated frame moves its handles.
         let arrow = Geometry::preset("rightArrow");
-        let turned = Xfrm { rot: 90.0, ..frame };
+        let turned = Xfrm { rotation: 90.0, ..frame };
         assert_eq!(adjust_handles(&turned, &arrow).len(), 2);
         assert_eq!(
             with_adjust(&arrow, 1, 30_000.0),
@@ -469,7 +469,7 @@ mod tests {
         let objects = vec![ellipse("a", 0.0, 0.0), ellipse("b", 20.0, 0.0)];
         assert_eq!(hit_topmost(&objects, Point::new(60.0, 25.0), 1.0).map(|o| o.id.as_str()), Some("b"));
         let mut tall = DrawingObject { geometry: Geometry::preset("rect"), ..ellipse("t", 0.0, 0.0) };
-        tall.frame.rot = 90.0;
+        tall.frame.rotation = 90.0;
         // Turned about its centre (50, 25), the 100×50 box spans x 25..75, y -25..75.
         assert!(hit_object(&tall, Point::new(50.0, 70.0), 0.5));
         assert!(!hit_object(&tall, Point::new(90.0, 25.0), 0.5));
@@ -490,19 +490,19 @@ mod tests {
     fn resizing_keeps_the_opposite_corner_and_flips_past_it() {
         let o = Xfrm::new(10.0, 10.0, 100.0, 50.0);
         let n = resize_box(&o, 4, Vec2::new(20.0, 10.0), false, false);
-        assert_eq!((n.x, n.y, n.w, n.h), (10.0, 10.0, 120.0, 60.0));
+        assert_eq!((n.x, n.y, n.width, n.height), (10.0, 10.0, 120.0, 60.0));
         let flipped = resize_box(&o, 3, Vec2::new(-150.0, 0.0), false, false);
-        assert!(flipped.flip_h && (flipped.w - 50.0).abs() < 1e-9 && (flipped.x - -40.0).abs() < 1e-9);
+        assert!(flipped.flip_h && (flipped.width - 50.0).abs() < 1e-9 && (flipped.x - -40.0).abs() < 1e-9);
         let aspect = resize_box(&o, 4, Vec2::new(100.0, 0.0), true, false);
-        assert!((aspect.w / aspect.h - 2.0).abs() < 1e-9);
+        assert!((aspect.width / aspect.height - 2.0).abs() < 1e-9);
         let centred = resize_box(&o, 3, Vec2::new(10.0, 0.0), false, true);
-        assert_eq!((centred.x, centred.w), (0.0, 120.0));
+        assert_eq!((centred.x, centred.width), (0.0, 120.0));
     }
 
     #[test]
     fn a_rotated_resize_keeps_the_opposite_corner_in_place() {
         let mut o = Xfrm::new(0.0, 0.0, 100.0, 50.0);
-        o.rot = 30.0;
+        o.rotation = 30.0;
         let anchor = o.affine() * Point::new(0.0, 0.0);
         let n = resize_box(&o, 4, Vec2::new(17.0, 23.0), false, false);
         let after = n.affine() * Point::new(0.0, 0.0);
@@ -530,12 +530,12 @@ mod tests {
     fn rotation_snaps_and_turns_a_group_about_its_centre() {
         let origs = vec![("1".to_string(), Xfrm::new(0.0, 0.0, 10.0, 10.0)), ("2".to_string(), Xfrm::new(20.0, 0.0, 10.0, 10.0))];
         let turned = rotate_frames(&origs, Point::new(15.0, 5.0), 92.0, true);
-        assert_eq!(turned[0].1.rot, 90.0);
+        assert_eq!(turned[0].1.rotation, 90.0);
         // Object 2's centre (25, 5) turns 90° about (15, 5) to (15, 15).
         assert!((turned[1].1.center() - Point::new(15.0, 15.0)).hypot() < 1e-9);
         let mut g = Gesture::rotating(vec![origs[0].clone()], &origs[0].1, Point::new(5.0, -20.0));
         let p = g.drag(Point::new(30.0, 5.0), Mods::default(), 3.0, None);
-        assert!((p.frames[0].1.rot - 90.0).abs() < 1e-9);
+        assert!((p.frames[0].1.rotation - 90.0).abs() < 1e-9);
     }
 
     #[test]
