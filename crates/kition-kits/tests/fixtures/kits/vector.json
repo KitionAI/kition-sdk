@@ -15,7 +15,7 @@
   ],
   "id": "kit.vector",
   "name": "Vector",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -32,21 +32,36 @@
       "extensions": [
         "kvector"
       ],
-      "mime": "application/vnd.kition.vector+json",
+      "mime": "application/vnd.kition.vector+zip",
+      "role": "edit"
+    },
+    {
+      "id": "svg",
+      "extensions": [
+        "svg"
+      ],
+      "mime": "image/svg+xml",
       "role": "edit"
     },
     {
       "id": "vector-import",
       "extensions": [
-        "svg",
         "ai",
         "eps"
       ],
-      "mime": "image/svg+xml",
       "role": "view"
     }
   ],
   "creates": [
+    {
+      "id": "vector",
+      "extension": "svg",
+      "baseName": "Untitled vector",
+      "size": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
     {
       "id": "vector",
       "extension": "kvector",
@@ -178,7 +193,7 @@
     },
     "describe": {
       "noun": "vector drawing",
-      "fileTypes": ".kvector",
+      "fileTypes": "SVG or .kvector",
       "reports": "its artboards, layers, objects, and selection",
       "covers": "shapes, paths, paint, type, alignment, effects, artboards, and more",
       "queries": "`rectangle`, `align`, or `stroke`",

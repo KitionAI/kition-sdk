@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -117,7 +117,9 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveReceive"
     ],
     "capabilities": [
       "document-text"
@@ -129,6 +131,11 @@
         "color: string"
       ],
       "returns": "void"
+    },
+    "collaborationScene": {
+      "params": [],
+      "returns": "string",
+      "description": "Durable object ids, containment and page-local geometry for collaboration."
     },
     "leaseScope": {
       "params": [
@@ -143,11 +150,9 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "overlay",
-      "binary"
-    ],
     "leases": [
+      "object",
+      "page",
       "*"
     ],
     "serverValidation": false

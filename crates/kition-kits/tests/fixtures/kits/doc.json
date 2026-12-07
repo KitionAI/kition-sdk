@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.doc",
   "name": "Doc",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -17,6 +17,14 @@
     "editorState": ["/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/findSeed", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
   },
   "formats": [
+    {
+      "id": "kdoc",
+      "extensions": [
+        "kdoc"
+      ],
+      "mime": "application/vnd.kition.doc+zip",
+      "role": "edit"
+    },
     {
       "id": "docx",
       "extensions": [
@@ -36,6 +44,15 @@
     {
       "id": "doc",
       "extension": "docx",
+      "baseName": "Untitled doc",
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    },
+    {
+      "id": "doc",
+      "extension": "kdoc",
       "baseName": "Untitled doc",
       "size": {
         "width": 612,

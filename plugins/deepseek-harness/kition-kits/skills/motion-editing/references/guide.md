@@ -297,6 +297,12 @@ nothing with a glow or a shadow. Each of these takes one step:
   lists the right ones. Effects start at their defaults: Gaussian Blur, Fast Box Blur,
   Directional Blur, Sharpen and Noise start at 0, where they change nothing, so give the amount
   (`{"Blurriness": 30}`, `{"Blur Length": 40}`).
+- **Files an effect reads.** A file setting (Apply Color LUT's `lut`, the OCIO effects'
+  `configFile` and `file`, Lumetri Color's LUTs) takes the file's text, which the project then
+  keeps as its own copy (`{"lut": {"text": "LUT_3D_SIZE 2\n…", "name": "look.cube"}}`), or a file
+  of the workspace by its path relative to the project
+  (`{"kind": "media", "target": {"path": "luts/look.cube"}}`), or `null` for none. Reading a
+  setting answers the copy's reference (`{"asset": "kition-asset:…", "mime", "name"}`) or the link.
 - **Gradient shapes.** [`layer.newShape`](/kits/motion/commands/layer.newShape/)
   `{kind: "rounded", size: [640, 360], position: [960, 540], fillGradient: ["#6366f1", "#a855f7"],
   fillAngle: 90}`: the stops spread evenly, and the angle is in degrees (0 runs left to right, 90
@@ -711,6 +717,16 @@ to that same field refuses `changed`, so an absolute value cannot silently erase
   `at` (or setting its `time`) also the layer's start and stretch, through which a comp time is
   converted to the layer time it is stored in; by `index` alone neither. `layer.addMarker` holds
   that layer's markers, marker lock and stretch, and its start time. None depends on the stack.
+- **Comments** (`comment.add`, `reply`, `edit`, `resolve`, `move`, `delete`) write only comment
+  threads, never the project, and are not part of undo: Undo never takes one back. A thread is
+  anchored to layers of one composition (`anchor.ids`, layer ids) or a point of a composition
+  (`anchor.page`, `anchor.point` in composition pixels), at a time (`anchor.time`, seconds).
+  `comment.add` and `comment.move` hold that the anchor's layers are there; a reply that the
+  thread is there; `resolve` its `resolved`; an edit the thread's comments and the comment's author
+  and text (only its author changes it); deleting one comment holds it whole, deleting the thread
+  the thread whole. A comment is written as the caller. `comment.list` reads them, with `comp`,
+  `layer`, `time` and `at` (where each shows in the open composition now), and `orphaned` when its
+  layers or its composition are gone.
 
 Object parameters also hold their resolved names, including nested key and pick-whip layer
 references. Reparenting with compensation holds the transforms of the old and new parent chains;

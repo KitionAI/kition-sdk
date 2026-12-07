@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.photo",
   "name": "Photo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "common": "1.0",
@@ -30,6 +30,14 @@
   },
   "formats": [
     {
+      "id": "photo",
+      "extensions": [
+        "kphoto"
+      ],
+      "mime": "application/vnd.kition.photo+zip",
+      "role": "edit"
+    },
+    {
       "id": "psd",
       "extensions": [
         "psd",
@@ -37,20 +45,21 @@
       ],
       "mime": "image/vnd.adobe.photoshop",
       "role": "edit"
-    },
-    {
-      "id": "photo",
-      "extensions": [
-        "kphoto"
-      ],
-      "mime": "application/vnd.kition.photo+zip",
-      "role": "edit"
     }
   ],
   "creates": [
     {
       "id": "photo",
       "extension": "psd",
+      "baseName": "Untitled photo",
+      "size": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "id": "photo",
+      "extension": "kphoto",
       "baseName": "Untitled photo",
       "size": {
         "width": 1920,
@@ -82,6 +91,7 @@
   ],
   "capabilities": [
     "selection-outline",
+    "lent-files",
     "kdm"
   ],
   "extras": {
@@ -228,9 +238,20 @@
       "object:{objectId}",
       "order:{objectId}:layers",
       "order:{objectId}:frames",
+      "state:{objectId}:global_light",
+      "state:{objectId}:work_path",
+      "state:{objectId}:clipping_path",
+      "state:{objectId}:measurement",
+      "state:{objectId}:text_styles",
+      "state:{objectId}:slices",
+      "state:{objectId}:guides",
+      "thread:{objectId}",
       "*"
     ],
-    "serverValidation": false
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "model": {
     "schema": "crates/kdm/kdm-model/model/schema.json",

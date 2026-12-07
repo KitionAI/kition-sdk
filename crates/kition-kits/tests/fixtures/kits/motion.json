@@ -15,7 +15,7 @@
   "level": "basic",
   "id": "kit.motion",
   "name": "Motion",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -32,7 +32,7 @@
       "extensions": [
         "kmotion"
       ],
-      "mime": "application/vnd.kition.motion+json",
+      "mime": "application/vnd.kition.motion+zip",
       "role": "edit"
     }
   ],
@@ -137,9 +137,7 @@
       "Layer",
       "Effect",
       "Animation",
-      "View",
-      "Window",
-      "Help"
+      "View"
     ],
     "layout": "timeline",
     "keys": [
@@ -196,7 +194,11 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept"
     ]
   },
   "model": {
@@ -204,8 +206,18 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "leases": ["composition", "layer", "property", "item"],
-    "serverValidation": false
+    "leases": ["composition", "layer", "property", "item", "thread:{objectId}"],
+    "serverValidation": false,
+    "comments": {
+      "commands": [
+        "comment.add",
+        "comment.reply",
+        "comment.edit",
+        "comment.resolve",
+        "comment.move",
+        "comment.delete"
+      ]
+    }
   },
   "objectModel": {
     "namespace": "Motion"

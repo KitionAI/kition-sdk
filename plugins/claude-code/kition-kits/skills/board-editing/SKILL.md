@@ -78,23 +78,23 @@ file. Without `pages` it writes the page an editor shows, which is not yours to 
   arrowheads and the label's place: try anchors and route types there, then run `connector.add`
   or `connector.bind` with the one whose route crosses no node.
 - **Sticky notes, flow-chart nodes and mind-map nodes are shapes** with a `shapeStyle`: `sticky`,
-  `flow-node`, `mind-node`. There is no element kind `sticky`.
+  `flowNode`, `mindNode`. There is no element kind `sticky`.
 - A shape belongs to a frame through `parent` (the frame's id). Moving the frame moves it.
 - A `line` shape runs along its box's longer side, through its middle: give it a tall box for a
   vertical line; `rotation` turns it. A freehand `stroke` takes `dashStyle` as shapes do.
 - A shape's `shapeType` is one of 44, in four groups (`shape.previews` lists them with a picture
-  of each). Basic: `rectangle`, `ellipse`, `triangle`, `right-triangle`, `diamond`, `pentagon`,
+  of each). Basic: `rectangle`, `ellipse`, `triangle`, `rightTriangle`, `diamond`, `pentagon`,
   `hexagon`, `octagon`, `trapezoid`, `parallelogram`, `pill`, `cross`, `star`, `cloud`, `heart`,
-  `callout`. Arrows: `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`, `arrow-left-right`,
-  `arrow-up-down`, `chevron`. Marks: `x-box`, `check-box`, `check`, `line`, `brace-left`,
-  `brace-right`, `actor`.
+  `callout`. Arrows: `arrowLeft`, `arrowRight`, `arrowUp`, `arrowDown`, `arrowLeftRight`,
+  `arrowUpDown`, `chevron`. Marks: `xBox`, `checkBox`, `check`, `line`, `braceLeft`,
+  `braceRight`, `actor`.
 - **Flow charts** use the standard symbols: `rectangle` for a step, `diamond` for a decision, `pill`
   for start and end, `parallelogram` for input or output. The flowchart group adds `document` (a
-  step that makes or reads a document; `multi-document` for several), `cylinder` (a data store or
-  database), `predefined-process` (a step defined elsewhere, such as another chart),
-  `manual-input` (data a person types in), `manual-operation` (a step a person does by hand),
-  `delay` (a wait), `display` (what is shown on a screen), `off-page` (the flow goes on on another
-  page), `stored-data`, `internal-storage`, `summing-junction` and `or-junction` (flows that meet),
+  step that makes or reads a document; `multiDocument` for several), `cylinder` (a data store or
+  database), `predefinedProcess` (a step defined elsewhere, such as another chart),
+  `manualInput` (data a person types in), `manualOperation` (a step a person does by hand),
+  `delay` (a wait), `display` (what is shown on a screen), `offPage` (the flow goes on on another
+  page), `storedData`, `internalStorage`, `summingJunction` and `orJunction` (flows that meet),
   and `note` (a comment beside a step). An `actor` names who does a step. A label goes in the part
   of the shape its outline leaves free (above a callout's tail, under a cylinder's top).
 - Text is plain unless marked: [`text.mark`](/kits/board/commands/text.mark/) makes a range bold or
@@ -191,6 +191,8 @@ selection or viewport. The agent must name the page explicitly where required.
 | `edit.paste` | The destination page; without `at`, each payload ref naming an element of this board (a live source on the page offsets the copies); each connector end bound to an element outside the payload, by its box and rotation. With `at`, source refs are not read or held: deletion of the copied source can merge with a paste at the explicit position. |
 | Create, template, stroke, card, image, `diagram.add`, `diagram.import` | Destination existence, a referenced parent's kind, key uniqueness where used; content geometry for default placement (a diagram without `at`). A diagram's node keys and edges, and an imported text, are its own data, not objects of the board. |
 | `layout.apply` | Every box it may lay out, whole; the containers above each (kind, parent, lock, place and size: a group or a locked frame keeps it where it is, a frame grows); every connector bound to one, whole; the board's structure (which connectors join which boxes). Without `ids`, the page's element list too. |
+| `comment.add`, `comment.move` | That the anchor's elements (all on one page) and its page are there; nothing else of them. `comment.move` also holds the thread's `anchor`. A comment command writes only comment threads (`comment.list` reads them, with `page` where each shows now and `orphaned` when its elements are gone). |
+| `comment.reply`, `comment.resolve`, `comment.edit`, `comment.delete` | The thread: that it is there (a reply), its `resolved`, or its comment list; an edit the comment's author and text (only its author changes it); deleting one comment holds it whole, deleting the thread the thread whole. A comment is written as the caller. |
 | `edit.undo`, `edit.redo` | Nothing: the step undone or redone is the caller's own; another writer's later change of the same object is not checked. The pinned kition-sdk cannot say which objects a scope's next step touches (`waiting_for_sdk_…` in `bindings/wasm/tests/undo_premises.rs`). In the headless file path an agent's history does not outlive its call. |
 
 A command refuses (`locked`) when it would write a locked element, and then writes nothing:
@@ -478,7 +480,7 @@ lists the frame `Sprint` (`01a18a90-…e169c1`, at 0,0, 640 × 320) holding flow
 
 ```json
 board_run {"path": "plan.kboard", "steps": [
-  {"command": "element.add", "params": {"elements": [{"kind": "shape", "shapeStyle": "flow-node",
+  {"command": "element.add", "params": {"elements": [{"kind": "shape", "shapeStyle": "flowNode",
     "parent": "01a18a90-f63d-74f3-bebb-52aee9e169c1", "position": [780, 120], "size": [160, 80], "text": "Ship"}]}}
 ]}
 board_check {"path": "plan.kboard"}
@@ -503,7 +505,7 @@ The check then finds nothing wrong.
 ```json
 board_create {"path": "ideas.kboard"}
 board_run {"path": "ideas.kboard", "steps": [
-  {"command": "element.add", "params": {"elements": [{"kind": "shape", "shapeStyle": "mind-node", "position": [0, 0], "text": "Launch"}]}}
+  {"command": "element.add", "params": {"elements": [{"kind": "shape", "shapeStyle": "mindNode", "position": [0, 0], "text": "Launch"}]}}
 ]}
 ```
 

@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.table",
   "name": "Table",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "distribution": "default",
   "capabilities": [
@@ -25,7 +25,7 @@
       "extensions": [
         "ktable"
       ],
-      "mime": "application/vnd.kition.table+sqlite3",
+      "mime": "application/vnd.kition.table+zip",
       "role": "edit"
     }
   ],
@@ -52,9 +52,6 @@
       "command": "file.export"
     }
   ],
-  "outline": {
-    "command": "file.outline"
-  },
   "extras": {
     "call": {
       "params": [
@@ -234,7 +231,9 @@
     ],
     "menus": [
       "File",
-      "Edit"
+      "Edit",
+      "Insert",
+      "View"
     ],
     "layout": "canvas",
     "brand": {

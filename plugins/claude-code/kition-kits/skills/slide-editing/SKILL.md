@@ -1,6 +1,6 @@
 ---
 name: slide-editing
-description: "Create, inspect, edit and check a slide file (.kslide and .pptx) with the Kition Slide kit's tools: slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more. Use when the user asks to make, read, change, review or fix .kslide and .pptx files in this project. Export or convert .pptx to PDF, PNG, JPG, or TXT."
+description: "Create, inspect, edit and check a slide file (.pptx and .kslide) with the Kition Slide kit's tools: slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more. Use when the user asks to make, read, change, review or fix .pptx and .kslide files in this project. Export or convert .pptx to PDF, PNG, JPG, or TXT."
 ---
 
 <!-- Generated from kition-slide agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -30,7 +30,7 @@ The kit's prefix is `slide`. Its tools are:
 | `slide_run` | Runs a list of command steps |
 | `slide_batch` | Runs one batch of object-model operations |
 | `slide_check` | What is wrong with the presentation, as diagnostics |
-| `slide_create` | Makes a new presentation: `.pptx` by default, `.kslide` when asked for by name |
+| `slide_create` | Makes a new presentation: `.pptx` by default, `.kslide` (Kition's own format) only when asked for by name |
 | `slide_export` | Writes the presentation to a new PDF, PNG, JPEG or `.txt` (outline) file |
 | `slide_draft_ready`, `slide_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
@@ -361,6 +361,11 @@ slide_batch {"path":"Review.pptx","basis":"<revision>","ops":[
 
 Formatting commands with `ids` format the whole text of those shapes; no text selection is needed.
 
+A `color` is `"#RRGGBB"`, a theme colour's name (`"accent1"`, `"tx1"`), or a colour as the slides
+store it: `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]], "alpha": 0.5}`.
+Transform amounts are fractions (0.75 is 75%, degrees for `hueOff`); opacity is `alpha`, 0 to 1.
+Lengths are points and angles degrees, in parameters and in what `inspect` answers alike.
+
 ## Comments
 
 A comment thread is on a slide, or on a shape of it, at a point. `comment.add {body, anchor}`
@@ -486,8 +491,9 @@ slide_check {"path": "Pitch.kslide"}
   shapes in one call, read their ids from `completed[].result`, then use them in the next call.
 - **Part of a text:** there is no text selection without the editor, so to give part of a text
   another look, put that part in its own shape.
-- **Run colours:** a run `fill` set through the object model's text marks is accepted but neither
-  drawn nor saved. Use [`format.color`](/kits/slide/commands/format.color/) `{ids}` on the shape.
+- **Run colours:** a run's `color` (or, for a gradient or a pattern, `fill`) set through the object
+  model's text marks is accepted but neither drawn nor saved. Use
+  [`format.color`](/kits/slide/commands/format.color/) `{ids}` on the shape.
 
 ## Checks
 

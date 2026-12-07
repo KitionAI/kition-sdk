@@ -1,6 +1,6 @@
 ---
 name: cad-editing
-description: "Create, inspect, edit and check a CAD drawing (.dxf) with the Kition CAD kit's tools: drawing, modifying, dimensions, layers, blocks, and the classic CAD commands; `command.runLine` runs any command-line entry. Use when the user asks to make, read, change, review or fix .dxf files in this project."
+description: "Create, inspect, edit and check a CAD drawing (.kcad, .dxf) with the Kition CAD kit's tools: drawing, modifying, dimensions, layers, blocks, and the classic CAD commands; `command.runLine` runs any command-line entry. Use when the user asks to make, read, change, review or fix .kcad, .dxf files in this project."
 ---
 
 <!-- Generated from kition-cad agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -21,6 +21,9 @@ command names (LINE, MOVE, ERASE, and aliases such as L) are what a person types
 line; `cad_run` takes ids only. An agent can
 draw and modify objects, add dimensions, work with layers and blocks, find objects by type, layer or
 window, and check the drawing database for damage, stray objects and hidden layers.
+
+A new drawing is a `.dxf` (`cad_create` with a `.dxf` path). Make a `.kcad`, the kit's own file, only
+when the person asks for it; it is also the format of Kition One.
 
 ## Tools
 
@@ -131,6 +134,8 @@ behaviour audit, not a proof for every parameter path.
 | `arrange.ungroup` | Victim group name/data and saved identity. Independent group order can change. |
 | `attribute.sync`, clipboard capture, `block.write` | Definitions or drawing payloads captured by the native operation. Some definition/reference projections remain conservative; WBLOCK also needs the host file broker. |
 | Constraints | Touched geometry, connected constraint values and transitive expression providers. A changed display setting can trigger the global solver; a display no-op preserves it. Removed exception and constraint handles are opaque membership data; adding an exception holds its live recipient because drawing repair prunes missing recipients. A single circle cannot infer a constraint. |
+| `comment.add`, `comment.move` | That the anchor's entities are there; nothing else of them. `comment.move` also holds the thread's `anchor`. A comment command writes only comment threads (`comment.list` reads them, with `space` and `at` where each shows now and `orphaned` when its entities are gone). Comments are not part of undo: Undo never takes one back. |
+| `comment.reply`, `comment.resolve`, `comment.edit`, `comment.delete` | The thread: that it is there (a reply), its `resolved`, or its comment list; an edit the comment's author and text (only its author changes it); deleting one comment holds it whole, deleting the thread the thread whole. A comment is written as the caller. |
 | Undo/redo | Drawing content conservatively. Outside rereads import colleague changes into the live replica and preserve scoped undo. Saved editor state can be restored into the reread document when its layout and selection still resolve. |
 
 A target-bearing command usually also accepts `pick: [x,y]` instead of its handle parameter,

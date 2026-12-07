@@ -65,6 +65,8 @@ The kit has no object model, so it has no `html_query` or `html_batch`, and it h
 | [`preview.click`](/kits/html/commands/preview.click/) | `{x, y}` | Clicks the preview at those pixels (runs the page's handlers; the source is unchanged) |
 | [`preview.advance`](/kits/html/commands/preview.advance/) | `{millis}` | Moves the preview's clock (timers, animations; the source is unchanged) |
 | [`edit.undo`](/kits/html/commands/edit.undo/), [`edit.redo`](/kits/html/commands/edit.redo/) | `{}` | Takes back or redoes your last source change |
+| [`comment.add`](/kits/html/commands/comment.add/) | `{anchor: {point: {x, y}}, body}` | Starts a comment thread at a point of the rendered page (CSS pixels, as `preview.click`); comments are kept with the page's history, never in the HTML file |
+| [`comment.list`](/kits/html/commands/comment.list/) | `{}` | The comment threads, with the ids `comment.reply`, `comment.resolve` and `comment.delete` take |
 
 ## Example 1: add a link under the date
 
@@ -87,8 +89,9 @@ html_check {"path": "poster.html"}
     "message": "The page asks for `images/poster.png`, which the kit cannot load, so it is missing."}]}
 ```
 
-The kit does not load linked files, even ones in the workspace, so replace the image with a drawn
-placeholder (or the picture as a `data:` URL):
+The kit you run does not load linked files, even ones in the workspace (only the editor's preview
+shows files beside the page), so replace the image with a drawn placeholder (or the picture as a
+`data:` URL):
 
 ```json
 html_run {"path": "poster.html", "steps": [{"command": "file.setSource", "params": {"source":
@@ -109,16 +112,39 @@ Define the value or replace `missingTitle` with the text (`"Spring concert 2026"
 send the whole source with [`file.setSource`](/kits/html/commands/file.setSource/), and check again:
 `{"diagnostics": []}`.
 
+## Example 3: show a picture the host keeps
+
+A picture a person added in another Kition document (a note, a board) is kept by the host and
+named by the SHA-256 of its bytes, `kition-asset:<64 lower-case hexadecimal characters>`. Name it
+the same way in the page, in `src`, `href` or a CSS `url()`:
+
+```json
+html_run {"path": "poster.html", "steps": [{"command": "file.setSource", "params": {"source":
+  "…<img src=\"kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Poster\" width=\"120\"></body></html>\n"}}]}
+html_check {"path": "poster.html"}
+→ {"diagnostics": [{"code": "html.resource-unavailable", "severity": "error",
+    "message": "The page asks for `kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08`, which the kit cannot load, so it is missing."}]}
+```
+
+The kit you run holds no asset, so it reports the reference; the person's editor draws the picture
+from the host's store. A picture that is a file of the workspace keeps its relative path
+(`images/poster.png`); never write a path or a web address as `kition-asset:`.
+
 ## Pitfalls
 
 - **The whole page:** [`file.setSource`](/kits/html/commands/file.setSource/) replaces the whole
   page, so always start from the source `html_inspect` gave you.
 - **Preview only:** [`preview.click`](/kits/html/commands/preview.click/) and
   [`preview.advance`](/kits/html/commands/preview.advance/) change only the preview, never the saved file.
-- **Linked files:** the preview loads no file but the page: not images, stylesheets or scripts it
+- **Linked files:** your preview loads no file but the page: not images, stylesheets or scripts it
   links from the workspace (`images/logo.png`, `style.css`, `app.js`), and nothing from the network.
-  Each one is reported as `html.resource-unavailable`. Write CSS and scripts in the page, and
+  Each one is reported as `html.resource-unavailable` (a person's editor shows the files of the
+  page's folder). Write CSS and scripts in the page, and
   pictures as `data:` URLs or inline SVG.
+- **Pictures the host keeps** are named `kition-asset:<sha256>` (Example 3): exactly
+  `kition-asset:` and 64 lower-case hexadecimal characters, with no query or fragment; anything
+  else is never drawn. You cannot add bytes to the host's store, and your preview reports such a
+  reference as `html.resource-unavailable`; a person's editor draws it.
 - **Long sources** are fine; send the source as one string (escape quotes and newlines as JSON
   requires).
 - **Undo:** your [`edit.undo`](/kits/html/commands/edit.undo/) takes back your own steps only; the
@@ -136,7 +162,7 @@ only when it is what the person asked for. Every code the kit reports is on the
 
 | Code | Severity | What to do |
 |---|---|---|
-| `html.resource-unavailable` | error | The page asks for a file the kit cannot load (`images/poster.png`): put it in the page (a `data:` URL, a `<style>` or `<script>` element, inline SVG) or drop the reference |
+| `html.resource-unavailable` | error | The page asks for a file the kit cannot load (`images/poster.png`): put it in the page (a `data:` URL, a `<style>` or `<script>` element, inline SVG) or drop the reference. A `kition-asset:` reference the person asked for stays: their editor draws it from the host's store |
 | `html.javascript-error` | error | Fix the script the message names (it gives the error and the line) |
 | `html.unsupported-filter` | warning | The renderer does not draw that CSS `filter` chain; use a simpler filter (`blur`, a single colour filter) or none |
 | `html.unsupported-backdrop-filter` | warning | `backdrop-filter` is not drawn; use a translucent background instead |

@@ -117,7 +117,9 @@ the call. A command that falls back to those inputs needs the corresponding cont
   top), where the first child paints on top. A listing of layers (`part.layers`, `page.inspect`)
   shows the topmost first, as the Layers panel does, and gives each layer's `index` and `z`, its
   place in paint order counted from 0 at the bottom: trust `z` for what covers what.
-- Colours are `#rrggbb` (or `#rrggbbaa`); `fill: "none"` removes the fill.
+- Colours are `#rrggbb` (or `#rrggbbaa`, or a CSS `rgb(…)`, `rgba(…)`, `hsl(…)` or `hsla(…)`), an
+  object `{r, g, b, a}` with channels from 0 to 1 (the form the file stores and answers give), or
+  an array `[r, g, b]` or `[r, g, b, a]` of the same channels; `fill: "none"` removes the fill.
 
 ## What a call changed, and what others changed
 

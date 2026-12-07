@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.slide",
   "name": "Slide",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -155,7 +155,7 @@
     },
     "describe": {
       "noun": "slide file",
-      "fileTypes": ".kslide and .pptx",
+      "fileTypes": ".pptx and .kslide",
       "reports": "its slides, layouts, slide size, and theme",
       "covers": "slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more",
       "queries": "`new slide`, `text box`, or `transition`",
@@ -182,12 +182,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "structured",
-      "rich-text",
-      "binary"
-    ],
-    "leases": [],
+    "leases": ["page", "object"],
     "serverValidation": false,
     "comments": {
       "commands": [

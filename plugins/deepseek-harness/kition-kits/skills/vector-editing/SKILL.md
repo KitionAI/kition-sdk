@@ -1,6 +1,6 @@
 ---
 name: vector-editing
-description: "Create, inspect, edit and check a vector drawing (.kvector) with the Kition Vector kit's tools: shapes, paths, paint, type, alignment, effects, artboards, and more. Use when the user asks to make, read, change, review or fix .kvector files in this project."
+description: "Create, inspect, edit and check a vector drawing (SVG or .kvector) with the Kition Vector kit's tools: shapes, paths, paint, type, alignment, effects, artboards, and more. Use when the user asks to make, read, change, review or fix SVG or .kvector files in this project."
 ---
 
 <!-- Generated from kition-vector agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -19,10 +19,11 @@ person the file, its pictures and its state.
 
 # Vector kit
 
-The Vector kit opens, edits and checks vector drawings (`.kvector`; SVG, AI and EPS files open as
-imports). An agent can draw shapes and paths, set type, paint fills and strokes, align and arrange
-objects, work with layers, symbols and artboards, check the drawing for missing images, missing
-symbols and art off the artboards, and export it to SVG, PDF or PNG.
+The Vector kit opens, edits and checks vector drawings: an SVG carrying the drawing's editing data
+(what Kition creates, saved as itself) or a `.kvector`; other SVG, AI and EPS files open as imports
+and save as `.kvector`. An agent can draw shapes and paths, set type, paint fills and strokes, align
+and arrange objects, work with layers, symbols and artboards, check the drawing for missing images,
+missing symbols and art off the artboards, and export it to SVG, PDF or PNG.
 
 ## Tools
 
@@ -36,7 +37,7 @@ The kit's prefix is `vector`. Its tools are:
 | `vector_run` | Runs a list of command steps |
 | `vector_batch` | Runs one batch of object-model operations |
 | `vector_check` | What is wrong with the drawing, as diagnostics |
-| `vector_create` | Makes a new `.kvector` drawing |
+| `vector_create` | Makes a new drawing: an `.svg` carrying its editing data, or a `.kvector` |
 | `vector_export` | Writes the drawing to a new SVG, PDF or PNG file |
 | `vector_draft_ready`, `vector_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 

@@ -23,6 +23,9 @@ the commands of a professional raster editor. An agent can add, select, show and
 paint, set type, apply adjustments, filters and transforms, check the image for empty, hidden or
 off-canvas layers and missing object-layer sources, and export a flat PNG, JPEG, TIFF or WebP.
 
+A new image is a `.psd` (`photo_create` with a `.psd` path). Make a `.kphoto` only when the person asks
+for Kition's own format; it is also the format of Kition One.
+
 ## Tools
 
 The kit's prefix is `photo`. Its tools are:
@@ -72,11 +75,16 @@ your draft of the image and leave the file as it is; only the person merges or d
   PSD bookkeeping (label, link group, vector mask, Blend If, Advanced Blending). A type layer's
   characters are its text body (`text.content`), each style run a mark on the characters
   (`char`, `paragraph`); its layer effects are `styles`, one object each (`effect`), with
-  `styleSettings` (on or off). The image's notes (`note:<key>`, the body a text), layer comps
-  (`comp:<id>`), saved paths (`path:<key>`) and patterns (`pattern:<id>`) are lists of objects,
-  its guides a map keyed by guide. Whether a group is expanded, a note open, and where the
-  timeline's playhead is are each person's own view: they are not in the object model, and
-  changing them changes nothing others see.
+  `styleSettings` (on or off). The image's layer comps (`comp:<id>`), saved paths
+  (`path:<key>`) and patterns (`pattern:<id>`) are lists of objects, its guides a map keyed by
+  guide; its comment threads are the shared `CommentThread` and `Comment` objects beside the
+  content. Whether a group is expanded and where the timeline's playhead is are each person's own
+  view: they are not in the object model, and changing them changes nothing others see.
+- **Comments.** `comment.list` answers the threads with their ids; a thread is at a point of the
+  image (`anchor: { point: [x, y] }`, on the image, or `ids` naming layers by object id) and
+  `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move` and
+  `comment.delete` act on it by `id`. A comment is written as you; only its author changes its
+  text. A PSD saves each thread as a note at its point (replies become paragraphs of the note).
 - A command that acts on one layer takes it as `layer`: its **id**, `"#n"` (the n-th layer of the
   image's **top level counted from the top**, as `photo_inspect` and the Layers panel list it:
   `"#1"` is the top one), or its **whole name** when no other layer has it. Instead of `layer` it takes `at: [x, y]`:
@@ -133,13 +141,13 @@ a write holds:
   saved channel: the addressed channel's identity and content fingerprint. Edits targeting a
   channel conservatively hold the image's channel list and `~channelContents`;
 - an explicit pattern source: the addressed stored pattern. Applying a layer comp or text style
-  conservatively holds its `comps` list or its `docState.text_styles` library;
+  conservatively holds its `comps` list or its `docState.textStyles` library;
 - composite sampling (HDR Toning, merged Apply Image / Calculations, merged Displace maps or
   Match Color sources in this document, a Curves eyedropper at a point, or painting with
   all-layer sampling): the layer stack, canvas, color data, patterns and global light;
 - a translation, alignment or distribution: also the linked layers it moves and `~linkGroups`;
 - a name (`layer: "Title"`): that the name still names that layer;
-- other layer names (`image.measure.with`, render targets): the same name premise, scoped to layers. Addressed channels, saved paths, comps, notes, slices and guides retain identity when the format can prove it. Deletion reports `deleted`; an index or source name naming another member reports `relocated`. A change to an assigned field reports `changed`, including an assignment equal to the colleague's new value. A foreign PSD rewrite can invalidate private resource keys, in which case identity is unproven;
+- other layer names (`image.measure.with`, render targets): the same name premise, scoped to layers. Addressed channels, saved paths, comps, slices and guides, and comment threads by id, retain identity when the format can prove it. Deletion reports `deleted`; an index or source name naming another member reports `relocated`. A change to an assigned field reports `changed`, including an assignment equal to the colleague's new value. A foreign PSD rewrite can invalidate private resource keys, in which case identity is unproven;
 - a point (`at`): that the same layer is under it; the kit refuses when it cannot tell;
 - an index (`layer: "#2"`): that the same layer is still the 2nd from the top; a layer others
   added, deleted or moved above it refuses the write as `relocated`, and `now.spelled` says where
@@ -155,7 +163,7 @@ a write holds:
 - the layer below for Merge Down and Stamp Down;
 - the image's own fields and members a command reads: the canvas size for a crop, a rotation, a
   canvas or image size (and the resolution); the mode, depth, profile, color table and duotone
-  for a mode or profile conversion; the notes, counts and measurement scale, slices, timeline,
+  for a mode or profile conversion; the counts and measurement scale, slices, timeline,
   variables, guides, channels, saved paths and metadata a command addresses by index or name,
   or changes; the composite for a flatten, merge or stamp of what is visible, a trim, a reveal
   all, an indexed, bitmap or multichannel conversion and the commands that rewrite every layer

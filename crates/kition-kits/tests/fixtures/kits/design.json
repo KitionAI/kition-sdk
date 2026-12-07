@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.design",
   "name": "Design",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -115,7 +115,10 @@
   },
   "collaboration": {
     "leases": ["page", "object"],
-    "serverValidation": false
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.react", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Design"
@@ -171,6 +174,11 @@
       "returns": "void",
       "description": "Tells the engine the keyboard's platform (true: macOS, false: Windows or Linux) as the page reports it: the text keys move by word with Alt on a Mac and with Ctrl elsewhere; never an edit (bindings/wasm/src/lib.rs)"
     },
+    "enterViewer": {
+      "params": [],
+      "returns": "void",
+      "description": "Restricts this open document to viewer commands."
+    },
     "viewTarget": {
       "params": ["command: string", "params: string"],
       "returns": "string",
@@ -225,6 +233,11 @@
       "params": ["params: string"],
       "returns": "Uint8Array",
       "description": "A component playground's instance with the chosen property values ({ id?, properties?, scale?, maxSide? }) as a PNG; never changes the document (bindings/wasm/src/lists/dev.rs)"
+    },
+    "nativeFile": {
+      "params": [],
+      "returns": "Uint8Array",
+      "description": "The design as a .kdesign file, for Save as Kition design of an imported .fig or .sketch: its native bytes; never an edit, the saved state stays (bindings/wasm/src/lib.rs)"
     },
     "lendLibrary": {
       "params": ["path: string", "bytes: Uint8Array | null"],

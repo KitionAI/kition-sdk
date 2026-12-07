@@ -29,7 +29,7 @@ The kit's prefix is `doc`. Its tools are:
 | `doc_run` | Runs a list of command steps |
 | `doc_batch` | Runs one batch of object-model operations |
 | `doc_check` | What is wrong with the document, as diagnostics |
-| `doc_create` | Makes a new `.docx` document |
+| `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it) |
 | `doc_export` | Writes the document to a new PDF or PNG file |
 | `doc_draft_ready`, `doc_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
@@ -170,6 +170,11 @@ cells' theme font; that is expected.
 - **A failed step:** `doc_run` stops at the first failing step (`error.index`) and undoes the
   steps before it, so the document is as it was before the call and nothing is saved. Fix the
   failing step and send the whole run again.
+- **Colours:** give `"C00000"`, a theme slot (`"accent1"`) or the stored form
+  (`{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, amounts as fractions); `doc_inspect` answers
+  the stored form. A theme colour follows the document's theme. Shapes, text boxes and pictures
+  store the shared drawing values `drawing.describe` gives (`fill`, `stroke`, `effects`,
+  `geometry`); an effect's opacity is its colour's `alpha`.
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no
@@ -235,8 +240,8 @@ else (`others` says what). What a write rests on:
   operations hold private layout facts; ink holds page counts or stroke geometry even when
   the current eraser hit set is empty. Mail merge consumes the `mergeSource` external input.
 
-A write by commands stamps the document as a save does (`core.modified`,
-`core.lastModifiedBy`, `core.revision`), and its receipt names that change of `document`; a
+A write by commands stamps the document as a save does (`properties.modified`,
+`properties.lastModifiedBy`, `properties.revision`), and its receipt names that change of `document`; a
 `doc_batch` is not stamped.
 
 What each family of commands rests on besides what its step names (a family is the commands
