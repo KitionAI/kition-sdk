@@ -5,6 +5,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A batch's `set` writes a text field: it takes the whole text as a string (`null`: no text) and
+  replaces the characters the field holds, keeping those the two share at the start and the end
+  with their marks; the characters put in take their marks from their neighbours, as
+  `text.insert` does. A receipt reports a text field's value before and after as that string at
+  a path `set` takes (`body.paragraphs.0.text`), so each value a receipt names is written back by
+  `set`. `Schema::check_set_value` checks such a value; a text given anything else is refused
+  with what to give.
+- `drawing.insert` takes the `effects` `drawing.describe` gives (`{shadow?, glow?}`), and takes
+  the paragraphs only in `text`: its `paragraphs` parameter is gone, not kept as another name.
+- The reserved `Comment` type's `created` is optional: a comment whose time is not known (one a
+  file gives without a date) leaves it out instead of holding `""`. `NewComment::created` and
+  `Comment::created` are `Option<String>`; `@kition/kdm`'s `Comment` and `EmbedComment` have
+  `created?`.
 - `drawing.insert` and `drawing.text` take a shape's text only as `text` (KitDrawing DR29): the
   `body` parameter is gone, not kept as another name. A text object without `paragraphs`
   (`{verticalAlign?, insets?, wrap?, autofit?, warp?}`) lays the text out and, in `drawing.text`,

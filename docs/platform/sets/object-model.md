@@ -63,9 +63,10 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   that holds the id of another object of that type (a `ref` field, and the
   items of a `list` or `tree`), and `"x-kdm-ops": [...]` on a container field
   (`text`, `list`, `tree`, `map`), naming the batch operations that change
-  it; a field with `x-kdm-ops` is never the `field` of a `set`. The one-line
-  listing (`describe: true`) marks the same: `ref to <type>`, `text (text.*
-  ops, not set)`, `enum a|b|c`, `, read-only`, and `(read-only)` or
+  it; a field with `x-kdm-ops` is never the `field` of a `set`, except a text,
+  whose `set` takes a string (OM2). The one-line listing (`describe: true`)
+  marks the same: `ref to <type>`, `text (set a string, or text.* ops)`,
+  `enum a|b|c`, `, read-only`, and `(read-only)` or
   `(read-only when <field> is <value>)` after a type's name. Where the kit
   declares tool ids (OM9), a type's schema carries its `toolId` as
   `"x-kdm-id"` and says how its ids read, and the listing marks `(ids
@@ -79,7 +80,13 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   declared `owns` and a list by index, to a field of a held object without a
   tool id, `body.paragraphs.0.text`; or the same in the kit's words where the
   types on the way declare `pathName`, `transform/opacity.value.v`; past a
-  `json` field the rest is a path inside its value. Refused as `invalid-op`: a
+  `json` field the rest is a path inside its value. A text field's `set` takes
+  its whole text as a string (`null`: no text) and replaces its characters: the
+  characters the two share at the start and the end stay, with their marks, and
+  those put in take their marks from their neighbours as `text.insert` does; the
+  text a receipt reports before or after an edit is such a string, so `set`
+  writes it back (a long text's `{ excerpt, length }` is not the text and is
+  refused). Refused as `invalid-op`: a
   path through a ref that does not own, into an object with a tool id of its
   own, past a list's end, through a tree, or to no field; the shared fixture
   `batch-paths.json`), `delete {

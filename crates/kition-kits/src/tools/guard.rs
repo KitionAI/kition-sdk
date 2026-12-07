@@ -2554,7 +2554,7 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
         if name == "set"
             && let (Some(schema), Some(field)) = (&schema, mapped_op["field"].as_str())
             && schema.field(&ty, field).is_ok_and(|field| field.kind != kition_kdm::FieldKind::Ref)
-            && let Err(error @ kition_kdm::KdmError::InvalidValue { .. }) = schema.check_value(&ty, field, &op["value"])
+            && let Err(error @ kition_kdm::KdmError::InvalidValue { .. }) = schema.check_set_value(&ty, field, &op["value"])
         {
             return Err(ContractError::Invalid(
                 super::KitToolError::new(super::ErrorCode::Batch(kition_kdm::batch::BatchErrorCode::InvalidValue), error.to_string()).at(Some(index)),

@@ -373,44 +373,52 @@ fn format(p: &Value) -> Result<Format> {
         None => None,
         Some(v) => Some(geometry(v)?),
     };
-    let (mut shadow, mut glow) = (None, None);
-    if let Some(e) = p.get("effects") {
-        let e = e.as_object().ok_or_else(|| DrawingError::invalid("`effects` is {shadow?, glow?}"))?;
-        if let Some(v) = e.get("shadow") {
-            shadow = Some(match v {
-                Value::Null => None,
-                v => {
-                    let color =
-                        Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
-                    let blur = number(v, "blur")?.unwrap_or(4.0);
-                    let distance = number(v, "distance")?.unwrap_or(3.0);
-                    let angle = number(v, "angle")?.unwrap_or(45.0);
-                    if !(0.0..=200.0).contains(&blur) || !(0.0..=200.0).contains(&distance) {
-                        return Err(DrawingError::invalid("a shadow's blur and distance are 0 to 200 pt"));
-                    }
-                    Some(crate::model::Shadow { color, blur, distance, angle: angle.rem_euclid(360.0) })
-                }
-            });
-        }
-        if let Some(v) = e.get("glow") {
-            glow = Some(match v {
-                Value::Null => None,
-                v => {
-                    let color =
-                        Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
-                    let size = number(v, "size")?.unwrap_or(5.0);
-                    if !(0.0..=150.0).contains(&size) {
-                        return Err(DrawingError::invalid("a glow is 0 to 150 pt"));
-                    }
-                    Some(crate::model::Glow { color, size })
-                }
-            });
-        }
-    }
+    let Format { shadow, glow, .. } = match p.get("effects") {
+        Some(e) => effects(e)?,
+        None => Format::default(),
+    };
     if fill.is_none() && stroke.is_none() && geometry.is_none() && shadow.is_none() && glow.is_none() {
         return Err(DrawingError::invalid("give `fill`, `stroke`, `geometry`, or `effects`"));
     }
     Ok(Format { fill, stroke, geometry, shadow, glow })
+}
+
+/// `effects` as `drawing.describe` gives them, `{shadow?, glow?}`, as the shadow and glow of a
+/// [`Format`]: each member given is set (`Some(None)` for `null`: none), each left out is `None`.
+fn effects(e: &Value) -> Result<Format> {
+    let e = e.as_object().ok_or_else(|| DrawingError::invalid("`effects` is {shadow?, glow?}"))?;
+    let (mut shadow, mut glow) = (None, None);
+    if let Some(v) = e.get("shadow") {
+        shadow = Some(match v {
+            Value::Null => None,
+            v => {
+                let color =
+                    Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a shadow's colour: {e}")))?;
+                let blur = number(v, "blur")?.unwrap_or(4.0);
+                let distance = number(v, "distance")?.unwrap_or(3.0);
+                let angle = number(v, "angle")?.unwrap_or(45.0);
+                if !(0.0..=200.0).contains(&blur) || !(0.0..=200.0).contains(&distance) {
+                    return Err(DrawingError::invalid("a shadow's blur and distance are 0 to 200 pt"));
+                }
+                Some(crate::model::Shadow { color, blur, distance, angle: angle.rem_euclid(360.0) })
+            }
+        });
+    }
+    if let Some(v) = e.get("glow") {
+        glow = Some(match v {
+            Value::Null => None,
+            v => {
+                let color =
+                    Color::parse(v.get("color").unwrap_or(&Value::Null)).map_err(|e| DrawingError::invalid(format!("a glow's colour: {e}")))?;
+                let size = number(v, "size")?.unwrap_or(5.0);
+                if !(0.0..=150.0).contains(&size) {
+                    return Err(DrawingError::invalid("a glow is 0 to 150 pt"));
+                }
+                Some(crate::model::Glow { color, size })
+            }
+        });
+    }
+    Ok(Format { shadow, glow, ..Format::default() })
 }
 
 /// Why a fill is refused: the reason of its first colour that does not read, or its form.
@@ -655,7 +663,15 @@ fn insert(p: &Value) -> Result<DrawingObject> {
     if let Some(v) = p.get("stroke") {
         o.stroke = Some(stroke(v)?);
     }
-    if p.get("text").is_some() || p.get("paragraphs").is_some() {
+    if let Some(e) = p.get("effects") {
+        let Format { shadow, glow, .. } = effects(e)?;
+        let e = model::Effects { shadow: shadow.flatten(), glow: glow.flatten() };
+        o.effects = (!e.is_empty()).then_some(e);
+    }
+    if p.get("paragraphs").is_some() {
+        return Err(DrawingError::invalid(format!("drawing.insert has no `paragraphs`: give the paragraphs in `text`; {TEXT_FORMS}")));
+    }
+    if p.get("text").is_some() {
         o.text = Some(text(p)?);
     } else if kind == ObjectKind::TextBox {
         o.text = Some(TextBody::plain(""));
@@ -848,11 +864,36 @@ mod tests {
         let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": { "paragraphs": [run] } })).unwrap_err();
         assert!(e.message.starts_with("text.paragraphs[0].runs[0]: ") && e.message.contains("fields of the run itself"), "{}", e.message);
         let e = DrawingOp::parse(
-            "drawing.insert",
-            &json!({ "kind": "textBox", "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] }),
+            "drawing.text",
+            &json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] }),
         )
         .unwrap_err();
         assert!(e.message.starts_with("paragraphs[1].runs[0]: "), "{}", e.message);
+    }
+
+    /// `drawing.insert` takes the text only as `text`: `paragraphs` is refused, naming `text`.
+    #[test]
+    fn insert_takes_paragraphs_only_in_text() {
+        let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "paragraphs": [{ "runs": [{ "text": "a" }] }] })).unwrap_err();
+        assert_eq!(e.code, "invalid");
+        assert!(e.message.starts_with("drawing.insert has no `paragraphs`: give the paragraphs in `text`; `text` is a string"), "{}", e.message);
+    }
+
+    /// `drawing.insert` takes the `effects` `drawing.describe` gives: an object described and
+    /// inserted again has the same shadow and glow.
+    #[test]
+    fn insert_takes_the_effects_describe_gives() {
+        let mut o = DrawingObject { id: "1".into(), ..Default::default() };
+        let effects = json!({ "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 }, "blur": 6, "distance": 2, "angle": 90 }, "glow": { "color": "#5645D4", "size": 6 } });
+        DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": effects })).unwrap().apply(&mut o).unwrap();
+        let described = serde_json::to_value(&o).unwrap();
+        let DrawingOp::Insert(again) = DrawingOp::parse("drawing.insert", &json!({ "effects": described["effects"] })).unwrap() else { panic!() };
+        assert_eq!(again.effects, o.effects);
+        assert!(again.effects.as_ref().is_some_and(|e| e.shadow.is_some() && e.glow.is_some()));
+        let DrawingOp::Insert(plain) = DrawingOp::parse("drawing.insert", &json!({ "effects": { "shadow": null } })).unwrap() else { panic!() };
+        assert_eq!(plain.effects, None, "no effect given is none");
+        assert!(DrawingOp::parse("drawing.insert", &json!({ "effects": { "glow": { "color": "#000000", "size": 900 } } })).is_err());
+        assert!(DrawingOp::parse("drawing.insert", &json!({ "effects": "shadow" })).is_err());
     }
 
     #[test]

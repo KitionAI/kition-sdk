@@ -111,7 +111,9 @@ version that standardizes it.
   `drawing.describe` gives (DR8), so an agent can pass back what it read.
   A text object without `paragraphs` (`{ verticalAlign?, insets?, wrap?,
   autofit?, warp? }`) lays the text out: `drawing.text` with such an object
-  or with only `warp` keeps the paragraphs. There is no `body` parameter.
+  or with only `warp` keeps the paragraphs. There is no `body` parameter, and
+  `drawing.insert` has no `paragraphs` parameter: its paragraphs are those of
+  `text`.
 
 ## 3. Commands
 
@@ -123,7 +125,7 @@ changes nothing.
 | Command | Parameters | Result |
 | --- | --- | --- |
 | `drawing.describe` | `{ ids? }`: the objects, or the person's selection, or every drawing object on the current slide, page, or sheet | `{ objects: DrawingObject[] }` |
-| `drawing.insert` | `{ kind, geometry?, frame?, placement?, fill?, stroke?, text? }` | `{ id }` |
+| `drawing.insert` | `{ kind, geometry?, frame?, placement?, fill?, stroke?, effects?, text?, warp? }` | `{ id }` |
 | `drawing.delete` | `{ ids }` | `{ deleted: number }` |
 | `drawing.transform` | `{ ids, frame? \| dx?, dy?, rotateBy?, flipH?, flipV? }` | `{ frames: Frame[] }` |
 | `drawing.format` | `{ ids, fill?, stroke?, geometry? }` | `{}` |
@@ -167,8 +169,10 @@ changes nothing.
   shadow `{ color, blur, distance, angle }` (points; `angle` in degrees
   clockwise from right; the colour's `alpha` its opacity) and a glow
   `{ color, size }`. `drawing.format` takes `effects` with either member, a
-  value setting it and `null` removing it; a member left out stays. A kit that
-  draws neither fails with `unsupported` (`effects`).
+  value setting it and `null` removing it; a member left out stays.
+  `drawing.insert` takes the `effects` `drawing.describe` gives, so an object
+  described and inserted again has the same effects. A kit that draws neither
+  fails with `unsupported` (`effects`).
 
 - **DR25** (1.4) A connector is a line object whose `connection` names the
   objects its `start` and `end` are glued to, each `{ id, site }` (an index

@@ -260,8 +260,11 @@ export type DocumentChange = { dirty: boolean; revision: number; title: string }
  */
 export type EmbedRunOptions = { save?: boolean; origin?: 'system'; originLabel?: string }
 
-/** One comment of a thread; `user` is its author as `identity.users` names them. */
-export type EmbedComment = { id: string; author: string; name?: string; body: string; created: string; user?: EmbedUser }
+/**
+ * One comment of a thread; `user` is its author as `identity.users` names them. `created` (ISO 8601
+ * UTC) is left out when the time is not known, as for a comment a file gives without a date.
+ */
+export type EmbedComment = { id: string; author: string; name?: string; body: string; created?: string; user?: EmbedUser }
 
 /** A comment thread of the document (KitModel rule M23). */
 export type EmbedCommentThread = { id: string; anchor: CommentAnchor | null; resolved: boolean; comments: EmbedComment[] }

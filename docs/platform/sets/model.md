@@ -599,7 +599,9 @@ format page.
 - **M23** Comments: people discuss a document in **comment threads** kept
   beside its content. A thread is an object of the reserved type
   `CommentThread` (`anchor`, `resolved`, `comments`), each of its comments an
-  object of the reserved type `Comment` (`author`, `name`, `body`, `created`),
+  object of the reserved type `Comment` (`author`, `name`, `body`, `created`;
+  `name` and `created` optional: a comment whose time is not known, such as
+  one a file gives without a date, leaves `created` out and never holds `""`),
   declared as `kition_kdm::comment::COMMENT_THREAD_TYPE_JSON` and
   `COMMENT_TYPE_JSON` (`@kition/sdk/kdm`: `COMMENT_THREAD_TYPE_DEF`,
   `COMMENT_TYPE_DEF`), or with the thread's `anchor` described as the

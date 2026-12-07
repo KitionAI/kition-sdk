@@ -6,7 +6,8 @@
  * a field, a range, a point), whether it is `resolved`, and its `comments` in order. A comment is an object of the
  * reserved type `Comment`: its `author` (a principal id; a file's own author name for comments
  * imported from a file), their display `name` when it was written, its `body` text, and when it was
- * `created` (ISO 8601 UTC).
+ * `created` (ISO 8601 UTC; left out when the time is not known, as for a comment a file gives
+ * without a date, never `''`).
  *
  * Comments live beside the content, never inside it, so a principal that may only comment (the
  * sync protocol's `commenter` role, 1.6) changes only these two types, which a server checks
@@ -42,7 +43,7 @@ export const COMMENT_THREAD_TYPE_DESCRIBED_DEF = {
 
 /** The `Comment` type's definition, as a kit adds it to its schema's `types`. */
 export const COMMENT_TYPE_DEF = {
-  fields: { author: { kind: 'string' }, name: { kind: 'string', optional: true }, body: { kind: 'text' }, created: { kind: 'string' } },
+  fields: { author: { kind: 'string' }, name: { kind: 'string', optional: true }, body: { kind: 'text' }, created: { kind: 'string', optional: true } },
   batchOps: { '*': { direct: true } },
 } as const
 
@@ -71,7 +72,8 @@ export type CommentAnchor = {
   label?: string
 }
 
-export type Comment = { id: ObjectId; author: string; name?: string; body: string; created: string }
+/** A comment as read back; `created` (ISO 8601 UTC) is left out when the time is not known. */
+export type Comment = { id: ObjectId; author: string; name?: string; body: string; created?: string }
 
 export type CommentThread = { id: ObjectId; anchor: CommentAnchor | null; resolved: boolean; comments: Comment[] }
 
@@ -86,8 +88,8 @@ function asAnchor(value: unknown): CommentAnchor | null {
 const optionalString = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 /**
- * The document's comment threads, oldest first (by their first comment's `created`, then id), with
- * their live comments in order. Empty for a schema without the comment types.
+ * The document's comment threads, oldest first (by their first comment's `created`, a thread whose
+ * first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
  */
 export function commentThreads(replica: Replica): CommentThread[] {
   const types = replica.schema.types
@@ -99,12 +101,13 @@ export function commentThreads(replica: Replica): CommentThread[] {
       // A deleted comment a list still names is not shown.
       if (!replica.exists(item) || replica.objectType(item) !== COMMENT_TYPE) continue
       const name = optionalString(replica.get(item, 'name'))
+      const created = optionalString(replica.get(item, 'created'))
       comments.push({
         id: item,
         author: optionalString(replica.get(item, 'author')) ?? '',
         ...(name === undefined ? {} : { name }),
         body: replica.text(item, 'body'),
-        created: optionalString(replica.get(item, 'created')) ?? '',
+        ...(created === undefined ? {} : { created }),
       })
     }
     threads.push({ id, anchor: asAnchor(replica.get(id, 'anchor')), resolved: replica.get(id, 'resolved') === true, comments })

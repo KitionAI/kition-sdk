@@ -1125,6 +1125,8 @@ features:
       - crates/kition-kdm/tests/fixtures/words-schema.json
       - crates/kition-kdm/tests/fixtures/leaf-edits.json
       - crates/kition-kdm/tests/fixtures/path-names.json
+      - crates/kition-kdm/tests/set_text.rs
+      - crates/kition-kdm/src/tx.rs
       - crates/kition-kdm/src/footprint.rs
       - crates/kition-kdm/src/schema.rs
       - packages/kdm/src/schema.ts
@@ -1165,6 +1167,7 @@ features:
       - sdk.agent.receipts/footprint
       - sdk.agent.receipts/leaf-edits
       - sdk.agent.receipts/path-names
+      - sdk.agent.receipts/text-written-back
       - sdk.agent.receipts/held-objects
       - sdk.agent.receipts/kit-requests
       - sdk.agent.receipts/run

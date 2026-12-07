@@ -1221,7 +1221,37 @@ impl Schema {
         KdmError::UnknownField { ty: ty.to_owned(), field: field.to_owned(), hint }
     }
 
-    /// Checks a value for a register field. Container fields take no value; use their operations.
+    /// Checks a value `set` writes to a field ([`crate::Tx::set`]): a text field takes its whole
+    /// text as a string (`null`: no text), which replaces the characters it holds; any other field
+    /// takes what [`Schema::check_value`] accepts. A receipt reports a text field's value before
+    /// and after as such a string, so `set` writes it back.
+    pub fn check_set_value(&self, ty: &str, field: &str, value: &Value) -> Result<()> {
+        let def = self.field(ty, field)?;
+        if def.kind != FieldKind::Text {
+            return self.check_value(ty, field, value);
+        }
+        if value.is_string() || value.is_null() {
+            return Ok(());
+        }
+        let excerpt = value.as_object().is_some_and(|object| object.contains_key("excerpt") && object.contains_key("length"));
+        let reason = if excerpt {
+            "is a text: `{ excerpt, length }` is an excerpt of a long text, not the text; give `set` the whole text as a string".to_owned()
+        } else {
+            let got = match value {
+                Value::Bool(_) => "a boolean",
+                Value::Number(_) => "a number",
+                Value::Array(_) => "an array",
+                _ => "an object",
+            };
+            format!(
+                "is a text: `set` takes its whole text as a string (got {got}); change part of it or its marks with text.insert, text.delete, text.mark, text.unmark"
+            )
+        };
+        Err(KdmError::InvalidValue { ty: ty.to_owned(), field: field.to_owned(), reason })
+    }
+
+    /// Checks a value for a register field. Container fields take no value; use their operations
+    /// (a text field also takes a string from `set`, [`Schema::check_set_value`]).
     pub fn check_value(&self, ty: &str, field: &str, value: &Value) -> Result<()> {
         let def = self.field(ty, field)?;
         let invalid = |reason: String| KdmError::InvalidValue { ty: ty.to_owned(), field: field.to_owned(), reason };

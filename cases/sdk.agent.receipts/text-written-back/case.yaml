@@ -1,0 +1,21 @@
+format: 1
+id: sdk.agent.receipts/text-written-back
+feature: sdk.agent.receipts
+intent: >-
+  A batch's `set` takes a text field's whole text as a string and replaces its characters, keeping
+  those it shares at the start and the end with their marks; a receipt reports a text field's
+  value before and after as that string at a path `set` takes (`body.paragraphs.0.text`), so the
+  values before written there give back the document before the edit and the values after give it
+  after. A text given anything but a string is refused as `invalid-value`, saying to give a string.
+layer: gate
+source:
+  kind: synthetic
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: set_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-07"
+timeout_s: 900

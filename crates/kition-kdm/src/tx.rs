@@ -169,9 +169,17 @@ impl<'a> Tx<'a> {
         Ok(id)
     }
 
-    /// Sets one register field.
+    /// Sets one register field, or replaces a text field's characters with a string
+    /// ([`Schema::check_set_value`]; `null` empties it). A text keeps the characters the new one
+    /// shares with it at its start and its end, with their marks; the characters put in their
+    /// place take their marks from their neighbours by the field's expand rules, as inserted text
+    /// does. Setting the text a field holds changes nothing.
     pub fn set(&mut self, id: &ObjectId, field: &str, value: Value) -> Result<()> {
         let (ty, name, def) = self.field(id, field)?;
+        if def.kind == FieldKind::Text {
+            self.schema.check_set_value(ty, name, &value)?;
+            return self.replace_text(id, name, value.as_str().unwrap_or_default());
+        }
         nesting_refusal(ty, name, &value)?;
         self.schema.check_value(ty, field, &value)?;
         if let Some(target) = value.as_str() {
@@ -180,6 +188,25 @@ impl<'a> Tx<'a> {
         self.overlay.registers.insert((id.clone(), name), self.ops.len());
         let field = self.name(name);
         self.ops.push(Op::Set { id: id.clone(), field, value: canonical(value), was: Value::Null });
+        Ok(())
+    }
+
+    /// Replaces the characters of text field `field` with `text`: deletes the run between the
+    /// start and the end the two share and inserts the new run there (counted in Unicode scalar
+    /// values).
+    fn replace_text(&mut self, id: &ObjectId, field: &str, text: &str) -> Result<()> {
+        let was: Vec<char> = self.text(id, field)?.chars().collect();
+        let now: Vec<char> = text.chars().collect();
+        let start = was.iter().zip(&now).take_while(|(a, b)| a == b).count();
+        let end = was[start..].iter().rev().zip(now[start..].iter().rev()).take_while(|(a, b)| a == b).count();
+        let removed = was.len() - start - end;
+        if removed > 0 {
+            self.text_delete(id, field, start, removed)?;
+        }
+        let added: String = now[start..now.len() - end].iter().collect();
+        if !added.is_empty() {
+            self.text_insert(id, field, start, &added)?;
+        }
         Ok(())
     }
 

@@ -196,7 +196,8 @@ async fn queries_and_batches_the_headless_kit() {
 
 /// `describe` says how each field is written, and `<prefix>_batch` refuses what a writer cannot
 /// `set`, saying why and what to use (KHP A16a, A18, A48; KitObjectModel OM1a, OM8): a read-only
-/// field, a reference to no object, a text container, and an enum value it does not take. Before,
+/// field, a reference to no object, a text given anything but a string (a string replaces the
+/// text), and an enum value it does not take. Before,
 /// the JSON Schema read `{ "type": "string" }` for all of them, so agents and the conformance tool
 /// picked fields they could not write (cad `handle`, note `body`, photo `depth`).
 #[tokio::test]
@@ -233,7 +234,8 @@ async fn describe_and_batch_tell_the_fields_a_batch_cannot_set() {
     assert_eq!(full["schema"]["$defs"]["Kept"]["readOnly"], true);
     let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
-    for marked in ["text: text (text.* ops, not set)", "handle: string, read-only", "parent: ref to Tag", "color: enum red|green", "Kept (read-only)"]
+    for marked in
+        ["text: text (set a string, or text.* ops)", "handle: string, read-only", "parent: ref to Tag", "color: enum red|green", "Kept (read-only)"]
     {
         assert!(types.contains(marked), "{marked} in {types}");
     }
@@ -263,12 +265,17 @@ async fn describe_and_batch_tell_the_fields_a_batch_cannot_set() {
         dangling["error"]["message"].as_str().unwrap_or_default().contains("holds the id of a `Tag`, and no object has the id `no-such-tag`"),
         "{dangling}"
     );
-    let text = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": "root", "field": "text", "value": "x" }] }))
+    let text = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": "root", "field": "text", "value": 3 }] }))
         .await
         .err()
         .unwrap_or_default();
     assert_eq!(text["error"]["code"], "invalid-value", "{text}");
-    assert!(text["error"]["message"].as_str().unwrap_or_default().contains("text.insert, text.delete, text.set"), "{text}");
+    let message = text["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("`set` takes its whole text as a string (got a number)") && message.contains("text.insert, text.delete"), "{text}");
+    let written = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": "root", "field": "text", "value": "x" }] }))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(written["saved"], true, "`set` replaces a text with a string: {written}");
     let color = call(kits, "example_batch", refused("color", json!("blue"))).await.err().unwrap_or_default();
     assert!(color["error"]["message"].as_str().unwrap_or_default().contains("takes one of `red`, `green`, not `blue`"), "{color}");
     let linked = call(kits, "example_batch", refused("parent", json!(id))).await.unwrap_or_else(|err| panic!("{err}"));
