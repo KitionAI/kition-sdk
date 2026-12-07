@@ -126,6 +126,7 @@ export { TimecodeField, formatTimecode, parseTimecode, type TimecodeFieldProps }
 export { TransportBar, type TransportButton } from '@kition/tessera/ui'
 export { LevelMeter, meterFraction, meterLayout, type LevelMeterHandle, type LevelMeterProps, type MeterBox, type MeterLayout } from '@kition/tessera/ui'
 export { KeyframeLane, type Keyframe, type KeyframeLaneProps } from '@kition/tessera/ui'
+export { colorCss, rgbColor, type Color, type ColorBase } from './color'
 export { ColorPicker, parseHex, rgbToHex, type ColorPickerProps, type RGB } from '@kition/tessera/ui'
 export { CurveEditor, RGB_IDENTITY, addCurvePoint, hitCurvePoint, moveCurvePoint, removeCurvePoint, sampleCurve, sortCurve, type CurveEditorProps, type CurveKind, type CurvePoint } from '@kition/tessera/ui'
 export { ColorWheel, lightnessAt, wheelRadius, wheelValueAt, type ColorWheelProps } from '@kition/tessera/ui'

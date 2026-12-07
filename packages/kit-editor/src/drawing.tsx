@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BringToFrontIcon as BringToFront, CableIcon as Cable, CircleIcon as Circle, DiamondIcon as Diamond, GroupIcon as Group, SparklesIcon as Sparkles, MinusIcon as Minus, MoveRightIcon as MoveRight, PaintBucketIcon as PaintBucket, PenLineIcon as PenLine, RectangleHorizontalIcon as RectangleHorizontal, RotateCwIcon as RotateCw, SendToBackIcon as SendToBack, ShapesIcon as Shapes, SquareIcon as Square, StarIcon as Star, TrashIcon as Trash2, TriangleIcon as Triangle, TypeIcon as Type, UngroupIcon as Ungroup, WandSparklesIcon as WandSparkles, type IconComponent } from '@kition/tessera/icons/react'
 import { ColorGrid, MenuItem, MenuSeparator, RibbonButton, RibbonGroup, RibbonStack } from '@kition/tessera/ui'
+import { rgbColor } from './color'
 import { CommandGroupButtons, RibbonMenu, useKitEditor } from './editor'
 
 /**
@@ -75,7 +76,7 @@ export const DRAWING_GRADIENTS: ReadonlyArray<{ id: string; label: string; angle
 export function gradientFill(color: string, kind: (typeof DRAWING_GRADIENTS)[number]) {
   const light = tint(color, 0.75)
   const [from, to] = kind.path ? [light, color] : [color, light]
-  return { gradient: { stops: [{ pos: 0, color: from }, { pos: 1, color: to }], angle: kind.angle, ...(kind.path ? { path: kind.path } : {}) } }
+  return { gradient: { stops: [{ pos: 0, color: rgbColor(from) }, { pos: 1, color: rgbColor(to) }], angle: kind.angle, ...(kind.path ? { path: kind.path } : {}) } }
 }
 
 /** The first of `ids`' solid fill colour as `#RRGGBB`, read again after every change. */
@@ -192,7 +193,7 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
       <RibbonGroup label={t('drawingShapeStyles')} icon={PaintBucket}>
         <RibbonStack>
           <RibbonMenu icon={PaintBucket} label={t('drawingFill')} disabled={disabled} testId={`${testId}-fill`}>
-            <ColorGrid onPick={(color) => format({ fill: { color } })} testId={`${testId}-fill-colors`} />
+            <ColorGrid onPick={(color) => format({ fill: { color: rgbColor(color) } })} testId={`${testId}-fill-colors`} />
             <MenuSeparator />
             {DRAWING_GRADIENTS.map((kind) => (
               <MenuItem key={kind.id} label={t(kind.label)} testId={`${testId}-gradient-${kind.id}`} onSelect={() => format({ fill: gradientFill(base, kind) })} />
@@ -213,7 +214,7 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
           ) : null}
           <DrawingWarpMenu disabled={textOff} testId={testId} onPick={warp} />
           <RibbonMenu icon={PenLine} label={t('drawingOutline')} disabled={disabled} testId={`${testId}-outline`}>
-            <ColorGrid onPick={(color) => format({ stroke: { color } })} testId={`${testId}-outline-colors`} />
+            <ColorGrid onPick={(color) => format({ stroke: { color: rgbColor(color) } })} testId={`${testId}-outline-colors`} />
             <MenuSeparator />
             {DRAWING_WEIGHTS.map((width) => (
               <MenuItem key={width} label={t('drawingWeight', { value: width })} testId={`${testId}-weight-${width}`} onSelect={() => format({ stroke: { width } })} />

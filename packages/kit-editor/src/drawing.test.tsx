@@ -73,7 +73,7 @@ describe('drawing controls', () => {
     render(editor, <DrawingFormatGroup ids={['7']} testId="d" />)
     click(byTestId('d-fill'))
     click(document.querySelector('[data-testid="d-fill-colors"] button'))
-    expect(editor.run).toHaveBeenLastCalledWith('drawing.format', { ids: ['7'], fill: { color: expect.stringMatching(/^#/) } })
+    expect(editor.run).toHaveBeenLastCalledWith('drawing.format', { ids: ['7'], fill: { color: { rgb: expect.stringMatching(/^#[0-9A-F]{6}$/) } } })
     click(byTestId('d-outline'))
     click(byTestId('d-weight-3'))
     expect(editor.run).toHaveBeenLastCalledWith('drawing.format', { ids: ['7'], stroke: { width: 3 } })
@@ -131,13 +131,13 @@ describe('drawing controls', () => {
     click(byTestId('d-gradient-down'))
     expect(editor.run).toHaveBeenLastCalledWith('drawing.format', {
       ids: ['7'],
-      fill: { gradient: { stops: [{ pos: 0, color: '#204080' }, { pos: 1, color: '#C7CFDF' }], angle: 90 } },
+      fill: { gradient: { stops: [{ pos: 0, color: { rgb: '#204080' } }, { pos: 1, color: { rgb: '#C7CFDF' } }], angle: 90 } },
     })
     click(byTestId('d-fill'))
     click(byTestId('d-gradient-center'))
     expect(editor.run).toHaveBeenLastCalledWith('drawing.format', {
       ids: ['7'],
-      fill: { gradient: { stops: [{ pos: 0, color: '#C7CFDF' }, { pos: 1, color: '#204080' }], angle: 0, path: 'circle' } },
+      fill: { gradient: { stops: [{ pos: 0, color: { rgb: '#C7CFDF' } }, { pos: 1, color: { rgb: '#204080' } }], angle: 0, path: 'circle' } },
     })
   })
 

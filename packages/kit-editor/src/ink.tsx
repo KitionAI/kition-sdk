@@ -7,19 +7,20 @@ import {
   RibbonGroup,
   RibbonStack,
 } from "@kition/tessera/ui";
+import { colorCss, rgbColor, type Color } from "./color";
 import { RibbonMenu, useKitEditor, useKitTools } from "./editor";
 
 /**
  * The Draw tab's pens, shared by every kit that implements `KitDrawing 1.2`'s ink. Each kit has
  * the same commands for them (`ink.select`, `ink.pen`, `ink.pencil`, `ink.highlighter`,
  * `ink.eraser`, each pen taking `{color?, width?}`, and `ink.state` answering `{tool, color,
- * width}`); a kit whose engine has a tool of the same id is switched through its tools, so its
+ * width}`, the colour a `kdm.Color` object both ways); a kit whose engine has a tool of the same id is switched through its tools, so its
  * tool rail and the ribbon agree. Drawing and erasing are the kit's pointer gestures, which run
  * `drawing.ink` and `drawing.erase`, as an agent does.
  */
 
 /** What `ink.state` answers. */
-export type DrawState = { tool: string; color: string; width: number };
+export type DrawState = { tool: string; color: Color; width: number };
 
 /** The pens and tools, by command name. */
 export const INK_TOOLS: ReadonlyArray<{
@@ -106,11 +107,11 @@ export function InkGroup({ testId = "ink" }: { testId?: string }) {
             icon={Palette}
             label={t("inkColor")}
             disabled={!pen}
-            swatch={pen ? state?.color : undefined}
+            swatch={pen ? colorCss(state?.color) : undefined}
             testId={`${testId}-color`}
           >
             <ColorGrid
-              onPick={(color) => void set({ color })}
+              onPick={(color) => void set({ color: rgbColor(color) })}
               testId={`${testId}-colors`}
             />
           </RibbonMenu>

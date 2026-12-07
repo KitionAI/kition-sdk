@@ -50,7 +50,7 @@ function fakeEditor(state: DrawState, locale = "en-US") {
       const tool = id.replace("ink.", "");
       current = {
         tool,
-        color: (params.color as string) ?? current.color,
+        color: (params.color as DrawState["color"]) ?? current.color,
         width: (params.width as number) ?? current.width,
       };
       return null;
@@ -90,7 +90,7 @@ const click = async (element: Element | null) =>
 
 describe("ink controls", () => {
   it("pick pens through the draw commands and set the pen in hand", async () => {
-    const editor = fakeEditor({ tool: "select", color: "#000000", width: 2 });
+    const editor = fakeEditor({ tool: "select", color: { rgb: "#000000" }, width: 2 });
     await render(editor);
     expect(byTestId("i-select")?.getAttribute("aria-pressed")).toBe("true");
     expect((byTestId("i-color") as HTMLButtonElement).disabled).toBe(true);
@@ -108,14 +108,14 @@ describe("ink controls", () => {
     await click(byTestId("i-colors")?.querySelector("button") ?? null);
     expect(editor.run).toHaveBeenLastCalledWith(
       "ink.highlighter",
-      expect.objectContaining({ color: expect.stringMatching(/^#/) }),
+      expect.objectContaining({ color: { rgb: expect.stringMatching(/^#[0-9A-F]{6}$/) } }),
     );
     await click(byTestId("i-eraser"));
     expect(editor.run).toHaveBeenLastCalledWith("ink.eraser", {});
   });
 
   it("put the pen in hand down with Select, or with the pen again", async () => {
-    const editor = fakeEditor({ tool: "select", color: "#000000", width: 2 });
+    const editor = fakeEditor({ tool: "select", color: { rgb: "#000000" }, width: 2 });
     await render(editor);
     await click(byTestId("i-pen"));
     expect(editor.run).toHaveBeenLastCalledWith("ink.pen", {});
@@ -131,7 +131,7 @@ describe("ink controls", () => {
   });
 
   it("put a pen the engine has no tool for down when Select is its select tool", async () => {
-    const editor = fakeEditor({ tool: "select", color: "#000000", width: 2 });
+    const editor = fakeEditor({ tool: "select", color: { rgb: "#000000" }, width: 2 });
     const select = vi.fn();
     const tools = {
       tools: [{ id: "select" }],
@@ -157,7 +157,7 @@ describe("ink controls", () => {
 
   it("switch an engine tool of the same id through the tools, and name the pens in Chinese", async () => {
     const editor = fakeEditor(
-      { tool: "select", color: "#000000", width: 2 },
+      { tool: "select", color: { rgb: "#000000" }, width: 2 },
       "zh-CN",
     );
     const select = vi.fn();
