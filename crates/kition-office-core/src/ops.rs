@@ -145,13 +145,13 @@ impl DrawingOp {
                     _ => return Err(DrawingError::invalid("missing `id`")),
                 };
                 let warp = warp(p)?;
-                let paragraphs = p.get("paragraphs").is_some() || p.get("text").is_some();
-                let layout = p.get("body").is_some() || text_lays_out(p);
+                let paragraphs = p.get("paragraphs").is_some() || text_has_paragraphs(p);
+                let layout = text_lays_out(p);
                 let body = match (paragraphs, layout) {
                     (true, _) => text(p)?,
                     (false, true) => layout_only(p)?,
                     (false, false) if warp.is_some() => TextBody::default(),
-                    (false, false) => return Err(DrawingError::invalid("give `text`, `paragraphs`, `body`, or `warp`")),
+                    (false, false) => return Err(DrawingError::invalid("give `text`, `paragraphs`, or `warp`")),
                 };
                 Ok(DrawingOp::Text { id: id.into(), body, layout, paragraphs, warp })
             }
@@ -473,7 +473,14 @@ fn geometry(v: &Value) -> Result<Geometry> {
 
 /// What `text` is, for the error when it is neither.
 const TEXT_FORMS: &str = "`text` is a string (a line break starts a new paragraph), or the text object `drawing.describe` gives: \
-     {paragraphs: [{runs: [{text, fontFamily?, fontSize?, bold?, color?}], align?}], verticalAlign?, insets?, wrap?, autofit?}";
+     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, color?}], align?}], verticalAlign?, insets?, wrap?, autofit?, warp?} \
+     (without `paragraphs` it lays the text out and keeps the paragraphs)";
+
+/// The members of a text object (DR8).
+const TEXT_MEMBERS: [&str; 6] = ["paragraphs", "verticalAlign", "insets", "wrap", "autofit", "warp"];
+
+/// The members of a text object that lay the text out.
+const LAYOUT_MEMBERS: [&str; 4] = ["verticalAlign", "insets", "wrap", "autofit"];
 
 /// Where paragraphs (`at`, e.g. `paragraphs` or `text.paragraphs`) fail to read: the first run or
 /// paragraph serde refuses, with serde's reason, so the agent sees which field is wrong.
@@ -501,38 +508,51 @@ fn paragraphs_error(paras: &Value, at: &str, e: &serde_json::Error) -> DrawingEr
 fn text_object(p: &Value) -> Result<Option<TextBody>> {
     match p.get("text") {
         None | Some(Value::String(_)) => Ok(None),
-        Some(t @ Value::Object(o)) if o.contains_key("paragraphs") => serde_json::from_value(t.clone()).map(Some).map_err(|e| {
-            let located = paragraphs_error(&o["paragraphs"], "text.paragraphs", &e);
-            if located.message.starts_with("text.paragraphs[") { located } else { DrawingError::invalid(format!("text: {e}; {TEXT_FORMS}")) }
-        }),
+        Some(Value::Object(o)) if TEXT_MEMBERS.iter().any(|k| o.contains_key(*k)) => {
+            // The warp is read by `warp`, which also takes a preset's name alone.
+            let mut t = o.clone();
+            t.remove("warp");
+            serde_json::from_value(Value::Object(t)).map(Some).map_err(|e| match o.get("paragraphs") {
+                Some(paras) => {
+                    let located = paragraphs_error(paras, "text.paragraphs", &e);
+                    if located.message.starts_with("text.paragraphs[") { located } else { DrawingError::invalid(format!("text: {e}; {TEXT_FORMS}")) }
+                }
+                None => DrawingError::invalid(format!("text: {e}; {TEXT_FORMS}")),
+            })
+        }
         Some(_) => Err(DrawingError::invalid(TEXT_FORMS)),
     }
 }
 
-/// Whether `text` is a text object that says how the body is laid out.
-fn text_lays_out(p: &Value) -> bool {
-    p.get("text").and_then(Value::as_object).is_some_and(|t| ["verticalAlign", "insets", "wrap", "autofit"].iter().any(|k| t.contains_key(*k)))
-}
-
-/// The body's layout from `body`, else from a text object; its paragraphs are left to the caller.
-fn layout(p: &Value, given: Option<&TextBody>) -> Result<TextBody> {
-    match p.get("body") {
-        Some(b @ Value::Object(_)) => serde_json::from_value::<TextBody>(b.clone()).map_err(|e| DrawingError::invalid(format!("body: {e}"))),
-        Some(_) => Err(DrawingError::invalid("`body` is {verticalAlign, insets, wrap, autofit}")),
-        None => Ok(given.map(|g| TextBody { paragraphs: Vec::new(), ..g.clone() }).unwrap_or_default()),
+/// Whether `text` gives paragraphs: a string, or a text object with `paragraphs`.
+fn text_has_paragraphs(p: &Value) -> bool {
+    match p.get("text") {
+        None => false,
+        Some(Value::Object(t)) => t.contains_key("paragraphs") || !TEXT_MEMBERS.iter().any(|k| t.contains_key(*k)),
+        Some(_) => true,
     }
 }
 
-/// `drawing.text` with only `body` (or a text object's layout): the layout, no paragraphs.
+/// Whether `text` is a text object that says how the text is laid out.
+fn text_lays_out(p: &Value) -> bool {
+    p.get("text").and_then(Value::as_object).is_some_and(|t| LAYOUT_MEMBERS.iter().any(|k| t.contains_key(*k)))
+}
+
+/// The layout of a text object; its paragraphs are left to the caller.
+fn layout(given: Option<&TextBody>) -> TextBody {
+    given.map(|g| TextBody { paragraphs: Vec::new(), ..g.clone() }).unwrap_or_default()
+}
+
+/// `drawing.text` with a text object without `paragraphs`: the layout, no paragraphs.
 fn layout_only(p: &Value) -> Result<TextBody> {
-    let body = layout(p, text_object(p)?.as_ref())?;
+    let body = layout(text_object(p)?.as_ref());
     check_text(&body)?;
     Ok(body)
 }
 
 fn text(p: &Value) -> Result<TextBody> {
     let given = text_object(p)?;
-    let mut body = layout(p, given.as_ref())?;
+    let mut body = layout(given.as_ref());
     body.paragraphs = match (p.get("paragraphs"), p.get("text"), given) {
         (Some(paras), _, _) => serde_json::from_value(paras.clone()).map_err(|e| paragraphs_error(paras, "paragraphs", &e))?,
         (None, Some(Value::String(t)), _) => TextBody::plain(t).paragraphs,
@@ -545,7 +565,7 @@ fn text(p: &Value) -> Result<TextBody> {
 
 /// `warp`: a preset name, `{preset, adjust}`, or `null` to remove the warp; `None` when absent.
 fn warp(p: &Value) -> Result<Option<Option<model::Warp>>> {
-    let w = match p.get("warp").or_else(|| p.get("body").and_then(|b| b.get("warp"))) {
+    let w = match p.get("warp").or_else(|| p.get("text").and_then(|t| t.get("warp"))) {
         None => return Ok(None),
         Some(Value::Null) => return Ok(Some(None)),
         Some(Value::String(name)) => model::Warp { preset: name.clone(), ..Default::default() },
@@ -762,24 +782,37 @@ mod tests {
         assert_eq!(e.property.as_deref(), Some("warp"));
         let ins = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": "Hi", "warp": "textInflate" })).unwrap();
         assert!(matches!(ins, DrawingOp::Insert(o) if o.text.as_ref().unwrap().warp.as_ref().unwrap().preset == "textInflate"));
+        let inside = json!({ "kind": "textBox", "text": { "paragraphs": [{ "runs": [{ "text": "Hi" }] }], "warp": "textInflate" } });
+        let ins = DrawingOp::parse("drawing.insert", &inside).unwrap();
+        assert!(matches!(ins, DrawingOp::Insert(o) if o.text.as_ref().unwrap().warp.as_ref().unwrap().preset == "textInflate"));
     }
 
-    /// `drawing.text {id, body}` accepts layout edits without replacement text.
+    /// `drawing.text {id, text}` with a text object without `paragraphs` lays the text out and
+    /// keeps the paragraphs.
     #[test]
-    fn body_alone_lays_the_text_out_and_keeps_it() {
+    fn a_text_object_without_paragraphs_lays_the_text_out_and_keeps_it() {
         let mut o = DrawingObject {
             id: "1".into(),
             text: Some(TextBody { warp: Some(model::Warp { preset: "textArchUp".into(), ..Default::default() }), ..TextBody::plain("Kept") }),
             ..Default::default()
         };
-        let op = DrawingOp::parse("drawing.text", &json!({ "id": 1, "body": { "verticalAlign": "center", "insets": [0, 0, 0, 0], "wrap": false } }))
+        let op = DrawingOp::parse("drawing.text", &json!({ "id": 1, "text": { "verticalAlign": "center", "insets": [0, 0, 0, 0], "wrap": false } }))
             .unwrap();
         op.apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.vertical_align, t.insets, t.wrap), ("Kept", model::VerticalAlign::Center, [0.0; 4], false));
         assert_eq!(t.warp.unwrap().preset, "textArchUp", "the warp stays too");
         let none = DrawingOp::parse("drawing.text", &json!({ "id": "1" })).unwrap_err();
-        assert_eq!(none.message, "give `text`, `paragraphs`, `body`, or `warp`");
+        assert_eq!(none.message, "give `text`, `paragraphs`, or `warp`");
+        // `body` is not a parameter: it is refused with the forms `text` takes, not read.
+        let body = DrawingOp::parse("drawing.text", &json!({ "id": "1", "body": { "verticalAlign": "center" } })).unwrap_err();
+        assert_eq!(body.message, "give `text`, `paragraphs`, or `warp`");
+        let warped = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "warp": "textWave1" } })).unwrap();
+        warped.apply(&mut o).unwrap();
+        let t = o.text.clone().unwrap();
+        assert_eq!((t.text().as_str(), t.vertical_align, t.warp.unwrap().preset.as_str()), ("Kept", model::VerticalAlign::Center, "textWave1"));
+        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "verticalAlign": "middle" } })).unwrap_err();
+        assert!(e.message.starts_with("text: ") && e.message.contains("`text` is a string"), "{}", e.message);
     }
 
     /// `text` accepts the text object returned by `drawing.describe`.
@@ -832,7 +865,8 @@ mod tests {
         DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "new" })).unwrap().apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.insets, t.vertical_align), ("new", [0.0; 4], model::VerticalAlign::Bottom));
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "x", "body": { "verticalAlign": "center" } })).unwrap().apply(&mut o).unwrap();
+        let laid_out = json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "x" }] }], "verticalAlign": "center" } });
+        DrawingOp::parse("drawing.text", &laid_out).unwrap().apply(&mut o).unwrap();
         assert_eq!(o.text.unwrap().vertical_align, model::VerticalAlign::Center);
     }
 

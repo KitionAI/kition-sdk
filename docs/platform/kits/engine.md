@@ -406,7 +406,10 @@ These rules bound the work performed by kit engines.
   What the notation can say: a key is optional with `?` after the key
   (`name?: str`, `"name"?: str`) or after its type (`"name":str?`); it has a
   default with `=value` (`"opacity":0..100=100`) or a literal written as its
-  type (`convert?: true`, `steps: 1`); `(notes)` after it are for people and
+  type (`convert?: true`, `steps: 1`); a range `low..high` is of numbers when
+  an end has a decimal point or both ends are within -1 and 1 (`0..1`,
+  `-1..1`, `0.5..2`) and of whole numbers otherwise (`0..100`, `1..64`);
+  `(notes)` after it are for people and
   often state a condition (`"rect":[x,y,w,h] (rect only)`); keys joined by `|`
   (`"time":ticks|"frame":i64`) are alternatives, and objects joined by `|`
   (`{…}|{…}`) are alternative forms. It cannot say that one of several keys

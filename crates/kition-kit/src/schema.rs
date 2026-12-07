@@ -581,10 +581,12 @@ fn value(expression: &str) -> (Value, bool) {
         return (json!({ "type": "number", "default": default }), true);
     }
     if let Some((low, high)) = range(expression) {
-        // A range from 0 to 1 is a fraction (opacity, flow, a point along a curve): as whole
-        // numbers it would allow only its two ends.
-        let fraction = low.trim() == "0" && high.trim() == "1";
-        let integer = !fraction && !low.contains('.') && !high.contains('.');
+        // A range written with a decimal point is of numbers, and so is one whose ends are both
+        // within -1 and 1 (`0..1` an opacity or a point along a curve, `-1..1` a balance or a
+        // tilt): as whole numbers it would allow only its ends and 0. Any other range is of
+        // whole numbers (`0..100`, `1..64`).
+        let unit = |end: &str| end.parse::<f64>().is_ok_and(|value| value.abs() <= 1.0);
+        let integer = !low.contains('.') && !high.contains('.') && !(unit(low) && unit(high));
         return (json!({ "type": if integer { "integer" } else { "number" }, "description": format!("{low} to {high}") }), true);
     }
     match word(expression) {
@@ -1566,6 +1568,21 @@ mod tests {
         assert_eq!(schema["t"]["type"], "number");
         assert_eq!(schema["steps"], json!({ "type": "integer", "description": "0 to 100" }));
         assert_eq!(schema["gain"]["type"], "number");
+    }
+
+    #[test]
+    fn a_range_within_minus_one_and_one_or_with_a_decimal_point_is_of_numbers() {
+        // `-1..1` (a balance, a tilt) as whole numbers would allow only -1, 0 and 1.
+        let schema = convert(r#"{"pan":-1..1,"bend":-1..0,"t":0..1 ratio,"mix":0.0..1.0,"gain":-2..2,"level":-100..100,"step":1..64}"#);
+        assert_eq!(schema["pan"], json!({ "type": "number", "description": "-1 to 1" }));
+        assert_eq!(schema["bend"]["type"], "number");
+        assert_eq!(schema["t"]["type"], "number");
+        assert_eq!(schema["mix"], json!({ "type": "number", "description": "0.0 to 1.0" }));
+        assert_eq!(schema["gain"], json!({ "type": "integer", "description": "-2 to 2" }));
+        assert_eq!(schema["level"]["type"], "integer");
+        assert_eq!(schema["step"]["type"], "integer");
+        let defaulted = convert(r#"{"pan":-1..1=0.5}"#);
+        assert_eq!(defaulted["pan"], json!({ "type": "number", "default": 0.5, "description": "-1 to 1" }));
     }
 
     #[test]

@@ -5,6 +5,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `drawing.insert` and `drawing.text` take a shape's text only as `text` (KitDrawing DR29): the
+  `body` parameter is gone, not kept as another name. A text object without `paragraphs`
+  (`{verticalAlign?, insets?, wrap?, autofit?, warp?}`) lays the text out and, in `drawing.text`,
+  keeps the paragraphs.
+- In the kit command notation a range is of numbers when an end has a decimal point or both ends
+  are within -1 and 1 (`0..1`, `-1..1`, `0.5..2`), and of whole numbers otherwise (`0..100`):
+  `-1..1` no longer allows only -1, 0 and 1.
 - `kdm.Color` has an `rgbFloat` base, `{"rgbFloat": [r, g, b]}`: floating-point RGB in the
   document's working colour space, not put on an 8-bit grid, for high-dynamic-range colours and
   16 and 32 bits-per-channel documents (`Color::rgb_float`). 1 is nominal white and a component may

@@ -109,8 +109,9 @@ version that standardizes it.
 - **DR29** The `text` that `drawing.insert` and `drawing.text` take is a
   string (a line break starts a paragraph) or the text object
   `drawing.describe` gives (DR8), so an agent can pass back what it read.
-  `body` (`{ verticalAlign, insets, wrap, autofit }`) lays the text out;
-  `drawing.text` with only `body` or only `warp` keeps the paragraphs.
+  A text object without `paragraphs` (`{ verticalAlign?, insets?, wrap?,
+  autofit?, warp? }`) lays the text out: `drawing.text` with such an object
+  or with only `warp` keeps the paragraphs. There is no `body` parameter.
 
 ## 3. Commands
 
@@ -126,7 +127,7 @@ changes nothing.
 | `drawing.delete` | `{ ids }` | `{ deleted: number }` |
 | `drawing.transform` | `{ ids, frame? \| dx?, dy?, rotateBy?, flipH?, flipV? }` | `{ frames: Frame[] }` |
 | `drawing.format` | `{ ids, fill?, stroke?, geometry? }` | `{}` |
-| `drawing.text` | `{ id, text? \| paragraphs?, body?, warp? }` | `{}` |
+| `drawing.text` | `{ id, text? \| paragraphs?, warp? }` | `{}` |
 | `drawing.arrange` (1.4) | `{ ids, order }`: `front`, `back`, `forward`, or `backward` | `{}` |
 | `drawing.group` (1.4) | `{ ids }`: two or more objects on one slide, page, or sheet | `{ id }` |
 | `drawing.ungroup` (1.4) | `{ ids }`: groups | `{ ids }`: their members |
