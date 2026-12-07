@@ -797,6 +797,7 @@ fn value_node(node: &Value, at: &str, property: bool) -> Result<(), String> {
             "minimum",
             "maximum",
             "multipleOf",
+            "unit",
         ]
         .contains(&key.as_str())
             || (property && key == "required")
@@ -823,6 +824,19 @@ fn value_node(node: &Value, at: &str, property: bool) -> Result<(), String> {
     }
     if object.get("minimum").and_then(Value::as_f64).zip(object.get("maximum").and_then(Value::as_f64)).is_some_and(|(min, max)| min > max) {
         return Err(format!("{at}: minimum exceeds maximum"));
+    }
+    // The unit a number is in (`"pt"`, `"px"`, `"seconds"`, `"ratio"`): on a number, or a list of
+    // numbers (a point `[x, y]`), as the vocabulary has commands declare it.
+    if let Some(unit) = object.get("unit") {
+        let numeric = |node: &Map<String, Value>| matches!(node.get("type").and_then(Value::as_str), Some("number" | "integer"));
+        let numbers = numeric(object)
+            || object.get("type").and_then(Value::as_str) == Some("array") && object.get("items").and_then(Value::as_object).is_some_and(numeric);
+        if !unit.as_str().is_some_and(|unit| !unit.trim().is_empty() && unit.trim() == unit) {
+            return Err(format!("{at}: unit is a unit's name, such as \"pt\" or \"seconds\""));
+        }
+        if !numbers {
+            return Err(format!("{at}: unit belongs on a number or integer, or a list of them"));
+        }
     }
     if let Some(branches) = object.get("oneOf") {
         let branches = branches.as_array().filter(|list| list.len() >= 2).ok_or_else(|| format!("{at}: oneOf needs at least two branches"))?;
@@ -1709,5 +1723,37 @@ mod tests {
         {
             assert!(validate(&json!({"value":node})).is_err());
         }
+    }
+
+    /// A number's unit is declared in its schema node, in a parameter schema and an output schema
+    /// alike, and reaches the protocol's JSON Schema as it is.
+    #[test]
+    fn a_number_declares_its_unit() {
+        let params = json!({
+            "width": { "type": "number", "unit": "pt", "minimum": 0 },
+            "duration": { "type": "number", "unit": "seconds" },
+            "frames": { "type": "integer", "unit": "fps" },
+            "point": { "type": "array", "items": { "type": "number" }, "unit": "px" },
+            "size": { "type": "object", "additionalProperties": false, "properties": { "cache": { "type": "integer", "unit": "MB" } } },
+        });
+        validate(&params).unwrap();
+        validate_output(
+            &json!({ "type": "object", "additionalProperties": true, "properties": { "opacity": { "type": "number", "unit": "ratio" } } }),
+        )
+        .unwrap();
+        for (node, why) in [
+            (json!({ "type": "string", "unit": "pt" }), "unit belongs on a number"),
+            (json!({ "type": "array", "items": { "type": "string" }, "unit": "pt" }), "unit belongs on a number"),
+            (json!({ "type": "number", "unit": "" }), "unit is a unit's name"),
+            (json!({ "type": "number", "unit": 72 }), "unit is a unit's name"),
+        ] {
+            let error = validate(&json!({ "value": node })).unwrap_err();
+            assert!(error.starts_with("value: ") && error.contains(why), "{error}");
+        }
+        let command = crate::KitCommand { schema: Some(params), ..Default::default() };
+        let schema = params_schema(&command);
+        assert_eq!(schema["properties"]["width"], json!({ "type": "number", "unit": "pt", "minimum": 0 }));
+        assert_eq!(schema["properties"]["point"]["unit"], "px");
+        assert_eq!(schema["properties"]["size"]["properties"]["cache"]["unit"], "MB");
     }
 }
