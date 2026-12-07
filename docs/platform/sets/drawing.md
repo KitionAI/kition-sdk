@@ -457,7 +457,7 @@ shared value, and an editor or an agent never reads it.
 
 | Type | Beyond what `drawing.describe` lists |
 | --- | --- |
-| `kdm.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}`, `{"auto": true}`, and the bases of the other kits (`cmyk`, `lab`, `spot`, `index`, `byLayer`, `byBlock`); every transform |
+| `kdm.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}`, `{"auto": true}`, and the bases of the other kits (`cmyk`, `gray`, `lab`, `spot`, `index`, `byLayer`, `byBlock`); every transform |
 | `office.Fill` | `pattern`, `picture`, `group` and `background` fills; a gradient's focus, scaling, tile rectangle and rotation |
 | `office.Line` | fill, dash (preset or custom), cap, join, compound, head and tail ends, pen alignment, miter limit |
 | `office.Effects` | inner shadow, soft edge, reflection, bevel, kept 3-D settings; a shadow's scale, skew and alignment |
@@ -482,17 +482,18 @@ kit stores (`KitModel` M29), defined by `kition_kdm::color`; the Office kits use
 | `last` | `"#RRGGBB"` | | | The system colour's value when the file was saved. Only with `system`. |
 | `auto` | `true` | | | The application picks the colour: window text on the window background, or the theme's default (a word processor's or a spreadsheet's automatic colour). Written alone: no `alpha`, no `mods`. |
 | `cmyk` | `[c, m, y, k]` | fractions | | A process colour, each amount 0 to 1. |
+| `gray` | number | fraction | | A grey level, 0 (black) to 1 (white), as a grayscale document or ink stores it. |
 | `lab` | `[l, a, b]` | | | CIE L\*a\*b\* (D50): lightness 0 to 100, `a` and `b` -128 to 127. |
 | `spot` | string | | | An ink by name (`PANTONE 185 C`). Needs `fallback`; a tint of the ink is the transform `tint`. |
-| `fallback` | Color | | | The `rgb`, `cmyk` or `lab` colour that stands for a spot colour's ink. Only with `spot`. |
+| `fallback` | Color | | | The `rgb`, `cmyk`, `gray` or `lab` colour that stands for a spot colour's ink. Only with `spot`. |
 | `index` | integer | | | A colour of a drawing's 255-colour index (ACI), 1 to 255. |
 | `byLayer`, `byBlock` | `true` | | | The colour of the object's layer, or of the block it is drawn in. Written alone. |
 | `alpha` | number | fraction | left out: opaque | The opacity, 0 (clear) to 1. 1 is not written. |
 | `mods` | array of `[name, amount]` or `[name]` | fraction; degrees for `hue`, `hueOff` | `[]`, left out | Transforms, applied in order. |
 
-A colour has exactly one of `rgb`, `theme`, `preset`, `system`, `auto`, `cmyk`, `lab`, `spot`,
+A colour has exactly one of `rgb`, `theme`, `preset`, `system`, `auto`, `cmyk`, `gray`, `lab`, `spot`,
 `index`, `byLayer` and `byBlock`. `drawing.describe` describes a spot colour by its fallback, and
-has no automatic, CMYK, Lab, index or by-layer colour: converted to the description (`TryFrom<&Color> for model::Color`), it
+has no automatic, CMYK, grey, Lab, index or by-layer colour: converted to the description (`TryFrom<&Color> for model::Color`), it
 fails with `ConvertError` and the kit leaves the described member out; a line in it is described
 without `color`. A transform is `[name,
 amount]`, the amount a fraction (`["lumMod", 0.75]` is 75%) or, for `hue` and `hueOff`, degrees.

@@ -101,6 +101,32 @@
             }
           }
         },
+        "gray": {
+          "members": {
+            "alpha": {
+              "description": "The opacity, 0 (clear) to 1; left out: opaque (1 is not written).",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "optional": true,
+              "unit": "ratio"
+            },
+            "gray": {
+              "description": "A grey level: 0 is black, 1 is white.",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "unit": "ratio"
+            },
+            "mods": {
+              "description": "Transforms, applied in order; left out: none.",
+              "items": {
+                "type": "kdm.Color.Mod"
+              },
+              "optional": true
+            }
+          }
+        },
         "index": {
           "members": {
             "alpha": {
@@ -222,7 +248,7 @@
               "unit": "ratio"
             },
             "fallback": {
-              "description": "The RGB, CMYK or Lab colour that stands for the ink where it is not available.",
+              "description": "The RGB, CMYK, grey or Lab colour that stands for the ink where it is not available.",
               "type": "kdm.Color"
             },
             "mods": {

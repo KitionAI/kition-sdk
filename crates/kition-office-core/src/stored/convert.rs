@@ -72,7 +72,7 @@ impl TryFrom<&Color> for model::Color {
                 let described = model::Color::try_from(fallback.as_ref())?;
                 return Ok(model::Color { alpha: c.alpha.filter(|a| *a < 1.0), mods: c.mods.clone(), ..described });
             }
-            ColorBase::Cmyk(_) | ColorBase::Lab(_) | ColorBase::Index(_) | ColorBase::ByLayer | ColorBase::ByBlock => {
+            ColorBase::Cmyk(_) | ColorBase::Gray(_) | ColorBase::Lab(_) | ColorBase::Index(_) | ColorBase::ByLayer | ColorBase::ByBlock => {
                 return err("a CMYK, Lab, index or by-layer colour has no described value in KitDrawing; leave the member out".into());
             }
         };

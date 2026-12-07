@@ -1,6 +1,6 @@
 //! A colour as every kit stores it (`KitModel` M29, the shared type `kdm.Color`): a base, its
 //! opacity and its transforms. One type for every kit: an Office kit's theme colour, a print kit's
-//! CMYK, Lab or spot colour, a drawing's ACI index or "by layer" colour are all written here.
+//! CMYK, grey, Lab or spot colour, a drawing's ACI index or "by layer" colour are all written here.
 //!
 //! The JSON names one base by the member that holds it (`{"rgb":"#2E6FD8"}`,
 //! `{"theme":"accent1"}`, `{"cmyk":[0,0.5,1,0]}`), then `alpha` when it is below 1, then `mods`
@@ -180,10 +180,12 @@ pub enum ColorBase {
     Auto,
     /// `{"cmyk":[c, m, y, k]}`: process colour amounts, each 0 to 1.
     Cmyk([f64; 4]),
+    /// `{"gray":0.5}`: a grey level, 0 (black) to 1 (white), as a grayscale document or ink stores it.
+    Gray(f64),
     /// `{"lab":[l, a, b]}`: CIE L*a*b* (D50): `l` 0 to 100, `a` and `b` -128 to 127.
     Lab([f64; 3]),
     /// `{"spot":"PANTONE 185 C","fallback":{…}}`: an ink by name, with the colour that stands for
-    /// it where the ink is not available (an RGB, CMYK or Lab colour). A tint of the ink is the
+    /// it where the ink is not available (an RGB, CMYK, grey or Lab colour). A tint of the ink is the
     /// transform `tint`.
     Spot { name: String, fallback: Box<Color> },
     /// `{"index":1}`: a colour of a drawing's 255-colour index (the ACI), 1 to 255.
@@ -553,6 +555,10 @@ impl Color {
     pub fn cmyk(c: f64, m: f64, y: f64, k: f64) -> Color {
         Color::of(ColorBase::Cmyk([c, m, y, k]))
     }
+    /// A grey level, 0 (black) to 1 (white).
+    pub fn gray(level: f64) -> Color {
+        Color::of(ColorBase::Gray(level))
+    }
     /// A CIE L*a*b* colour.
     pub fn lab(l: f64, a: f64, b: f64) -> Color {
         Color::of(ColorBase::Lab([l, a, b]))
@@ -624,6 +630,7 @@ impl Color {
                     })),
                     "auto": alone("auto", "The application picks the colour; written alone, without `alpha` or `mods`."),
                     "cmyk": base(json!({ "cmyk": { "tuple": [ratio(), ratio(), ratio(), ratio()], "description": "Cyan, magenta, yellow and black, each 0 to 1." } })),
+                    "gray": base(json!({ "gray": { "kind": "number", "minimum": 0, "maximum": 1, "unit": "ratio", "description": "A grey level: 0 is black, 1 is white." } })),
                     "lab": base(json!({ "lab": { "tuple": [
                         { "kind": "number", "minimum": 0, "maximum": 100 },
                         { "kind": "number", "minimum": -128, "maximum": 127 },
@@ -631,7 +638,7 @@ impl Color {
                     ], "description": "CIE L*a*b* (D50): lightness 0 to 100, then a and b, -128 to 127." } })),
                     "spot": base(json!({
                         "spot": { "format": "nonEmpty", "description": "The ink's name (`PANTONE 185 C`); a tint of it is the transform `tint`." },
-                        "fallback": { "type": "kdm.Color", "description": "The RGB, CMYK or Lab colour that stands for the ink where it is not available." }
+                        "fallback": { "type": "kdm.Color", "description": "The RGB, CMYK, grey or Lab colour that stands for the ink where it is not available." }
                     })),
                     "index": base(json!({ "index": { "kind": "integer", "minimum": 1, "maximum": 255, "description": "A colour of a drawing's 255-colour index (ACI)." } })),
                     "byLayer": alone("byLayer", "The colour of the object's layer; written alone."),
@@ -681,6 +688,8 @@ struct ColorRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     cmyk: Option<[f64; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    gray: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     lab: Option<[f64; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     spot: Option<String>,
@@ -727,6 +736,7 @@ impl From<Color> for ColorRepr {
                 alone(&mut r);
             }
             ColorBase::Cmyk(cmyk) => r.cmyk = Some(cmyk),
+            ColorBase::Gray(level) => r.gray = Some(level),
             ColorBase::Lab(lab) => r.lab = Some(lab),
             ColorBase::Spot { name, fallback } => {
                 r.spot = Some(name);
@@ -748,6 +758,7 @@ impl TryFrom<ColorRepr> for Color {
             r.system.is_some(),
             r.auto.is_some(),
             r.cmyk.is_some(),
+            r.gray.is_some(),
             r.lab.is_some(),
             r.spot.is_some(),
             r.index.is_some(),
@@ -756,7 +767,7 @@ impl TryFrom<ColorRepr> for Color {
         ];
         if bases.iter().filter(|b| **b).count() != 1 {
             return Err(
-                "a colour has exactly one of `rgb`, `theme`, `preset`, `system` (with `last`), `auto`, `cmyk`, `lab`, `spot` (with `fallback`), `index`, `byLayer` or `byBlock`".into(),
+                "a colour has exactly one of `rgb`, `theme`, `preset`, `system` (with `last`), `auto`, `cmyk`, `gray`, `lab`, `spot` (with `fallback`), `index`, `byLayer` or `byBlock`".into(),
             );
         }
         if r.last.is_some() && r.system.is_none() {
@@ -797,6 +808,11 @@ impl TryFrom<ColorRepr> for Color {
                 return Err("each `cmyk` amount is 0 to 1".into());
             }
             ColorBase::Cmyk(cmyk)
+        } else if let Some(level) = r.gray {
+            if !(0.0..=1.0).contains(&level) {
+                return Err("`gray` is a level from 0 (black) to 1 (white)".into());
+            }
+            ColorBase::Gray(level)
         } else if let Some([l, a, b]) = r.lab {
             if !(0.0..=100.0).contains(&l) || !(-128.0..=127.0).contains(&a) || !(-128.0..=127.0).contains(&b) {
                 return Err("`lab` is [lightness 0 to 100, a -128 to 127, b -128 to 127]".into());
@@ -807,8 +823,8 @@ impl TryFrom<ColorRepr> for Color {
                 return Err("a spot colour names its ink".into());
             }
             let fallback = r.fallback.ok_or("a spot colour needs `fallback`, the colour that stands for its ink")?;
-            if !matches!(fallback.base, ColorBase::Rgb(_) | ColorBase::Cmyk(_) | ColorBase::Lab(_)) {
-                return Err("a spot colour's `fallback` is an `rgb`, `cmyk` or `lab` colour".into());
+            if !matches!(fallback.base, ColorBase::Rgb(_) | ColorBase::Cmyk(_) | ColorBase::Gray(_) | ColorBase::Lab(_)) {
+                return Err("a spot colour's `fallback` is an `rgb`, `cmyk`, `gray` or `lab` colour".into());
             }
             ColorBase::Spot { name, fallback }
         } else if let Some(index) = r.index {
@@ -878,6 +894,8 @@ mod tests {
         same(&Color::auto(), r#"{"auto":true}"#);
         same(&Color::cmyk(0.0, 0.5, 1.0, 0.0), r#"{"cmyk":[0.0,0.5,1.0,0.0]}"#);
         same(&Color::lab(53.2, 80.1, 67.2), r#"{"lab":[53.2,80.1,67.2]}"#);
+        same(&Color::gray(0.5), r#"{"gray":0.5}"#);
+        same(&Color::gray(0.0), r#"{"gray":0.0}"#);
         same(
             &Color::spot("PANTONE 185 C", Color::cmyk(0.0, 0.91, 0.76, 0.0)).with(ColorMod::Tint(50_000)),
             r#"{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[["tint",0.5]]}"#,
@@ -896,6 +914,8 @@ mod tests {
             r#"{"theme":"lt1"}"#,
             r#"{"cmyk":[0,0,0,1.5]}"#,
             r#"{"lab":[101,0,0]}"#,
+            r#"{"gray":1.5}"#,
+            r#"{"gray":-0.1}"#,
             r#"{"spot":"Ink"}"#,
             r#"{"spot":"Ink","fallback":{"theme":"accent1"}}"#,
             r#"{"index":0}"#,
