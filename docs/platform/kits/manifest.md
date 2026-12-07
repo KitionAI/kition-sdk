@@ -136,7 +136,11 @@ Requirements:
 - **K4** Every extension in `formats` with role `edit` is a file the kit owns:
   the host routes it to the kit and the kit saves it in place.
 - **K5** Every extension in `exports` is a file the kit writes as a new file
-  only. An entry is `{ extension, mime? }`; the command that writes every
+  only. An extension that is also an edit format (K4) may be listed: its
+  export writes a new file in that format that is not the open document; it
+  may leave out the editing data and need not reopen as the same document.
+  Writing the document itself in its edit format stays with Save and Save As.
+  An entry is `{ extension, mime? }`; the command that writes every
   format is `agent.export.command` (K21). `exports[].command` is not read by
   any host, tool, or the self-test, and should be omitted. A host MUST NOT let an export replace an existing file ([host contract](host.md)).
   Exports go through `files/create` ([`KitFiles 1.2`](../sets/files.md)), so

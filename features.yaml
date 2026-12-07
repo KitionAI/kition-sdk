@@ -1462,6 +1462,21 @@ features:
       - regressions/issue-export-command-sources
       - regressions/issue-export-own-format
     since: "2026-11-16"
+  - id: sdk.agent.manifest-edit-export
+    title: An edit format may also be listed in exports (KHP K5); its export writes a new file that is not the open document, Save and Save As write the document, and the Export dialog still offers exactly exports (KitCommon CM-F4)
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - tools/check-manifest.mjs
+      - tools/check-manifest.test.mjs
+      - tools/check-common.test.mjs
+      - docs/platform/kits/manifest.md
+      - docs/platform/sets/common.md
+    cases:
+      - sdk.agent.manifest-edit-export/edit-format-exported
+      - sdk.agent.manifest-edit-export/dialog-offers-exports
+    since: "2026-12-06"
   - id: sdk.platform.editor-state-declared
     title: kit.json declares the engine's editor state (engine.editorState, platform K23); the manifest check checks its shape, kition-headless refuses a manifest whose list is not the engine's, and hosts read inspect() without it
     dimension: [ai, platform]

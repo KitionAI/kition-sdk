@@ -99,9 +99,8 @@ const owned = new Set((manifest.formats ?? []).filter((format) => format.role ==
 for (const created of manifest.creates ?? []) {
   if (!owned.has(created.extension)) fail(`creates.${created.id}`, `.${created.extension} is not a format the kit edits ${KHP('K4')}`)
 }
-for (const exported of manifest.exports ?? []) {
-  if (owned.has(exported.extension)) fail(`exports.${exported.extension}`, `an export cannot also be a format the kit edits in place ${KHP('K5')}`)
-}
+// An edit format may also be in `exports` (K5): its export writes a new file that is not the open
+// document; Save and Save As write the document.
 
 // The tier the kit claims (K19) and what it asks of the manifest (K16) and the package (K17).
 const level = manifest.level ?? 'basic'

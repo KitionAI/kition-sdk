@@ -15,6 +15,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `model.describe` keeps the flag (the guard's `others` and every comparison made with it), reads
   paired by content pair objects without it, and kition-env takes a replayed creation receipt as
   the same document as the original; `Snapshot::content` is the canonical state without it.
+- A kit's edit format may also be listed in the manifest's `exports` (KHP K5): its export writes
+  a new file in that format that is not the open document and may leave out the editing data
+  (Kition Vector's plain SVG beside its editable `.svg`); Save and Save As still write the
+  document. `tools/check-manifest.mjs` no longer refuses such a manifest, and the Export dialog
+  still offers exactly `exports` (KitCommon CM-F4).
 
 ## 0.1.2
 

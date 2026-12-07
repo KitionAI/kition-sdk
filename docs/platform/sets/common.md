@@ -173,6 +173,9 @@ shared editor without reading its source:
   the editor offers, the values `format` accepts, and `exports` are equal. An
   entry names no command (the manifest's K5): every format is written by
   `file.export`, and `agent.export.command`, when present, is `file.export`.
+  `exports` may list an edit format of the kit (K5): the dialog offers it like
+  any other, and the export writes a new file that is not the open document
+  (it may leave out the editing data); Save and Save As write the document.
 - **CM-F5** An export that can take longer than a second reports progress
   (a fraction and a phrase for the current step) and stops when cancelled,
   through the same notification and the same cancel in every kit.

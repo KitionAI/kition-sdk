@@ -1,0 +1,25 @@
+format: 1
+id: sdk.agent.manifest-edit-export/edit-format-exported
+feature: sdk.agent.manifest-edit-export
+intent: >-
+  An extension that is an edit format of the kit may also be listed in the manifest's `exports`
+  (KHP K5, owner decision 2026-12-06): its export writes a new file in that format that is not
+  the open document, and may leave out the editing data; Save and Save As still write the
+  document. tools/check-manifest.mjs accepts such a manifest, which it refused before ("an export
+  cannot also be a format the kit edits in place"), and still refuses a `creates` entry that is
+  not an edit format (K4).
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs, -t, an edit format in exports]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-06"
+timeout_s: 120

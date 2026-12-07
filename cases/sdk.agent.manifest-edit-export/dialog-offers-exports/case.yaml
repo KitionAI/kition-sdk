@@ -1,0 +1,23 @@
+format: 1
+id: sdk.agent.manifest-edit-export/dialog-offers-exports
+feature: sdk.agent.manifest-edit-export
+intent: >-
+  An edit format listed in `exports` is one more export format for KitCommon CM-F4: the Export
+  dialog and `file.export`'s `format` offer exactly the manifest's `exports`. tools/check-common.mjs
+  passes a kit whose `file.export` accepts its edit format and the other exports, and fails one
+  whose `file.export` leaves the listed edit format out or accepts it without `exports` listing it.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-common.test.mjs, -t, takes an edit format listed in exports]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-06"
+timeout_s: 120

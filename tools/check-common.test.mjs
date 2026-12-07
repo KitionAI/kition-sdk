@@ -76,6 +76,25 @@ describe('check-common', () => {
     expect(messages).toContain('file.export accepts pdf, which exports does not list')
   })
 
+  // sdk.agent.manifest-edit-export/dialog-offers-exports: an edit format in exports (KHP K5) is
+  // one more export format; the dialog still offers exactly the manifest's exports (CM-F4).
+  it('takes an edit format listed in exports like any other export format (CM-F4)', async () => {
+    const formats = [{ id: 'svg', extensions: ['svg'], role: 'edit' }]
+    const exports = [{ extension: 'svg', mime: 'image/svg+xml' }, { extension: 'png', mime: 'image/png' }]
+    const exporting = (accepted) => [...BASE, command('file.export', { format: { type: 'string', enum: accepted, required: true } })]
+    const equal = kit({ manifest: { common: '1.0', formats, exports }, commands: exporting(['svg', 'png']) })
+    const passed = await checkCommon(equal, { commands: path.join(equal, 'commands.json') })
+    expect(status(passed, 'CM-F4')).toBe('pass')
+    expect(passed.rules.find((rule) => rule.rule === 'CM-F4').messages ?? []).toEqual([])
+    const missing = kit({ manifest: { common: '1.0', formats, exports }, commands: exporting(['png']) })
+    const failed = await checkCommon(missing, { commands: path.join(missing, 'commands.json') })
+    expect(status(failed, 'CM-F4')).toBe('fail')
+    expect(failed.rules.find((rule) => rule.rule === 'CM-F4').messages).toContain("exports lists svg, which file.export's format does not accept")
+    const unlisted = kit({ manifest: { common: '1.0', formats, exports: [{ extension: 'png', mime: 'image/png' }] }, commands: exporting(['svg', 'png']) })
+    const extra = await checkCommon(unlisted, { commands: path.join(unlisted, 'commands.json') })
+    expect(extra.rules.find((rule) => rule.rule === 'CM-F4').messages).toContain('file.export accepts svg, which exports does not list')
+  })
+
   it('names the common parameter for a kit-specific one (CM-F2, CM-C2)', async () => {
     const dir = kit({
       commands: [

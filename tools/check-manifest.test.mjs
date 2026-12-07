@@ -441,6 +441,28 @@ describe('check-manifest export commands (platform K21)', () => {
   })
 })
 
+// sdk.agent.manifest-edit-export/edit-format-exported: an edit format may also be an export
+// (KHP K5): its export writes a new file in that format that is not the open document.
+describe('check-manifest an edit format in exports (KHP K5)', () => {
+  it('accepts an edit format that is also listed in exports', () => {
+    expect(example.formats.some((format) => format.role === 'edit' && format.extensions.includes('grid'))).toBe(true)
+    const result = checkManifest({
+      ...example,
+      exports: [{ extension: 'grid', mime: 'application/vnd.kition.grid+json' }, { extension: 'png', mime: 'image/png' }],
+      agent: { ...example.agent, export: { command: 'file.export', data: 'data' } },
+    })
+    expect(result.out).not.toContain('FAIL')
+    expect(result.out).not.toContain('exports.grid')
+    expect(result.code).toBe(0)
+  })
+
+  it('still refuses a creates entry that is not an edit format (KHP K4)', () => {
+    const result = checkManifest({ ...example, creates: [{ id: 'picture', extension: 'png' }] })
+    expect(result.code).toBe(1)
+    expect(result.out).toContain('.png is not a format the kit edits (KHP K4)')
+  })
+})
+
 // The editor state a kit's inspect() reports, published to hosts (platform K23).
 describe('check-manifest engine.editorState (platform K23)', () => {
   const declaring = (editorState) => ({ ...example, engine: { ...example.engine, editorState } })
