@@ -1160,6 +1160,16 @@ fn apply(
             let id = target("target", refs, tx)?;
             let field = str_field(index, op, "field")?;
             let value = op.get("value").map_or(Value::Null, |value| resolve_values(value, refs));
+            // A value given for a `json` field names objects as a change set shows them there:
+            // by tool id ([`by_object_id`]).
+            let json_value = |object: &ObjectId, name: &str, value: Value| match tx
+                .object_type(object)
+                .ok()
+                .and_then(|ty| schema.field(&ty, name).ok().map(|def| def.kind))
+            {
+                Some(FieldKind::Json) => by_object_id(names, &value, &|id| tx.exists(id)),
+                _ => value,
+            };
             // A path to a field of a held object, or to a value in an entry of a map that owns.
             let (id, field, value) = match field.contains(['.', '/']) {
                 true => {
@@ -1170,6 +1180,7 @@ fn apply(
                         validate_limits(tx, schema, names, index, &held, limits)?;
                         return Ok(Value::Null);
                     }
+                    let value = json_value(&held, &name, value);
                     let value = if inner.is_empty() {
                         value
                     } else {
@@ -1179,7 +1190,10 @@ fn apply(
                     };
                     (held, name, value)
                 }
-                false => (id, field.to_owned(), value),
+                false => {
+                    let value = json_value(&id, field, value);
+                    (id, field.to_owned(), value)
+                }
             };
             let field = field.as_str();
             let value = match tx.object_type(&id) {
