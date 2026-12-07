@@ -1,0 +1,485 @@
+{
+  "format": 1,
+  "status": "draft",
+  "source": "The unified vocabulary (2026-12-06, draft; decisions of section 7 taken by the owner on 2026-12-06): rules W1-W8, units, the concept table and the enum abbreviations. tools/vocabulary.mjs reads this file; every change to it is an owner decision.",
+  "kitUnits": {
+    "doc": {
+      "format": ".docx (OOXML)",
+      "length": "pt",
+      "fontSize": "pt",
+      "time": "ms"
+    },
+    "sheet": {
+      "format": ".xlsx (OOXML)",
+      "length": "pt",
+      "fontSize": "pt",
+      "time": "ms"
+    },
+    "slide": {
+      "format": ".pptx (OOXML)",
+      "length": "pt",
+      "fontSize": "pt",
+      "time": "ms"
+    },
+    "pdf": {
+      "format": ".pdf",
+      "length": "pt",
+      "fontSize": "pt",
+      "time": "ms"
+    },
+    "layout": {
+      "format": "IDML",
+      "length": "pt",
+      "fontSize": "pt",
+      "time": "ms"
+    },
+    "vector": {
+      "format": ".svg",
+      "length": "px",
+      "fontSize": "px",
+      "time": "ms"
+    },
+    "design": {
+      "format": "own format",
+      "length": "px",
+      "fontSize": "px",
+      "time": "ms"
+    },
+    "board": {
+      "format": "own format",
+      "length": "px",
+      "fontSize": "px",
+      "time": "ms"
+    },
+    "html": {
+      "format": ".html (CSS)",
+      "length": "px",
+      "fontSize": "px",
+      "time": "ms"
+    },
+    "photo": {
+      "format": ".psd",
+      "length": "px",
+      "fontSize": "pt",
+      "time": "ms"
+    },
+    "film": {
+      "format": "own format",
+      "length": "px",
+      "fontSize": "px",
+      "time": "tick"
+    },
+    "motion": {
+      "format": "own format",
+      "length": "px",
+      "fontSize": "px",
+      "time": "tick"
+    },
+    "scene": {
+      "format": "glTF",
+      "length": "m",
+      "fontSize": null,
+      "time": "ms",
+      "angle3d": true
+    },
+    "cad": {
+      "format": ".dxf",
+      "length": "drawing",
+      "fontSize": "drawing",
+      "time": "ms"
+    },
+    "note": {
+      "format": ".md",
+      "length": null,
+      "fontSize": null,
+      "time": "ms"
+    },
+    "table": {
+      "format": "own format",
+      "length": "px",
+      "fontSize": null,
+      "time": "ms"
+    }
+  },
+  "units": {
+    "length": [
+      "pt",
+      "px",
+      "m",
+      "mm",
+      "cm",
+      "in",
+      "emu",
+      "twip",
+      "drawing"
+    ],
+    "angle": {
+      "use": "deg",
+      "banned": [
+        "rad",
+        "sixtyThousandthDeg"
+      ],
+      "direction2d": "clockwise",
+      "direction3d": "rightHand"
+    },
+    "ratio": {
+      "use": "ratio",
+      "banned": [
+        "percent",
+        "pct",
+        "thousandthPercent"
+      ]
+    },
+    "time": {
+      "use": "ms",
+      "filmMotion": "tick",
+      "ticksPerSecond": 254016000000,
+      "banned": [
+        "s",
+        "seconds"
+      ]
+    },
+    "color": {
+      "use": "office.Color",
+      "banned": [
+        "[r, g, b]",
+        "0-1 RGB fractions",
+        "integer RGB"
+      ]
+    },
+    "dateTime": {
+      "use": "ISO 8601 string",
+      "banned": [
+        "Unix seconds",
+        "Unix milliseconds"
+      ]
+    }
+  },
+  "concepts": [
+    {
+      "concept": "position and size",
+      "name": "frame",
+      "value": "{x, y, width, height, rotation?, flipH?, flipV?}",
+      "banned": [
+        "xfrm",
+        "rect",
+        "box"
+      ],
+      "review": [
+        "bounds",
+        "bbox"
+      ],
+      "note": "bounds/bbox may be painted bounds, a different read value"
+    },
+    {
+      "concept": "width",
+      "name": "width",
+      "banned": [
+        "w"
+      ]
+    },
+    {
+      "concept": "height",
+      "name": "height",
+      "banned": [
+        "h"
+      ]
+    },
+    {
+      "concept": "rotation",
+      "name": "rotation",
+      "unit": "angle",
+      "banned": [
+        "rot",
+        "rotate"
+      ],
+      "note": "rotate is a valid command verb, not a field name"
+    },
+    {
+      "concept": "geometry",
+      "name": "geometry",
+      "value": "office.Geom",
+      "banned": [
+        "geom"
+      ]
+    },
+    {
+      "concept": "fill",
+      "name": "fill",
+      "value": "office.Fill",
+      "banned": []
+    },
+    {
+      "concept": "stroke (a shape's outline)",
+      "name": "stroke",
+      "value": "office.Line",
+      "banned": [
+        "line",
+        "outline"
+      ],
+      "context": "line is a valid object kind; banned only as the outline field"
+    },
+    {
+      "concept": "opacity",
+      "name": "opacity",
+      "unit": "ratio",
+      "banned": [
+        "transparency",
+        "alpha"
+      ],
+      "context": "alpha is a valid member of a colour"
+    },
+    {
+      "concept": "text in a shape",
+      "name": "text",
+      "value": "office.TextBody",
+      "banned": [
+        "body"
+      ]
+    },
+    {
+      "concept": "effects",
+      "name": "effects",
+      "value": "office.Effects",
+      "banned": []
+    },
+    {
+      "concept": "object kind",
+      "name": "kind",
+      "banned": [
+        "type"
+      ],
+      "context": "type is banned as a tag; type in JSON-schema metadata and a reference to a definition are fine"
+    },
+    {
+      "concept": "name",
+      "name": "name",
+      "banned": [],
+      "context": "title is the heading text, not the object's name",
+      "unchecked": [
+        "title"
+      ]
+    },
+    {
+      "concept": "hidden",
+      "name": "hidden",
+      "banned": [
+        "visible"
+      ]
+    },
+    {
+      "concept": "locked",
+      "name": "locked",
+      "banned": [
+        "lock"
+      ]
+    },
+    {
+      "concept": "font size",
+      "name": "fontSize",
+      "unit": "fontSize",
+      "banned": [
+        "size"
+      ],
+      "context": "size alone is banned when it means the font size; {width, height} is fine"
+    },
+    {
+      "concept": "font family",
+      "name": "fontFamily",
+      "banned": [
+        "font",
+        "family",
+        "typeface"
+      ]
+    },
+    {
+      "concept": "underline",
+      "name": "underline",
+      "values": [
+        "none",
+        "single",
+        "double",
+        "thick",
+        "dotted",
+        "dashed",
+        "wavy"
+      ],
+      "banned": []
+    },
+    {
+      "concept": "strikethrough",
+      "name": "strikethrough",
+      "values": [
+        "none",
+        "single",
+        "double"
+      ],
+      "banned": [
+        "strike"
+      ]
+    },
+    {
+      "concept": "colour",
+      "name": "color",
+      "value": "office.Color",
+      "banned": [
+        "colour"
+      ]
+    },
+    {
+      "concept": "horizontal alignment",
+      "name": "align",
+      "values": [
+        "left",
+        "center",
+        "right",
+        "justify"
+      ],
+      "banned": []
+    },
+    {
+      "concept": "vertical alignment",
+      "name": "verticalAlign",
+      "values": [
+        "top",
+        "center",
+        "bottom"
+      ],
+      "banned": [
+        "anchor"
+      ],
+      "context": "anchor stays the name of a comment's place (kdm.CommentAnchor)"
+    },
+    {
+      "concept": "line spacing",
+      "name": "lineSpacing",
+      "unit": "ratio",
+      "banned": []
+    },
+    {
+      "concept": "duration",
+      "name": "duration",
+      "unit": "time",
+      "banned": [
+        "dur",
+        "seconds"
+      ],
+      "review": [
+        "length"
+      ]
+    },
+    {
+      "concept": "start time",
+      "name": "start",
+      "unit": "time",
+      "banned": [],
+      "review": [
+        "in",
+        "from"
+      ],
+      "context": "banned only as times"
+    },
+    {
+      "concept": "end time",
+      "name": "end",
+      "unit": "time",
+      "banned": [],
+      "review": [
+        "out",
+        "to"
+      ],
+      "context": "banned only as times"
+    },
+    {
+      "concept": "delay",
+      "name": "delay",
+      "unit": "time",
+      "banned": []
+    },
+    {
+      "concept": "object id",
+      "name": "id",
+      "plural": "ids",
+      "banned": [
+        "object",
+        "target",
+        "handle",
+        "item"
+      ],
+      "context": "banned as the name of an id parameter"
+    },
+    {
+      "concept": "asset",
+      "name": "asset",
+      "value": "kdm.AssetRef",
+      "banned": []
+    },
+    {
+      "concept": "comment place",
+      "name": "anchor",
+      "value": "kdm.CommentAnchor",
+      "banned": []
+    }
+  ],
+  "enumAbbreviations": {
+    "position": {
+      "t": "top",
+      "b": "bottom",
+      "l": "left",
+      "r": "right",
+      "ctr": "center"
+    },
+    "grid": {
+      "tl": "topLeft",
+      "tr": "topRight",
+      "bl": "bottomLeft",
+      "br": "bottomRight"
+    },
+    "dataLabel": {
+      "inEnd": "insideEnd",
+      "outEnd": "outsideEnd",
+      "inBase": "insideBase"
+    },
+    "penAlign": {
+      "ctr": "center",
+      "in": "inside"
+    },
+    "dash": {
+      "lgDash": "longDash",
+      "lgDashDot": "longDashDot",
+      "lgDashDotDot": "longDashDotDot",
+      "sysDash": "shortDash",
+      "sysDot": "shortDot",
+      "sysDashDot": "shortDashDot",
+      "sysDashDotDot": "shortDashDotDot"
+    },
+    "lineEnd": {
+      "sm": "small",
+      "med": "medium",
+      "lg": "large"
+    },
+    "underline": {
+      "sng": "single",
+      "dbl": "double",
+      "heavy": "thick"
+    },
+    "verticalAlign": {
+      "middle": "center"
+    }
+  },
+  "abbreviationTokens": {
+    "lg": "long or large",
+    "sm": "small",
+    "med": "medium",
+    "sng": "single",
+    "dbl": "double",
+    "ctr": "center",
+    "sys": "short (system)",
+    "horz": "horizontal",
+    "vert": "vertical",
+    "btm": "bottom",
+    "pct": "percent",
+    "rt": "right",
+    "lt": "left"
+  }
+}
