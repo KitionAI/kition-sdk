@@ -519,7 +519,7 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `bg` | [`kdm.Color`](#kdmcolor) |  | required | The background colour. |
 | `fg` | [`kdm.Color`](#kdmcolor) |  | required | The foreground colour. |
-| `preset` | string |  | required | A DrawingML pattern name (`dkDnDiag`). |
+| `preset` | one of `percent5`, `percent10`, `percent20`, `percent25`, `percent30`, `percent40`, `percent50`, `percent60`, `percent70`, `percent75`, `percent80`, `percent90` and 42 more |  | required | The pattern (`percent50`, `darkDownwardDiagonal`). |
 
 ## office.Geom
 
@@ -721,7 +721,7 @@ Value: object tagged by `kind`: `autoNum`, `char`, `none`, `picture`.
 
 Told apart by `kind`:
 
-- `autoNum`: `scheme`: string; `startAt`: integer (≥ 0, ≤ 4294967295) (optional)
+- `autoNum`: `scheme`: one of `lowerLetterParenBoth`, `upperLetterParenBoth`, `lowerLetterParenRight`, `upperLetterParenRight`, `lowerLetterPeriod`, `upperLetterPeriod`, `arabicParenBoth`, `arabicParenRight`, `arabicPeriod`, `arabicPlain`, `lowerRomanParenBoth`, `upperRomanParenBoth` and 29 more; `startAt`: integer (≥ 0, ≤ 4294967295) (optional)
 - `char`: `char`: string
 - `none`: no further members
 - `picture`: `media`: string
@@ -771,12 +771,9 @@ Told apart by `kind`:
 
 ## office.Paragraph.Spacing
 
-Value: object tagged by `kind`: `lines`, `points`.
+A multiple of the line, the number itself (1.25; 1 is single), or an exact size `{points}`.
 
-Told apart by `kind`:
-
-- `lines`: `value`: number
-- `points`: `value`: number
+Value: number, or object: `points`.
 
 ## office.Paragraph.Tab
 

@@ -174,7 +174,7 @@ fn fills(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Fill.Pattern",
         object(json!({
-            "preset": described(string(), "A DrawingML pattern name (`dkDnDiag`)."),
+            "preset": described(words(&crate::drawingml::PATTERN_PRESETS.map(|(word, _)| word)), "The pattern (`percent50`, `darkDownwardDiagonal`)."),
             "fg": described(typed("kdm.Color"), "The foreground colour."),
             "bg": described(typed("kdm.Color"), "The background colour."),
         })),
@@ -667,11 +667,8 @@ fn text(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Paragraph.Spacing",
         json!({
-            "tag": "kind",
-            "variants": {
-                "lines": object(json!({ "value": described(number(), "Lines (1 is single).") })),
-                "points": object(json!({ "value": unit("pt") }))
-            }
+            "description": "A multiple of the line, the number itself (1.25; 1 is single), or an exact size `{points}`.",
+            "oneOf": [described(number(), "Lines (1 is single)."), object(json!({ "points": unit("pt") }))]
         }),
     );
     put(
@@ -681,7 +678,7 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             "variants": {
                 "none": {},
                 "char": object(json!({ "char": string() })),
-                "autoNum": object(json!({ "scheme": described(string(), "The numbering scheme (`arabicPeriod`)."), "startAt": defaulting(count(), json!(1)) })),
+                "autoNum": object(json!({ "scheme": described(words(&crate::drawingml::NUMBERING_STYLES.map(|(word, _)| word)), "The numbering style (`arabicPeriod`, `upperRomanPeriod`)."), "startAt": defaulting(count(), json!(1)) })),
                 "picture": object(json!({ "media": described(string(), "The picture, by the kit's media id.") }))
             }
         }),

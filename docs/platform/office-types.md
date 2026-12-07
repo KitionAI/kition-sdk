@@ -48,8 +48,10 @@ it with `from_ooxml(&str)`: `DashPreset` (`shortDot` is `sysDot`), `LineEndSize`
 `kition_office_core::drawingml` converts the colour words `kition_kdm::color` cannot know:
 `scheme_slot_ooxml` and `scheme_slot_from_ooxml` (`dark1` is `dk1`, `placeholder` is `phClr`),
 `preset_color_ooxml` and `preset_color_from_ooxml` (`lightGray` is `ltGray`). Its tests hold every
-pair. Preset shape names, preset text warps, pattern and bevel names, numbering schemes and colour
-transform names keep DrawingML's names.
+pair, and so does the conversion of pattern presets and numbering styles (`pattern_preset_ooxml`,
+`numbering_style_ooxml` and their `from_ooxml`: `percent50` is `pct50`, `upperRomanPeriod` is
+`romanUcPeriod`). Preset shape names, preset text warps, bevel names and colour transform names
+keep DrawingML's names.
 
 ### 1.1 The grid
 

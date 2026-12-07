@@ -182,11 +182,13 @@ impl GradientPath {
     }
 }
 
-/// A two-colour pattern: a DrawingML preset name (`ST_PresetPatternVal`: `pct5`, `dkDnDiag`,
-/// `smCheck`…), the foreground and the background colour.
+/// A two-colour pattern: its preset in plain words (`percent5`, `darkDownwardDiagonal`,
+/// `smallCheck`…, [`crate::drawingml::PATTERN_PRESETS`]), the foreground and the background
+/// colour.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PatternFill {
+    #[serde(deserialize_with = "crate::drawingml::pattern_preset")]
     pub preset: String,
     pub fg: Color,
     pub bg: Color,

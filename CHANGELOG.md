@@ -5,6 +5,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `office.Paragraph.Spacing` (`lineSpacing`, `spaceBefore`, `spaceAfter`) is stored and read as a
+  number of lines (`1.25`) or `{"points": n}` for an exact size, in place of `{kind, value}`.
+- Pattern fill presets and automatic numbering styles are stored as plain words
+  (`percent50`, `darkDownwardDiagonal`, `upperRomanPeriod`, `lowerLetterParenRight`); the
+  DrawingML codes are only read and written by the Office codecs through
+  `drawingml::{PATTERN_PRESETS, NUMBERING_STYLES}` and their `*_ooxml` / `*_from_ooxml`
+  functions. A code where a word belongs is refused, naming the word and listing every word.
 - A drawing object's colour is the shared colour `kdm.Color` (`kition_office_core::model::Color`
   is now `kition_kdm::color::Color`): a drawing stores and describes every base (`rgb`,
   `rgbFloat`, `theme`, `gray`, `cmyk`, `lab`, `preset`, `system`, `spot`, `index`) with its
@@ -134,6 +141,19 @@ kits that report diagnostics (board, note) change these, all in their own code a
   {paragraphs}}`.
 - `ink.state` answers `color` as a colour object and `ink.pen`/`ink.pencil`/`ink.highlighter` take
   one (`DrawState.color` in `@kition/kit-editor`).
+- Stored text and fills (slide, doc, sheet): `Spacing` keeps its variants, but its JSON is now a
+  number or `{"points": n}`; the pptx, docx and xlsx codecs map `a:buAutoNum@type` through
+  `drawingml::numbering_style_from_ooxml` / `numbering_style_ooxml` and `a:pattFill@prst` through
+  `drawingml::pattern_preset_from_ooxml` / `pattern_preset_ooxml` instead of storing the code.
+  Then regenerate what holds the stored form: each kit's stored-value tests and fixtures
+  (slide `crates/kdm/kdm-model/tests/stored_values.rs`, `crates/engine/engine/tests/readouts_written_back.rs`;
+  doc `crates/engine/doc/tests/stored_values.rs`), its `docs/format.md`
+  (`node <kition-sdk>/tools/format-page.mjs <kit>`), its vocabulary lock and command catalogue
+  export, and any saved document or expected file that holds a paragraph spacing, a pattern fill
+  or a numbered bullet. Files that build these values: slide `formats/pptx/src/{read,write}/dml.rs`,
+  `read/chart.rs`, `engine/model/src/{style,defaults}.rs`, `cmd/{format,design,components,shape}.rs`,
+  `support/text`; doc `formats/docx/src/read/dml.rs`, `engine/doc/src/drawing.rs`; sheet
+  `formats/xlsx/src/{dml,drawing}.rs`.
 - `Target.object_id` is an `ObjectRef`: `Some(id.to_owned())` → `Some(id.into())` (an integer id
   as `Some(n.into())`), and `object_id.as_deref() == Some(x)` → `object_id == Some(x.into())` or
   `object_id.as_ref().and_then(ObjectRef::as_str)` (board `crates/engine/check`, note

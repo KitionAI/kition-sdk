@@ -456,13 +456,37 @@ impl FontAlign {
     }
 }
 
-/// Line spacing, or space before or after a paragraph: a multiple of the line (`lines`, 1 is
-/// single) or points.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+/// Line spacing, or space before or after a paragraph: a multiple of the line, written as the
+/// number itself (`1.25`; 1 is single), or an exact size, written `{"points": n}`.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spacing {
     Lines { value: f64 },
     Points { value: f64 },
+}
+
+impl Serialize for Spacing {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Spacing::Lines { value } => s.serialize_f64(*value),
+            Spacing::Points { value } => serde_json::json!({ "points": value }).serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Spacing {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let forms = "a spacing is a number of lines (1.25; 1 is single) or {\"points\": n}";
+        let v = Value::deserialize(d)?;
+        let finite = |n: Option<f64>| n.filter(|n| n.is_finite()).ok_or_else(|| D::Error::custom(forms));
+        match &v {
+            Value::Number(n) => Ok(Spacing::Lines { value: finite(n.as_f64())? }),
+            Value::Object(members) if members.len() == 1 && members.contains_key("points") => {
+                Ok(Spacing::Points { value: finite(members["points"].as_f64())? })
+            }
+            _ => Err(D::Error::custom(format!("{forms}, not {v}"))),
+        }
+    }
 }
 
 /// A paragraph's bullet. Tagged by `kind`.
@@ -473,9 +497,11 @@ pub enum Bullet {
     None,
     /// A character.
     Char { char: String },
-    /// An automatic number in a DrawingML scheme (`arabicPeriod`, `romanUcPeriod`,
-    /// `alphaLcParenR`, `circleNumDbPlain`…), counting from `startAt` (default 1).
+    /// An automatic number in a numbering style named in plain words (`arabicPeriod`,
+    /// `upperRomanPeriod`, `lowerLetterParenRight`…, [`crate::drawingml::NUMBERING_STYLES`]),
+    /// counting from `startAt` (default 1).
     AutoNum {
+        #[serde(deserialize_with = "crate::drawingml::numbering_style")]
         scheme: String,
         #[serde(default = "one_u32", skip_serializing_if = "is_one_u32")]
         start_at: u32,

@@ -115,7 +115,7 @@ pub(super) fn two_paragraphs() -> TextBody {
     }
 }
 
-pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
+pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
 
 #[test]
 fn t12_text_bodies() {
@@ -211,10 +211,10 @@ fn t12_paragraphs() {
             },
             ..Default::default()
         },
-        r#"{"align":"justifyLow","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.0},"spaceBefore":{"kind":"points","value":12.0},"spaceAfter":{"kind":"lines","value":0.5},"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
+        r#"{"align":"justifyLow","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
     );
     same(&Bullet::None, r#"{"kind":"none"}"#);
-    same(&Bullet::AutoNum { scheme: "romanUcPeriod".into(), start_at: 1 }, r#"{"kind":"autoNum","scheme":"romanUcPeriod"}"#);
+    same(&Bullet::AutoNum { scheme: "upperRomanPeriod".into(), start_at: 1 }, r#"{"kind":"autoNum","scheme":"upperRomanPeriod"}"#);
     same(&ParaProps { tabs: Some(Vec::new()), ..Default::default() }, r#"{"tabs":[]}"#);
     let p = Paragraph { level: 2, runs: vec![Run::new("x")], ..Default::default() };
     same(&p.without_runs(), r#"{"level":2,"runs":[]}"#);
@@ -554,4 +554,38 @@ fn t12_complete_run_mark_definitions_describe_every_mark() {
     let schema = serde_json::json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "text": { "kind": "text", "marks": marks } } } } });
     let schema = kition_kdm::Schema::parse(&schema.to_string()).unwrap();
     assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
+}
+
+/// Line spacing is a number of lines or `{"points": n}` (vocabulary 7.1-54); the tagged form is
+/// no longer read.
+#[test]
+fn spacing_is_a_number_of_lines_or_points() {
+    same(&Spacing::Lines { value: 1.25 }, "1.25");
+    same(&Spacing::Points { value: 18.0 }, r#"{"points":18.0}"#);
+    for bad in [r#"{"kind":"lines","value":1.2}"#, r#"{"points":"18"}"#, r#"{"points":18,"lines":1}"#, r#""1.25""#] {
+        let error = serde_json::from_str::<Spacing>(bad).unwrap_err().to_string();
+        assert!(error.contains("a number of lines (1.25; 1 is single) or {\"points\": n}"), "{bad}: {error}");
+    }
+}
+
+/// A numbering style and a pattern preset are plain words (vocabulary 7.1-55): a DrawingML code is
+/// refused with the word it stands for and every word listed, and each code maps to one word.
+#[test]
+fn numbering_styles_and_pattern_presets_are_words() {
+    use crate::drawingml::{NUMBERING_STYLES, PATTERN_PRESETS, numbering_style_from_ooxml, numbering_style_ooxml, pattern_preset_from_ooxml, pattern_preset_ooxml};
+    for (word, code) in NUMBERING_STYLES {
+        assert_eq!((numbering_style_ooxml(word), numbering_style_from_ooxml(code)), (Some(code), Some(word)));
+        same(&Bullet::AutoNum { scheme: word.into(), start_at: 1 }, &format!(r#"{{"kind":"autoNum","scheme":"{word}"}}"#));
+    }
+    for (word, code) in PATTERN_PRESETS {
+        assert_eq!((pattern_preset_ooxml(word), pattern_preset_from_ooxml(code)), (Some(code), Some(word)));
+        let fill: super::fill::Fill = serde_json::from_str(&format!(r##"{{"pattern":{{"preset":"{word}","fg":{{"rgb":"#000000"}},"bg":{{"rgb":"#FFFFFF"}}}}}}"##)).unwrap();
+        assert!(matches!(fill, super::fill::Fill::Pattern(ref p) if p.preset == word));
+    }
+    let words = |table: &[(&str, &str)]| table.iter().map(|(w, _)| *w).collect::<std::collections::BTreeSet<_>>().len();
+    assert_eq!((words(&NUMBERING_STYLES), words(&PATTERN_PRESETS)), (NUMBERING_STYLES.len(), PATTERN_PRESETS.len()), "one word each");
+    let error = serde_json::from_str::<Bullet>(r#"{"kind":"autoNum","scheme":"romanUcPeriod"}"#).unwrap_err().to_string();
+    assert!(error.starts_with("`romanUcPeriod` is not a numbering style (write `upperRomanPeriod`): one of lowerLetterParenBoth, "), "{error}");
+    let error = serde_json::from_str::<super::fill::Fill>(r##"{"pattern":{"preset":"pct50","fg":{"rgb":"#000000"},"bg":{"rgb":"#FFFFFF"}}}"##).unwrap_err().to_string();
+    assert!(error.contains("`pct50` is not a pattern preset (write `percent50`): one of percent5, "), "{error}");
 }

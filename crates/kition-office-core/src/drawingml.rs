@@ -233,6 +233,158 @@ pub fn scheme_slot_from_ooxml(name: &str) -> Option<SchemeSlot> {
     SchemeSlot::ALL.into_iter().find(|slot| scheme_slot_ooxml(*slot) == name)
 }
 
+/// The pattern fill presets: each one's plain word and its DrawingML code
+/// (`ST_PresetPatternVal`). The stored and described value is the word; the code is only read
+/// and written by the Office codecs ([`pattern_preset_ooxml`], [`pattern_preset_from_ooxml`]).
+pub const PATTERN_PRESETS: [(&str, &str); 54] = [
+    ("percent5", "pct5"),
+    ("percent10", "pct10"),
+    ("percent20", "pct20"),
+    ("percent25", "pct25"),
+    ("percent30", "pct30"),
+    ("percent40", "pct40"),
+    ("percent50", "pct50"),
+    ("percent60", "pct60"),
+    ("percent70", "pct70"),
+    ("percent75", "pct75"),
+    ("percent80", "pct80"),
+    ("percent90", "pct90"),
+    ("horizontal", "horz"),
+    ("vertical", "vert"),
+    ("lightHorizontal", "ltHorz"),
+    ("lightVertical", "ltVert"),
+    ("darkHorizontal", "dkHorz"),
+    ("darkVertical", "dkVert"),
+    ("narrowHorizontal", "narHorz"),
+    ("narrowVertical", "narVert"),
+    ("dashedHorizontal", "dashHorz"),
+    ("dashedVertical", "dashVert"),
+    ("cross", "cross"),
+    ("downwardDiagonal", "dnDiag"),
+    ("upwardDiagonal", "upDiag"),
+    ("lightDownwardDiagonal", "ltDnDiag"),
+    ("lightUpwardDiagonal", "ltUpDiag"),
+    ("darkDownwardDiagonal", "dkDnDiag"),
+    ("darkUpwardDiagonal", "dkUpDiag"),
+    ("wideDownwardDiagonal", "wdDnDiag"),
+    ("wideUpwardDiagonal", "wdUpDiag"),
+    ("dashedDownwardDiagonal", "dashDnDiag"),
+    ("dashedUpwardDiagonal", "dashUpDiag"),
+    ("diagonalCross", "diagCross"),
+    ("smallCheck", "smCheck"),
+    ("largeCheck", "lgCheck"),
+    ("smallGrid", "smGrid"),
+    ("largeGrid", "lgGrid"),
+    ("dottedGrid", "dotGrid"),
+    ("smallConfetti", "smConfetti"),
+    ("largeConfetti", "lgConfetti"),
+    ("horizontalBrick", "horzBrick"),
+    ("diagonalBrick", "diagBrick"),
+    ("solidDiamond", "solidDmnd"),
+    ("outlinedDiamond", "openDmnd"),
+    ("dottedDiamond", "dotDmnd"),
+    ("plaid", "plaid"),
+    ("sphere", "sphere"),
+    ("weave", "weave"),
+    ("divot", "divot"),
+    ("shingle", "shingle"),
+    ("wave", "wave"),
+    ("trellis", "trellis"),
+    ("zigZag", "zigZag"),
+];
+
+/// The automatic numbering styles: each one's plain word and its DrawingML code
+/// (`ST_TextAutonumberScheme`). The stored and described value is the word; the code is only
+/// read and written by the Office codecs ([`numbering_style_ooxml`],
+/// [`numbering_style_from_ooxml`]).
+pub const NUMBERING_STYLES: [(&str, &str); 41] = [
+    ("lowerLetterParenBoth", "alphaLcParenBoth"),
+    ("upperLetterParenBoth", "alphaUcParenBoth"),
+    ("lowerLetterParenRight", "alphaLcParenR"),
+    ("upperLetterParenRight", "alphaUcParenR"),
+    ("lowerLetterPeriod", "alphaLcPeriod"),
+    ("upperLetterPeriod", "alphaUcPeriod"),
+    ("arabicParenBoth", "arabicParenBoth"),
+    ("arabicParenRight", "arabicParenR"),
+    ("arabicPeriod", "arabicPeriod"),
+    ("arabicPlain", "arabicPlain"),
+    ("lowerRomanParenBoth", "romanLcParenBoth"),
+    ("upperRomanParenBoth", "romanUcParenBoth"),
+    ("lowerRomanParenRight", "romanLcParenR"),
+    ("upperRomanParenRight", "romanUcParenR"),
+    ("lowerRomanPeriod", "romanLcPeriod"),
+    ("upperRomanPeriod", "romanUcPeriod"),
+    ("circledNumberDoubleBytePlain", "circleNumDbPlain"),
+    ("circledNumberWingdingsBlackPlain", "circleNumWdBlackPlain"),
+    ("circledNumberWingdingsWhitePlain", "circleNumWdWhitePlain"),
+    ("arabicDoubleBytePeriod", "arabicDbPeriod"),
+    ("arabicDoubleBytePlain", "arabicDbPlain"),
+    ("simplifiedChinesePeriod", "ea1ChsPeriod"),
+    ("simplifiedChinesePlain", "ea1ChsPlain"),
+    ("traditionalChinesePeriod", "ea1ChtPeriod"),
+    ("traditionalChinesePlain", "ea1ChtPlain"),
+    ("japaneseDoubleBytePeriod", "ea1JpnChsDbPeriod"),
+    ("japaneseKoreanPlain", "ea1JpnKorPlain"),
+    ("japaneseKoreanPeriod", "ea1JpnKorPeriod"),
+    ("arabicAlphabetMinus", "arabic1Minus"),
+    ("arabicAbjadMinus", "arabic2Minus"),
+    ("hebrewAlphabetMinus", "hebrew2Minus"),
+    ("thaiLetterPeriod", "thaiAlphaPeriod"),
+    ("thaiLetterParenRight", "thaiAlphaParenR"),
+    ("thaiLetterParenBoth", "thaiAlphaParenBoth"),
+    ("thaiNumberPeriod", "thaiNumPeriod"),
+    ("thaiNumberParenRight", "thaiNumParenR"),
+    ("thaiNumberParenBoth", "thaiNumParenBoth"),
+    ("hindiVowelPeriod", "hindiAlphaPeriod"),
+    ("hindiNumberPeriod", "hindiNumPeriod"),
+    ("hindiNumberParenRight", "hindiNumParenR"),
+    ("hindiConsonantPeriod", "hindiAlpha1Period"),
+];
+
+/// The DrawingML code of the pattern preset `word` (`dkDnDiag` for `darkDownwardDiagonal`).
+pub fn pattern_preset_ooxml(word: &str) -> Option<&'static str> {
+    PATTERN_PRESETS.iter().find(|(w, _)| *w == word).map(|(_, code)| *code)
+}
+
+/// The pattern preset the DrawingML code `code` names (`darkDownwardDiagonal` for `dkDnDiag`).
+pub fn pattern_preset_from_ooxml(code: &str) -> Option<&'static str> {
+    PATTERN_PRESETS.iter().find(|(_, c)| *c == code).map(|(word, _)| *word)
+}
+
+/// The DrawingML code of the numbering style `word` (`romanUcPeriod` for `upperRomanPeriod`).
+pub fn numbering_style_ooxml(word: &str) -> Option<&'static str> {
+    NUMBERING_STYLES.iter().find(|(w, _)| *w == word).map(|(_, code)| *code)
+}
+
+/// The numbering style the DrawingML code `code` names (`upperRomanPeriod` for `romanUcPeriod`).
+pub fn numbering_style_from_ooxml(code: &str) -> Option<&'static str> {
+    NUMBERING_STYLES.iter().find(|(_, c)| *c == code).map(|(word, _)| *word)
+}
+
+/// Reads one of `table`'s words, refusing anything else with every word listed; a file format's
+/// code names the word it stands for.
+fn word_of<'de, D: serde::Deserializer<'de>>(d: D, what: &str, table: &[(&str, &str)]) -> Result<String, D::Error> {
+    use serde::Deserialize as _;
+    use serde::de::Error as _;
+    let given = String::deserialize(d)?;
+    if table.iter().any(|(word, _)| *word == given) {
+        return Ok(given);
+    }
+    let words: Vec<&str> = table.iter().map(|(word, _)| *word).collect();
+    let instead = table.iter().find(|(_, code)| *code == given).map(|(word, _)| format!(" (write `{word}`)")).unwrap_or_default();
+    Err(D::Error::custom(format!("`{given}` is not a {what}{instead}: one of {}", words.join(", "))))
+}
+
+/// Reads a pattern fill preset ([`PATTERN_PRESETS`]).
+pub fn pattern_preset<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    word_of(d, "pattern preset", &PATTERN_PRESETS)
+}
+
+/// Reads a numbering style ([`NUMBERING_STYLES`]).
+pub fn numbering_style<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    word_of(d, "numbering style", &NUMBERING_STYLES)
+}
+
 /// The prefixes DrawingML shortens in preset colour names (`ST_PresetColorVal`): `ltGray`,
 /// `dkBlue`, `medOrchid`.
 const PRESET_PREFIXES: [(&str, &str); 3] = [("light", "lt"), ("dark", "dk"), ("medium", "med")];

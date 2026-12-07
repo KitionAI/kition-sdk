@@ -2449,8 +2449,63 @@
           "type": "kdm.Color"
         },
         "preset": {
-          "description": "A DrawingML pattern name (`dkDnDiag`).",
-          "kind": "string"
+          "description": "The pattern (`percent50`, `darkDownwardDiagonal`).",
+          "values": [
+            "percent5",
+            "percent10",
+            "percent20",
+            "percent25",
+            "percent30",
+            "percent40",
+            "percent50",
+            "percent60",
+            "percent70",
+            "percent75",
+            "percent80",
+            "percent90",
+            "horizontal",
+            "vertical",
+            "lightHorizontal",
+            "lightVertical",
+            "darkHorizontal",
+            "darkVertical",
+            "narrowHorizontal",
+            "narrowVertical",
+            "dashedHorizontal",
+            "dashedVertical",
+            "cross",
+            "downwardDiagonal",
+            "upwardDiagonal",
+            "lightDownwardDiagonal",
+            "lightUpwardDiagonal",
+            "darkDownwardDiagonal",
+            "darkUpwardDiagonal",
+            "wideDownwardDiagonal",
+            "wideUpwardDiagonal",
+            "dashedDownwardDiagonal",
+            "dashedUpwardDiagonal",
+            "diagonalCross",
+            "smallCheck",
+            "largeCheck",
+            "smallGrid",
+            "largeGrid",
+            "dottedGrid",
+            "smallConfetti",
+            "largeConfetti",
+            "horizontalBrick",
+            "diagonalBrick",
+            "solidDiamond",
+            "outlinedDiamond",
+            "dottedDiamond",
+            "plaid",
+            "sphere",
+            "weave",
+            "divot",
+            "shingle",
+            "wave",
+            "trellis",
+            "zigZag"
+          ]
         }
       }
     },
@@ -3469,8 +3524,50 @@
         "autoNum": {
           "members": {
             "scheme": {
-              "description": "The numbering scheme (`arabicPeriod`).",
-              "kind": "string"
+              "description": "The numbering style (`arabicPeriod`, `upperRomanPeriod`).",
+              "values": [
+                "lowerLetterParenBoth",
+                "upperLetterParenBoth",
+                "lowerLetterParenRight",
+                "upperLetterParenRight",
+                "lowerLetterPeriod",
+                "upperLetterPeriod",
+                "arabicParenBoth",
+                "arabicParenRight",
+                "arabicPeriod",
+                "arabicPlain",
+                "lowerRomanParenBoth",
+                "upperRomanParenBoth",
+                "lowerRomanParenRight",
+                "upperRomanParenRight",
+                "lowerRomanPeriod",
+                "upperRomanPeriod",
+                "circledNumberDoubleBytePlain",
+                "circledNumberWingdingsBlackPlain",
+                "circledNumberWingdingsWhitePlain",
+                "arabicDoubleBytePeriod",
+                "arabicDoubleBytePlain",
+                "simplifiedChinesePeriod",
+                "simplifiedChinesePlain",
+                "traditionalChinesePeriod",
+                "traditionalChinesePlain",
+                "japaneseDoubleBytePeriod",
+                "japaneseKoreanPlain",
+                "japaneseKoreanPeriod",
+                "arabicAlphabetMinus",
+                "arabicAbjadMinus",
+                "hebrewAlphabetMinus",
+                "thaiLetterPeriod",
+                "thaiLetterParenRight",
+                "thaiLetterParenBoth",
+                "thaiNumberPeriod",
+                "thaiNumberParenRight",
+                "thaiNumberParenBoth",
+                "hindiVowelPeriod",
+                "hindiNumberPeriod",
+                "hindiNumberParenRight",
+                "hindiConsonantPeriod"
+              ]
             },
             "startAt": {
               "default": 1,
@@ -3639,25 +3736,21 @@
       }
     },
     "office.Paragraph.Spacing": {
-      "tag": "kind",
-      "variants": {
-        "lines": {
-          "members": {
-            "value": {
-              "description": "Lines (1 is single).",
-              "kind": "number"
-            }
-          }
+      "description": "A multiple of the line, the number itself (1.25; 1 is single), or an exact size `{points}`.",
+      "oneOf": [
+        {
+          "description": "Lines (1 is single).",
+          "kind": "number"
         },
-        "points": {
+        {
           "members": {
-            "value": {
+            "points": {
               "kind": "number",
               "unit": "pt"
             }
           }
         }
-      }
+      ]
     },
     "office.Paragraph.Tab": {
       "members": {

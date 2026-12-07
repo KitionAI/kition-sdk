@@ -421,10 +421,11 @@ plain word (`shortDot`, `outsideEnd`, `dark1`), never DrawingML's
 abbreviation (`sysDot`, `outEnd`, `dk1`): the readers and writers of Office
 files convert at the boundary (each stored enum's `ooxml` and `from_ooxml`,
 and `kition_office_core::drawingml` for theme slots and preset colour names).
-Preset shape names (`rtTriangle`, `snip1Rect`), preset text warps
-(`textArchUp`), pattern names (`dkDnDiag`), bevel presets, numbering schemes
-(`arabicPeriod`) and colour transform names (`lumMod`) are catalogues an
-outside standard defines and keep their names:
+Pattern presets and numbering styles are plain words too (`darkDownwardDiagonal` for
+`dkDnDiag`, `upperRomanPeriod` for `romanUcPeriod`; `kition_office_core::drawingml`'s
+`PATTERN_PRESETS` and `NUMBERING_STYLES` hold every pair). Preset shape names (`rtTriangle`,
+`snip1Rect`), preset text warps (`textArchUp`), bevel presets and colour transform names
+(`lumMod`) are catalogues an outside standard defines and keep their names:
 
 - A fill and a geometry are told apart by the one member that names their
   shape (`{"color":...}`, `{"gradient":...}`, `{"none":true}`;
@@ -558,14 +559,14 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 | `color` | Color | One colour. |
 | `gradient` | Gradient (10.2.1) | A gradient. |
 | `picture` | PictureFill (10.2.2) | A picture. |
-| `pattern` | `{preset, fg, bg}` | A two-colour pattern. `preset` is a DrawingML pattern name (`pct5`, `dkDnDiag`); `fg` and `bg` are colours. |
+| `pattern` | `{preset, fg, bg}` | A two-colour pattern. `preset` is the pattern in plain words (`percent5`, `darkDownwardDiagonal`, `smallCheck`; one of `PATTERN_PRESETS`); `fg` and `bg` are colours. |
 | `group` | `true` | The fill of the group the shape is in. |
 | `background` | `true` | The slide or page background behind the shape. |
 
 ```json
 {"none":true}
 {"color":{"theme":"accent2"}}
-{"pattern":{"preset":"dkDnDiag","fg":{"theme":"accent1"},"bg":{"rgb":"#FFFFFF"}}}
+{"pattern":{"preset":"darkDownwardDiagonal","fg":{"theme":"accent1"},"bg":{"rgb":"#FFFFFF"}}}
 ```
 
 #### 10.2.1 Gradient
@@ -862,8 +863,8 @@ empty paragraph types with). Its properties, each inherited when left out:
 | --- | --- | --- | --- |
 | `align` | `left`, `center`, `right`, `justify`, `justifyLow`, `distributed` | | Alignment (DR8 names the first four). |
 | `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
-| `lineSpacing`, `spaceBefore`, `spaceAfter` | `{"kind": "lines", "value"}` or `{"kind": "points", "value"}` | lines (1 is single) or points | Spacing. |
-| `bullet` | tagged by `kind`: `none`, `char` (`char`), `autoNum` (`scheme`, `startAt`, default 1), `picture` (`media`) | | The bullet. |
+| `lineSpacing`, `spaceBefore`, `spaceAfter` | a number, or `{"points": n}` | lines (1.25; 1 is single), or points for an exact size | Spacing. |
+| `bullet` | tagged by `kind`: `none`, `char` (`char`), `autoNum` (`scheme`, a numbering style in plain words such as `arabicPeriod`, `upperRomanPeriod`, `lowerLetterParenRight`, one of `NUMBERING_STYLES`; `startAt`, default 1), `picture` (`media`) | | The bullet. |
 | `bulletFontFamily`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's font size | Left out: the text's. |
 | `tabs` | array of `{pos, align}` (`left` default, `center`, `right`, `decimal`) | `pos`: points | Tab stops; `[]` clears inherited ones. |
 | `defaultTab` | number | points | The distance between default stops. |
@@ -907,7 +908,7 @@ A ListStyle has `levels`, an object of the levels set by their number `"1"` to `
 (`a:defPPr`).
 
 ```json
-{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":{"kind":"lines","value":1.2},"spaceAfter":{"kind":"points","value":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
+{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
 ```
 
 #### 10.8.1 Run marks
