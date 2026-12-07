@@ -78,7 +78,7 @@ the two forms.
 
 | Stored | Described | Lost when described |
 | --- | --- | --- |
-| `Color` (`kition_kdm::color`) | `model::Color` | A preset colour becomes its RGB value; an unknown preset name fails. A system colour becomes its `last` value, a spot colour its `fallback`. An automatic, CMYK, Lab, index or by-layer colour fails; a line in it is described without `color`. |
+| `Color` (`kition_kdm::color`) | `model::Color` | A preset colour becomes its RGB value; an unknown preset name fails. A system colour becomes its `last` value, a floating-point (`rgbFloat`) colour the nearest 8-bit one (clamped to 0 to 1, then rounded), a spot colour its `fallback`. An automatic, CMYK, Lab, index or by-layer colour fails; a line in it is described without `color`. |
 | `Fill` | `model::Fill` | A picture, pattern, group or background fill becomes `Other("<kind>")`. |
 | `Gradient` | `model::Gradient` | The focus, `scaled`, the tile rectangle and `rotateWithShape`. |
 | `Line` | `model::Stroke` | Everything but `none`, a solid colour, the width and a preset dash. |

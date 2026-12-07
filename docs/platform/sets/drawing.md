@@ -457,7 +457,7 @@ shared value, and an editor or an agent never reads it.
 
 | Type | Beyond what `drawing.describe` lists |
 | --- | --- |
-| `kdm.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}`, `{"auto": true}`, and the bases of the other kits (`cmyk`, `gray`, `lab`, `spot`, `index`, `byLayer`, `byBlock`); every transform |
+| `kdm.Color` | `{"preset": "<name>"}`, `{"system": "<name>", "last": "#RRGGBB"}`, `{"auto": true}`, and the bases of the other kits (`rgbFloat`, `cmyk`, `gray`, `lab`, `spot`, `index`, `byLayer`, `byBlock`); every transform |
 | `office.Fill` | `pattern`, `picture`, `group` and `background` fills; a gradient's focus, scaling, tile rectangle and rotation |
 | `office.Line` | fill, dash (preset or custom), cap, join, compound, head and tail ends, pen alignment, miter limit |
 | `office.Effects` | inner shadow, soft edge, reflection, bevel, kept 3-D settings; a shadow's scale, skew and alignment |
@@ -470,12 +470,13 @@ shared value, and an editor or an agent never reads it.
 ### 10.1 Color (`kdm.Color`)
 
 A colour is a base, an opacity and a list of transforms (`KitDrawing` DR7). It is the colour every
-kit stores (`KitModel` M29), defined by `kition_kdm::color`; the Office kits use the bases from
-`rgb` to `auto`, the print, design and drawing kits the others.
+kit stores (`KitModel` M29), defined by `kition_kdm::color`; the Office kits use `rgb`, `theme`,
+`preset`, `system` and `auto`, the video, photo, print, design and drawing kits the others.
 
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `rgb` | `"#RRGGBB"` | | | An sRGB colour. |
+| `rgbFloat` | `[r, g, b]` | | | Floating-point red, green and blue in the document's working colour space, not put on an 8-bit grid: 1 is nominal white, and a component may be above 1 or below 0 (a high-dynamic-range colour, a 16 or 32 bits-per-channel document). Each is a finite number; it is read and written as given, not clamped. A colour that 8 bits hold is `rgb`. |
 | `theme` | slot name | | | A theme slot: `dark1`, `light1`, `dark2`, `light2`, `accent1` to `accent6`, `hyperlink`, `followedHyperlink`, `background1`, `text1`, `background2`, `text2`, `placeholder` (the colour a theme style is applied with). DrawingML writes them `dk1`, `lt1`, `hlink`, `folHlink`, `bg1`, `tx1`, `phClr` (`drawingml::scheme_slot_ooxml`). |
 | `preset` | string | | | A named colour (`red`, `lightGray`, `darkBlue`, `mediumOrchid`): DrawingML's preset colour names with `lt`, `dk` and `med` written in full (`drawingml::preset_color_ooxml`). |
 | `system` | string | | | A system colour name (`windowText`). Needs `last`. |
@@ -491,8 +492,10 @@ kit stores (`KitModel` M29), defined by `kition_kdm::color`; the Office kits use
 | `alpha` | number | fraction | left out: opaque | The opacity, 0 (clear) to 1. 1 is not written. |
 | `mods` | array of `[name, amount]` or `[name]` | fraction; degrees for `hue`, `hueOff` | `[]`, left out | Transforms, applied in order. |
 
-A colour has exactly one of `rgb`, `theme`, `preset`, `system`, `auto`, `cmyk`, `gray`, `lab`, `spot`,
-`index`, `byLayer` and `byBlock`. `drawing.describe` describes a spot colour by its fallback, and
+A colour has exactly one of `rgb`, `rgbFloat`, `theme`, `preset`, `system`, `auto`, `cmyk`, `gray`, `lab`,
+`spot`, `index`, `byLayer` and `byBlock`. `drawing.describe` describes a floating-point colour as the
+nearest `rgb` (each component clamped to 0 to 1, then rounded to 8 bits; `Rgb::from_float`), as a
+DrawingML writer writes it (`a:srgbClr`), and a spot colour by its fallback, and
 has no automatic, CMYK, grey, Lab, index or by-layer colour: converted to the description (`TryFrom<&Color> for model::Color`), it
 fails with `ConvertError` and the kit leaves the described member out; a line in it is described
 without `color`. A transform is `[name,
@@ -523,6 +526,7 @@ refused.
 {"preset":"red"}
 {"system":"windowText","last":"#000000"}
 {"auto":true}
+{"rgbFloat":[4.0,1.0,0.25],"alpha":0.5}
 {"cmyk":[0.0,0.5,1.0,0.0]}
 {"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[["tint",0.5]]}
 {"index":1}

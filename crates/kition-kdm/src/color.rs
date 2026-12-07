@@ -30,6 +30,14 @@ impl Rgb {
         let byte = |at: usize| hex.get(at..at + 2).and_then(|b| u8::from_str_radix(b, 16).ok());
         Some(Rgb(byte(0)?, byte(2)?, byte(4)?))
     }
+
+    /// The 8-bit colour nearest to a floating-point one (an `rgbFloat` base): each component
+    /// clamped to 0 to 1, then rounded to the nearest of 256 steps. A component that is not a
+    /// number is 0.
+    pub fn from_float([r, g, b]: [f64; 3]) -> Rgb {
+        let byte = |v: f64| if v.is_nan() { 0 } else { (v.clamp(0.0, 1.0) * 255.0).round() as u8 };
+        Rgb(byte(r), byte(g), byte(b))
+    }
 }
 
 impl fmt::Display for Rgb {
@@ -168,6 +176,11 @@ impl SchemeSlot {
 pub enum ColorBase {
     /// `{"rgb":"#RRGGBB"}`.
     Rgb(Rgb),
+    /// `{"rgbFloat":[r, g, b]}`: floating-point RGB in the document's working colour space, not
+    /// put on an 8-bit grid. 1 is nominal white; a component may be above 1 or below 0 (a
+    /// high-dynamic-range colour, a 16 or 32 bits-per-channel document). Where an 8-bit colour is
+    /// needed it is [`Rgb::from_float`].
+    RgbFloat([f64; 3]),
     /// `{"theme":"accent1"}`: a slot of the document's theme.
     Theme(SchemeSlot),
     /// `{"preset":"lightGray"}`: a named colour.
@@ -538,6 +551,10 @@ impl Color {
     pub fn rgb(rgb: Rgb) -> Color {
         Color::of(ColorBase::Rgb(rgb))
     }
+    /// A floating-point RGB colour; 1 is nominal white, and a component may be above 1 or below 0.
+    pub fn rgb_float(r: f64, g: f64, b: f64) -> Color {
+        Color::of(ColorBase::RgbFloat([r, g, b]))
+    }
     pub fn theme(slot: SchemeSlot) -> Color {
         Color::of(ColorBase::Theme(slot))
     }
@@ -613,6 +630,7 @@ impl Color {
             json!({ "members": out })
         };
         let ratio = || json!({ "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1 });
+        let number = || json!({ "kind": "number" });
         let alone = |name: &str, description: &str| json!({ "members": { name: { "const": true, "description": description } } });
         let slots: Vec<&str> = SchemeSlot::ALL.iter().map(|slot| slot.name()).collect();
         let mut out = Map::new();
@@ -622,6 +640,7 @@ impl Color {
                 "description": "A colour: a base, its opacity and its transforms (KitModel M29, KitDrawing DR7). It has exactly one base member; every kit stores its colours as this type.",
                 "variants": {
                     "rgb": base(json!({ "rgb": { "format": "rgb", "description": "An sRGB colour, `#RRGGBB`." } })),
+                    "rgbFloat": base(json!({ "rgbFloat": { "tuple": [number(), number(), number()], "description": "Floating-point red, green and blue in the document's working colour space, not put on an 8-bit grid: 1 is nominal white, and a component may be above 1 or below 0 (high dynamic range)." } })),
                     "theme": base(json!({ "theme": { "values": slots, "description": "A slot of the document's theme." } })),
                     "preset": base(json!({ "preset": { "kind": "string", "description": "A named colour (`red`, `lightGray`)." } })),
                     "system": base(json!({
@@ -676,6 +695,8 @@ struct ColorRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     rgb: Option<Rgb>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    rgb_float: Option<[f64; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     theme: Option<SchemeSlot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     preset: Option<String>,
@@ -716,6 +737,7 @@ impl From<Color> for ColorRepr {
         };
         match c.base {
             ColorBase::Rgb(rgb) => r.rgb = Some(rgb),
+            ColorBase::RgbFloat(rgb) => r.rgb_float = Some(rgb),
             ColorBase::Theme(slot) => r.theme = Some(slot),
             ColorBase::Preset(name) => r.preset = Some(name),
             ColorBase::System { name, last } => {
@@ -753,6 +775,7 @@ impl TryFrom<ColorRepr> for Color {
     fn try_from(r: ColorRepr) -> Result<Color, String> {
         let bases = [
             r.rgb.is_some(),
+            r.rgb_float.is_some(),
             r.theme.is_some(),
             r.preset.is_some(),
             r.system.is_some(),
@@ -767,7 +790,7 @@ impl TryFrom<ColorRepr> for Color {
         ];
         if bases.iter().filter(|b| **b).count() != 1 {
             return Err(
-                "a colour has exactly one of `rgb`, `theme`, `preset`, `system` (with `last`), `auto`, `cmyk`, `gray`, `lab`, `spot` (with `fallback`), `index`, `byLayer` or `byBlock`".into(),
+                "a colour has exactly one of `rgb`, `rgbFloat`, `theme`, `preset`, `system` (with `last`), `auto`, `cmyk`, `gray`, `lab`, `spot` (with `fallback`), `index`, `byLayer` or `byBlock`".into(),
             );
         }
         if r.last.is_some() && r.system.is_none() {
@@ -787,6 +810,11 @@ impl TryFrom<ColorRepr> for Color {
         };
         let base = if let Some(rgb) = r.rgb {
             ColorBase::Rgb(rgb)
+        } else if let Some(rgb) = r.rgb_float {
+            if !rgb.iter().all(|v| v.is_finite()) {
+                return Err("`rgbFloat` is [r, g, b], three finite numbers (1 is nominal white)".into());
+            }
+            ColorBase::RgbFloat(rgb)
         } else if let Some(slot) = r.theme {
             ColorBase::Theme(slot)
         } else if let Some(name) = r.preset {
@@ -927,6 +955,47 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Color>(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_float_colour_keeps_its_values_outside_0_to_1() {
+        same(&Color::rgb_float(0.25, 0.5, 1.0), r#"{"rgbFloat":[0.25,0.5,1.0]}"#);
+        // High dynamic range: above 1 and below 0 are kept as written, with no 8-bit rounding.
+        same(&Color::rgb_float(4.5, -0.25, 0.123456789), r#"{"rgbFloat":[4.5,-0.25,0.123456789]}"#);
+        same(
+            &Color::rgb_float(2.0, 1.0, 0.0).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
+            r#"{"rgbFloat":[2.0,1.0,0.0],"alpha":0.5,"mods":[["lumMod",0.75]]}"#,
+        );
+        assert_eq!(serde_json::from_str::<Color>(r#"{"rgbFloat":[1,0,-3]}"#).unwrap(), Color::rgb_float(1.0, 0.0, -3.0));
+    }
+
+    #[test]
+    fn a_float_colour_that_is_not_three_finite_numbers_is_refused() {
+        for text in [
+            r#"{"rgbFloat":[1,0]}"#,
+            r#"{"rgbFloat":[1,0,0,1]}"#,
+            r#"{"rgbFloat":[1,"0",0]}"#,
+            r#"{"rgbFloat":[1,null,0]}"#,
+            r##"{"rgbFloat":"#FF0000"}"##,
+            r#"{"rgbFloat":[1e400,0,0]}"#,
+            r##"{"rgbFloat":[1,0,0],"rgb":"#FF0000"}"##,
+        ] {
+            assert!(serde_json::from_str::<Color>(text).is_err(), "{text}");
+        }
+        // A value built in code that is not finite is written as `null` and not read back.
+        let written = serde_json::to_string(&Color::rgb_float(f64::NAN, f64::INFINITY, 0.0)).unwrap();
+        assert!(serde_json::from_str::<Color>(&written).is_err(), "{written}");
+        let error = Color::try_from(ColorRepr { rgb_float: Some([f64::NAN, 0.0, 0.0]), ..ColorRepr::default() }).unwrap_err();
+        assert!(error.contains("`rgbFloat`"), "{error}");
+        assert!(Color::try_from(ColorRepr { rgb_float: Some([0.0, f64::NEG_INFINITY, 0.0]), ..ColorRepr::default() }).is_err());
+    }
+
+    #[test]
+    fn a_float_colour_on_8_bits_is_clamped_then_rounded() {
+        assert_eq!(Rgb::from_float([0.0, 1.0, 0.5]), Rgb(0, 255, 128));
+        assert_eq!(Rgb::from_float([4.5, -0.25, 1.0001]), Rgb(255, 0, 255));
+        assert_eq!(Rgb::from_float([0.2, 0.002, 0.998]), Rgb(51, 1, 254));
+        assert_eq!(Rgb::from_float([f64::NAN, f64::INFINITY, f64::NEG_INFINITY]), Rgb(0, 255, 0));
     }
 
     #[test]

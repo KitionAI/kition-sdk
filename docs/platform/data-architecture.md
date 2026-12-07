@@ -124,7 +124,7 @@ name with one more segment (`office.Chart.Series`) is a part of a shared type.
 
 | Type | Form | Defined in | Code |
 | --- | --- | --- | --- |
-| `kdm.Color` | one base (`rgb`, `theme`, `preset`, `system`, `auto`, `cmyk`, `lab`, `spot` with `fallback`, `index`, `byLayer`, `byBlock`), `alpha` (0 to 1) and `mods` (`[["lumMod",0.75]]`): `{"theme":"accent1","alpha":0.5}` | `KitModel` M29, `KitDrawing` DR7 and section 10.1 | `kition_kdm::color` |
+| `kdm.Color` | one base (`rgb`, `rgbFloat`, `theme`, `preset`, `system`, `auto`, `cmyk`, `gray`, `lab`, `spot` with `fallback`, `index`, `byLayer`, `byBlock`), `alpha` (0 to 1) and `mods` (`[["lumMod",0.75]]`): `{"theme":"accent1","alpha":0.5}` | `KitModel` M29, `KitDrawing` DR7 and section 10.1 | `kition_kdm::color` |
 | `kdm.Tick` | a time or a duration in film and motion: a JSON integer of ticks, 254,016,000,000 a second, within ±2^53 (about 9.85 hours); a command may also take `{"seconds": x}` | `KitModel` M29 | `kition_kdm::tick` |
 | `kdm.CommentAnchor` | `{ids?, field?, range?, point?, page?, quote?, label?}`; comment threads and comments are the reserved types `CommentThread` and `Comment` | `KitModel` M23, `KitCommon` CM-C3 | `kition_kdm::comment` |
 | `kdm.AssetRef` | `{"asset":"kition-asset:<sha256>","mime":"image/png","name"?,"size"?}` | `KitModel` M30 | `kition_kdm::asset` |
@@ -166,8 +166,10 @@ Every kit stores a colour as `kdm.Color` (`kition_kdm::color::Color`): an Office
 (`{"theme":"accent1","mods":[["lumMod",0.75]]}`), a print kit's process, Lab or spot colour
 (`{"cmyk":[0,0.5,1,0]}`, `{"lab":[53.2,80.1,67.2]}`,
 `{"spot":"PANTONE 185 C","fallback":{"cmyk":[0,0.91,0.76,0]}}`), a drawing's index or layer colour
-(`{"index":1}`, `{"byLayer":true}`). It lives in `kition-kdm`, so a kit uses it without depending on
-Office code. A kit uses the bases its domain has; a reader refuses a value with none or two of them.
+(`{"index":1}`, `{"byLayer":true}`), and a high-dynamic-range or 16 and 32 bits-per-channel
+colour in floating point (`{"rgbFloat":[4.0,1.0,0.25]}`, 1 is nominal white). It lives in
+`kition-kdm`, so a kit uses it without depending on Office code. A kit uses the bases its domain
+has; a reader refuses a value with none or two of them. A colour that 8 bits hold is `rgb`.
 No kit stores a colour as a bare `"#RRGGBB"` string, an `[r, g, b]` array, fractions of 0 to 1 or a
 type of its own.
 

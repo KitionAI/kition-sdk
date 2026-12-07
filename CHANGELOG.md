@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kdm.Color` has an `rgbFloat` base, `{"rgbFloat": [r, g, b]}`: floating-point RGB in the
+  document's working colour space, not put on an 8-bit grid, for high-dynamic-range colours and
+  16 and 32 bits-per-channel documents (`Color::rgb_float`). 1 is nominal white and a component may
+  be above 1 or below 0; each must be finite. Where 8 bits are needed (`drawing.describe`, an
+  OOXML `a:srgbClr`) it is clamped to 0 to 1 and rounded (`Rgb::from_float`).
 - `kdm.Color` has a `gray` base, `{"gray": 0.5}`: a grey level from 0 (black) to 1 (white), as a
   grayscale document or ink stores it (`Color::gray`); it may stand for a spot colour's ink too.
 - The shared types and `KitDrawing` follow the unified vocabulary: one name per concept and plain

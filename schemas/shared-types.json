@@ -237,6 +237,39 @@
             }
           }
         },
+        "rgbFloat": {
+          "members": {
+            "alpha": {
+              "description": "The opacity, 0 (clear) to 1; left out: opaque (1 is not written).",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "optional": true,
+              "unit": "ratio"
+            },
+            "mods": {
+              "description": "Transforms, applied in order; left out: none.",
+              "items": {
+                "type": "kdm.Color.Mod"
+              },
+              "optional": true
+            },
+            "rgbFloat": {
+              "description": "Floating-point red, green and blue in the document's working colour space, not put on an 8-bit grid: 1 is nominal white, and a component may be above 1 or below 0 (high dynamic range).",
+              "tuple": [
+                {
+                  "kind": "number"
+                },
+                {
+                  "kind": "number"
+                },
+                {
+                  "kind": "number"
+                }
+              ]
+            }
+          }
+        },
         "spot": {
           "members": {
             "alpha": {

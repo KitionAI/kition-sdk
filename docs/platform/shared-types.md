@@ -21,7 +21,7 @@ Bytes the document names but does not hold: a picture, a clip, a font, a kept pa
 
 A colour: a base, its opacity and its transforms (KitModel M29, KitDrawing DR7). It has exactly one base member; every kit stores its colours as this type.
 
-Value: object that is one of `auto`, `byBlock`, `byLayer`, `cmyk`, `index`, `lab`, `preset`, `rgb`, `spot`, `system`, `theme`.
+Value: object that is one of `auto`, `byBlock`, `byLayer`, `cmyk`, `gray`, `index`, `lab`, `preset`, `rgb`, `rgbFloat`, `spot`, `system` and 1 more.
 
 Told apart by the one member it holds:
 
@@ -29,10 +29,12 @@ Told apart by the one member it holds:
 - `byBlock`: `byBlock`: `true`
 - `byLayer`: `byLayer`: `true`
 - `cmyk`: `alpha`: number (≥ 0, ≤ 1) (optional); `cmyk`: [number (≥ 0, ≤ 1), number (≥ 0, ≤ 1), number (≥ 0, ≤ 1), number (≥ 0, ≤ 1)]; `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
+- `gray`: `alpha`: number (≥ 0, ≤ 1) (optional); `gray`: number (≥ 0, ≤ 1); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
 - `index`: `alpha`: number (≥ 0, ≤ 1) (optional); `index`: integer (≥ 1, ≤ 255); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
 - `lab`: `alpha`: number (≥ 0, ≤ 1) (optional); `lab`: [number (≥ 0, ≤ 100), number (≥ -128, ≤ 127), number (≥ -128, ≤ 127)]; `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional)
 - `preset`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `preset`: string
 - `rgb`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `rgb`: `#RRGGBB`
+- `rgbFloat`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `rgbFloat`: [number, number, number]
 - `spot`: `alpha`: number (≥ 0, ≤ 1) (optional); `fallback`: [`kdm.Color`](#kdmcolor); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `spot`: a string, not empty
 - `system`: `alpha`: number (≥ 0, ≤ 1) (optional); `last`: `#RRGGBB`; `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `system`: string
 - `theme`: `alpha`: number (≥ 0, ≤ 1) (optional); `mods`: array of [`kdm.Color.Mod`](#kdmcolormod) (optional); `theme`: one of `dark1`, `light1`, `dark2`, `light2`, `accent1`, `accent2`, `accent3`, `accent4`, `accent5`, `accent6`, `hyperlink`, `followedHyperlink` and 5 more

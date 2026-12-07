@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use kition_kdm::color::{Color, ColorBase, SchemeSlot, preset_rgb};
+use kition_kdm::color::{Color, ColorBase, Rgb, SchemeSlot, preset_rgb};
 
 use super::effects::{Effects, Glow, Shadow};
 use super::fill::{Fill, Gradient, GradientPath, GradientStop};
@@ -52,7 +52,8 @@ impl TryFrom<&model::Color> for Color {
 }
 
 /// The stored colour, described: a preset colour as its value, a system colour as its last
-/// value, a spot colour as its fallback. An automatic, CMYK, Lab, index or by-layer colour has no
+/// value, a floating-point colour as the nearest 8-bit one (clamped to 0 to 1, then rounded), a
+/// spot colour as its fallback. An automatic, CMYK, Lab, index or by-layer colour has no
 /// described value and fails ([`ConvertError`]): the kit leaves
 /// the described member out (a line's colour, [`model::Stroke`], is left out by this module).
 impl TryFrom<&Color> for model::Color {
@@ -60,6 +61,8 @@ impl TryFrom<&Color> for model::Color {
     fn try_from(c: &Color) -> Result<model::Color, ConvertError> {
         let base = match &c.base {
             ColorBase::Rgb(rgb) => model::ColorBase::Rgb { rgb: *rgb },
+            // KitDrawing and DrawingML (`a:srgbClr`) hold 8 bits a component.
+            ColorBase::RgbFloat(rgb) => model::ColorBase::Rgb { rgb: Rgb::from_float(*rgb) },
             ColorBase::Theme(slot) => model::ColorBase::Theme { theme: slot.name().into() },
             ColorBase::Preset(name) => match preset_rgb(name) {
                 Some(rgb) => model::ColorBase::Rgb { rgb },

@@ -55,6 +55,8 @@ fn t1_colors() {
     same(&Color::theme(SchemeSlot::Placeholder), r#"{"theme":"placeholder"}"#);
     same(&Color::preset("red"), r#"{"preset":"red"}"#);
     same(&Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##);
+    // A floating-point colour: values outside 0 to 1 are kept.
+    same(&Color::rgb_float(1.5, 0.25, -0.125), r#"{"rgbFloat":[1.5,0.25,-0.125]}"#);
     // The automatic colour: alone, no opacity, no transforms.
     same(&Color::auto(), r#"{"auto":true}"#);
     assert!(Color::auto().is_auto() && !Color::rgb(Rgb(0, 0, 0)).is_auto());
@@ -583,6 +585,12 @@ fn model_colours_convert_both_ways() {
     assert_eq!(Color::try_from(&model::Color { alpha: Some(1.0), ..model::Color::rgb(Rgb(0, 0, 0)) }).unwrap(), Color::rgb(Rgb(0, 0, 0)));
     assert!(model::Color::from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_none());
     assert_eq!(model::Color::try_from(&Color::preset("red")).unwrap(), model::Color::rgb(Rgb(255, 0, 0)));
+    // A floating-point colour is described as 8 bits a component, clamped to 0 to 1, then rounded;
+    // its opacity and transforms are kept.
+    assert_eq!(
+        model::Color::try_from(&Color::rgb_float(4.5, -0.25, 0.5).with_alpha(0.5).with(ColorMod::LumMod(75_000))).unwrap(),
+        model::Color { alpha: Some(0.5), mods: vec![ColorMod::LumMod(75_000)], ..model::Color::rgb(Rgb(255, 0, 128)) },
+    );
     assert!(model::Color::try_from(&Color::preset("chartreuse")).is_err());
     assert_eq!(model::Color::try_from(&Color::system("window", Rgb(0xFF, 0xFF, 0xFE))).unwrap(), model::Color::rgb(Rgb(0xFF, 0xFF, 0xFE)));
     assert_eq!(model::Color::try_from(&Color::theme(SchemeSlot::Placeholder)).unwrap(), model::Color::theme("placeholder"));

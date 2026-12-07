@@ -522,7 +522,7 @@ const texty = (s) => camelTokens(s).some((t) => TEXT_WORDS.has(t))
 const textContext = (e) => e.where === 'mark' || texty(e.typeName ?? '') || texty(parentOf(e.path).split(/[ .]/).slice(-2).join(' ')) ||
   e.siblings.some((s) => ['bold', 'italic', 'fontFamily', 'font', 'underline', 'fontWeight', 'fontStyle', 'lineHeight'].includes(s))
 const parentOf = (p) => p.replace(/[.<|[][^.<|[]*$/, '')
-const colorContext = (e) => e.siblings.some((s) => ['rgb', 'r', 'g', 'b', 'hex', 'theme', 'mods', 'colorSpace', 'hsl', 'hsv', 'cmyk', 'spot'].includes(s)) ||
+const colorContext = (e) => e.siblings.some((s) => ['rgb', 'r', 'g', 'b', 'hex', 'theme', 'mods', 'colorSpace', 'hsl', 'hsv', 'cmyk', 'spot', 'rgbFloat'].includes(s)) ||
   /colou?r/i.test(parentOf(e.path).split(/[.<|[ ]/).pop() ?? '') || /colou?r/i.test(e.typeName ?? '')
 const numeric = (e) => ['number', 'integer'].includes(e.kind)
 const timeLike = (e) => e.kind === 'time' || (e.unit && unitCategory(e.unit) === 'time') || e.hints.some((h) => unitCategory(h) === 'time')
