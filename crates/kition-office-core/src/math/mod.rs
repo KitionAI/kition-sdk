@@ -19,8 +19,6 @@ pub mod table;
 
 use serde::{Deserialize, Serialize};
 
-use kition_kdm::color::Rgb;
-
 /// A sequence of math nodes (OMML's `m:e`, `m:num`, `m:sub`…).
 pub type Arg = Vec<MNode>;
 
@@ -800,7 +798,7 @@ pub fn resolve_numbers(math: &Math, display: bool, counter: &mut u32) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kition_kdm::color::Color;
+    use kition_kdm::color::{Color, Rgb};
 
     fn run(t: &str) -> MNode {
         MNode::Run(MRun::new(t))
