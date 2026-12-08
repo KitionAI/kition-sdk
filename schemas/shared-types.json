@@ -3740,8 +3740,13 @@
         "field": {
           "members": {
             "field": {
-              "description": "The field's type (`slidenum`); `text` is its last value.",
+              "description": "The field's type (`slidenum`, `datetime`); `text` is its last value.",
               "kind": "string"
+            },
+            "format": {
+              "description": "A `datetime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date.",
+              "kind": "string",
+              "optional": true
             }
           }
         },

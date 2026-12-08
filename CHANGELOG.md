@@ -53,6 +53,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `model::GRADIENT_PATHS`), not `rect`; `GradientPath::ooxml` and `GradientPath::from_ooxml` map it
   to DrawingML's `rect` and back, and `GradientPath::parse` reads only the stored words. Another
   word is refused with the words listed (`stored::GRADIENT_PATH_WORDS`).
+- A date field is `{"kind": "field", "field": "datetime", "format": "MMMM d, yyyy"}`: the run
+  kind `field` (`RunKind::Field`) has a `format`, a Unicode date pattern, left out for the short
+  date of the run's language. DrawingML's `datetime1`…`datetime13` are no longer field types (a
+  code is refused, saying how to write the field), and `format` goes only with `datetime`.
+  `drawingml::field_from_ooxml` reads a code by the run's `lang` into a pattern (tables for US
+  English and Chinese, `DATE_FORMATS_EN_US`, `DATE_FORMATS_ZH`; another language reads as US
+  English) and `drawingml::field_ooxml` writes the code whose pattern is `format` in the language's
+  table. A pattern the table does not have is written as the nearest code (the one showing the
+  most of the same parts: date, time, seconds, 12-hour clock, weekday, month name, year): the field
+  still updates when the file is opened elsewhere, but its pattern may change there, because
+  DrawingML stores no pattern of its own.
 - `null` written with `set` at a path inside a `json` value takes that member out, as for a map
   entry, so a change set's `null` before or after a member writes back.
 
@@ -247,13 +258,29 @@ kits that report diagnostics (board, note) change these, all in their own code a
   tests; doc `formats/docx/src/{read,write}/dml.rs`; sheet `formats/xlsx/src/dml.rs`); a command or
   test that takes a gradient path (slide `cmd/shape.rs`, `formats/pptx/tests/roundtrip.rs`) takes
   `rectangle`.
-- What each kit regenerates after these two changes: slide its stored-value tests and fixtures
+- Date fields (slide, doc, sheet): `RunKind::Field { field }` → `RunKind::Field { field, format }`
+  (`format: None` for every field but a date, and a pattern `match` takes `{ field, .. }`); a run that
+  held `field: "datetime4"` holds `field: "datetime"` with `format: Some("MMMM d, yyyy")`, and
+  `datetime1` is `datetime` without a format. Slide: the pptx reader (`formats/pptx/src/read/dml.rs`,
+  `a:fld@type`) calls `drawingml::field_from_ooxml(type, run lang)` and the writer
+  (`formats/pptx/src/write/dml.rs`) `drawingml::field_ooxml(field, format, run lang)`; the text layout
+  formats a date field's value from its pattern and the run's language (`support/text/src/lib.rs`
+  `field_in`, `support/text` `datetime`), the header and footer command (`cmd/design.rs`, `today()`,
+  `is_date_field`) and `cmd/text.rs` (the field insert command takes `field: "datetime"` and
+  `format`) write the new form, and the tests that pin `datetime1`/`datetime4`
+  (`formats/pptx/tests/roundtrip.rs`, `engine/engine/src/tests.rs`, `render/render/src/tests.rs`)
+  change with them. Doc: the shared run only in drawing text bodies (`a:fld` in docx drawings, if
+  read) maps the same way; doc's own date fields (`w:fldSimple`, `DATE \@ "..."`) already hold a
+  pattern and do not change here. Sheet: `formats/xlsx/src/dml.rs` (reader and writer) and
+  `kdm/kdm-model/src/shapes.rs` the same way as slide.
+- What each kit regenerates after these changes: slide its stored-value tests and fixtures
   (`crates/kdm/kdm-model/tests/stored_values.rs`, `crates/engine/engine/tests/readouts_written_back.rs`)
-  and every saved document or expected file that holds `"align": "justifyLow"`, `"distributed"` or a
+  and every saved document or expected file that holds a date field `datetimeN`, `"align": "justifyLow"`, `"distributed"` or a
   gradient `"path": "rect"`, `docs/format.md` (`node <kition-sdk>/tools/format-page.mjs slide`), its
   vocabulary lock and command catalogue export (`format.align` and `format.paragraph` parameters,
-  then `packages/script/kits/slide.ts` in kition-sdk); doc and sheet their stored files and fixtures
-  with a drawing's paragraph alignment or a rectangle gradient path, `docs/format.md`, lock and
+  the field insert command's `format`, then `packages/script/kits/slide.ts` in kition-sdk); doc and
+  sheet their stored files and fixtures with a drawing's paragraph alignment, date field or
+  rectangle gradient path, `docs/format.md`, lock and
   catalogue export. Other kits are not affected.
 - `Target.object_id` is an `ObjectRef`: `Some(id.to_owned())` → `Some(id.into())` (an integer id
   as `Some(n.into())`), and `object_id.as_deref() == Some(x)` → `object_id == Some(x.into())` or

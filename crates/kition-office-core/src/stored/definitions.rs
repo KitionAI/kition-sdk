@@ -663,7 +663,10 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                 "*": {},
                 "text": {},
                 "break": described(json!({}), "A line break; `text` is empty."),
-                "field": object(json!({ "field": described(string(), "The field's type (`slidenum`); `text` is its last value.") })),
+                "field": object(json!({
+                    "field": described(string(), "The field's type (`slidenum`, `datetime`); `text` is its last value."),
+                    "format": text_member("A `datetime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date."),
+                })),
                 "math": object(json!({ "math": described(typed("office.Math"), "The equation; `text` is its linear form.") }))
             }
         }),

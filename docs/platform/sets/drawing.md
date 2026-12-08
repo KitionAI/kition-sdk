@@ -886,9 +886,18 @@ paragraph and `l` otherwise; `drawingml::paragraph_align_ooxml` and `paragraph_a
 convert at that boundary.
 
 A Run has `text` (always written), `kind` (left out for text; `break`, a line break with empty
-`text`; `field` with `field`, its type such as `slidenum`, and its last value as `text`; `math`
-with `math`, an `office.Math`, and its linear form as `text`) and its properties as its own
-members (`office.RunProps`), each inherited when left out:
+`text`; `field` with `field`, its type such as `slidenum` or `datetime`, and its last value as
+`text`; `math` with `math`, an `office.Math`, and its linear form as `text`) and its properties as
+its own members (`office.RunProps`), each inherited when left out. A `datetime` field's `format`
+is a Unicode date pattern (`"MMMM d, yyyy"`, `"M/d/yyyy h:mm a"`); left out, the short date of
+the run's `lang`. DrawingML names its date fields `datetime1` to `datetime13`, whose patterns
+depend on the language: `drawingml::field_from_ooxml` reads a code by the run's `lang` (Chinese
+for `zh`, US English for every other language) and `drawingml::field_ooxml` writes the code whose
+pattern is `format`, or the nearest code when the language has none with that pattern (the field
+still updates in the file, but its pattern may change, since DrawingML stores no pattern of its
+own). A code is not a field type here: `"field": "datetime4"` is refused.
+
+The run properties:
 
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |

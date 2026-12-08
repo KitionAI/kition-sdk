@@ -89,7 +89,7 @@ pub(super) fn two_paragraphs() -> TextBody {
                 props: ParaProps { align: Some(Align::Center), ..Default::default() },
                 level: 1,
                 runs: vec![
-                    Run { text: "3".into(), kind: RunKind::Field { field: "slidenum".into() }, props: RunProps::default() },
+                    Run { text: "3".into(), kind: RunKind::Field { field: "slidenum".into(), format: None }, props: RunProps::default() },
                     Run::line_break(),
                     Run::with(
                         "Q3",
@@ -702,4 +702,34 @@ fn paragraph_alignment_reads_back_as_written() {
     assert!(error.contains("a paragraph's `justifyBy` is one of space (the default), character, kashida, not `distribute`"), "{error}");
     let error = serde_json::from_str::<ParaProps>(r#"{"alignLast":"auto"}"#).unwrap_err().to_string();
     assert!(error.contains("a paragraph's `alignLast` is one of left, center, right, justify, not `auto`"), "{error}");
+}
+
+/// A date field (vocabulary 7.1-65, 7.1-67) is `"field": "datetime"` with a Unicode date pattern
+/// in `format`, left out for the language's short date; each reads back as written. A file
+/// format's code as the field type, a `format` on another field, an empty pattern and a `format`
+/// outside a field are refused, saying how to write it.
+#[test]
+fn date_fields_read_back_as_written() {
+    let field = |format: Option<&str>| Run {
+        text: "March 3, 2025".into(),
+        kind: RunKind::Field { field: "datetime".into(), format: format.map(str::to_owned) },
+        props: RunProps { lang: Some("en-US".into()), ..Default::default() },
+    };
+    same(&field(None), r#"{"text":"March 3, 2025","kind":"field","field":"datetime","lang":"en-US"}"#);
+    same(&field(Some("MMMM d, yyyy")), r#"{"text":"March 3, 2025","kind":"field","field":"datetime","format":"MMMM d, yyyy","lang":"en-US"}"#);
+    let written = serde_json::to_value(field(Some("yyyy年M月d日"))).unwrap();
+    let read: Run = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), written);
+    for (bad, says) in [
+        (r#"{"text":"x","kind":"field","field":"datetime4"}"#, r#"a date field is {"field": "datetime", "format": "#),
+        (
+            r#"{"text":"x","kind":"field","field":"slidenum","format":"M/d/yyyy"}"#,
+            r#"a run's `format` goes with `"field": "datetime"`, not `slidenum`"#,
+        ),
+        (r#"{"text":"x","kind":"field","field":"datetime","format":" "}"#, "a date field's `format` is a Unicode date pattern"),
+        (r#"{"text":"x","format":"M/d/yyyy"}"#, "go with `\"kind\": \"field\"`"),
+    ] {
+        let error = serde_json::from_str::<Run>(bad).unwrap_err().to_string();
+        assert!(error.contains(says), "{bad}: {error}");
+    }
 }

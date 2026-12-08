@@ -1264,8 +1264,12 @@ pub enum RunKind {
     Text,
     /// A line break inside the paragraph (`a:br`); its `text` is empty.
     Break,
-    /// A field (`a:fld`) of a type (`slidenum`, `datetime1`…); its `text` is its last value.
-    Field { field: String },
+    /// A field (`a:fld`) of a type (`slidenum`, `datetime`…); its `text` is its last value. A
+    /// `datetime` field's `format` is a Unicode date pattern (`"MMMM d, yyyy"`); left out, the
+    /// short date of the run's language. DrawingML's `datetime1`…`datetime13` are not field types
+    /// here: [`crate::drawingml::field_from_ooxml`] and [`crate::drawingml::field_ooxml`] convert
+    /// at that boundary.
+    Field { field: String, format: Option<String> },
     /// An inline equation; its `text` is the equation's linear form.
     Math(Box<Math>),
 }
@@ -1299,6 +1303,8 @@ struct RunRepr {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     math: Option<Box<Math>>,
     #[serde(flatten)]
     props: RunProps,
@@ -1306,25 +1312,45 @@ struct RunRepr {
 
 impl From<Run> for RunRepr {
     fn from(r: Run) -> RunRepr {
-        let (kind, field, math) = match r.kind {
-            RunKind::Text => (None, None, None),
-            RunKind::Break => (Some(RunKindWord::Break), None, None),
-            RunKind::Field { field } => (Some(RunKindWord::Field), Some(field), None),
-            RunKind::Math(m) => (Some(RunKindWord::Math), None, Some(m)),
+        let (kind, field, format, math) = match r.kind {
+            RunKind::Text => (None, None, None, None),
+            RunKind::Break => (Some(RunKindWord::Break), None, None, None),
+            RunKind::Field { field, format } => (Some(RunKindWord::Field), Some(field), format, None),
+            RunKind::Math(m) => (Some(RunKindWord::Math), None, None, Some(m)),
         };
-        RunRepr { text: r.text, kind, field, math, props: r.props }
+        RunRepr { text: r.text, kind, field, format, math, props: r.props }
     }
 }
 
 impl TryFrom<RunRepr> for Run {
     type Error = String;
     fn try_from(r: RunRepr) -> Result<Run, String> {
-        let kind = match (r.kind.unwrap_or(RunKindWord::Text), r.field, r.math) {
-            (RunKindWord::Text, None, None) => RunKind::Text,
-            (RunKindWord::Break, None, None) => RunKind::Break,
-            (RunKindWord::Field, Some(field), None) => RunKind::Field { field },
-            (RunKindWord::Math, None, Some(math)) => RunKind::Math(math),
-            _ => return Err("a run's `field` goes with `\"kind\": \"field\"` and its `math` with `\"kind\": \"math\"`".into()),
+        let kind = match (r.kind.unwrap_or(RunKindWord::Text), r.field, r.format, r.math) {
+            (RunKindWord::Text, None, None, None) => RunKind::Text,
+            (RunKindWord::Break, None, None, None) => RunKind::Break,
+            (RunKindWord::Field, Some(field), format, None) => {
+                if crate::drawingml::is_date_field_code(&field) {
+                    return Err(format!(
+                        "a run's `field` `{field}` is a file format's code: a date field is {{\"field\": \"datetime\", \"format\": \"<Unicode date pattern, such as MMMM d, yyyy>\"}} (`format` left out: the language's short date)"
+                    ));
+                }
+                match &format {
+                    Some(_) if field != "datetime" => {
+                        return Err(format!("a run's `format` goes with `\"field\": \"datetime\"`, not `{field}`"));
+                    }
+                    Some(pattern) if pattern.trim().is_empty() => {
+                        return Err("a date field's `format` is a Unicode date pattern (`M/d/yyyy`, `MMMM d, yyyy`), not empty; leave it out for the language's short date".into());
+                    }
+                    _ => {}
+                }
+                RunKind::Field { field, format }
+            }
+            (RunKindWord::Math, None, None, Some(math)) => RunKind::Math(math),
+            _ => {
+                return Err(
+                    "a run's `field` (and a date field's `format`) go with `\"kind\": \"field\"` and its `math` with `\"kind\": \"math\"`".into()
+                );
+            }
         };
         Ok(Run { text: r.text, kind, props: r.props })
     }

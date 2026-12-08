@@ -421,6 +421,116 @@ pub fn paragraph_align_from_ooxml(algn: &str) -> Option<(Align, Option<AlignLast
     })
 }
 
+/// The date patterns DrawingML's date fields `datetime1`…`datetime13` stand for in US English,
+/// in code order, as Unicode date patterns. `datetime1` is the short date.
+pub const DATE_FORMATS_EN_US: [&str; 13] = [
+    "M/d/yyyy",
+    "EEEE, MMMM d, yyyy",
+    "d MMMM yyyy",
+    "MMMM d, yyyy",
+    "d-MMM-yy",
+    "MMMM yy",
+    "MMM-yy",
+    "M/d/yyyy h:mm a",
+    "M/d/yyyy h:mm:ss a",
+    "H:mm",
+    "H:mm:ss",
+    "h:mm a",
+    "h:mm:ss a",
+];
+
+/// The date patterns of `datetime1`…`datetime13` in Chinese (a `lang` of `zh` or `zh-…`), in code
+/// order. `datetime1` is the short date.
+pub const DATE_FORMATS_ZH: [&str; 13] = [
+    "yyyy/M/d",
+    "yyyy年M月d日EEEE",
+    "yyyy年M月d日",
+    "yyyy年M月",
+    "yyyy-M-d",
+    "M月d日",
+    "yy年M月",
+    "yyyy/M/d H:mm",
+    "yyyy/M/d H:mm:ss",
+    "H:mm",
+    "H:mm:ss",
+    "ah:mm",
+    "ah:mm:ss",
+];
+
+/// The table of date patterns for a run's language: Chinese for `zh` and `zh-…`, US English for
+/// every other language and for none.
+pub fn date_formats(lang: Option<&str>) -> &'static [&'static str; 13] {
+    match lang {
+        Some(l) if l == "zh" || l.starts_with("zh-") => &DATE_FORMATS_ZH,
+        _ => &DATE_FORMATS_EN_US,
+    }
+}
+
+/// Whether `field` is one of DrawingML's date field codes (`datetime1`…`datetime13`), which are
+/// stored as `datetime` with a `format`.
+pub fn is_date_field_code(field: &str) -> bool {
+    date_field_number(field).is_some()
+}
+
+fn date_field_number(field: &str) -> Option<usize> {
+    let n: usize = field.strip_prefix("datetime")?.parse().ok()?;
+    (1..=13).contains(&n).then_some(n)
+}
+
+/// The stored `field` and `format` of a DrawingML field `type`, by the run's language: a date
+/// field `datetimeN` is `datetime` with the language's pattern for N (left out for `datetime1`,
+/// the short date); any other type is kept as it is, without a format.
+pub fn field_from_ooxml(field_type: &str, lang: Option<&str>) -> (String, Option<String>) {
+    match date_field_number(field_type) {
+        Some(1) => ("datetime".into(), None),
+        Some(n) => ("datetime".into(), Some(date_formats(lang)[n - 1].into())),
+        None => (field_type.into(), None),
+    }
+}
+
+/// The DrawingML field `type` of a stored `field` and `format`, by the run's language. A
+/// `datetime` field is written as the code whose pattern in the language's table is `format`
+/// (`datetime1` when `format` is left out); a pattern the table does not have is written as the
+/// nearest code, the one that shows the most of the same parts (a date and a time counting most,
+/// then seconds, then a 12-hour clock, the weekday, the month's name and the year), so the field still updates in the file but its
+/// pattern may change: DrawingML stores no pattern of its own. Other fields are written as they are.
+pub fn field_ooxml(field: &str, format: Option<&str>, lang: Option<&str>) -> String {
+    if field != "datetime" {
+        return field.into();
+    }
+    let Some(format) = format else { return "datetime1".into() };
+    let table = date_formats(lang);
+    let n = match table.iter().position(|p| *p == format) {
+        Some(i) => i + 1,
+        None => {
+            let want = date_parts(format);
+            let score =
+                |p: &str| date_parts(p).iter().zip(want.iter()).zip(DATE_PART_WEIGHTS).filter(|((a, b), _)| a == b).map(|(_, w)| w).sum::<u32>();
+            // The first code of the highest score.
+            let mut best = (0, 0);
+            for (i, p) in table.iter().enumerate() {
+                let s = score(p);
+                if s > best.1 {
+                    best = (i, s);
+                }
+            }
+            best.0 + 1
+        }
+    };
+    format!("datetime{n}")
+}
+
+/// How much each part of [`date_parts`] counts when the nearest code is chosen: showing a date or
+/// a time at all counts most, then seconds.
+const DATE_PART_WEIGHTS: [u32; 7] = [4, 4, 2, 1, 1, 1, 1];
+
+/// What a date pattern shows: a date, a time, seconds, a 12-hour clock, the weekday, the month's
+/// name, the year.
+fn date_parts(pattern: &str) -> [bool; 7] {
+    let has = |c: char| pattern.contains(c);
+    [has('d') || has('M') || has('y'), has('H') || has('h'), has('s'), has('a') || has('h'), has('E'), pattern.contains("MMM"), has('y')]
+}
+
 /// Reads one of `table`'s words, refusing anything else with every word listed; a file format's
 /// code names the word it stands for.
 fn word_of<'de, D: serde::Deserializer<'de>>(d: D, what: &str, table: &[(&str, &str)]) -> Result<String, D::Error> {
@@ -651,6 +761,40 @@ mod tests {
         for word in ["auto", "left", "justify", "justifyLow", "distributed", "thaiDist", "both"] {
             assert_eq!(paragraph_align_from_ooxml(word), None, "{word}");
         }
+    }
+
+    /// A date field's pattern meets DrawingML's `datetime1`…`datetime13` by the run's language:
+    /// every code reads as the language's pattern and is written back as the same code; the short
+    /// date is the field without a format; another language reads as US English; a pattern the
+    /// language's table does not have is written as the nearest code (the field still updates, its
+    /// pattern may change: DrawingML stores none), and other fields pass through.
+    #[test]
+    fn date_fields_and_drawingml_codes_round_trip() {
+        for lang in [Some("en-US"), Some("zh-CN"), Some("zh"), Some("fr-FR"), None] {
+            for n in 1..=13 {
+                let code = format!("datetime{n}");
+                let (field, format) = field_from_ooxml(&code, lang);
+                assert_eq!(field, "datetime");
+                assert_eq!(format.is_none(), n == 1, "{code}");
+                assert_eq!(field_ooxml(&field, format.as_deref(), lang), code, "{code} in {lang:?}");
+            }
+        }
+        assert_eq!(field_from_ooxml("datetime4", Some("en-US")), ("datetime".into(), Some("MMMM d, yyyy".into())));
+        assert_eq!(field_from_ooxml("datetime3", Some("zh-CN")), ("datetime".into(), Some("yyyy年M月d日".into())));
+        assert_eq!(field_from_ooxml("datetime4", Some("de-DE")), field_from_ooxml("datetime4", Some("en-US")));
+        assert_eq!(field_ooxml("datetime", None, Some("zh-CN")), "datetime1");
+        // The same pattern in another language's table is that table's code.
+        assert_eq!(field_ooxml("datetime", Some("yyyy年M月d日"), Some("zh-TW")), "datetime3");
+        // Not in the table: the nearest code (a date with a 24-hour time is the date and time,
+        // a date with the month's name in Chinese the short date).
+        assert_eq!(field_ooxml("datetime", Some("MMMM d, yyyy"), Some("zh-CN")), "datetime1");
+        assert_eq!(field_ooxml("datetime", Some("yyyy-MM-dd HH:mm"), Some("en-US")), "datetime8");
+        assert_eq!(field_ooxml("datetime", Some("HH:mm:ss"), Some("en-US")), "datetime11");
+        assert_eq!(field_ooxml("datetime", Some("EEE d MMM"), None), "datetime2");
+        for other in ["slidenum", "datetime", "datetime14", "datetime0", "datetimeFigureOut"] {
+            assert_eq!(field_from_ooxml(other, Some("en-US")), (other.into(), None), "{other}");
+        }
+        assert_eq!(field_ooxml("slidenum", None, None), "slidenum");
     }
 
     #[test]

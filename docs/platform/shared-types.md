@@ -767,7 +767,7 @@ Told apart by `kind`:
 
 - none of them: no further members
 - `break`: no further members
-- `field`: `field`: string
+- `field`: `field`: string; `format`: string (optional)
 - `math`: `math`: [`office.Math`](#officemath)
 - `text`: no further members
 
