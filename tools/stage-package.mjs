@@ -122,7 +122,7 @@ export const STAGE_PLATFORMS = ['darwin-arm64']
  * exact version of the rehearsal Tessera instead. The owner chooses it; it is not a version of
  * anything this repository publishes.
  */
-export const RELEASE_TESSERA_RANGE = '^0.1.0'
+export const RELEASE_TESSERA_RANGE = '^0.2.0'
 
 /**
  * The files that hold the version a release publishes, and how each is read: sdk.json, kition's

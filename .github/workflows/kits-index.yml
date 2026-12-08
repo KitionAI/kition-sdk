@@ -21,7 +21,7 @@ name: kits-index
 # - publishes nothing when the index would hold no kit (exit status 3), so an empty index never
 #   replaces a good one;
 # - publishes a new version of @kition/kits only when the index's bytes differ from those of
-#   the one published: version 0.1.<n>, n one more than the published one's,
+#   the one published: version 0.2.<n>, n one more than the published one's,
 #   tagged latest. A version published is never replaced. After publishing, the run waits until npm
 #   shows that version with its bytes (its metadata, latest pointing at it, its tarball with the
 #   integrity the metadata gives): a name's first publish shows only npm's placeholder 0.0.0-stage
@@ -105,7 +105,7 @@ jobs:
           set -uo pipefail
           previous=()
           [ -f target/published/kits-index.json ] && previous=(--previous target/published/kits-index.json)
-          case "$PUBLISHED" in 0.1.*) next="0.1.$(( ${PUBLISHED##*.} + 1 ))" ;; *) next=0.1.0 ;; esac
+          case "$PUBLISHED" in 0.2.*) next="0.2.$(( ${PUBLISHED##*.} + 1 ))" ;; *) next=0.2.0 ;; esac
           node tools/kits-index.mjs --modules target/kition/kits/modules.json --registry "$REGISTRY" \
             --out target/kits-index/kits-index.json --package target/kits-index/package --version "$next" "${previous[@]}" | tee target/kits-index-report.txt
           status=${PIPESTATUS[0]}
@@ -125,8 +125,8 @@ jobs:
           PUBLISHED: ${{ steps.published.outputs.version }}
         run: |
           set -euo pipefail
-          # A published version that is not 0.1.<n> is replaced as latest even with the same bytes.
-          if [[ "$PUBLISHED" == 0.1.* ]] && [ -f target/published/kits-index.json ] && cmp -s target/published/kits-index.json target/kits-index/kits-index.json; then
+          # A published version that is not 0.2.<n> is replaced as latest even with the same bytes.
+          if [[ "$PUBLISHED" == 0.2.* ]] && [ -f target/published/kits-index.json ] && cmp -s target/published/kits-index.json target/kits-index/kits-index.json; then
             echo "kits-index.json is unchanged"
             exit 0
           fi

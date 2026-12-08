@@ -1,6 +1,6 @@
 {
   "name": "@kition/cli",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Kition's command line from npm: `npm install -g @kition/cli` gives the `kition` command, and `npx -y @kition/cli mcp --workspace <folder>` serves the kits' tools to any agent over MCP. It downloads each published kit on first use.",
   "license": "Apache-2.0",
   "type": "module",

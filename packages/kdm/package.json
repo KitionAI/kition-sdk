@@ -1,6 +1,6 @@
 {
   "name": "@kition/kdm",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Kit Data Model reader for TypeScript hosts and pages: loads a document's content or snapshot, follows the changes the kition-kdm crate exports, and reads its objects.",
   "license": "Apache-2.0",

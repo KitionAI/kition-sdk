@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Every package is version 0.2.0 (`sdk.json`, `kition`, `@kition/sdk`, `@kition/dsh-kits`, the
+  library packages and the Claude Code plugin): the vocabulary unification is an incompatible
+  change. `@kition/sdk` and `@kition/kit-editor` take `@kition/tessera` in `^0.2.0`, and the next
+  `@kition/kits` is 0.2.0. Protocol and format versions stay 1.
 - An equation run's colour (`office.Math` run `color`) is the shared `kdm.Color`, any base kept as
   written (`{"rgb": "#RRGGBB"}`, not the bare string); layout and the OMML writer use the colour as it
   shows (`display::shown_rgb`). The bare `"#RRGGBB"` is still read while the kits move off it.

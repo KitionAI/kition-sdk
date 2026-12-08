@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "grid-kit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-kit",
  "serde_json",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "grid-kit-headless"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "grid-kit",
  "kition-headless",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "kition-cli"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "axum",
  "flate2",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "kition-convergence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-kit",
  "serde_json",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "kition-env"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -933,7 +933,7 @@ dependencies = [
 
 [[package]]
 name = "kition-headless"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "grid-kit",
  "kition-kit",
@@ -946,7 +946,7 @@ dependencies = [
 
 [[package]]
 name = "kition-http-guard"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "hex",
@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kdm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cap",
  "kition-kdm",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "kition-kit-process-protocol",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-mock"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-kdm",
  "kition-kit",
@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-process-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -1033,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
@@ -1045,7 +1045,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kits"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kits-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "http",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "kition-license"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "kition-open-token"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "kition-sync-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

@@ -8,7 +8,7 @@ name: release
 #       -f tessera=@kitionstage/tessera@<version>
 #   The real release (every platform; sdk.json's version, which every version source must name):
 #     gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=<sdk.json version> \
-#       -f tessera=@kition/tessera@<version in ^0.1.0> -f kition_commit=<KitionAI/kition commit>
+#       -f tessera=@kition/tessera@<version in ^0.2.0> -f kition_commit=<KitionAI/kition commit>
 #
 # Inputs: scope (default @kitionstage: only `-f scope=@kition` publishes the real packages, with the
 # secret NPM_TOKEN; any other scope publishes with NPM_TOKEN_STAGE); version (a rehearsal:
@@ -17,7 +17,7 @@ name: release
 # name it, else nothing starts: moving them is the owner's step); platforms (a rehearsal:
 # darwin-arm64 unless given; the real release: every platform); tessera (the published
 # <scope>/tessera@<version> @kition/sdk is checked with; the real @kition/sdk names its peer
-# @kition/tessera at ^0.1.0, a rehearsal's at exactly the rehearsal Tessera's version, which a
+# @kition/tessera at ^0.2.0, a rehearsal's at exactly the rehearsal Tessera's version, which a
 # consumer installs as "@kition/tessera": "npm:<tessera>"); kition_commit (the KitionAI/kition
 # commit whose kits/kits.lock.json pins on npm, in this scope, the kits built for the SDK bundles: needed
 # by the real release; a rehearsal given one builds the bundles and release files too, one without
@@ -77,7 +77,7 @@ on:
         type: string
         default: ''
       tessera:
-        description: "The published Tessera @kition/sdk is checked with, <scope>/tessera@<version> (@kition: @kition/tessera at a version in ^0.1.0)"
+        description: "The published Tessera @kition/sdk is checked with, <scope>/tessera@<version> (@kition: @kition/tessera at a version in ^0.2.0)"
         type: string
         required: true
       kition_commit:

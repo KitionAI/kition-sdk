@@ -1,6 +1,6 @@
 {
   "name": "@kition/kit-editor",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Build a kit's embedded editor: host connection, document session, engine canvas and tools, and shared components styled by the host's theme (Kit UI protocol).",
   "license": "Apache-2.0",
@@ -16,7 +16,7 @@
   "dependencies": {
     "@kition/kdm": "workspace:*",
     "@kition/kit-ui-protocol": "workspace:*",
-    "@kition/tessera": "^0.1.0"
+    "@kition/tessera": "^0.2.0"
   },
   "peerDependencies": {
     "react": ">=19",

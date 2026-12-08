@@ -5,10 +5,10 @@ intent: >-
   release.yml is the one path of a rehearsal and of the real release. Its target refuses a real
   release (@kition) whose version sources (the DeepSeek Harness plugin's version and its @kition/cli
   among them) disagree or differ from the version given, a prerelease,
-  a platform left out, or a Tessera other than @kition/tessera in ^0.1.0; a rehearsal defaults to
+  a platform left out, or a Tessera other than @kition/tessera in ^0.2.0; a rehearsal defaults to
   <version>-stage.<run number> and darwin-arm64. The real copies keep their names and versions, the
   launcher depending on every platform package and its installers naming @kition, @kition/sdk's
-  Tessera peer at ^0.1.0; a rehearsal's launcher carries installers naming its own scope, which
+  Tessera peer at ^0.2.0; a rehearsal's launcher carries installers naming its own scope, which
   install that scope's platform package; a rehearsal's DeepSeek Harness plugin is <scope>/dsh-kits
   depending on exactly <scope>/cli, every file naming that scope's plugin and launcher. The
   publishing order is every platform package, the launcher, the SDK, the plugin, and a folder

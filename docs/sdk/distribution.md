@@ -195,7 +195,7 @@ it (by hand; it has no schedule), with `tools/kits-index.mjs`. Its `scope` input
   Process Protocol its packages declare. The index is checked against its schema and written in a
   fixed order, so the same packages give the same bytes.
 - An index with no kit is never published: the one published stays.
-- The workflow publishes a new version of `@kition/kits` (`0.1.<n>`, one more than the last)
+- The workflow publishes a new version of `@kition/kits` (`0.2.<n>`, one more than the last)
   only when the index's bytes changed, and tags it `latest`. The versions of `@kition/kits` are
   the index's history. It then waits until npm shows that version
   with its bytes (its metadata, `latest` pointing at it, its tarball with the integrity the
@@ -297,8 +297,8 @@ npm scope, so what is rehearsed is what ships. It is started by hand. Its inputs
 # A rehearsal
 gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kitionstage -f tessera=@kitionstage/tessera@0.1.0-stage.2
 # The real release
-gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.1.0 \
-  -f tessera=@kition/tessera@0.1.0 -f kition_commit=<KitionAI/kition commit>
+gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.2.0 \
+  -f tessera=@kition/tessera@0.2.0 -f kition_commit=<KitionAI/kition commit>
 ```
 
 Both build `kition` (and the kits' executables and the SDK bundles) on each platform's runner,

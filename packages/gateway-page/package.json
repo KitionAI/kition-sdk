@@ -1,6 +1,6 @@
 {
   "name": "@kition/gateway-page",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "The editor page kition gateway serves: one workspace file in its kit's own editor over the Kit UI protocol, the Kit AI bridge's window for it, and the review of the agent's drafts; and the postMessage protocol a host that frames it speaks.",
   "license": "Apache-2.0",

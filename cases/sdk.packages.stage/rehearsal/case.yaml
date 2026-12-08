@@ -11,7 +11,7 @@ intent: >-
   @kition/sdk against the rehearsal Tessera installed from npm under the name @kition/tessera,
   publishes the copy with the stage token only, waits until npm serves it, and prints the two lines
   a kit puts in web/package.json. The same path releases @kition: the release target (every version source agrees,
-  every platform, the peer at ^0.1.0), the copies as packed, and the publishing order and checks
+  every platform, the peer at ^0.2.0), the copies as packed, and the publishing order and checks
   are tested with it.
 layer: gate
 dimension: platform

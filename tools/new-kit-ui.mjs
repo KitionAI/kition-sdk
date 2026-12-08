@@ -26,15 +26,15 @@ const files = {
   'package.json': `${JSON.stringify(
     {
       name: `kition-${slug}-ui`,
-      version: '0.1.0',
+      version: '0.2.0',
       private: true,
       description: `The ${args.name} kit's own editor (Kition kit platform, kit editors), embedded by hosts over the Kit UI protocol.`,
       license: 'Apache-2.0',
       type: 'module',
       scripts: { engine: 'sh scripts/build-engine.sh', dev: 'vite', build: 'tsc --noEmit && vite build', typecheck: 'tsc --noEmit' },
       dependencies: {
-        '@kition/sdk': '^0.1.0',
-        '@kition/tessera': '^0.1.0',
+        '@kition/sdk': '^0.2.0',
+        '@kition/tessera': '^0.2.0',
         react: '^19.2.5',
         'react-dom': '^19.2.5',
       },
@@ -160,7 +160,7 @@ const alone = window.setTimeout(() => {
   root.render(<div className="kui-alone">{t('noHost')}</div>)
 }, 3000)
 
-void connectHost({ id: '${args.id}', version: '0.1.0', capabilities: ['ai'], brand: manifest.ui?.brand, display: manifest.ui?.display, ui: KIT_UI }).then((host) => {
+void connectHost({ id: '${args.id}', version: '0.2.0', capabilities: ['ai'], brand: manifest.ui?.brand, display: manifest.ui?.display, ui: KIT_UI }).then((host) => {
   window.clearTimeout(alone)
   // No StrictMode: its doubled effects would open the document twice, in two engine workers.
   root.render(<App host={host} />)

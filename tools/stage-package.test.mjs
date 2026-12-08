@@ -31,7 +31,7 @@ const packed = () => ({
   files: ['dist'],
   // A script that fails: the copy is packed without running it.
   scripts: { build: 'node ../../tools/build-sdk.mjs', prepack: 'exit 1' },
-  peerDependencies: { '@kition/tessera': '^0.1.0', react: '>=19', 'react-dom': '>=19' },
+  peerDependencies: { '@kition/tessera': '^0.2.0', react: '>=19', 'react-dom': '>=19' },
   peerDependenciesMeta: { '@kition/tessera': { optional: true }, react: { optional: true }, 'react-dom': { optional: true } },
   exports: { './embed': { types: './dist/embed.d.ts', import: './dist/embed.js' } },
 })
@@ -248,7 +248,7 @@ describe('stage-package: the rehearsal copy of the DeepSeek Harness plugin', () 
 describe('stage-package: the release target, one path for a rehearsal and the real release', () => {
   const agreeing = (version) => [{ file: 'sdk.json', version }, { file: 'crates/kition-cli/Cargo.toml', version }, { file: 'packages/kition/package.json', version }, { file: 'packages/sdk/package.json', version }]
   const stage = { scope: '@kitionstage', version: '', platforms: '', tessera: '@kitionstage/tessera@0.1.0-stage.2', runNumber: 9, sources: agreeing('0.1.0') }
-  const real = { scope: '@kition', version: '', platforms: '', tessera: '@kition/tessera@0.1.0', runNumber: 9, sources: agreeing('0.1.0') }
+  const real = { scope: '@kition', version: '', platforms: '', tessera: '@kition/tessera@0.2.0', runNumber: 9, sources: agreeing('0.1.0') }
 
   it("reads this checkout's version sources, which agree, and names each one when they do not", () => {
     const sources = versionSources()
@@ -268,7 +268,7 @@ describe('stage-package: the release target, one path for a rehearsal and the re
   })
 
   it('reads caret ranges as npm does', () => {
-    expect(RELEASE_TESSERA_RANGE).toBe('^0.1.0')
+    expect(RELEASE_TESSERA_RANGE).toBe('^0.2.0')
     for (const version of ['0.1.0', '0.1.1', '0.1.42']) expect(inCaretRange(version, '^0.1.0'), version).toBe(true)
     for (const version of ['0.0.9', '0.2.0', '1.0.0', '0.1.0-stage.2', '0.1']) expect(inCaretRange(version, '^0.1.0'), version).toBe(false)
     expect(inCaretRange('1.4.0', '^1.2.0')).toBe(true)
@@ -296,15 +296,15 @@ describe('stage-package: the release target, one path for a rehearsal and the re
     for (const scope of ['kitionstage', '@KITION', '', undefined]) expect(() => releaseTarget({ ...stage, scope }), String(scope)).toThrow('is not an npm scope')
   })
 
-  it("the real release: every source's version, every platform, @kition/tessera in ^0.1.0 and the peer at that range; nothing else", () => {
+  it("the real release: every source's version, every platform, @kition/tessera in ^0.2.0 and the peer at that range; nothing else", () => {
     const target = releaseTarget(real)
     expect(target).toEqual({
       scope: '@kition',
       real: true,
       version: '0.1.0',
       platforms: CLI_PLATFORMS,
-      tessera: '@kition/tessera@0.1.0',
-      peer: '^0.1.0',
+      tessera: '@kition/tessera@0.2.0',
+      peer: '^0.2.0',
       names: { platforms: Object.fromEntries(CLI_PLATFORMS.map((platform) => [platform, `@kition/cli-${platform}`])), cli: '@kition/cli', sdk: '@kition/sdk', plugin: '@kition/dsh-kits' },
     })
     expect(releaseTarget({ ...real, version: '0.1.0', platforms: [...CLI_PLATFORMS].reverse().join(',') })).toEqual(target)
@@ -317,17 +317,17 @@ describe('stage-package: the release target, one path for a rehearsal and the re
     expect(mac.platforms).toEqual(['darwin-arm64'])
     expect(mac.names.platforms).toEqual({ 'darwin-arm64': '@kition/cli-darwin-arm64' })
     expect(releaseManifest({ name: '@kition/cli', version: '0.1.0', optionalDependencies: {} }, mac).optionalDependencies).toEqual({ '@kition/cli-darwin-arm64': '0.1.0' })
-    expect(() => releaseTarget({ ...real, tessera: '@kitionstage/tessera@0.1.0-stage.2' })).toThrow('checked with @kition/tessera at a published version in ^0.1.0')
-    expect(() => releaseTarget({ ...real, tessera: '@kition/tessera@0.2.0' })).toThrow('in ^0.1.0')
-    const command = spawnSync(process.execPath, [tool, 'target', '--scope', '@kition', '--version', '', '--platforms', '', '--tessera', '@kition/tessera@0.1.0', '--run-number', '3'], { encoding: 'utf8' })
+    expect(() => releaseTarget({ ...real, tessera: '@kitionstage/tessera@0.1.0-stage.2' })).toThrow('checked with @kition/tessera at a published version in ^0.2.0')
+    expect(() => releaseTarget({ ...real, tessera: '@kition/tessera@0.3.0' })).toThrow('in ^0.2.0')
+    const command = spawnSync(process.execPath, [tool, 'target', '--scope', '@kition', '--version', '', '--platforms', '', '--tessera', '@kition/tessera@0.2.0', '--run-number', '3'], { encoding: 'utf8' })
     expect(command.status, command.stderr).toBe(0)
-    expect(JSON.parse(command.stdout)).toMatchObject({ scope: '@kition', real: true, version: checkVersionSources(versionSources()), peer: '^0.1.0' })
+    expect(JSON.parse(command.stdout)).toMatchObject({ scope: '@kition', real: true, version: checkVersionSources(versionSources()), peer: '^0.2.0' })
   })
 
   it('makes the real copies without renaming: the SDK peer at the range, the launcher on every platform, the platform package as packed', () => {
     const target = releaseTarget(real)
     const sdk = { name: '@kition/sdk', version: '0.1.0', peerDependencies: { '@kition/tessera': '0.1.0-stage.2', react: '>=19' } }
-    expect(releaseManifest(sdk, target)).toEqual({ ...sdk, peerDependencies: { '@kition/tessera': '^0.1.0', react: '>=19' } })
+    expect(releaseManifest(sdk, target)).toEqual({ ...sdk, peerDependencies: { '@kition/tessera': '^0.2.0', react: '>=19' } })
     expect(() => releaseManifest({ ...sdk, version: '0.2.0' }, target)).toThrow('the package is @kition/sdk@0.2.0; the release publishes 0.1.0')
     expect(() => releaseManifest({ ...sdk, peerDependencies: {} }, target)).toThrow('has no peer @kition/tessera')
     const cli = { name: '@kition/cli', version: '0.1.0', bin: { kition: './dist/cli.js' } }
@@ -435,7 +435,7 @@ describe('stage-package: the release target, one path for a rehearsal and the re
     const read = (file, inner) => execFileSync('tar', ['-xzOf', file, `package/${inner}`], { cwd: dir, encoding: 'utf8' })
     expect(read('cli.tgz', 'dist/install.sh')).toBe(fs.readFileSync(path.join(root, 'install/install.sh'), 'utf8'))
     expect(read('cli.tgz', 'dist/install.ps1')).toBe(fs.readFileSync(path.join(root, 'install/install.ps1'), 'utf8'))
-    expect(JSON.parse(read('sdk.tgz', 'package.json')).peerDependencies['@kition/tessera']).toBe('^0.1.0')
+    expect(JSON.parse(read('sdk.tgz', 'package.json')).peerDependencies['@kition/tessera']).toBe('^0.2.0')
     expect(JSON.parse(read('cli-linux-x64.tgz', 'package.json'))).toEqual(JSON.parse(execFileSync('tar', ['-xzOf', from.platform('linux-x64'), 'package/package.json'], { encoding: 'utf8' })))
     // Packed at another version than the target's: refused before any copy.
     expect(() => releasePackage({ from: packedRelease('0.2.0').sdk, out: path.join(temp('release-out-'), 'o'), target })).toThrow('the release publishes 0.1.0')
@@ -486,7 +486,7 @@ describe('stage-package: the release target, one path for a rehearsal and the re
     repack(edit('README.md', (text) => `${text}npx -y @kition/cli mcp\n`))
     expect(() => publishOrder({ dir, target })).toThrow('@kitionstage/dsh-kits still names @kition/cli')
     // The real release's plugin names @kition's packages, as packed.
-    const real = releaseTarget({ ...stage, scope: '@kition', tessera: '@kition/tessera@0.1.0', version: '' })
+    const real = releaseTarget({ ...stage, scope: '@kition', tessera: '@kition/tessera@0.2.0', version: '' })
     expect(publishOrder({ dir: releaseCopies(from, real), target: real }).at(-1).name).toBe('@kition/dsh-kits')
   })
 })
