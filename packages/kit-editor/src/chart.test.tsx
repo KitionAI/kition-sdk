@@ -249,12 +249,12 @@ describe("chart controls", () => {
     const editor = fakeEditor();
     await render(editor, <ChartDesignGroups id="c1" testId="c" />);
     click(byTestId("c-label-position"));
-    expect(byTestId("c-label-position-t")).toBeNull();
-    click(byTestId("c-label-position-outEnd"));
+    expect(byTestId("c-label-position-top")).toBeNull();
+    click(byTestId("c-label-position-outsideEnd"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
       dataLabels: true,
-      dataLabelPosition: "outEnd",
+      dataLabelPosition: "outsideEnd",
     });
   });
 

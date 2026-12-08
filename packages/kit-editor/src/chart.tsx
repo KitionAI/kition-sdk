@@ -112,22 +112,22 @@ export const CHART_MARKERS = [
 export function labelPositions(kind: ChartSpec["kind"] | undefined): string[] {
   switch (kind) {
     case "pie":
-      return ["bestFit", "ctr", "inEnd", "outEnd"];
+      return ["bestFit", "center", "insideEnd", "outsideEnd"];
     case "doughnut":
       return [];
     case "column":
     case "bar":
-      return ["ctr", "inBase", "inEnd", "outEnd"];
+      return ["center", "insideBase", "insideEnd", "outsideEnd"];
     case "stackedColumn":
     case "percentColumn":
     case "stackedBar":
     case "percentBar":
-      return ["ctr", "inBase", "inEnd"];
+      return ["center", "insideBase", "insideEnd"];
     case "line":
     case "lineMarkers":
     case "stackedLine":
     case "scatter":
-      return ["ctr", "l", "r", "t", "b"];
+      return ["center", "left", "right", "top", "bottom"];
     default:
       return [];
   }
