@@ -78,19 +78,26 @@ export const CHART_FORMATS: readonly ChartFormat[] = [
 /** The types a series of a combination takes (Format Series › Chart Type). */
 export const COMBO_KINDS = ["column", "stackedColumn", "line", "lineMarkers", "area"] as const;
 
-/** Chart Elements › Trendline: Office's quick choices (DrawingML `ST_TrendlineType`). */
+/**
+ * Chart Elements › Trendline: the quick choices. A trendline's kind is linear, exponential,
+ * logarithmic, polynomial, power or movingAverage, the words the kits' engines take (the
+ * file-format codes stay in the codecs).
+ */
 export const CHART_TRENDLINES: ReadonlyArray<{ id: string; label: string; trendline: { kind: string; forward?: number; period?: number } }> = [
-  { id: "linear", label: "chartTrendLinear", trendline: { kind: "linear" } },
-  { id: "exp", label: "chartTrendExp", trendline: { kind: "exp" } },
-  { id: "forecast", label: "chartTrendForecast", trendline: { kind: "linear", forward: 2 } },
-  { id: "movingAvg", label: "chartTrendMovingAvg", trendline: { kind: "movingAvg", period: 2 } },
+  { id: "linear", label: "chartTrend_linear", trendline: { kind: "linear" } },
+  { id: "exponential", label: "chartTrend_exponential", trendline: { kind: "exponential" } },
+  { id: "forecast", label: "chartTrend_forecast", trendline: { kind: "linear", forward: 2 } },
+  { id: "movingAverage", label: "chartTrend_movingAverage", trendline: { kind: "movingAverage", period: 2 } },
 ];
 
-/** Chart Elements › Error Bars: Office's quick choices (DrawingML `ST_ErrValType`). */
+/**
+ * Chart Elements › Error Bars: the quick choices. Error bars' kind is fixedValue, percentage,
+ * standardDeviation, standardError or custom, the words the kits' engines take.
+ */
 export const CHART_ERROR_BARS: ReadonlyArray<{ id: string; label: string; errorBars: { kind: string; value?: number } }> = [
-  { id: "stdErr", label: "chartErrStdErr", errorBars: { kind: "stdErr" } },
-  { id: "percentage", label: "chartErrPercent", errorBars: { kind: "percentage", value: 5 } },
-  { id: "stdDev", label: "chartErrStdDev", errorBars: { kind: "stdDev", value: 1 } },
+  { id: "standardError", label: "chartError_standardError", errorBars: { kind: "standardError" } },
+  { id: "percentage", label: "chartError_percentage", errorBars: { kind: "percentage", value: 5 } },
+  { id: "standardDeviation", label: "chartError_standardDeviation", errorBars: { kind: "standardDeviation", value: 1 } },
 ];
 
 /** Series markers (DrawingML `ST_MarkerStyle`). */

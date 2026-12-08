@@ -89,7 +89,7 @@ the function.
 | `comment.list` | Lists threads with their comments and anchors; the editor shows its comments button when the engine has it | `resolved`, `author` | Kits with comments |
 | `comment.goto`, `comment.next`, `comment.previous` | Shows a thread's anchor and selects the thread | `id` | Kits with comments |
 | `view.comments` | Shows or hides the comments panel. The editor frame holds the panel and toggles it; an engine MAY have the command, and then answers it for agents | `value` | Kits with comments (MAY) |
-| `view.zoomIn`, `view.zoomOut`, `view.zoomToFit`, `view.zoomToActual`, `view.zoom` | Zoom | `view.zoom`: `percent` | Kits with a zoomable view |
+| `view.zoomIn`, `view.zoomOut`, `view.zoomToFit`, `view.zoomToActual`, `view.zoom` | Zoom | `view.zoom`: `zoom`, a ratio (1 = 100%; the zoom control shows a person the percentage) | Kits with a zoomable view |
 | `edit.find`, `edit.replace` | Find and replace in text | `text`, `replacement`, `matchCase`, `wholeWord`, `all`; `edit.find` also `backward` (the previous match); `edit.replace` also `stay` (keep the changed match selected, CM-S7) | Kits with text |
 | `edit.undo`, `edit.redo`, `edit.cut`, `edit.copy`, `edit.paste`, `edit.delete`, `edit.duplicate`, `edit.selectAll`, `edit.deselectAll` | Editing | | All that edit |
 

@@ -164,6 +164,27 @@ describe("chart controls", () => {
         { index: 1, trendline: { kind: "linear", forward: 2 } },
       ],
     });
+    // The kinds are plain words, as the kits' engines take them.
+    click(byTestId("c-trendline"));
+    expect(byTestId("c-trendline-movingAvg")).toBeNull();
+    click(byTestId("c-trendline-movingAverage"));
+    expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
+      id: "c1",
+      seriesFormat: [
+        { index: 0, trendline: { kind: "movingAverage", period: 2 } },
+        { index: 1, trendline: { kind: "movingAverage", period: 2 } },
+      ],
+    });
+    click(byTestId("c-error-bars"));
+    expect(byTestId("c-error-bars-stdErr")).toBeNull();
+    click(byTestId("c-error-bars-standardError"));
+    expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
+      id: "c1",
+      seriesFormat: [
+        { index: 0, errorBars: { kind: "standardError" } },
+        { index: 1, errorBars: { kind: "standardError" } },
+      ],
+    });
     click(byTestId("c-error-bars"));
     click(byTestId("c-error-bars-none"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {

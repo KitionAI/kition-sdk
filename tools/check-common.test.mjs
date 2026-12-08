@@ -108,6 +108,17 @@ describe('check-common', () => {
     expect(report.rules.find((rule) => rule.rule === 'CM-C2').messages).toEqual(['comment.reply takes "thread": the common name is "id"'])
   })
 
+  it('asks view.zoom for zoom, a ratio, not percent (CM-S2)', async () => {
+    const zoomGroup = ['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual']
+    const zoom = (schema) => kit({ commands: [...BASE, EXPORT, ...zoomGroup.map((id) => command(id)), command('view.zoom', schema)] })
+    const percent = zoom({ percent: { type: 'number', required: true } })
+    const refused = await checkCommon(percent, { commands: path.join(percent, 'commands.json') })
+    expect(refused.rules.find((rule) => rule.rule === 'CM-S2')).toMatchObject({ status: 'fail', messages: ['view.zoom takes "percent": the common name is "zoom"'] })
+    const ratio = zoom({ zoom: { type: 'number', required: true, unit: 'ratio' } })
+    const passed = await checkCommon(ratio, { commands: path.join(ratio, 'commands.json') })
+    expect(passed.rules.find((rule) => rule.rule === 'CM-S2')).toEqual({ rule: 'CM-S2', status: 'pass', messages: [] })
+  })
+
   it('asks for the whole group of a function the kit has', async () => {
     const dir = kit({ commands: [...BASE, EXPORT, command('comment.add'), command('view.zoomIn')] })
     const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })

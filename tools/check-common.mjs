@@ -46,7 +46,7 @@ export const COMMON_COMMANDS = {
   'view.zoomOut': { rule: 'CM-S2', params: [] },
   'view.zoomToFit': { rule: 'CM-S2', params: [] },
   'view.zoomToActual': { rule: 'CM-S2', params: [] },
-  'view.zoom': { rule: 'CM-S2', params: ['percent'] },
+  'view.zoom': { rule: 'CM-S2', params: ['zoom'] },
   'edit.find': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all', 'backward'] },
   'edit.replace': { rule: 'CM-S7', params: ['text', 'replacement', 'matchCase', 'wholeWord', 'all', 'stay'] },
 }
@@ -90,7 +90,7 @@ export const PARAMETER_NAMES = {
   'file.import': { paths: 'path', file: 'path' },
   'file.saveCopy': { file: 'path', filename: 'path' },
   comment: { thread: 'id', threadId: 'id', text: 'body', message: 'body', commentId: 'comment', status: 'resolved' },
-  view: { value: 'percent', factor: 'percent', zoom: 'percent' },
+  view: { value: 'zoom', factor: 'zoom', percent: 'zoom', scale: 'zoom' },
   edit: { find: 'text', query: 'text', search: 'text', with: 'replacement', replace: 'replacement', caseSensitive: 'matchCase', matchWord: 'wholeWord', wholeWords: 'wholeWord', replaceAll: 'all' },
 }
 
