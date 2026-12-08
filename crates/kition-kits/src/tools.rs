@@ -1403,7 +1403,7 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         .iter()
         .skip(from)
         .take(to.saturating_sub(from))
-        .map(|b| json!({ "index": b["index"], "type": b["type"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) }))
+        .map(|b| json!({ "index": b["index"], "kind": b["kind"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) }))
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
     if to < blocks.len() {
