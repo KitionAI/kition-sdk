@@ -367,50 +367,129 @@ impl TextBody {
 // ---------------------------------------------------------------------------------------------
 // Paragraphs
 
-/// A paragraph's alignment.
+/// A paragraph's alignment: `auto` follows the paragraph's direction (left, or right when `rtl`);
+/// `justify` spreads every line but the last to both margins, the last one as [`AlignLast`] says,
+/// by the means [`JustifyBy`] says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "String")]
 pub enum Align {
+    Auto,
     Left,
     Center,
     Right,
     Justify,
-    /// Justified with kashida elongation for Arabic.
-    JustifyLow,
-    /// Every line justified, the last one too.
-    Distributed,
 }
 
+/// The words a paragraph alignment is written in, for error messages.
+pub const ALIGN_WORDS: &str = "a paragraph's `align` is one of auto, left, center, right, justify (every line justified, the last one too: \
+     {\"align\": \"justify\", \"alignLast\": \"justify\", \"justifyBy\": \"character\"}; with kashida: {\"align\": \"justify\", \"justifyBy\": \"kashida\"})";
+
 impl Align {
-    pub const ALL: [Align; 6] = [Align::Left, Align::Center, Align::Right, Align::Justify, Align::JustifyLow, Align::Distributed];
+    pub const ALL: [Align; 5] = [Align::Auto, Align::Left, Align::Center, Align::Right, Align::Justify];
 
     /// Its name, as stored.
     pub fn name(self) -> &'static str {
         match self {
+            Align::Auto => "auto",
             Align::Left => "left",
             Align::Center => "center",
             Align::Right => "right",
             Align::Justify => "justify",
-            Align::JustifyLow => "justifyLow",
-            Align::Distributed => "distributed",
         }
     }
 
-    /// Its DrawingML name (`ST_TextAlignType`), for the readers and writers of Office files.
-    pub fn ooxml(self) -> &'static str {
+    /// The alignment `name` names.
+    pub fn parse(name: &str) -> Option<Align> {
+        Align::ALL.into_iter().find(|a| a.name() == name)
+    }
+}
+
+impl TryFrom<String> for Align {
+    type Error = String;
+    fn try_from(name: String) -> Result<Align, String> {
+        Align::parse(&name).ok_or_else(|| format!("{ALIGN_WORDS}, not `{name}`"))
+    }
+}
+
+/// How the last line of a justified paragraph (and a line before a break) is aligned, as CSS
+/// `text-align-last`. Only a paragraph whose `align` is `justify` reads it; left out: as the
+/// paragraph's direction starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", try_from = "String")]
+pub enum AlignLast {
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+/// The words a last line's alignment is written in, for error messages.
+pub const ALIGN_LAST_WORDS: &str = "a paragraph's `alignLast` is one of left, center, right, justify";
+
+impl AlignLast {
+    pub const ALL: [AlignLast; 4] = [AlignLast::Left, AlignLast::Center, AlignLast::Right, AlignLast::Justify];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
         match self {
-            Align::Left => "l",
-            Align::Center => "ctr",
-            Align::Right => "r",
-            Align::Justify => "just",
-            Align::JustifyLow => "justLow",
-            Align::Distributed => "dist",
+            AlignLast::Left => "left",
+            AlignLast::Center => "center",
+            AlignLast::Right => "right",
+            AlignLast::Justify => "justify",
         }
     }
 
-    /// The alignment a DrawingML `algn` names.
-    pub fn from_ooxml(name: &str) -> Option<Align> {
-        Align::ALL.into_iter().find(|a| a.ooxml() == name)
+    /// The alignment `name` names.
+    pub fn parse(name: &str) -> Option<AlignLast> {
+        AlignLast::ALL.into_iter().find(|a| a.name() == name)
+    }
+}
+
+impl TryFrom<String> for AlignLast {
+    type Error = String;
+    fn try_from(name: String) -> Result<AlignLast, String> {
+        AlignLast::parse(&name).ok_or_else(|| format!("{ALIGN_LAST_WORDS}, not `{name}`"))
+    }
+}
+
+/// How a justified line is spread to both margins, as CSS `text-justify`: by widening the spaces
+/// between words (`space`, the default), by spacing every character alike (`character`), or by
+/// lengthening the joins of Arabic letters (`kashida`). Only a paragraph whose `align` is
+/// `justify` reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", try_from = "String")]
+pub enum JustifyBy {
+    #[default]
+    Space,
+    Character,
+    Kashida,
+}
+
+/// The words a justification is written in, for error messages.
+pub const JUSTIFY_BY_WORDS: &str = "a paragraph's `justifyBy` is one of space (the default), character, kashida";
+
+impl JustifyBy {
+    pub const ALL: [JustifyBy; 3] = [JustifyBy::Space, JustifyBy::Character, JustifyBy::Kashida];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            JustifyBy::Space => "space",
+            JustifyBy::Character => "character",
+            JustifyBy::Kashida => "kashida",
+        }
+    }
+
+    /// The justification `name` names.
+    pub fn parse(name: &str) -> Option<JustifyBy> {
+        JustifyBy::ALL.into_iter().find(|j| j.name() == name)
+    }
+}
+
+impl TryFrom<String> for JustifyBy {
+    type Error = String;
+    fn try_from(name: String) -> Result<JustifyBy, String> {
+        JustifyBy::parse(&name).ok_or_else(|| format!("{JUSTIFY_BY_WORDS}, not `{name}`"))
     }
 }
 
@@ -577,6 +656,12 @@ pub struct TabStop {
 pub struct ParaProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
+    /// A justified paragraph's last line; left out: as the paragraph's direction starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_last: Option<AlignLast>,
+    /// How a justified paragraph's lines are spread; left out: `space`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify_by: Option<JustifyBy>,
     /// The left and right margins, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_left: Option<f64>,
@@ -630,13 +715,17 @@ impl ParaProps {
         *self == ParaProps::default()
     }
 
-    /// Fills the members not set from `parent`.
+    /// Fills the members not set from `parent`. `align`, `alignLast` and `justifyBy` are one
+    /// setting: they are inherited together when `align` is left out, and a paragraph that sets
+    /// `align` inherits neither of the others.
     pub fn inherit(&mut self, parent: &ParaProps) {
         macro_rules! take {
             ($($f:ident),*) => { $( if self.$f.is_none() { self.$f.clone_from(&parent.$f); } )* };
         }
+        if self.align.is_none() {
+            take!(align, align_last, justify_by);
+        }
         take!(
-            align,
             margin_left,
             margin_right,
             indent,
@@ -1514,15 +1603,17 @@ impl From<crate::model::Align> for Align {
     }
 }
 
-/// The described alignment: `justifyLow` and `distributed` are described as `justify`.
-impl From<Align> for crate::model::Align {
-    fn from(a: Align) -> crate::model::Align {
-        match a {
-            Align::Left => crate::model::Align::Left,
+impl ParaProps {
+    /// The described alignment, as drawn: `auto` is `right` in a right-to-left paragraph and
+    /// `left` otherwise; `justify` is `justify` whatever its last line and its means.
+    pub fn described_align(&self) -> Option<crate::model::Align> {
+        Some(match self.align? {
+            Align::Auto if self.rtl == Some(true) => crate::model::Align::Right,
+            Align::Auto | Align::Left => crate::model::Align::Left,
             Align::Center => crate::model::Align::Center,
             Align::Right => crate::model::Align::Right,
-            Align::Justify | Align::JustifyLow | Align::Distributed => crate::model::Align::Justify,
-        }
+            Align::Justify => crate::model::Align::Justify,
+        })
     }
 }
 
@@ -1592,7 +1683,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     color,
                 });
             }
-            paragraphs.push(model::Paragraph { align: p.props.align.map(model::Align::from), runs });
+            paragraphs.push(model::Paragraph { align: p.props.described_align(), runs });
         }
         Ok(model::TextBody {
             paragraphs,

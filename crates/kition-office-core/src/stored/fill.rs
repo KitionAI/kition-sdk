@@ -160,25 +160,56 @@ impl Gradient {
     }
 }
 
-/// The outline a path gradient follows (DrawingML `ST_PathShadeType`).
+/// The outline a path gradient follows: a circle, a rectangle or the shape's own outline. In
+/// DrawingML (`ST_PathShadeType`) the rectangle is `rect`; [`GradientPath::ooxml`] and
+/// [`GradientPath::from_ooxml`] convert at that boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "String")]
 pub enum GradientPath {
     Circle,
-    Rect,
+    Rectangle,
     Shape,
 }
 
+/// The words a gradient path is written in, for error messages.
+pub const GRADIENT_PATH_WORDS: &str = "a gradient's `path` is one of circle, rectangle, shape";
+
 impl GradientPath {
+    pub const ALL: [GradientPath; 3] = [GradientPath::Circle, GradientPath::Rectangle, GradientPath::Shape];
+
+    /// Its name, as stored.
     pub fn name(self) -> &'static str {
         match self {
             GradientPath::Circle => "circle",
-            GradientPath::Rect => "rect",
+            GradientPath::Rectangle => "rectangle",
             GradientPath::Shape => "shape",
         }
     }
+
+    /// The path `name` names, as stored.
     pub fn parse(name: &str) -> Option<GradientPath> {
-        [GradientPath::Circle, GradientPath::Rect, GradientPath::Shape].into_iter().find(|p| p.name() == name)
+        GradientPath::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// Its DrawingML name (`ST_PathShadeType`), for the readers and writers of Office files.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            GradientPath::Circle => "circle",
+            GradientPath::Rectangle => "rect",
+            GradientPath::Shape => "shape",
+        }
+    }
+
+    /// The path a DrawingML `a:path`'s `path` names.
+    pub fn from_ooxml(name: &str) -> Option<GradientPath> {
+        GradientPath::ALL.into_iter().find(|p| p.ooxml() == name)
+    }
+}
+
+impl TryFrom<String> for GradientPath {
+    type Error = String;
+    fn try_from(name: String) -> Result<GradientPath, String> {
+        GradientPath::parse(&name).ok_or_else(|| format!("{GRADIENT_PATH_WORDS}, not `{name}`"))
     }
 }
 

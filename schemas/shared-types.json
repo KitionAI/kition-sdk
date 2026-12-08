@@ -2636,7 +2636,7 @@
           "optional": true,
           "values": [
             "circle",
-            "rect",
+            "rectangle",
             "shape"
           ]
         },
@@ -3599,14 +3599,24 @@
       "description": "Paragraph properties, each inherited when left out.",
       "members": {
         "align": {
+          "description": "`auto` follows the paragraph's direction.",
+          "optional": true,
+          "values": [
+            "auto",
+            "left",
+            "center",
+            "right",
+            "justify"
+          ]
+        },
+        "alignLast": {
+          "description": "A justified paragraph's last line; left out: as the direction starts.",
           "optional": true,
           "values": [
             "left",
             "center",
             "right",
-            "justify",
-            "justifyLow",
-            "distributed"
+            "justify"
           ]
         },
         "bullet": {
@@ -3659,6 +3669,15 @@
           "kind": "number",
           "optional": true,
           "unit": "pt"
+        },
+        "justifyBy": {
+          "description": "How a justified paragraph's lines are spread; left out: `space`.",
+          "optional": true,
+          "values": [
+            "space",
+            "character",
+            "kashida"
+          ]
         },
         "latinLineBreak": {
           "kind": "boolean",

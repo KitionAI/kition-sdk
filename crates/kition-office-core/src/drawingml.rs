@@ -7,11 +7,12 @@
 //! ([`scheme_slot_ooxml`], `dark1` is `dk1`) and the preset colour names
 //! ([`preset_color_ooxml`], `lightGray` is `ltGray`). The other stored enums give their DrawingML
 //! words with their own `ooxml` and `from_ooxml` (`DashPreset::ooxml`, `RectAlign::ooxml`…), and
-//! a paragraph spacing its `a:spcPct` or `a:spcPts` element ([`spacing_ooxml`]).
+//! a paragraph spacing its `a:spcPct` or `a:spcPts` element ([`spacing_ooxml`]), and a paragraph's
+//! `align`, `alignLast` and `justifyBy` together their `algn` ([`paragraph_align_ooxml`]).
 
 use kition_kdm::color::{Rgb, SchemeSlot};
 
-use crate::stored::{Spacing, quant};
+use crate::stored::{Align, AlignLast, JustifyBy, Spacing, quant};
 use crate::xml::Xml;
 
 /// The default Office theme's colours by slot: dk1, lt1, dk2, lt2, accent1..6, hlink, folHlink.
@@ -385,6 +386,41 @@ pub fn spacing_from_ooxml(element: &str, val: i64) -> Option<Spacing> {
     }
 }
 
+/// A paragraph's alignment as DrawingML writes it in `algn` (`ST_TextAlignType`), from the
+/// paragraph's `align`, `alignLast`, `justifyBy` and `rtl`: `auto` is `r` in a right-to-left
+/// paragraph and `l` otherwise; `justify` is `justLow` by kashida, `dist` when its last line is
+/// justified or it spreads by character (DrawingML has no justified last line by spaces, nor a
+/// character spread with a last line of its own), and `just` otherwise. `None` when `align` is
+/// left out. WordprocessingML's `w:jc` has more words; a kit that writes it maps the same members.
+pub fn paragraph_align_ooxml(align: Option<Align>, align_last: Option<AlignLast>, justify_by: Option<JustifyBy>, rtl: bool) -> Option<&'static str> {
+    Some(match align? {
+        Align::Auto if rtl => "r",
+        Align::Auto | Align::Left => "l",
+        Align::Center => "ctr",
+        Align::Right => "r",
+        Align::Justify => match (justify_by, align_last) {
+            (Some(JustifyBy::Kashida), _) => "justLow",
+            (Some(JustifyBy::Character), _) | (_, Some(AlignLast::Justify)) => "dist",
+            _ => "just",
+        },
+    })
+}
+
+/// The `align`, `alignLast` and `justifyBy` a DrawingML `algn` gives: `dist` is `justify` with
+/// its last line justified, spread by character; `justLow` is `justify` by kashida. `None` for a
+/// word DrawingML does not have, and for `thaiDist`.
+pub fn paragraph_align_from_ooxml(algn: &str) -> Option<(Align, Option<AlignLast>, Option<JustifyBy>)> {
+    Some(match algn {
+        "l" => (Align::Left, None, None),
+        "ctr" => (Align::Center, None, None),
+        "r" => (Align::Right, None, None),
+        "just" => (Align::Justify, None, None),
+        "justLow" => (Align::Justify, None, Some(JustifyBy::Kashida)),
+        "dist" => (Align::Justify, Some(AlignLast::Justify), Some(JustifyBy::Character)),
+        _ => return None,
+    })
+}
+
 /// Reads one of `table`'s words, refusing anything else with every word listed; a file format's
 /// code names the word it stands for.
 fn word_of<'de, D: serde::Deserializer<'de>>(d: D, what: &str, table: &[(&str, &str)]) -> Result<String, D::Error> {
@@ -440,8 +476,8 @@ pub fn preset_color_ooxml(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::stored::{
-        Align, Compound, DashPreset, FontAlign, LabelPos, LineCap, LineEndSize, PenAlign, RectAlign, Strikethrough, TextDirection, TileFlip,
-        Underline, VerticalAlign,
+        Align, AlignLast, Compound, DashPreset, FontAlign, GradientPath, JustifyBy, LabelPos, LineCap, LineEndSize, PenAlign, RectAlign,
+        Strikethrough, TextDirection, TileFlip, Underline, VerticalAlign,
     };
 
     /// Every stored word maps to one DrawingML word and back, and the DrawingML word is not a
@@ -527,17 +563,7 @@ mod tests {
                 (VerticalAlign::Distributed, "dist"),
             ]
         );
-        round_trip!(
-            Align,
-            [
-                (Align::Left, "l"),
-                (Align::Center, "ctr"),
-                (Align::Right, "r"),
-                (Align::Justify, "just"),
-                (Align::JustifyLow, "justLow"),
-                (Align::Distributed, "dist"),
-            ]
-        );
+        round_trip!(GradientPath, [(GradientPath::Circle, "circle"), (GradientPath::Rectangle, "rect"), (GradientPath::Shape, "shape")]);
         round_trip!(
             FontAlign,
             [(FontAlign::Auto, "auto"), (FontAlign::Top, "t"), (FontAlign::Center, "ctr"), (FontAlign::Baseline, "base"), (FontAlign::Bottom, "b")]
@@ -588,8 +614,43 @@ mod tests {
         for short in ["tl", "ctr", "bl"] {
             assert!(serde_json::from_value::<RectAlign>(serde_json::json!(short)).is_err(), "{short}");
         }
+        assert_eq!(GradientPath::parse("rect"), None);
+        assert!(serde_json::from_value::<GradientPath>(serde_json::json!("rect")).is_err());
         assert_eq!(Underline::parse("dbl"), None);
         assert_eq!(LabelPos::parse("outEnd"), None);
+    }
+
+    /// A paragraph's `align`, `alignLast` and `justifyBy` meet DrawingML's one `algn`: each
+    /// DrawingML word reads as the members that write it again, `dist` and `justLow` are spelled
+    /// out in the members, `auto` is written by the paragraph's direction, and the stored words
+    /// are not DrawingML's.
+    #[test]
+    fn paragraph_alignments_and_drawingml_words_round_trip() {
+        let read = [
+            ("l", (Align::Left, None, None)),
+            ("ctr", (Align::Center, None, None)),
+            ("r", (Align::Right, None, None)),
+            ("just", (Align::Justify, None, None)),
+            ("justLow", (Align::Justify, None, Some(JustifyBy::Kashida))),
+            ("dist", (Align::Justify, Some(AlignLast::Justify), Some(JustifyBy::Character))),
+        ];
+        for (algn, members) in read {
+            assert_eq!(paragraph_align_from_ooxml(algn), Some(members), "{algn}");
+            let (align, last, by) = members;
+            for rtl in [false, true] {
+                assert_eq!(paragraph_align_ooxml(Some(align), last, by, rtl), Some(algn), "{algn}, rtl {rtl}");
+            }
+        }
+        assert_eq!(paragraph_align_ooxml(Some(Align::Auto), None, None, false), Some("l"));
+        assert_eq!(paragraph_align_ooxml(Some(Align::Auto), None, None, true), Some("r"));
+        assert_eq!(paragraph_align_ooxml(None, Some(AlignLast::Justify), Some(JustifyBy::Kashida), false), None);
+        // What DrawingML cannot say is written as its nearest word.
+        assert_eq!(paragraph_align_ooxml(Some(Align::Justify), Some(AlignLast::Justify), None, false), Some("dist"));
+        assert_eq!(paragraph_align_ooxml(Some(Align::Justify), Some(AlignLast::Center), Some(JustifyBy::Space), false), Some("just"));
+        assert_eq!(paragraph_align_ooxml(Some(Align::Center), Some(AlignLast::Justify), Some(JustifyBy::Kashida), false), Some("ctr"));
+        for word in ["auto", "left", "justify", "justifyLow", "distributed", "thaiDist", "both"] {
+            assert_eq!(paragraph_align_from_ooxml(word), None, "{word}");
+        }
     }
 
     #[test]

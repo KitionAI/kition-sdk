@@ -15,9 +15,10 @@ use serde_json::{Map, Value, json};
 
 use super::chart::LabelPos;
 use super::effects::RectAlign;
+use super::fill::GradientPath;
 use super::line::{DashPreset, LineEndSize, PenAlign};
 use super::picture::TileFlip;
-use super::text::{Align, Autofit, FontAlign, TextDirection, Underline, VerticalAlign};
+use super::text::{Align, AlignLast, Autofit, FontAlign, JustifyBy, TextDirection, Underline, VerticalAlign};
 
 /// Every `office.*` shared type and part, by name.
 pub fn shared_type_definitions() -> Map<String, Value> {
@@ -187,7 +188,7 @@ fn fills(put: &mut impl FnMut(&str, Value)) {
                 "color": typed("kdm.Color"),
             }))), "The colour stops, in order."),
             "angle": described(defaulting(unit("deg"), json!(0)), "The direction of a linear gradient."),
-            "path": described(optional(words(&["circle", "rect", "shape"])), "A path gradient's shape; left out: linear."),
+            "path": described(optional(words(&names!(GradientPath))), "A path gradient's shape; left out: linear."),
             "focus": described(defaulting(json!({ "tuple": [unit("ratio"), unit("ratio"), unit("ratio"), unit("ratio")] }), json!([0.5, 0.5, 0.5, 0.5])), "A path gradient's focus rectangle `[l, t, r, b]`."),
             "scaled": flag(false, "A linear gradient scales with the shape."),
             "tileRect": described(optional(json!({ "tuple": [unit("ratio"), unit("ratio"), unit("ratio"), unit("ratio")] })), "The tile rectangle `[l, t, r, b]`."),
@@ -615,7 +616,9 @@ fn text(put: &mut impl FnMut(&str, Value)) {
         "office.Paragraph.Props",
         described(
             object(json!({
-                "align": optional(words(&names!(Align))),
+                "align": described(optional(words(&names!(Align))), "`auto` follows the paragraph's direction."),
+                "alignLast": described(optional(words(&names!(AlignLast))), "A justified paragraph's last line; left out: as the direction starts."),
+                "justifyBy": described(optional(words(&names!(JustifyBy))), "How a justified paragraph's lines are spread; left out: `space`."),
                 "marginLeft": optional(unit("pt")),
                 "marginRight": optional(unit("pt")),
                 "indent": described(optional(unit("pt")), "The first line's indent from the left margin (negative: hanging)."),

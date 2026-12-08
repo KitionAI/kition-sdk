@@ -190,7 +190,9 @@ fn t12_paragraphs() {
     same(
         &Paragraph {
             props: ParaProps {
-                align: Some(Align::JustifyLow),
+                align: Some(Align::Justify),
+                align_last: Some(AlignLast::Center),
+                justify_by: Some(JustifyBy::Kashida),
                 margin_left: Some(36.0),
                 margin_right: Some(0.0),
                 indent: Some(-18.0),
@@ -211,7 +213,7 @@ fn t12_paragraphs() {
             },
             ..Default::default()
         },
-        r#"{"align":"justifyLow","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
+        r#"{"align":"justify","alignLast":"center","justifyBy":"kashida","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
     );
     same(&Bullet::None, r#"{"kind":"none"}"#);
     same(&Bullet::AutoNum { scheme: "upperRomanPeriod".into(), start_at: 1 }, r#"{"kind":"autoNum","scheme":"upperRomanPeriod"}"#);
@@ -509,7 +511,12 @@ fn t12_model_text_converts_both_ways() {
     assert_eq!(described.paragraphs[0].runs[0].color, Some(model::Color::theme(SchemeSlot::Accent1)));
     let auto = TextBody {
         paragraphs: vec![Paragraph {
-            props: ParaProps { align: Some(Align::Distributed), ..Default::default() },
+            props: ParaProps {
+                align: Some(Align::Justify),
+                align_last: Some(AlignLast::Justify),
+                justify_by: Some(JustifyBy::Character),
+                ..Default::default()
+            },
             runs: vec![Run::with("a", RunProps { fill: Some(Fill::Solid(Color::auto())), underline: Some(Underline::None), ..Default::default() })],
             ..Default::default()
         }],
@@ -631,4 +638,68 @@ fn numbering_styles_and_pattern_presets_are_words() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("`pct50` is not a pattern preset (write `percent50`): one of percent5, "), "{error}");
+}
+
+/// A paragraph's alignment (vocabulary 7.1-60, 7.1-63): `align` is one of five words, a justified
+/// paragraph's last line is `alignLast` and its means `justifyBy`; each reads back as written,
+/// the three are inherited together, `auto` is described as drawn, and a word that is not one of
+/// them is refused with the words listed (the old `justifyLow` and `distributed` with how to
+/// write them now).
+#[test]
+fn paragraph_alignment_reads_back_as_written() {
+    for align in Align::ALL {
+        same(&ParaProps { align: Some(align), ..Default::default() }, &format!(r#"{{"align":"{}"}}"#, align.name()));
+    }
+    for last in AlignLast::ALL {
+        let props = ParaProps { align: Some(Align::Justify), align_last: Some(last), ..Default::default() };
+        same(&props, &format!(r#"{{"align":"justify","alignLast":"{}"}}"#, last.name()));
+    }
+    for by in JustifyBy::ALL {
+        let props = ParaProps { align: Some(Align::Justify), justify_by: Some(by), ..Default::default() };
+        same(&props, &format!(r#"{{"align":"justify","justifyBy":"{}"}}"#, by.name()));
+    }
+    let every =
+        ParaProps { align: Some(Align::Justify), align_last: Some(AlignLast::Justify), justify_by: Some(JustifyBy::Character), ..Default::default() };
+    let written = serde_json::to_value(&every).unwrap();
+    let read: ParaProps = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!((serde_json::to_value(&read).unwrap(), &read), (written, &every));
+
+    // Inherited together: a paragraph that sets `align` keeps its own last line and means.
+    let mut own = ParaProps { align: Some(Align::Center), ..Default::default() };
+    own.inherit(&every);
+    assert_eq!((own.align, own.align_last, own.justify_by), (Some(Align::Center), None, None));
+    let mut bare = ParaProps::default();
+    bare.inherit(&every);
+    assert_eq!((bare.align, bare.align_last, bare.justify_by), (every.align, every.align_last, every.justify_by));
+
+    let described = |props: ParaProps| props.described_align();
+    assert_eq!(described(ParaProps { align: Some(Align::Auto), ..Default::default() }), Some(model::Align::Left));
+    assert_eq!(described(ParaProps { align: Some(Align::Auto), rtl: Some(true), ..Default::default() }), Some(model::Align::Right));
+    assert_eq!(described(every.clone()), Some(model::Align::Justify));
+    assert_eq!(described(ParaProps::default()), None);
+
+    for (bad, member) in [
+        (r#"{"align":"justifyLow"}"#, "align"),
+        (r#"{"align":"distributed"}"#, "align"),
+        (r#"{"align":"just"}"#, "align"),
+        (r#"{"align":"centre"}"#, "align"),
+        (r#"{"alignLast":"auto"}"#, "alignLast"),
+        (r#"{"alignLast":"dist"}"#, "alignLast"),
+        (r#"{"justifyBy":"distribute"}"#, "justifyBy"),
+        (r#"{"justifyBy":"interWord"}"#, "justifyBy"),
+    ] {
+        let error = serde_json::from_str::<ParaProps>(bad).unwrap_err().to_string();
+        assert!(error.contains(&format!("a paragraph's `{member}` is one of ")), "{bad}: {error}");
+    }
+    let error = serde_json::from_str::<ParaProps>(r#"{"align":"distributed"}"#).unwrap_err().to_string();
+    assert!(
+        error.contains(
+            r#"a paragraph's `align` is one of auto, left, center, right, justify (every line justified, the last one too: {"align": "justify", "alignLast": "justify", "justifyBy": "character"}; with kashida: {"align": "justify", "justifyBy": "kashida"}), not `distributed`"#
+        ),
+        "{error}"
+    );
+    let error = serde_json::from_str::<ParaProps>(r#"{"justifyBy":"distribute"}"#).unwrap_err().to_string();
+    assert!(error.contains("a paragraph's `justifyBy` is one of space (the default), character, kashida, not `distribute`"), "{error}");
+    let error = serde_json::from_str::<ParaProps>(r#"{"alignLast":"auto"}"#).unwrap_err().to_string();
+    assert!(error.contains("a paragraph's `alignLast` is one of left, center, right, justify, not `auto`"), "{error}");
 }

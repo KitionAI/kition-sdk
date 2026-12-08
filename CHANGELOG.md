@@ -36,6 +36,23 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   described colours are the same, so `stored_colour` and `described_colour` replace the
   `TryFrom` conversions and keep every base (an `rgbFloat` is no longer rounded to 8 bits, a
   preset, system or spot colour no longer replaced).
+- A paragraph's alignment (`office.Paragraph.Props`) is three members, as CSS writes it: `align`
+  (`auto`, following the paragraph's direction, `left`, `center`, `right`, `justify`), a justified
+  paragraph's last line `alignLast` (`left`, `center`, `right`, `justify`) and its means
+  `justifyBy` (`space`, the default, `character`, `kashida`). `justifyLow` and `distributed` are
+  no longer stored words: `{"align": "justify", "justifyBy": "kashida"}` and `{"align": "justify",
+  "alignLast": "justify", "justifyBy": "character"}` say them. The three are inherited together
+  (a paragraph that sets `align` inherits neither of the others). Any other word is refused with
+  the words listed (`stored::ALIGN_WORDS`, `ALIGN_LAST_WORDS`, `JUSTIFY_BY_WORDS`).
+  `Align::ooxml` and `Align::from_ooxml` are gone: `drawingml::paragraph_align_ooxml` writes the
+  three members (and `rtl`, for `auto`) as DrawingML's one `algn`, and
+  `drawingml::paragraph_align_from_ooxml` reads it (`dist` and `justLow` as above). A drawing's
+  description (`drawing.describe`, DR8) still names four alignments: `auto` is described as
+  `left`, or `right` in a right-to-left paragraph (`ParaProps::described_align`).
+- A path gradient's rectangle is stored and described as `rectangle` (`GradientPath::Rectangle`,
+  `model::GRADIENT_PATHS`), not `rect`; `GradientPath::ooxml` and `GradientPath::from_ooxml` map it
+  to DrawingML's `rect` and back, and `GradientPath::parse` reads only the stored words. Another
+  word is refused with the words listed (`stored::GRADIENT_PATH_WORDS`).
 - `null` written with `set` at a path inside a `json` value takes that member out, as for a map
   entry, so a change set's `null` before or after a member writes back.
 
@@ -207,6 +224,37 @@ kits that report diagnostics (board, note) change these, all in their own code a
   or a theme, `docs/format.md`, lock and catalogue export. Kits without the Office drawing model
   (board, cad, design, film, html, layout, motion, note, pdf, photo, scene, table, vector) are not
   affected.
+- Paragraph alignment (slide, doc, sheet): `Align::JustifyLow` → `Align::Justify` with
+  `justify_by: Some(JustifyBy::Kashida)`; `Align::Distributed` → `Align::Justify` with
+  `align_last: Some(AlignLast::Justify)` and `justify_by: Some(JustifyBy::Character)`; a `match` on
+  `Align` gains `Align::Auto` (lay it out as `left`, or `right` when the paragraph is right to
+  left). Slide: the pptx reader and writer (`formats/pptx/src/read/dml.rs` `"algn"`,
+  `formats/pptx/src/write/dml.rs` `align_xml`) call `drawingml::paragraph_align_from_ooxml` /
+  `paragraph_align_ooxml` (with the paragraph's `rtl`) and set or read all three members; the text
+  layout (`support/text/src/lib.rs`: kashida, character spacing and the last line from
+  `justify_by` and `align_last`; `render/render/src/warp_text/follow.rs`); `cmd/format.rs`
+  (`format.align` and `format.paragraph` take `align` as one of the five words and `alignLast`,
+  `justifyBy`, and refuse another word with `stored::ALIGN_WORDS`); `cmd/drawing.rs` (the
+  description through `ParaProps::described_align`); the tests that pin `JustifyLow` or
+  `Distributed` (`formats/pptx/tests/roundtrip.rs`, `support/text/src/tests.rs`,
+  `engine/engine/src/tests.rs`, `render/render/src/warp_text/follow/tests.rs`). Doc and sheet hold
+  the shared `ParaProps` only in drawing text bodies: a `match` on `Align` there gains `Auto`. Doc's
+  own paragraph alignment (`w:jc`, `kition_doc_doc::props::Align`) and sheet's cell alignment are
+  their own types and do not change here.
+- Gradient path (slide, doc, sheet): `GradientPath::Rect` → `GradientPath::Rectangle`; the codecs
+  read `a:path@path` with `GradientPath::from_ooxml` and write `path.ooxml()` in place of `parse` and
+  `name()` (slide `formats/pptx/src/{read,write}/dml.rs`, `render/render/src/paint/path_gradient.rs`
+  tests; doc `formats/docx/src/{read,write}/dml.rs`; sheet `formats/xlsx/src/dml.rs`); a command or
+  test that takes a gradient path (slide `cmd/shape.rs`, `formats/pptx/tests/roundtrip.rs`) takes
+  `rectangle`.
+- What each kit regenerates after these two changes: slide its stored-value tests and fixtures
+  (`crates/kdm/kdm-model/tests/stored_values.rs`, `crates/engine/engine/tests/readouts_written_back.rs`)
+  and every saved document or expected file that holds `"align": "justifyLow"`, `"distributed"` or a
+  gradient `"path": "rect"`, `docs/format.md` (`node <kition-sdk>/tools/format-page.mjs slide`), its
+  vocabulary lock and command catalogue export (`format.align` and `format.paragraph` parameters,
+  then `packages/script/kits/slide.ts` in kition-sdk); doc and sheet their stored files and fixtures
+  with a drawing's paragraph alignment or a rectangle gradient path, `docs/format.md`, lock and
+  catalogue export. Other kits are not affected.
 - `Target.object_id` is an `ObjectRef`: `Some(id.to_owned())` → `Some(id.into())` (an integer id
   as `Some(n.into())`), and `object_id.as_deref() == Some(x)` → `object_id == Some(x.into())` or
   `object_id.as_ref().and_then(ObjectRef::as_str)` (board `crates/engine/check`, note

@@ -169,7 +169,7 @@ changes nothing.
 - **DR23** (1.4) A `fill` MAY be `{ "gradient": { "stops", "angle", "path"? } }`:
   two to ten stops `{ pos, color }` in order (`pos` 0 to 1 along the
   gradient), a linear direction `angle` in degrees clockwise from left to
-  right, or a `path` (`circle`, `rect`, `shape`) from the centre. A kit that
+  right, or a `path` (`circle`, `rectangle`, `shape`) from the centre. A kit that
   draws gradients MUST describe them so and take them in `drawing.format`; one
   that does not fails with `unsupported` (`fill`). A colour transform a kit
   cannot resolve in a stop fails the same way.
@@ -575,7 +575,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 | --- | --- | --- | --- | --- |
 | `stops` | array of `{pos, color}` | `pos`: fraction | required | The colours, in order along the gradient. |
 | `angle` | number | degrees | 0, always written | A linear gradient's direction, clockwise from left to right. |
-| `path` | `circle`, `rect`, `shape` | | left out: linear | A path gradient's outline. |
+| `path` | `circle`, `rectangle`, `shape` | | left out: linear | A path gradient's outline. DrawingML's `rect` is `rectangle`; `GradientPath::ooxml` and `GradientPath::from_ooxml` convert at that boundary. |
 | `focus` | `[l, t, r, b]` | fractions | `[0.5,0.5,0.5,0.5]`, the centre | The insets of a path gradient's focus rectangle. |
 | `scaled` | boolean | | `false` | A linear gradient's angle follows the shape's aspect ratio. |
 | `tileRect` | `[l, t, r, b]` | fractions | left out: the shape's box | The tile rectangle's insets. A negative value grows it past that edge. |
@@ -864,7 +864,9 @@ empty paragraph types with). Its properties, each inherited when left out:
 
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `align` | `left`, `center`, `right`, `justify`, `justifyLow`, `distributed` | | Alignment (DR8 names the first four). |
+| `align` | `auto`, `left`, `center`, `right`, `justify` | | Alignment; `auto` follows the paragraph's direction (DR8 describes it as `left`, or `right` when `rtl`). |
+| `alignLast` | `left`, `center`, `right`, `justify` | | A justified paragraph's last line (CSS `text-align-last`); left out: as the direction starts. |
+| `justifyBy` | `space` (default), `character`, `kashida` | | How a justified paragraph's lines are spread (CSS `text-justify`): wider spaces between words, every character spaced alike, or Arabic letters lengthened. |
 | `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
 | `lineSpacing` | a number, `{"points": n}` or `{"atLeast": n}` | lines (1.25; 1 is single), points for an exact size, or points for a least size (the line is higher when its text needs it) | Line spacing. |
 | `spaceBefore`, `spaceAfter` | a number, or `{"points": n}` | lines, or points for an exact size | Space before and after the paragraph. |
@@ -875,6 +877,13 @@ empty paragraph types with). Its properties, each inherited when left out:
 | `rtl` | boolean | | Right to left. |
 | `fontAlign` | `auto`, `top`, `center`, `baseline`, `bottom` | | How characters of different sizes line up. |
 | `eastAsianLineBreak`, `latinLineBreak`, `hangingPunct` | boolean | | Line breaking rules. |
+
+`align`, `alignLast` and `justifyBy` are one setting: a paragraph that leaves `align` out inherits all
+three, and one that sets `align` inherits neither of the others. DrawingML has one word for them,
+`algn`: `dist` is `{"align": "justify", "alignLast": "justify", "justifyBy": "character"}`, `justLow`
+is `{"align": "justify", "justifyBy": "kashida"}`, and `auto` is written `r` in a right-to-left
+paragraph and `l` otherwise; `drawingml::paragraph_align_ooxml` and `paragraph_align_from_ooxml`
+convert at that boundary.
 
 A Run has `text` (always written), `kind` (left out for text; `break`, a line break with empty
 `text`; `field` with `field`, its type such as `slidenum`, and its last value as `text`; `math`

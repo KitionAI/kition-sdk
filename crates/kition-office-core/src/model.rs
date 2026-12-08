@@ -362,8 +362,8 @@ pub struct GradientStop {
 }
 
 /// A gradient fill (DrawingML `a:gradFill`): two to ten stops in order, and a linear direction
-/// (`angle`, degrees clockwise from left to right) or a `path` from the centre (`circle`, `rect`,
-/// `shape`).
+/// (`angle`, degrees clockwise from left to right) or a `path` from the centre (`circle`,
+/// `rectangle`, `shape`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Gradient {
@@ -373,8 +373,8 @@ pub struct Gradient {
     pub path: Option<String>,
 }
 
-/// Gradient paths (DrawingML `ST_PathShadeType`).
-pub const GRADIENT_PATHS: [&str; 3] = ["circle", "rect", "shape"];
+/// Gradient paths, as stored ([`crate::stored::GradientPath`]).
+pub const GRADIENT_PATHS: [&str; 3] = ["circle", "rectangle", "shape"];
 
 impl Gradient {
     pub fn is_valid(&self) -> bool {

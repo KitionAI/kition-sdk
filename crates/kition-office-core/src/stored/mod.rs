@@ -51,15 +51,15 @@ pub use chart::{
 pub use convert::{ConvertError, described_colour, stored_colour};
 pub use definitions::shared_type_definitions;
 pub use effects::{Effects, Glow, RectAlign, Reflection, Shadow};
-pub use fill::{CENTRE, Fill, Gradient, GradientPath, GradientStop, PatternFill};
+pub use fill::{CENTRE, Fill, GRADIENT_PATH_WORDS, Gradient, GradientPath, GradientStop, PatternFill};
 pub use geom::{CustomPath, Geom, PathShade};
 pub use line::{Compound, Dash, DashPreset, Line, LineCap, LineEnd, LineEndKind, LineEndSize, LineJoin, PenAlign};
 pub use picture::{Crop, KeptRel, NO_CROP, PictureAdjust, PictureFill, PictureMode, TileFlip};
 pub use props::{DocProps, PropValue};
 pub use text::{
-    Action, Align, Autofit, Bullet, Caps, Expand, FontAlign, GAP_FORMS, Hyperlink, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS,
-    Run, RunKind, RunMark, RunProps, SPACING_FORMS, Spacing, Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign,
-    Warp, run_mark,
+    ALIGN_LAST_WORDS, ALIGN_WORDS, Action, Align, AlignLast, Autofit, Bullet, Caps, Expand, FontAlign, GAP_FORMS, Hyperlink, JUSTIFY_BY_WORDS,
+    JustifyBy, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run, RunKind, RunMark, RunProps, SPACING_FORMS, Spacing,
+    Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign, Warp, run_mark,
 };
 pub use theme::{ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, Theme};
 

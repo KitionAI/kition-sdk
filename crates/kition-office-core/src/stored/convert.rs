@@ -64,7 +64,7 @@ impl TryFrom<&model::Gradient> for Gradient {
             None => None,
             Some(name) => match GradientPath::parse(name) {
                 Some(path) => Some(path),
-                None => return err(format!("`{name}` is not a gradient path")),
+                None => return err(format!("{}, not `{name}`", super::fill::GRADIENT_PATH_WORDS)),
             },
         };
         Ok(Gradient { angle: g.angle, path, ..Gradient::linear(stops, 0.0) })

@@ -130,8 +130,8 @@ fn t2_fills() {
         r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}"##,
     );
     same(
-        &Fill::Gradient(Gradient::along(two_stops(), GradientPath::Rect)),
-        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"rect"}}"##,
+        &Fill::Gradient(Gradient::along(two_stops(), GradientPath::Rectangle)),
+        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"rectangle"}}"##,
     );
     same(
         &Fill::Gradient(Gradient {
@@ -741,6 +741,19 @@ fn model_fills_convert_both_ways() {
     let Fill::Gradient(g) = Fill::try_from(&radial).unwrap() else { panic!("not a gradient") };
     assert_eq!((g.path, g.focus), (Some(GradientPath::Circle), CENTRE));
     assert_eq!(model::Fill::try_from(&Fill::Gradient(g)).unwrap(), radial);
+    // A path gradient's rectangle is `rectangle` described and stored alike (vocabulary 7.1-57);
+    // DrawingML's `rect` is neither.
+    let rectangle = model::Gradient { stops: radial_stops(), angle: 0.0, path: Some("rectangle".into()) };
+    assert!(rectangle.is_valid());
+    let Fill::Gradient(g) = Fill::try_from(&model::Fill::Gradient(rectangle.clone())).unwrap() else { panic!("not a gradient") };
+    assert_eq!(g.path, Some(GradientPath::Rectangle));
+    assert_eq!(model::Fill::try_from(&Fill::Gradient(g)).unwrap(), model::Fill::Gradient(rectangle.clone()));
+    let rect = model::Gradient { path: Some("rect".into()), ..rectangle };
+    assert!(!rect.is_valid());
+    let error = Fill::try_from(&model::Fill::Gradient(rect)).unwrap_err().to_string();
+    assert!(error.contains("a gradient's `path` is one of circle, rectangle, shape, not `rect`"), "{error}");
+    let error = serde_json::from_str::<Gradient>(r#"{"stops":[],"path":"rect"}"#).unwrap_err().to_string();
+    assert!(error.contains("a gradient's `path` is one of circle, rectangle, shape, not `rect`"), "{error}");
     assert!(Fill::try_from(&model::Fill::Other("picture".into())).is_err());
     assert_eq!(model::Fill::try_from(&Fill::Picture(Box::new(PictureFill::new("7")))).unwrap(), model::Fill::Other("picture".into()));
     assert_eq!(model::Fill::try_from(&Fill::Group).unwrap(), model::Fill::Other("group".into()));
@@ -793,4 +806,11 @@ fn model_geometry_converts_both_ways() {
     let geom = Geom::from(&custom);
     assert_eq!(geom, Geom::Custom { paths: vec![CustomPath::with_fill_mode(10.0, 10.0, "M 0 0 L 10 10", FillMode::None, true)], source: None });
     assert_eq!(model::Geometry::from(&geom), custom);
+}
+
+fn radial_stops() -> Vec<model::GradientStop> {
+    vec![
+        model::GradientStop { pos: 0.0, color: Color::rgb(Rgb(0, 0, 0)) },
+        model::GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Accent1) },
+    ]
 }

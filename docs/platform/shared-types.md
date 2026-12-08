@@ -556,7 +556,7 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `angle` | number | degrees | `0` | The direction of a linear gradient. |
 | `focus` | [number, number, number, number] |  | `[0.5,0.5,0.5,0.5]` | A path gradient's focus rectangle `[l, t, r, b]`. |
-| `path` | one of `circle`, `rect`, `shape` |  |  | A path gradient's shape; left out: linear. |
+| `path` | one of `circle`, `rectangle`, `shape` |  |  | A path gradient's shape; left out: linear. |
 | `rotateWithShape` | boolean |  | `true` | The gradient turns with the shape. |
 | `scaled` | boolean |  | `false` | A linear gradient scales with the shape. |
 | `stops` | array of object: `color`, `pos` |  | required | The colour stops, in order. |
@@ -732,7 +732,8 @@ Paragraph properties, each inherited when left out.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `align` | one of `left`, `center`, `right`, `justify`, `justifyLow`, `distributed` |  |  |  |
+| `align` | one of `auto`, `left`, `center`, `right`, `justify` |  |  | `auto` follows the paragraph's direction. |
+| `alignLast` | one of `left`, `center`, `right`, `justify` |  |  | A justified paragraph's last line; left out: as the direction starts. |
 | `bullet` | [`office.Paragraph.Bullet`](#officeparagraphbullet) |  |  |  |
 | `bulletColor` | [`kdm.Color`](#kdmcolor) |  |  | Left out: the text's. |
 | `bulletFontFamily` | string |  |  | Left out: the text's. |
@@ -742,6 +743,7 @@ Paragraph properties, each inherited when left out.
 | `fontAlign` | one of `auto`, `top`, `center`, `baseline`, `bottom` |  |  | How characters of different sizes line up. |
 | `hangingPunct` | boolean |  |  |  |
 | `indent` | number | points |  | The first line's indent from the left margin (negative: hanging). |
+| `justifyBy` | one of `space`, `character`, `kashida` |  |  | How a justified paragraph's lines are spread; left out: `space`. |
 | `latinLineBreak` | boolean |  |  |  |
 | `lineSpacing` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  |  |
 | `marginLeft` | number | points |  |  |
