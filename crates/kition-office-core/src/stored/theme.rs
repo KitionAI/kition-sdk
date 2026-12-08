@@ -9,8 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::effects::Effects;
 use super::fill::Fill;
 use super::line::Line;
-use kition_kdm::color::Rgb;
-use kition_kdm::color::{Color, SchemeSlot};
+use kition_kdm::color::{Color, Rgb, SchemeSlot};
 
 /// A theme: its colours, fonts and format scheme.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -26,50 +25,29 @@ pub struct Theme {
     /// extensions), kept as read and written back unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_extra: Option<String>,
-    /// Scheme colours the file gave as system colours (`a:sysClr`). A slot is written back as its
-    /// system colour while it still holds the colour saved with it (`last`).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub system_colors: Vec<SystemColor>,
 }
 
-impl Theme {
-    /// The system colour a scheme slot is written as: its [`SystemColor`] while the slot still
-    /// holds the colour saved with it.
-    pub fn system_color(&self, slot: SchemeSlot) -> Option<&SystemColor> {
-        self.system_colors.iter().find(|c| c.slot == slot && Some(c.last) == self.colors.get(slot))
-    }
-}
-
-/// A scheme colour that names a system colour (`a:sysClr`), see [`Theme::system_colors`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SystemColor {
-    pub slot: SchemeSlot,
-    /// The system colour (`windowText`, `window`…).
-    pub name: String,
-    /// The colour it had when the file was saved.
-    pub last: Rgb,
-}
-
-/// The twelve colours of a theme, by slot. All twelve are written; one left out when read takes
-/// the default scheme's colour.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The twelve colours of a theme, by slot, each a [`Color`] kept as written: `{"rgb":"#2E6FD8"}`,
+/// a system colour with the value it had when the file was saved
+/// (`{"system":"windowText","last":"#000000"}`), a CMYK or Lab colour, with its opacity and
+/// transforms. All twelve are written; one left out when read takes the default scheme's colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ColorScheme {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
-    pub dark1: Rgb,
-    pub light1: Rgb,
-    pub dark2: Rgb,
-    pub light2: Rgb,
-    pub accent1: Rgb,
-    pub accent2: Rgb,
-    pub accent3: Rgb,
-    pub accent4: Rgb,
-    pub accent5: Rgb,
-    pub accent6: Rgb,
-    pub hyperlink: Rgb,
-    pub followed_hyperlink: Rgb,
+    pub dark1: Color,
+    pub light1: Color,
+    pub dark2: Color,
+    pub light2: Color,
+    pub accent1: Color,
+    pub accent2: Color,
+    pub accent3: Color,
+    pub accent4: Color,
+    pub accent5: Color,
+    pub accent6: Color,
+    pub hyperlink: Color,
+    pub followed_hyperlink: Color,
 }
 
 impl Default for ColorScheme {
@@ -77,44 +55,50 @@ impl Default for ColorScheme {
     fn default() -> Self {
         ColorScheme {
             name: String::new(),
-            dark1: Rgb(0x00, 0x00, 0x00),
-            light1: Rgb(0xFF, 0xFF, 0xFF),
-            dark2: Rgb(0x1E, 0x2B, 0x3C),
-            light2: Rgb(0xED, 0xEB, 0xE7),
-            accent1: Rgb(0x2E, 0x6F, 0xD8),
-            accent2: Rgb(0xF2, 0x6B, 0x1D),
-            accent3: Rgb(0x2E, 0xA3, 0x6F),
-            accent4: Rgb(0x8A, 0x5C, 0xD8),
-            accent5: Rgb(0xD8, 0x3F, 0x6B),
-            accent6: Rgb(0xE3, 0xB2, 0x1C),
-            hyperlink: Rgb(0x2E, 0x6F, 0xD8),
-            followed_hyperlink: Rgb(0x7A, 0x5B, 0xA6),
+            dark1: Color::rgb(Rgb(0x00, 0x00, 0x00)),
+            light1: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)),
+            dark2: Color::rgb(Rgb(0x1E, 0x2B, 0x3C)),
+            light2: Color::rgb(Rgb(0xED, 0xEB, 0xE7)),
+            accent1: Color::rgb(Rgb(0x2E, 0x6F, 0xD8)),
+            accent2: Color::rgb(Rgb(0xF2, 0x6B, 0x1D)),
+            accent3: Color::rgb(Rgb(0x2E, 0xA3, 0x6F)),
+            accent4: Color::rgb(Rgb(0x8A, 0x5C, 0xD8)),
+            accent5: Color::rgb(Rgb(0xD8, 0x3F, 0x6B)),
+            accent6: Color::rgb(Rgb(0xE3, 0xB2, 0x1C)),
+            hyperlink: Color::rgb(Rgb(0x2E, 0x6F, 0xD8)),
+            followed_hyperlink: Color::rgb(Rgb(0x7A, 0x5B, 0xA6)),
         }
     }
 }
 
 impl ColorScheme {
-    /// The colour of one of the twelve scheme slots; `None` for the mapped slots (`background1`,
-    /// `text1`…) and `placeholder`, which [`ColorScheme::resolve`] resolves.
-    pub fn get(&self, slot: SchemeSlot) -> Option<Rgb> {
+    /// The colour stored in one of the twelve scheme slots; `None` for the mapped slots
+    /// (`background1`, `text1`…) and `placeholder`, which [`ColorScheme::resolve`] resolves.
+    pub fn get(&self, slot: SchemeSlot) -> Option<&Color> {
         Some(match slot {
-            SchemeSlot::Dark1 => self.dark1,
-            SchemeSlot::Light1 => self.light1,
-            SchemeSlot::Dark2 => self.dark2,
-            SchemeSlot::Light2 => self.light2,
-            SchemeSlot::Accent1 => self.accent1,
-            SchemeSlot::Accent2 => self.accent2,
-            SchemeSlot::Accent3 => self.accent3,
-            SchemeSlot::Accent4 => self.accent4,
-            SchemeSlot::Accent5 => self.accent5,
-            SchemeSlot::Accent6 => self.accent6,
-            SchemeSlot::Hyperlink => self.hyperlink,
-            SchemeSlot::FollowedHyperlink => self.followed_hyperlink,
+            SchemeSlot::Dark1 => &self.dark1,
+            SchemeSlot::Light1 => &self.light1,
+            SchemeSlot::Dark2 => &self.dark2,
+            SchemeSlot::Light2 => &self.light2,
+            SchemeSlot::Accent1 => &self.accent1,
+            SchemeSlot::Accent2 => &self.accent2,
+            SchemeSlot::Accent3 => &self.accent3,
+            SchemeSlot::Accent4 => &self.accent4,
+            SchemeSlot::Accent5 => &self.accent5,
+            SchemeSlot::Accent6 => &self.accent6,
+            SchemeSlot::Hyperlink => &self.hyperlink,
+            SchemeSlot::FollowedHyperlink => &self.followed_hyperlink,
             SchemeSlot::Background1 | SchemeSlot::Text1 | SchemeSlot::Background2 | SchemeSlot::Text2 | SchemeSlot::Placeholder => return None,
         })
     }
+    /// The sRGB one of the twelve scheme slots shows as ([`crate::display::shown_rgb`]); `None`
+    /// for the mapped slots, `placeholder`, and a colour with no value of its own here (`auto`, a
+    /// drawing index, a theme slot: a scheme colour does not refer to the scheme).
+    pub fn rgb(&self, slot: SchemeSlot) -> Option<Rgb> {
+        crate::display::shown_rgb(self.get(slot)?, &|_| None)
+    }
     /// Sets one of the twelve scheme slots; the others are ignored.
-    pub fn set(&mut self, slot: SchemeSlot, c: Rgb) {
+    pub fn set(&mut self, slot: SchemeSlot, c: Color) {
         let field = match slot {
             SchemeSlot::Dark1 => &mut self.dark1,
             SchemeSlot::Light1 => &mut self.light1,
@@ -132,14 +116,18 @@ impl ColorScheme {
         };
         *field = c;
     }
-    /// The colour a slot stands for under `map`; the slot `placeholder` is the colour
-    /// `placeholder` (the colour a theme style is applied with), accent 1 without one.
+    /// The sRGB a slot stands for under `map`; the slot `placeholder` is the colour
+    /// `placeholder` (the colour a theme style is applied with), accent 1 without one. A slot whose
+    /// colour has no sRGB of its own ([`ColorScheme::rgb`]) shows as the default scheme's colour.
     pub fn resolve(&self, slot: SchemeSlot, map: &ColorMap, placeholder: Option<Rgb>) -> Rgb {
         let slot = match slot {
-            SchemeSlot::Placeholder => return placeholder.unwrap_or(self.accent1),
+            SchemeSlot::Placeholder => match placeholder {
+                Some(c) => return c,
+                None => SchemeSlot::Accent1,
+            },
             other => map.map(other),
         };
-        self.get(slot).unwrap_or(self.dark1)
+        self.rgb(slot).or_else(|| ColorScheme::default().rgb(slot)).unwrap_or_default()
     }
 }
 

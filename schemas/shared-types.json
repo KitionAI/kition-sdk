@@ -3684,10 +3684,12 @@
           "optional": true
         },
         "spaceAfter": {
+          "description": "Lines or `{points}`; not `{atLeast}`.",
           "optional": true,
           "type": "office.Paragraph.Spacing"
         },
         "spaceBefore": {
+          "description": "Lines or `{points}`; not `{atLeast}`.",
           "optional": true,
           "type": "office.Paragraph.Spacing"
         },
@@ -3736,17 +3738,32 @@
       }
     },
     "office.Paragraph.Spacing": {
-      "description": "A multiple of the line, the number itself (1.25; 1 is single), or an exact size `{points}`.",
+      "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, or for line spacing only a least size `{atLeast}`.",
       "oneOf": [
         {
           "description": "Lines (1 is single).",
           "kind": "number"
         },
         {
-          "members": {
+          "description": "A size in points: exactly (`points`) or at least (`atLeast`, line spacing only: higher when the line's text needs it).",
+          "variants": {
+            "atLeast": {
+              "members": {
+                "atLeast": {
+                  "description": "At least this many points.",
+                  "kind": "number",
+                  "unit": "pt"
+                }
+              }
+            },
             "points": {
-              "kind": "number",
-              "unit": "pt"
+              "members": {
+                "points": {
+                  "description": "Exactly this many points.",
+                  "kind": "number",
+                  "unit": "pt"
+                }
+              }
             }
           }
         }
@@ -4643,108 +4660,71 @@
           "description": "Theme XML the members above do not hold, written back unchanged.",
           "kind": "string",
           "optional": true
-        },
-        "systemColors": {
-          "description": "Scheme slots the file gave as system colours.",
-          "items": {
-            "members": {
-              "last": {
-                "description": "The value it had when the file was saved.",
-                "format": "rgb"
-              },
-              "name": {
-                "description": "The system colour's name.",
-                "kind": "string"
-              },
-              "slot": {
-                "values": [
-                  "dark1",
-                  "light1",
-                  "dark2",
-                  "light2",
-                  "accent1",
-                  "accent2",
-                  "accent3",
-                  "accent4",
-                  "accent5",
-                  "accent6",
-                  "hyperlink",
-                  "followedHyperlink",
-                  "background1",
-                  "text1",
-                  "background2",
-                  "text2",
-                  "placeholder"
-                ]
-              }
-            }
-          },
-          "optional": true
         }
       }
     },
     "office.Theme.ColorScheme": {
-      "description": "The twelve colours of a theme; all twelve are written.",
+      "description": "The twelve colours of a theme, each a colour kept as written (`{\"rgb\":\"#2E6FD8\"}`, a system colour `{\"system\":\"windowText\",\"last\":\"#000000\"}`); all twelve are written.",
       "members": {
         "accent1": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "accent2": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "accent3": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "accent4": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "accent5": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "accent6": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "dark1": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "dark2": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "followedHyperlink": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "hyperlink": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "light1": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "light2": {
           "description": "Left out when read: Kition's default colour for the slot.",
-          "format": "rgb",
-          "optional": true
+          "optional": true,
+          "type": "kdm.Color"
         },
         "name": {
           "default": "",

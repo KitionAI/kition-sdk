@@ -276,8 +276,13 @@ fn values_the_types_refuse_fail_their_definitions() {
         r#"{"paragraphs":[],"autofit":{"kind":"shape"}}"#,
         r#"{"paragraphs":[],"listStyle":{"levels":{"10":{}}}}"#,
         r#"{"paragraphs":[{"lineSpacing":{"kind":"pct","v":1.0},"runs":[]}]}"#,
+        r#"{"paragraphs":[{"lineSpacing":{"atLeast":"14"},"runs":[]}]}"#,
+        r#"{"paragraphs":[{"lineSpacing":{"atLeast":14,"points":14},"runs":[]}]}"#,
     ] {
         refused::<TextBody>(bad);
+    }
+    for bad in [r##"{"accent1":"#102030"}"##, r##"{"dark1":{"rgb":"#000000","theme":"accent1"}}"##] {
+        refused::<ColorScheme>(bad);
     }
 }
 
@@ -291,6 +296,7 @@ fn rules_the_definitions_do_not_state() {
         (r#"{"underline":false,"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
         (r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#, "insets with every side set are an array"),
         (r#"{"paragraphs":[],"insets":{}}"#, "insets with no side set are left out"),
+        (r#"{"paragraphs":[{"spaceBefore":{"atLeast":6},"runs":[]}]}"#, "a space before a paragraph is not `{atLeast}`"),
     ] {
         let value: Value = serde_json::from_str(bad).unwrap();
         let (refused_by_serde, name) = match value.get("paragraphs") {

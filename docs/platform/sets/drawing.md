@@ -696,11 +696,14 @@ A Reflection (every member has a default):
 | `fonts` | FontScheme | empty | The heading and body fonts. |
 | `format` | FormatScheme | empty, left out | The style matrix. |
 | `rawExtra` | string | left out | Theme XML the members above do not hold (object defaults, extra colour lists, extensions), written back unchanged. |
-| `systemColors` | array of `{slot, name, last}` | `[]` | Scheme slots the file gave as system colours. A slot is written back as its system colour while it still holds `last`. |
 
 A ColorScheme has `name` (left out when empty) and the twelve colours `dark1`, `light1`, `dark2`,
-`light2`, `accent1` to `accent6`, `hyperlink`, `followedHyperlink`, each `"#RRGGBB"`. All twelve are written. A colour
-left out when read takes Kition's default colour for that slot.
+`light2`, `accent1` to `accent6`, `hyperlink`, `followedHyperlink`, each a Color kept as written,
+with any base, opacity and transforms: `{"rgb":"#2E6FD8"}`, a system colour with the value it had
+when the file was saved (`{"system":"windowText","last":"#000000"}`, written back as a system
+colour), a CMYK or Lab colour. All twelve are written. A colour left out when read takes Kition's
+default colour for that slot. A slot whose colour has no sRGB of its own (`{"auto":true}`, a theme
+slot: a scheme colour does not refer to the scheme) is painted in the default colour for that slot.
 
 A FontScheme has `name` (left out when empty), `major` (headings) and `minor` (body). Each is a
 FontSet: the font families `latin`, `eastAsian` and `complexScript`, each left out when empty, and
@@ -712,7 +715,7 @@ A FormatScheme has `name`, `fills`, `lines`, `effects` and `bgFills`, each left 
 `placeholder`.
 
 ```json
-{"name":"Kition","colors":{"name":"Kition","dark1":"#000000","light1":"#FFFFFF","dark2":"#1E2B3C","light2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hyperlink":"#2E6FD8","followedHyperlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dark1","name":"windowText","last":"#000000"}]}
+{"name":"Kition","colors":{"name":"Kition","dark1":{"system":"windowText","last":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]}}
 ```
 
 #### 10.5.2 Colour map
@@ -863,7 +866,8 @@ empty paragraph types with). Its properties, each inherited when left out:
 | --- | --- | --- | --- |
 | `align` | `left`, `center`, `right`, `justify`, `justifyLow`, `distributed` | | Alignment (DR8 names the first four). |
 | `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
-| `lineSpacing`, `spaceBefore`, `spaceAfter` | a number, or `{"points": n}` | lines (1.25; 1 is single), or points for an exact size | Spacing. |
+| `lineSpacing` | a number, `{"points": n}` or `{"atLeast": n}` | lines (1.25; 1 is single), points for an exact size, or points for a least size (the line is higher when its text needs it) | Line spacing. |
+| `spaceBefore`, `spaceAfter` | a number, or `{"points": n}` | lines, or points for an exact size | Space before and after the paragraph. |
 | `bullet` | tagged by `kind`: `none`, `char` (`char`), `autoNum` (`scheme`, a numbering style in plain words such as `arabicPeriod`, `upperRomanPeriod`, `lowerLetterParenRight`, one of `NUMBERING_STYLES`; `startAt`, default 1), `picture` (`media`) | | The bullet. |
 | `bulletFontFamily`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's font size | Left out: the text's. |
 | `tabs` | array of `{pos, align}` (`left` default, `center`, `right`, `decimal`) | `pos`: points | Tab stops; `[]` clears inherited ones. |

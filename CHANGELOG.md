@@ -9,7 +9,20 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   written (`{"rgb": "#RRGGBB"}`, not the bare string); layout and the OMML writer use the colour as it
   shows (`display::shown_rgb`). The bare `"#RRGGBB"` is still read while the kits move off it.
 - `office.Paragraph.Spacing` (`lineSpacing`, `spaceBefore`, `spaceAfter`) is stored and read as a
-  number of lines (`1.25`) or `{"points": n}` for an exact size, in place of `{kind, value}`.
+  number of lines (`1.25`) or `{"points": n}` for an exact size, in place of `{kind, value}`, and a
+  line spacing may also be `{"atLeast": n}`, at least n points (`Spacing::AtLeast`); a space before
+  or after a paragraph that is `{"atLeast": n}` is refused. A spacing in another form is refused
+  with the forms listed (`stored::SPACING_FORMS`, `GAP_FORMS`). `drawingml::spacing_ooxml` and
+  `spacing_from_ooxml` map a spacing to DrawingML's `a:spcPct` / `a:spcPts` and back; DrawingML has
+  no least size, so `{"atLeast": n}` is written there as exactly n points.
+- A theme's colour scheme (`office.Theme.ColorScheme`: `dark1`, `light1`, `accent1` to `accent6`,
+  `hyperlink`…) stores each colour as the shared `kdm.Color`, any base kept as written
+  (`{"rgb": "#2E6FD8"}`, not the bare string; CMYK, Lab, opacity and transforms too). A system
+  colour is the slot's own colour, `{"system": "windowText", "last": "#000000"}`: `office.Theme`
+  has no `systemColors` any more (`Theme::system_colors`, `Theme::system_color` and `SystemColor`
+  are gone). `ColorScheme::get` gives the stored colour, `ColorScheme::rgb` the sRGB it shows as,
+  `ColorScheme::set` takes a colour; `resolve` paints a slot with no sRGB of its own (automatic, a
+  theme slot) in the default scheme's colour.
 - Pattern fill presets and automatic numbering styles are stored as plain words
   (`percent50`, `darkDownwardDiagonal`, `upperRomanPeriod`, `lowerLetterParenRight`); the
   DrawingML codes are only read and written by the Office codecs through
@@ -160,6 +173,40 @@ kits that report diagnostics (board, note) change these, all in their own code a
   `read/chart.rs`, `engine/model/src/{style,defaults}.rs`, `cmd/{format,design,components,shape}.rs`,
   `support/text`; doc `formats/docx/src/read/dml.rs`, `engine/doc/src/drawing.rs`; sheet
   `formats/xlsx/src/{dml,drawing}.rs`.
+- Theme colours (slide, doc, sheet): `ColorScheme`'s twelve members are `kdm::color::Color`.
+  `scheme.get(slot)` gives `Option<&Color>` (`scheme.rgb(slot)` for the `Option<Rgb>` it gave
+  before), `scheme.set(slot, Color::rgb(rgb))`, `ColorScheme { accent1: Color::rgb(..), .. }`, and
+  `theme.colors.accent1 = theme.colors.accent2.clone()`. A system colour read from `a:sysClr` or
+  `w:sysClr` is stored in its slot as `Color::system(name, last)` in place of a `SystemColor` in
+  `theme.system_colors`, and the writer writes `a:sysClr` for a slot whose base is
+  `ColorBase::System` (it then reads back as written; setting the slot to another colour writes
+  that colour). Files to check: slide `formats/pptx/src/read/{theme,chart}.rs`,
+  `formats/pptx/src/write/theme.rs`, `support/color/src/lib.rs` (`SchemeExt`, `scheme`,
+  `map_scheme`, `resolve`), `engine/model/src/{lib,theme,resolve}.rs`, `render/render/src/chart.rs`,
+  and the tests `formats/pptx/tests/roundtrip.rs`, `kdm/kdm-model/tests/kept_props.rs`,
+  `bindings/headless/tests/independent{,_rests}_shapes.rs`; doc `formats/docx/src/{read,write}/mod.rs`
+  (`theme.system_color(slot)` becomes a match on the slot's `ColorBase::System`),
+  `engine/doc/src/{lib,color}.rs`; sheet `engine/model/src/style.rs` (its `theme.colors.set` and
+  `get`). design and layout name other `colors` lists and need nothing.
+- Line spacing "at least" (slide, sheet, doc): every `match` on `Spacing` gains
+  `Spacing::AtLeast { value }`. Slide: the text layout (`support/text/src/lib.rs`, the line height is
+  `max(natural, value)`), `cmd/format.rs` (the line spacing command takes `{"atLeast": n}` beside a
+  number and `{"points": n}`, and lists the three forms when refused, `stored::SPACING_FORMS`), the
+  pptx writer (`write/dml.rs`, through `drawingml::spacing_ooxml`) and reader (`read/dml.rs`,
+  `drawingml::spacing_from_ooxml`). Sheet: `formats/xlsx/src/{dml,drawing}.rs` the same way. Doc
+  has no `match` on the shared `Spacing`; its own paragraph line spacing (`LineSpacing` in
+  `engine/doc/src/props.rs`) already has the three forms and lists them in its errors, and keeps
+  them in `paragraph.lineSpacing` and in docx (`w:spacing@w:lineRule`).
+- What each kit regenerates after these two changes: slide its stored-value tests and fixtures
+  (`crates/kdm/kdm-model/tests/stored_values.rs`, `crates/engine/engine/tests/readouts_written_back.rs`),
+  every saved document and expected file that holds a theme (the scheme colours become objects,
+  `systemColors` goes), `docs/format.md` (`node <kition-sdk>/tools/format-page.mjs slide`), its
+  vocabulary lock and command catalogue export (the line spacing command's parameters); doc
+  `crates/engine/doc/tests/stored_values.rs` and saved documents and fixtures with a theme,
+  `docs/format.md`, its lock and catalogue export; sheet its stored files with a chart theme override (`colorScheme`)
+  or a theme, `docs/format.md`, lock and catalogue export. Kits without the Office drawing model
+  (board, cad, design, film, html, layout, motion, note, pdf, photo, scene, table, vector) are not
+  affected.
 - `Target.object_id` is an `ObjectRef`: `Some(id.to_owned())` → `Some(id.into())` (an integer id
   as `Some(n.into())`), and `object_id.as_deref() == Some(x)` → `object_id == Some(x.into())` or
   `object_id.as_ref().and_then(ObjectRef::as_str)` (board `crates/engine/check`, note

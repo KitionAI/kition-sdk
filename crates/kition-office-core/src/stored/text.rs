@@ -457,18 +457,29 @@ impl FontAlign {
 }
 
 /// Line spacing, or space before or after a paragraph: a multiple of the line, written as the
-/// number itself (`1.25`; 1 is single), or an exact size, written `{"points": n}`.
+/// number itself (`1.25`; 1 is single), an exact size, written `{"points": n}`, or, for line
+/// spacing only, a least size, written `{"atLeast": n}` (the line is n points high, or higher when
+/// its text needs it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spacing {
     Lines { value: f64 },
     Points { value: f64 },
+    AtLeast { value: f64 },
 }
+
+/// The forms a line spacing is written in, for error messages.
+pub const SPACING_FORMS: &str =
+    "a line spacing is a number of lines (1.25; 1 is single), {\"points\": n} (exactly n pt) or {\"atLeast\": n} (at least n pt)";
+
+/// The forms a space before or after a paragraph is written in, for error messages.
+pub const GAP_FORMS: &str = "a space before or after a paragraph is a number of lines (0.5) or {\"points\": n} (exactly n pt)";
 
 impl Serialize for Spacing {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
             Spacing::Lines { value } => s.serialize_f64(*value),
             Spacing::Points { value } => serde_json::json!({ "points": value }).serialize(s),
+            Spacing::AtLeast { value } => serde_json::json!({ "atLeast": value }).serialize(s),
         }
     }
 }
@@ -476,16 +487,32 @@ impl Serialize for Spacing {
 impl<'de> Deserialize<'de> for Spacing {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use serde::de::Error as _;
-        let forms = "a spacing is a number of lines (1.25; 1 is single) or {\"points\": n}";
         let v = Value::deserialize(d)?;
-        let finite = |n: Option<f64>| n.filter(|n| n.is_finite()).ok_or_else(|| D::Error::custom(forms));
+        let wrong = || D::Error::custom(format!("{SPACING_FORMS}, not {v}"));
+        let finite = |n: Option<f64>| n.filter(|n| n.is_finite()).ok_or_else(wrong);
         match &v {
             Value::Number(n) => Ok(Spacing::Lines { value: finite(n.as_f64())? }),
             Value::Object(members) if members.len() == 1 && members.contains_key("points") => {
                 Ok(Spacing::Points { value: finite(members["points"].as_f64())? })
             }
-            _ => Err(D::Error::custom(format!("{forms}, not {v}"))),
+            Value::Object(members) if members.len() == 1 && members.contains_key("atLeast") => {
+                Ok(Spacing::AtLeast { value: finite(members["atLeast"].as_f64())? })
+            }
+            _ => Err(wrong()),
         }
+    }
+}
+
+/// Reads a space before or after a paragraph: a [`Spacing`] that is not `{"atLeast": n}`.
+fn gap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Spacing>, D::Error> {
+    use serde::de::Error as _;
+    let v = Value::deserialize(d)?;
+    if v.is_null() {
+        return Ok(None);
+    }
+    match serde_json::from_value::<Spacing>(v.clone()) {
+        Ok(Spacing::AtLeast { .. }) | Err(_) => Err(D::Error::custom(format!("{GAP_FORMS}, not {v}"))),
+        Ok(spacing) => Ok(Some(spacing)),
     }
 }
 
@@ -560,9 +587,9 @@ pub struct ParaProps {
     pub indent: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_spacing: Option<Spacing>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "gap")]
     pub space_before: Option<Spacing>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "gap")]
     pub space_after: Option<Spacing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bullet: Option<Bullet>,

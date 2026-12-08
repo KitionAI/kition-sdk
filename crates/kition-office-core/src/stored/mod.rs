@@ -57,12 +57,11 @@ pub use line::{Compound, Dash, DashPreset, Line, LineCap, LineEnd, LineEndKind, 
 pub use picture::{Crop, KeptRel, NO_CROP, PictureAdjust, PictureFill, PictureMode, TileFlip};
 pub use props::{DocProps, PropValue};
 pub use text::{
-    Action, Align, Autofit, Bullet, Caps, Expand, FontAlign, Hyperlink, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run,
-    RunKind, RunMark, RunProps, Spacing, Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign, Warp, run_mark,
+    Action, Align, Autofit, Bullet, Caps, Expand, FontAlign, GAP_FORMS, Hyperlink, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS,
+    Run, RunKind, RunMark, RunProps, SPACING_FORMS, Spacing, Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign,
+    Warp, run_mark,
 };
-pub use theme::{
-    ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, SystemColor, Theme,
-};
+pub use theme::{ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, Theme};
 
 /// A shape's frame (offset, size, rotation, flips): the same type the drawing description uses.
 pub use crate::geom::Xfrm;

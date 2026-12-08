@@ -338,11 +338,6 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
                 "fonts": described(optional(typed("office.Theme.FontScheme")), "The heading and body fonts."),
                 "format": described(optional(typed("office.Theme.FormatScheme")), "The style matrix."),
                 "rawExtra": text_member("Theme XML the members above do not hold, written back unchanged."),
-                "systemColors": described(optional(array_of(object(json!({
-                    "slot": words(&slots()),
-                    "name": described(string(), "The system colour's name."),
-                    "last": described(rgb(), "The value it had when the file was saved."),
-                })))), "Scheme slots the file gave as system colours."),
             })),
             "A document's theme (section 10.5.1).",
         ),
@@ -350,9 +345,15 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
     let mut scheme = Map::new();
     scheme.insert("name".into(), described(defaulting(string(), json!("")), "The colour scheme's name."));
     for slot in SchemeSlot::SCHEME {
-        scheme.insert(slot.name().into(), described(optional(rgb()), "Left out when read: Kition's default colour for the slot."));
+        scheme.insert(slot.name().into(), described(optional(typed("kdm.Color")), "Left out when read: Kition's default colour for the slot."));
     }
-    put("office.Theme.ColorScheme", described(json!({ "members": scheme }), "The twelve colours of a theme; all twelve are written."));
+    put(
+        "office.Theme.ColorScheme",
+        described(
+            json!({ "members": scheme }),
+            "The twelve colours of a theme, each a colour kept as written (`{\"rgb\":\"#2E6FD8\"}`, a system colour `{\"system\":\"windowText\",\"last\":\"#000000\"}`); all twelve are written.",
+        ),
+    );
     put(
         "office.Theme.FontScheme",
         object(json!({
@@ -619,8 +620,8 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                 "marginRight": optional(unit("pt")),
                 "indent": described(optional(unit("pt")), "The first line's indent from the left margin (negative: hanging)."),
                 "lineSpacing": spacing(),
-                "spaceBefore": spacing(),
-                "spaceAfter": spacing(),
+                "spaceBefore": described(spacing(), "Lines or `{points}`; not `{atLeast}`."),
+                "spaceAfter": described(spacing(), "Lines or `{points}`; not `{atLeast}`."),
                 "bullet": optional(typed("office.Paragraph.Bullet")),
                 "bulletFontFamily": text_member("Left out: the text's."),
                 "bulletColor": described(optional(typed("kdm.Color")), "Left out: the text's."),
@@ -667,8 +668,17 @@ fn text(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Paragraph.Spacing",
         json!({
-            "description": "A multiple of the line, the number itself (1.25; 1 is single), or an exact size `{points}`.",
-            "oneOf": [described(number(), "Lines (1 is single)."), object(json!({ "points": unit("pt") }))]
+            "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, or for line spacing only a least size `{atLeast}`.",
+            "oneOf": [
+                described(number(), "Lines (1 is single)."),
+                {
+                    "description": "A size in points: exactly (`points`) or at least (`atLeast`, line spacing only: higher when the line's text needs it).",
+                    "variants": {
+                        "points": object(json!({ "points": described(unit("pt"), "Exactly this many points.") })),
+                        "atLeast": object(json!({ "atLeast": described(unit("pt"), "At least this many points.") }))
+                    }
+                }
+            ]
         }),
     );
     put(

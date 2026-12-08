@@ -6,10 +6,12 @@
 //! It is also where a colour's stored words meet DrawingML's spelling: the theme slots
 //! ([`scheme_slot_ooxml`], `dark1` is `dk1`) and the preset colour names
 //! ([`preset_color_ooxml`], `lightGray` is `ltGray`). The other stored enums give their DrawingML
-//! words with their own `ooxml` and `from_ooxml` (`DashPreset::ooxml`, `RectAlign::ooxml`…).
+//! words with their own `ooxml` and `from_ooxml` (`DashPreset::ooxml`, `RectAlign::ooxml`…), and
+//! a paragraph spacing its `a:spcPct` or `a:spcPts` element ([`spacing_ooxml`]).
 
 use kition_kdm::color::{Rgb, SchemeSlot};
 
+use crate::stored::{Spacing, quant};
 use crate::xml::Xml;
 
 /// The default Office theme's colours by slot: dk1, lt1, dk2, lt2, accent1..6, hlink, folHlink.
@@ -361,6 +363,28 @@ pub fn numbering_style_from_ooxml(code: &str) -> Option<&'static str> {
     NUMBERING_STYLES.iter().find(|(_, c)| *c == code).map(|(word, _)| *word)
 }
 
+/// A paragraph spacing as DrawingML writes it inside `a:lnSpc`, `a:spcBef` or `a:spcAft`: the
+/// element and its `val`, `("spcPct", 125_000)` for 1.25 lines (1/100,000 of a line) and
+/// `("spcPts", 1_800)` for exactly 18 points (1/100 point). DrawingML has no least size, so
+/// `{"atLeast": n}` is written as exactly n points; a kit that writes a format with a least size
+/// (WordprocessingML's `w:lineRule="atLeast"`) keeps it there.
+pub fn spacing_ooxml(spacing: Spacing) -> (&'static str, i64) {
+    match spacing {
+        Spacing::Lines { value } => ("spcPct", quant::fraction_units(value)),
+        Spacing::Points { value } | Spacing::AtLeast { value } => ("spcPts", quant::text_points_units(value)),
+    }
+}
+
+/// The paragraph spacing a DrawingML `a:spcPct` or `a:spcPts` element with `val` gives; `None`
+/// for another element.
+pub fn spacing_from_ooxml(element: &str, val: i64) -> Option<Spacing> {
+    match element {
+        "spcPct" => Some(Spacing::Lines { value: val as f64 / 100_000.0 }),
+        "spcPts" => Some(Spacing::Points { value: val as f64 / 100.0 }),
+        _ => None,
+    }
+}
+
 /// Reads one of `table`'s words, refusing anything else with every word listed; a file format's
 /// code names the word it stands for.
 fn word_of<'de, D: serde::Deserializer<'de>>(d: D, what: &str, table: &[(&str, &str)]) -> Result<String, D::Error> {
@@ -678,5 +702,21 @@ mod tests {
         let a = el("a:srgbClr", r#"val="808080""#, r#"<a:lumMod val="50000"/><a:lumOff val="50000"/>"#);
         let b = el("a:srgbClr", r#"val="808080""#, r#"<a:lumOff val="50000"/><a:lumMod val="50000"/>"#);
         assert_ne!(color(&a, &theme), color(&b, &theme));
+    }
+
+    #[test]
+    fn paragraph_spacing_maps_to_drawingml_and_back() {
+        for (spacing, element, val) in [
+            (Spacing::Lines { value: 1.25 }, "spcPct", 125_000),
+            (Spacing::Lines { value: 0.9 }, "spcPct", 90_000),
+            (Spacing::Points { value: 18.0 }, "spcPts", 1_800),
+        ] {
+            assert_eq!(spacing_ooxml(spacing), (element, val));
+            assert_eq!(spacing_from_ooxml(element, val), Some(spacing));
+        }
+        // DrawingML has no least size: at least 14 points is written as exactly 14 points.
+        assert_eq!(spacing_ooxml(Spacing::AtLeast { value: 14.0 }), ("spcPts", 1_400));
+        assert_eq!(spacing_from_ooxml("spcPts", 1_400), Some(Spacing::Points { value: 14.0 }));
+        assert_eq!(spacing_from_ooxml("spcAuto", 0), None);
     }
 }

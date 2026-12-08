@@ -271,7 +271,7 @@ fn t5_themes() {
     let ph = || Color::theme(SchemeSlot::Placeholder);
     let theme = Theme {
         name: "Kition".into(),
-        colors: ColorScheme { name: "Kition".into(), ..Default::default() },
+        colors: ColorScheme { name: "Kition".into(), dark1: Color::system("windowText", Rgb(0, 0, 0)), ..Default::default() },
         fonts: FontScheme {
             name: "Kition".into(),
             major: FontSet { latin: "Inter".into(), east_asian: "Noto Sans SC".into(), ..Default::default() },
@@ -289,21 +289,67 @@ fn t5_themes() {
             bg_fills: Vec::new(),
         },
         raw_extra: None,
-        system_colors: vec![SystemColor { slot: SchemeSlot::Dark1, name: "windowText".into(), last: Rgb(0, 0, 0) }],
     };
     same(
         &theme,
-        r##"{"name":"Kition","colors":{"name":"Kition","dark1":"#000000","light1":"#FFFFFF","dark2":"#1E2B3C","light2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hyperlink":"#2E6FD8","followedHyperlink":"#7A5BA6"},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]},"systemColors":[{"slot":"dark1","name":"windowText","last":"#000000"}]}"##,
+        r##"{"name":"Kition","colors":{"name":"Kition","dark1":{"system":"windowText","last":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]}}"##,
     );
-    assert_eq!(theme.system_color(SchemeSlot::Dark1).map(|c| c.name.as_str()), Some("windowText"));
+    // A system colour shows as the value it had when the file was saved.
+    assert_eq!(theme.colors.rgb(SchemeSlot::Dark1), Some(Rgb(0, 0, 0)));
     assert_eq!(theme.fonts.minor.script("arab"), Some("Noto Naskh Arabic"));
     same(
         &Theme::default(),
-        r##"{"colors":{"dark1":"#000000","light1":"#FFFFFF","dark2":"#1E2B3C","light2":"#EDEBE7","accent1":"#2E6FD8","accent2":"#F26B1D","accent3":"#2EA36F","accent4":"#8A5CD8","accent5":"#D83F6B","accent6":"#E3B21C","hyperlink":"#2E6FD8","followedHyperlink":"#7A5BA6"},"fonts":{"major":{},"minor":{}}}"##,
+        r##"{"colors":{"dark1":{"rgb":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"major":{},"minor":{}}}"##,
     );
     // A colour left out takes the default scheme's.
-    let partial: ColorScheme = serde_json::from_str(r##"{"accent1":"#102030"}"##).unwrap();
-    assert_eq!(partial, ColorScheme { accent1: Rgb(0x10, 0x20, 0x30), ..Default::default() });
+    let partial: ColorScheme = serde_json::from_str(r##"{"accent1":{"rgb":"#102030"}}"##).unwrap();
+    assert_eq!(partial, ColorScheme { accent1: Color::rgb(Rgb(0x10, 0x20, 0x30)), ..Default::default() });
+    // A colour is an object: the bare string of an earlier format is refused.
+    assert!(serde_json::from_str::<ColorScheme>(r##"{"accent1":"#102030"}"##).is_err());
+}
+
+/// A scheme colour is kept as written, whatever its base, opacity and transforms (vocabulary
+/// 7.1-51): written, read back and written again it is the same, and each shows as its sRGB.
+#[test]
+fn t5_scheme_colours_keep_every_base() {
+    let mut scheme = ColorScheme { name: "Print".into(), ..Default::default() };
+    scheme.set(SchemeSlot::Dark1, Color::system("windowText", Rgb(0x10, 0x10, 0x10)));
+    scheme.set(SchemeSlot::Light1, Color::system("window", Rgb(0xFF, 0xFF, 0xFF)));
+    scheme.set(SchemeSlot::Accent1, Color::cmyk(0.0, 0.5, 1.0, 0.0));
+    scheme.set(SchemeSlot::Accent2, Color::rgb(Rgb(0x80, 0x80, 0x80)).with(ColorMod::LumMod(50_000)));
+    scheme.set(SchemeSlot::Accent3, Color::rgb(Rgb(0x2E, 0xA3, 0x6F)).with_alpha(0.5));
+    scheme.set(SchemeSlot::Accent4, Color::gray(0.5));
+    scheme.set(SchemeSlot::Accent5, Color::rgb_float(1.5, 0.25, -0.1));
+    scheme.set(SchemeSlot::Accent6, Color::preset("lightGray"));
+    scheme.set(SchemeSlot::Hyperlink, Color::spot("PANTONE 185 C", Color::rgb(Rgb(0xE4, 0x00, 0x2B))));
+    scheme.set(SchemeSlot::FollowedHyperlink, Color::lab(50.0, 20.0, -30.0));
+    scheme.set(SchemeSlot::Dark2, Color::auto());
+    scheme.set(SchemeSlot::Placeholder, Color::rgb(Rgb(1, 2, 3)));
+    same(
+        &scheme,
+        r##"{"name":"Print","dark1":{"system":"windowText","last":"#101010"},"light1":{"system":"window","last":"#FFFFFF"},"dark2":{"auto":true},"light2":{"rgb":"#EDEBE7"},"accent1":{"cmyk":[0.0,0.5,1.0,0.0]},"accent2":{"rgb":"#808080","mods":[["lumMod",0.5]]},"accent3":{"rgb":"#2EA36F","alpha":0.5},"accent4":{"gray":0.5},"accent5":{"rgbFloat":[1.5,0.25,-0.1]},"accent6":{"preset":"lightGray"},"hyperlink":{"spot":"PANTONE 185 C","fallback":{"rgb":"#E4002B"}},"followedHyperlink":{"lab":[50.0,20.0,-30.0]}}"##,
+    );
+    let written = serde_json::to_value(&scheme).unwrap();
+    let read: ColorScheme = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!(read, scheme);
+    assert_eq!(serde_json::to_value(&read).unwrap(), written);
+    // Each slot reads back what was set in it.
+    assert_eq!(scheme.get(SchemeSlot::Accent1), Some(&Color::cmyk(0.0, 0.5, 1.0, 0.0)));
+    assert_eq!(scheme.get(SchemeSlot::Text1), None, "a mapped slot has no colour of its own");
+    // What each shows as.
+    assert_eq!(scheme.rgb(SchemeSlot::Dark1), Some(Rgb(0x10, 0x10, 0x10)));
+    assert_eq!(scheme.rgb(SchemeSlot::Accent1), Some(Rgb(0xFF, 0x80, 0x00)));
+    assert_eq!(scheme.rgb(SchemeSlot::Accent4), Some(Rgb(0x80, 0x80, 0x80)));
+    assert_eq!(scheme.rgb(SchemeSlot::Accent5), Some(Rgb(0xFF, 0x40, 0x00)));
+    assert_eq!(scheme.rgb(SchemeSlot::Hyperlink), Some(Rgb(0xE4, 0x00, 0x2B)));
+    assert_eq!(scheme.rgb(SchemeSlot::Dark2), None, "automatic has no sRGB of its own");
+    // A slot with no sRGB of its own resolves to the default scheme's colour.
+    assert_eq!(scheme.resolve(SchemeSlot::Text2, &ColorMap::default(), None), Rgb(0x1E, 0x2B, 0x3C));
+    assert_eq!(scheme.resolve(SchemeSlot::Text1, &ColorMap::default(), None), Rgb(0x10, 0x10, 0x10));
+    // A theme slot inside the scheme does not refer to the scheme.
+    scheme.set(SchemeSlot::Accent6, Color::theme(SchemeSlot::Accent1));
+    assert_eq!(scheme.rgb(SchemeSlot::Accent6), None);
+    assert_eq!(scheme.resolve(SchemeSlot::Accent6, &ColorMap::default(), None), Rgb(0xE3, 0xB2, 0x1C));
 }
 
 #[test]

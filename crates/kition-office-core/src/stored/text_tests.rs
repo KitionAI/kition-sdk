@@ -556,16 +556,54 @@ fn t12_complete_run_mark_definitions_describe_every_mark() {
     assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
 }
 
-/// Line spacing is a number of lines or `{"points": n}` (vocabulary 7.1-54); the tagged form is
-/// no longer read.
+/// Line spacing is a number of lines, `{"points": n}` (exactly) or `{"atLeast": n}` (vocabulary
+/// 7.1-54, 7.1-59); the tagged form is no longer read, and an error lists the three forms.
 #[test]
-fn spacing_is_a_number_of_lines_or_points() {
+fn spacing_is_a_number_of_lines_points_or_at_least() {
     same(&Spacing::Lines { value: 1.25 }, "1.25");
     same(&Spacing::Points { value: 18.0 }, r#"{"points":18.0}"#);
-    for bad in [r#"{"kind":"lines","value":1.2}"#, r#"{"points":"18"}"#, r#"{"points":18,"lines":1}"#, r#""1.25""#] {
+    same(&Spacing::AtLeast { value: 14.0 }, r#"{"atLeast":14.0}"#);
+    for bad in [
+        r#"{"kind":"lines","value":1.2}"#,
+        r#"{"points":"18"}"#,
+        r#"{"points":18,"lines":1}"#,
+        r#""1.25""#,
+        r#"{"atLeast":"14"}"#,
+        r#"{"atLeast":14,"points":14}"#,
+        r#"{"atleast":14}"#,
+    ] {
         let error = serde_json::from_str::<Spacing>(bad).unwrap_err().to_string();
-        assert!(error.contains("a number of lines (1.25; 1 is single) or {\"points\": n}"), "{bad}: {error}");
+        assert!(
+            error.contains(r#"a number of lines (1.25; 1 is single), {"points": n} (exactly n pt) or {"atLeast": n} (at least n pt)"#),
+            "{bad}: {error}"
+        );
     }
+}
+
+/// A paragraph's line spacing takes all three forms; its space before and after take lines or
+/// points, and `{"atLeast": n}` there is refused with the forms it takes. Each reads back as
+/// written.
+#[test]
+fn paragraph_spacing_reads_back_as_written() {
+    let props = ParaProps {
+        line_spacing: Some(Spacing::AtLeast { value: 14.0 }),
+        space_before: Some(Spacing::Points { value: 6.0 }),
+        space_after: Some(Spacing::Lines { value: 0.5 }),
+        ..Default::default()
+    };
+    same(&props, r#"{"lineSpacing":{"atLeast":14.0},"spaceBefore":{"points":6.0},"spaceAfter":0.5}"#);
+    let written = serde_json::to_value(&props).unwrap();
+    let read: ParaProps = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), written);
+    for member in ["spaceBefore", "spaceAfter"] {
+        let error = serde_json::from_str::<ParaProps>(&format!(r#"{{"{member}":{{"atLeast":6}}}}"#)).unwrap_err().to_string();
+        assert!(
+            error.contains(r#"a space before or after a paragraph is a number of lines (0.5) or {"points": n} (exactly n pt), not {"atLeast":6}"#),
+            "{error}"
+        );
+    }
+    let cleared: ParaProps = serde_json::from_str(r#"{"spaceBefore":null}"#).unwrap();
+    assert_eq!(cleared.space_before, None);
 }
 
 /// A numbering style and a pattern preset are plain words (vocabulary 7.1-55): a DrawingML code is

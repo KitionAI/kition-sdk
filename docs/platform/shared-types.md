@@ -747,8 +747,8 @@ Paragraph properties, each inherited when left out.
 | `marginLeft` | number | points |  |  |
 | `marginRight` | number | points |  |  |
 | `rtl` | boolean |  |  | Right to left. |
-| `spaceAfter` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  |  |
-| `spaceBefore` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  |  |
+| `spaceAfter` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines or `{points}`; not `{atLeast}`. |
+| `spaceBefore` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines or `{points}`; not `{atLeast}`. |
 | `tabs` | array of [`office.Paragraph.Tab`](#officeparagraphtab) |  |  | Tab stops; `[]` clears inherited ones. |
 
 ## office.Paragraph.Run
@@ -771,9 +771,9 @@ Told apart by `kind`:
 
 ## office.Paragraph.Spacing
 
-A multiple of the line, the number itself (1.25; 1 is single), or an exact size `{points}`.
+A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, or for line spacing only a least size `{atLeast}`.
 
-Value: number, or object: `points`.
+Value: number, or object that is one of `atLeast`, `points`.
 
 ## office.Paragraph.Tab
 
@@ -996,26 +996,25 @@ A document's theme (section 10.5.1).
 | `format` | [`office.Theme.FormatScheme`](#officethemeformatscheme) |  |  | The style matrix. |
 | `name` | string |  | `""` | The theme's name. |
 | `rawExtra` | string |  |  | Theme XML the members above do not hold, written back unchanged. |
-| `systemColors` | array of object: `last`, `name`, `slot` |  |  | Scheme slots the file gave as system colours. |
 
 ## office.Theme.ColorScheme
 
-The twelve colours of a theme; all twelve are written.
+The twelve colours of a theme, each a colour kept as written (`{"rgb":"#2E6FD8"}`, a system colour `{"system":"windowText","last":"#000000"}`); all twelve are written.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `accent1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `accent2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `accent3` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `accent4` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `accent5` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `accent6` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `dark1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `dark2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `followedHyperlink` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `hyperlink` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `light1` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
-| `light2` | `#RRGGBB` |  |  | Left out when read: Kition's default colour for the slot. |
+| `accent1` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `accent2` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `accent3` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `accent4` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `accent5` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `accent6` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `dark1` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `dark2` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `followedHyperlink` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `hyperlink` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `light1` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
+| `light2` | [`kdm.Color`](#kdmcolor) |  |  | Left out when read: Kition's default colour for the slot. |
 | `name` | string |  | `""` | The colour scheme's name. |
 
 ## office.Theme.FontScheme
