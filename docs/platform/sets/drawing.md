@@ -112,8 +112,12 @@ version that standardizes it.
   takes the text's size), or `{ "kind": "shrink", "fontScale"?,
   "lineSpacingReduction"? }` (the text shrinks to the box; the font size scale,
   0.01 to 1, default 1, and the line spacing reduction, 0 to 1, default 0, are
-  ratios, as last laid out). A paragraph's `align` is `left`, `center`, `right` or
-  `justify`. A member the description does not name is refused, not ignored.
+  ratios, as last laid out). A paragraph's alignment is given as stored (10.8):
+  `align` (`auto`, which follows the paragraph's direction, `left`, `center`,
+  `right` or `justify`) and, for a justified paragraph, `alignLast` (`left`,
+  `center`, `right`, `justify`) and `justifyBy` (`space`, `character`,
+  `kashida`), so a paragraph read and written back changes nothing. A member the
+  description does not name is refused, not ignored.
 - **DR29** The `text` that `drawing.insert` and `drawing.text` take is a
   string (a line break starts a paragraph) or the text object
   `drawing.describe` gives (DR8), so an agent can pass back what it read.
@@ -864,7 +868,7 @@ empty paragraph types with). Its properties, each inherited when left out:
 
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `align` | `auto`, `left`, `center`, `right`, `justify` | | Alignment; `auto` follows the paragraph's direction (DR8 describes it as `left`, or `right` when `rtl`). |
+| `align` | `auto`, `left`, `center`, `right`, `justify` | | Alignment; `auto` follows the paragraph's direction. DR8 describes it, `alignLast` and `justifyBy` as stored. |
 | `alignLast` | `left`, `center`, `right`, `justify` | | A justified paragraph's last line (CSS `text-align-last`); left out: as the direction starts. |
 | `justifyBy` | `space` (default), `character`, `kashida` | | How a justified paragraph's lines are spread (CSS `text-justify`): wider spaces between words, every character spaced alike, or Arabic letters lengthened. |
 | `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |

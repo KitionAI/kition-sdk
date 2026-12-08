@@ -543,11 +543,17 @@ impl TextBody {
     }
 }
 
+/// A paragraph (DR8): its alignment as stored (`align`, and for a justified paragraph its last
+/// line `alignLast` and its means `justifyBy`, the stored types themselves) and its runs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Paragraph {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_last: Option<AlignLast>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify_by: Option<JustifyBy>,
     pub runs: Vec<Run>,
 }
 
@@ -572,14 +578,9 @@ pub struct Run {
     pub color: Option<Color>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Align {
-    Left,
-    Center,
-    Right,
-    Justify,
-}
+/// A paragraph's alignment, its last line and its means: the stored types, so a description
+/// writes back as it was read.
+pub use crate::stored::{Align, AlignLast, JustifyBy};
 
 /// Where text sits up and down in its box (DR8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -766,9 +767,13 @@ mod tests {
         for short in ["b", "t", "ctr", "middle"] {
             assert!(serde_json::from_value::<TextBody>(json!({"verticalAlign": short})).is_err(), "{short}");
         }
-        for short in ["l", "ctr", "just"] {
+        for short in ["l", "ctr", "just", "dist", "justLow", "distributed", "justifyLow"] {
             assert!(serde_json::from_value::<Paragraph>(json!({"align": short, "runs": []})).is_err(), "{short}");
         }
+        let p: Paragraph = serde_json::from_value(json!({"align": "justify", "alignLast": "justify", "justifyBy": "character", "runs": []})).unwrap();
+        assert_eq!((p.align, p.align_last, p.justify_by), (Some(Align::Justify), Some(AlignLast::Justify), Some(JustifyBy::Character)));
+        let p: Paragraph = serde_json::from_value(json!({"align": "auto", "runs": []})).unwrap();
+        assert_eq!(p.align, Some(Align::Auto));
     }
 
     #[test]

@@ -47,8 +47,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `Align::ooxml` and `Align::from_ooxml` are gone: `drawingml::paragraph_align_ooxml` writes the
   three members (and `rtl`, for `auto`) as DrawingML's one `algn`, and
   `drawingml::paragraph_align_from_ooxml` reads it (`dist` and `justLow` as above). A drawing's
-  description (`drawing.describe`, DR8) still names four alignments: `auto` is described as
-  `left`, or `right` in a right-to-left paragraph (`ParaProps::described_align`).
+  description (`drawing.describe`, DR8) gives a paragraph's `align` (`auto` too), `alignLast` and
+  `justifyBy` as stored, and `drawing.insert` / `drawing.text` take them, so a description written
+  back changes nothing: `model::Align` is the stored `Align` (and `model::AlignLast`,
+  `model::JustifyBy` the stored types), and `model::Paragraph` has `align_last` and `justify_by`.
 - A path gradient's rectangle is stored and described as `rectangle` (`GradientPath::Rectangle`,
   `model::GRADIENT_PATHS`), not `rect`; `GradientPath::ooxml` and `GradientPath::from_ooxml` map it
   to DrawingML's `rect` and back, and `GradientPath::parse` reads only the stored words. Another
@@ -246,10 +248,15 @@ kits that report diagnostics (board, note) change these, all in their own code a
   `justify_by` and `align_last`; `render/render/src/warp_text/follow.rs`); `cmd/format.rs`
   (`format.align` and `format.paragraph` take `align` as one of the five words and `alignLast`,
   `justifyBy`, and refuse another word with `stored::ALIGN_WORDS`); `cmd/drawing.rs` (the
-  description through `ParaProps::described_align`); the tests that pin `JustifyLow` or
+  description and its write-back carry `align`, `align_last` and `justify_by` unchanged; a
+  `match` on `dm::Align` gains `Auto`, and a `model::Paragraph { align, runs }` literal gains the two
+  members or `..Default::default()`); the tests that pin `JustifyLow` or
   `Distributed` (`formats/pptx/tests/roundtrip.rs`, `support/text/src/tests.rs`,
   `engine/engine/src/tests.rs`, `render/render/src/warp_text/follow/tests.rs`). Doc and sheet hold
-  the shared `ParaProps` only in drawing text bodies: a `match` on `Align` there gains `Auto`. Doc's
+  the shared `ParaProps` only in drawing text bodies: a `match` on `Align` or `dm::Align` there
+  gains `Auto` (doc `engine/engine/src/cmd/drawing.rs` maps `dm::Align` to its own paragraph
+  alignment; `auto` there is the paragraph direction's start), and their describe and insert
+  paths keep `alignLast` and `justifyBy` as read. Doc's
   own paragraph alignment (`w:jc`, `kition_doc_doc::props::Align`) and sheet's cell alignment are
   their own types and do not change here.
 - Gradient path (slide, doc, sheet): `GradientPath::Rect` → `GradientPath::Rectangle`; the codecs

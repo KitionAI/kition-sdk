@@ -1618,31 +1618,6 @@ impl RunMark {
 // ---------------------------------------------------------------------------------------------
 // The description
 
-impl From<crate::model::Align> for Align {
-    fn from(a: crate::model::Align) -> Align {
-        match a {
-            crate::model::Align::Left => Align::Left,
-            crate::model::Align::Center => Align::Center,
-            crate::model::Align::Right => Align::Right,
-            crate::model::Align::Justify => Align::Justify,
-        }
-    }
-}
-
-impl ParaProps {
-    /// The described alignment, as drawn: `auto` is `right` in a right-to-left paragraph and
-    /// `left` otherwise; `justify` is `justify` whatever its last line and its means.
-    pub fn described_align(&self) -> Option<crate::model::Align> {
-        Some(match self.align? {
-            Align::Auto if self.rtl == Some(true) => crate::model::Align::Right,
-            Align::Auto | Align::Left => crate::model::Align::Left,
-            Align::Center => crate::model::Align::Center,
-            Align::Right => crate::model::Align::Right,
-            Align::Justify => crate::model::Align::Justify,
-        })
-    }
-}
-
 /// A described text body, stored: every frame member set to the value described.
 impl TryFrom<&crate::model::TextBody> for TextBody {
     type Error = ConvertError;
@@ -1663,7 +1638,11 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                 };
                 runs.push(Run::with(&r.text, props));
             }
-            paragraphs.push(Paragraph { props: ParaProps { align: p.align.map(Align::from), ..Default::default() }, runs, ..Default::default() });
+            paragraphs.push(Paragraph {
+                props: ParaProps { align: p.align, align_last: p.align_last, justify_by: p.justify_by, ..Default::default() },
+                runs,
+                ..Default::default()
+            });
         }
         Ok(TextBody {
             paragraphs,
@@ -1683,8 +1662,8 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 
 /// The stored text body, described: a frame member not set takes DrawingML's default (top,
 /// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
-/// alignment is described as `top`; a run gives its text (a break as `U+000B`), Latin font
-/// family, font size, bold,
+/// alignment is described as `top`; a paragraph gives its `align`, `alignLast` and `justifyBy`
+/// as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
 /// italic, whether it is underlined, and its colour when its paint is one colour that is not
 /// the automatic one. The other members are left out.
 impl TryFrom<&TextBody> for crate::model::TextBody {
@@ -1709,7 +1688,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     color,
                 });
             }
-            paragraphs.push(model::Paragraph { align: p.props.described_align(), runs });
+            paragraphs.push(model::Paragraph { align: p.props.align, align_last: p.props.align_last, justify_by: p.props.justify_by, runs });
         }
         Ok(model::TextBody {
             paragraphs,

@@ -435,7 +435,9 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
     let full = model::TextBody {
         paragraphs: vec![
             model::Paragraph {
-                align: Some(model::Align::Center),
+                align: Some(model::Align::Justify),
+                align_last: Some(model::AlignLast::Center),
+                justify_by: Some(model::JustifyBy::Kashida),
                 runs: vec![
                     model::Run { text: "Q3".into(), font_size: Some(18.0), bold: Some(true), ..Default::default() },
                     model::Run {
@@ -448,7 +450,12 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
                     },
                 ],
             },
-            model::Paragraph { align: None, runs: vec![model::Run { text: "x".into(), underline: Some(false), ..Default::default() }] },
+            model::Paragraph {
+                align: Some(model::Align::Auto),
+                runs: vec![model::Run { text: "x".into(), underline: Some(false), ..Default::default() }],
+                ..Default::default()
+            },
+            model::Paragraph { align: None, runs: vec![model::Run { text: "y".into(), ..Default::default() }], ..Default::default() },
         ],
         vertical_align: model::VerticalAlign::Bottom,
         insets: [0.0, 1.5, 0.0, 1.5],
@@ -476,6 +483,8 @@ fn t12_model_text_converts_both_ways() {
     let described = model::TextBody {
         paragraphs: vec![model::Paragraph {
             align: Some(model::Align::Right),
+            align_last: None,
+            justify_by: None,
             runs: vec![model::Run {
                 text: "Q3".into(),
                 font_family: Some("Inter".into()),
@@ -524,7 +533,8 @@ fn t12_model_text_converts_both_ways() {
         ..Default::default()
     };
     let described = model::TextBody::try_from(&auto).unwrap();
-    assert_eq!(described.paragraphs[0].align, Some(model::Align::Justify));
+    let p = &described.paragraphs[0];
+    assert_eq!((p.align, p.align_last, p.justify_by), (Some(Align::Justify), Some(AlignLast::Justify), Some(JustifyBy::Character)), "as stored");
     assert_eq!(described.vertical_align, model::VerticalAlign::Top);
     assert_eq!((described.paragraphs[0].runs[0].color.as_ref(), described.paragraphs[0].runs[0].underline), (None, Some(false)));
     // A theme slot no theme has is no colour: the description refuses it where it is read.
@@ -672,11 +682,27 @@ fn paragraph_alignment_reads_back_as_written() {
     bare.inherit(&every);
     assert_eq!((bare.align, bare.align_last, bare.justify_by), (every.align, every.align_last, every.justify_by));
 
-    let described = |props: ParaProps| props.described_align();
-    assert_eq!(described(ParaProps { align: Some(Align::Auto), ..Default::default() }), Some(model::Align::Left));
-    assert_eq!(described(ParaProps { align: Some(Align::Auto), rtl: Some(true), ..Default::default() }), Some(model::Align::Right));
-    assert_eq!(described(every.clone()), Some(model::Align::Justify));
-    assert_eq!(described(ParaProps::default()), None);
+    // The description gives the three as stored, and a description written back changes nothing.
+    for props in [
+        every.clone(),
+        ParaProps { align: Some(Align::Auto), rtl: Some(true), ..Default::default() },
+        ParaProps { align: Some(Align::Justify), justify_by: Some(JustifyBy::Kashida), ..Default::default() },
+        ParaProps { align: Some(Align::Center), ..Default::default() },
+    ] {
+        let stored =
+            TextBody { paragraphs: vec![Paragraph { props: props.clone(), runs: vec![Run::new("a")], ..Default::default() }], ..Default::default() };
+        let described = model::TextBody::try_from(&stored).unwrap();
+        let p = &described.paragraphs[0];
+        assert_eq!((p.align, p.align_last, p.justify_by), (props.align, props.align_last, props.justify_by));
+        let json = serde_json::to_value(&described).unwrap();
+        let read: model::TextBody = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(read, described);
+        let back = TextBody::try_from(&read).unwrap();
+        let again = model::TextBody::try_from(&back).unwrap();
+        assert_eq!(serde_json::to_value(&again).unwrap(), json, "written back unchanged");
+        let b = &back.paragraphs[0].props;
+        assert_eq!((b.align, b.align_last, b.justify_by), (props.align, props.align_last, props.justify_by));
+    }
 
     for (bad, member) in [
         (r#"{"align":"justifyLow"}"#, "align"),
