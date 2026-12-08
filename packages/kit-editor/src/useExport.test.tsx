@@ -66,6 +66,17 @@ describe('exportParams', () => {
     expect(exportParams({ format: 'png' }, { fields, scope: { id: 'selection', label: 'Selection', params: () => ({ ids: ['a'] }) } })).toEqual({ format: 'png', ids: ['a'] })
   })
 
+  it('sends a colour as a colour object, and shows a colour object default as #RRGGBB', () => {
+    expect(exportParams({ format: 'png', background: '#ff8800' }, { fields })).toEqual({ format: 'png', background: { rgb: '#FF8800' } })
+    expect(exportParams({ format: 'png', background: 'transparent' }, { fields })).toEqual({ format: 'png', background: 'transparent' })
+    const object = command('file.export', { format: { type: 'string', required: true }, background: { type: 'object', default: { rgb: '#FFFFFF' } } })
+    const shown = exportFields(object, { formats: ['png'] })
+    expect(shown).toEqual([{ name: 'background', label: 'Background', kind: 'color', default: '#FFFFFF' }])
+    expect(exportParams({ format: 'png' }, { fields: shown })).toEqual({ format: 'png', background: { rgb: '#FFFFFF' } })
+    const theme = command('file.export', { format: { type: 'string', required: true }, background: { type: 'object', default: { theme: 'accent1' } } })
+    expect(exportFields(theme, { formats: ['png'] })).toEqual([{ name: 'background', label: 'Background', kind: 'color' }])
+  })
+
   it('writes the scale as dpi for a command that takes dpi', () => {
     const dpi = command('file.export', { format: { type: 'string', required: true }, dpi: { type: 'number' } })
     expect(exportParams({ format: 'png', scale: 2 }, { fields: exportFields(dpi, { formats: ['png'], ppi: 150 }), command: dpi, ppi: 150 })).toEqual({ format: 'png', dpi: 300 })

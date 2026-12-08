@@ -5,7 +5,7 @@
  *
  * - The formats are the manifest's `exports` (CM-F4); the fields are `file.export`'s parameters
  *   (CM-F7): their schema decides the control (`scale` the scale row, `quality` a slider,
- *   `background` a colour, a boolean a check box, an `enum` a choice, a number a number field),
+ *   `background` a colour, sent as a colour object `{ rgb: "#RRGGBB" }` or `"transparent"`, a boolean a check box, an `enum` a choice, a number a number field),
  *   and a parameter's description names the formats it applies to (`Formats: png, jpg.`, CM-F3).
  * - Export calls `file.export` once per file, without `path`, and writes the bytes it answers
  *   beside the document (`host.exportFile`), or where the person chose through the host's save
@@ -24,6 +24,7 @@ import { ExportDialog, IconButton, readKitStore, toast, writeKitStore, type Expo
 import type { KitFileStat } from '@kition/kit-ui-protocol'
 import { useKitEditor, type KitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
+import { colorCss, rgbColor, type Color } from './color'
 import { extensionOf } from './files'
 import { outputsOf } from './fileParams'
 import { useUi } from './uiContext'
@@ -161,9 +162,28 @@ export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, op
     if (override === null) continue
     // An override with a `kind` adds a field for any parameter, one the schema alone does not draw too.
     if (!field && !(override && 'kind' in override)) continue
-    fields.push(override ? ({ ...(field ?? base), ...override } as ExportField) : field!)
+    const made = override ? ({ ...(field ?? base), ...override } as ExportField) : field!
+    fields.push(made.kind === 'color' ? shownColor(made) : made)
   }
   return fields
+}
+
+/**
+ * A colour field as the dialog shows it: a default given as a colour object (`{ rgb: "#RRGGBB" }`,
+ * the form kits declare and answer colours in) becomes the `#RRGGBB` the dialog holds; one the
+ * dialog cannot show (a theme slot) is left out.
+ */
+function shownColor(field: ExportField & { kind: 'color' }): ExportField {
+  const given = field.default
+  if (given === undefined || typeof given === 'string') return field
+  const css = given && typeof given === 'object' ? colorCss(given as Color) : undefined
+  const { default: _left, ...rest } = field
+  return css ? { ...rest, default: css } : rest
+}
+
+/** A colour field's value as `file.export` takes it: `#RRGGBB` as a colour object; `transparent` and a colour object as they are. */
+function sentColor(value: unknown): unknown {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? rgbColor(value) : value
 }
 
 /**
@@ -192,6 +212,8 @@ export function exportParams(value: ExportValue, options: { fields: readonly Exp
     const given = value[field.name]
     if (given !== undefined && given !== null && given !== '') params[field.name] = given
     else if (field.default !== undefined && !(field.kind === 'boolean' && field.optional)) params[field.name] = field.default
+    // A colour goes as a colour object (`{ rgb: "#RRGGBB" }`), never as a bare `#RRGGBB`.
+    if (field.kind === 'color' && field.name in params) params[field.name] = sentColor(params[field.name])
     // A choice of numbers goes back as the number it is.
     const values = schema[field.name]?.enum
     if (field.kind === 'choice' && field.name in params && Array.isArray(values)) params[field.name] = values.find((item) => String(item) === String(params[field.name])) ?? params[field.name]
