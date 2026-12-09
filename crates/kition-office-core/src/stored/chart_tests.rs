@@ -433,6 +433,7 @@ fn full_spec() -> ChartSpec {
                 trendline: Some(crate::chart::Trendline { kind: "poly".into(), order: Some(2), period: None, forward: Some(1.0), backward: None }),
                 error_bars: Some(crate::chart::ErrorBars { kind: "percentage".into(), value: Some(5.0) }),
                 secondary: false,
+                points: vec![crate::chart::PointSpec::new(2, model::Color::rgb(kition_kdm::color::Rgb(0xD9, 0x48, 0x0F)))],
             },
             SeriesSpec {
                 name: "Two".into(),
@@ -450,6 +451,7 @@ fn full_spec() -> ChartSpec {
         x_axis: AxisSpec { hidden: true, ..Default::default() },
         y_axis: AxisSpec { min: Some(-1.0), max: Some(5.0), major: Some(1.0), number_format: Some("0.0".into()), hidden: false },
         data_label_position: Some("top".into()),
+        labels: crate::chart::LabelsSpec { number_format: Some("#,##0".into()) },
     }
 }
 

@@ -8,7 +8,7 @@
 //!   show, and an embedded workbook is the kit's to update.
 //! - [`write`]: a new chart part from a spec (an inserted chart).
 
-use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, LegendPos, MAX_POINTS, MAX_SERIES, SeriesSpec, Trendline};
+use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, LegendPos, MAX_POINTS, MAX_SERIES, PointSpec, SeriesSpec, Trendline};
 use kition_kdm::color::Rgb;
 
 use crate::model::{Color, ColorBase, SchemeSlot};
@@ -273,6 +273,7 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
                 trendline: trendline_of(ser),
                 error_bars: error_bars_of(ser),
                 secondary,
+                points: points_of(ser),
             });
         }
         if t.path("dLbls/showVal").and_then(|e| e.attr("val")).is_some_and(|v| v == "1" || v == "true")
@@ -315,6 +316,12 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
         .and_then(|e| e.attr("val"))
         .and_then(crate::stored::LabelPos::from_ooxml)
         .map(|position| position.name().to_string());
+    spec.labels.number_format = types
+        .iter()
+        .find_map(|t| t.path("dLbls/numFmt").or_else(|| t.elements().filter(|e| e.local() == "ser").find_map(|s| s.path("dLbls/numFmt"))))
+        .and_then(|e| e.attr("formatCode"))
+        .filter(|code| !code.is_empty())
+        .map(str::to_string);
     spec.x_title = cat_ax.and_then(|a| title_of(a.child("title")));
     spec.y_title = val_ax.and_then(|a| title_of(a.child("title")));
     Ok(spec)
@@ -564,6 +571,36 @@ const BEFORE_MARKER: [&str; 4] = ["idx", "order", "tx", "spPr"];
 /// The children a series has before `c:smooth`.
 const BEFORE_SMOOTH: [&str; 13] = ["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "xVal", "yVal"];
 
+/// The children a series has before its first `c:dPt`.
+const BEFORE_DPT: [&str; 7] = ["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "marker"];
+
+/// A series' points with a solid colour of their own (`c:dPt`).
+fn points_of(ser: &Element) -> Vec<PointSpec> {
+    ser.elements()
+        .filter(|e| e.local() == "dPt")
+        .filter_map(|d| {
+            let index = d.val("idx")?.parse::<usize>().ok()?;
+            Some(PointSpec::new(index, color_of(d.child("spPr"))?))
+        })
+        .collect()
+}
+
+/// A point with its own colour.
+fn dpt_el(p: &PointSpec) -> Element {
+    Element::new("c:dPt")
+        .with_child(val("c:idx", &p.index.to_string()))
+        .with_child(Element::new("c:spPr").with_child(Element::new("a:solidFill").with_child(color_el(&p.fill.color))))
+}
+
+/// Puts `points` in `ser` in place of its `c:dPt`, in order, where the schema has them.
+fn set_points(ser: &mut Element, points: &[PointSpec]) {
+    ser.children.retain(|n| !matches!(n, Node::Element(e) if e.local() == "dPt"));
+    let at = ser.children.iter().rposition(|n| matches!(n, Node::Element(e) if BEFORE_DPT.contains(&e.local()))).map_or(0, |i| i + 1);
+    for (k, p) in points.iter().enumerate() {
+        ser.children.insert(at + k, Node::Element(dpt_el(p)));
+    }
+}
+
 fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Option<&Element>) -> Element {
     let scatter = *kind == ChartKind::Scatter;
     let mut e = Element::new("c:ser").with_child(val("c:idx", &i.to_string())).with_child(val("c:order", &i.to_string()));
@@ -591,6 +628,9 @@ fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Op
             }
             _ => {}
         }
+    }
+    for p in &s.points {
+        e = e.with_child(dpt_el(p));
     }
     if has_trends(kind) {
         if let Some(t) = &s.trendline {
@@ -646,7 +686,7 @@ fn type_el(kind: &ChartKind, spec: &ChartSpec, series: &[(usize, &SeriesSpec)], 
         e = e.with_child(new_ser(*i, s, &spec.categories, kind, kept.get(*i)));
     }
     if spec.data_labels {
-        e = e.with_child(dlbls(spec.data_label_position.as_deref()));
+        e = e.with_child(dlbls(spec.data_label_position.as_deref(), spec.labels.number_format.as_deref()));
     }
     if bar_dir.is_some() {
         e = e.with_child(val("c:gapWidth", "150"));
@@ -679,8 +719,11 @@ fn label_position_ooxml(position: &str) -> String {
     }
 }
 
-fn dlbls(position: Option<&str>) -> Element {
+fn dlbls(position: Option<&str>, number_format: Option<&str>) -> Element {
     let mut d = Element::new("c:dLbls");
+    if let Some(f) = number_format {
+        d = d.with_child(Element::new("c:numFmt").with_attr("formatCode", f).with_attr("sourceLinked", "0"));
+    }
     if let Some(p) = position {
         d = d.with_child(val("c:dLblPos", &label_position_ooxml(p)));
     }
@@ -1084,7 +1127,10 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                 }
                 t.remove_children("dLbls");
                 if spec.data_labels {
-                    t.put(dlbls(spec.data_label_position.as_deref()), &["barDir", "grouping", "scatterStyle", "radarStyle", "varyColors", "ser"]);
+                    t.put(
+                        dlbls(spec.data_label_position.as_deref(), spec.labels.number_format.as_deref()),
+                        &["barDir", "grouping", "scatterStyle", "radarStyle", "varyColors", "ser"],
+                    );
                 }
             }
         }
@@ -1168,6 +1214,53 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                         Some(p) => d.put(val("c:dLblPos", &label_position_ooxml(p)), &["dLbl", "delete", "numFmt", "spPr", "txPr"]),
                         None => {
                             d.remove_children("dLblPos");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Points' own colours given anew.
+    {
+        let rank = ranks(plot);
+        let mut k = 0usize;
+        for n in plot.children.iter_mut() {
+            if let Node::Element(t) = n
+                && TYPES.contains(&t.local())
+            {
+                for ser in t.elements_mut().filter(|e| e.local() == "ser") {
+                    let i = rank.get(k).copied().unwrap_or(k);
+                    k += 1;
+                    if let Some(s) = spec.series.get(i)
+                        && before.series.get(i).is_none_or(|b| b.points != s.points)
+                    {
+                        set_points(ser, &s.points);
+                    }
+                }
+            }
+        }
+    }
+    // The data labels' number format.
+    if spec.labels.number_format != before.labels.number_format {
+        for n in plot.children.iter_mut() {
+            if let Node::Element(t) = n
+                && TYPES.contains(&t.local())
+            {
+                let mut lists: Vec<&mut Element> = Vec::new();
+                for e in t.elements_mut() {
+                    if e.local() == "dLbls" {
+                        lists.push(e);
+                    } else if e.local() == "ser"
+                        && let Some(d) = e.child_mut("dLbls")
+                    {
+                        lists.push(d);
+                    }
+                }
+                for d in lists {
+                    match &spec.labels.number_format {
+                        Some(f) => d.put(Element::new("c:numFmt").with_attr("formatCode", f).with_attr("sourceLinked", "0"), &["dLbl", "delete"]),
+                        None => {
+                            d.remove_children("numFmt");
                         }
                     }
                 }
@@ -1316,6 +1409,41 @@ pub fn has_workbook(src: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A point's own colour and the data labels' number format, given on insert
+    /// (`drawing.insert` `chart`) or by `drawing.chart`, are written to the chart part
+    /// (`c:dPt`, `c:dLbls/c:numFmt`) and read back in the same members.
+    #[test]
+    fn point_colours_and_the_label_number_format_survive_the_part() {
+        let insert = serde_json::json!({
+            "kind": "column", "categories": ["Jul", "Aug", "Sep"], "dataLabels": true, "labels": { "numberFormat": "#,##0" },
+            "series": [{ "name": "Spend", "values": [362, 371, 398], "color": { "rgb": "#999999" }, "points": [{ "index": 2, "fill": { "color": { "rgb": "#D9480F" } } }] }]
+        });
+        let mut spec = ChartSpec::sample(ChartKind::Column);
+        super::super::ChartChange::parse(&insert).unwrap_or_else(|error| panic!("{}", error.message)).apply(&mut spec).unwrap();
+        let red = PointSpec::new(2, Color::rgb(Rgb(0xD9, 0x48, 0x0F)));
+        assert_eq!(spec.series[0].points, std::slice::from_ref(&red));
+        let read_back = read(&write(&spec)).unwrap_or_else(|error| panic!("{}", error.0));
+        assert_eq!(read_back.series[0].points, [red]);
+        assert_eq!(read_back.labels.number_format.as_deref(), Some("#,##0"));
+        assert_eq!(serde_json::to_value(&read_back).unwrap()["series"][0]["points"], insert["series"][0]["points"], "described as given");
+
+        // Changed in place: another point, the format removed.
+        let change = serde_json::json!({ "seriesFormat": [{ "index": 0, "points": [{ "index": 0, "fill": { "color": { "rgb": "#1F6F54" } } }] }], "labels": { "numberFormat": null } });
+        let mut changed = read_back.clone();
+        super::super::ChartChange::parse(&change).unwrap_or_else(|error| panic!("{}", error.message)).apply(&mut changed).unwrap();
+        let patched =
+            read(&patch(&write(&spec), &changed).unwrap_or_else(|error| panic!("{}", error.0))).unwrap_or_else(|error| panic!("{}", error.0));
+        assert_eq!(patched.series[0].points, [PointSpec::new(0, Color::rgb(Rgb(0x1F, 0x6F, 0x54)))]);
+        assert_eq!(patched.labels.number_format, None);
+
+        // A point the series does not have, and a point colour as a bare string, are refused.
+        let mut beyond = spec.clone();
+        let far = serde_json::json!({ "seriesFormat": [{ "index": 0, "points": [{ "index": 9, "fill": { "color": { "rgb": "#000000" } } }] }] });
+        assert!(super::super::ChartChange::parse(&far).unwrap().apply(&mut beyond).is_err());
+        let bare = serde_json::json!({ "seriesFormat": [{ "index": 0, "points": [{ "index": 0, "color": "#000000" }] }] });
+        assert!(super::super::ChartChange::parse(&bare).is_err());
+    }
 
     const BAR: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>East</c:v></c:pt></c:strCache></c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln w="12700"/></c:spPr><c:cat><c:strRef><c:f>Sheet1!$A$2:$A$3</c:f><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>Sheet1!$B$2:$B$3</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20.5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:gapWidth val="219"/><c:axId val="11"/><c:axId val="22"/></c:barChart><c:catAx><c:axId val="11"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="22"/></c:catAx><c:valAx><c:axId val="22"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="11"/></c:valAx><c:extLst><c:ext uri="{X}"><keep/></c:ext></c:extLst></c:plotArea><c:legend><c:legendPos val="b"/></c:legend></c:chart><c:txPr><a:bodyPr/></c:txPr><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>"#;

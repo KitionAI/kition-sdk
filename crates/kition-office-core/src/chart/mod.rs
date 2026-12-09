@@ -116,6 +116,57 @@ pub struct SeriesSpec {
     /// Plotted against the secondary value axis (on the right) in a combination chart.
     #[serde(skip_serializing_if = "is_false")]
     pub secondary: bool,
+    /// Points with a colour of their own (`c:dPt`), by their index in `values` from 0; the
+    /// others take the series' `color`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<PointSpec>,
+}
+
+/// A point of a series with its own colour: `{index, fill: {color}}`, as the stored chart's
+/// `c:dPt` (`stored::DataPoint`) holds it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointSpec {
+    pub index: usize,
+    pub fill: PointFill,
+}
+
+/// A point's paint: one colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointFill {
+    pub color: Color,
+}
+
+impl PointSpec {
+    pub fn new(index: usize, color: Color) -> Self {
+        PointSpec { index, fill: PointFill { color } }
+    }
+}
+
+/// A series' `points` as a call gives them: `[{index, color}]`, each index once.
+fn points_param(v: &Value) -> Result<Vec<PointSpec>, DrawingError> {
+    let form = "a point is {index, fill: {color}}";
+    let items = v.as_array().filter(|items| items.len() <= MAX_POINTS).ok_or_else(|| DrawingError::invalid(format!("`points` is a list: {form}")))?;
+    let mut out: Vec<PointSpec> = Vec::with_capacity(items.len());
+    for item in items {
+        if let Some(other) = item.as_object().and_then(|item| item.keys().find(|key| *key != "index" && *key != "fill")) {
+            return Err(DrawingError::invalid(format!("a point has no `{other}`: {form}")));
+        }
+        let index = item
+            .get("index")
+            .and_then(Value::as_u64)
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < MAX_POINTS)
+            .ok_or_else(|| DrawingError::invalid("a point's `index` is its place in the series' `values`, from 0"))?;
+        let fill = item.get("fill").and_then(Value::as_object).filter(|fill| fill.len() == 1 && fill.contains_key("color"));
+        let Some(fill) = fill else { return Err(DrawingError::invalid(format!("a point's `fill` is one colour: {form}"))) };
+        let color = crate::model::color_param(&fill["color"]).map_err(|e| DrawingError::invalid(format!("a point's colour: {e}")))?;
+        if out.iter().any(|p| p.index == index) {
+            return Err(DrawingError::invalid(format!("point {index} is given twice")));
+        }
+        out.push(PointSpec::new(index, color));
+    }
+    out.sort_by_key(|p| p.index);
+    Ok(out)
 }
 
 /// Trendline types (DrawingML `ST_TrendlineType`).
@@ -247,6 +298,25 @@ pub struct ChartSpec {
     /// Where data labels sit: one of [`LABEL_POSITIONS`]; `None`: the type's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_label_position: Option<String>,
+    /// The data labels' look beyond `dataLabels` and `dataLabelPosition`, as the stored chart's
+    /// `labels` holds it: their number format.
+    #[serde(skip_serializing_if = "LabelsSpec::is_default")]
+    pub labels: LabelsSpec,
+}
+
+/// The data labels' number format, an Excel format code (`#,##0`, `0.0%`); `None`: as the
+/// values are formatted.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LabelsSpec {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number_format: Option<String>,
+}
+
+impl LabelsSpec {
+    pub fn is_default(&self) -> bool {
+        *self == LabelsSpec::default()
+    }
 }
 
 impl ChartSpec {
@@ -290,6 +360,8 @@ pub struct SeriesFormat {
     pub secondary: Option<bool>,
     /// Its own type in a combination chart (`null`: the chart's).
     pub kind: Option<Option<ChartKind>>,
+    /// The points with their own colour, all of them (`[]`: none).
+    pub points: Option<Vec<PointSpec>>,
 }
 
 /// A number or null at `p[k]` (`Some(None)`: null), checked by `ok`.
@@ -411,7 +483,9 @@ impl SeriesFormat {
             }
             Some(_) => return Err(DrawingError::invalid("a series' `kind` is a chart type or null")),
         };
+        let points = p.get("points").filter(|v| !v.is_null()).map(points_param).transpose()?;
         Ok(SeriesFormat {
+            points,
             color,
             line_width: number_or_null(p, "lineWidth", |n| (0.0..=100.0).contains(&n))?,
             marker: choice_or_null(p, "marker", &MARKERS)?,
@@ -447,6 +521,9 @@ impl SeriesFormat {
         if let Some(v) = &self.kind {
             s.kind.clone_from(v);
         }
+        if let Some(v) = &self.points {
+            s.points.clone_from(v);
+        }
     }
 }
 
@@ -465,6 +542,8 @@ pub struct ChartChange {
     pub x_axis: Option<AxisChange>,
     pub y_axis: Option<AxisChange>,
     pub data_label_position: Option<Option<String>>,
+    /// `labels.numberFormat` (`null`: as the values are formatted).
+    pub label_number_format: Option<Option<String>>,
     /// Series' looks by position, their data left as they are.
     pub series_format: Option<Vec<(usize, SeriesFormat)>>,
 }
@@ -567,7 +646,7 @@ impl ChartChange {
             ),
             Some(_) => {
                 return Err(DrawingError::invalid(
-                    "`seriesFormat` is a list of {index, color?, lineWidth?, marker?, smooth?, trendline?, errorBars?}",
+                    "`seriesFormat` is a list of {index, color?, points?, lineWidth?, marker?, smooth?, trendline?, errorBars?}",
                 ));
             }
         };
@@ -575,6 +654,15 @@ impl ChartChange {
             x_axis: axis("xAxis")?,
             y_axis: axis("yAxis")?,
             data_label_position: choice_or_null(p, "dataLabelPosition", &LABEL_POSITIONS)?,
+            label_number_format: match p.get("labels") {
+                None => None,
+                Some(Value::Object(labels)) if labels.keys().all(|key| key == "numberFormat") => match labels.get("numberFormat") {
+                    Some(Value::Null) => Some(None),
+                    Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= 255 => Some(Some(s.clone())),
+                    _ => return Err(DrawingError::invalid("`labels.numberFormat` is a format code (`#,##0`, at most 255 characters) or null")),
+                },
+                Some(_) => return Err(DrawingError::invalid("`labels` is {numberFormat}")),
+            },
             series_format,
             kind,
             title: text("title")?,
@@ -639,6 +727,7 @@ impl ChartChange {
                         trendline: s.trendline.clone().or_else(|| prev.and_then(|p| p.trendline.clone())),
                         error_bars: s.error_bars.clone().or_else(|| prev.and_then(|p| p.error_bars.clone())),
                         secondary: s.secondary || prev.is_some_and(|p| p.secondary),
+                        points: if s.points.is_empty() { prev.map(|p| p.points.clone()).unwrap_or_default() } else { s.points.clone() },
                         ..s.clone()
                     }
                 })
@@ -652,6 +741,9 @@ impl ChartChange {
         }
         if let Some(p) = &self.data_label_position {
             c.data_label_position.clone_from(p);
+        }
+        if let Some(f) = &self.label_number_format {
+            c.labels.number_format.clone_from(f);
         }
         for (i, f) in self.series_format.iter().flatten() {
             let kind = c.kind.clone();
@@ -675,10 +767,13 @@ impl ChartChange {
                 ));
             }
         }
-        // Every series has one value per category.
+        // Every series has one value per category, and a point only where it has a value.
         let n = c.categories.len();
         for s in &mut c.series {
             s.values.resize(n, None);
+            if let Some(point) = s.points.iter().find(|p| p.index >= n) {
+                return Err(DrawingError::invalid(format!("series `{}` has no point {} (it has {n}, counted from 0)", s.name, point.index)));
+            }
         }
         Ok(())
     }

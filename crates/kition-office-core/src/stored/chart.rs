@@ -1017,6 +1017,11 @@ impl TryFrom<&ChartSpec> for Chart {
                 }),
                 error_bars: s.error_bars.as_ref().map(|e| ErrorBars { kind: e.kind.clone(), value: e.value, ..Default::default() }),
                 secondary: s.secondary,
+                points: s
+                    .points
+                    .iter()
+                    .map(|p| Ok(DataPoint { index: p.index, fill: Some(stored_color(&p.fill.color)?), ..Default::default() }))
+                    .collect::<Result<Vec<_>, ConvertError>>()?,
                 ..Default::default()
             });
         }
@@ -1037,6 +1042,7 @@ impl TryFrom<&ChartSpec> for Chart {
             x_axis: c.x_axis.clone(),
             y_axis: c.y_axis.clone(),
             data_label_position,
+            labels: LabelFormat { number_format: c.labels.number_format.clone(), ..Default::default() },
             ..Default::default()
         })
     }
@@ -1081,6 +1087,16 @@ impl TryFrom<&Chart> for ChartSpec {
                     .filter(|e| e.bar_type == BarType::Both && e.kind != "cust")
                     .map(|e| described::ErrorBars { kind: e.kind.clone(), value: e.value }),
                 secondary: s.secondary,
+                // The points with one colour of their own.
+                points: s
+                    .points
+                    .iter()
+                    .filter_map(|p| match described_color(&p.fill) {
+                        Ok(Some(color)) => Some(Ok(described::PointSpec::new(p.index, color))),
+                        Ok(None) => None,
+                        Err(error) => Some(Err(error)),
+                    })
+                    .collect::<Result<Vec<_>, ConvertError>>()?,
             });
         }
         let mut categories = c.categories.clone();
@@ -1103,6 +1119,7 @@ impl TryFrom<&Chart> for ChartSpec {
             x_axis: c.x_axis.clone(),
             y_axis: c.y_axis.clone(),
             data_label_position: c.data_label_position.map(|p| p.name().to_string()),
+            labels: described::LabelsSpec { number_format: c.labels.number_format.clone() },
         })
     }
 }
