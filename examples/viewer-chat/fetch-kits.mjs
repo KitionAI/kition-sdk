@@ -6,7 +6,7 @@
  *
  *   node examples/viewer-chat/fetch-kits.mjs [folder]
  *
- * KITION_KITS_SCOPE (default @kition) and KITION_KITS_VERSION (default 0.1.0) name the packages.
+ * KITION_KITS_SCOPE (default @kition) and KITION_KITS_VERSION (default 0.2.0) name the packages.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
@@ -16,7 +16,7 @@ import path from 'node:path'
 const KITS = ['doc', 'sheet', 'slide', 'pdf', 'note']
 const folder = path.resolve(process.argv[2] || process.env.KITION_KITS_DIR || 'kits')
 const scope = process.env.KITION_KITS_SCOPE || '@kition'
-const version = process.env.KITION_KITS_VERSION || '0.1.0'
+const version = process.env.KITION_KITS_VERSION || '0.2.0'
 
 mkdirSync(folder, { recursive: true })
 for (const kit of KITS) {

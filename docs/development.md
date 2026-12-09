@@ -103,4 +103,4 @@ pnpm test:editor:plan ../kition/public/kits/slide-ui
 Run the last command on the installed editor directory to check the assets that
 will serve agent calls. It launches Chromium and exercises the worker with that
 package’s Slide WASM. With no directory argument it checks the built SDK worker
-against the engine from `@kition/slide@0.1.0`.
+against the engine from `@kition/slide@0.2.0`.

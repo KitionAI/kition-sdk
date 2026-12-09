@@ -19,7 +19,7 @@ try {
     assets = path.join(shipped, 'assets')
     engine = path.join(shipped, 'engine')
   } else {
-    const archive = execFileSync('npm', ['pack', '@kition/slide@0.1.0', '--ignore-scripts', '--silent'], { cwd: tmp, encoding: 'utf8' }).trim()
+    const archive = execFileSync('npm', ['pack', '@kition/slide@0.2.0', '--ignore-scripts', '--silent'], { cwd: tmp, encoding: 'utf8' }).trim()
     execFileSync('tar', ['-xzf', archive, 'package/slide-ui/engine'], { cwd: tmp })
     engine = path.join(tmp, 'package/slide-ui/engine')
   }
