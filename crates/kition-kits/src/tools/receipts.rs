@@ -270,6 +270,7 @@ pub async fn add(kits: &KitManager, kit_name: &str, source: Source<'_>, before: 
                 Ok(found) => match found.get("changes").filter(|changes| changes.is_object()) {
                     Some(changes) if matches!(source, Source::Editor(_)) => {
                         let mut changes = changes.clone();
+                        moved_whole(&mut changes);
                         if let Source::Editor(document) = source {
                             let after = super::derived::editor_snapshot(kits, document).await;
                             super::derived::editor_changes(before.editor_model.as_ref(), after.as_ref(), &mut changes);
@@ -288,6 +289,7 @@ pub async fn add(kits: &KitManager, kit_name: &str, source: Source<'_>, before: 
                     Some(changes) => {
                         // The derived values the write changed.
                         let mut changes = changes.clone();
+                        moved_whole(&mut changes);
                         if let Source::Kit { kit_id, document_id } = source {
                             let described = source.described(kits).await;
                             super::derived::after_write(
@@ -377,6 +379,47 @@ pub(crate) fn summarized(set: &mut Value, described: Option<&Value>) {
             if values.is_empty() {
                 created.remove("values");
             }
+        }
+    }
+}
+
+/// An object a call deleted and created again under the same id (a paragraph cut and pasted
+/// elsewhere, which the kit stores as a new object with the old id) is one object moved: its
+/// `deleted` and `created` entries become one `moved` entry from where it was to where it is, and
+/// a `changed` entry for the values that differ. So the receipt and the premise guard see the move,
+/// never a deletion of what still exists.
+pub(crate) fn moved_whole(set: &mut Value) {
+    let ids = |list: &str, set: &Value| -> Vec<String> {
+        set[list].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect()
+    };
+    let created = ids("created", set);
+    let again: Vec<String> = ids("deleted", set).into_iter().filter(|id| created.contains(id)).collect();
+    for id in again {
+        let take = |set: &mut Value, list: &str| -> Option<Value> {
+            let items = set.get_mut(list)?.as_array_mut()?;
+            let at = items.iter().position(|item| item["id"] == id.as_str())?;
+            Some(items.remove(at))
+        };
+        let (Some(was), Some(now)) = (take(set, "deleted"), take(set, "created")) else { continue };
+        let ty = now.get("type").cloned().unwrap_or_else(|| was["type"].clone());
+        if let Some(moved) = set.get_mut("moved").and_then(Value::as_array_mut) {
+            moved.push(json!({ "id": id, "type": ty, "from": was.get("at").cloned().unwrap_or(Value::Null), "to": now.get("at").cloned().unwrap_or(Value::Null) }));
+        }
+        let before = was.get("$was").and_then(Value::as_object).cloned().unwrap_or_default();
+        let after = now.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut names: Vec<&String> = before.keys().chain(after.keys()).collect();
+        names.sort();
+        names.dedup();
+        let edits: Vec<Value> = names
+            .into_iter()
+            .filter(|name| before.get(*name) != after.get(*name) && !before.is_empty())
+            .map(|name| json!({ "field": name, "before": before.get(name).cloned().unwrap_or(Value::Null), "after": after.get(name).cloned().unwrap_or(Value::Null) }))
+            .collect();
+        if !edits.is_empty()
+            && let Some(changed) = set.get_mut("changed").and_then(Value::as_array_mut)
+        {
+            let fields: Vec<Value> = edits.iter().map(|edit| edit["field"].clone()).collect();
+            changed.push(json!({ "id": id, "type": ty, "fields": fields, "edits": edits }));
         }
     }
 }
@@ -1058,6 +1101,31 @@ mod tests {
             ])
         );
         assert_eq!(set["changed"][0]["fields"], json!(["name"]), "a change keeps the fields it changed");
+    }
+
+    /// A paragraph cut and pasted under its id is one moved object, with what changed in it.
+    #[test]
+    fn an_object_deleted_and_created_under_one_id_is_moved() {
+        let mut set = json!({
+            "created": [{ "id": "para:7", "type": "Paragraph", "fields": ["text"], "values": { "text": "Hello" }, "at": { "parent": "body", "field": "paragraphs", "index": 4 } }],
+            "changed": [],
+            "moved": [],
+            "deleted": [{ "id": "para:7", "type": "Paragraph", "fields": [], "at": { "parent": "body", "field": "paragraphs", "index": 1 }, "$was": { "text": "Hello" } }]
+        });
+        moved_whole(&mut set);
+        assert_eq!(
+            set["moved"],
+            json!([{ "id": "para:7", "type": "Paragraph", "from": { "parent": "body", "field": "paragraphs", "index": 1 }, "to": { "parent": "body", "field": "paragraphs", "index": 4 } }])
+        );
+        assert_eq!(
+            (set["created"].as_array().map(Vec::len), set["deleted"].as_array().map(Vec::len), set["changed"].as_array().map(Vec::len)),
+            (Some(0), Some(0), Some(0))
+        );
+        let mut other =
+            json!({ "created": [{ "id": "para:8", "type": "P" }], "changed": [], "moved": [], "deleted": [{ "id": "para:7", "type": "P" }] });
+        let kept = other.clone();
+        moved_whole(&mut other);
+        assert_eq!(other, kept, "different ids stay a deletion and a creation");
     }
 
     #[test]
