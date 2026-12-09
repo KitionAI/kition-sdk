@@ -348,7 +348,10 @@ fn number(p: &Value, key: &str) -> Result<Option<f64>> {
 }
 
 fn frame(v: &Value) -> Result<Xfrm> {
-    let f: Xfrm = serde_json::from_value(v.clone()).map_err(|e| DrawingError::invalid(format!("frame: {e}")))?;
+    let f: Xfrm = serde_json::from_value(v.clone()).map_err(|e| {
+        member_error::<Xfrm>("frame", v)
+            .unwrap_or_else(|| DrawingError::invalid(format!("frame is {{x, y, width, height}} in points, with rotation?, flipH?, flipV?: {e}")))
+    })?;
     check_frame(&f)?;
     Ok(f)
 }
@@ -541,11 +544,57 @@ fn geometry(v: &Value) -> Result<Geometry> {
     Ok(g)
 }
 
-/// What `text` is, for the error when it is neither.
-const TEXT_FORMS: &str = "`text` is a string (a line break starts a new paragraph), or the text object `drawing.describe` gives: \
-     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, color?}], align?, indentLeft?, indentRight?, indentFirstLine?, \
-     lineSpacing?, spaceBefore?, spaceAfter?, bullet?, level?}], verticalAlign?, insets?, wrap?, autofit?, warp?} \
+/// What `text` is, for the error when it is not: the text object, the one form every kit takes.
+const TEXT_FORMS: &str = "`text` is the text object `drawing.describe` gives: \
+     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, italic?, underline?, color?}], align?, indentLeft?, indentRight?, \
+     indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, level?}], verticalAlign?, insets?, wrap?, autofit?, warp?} \
      (without `paragraphs` it lays the text out and keeps the paragraphs)";
+
+/// What a member agents write most takes, in words, for an error that names the member.
+fn member_words(key: &str) -> Option<String> {
+    Some(match key {
+        "text" => "a string".into(),
+        "fontFamily" => "a font family's name, a string".into(),
+        "fontSize" => "a number of points, 1 to 4000".into(),
+        "bold" | "italic" | "wrap" | "flipH" | "flipV" => "true or false".into(),
+        "underline" => format!("one of the words {}", crate::stored::Underline::WORDS.join(", ")),
+        "color" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}".into(),
+        "align" => "one of auto, left, center, right, justify, distributed".into(),
+        "alignLast" => "one of left, center, right, justify".into(),
+        "justifyBy" => "one of space, character, kashida".into(),
+        "indentLeft" | "indentRight" | "indentFirstLine" => "a number of points (indentFirstLine below 0 hangs)".into(),
+        "lineSpacing" => crate::stored::SPACING_FORMS.into(),
+        "spaceBefore" | "spaceAfter" => crate::stored::GAP_FORMS.into(),
+        "bullet" => "{\"kind\": \"none\"}, {\"kind\": \"character\", \"character\": \"•\"} or {\"kind\": \"numbered\", \"scheme\": \"arabicPeriod\", \"startAt\"?: n}".into(),
+        "level" => "a whole number, 0 to 8".into(),
+        "runs" => "a list of runs, [{\"text\": \"...\"}]".into(),
+        "paragraphs" => "a list of paragraphs, [{\"runs\": [...]}]".into(),
+        "insets" => "four sides by name, {\"left\", \"top\", \"right\", \"bottom\"} in points".into(),
+        "verticalAlign" => "one of top, center, bottom".into(),
+        "autofit" => "{\"kind\": \"none\"}, {\"kind\": \"resize\"} or {\"kind\": \"shrink\", \"fontScale\"?, \"lineSpacingReduction\"?}".into(),
+        "x" | "y" | "width" | "height" => "a number of points".into(),
+        "rotation" => "a number of degrees".into(),
+        _ => return None,
+    })
+}
+
+/// The first member of `given` (an object at `at`) that `T` refuses read alone, named with what
+/// it is and what the member takes: `text.paragraphs[0].runs[1].underline is true: one of the
+/// words …`. `None` when every member reads alone (the refusal is about them together).
+fn member_error<T: serde::de::DeserializeOwned>(at: &str, given: &Value) -> Option<DrawingError> {
+    let members = given.as_object()?;
+    members.iter().find_map(|(key, value)| {
+        let alone = json!({ key.clone(): value.clone() });
+        let error = serde_json::from_value::<T>(alone).err().filter(|error| !error.to_string().starts_with("missing field"))?;
+        let unknown = error.to_string().contains("unknown field");
+        let takes = if unknown { format!("it has no member `{key}`") } else { member_words(key).unwrap_or_else(|| error.to_string()) };
+        Some(if unknown {
+            DrawingError::invalid(format!("`{at}` has `{key}`, which it does not take ({error})"))
+        } else {
+            DrawingError::invalid(format!("`{at}.{key}` is {value}: {takes}"))
+        })
+    })
+}
 
 /// The members of a text object (DR8).
 const TEXT_MEMBERS: [&str; 6] = ["paragraphs", "verticalAlign", "insets", "wrap", "autofit", "warp"];
@@ -565,11 +614,16 @@ fn paragraphs_error(paras: &Value, at: &str, e: &serde_json::Error) -> DrawingEr
                 } else {
                     ""
                 };
-                return DrawingError::invalid(format!("{at}[{i}].runs[{j}]: {e}{hint}"));
+                let place = format!("{at}[{i}].runs[{j}]");
+                return match member_error::<model::Run>(&place, run) {
+                    Some(named) => DrawingError::invalid(format!("{}{hint}", named.message)),
+                    None => DrawingError::invalid(format!("{place}: {e}{hint}")),
+                };
             }
         }
         if let Err(e) = serde_json::from_value::<model::Paragraph>(para.clone()) {
-            return DrawingError::invalid(format!("{at}[{i}]: {e}"));
+            let place = format!("{at}[{i}]");
+            return member_error::<model::Paragraph>(&place, para).unwrap_or_else(|| DrawingError::invalid(format!("{place}: {e}")));
         }
     }
     DrawingError::invalid(format!("{at}: {e}"))
@@ -586,12 +640,13 @@ fn text_object(p: &Value) -> Result<Option<TextBody>> {
             }
             let mut t = o.clone();
             t.remove("warp");
-            serde_json::from_value(Value::Object(t)).map(Some).map_err(|e| match o.get("paragraphs") {
-                Some(paras) => {
-                    let located = paragraphs_error(paras, "text.paragraphs", &e);
-                    if located.message.starts_with("text.paragraphs[") { located } else { DrawingError::invalid(format!("text: {e}; {TEXT_FORMS}")) }
+            let alone = Value::Object(t);
+            serde_json::from_value(alone.clone()).map(Some).map_err(|e| {
+                let located = o.get("paragraphs").map(|paras| paragraphs_error(paras, "text.paragraphs", &e));
+                match located {
+                    Some(located) if located.message.starts_with("text.paragraphs[") || located.message.starts_with("`text.paragraphs[") => located,
+                    _ => member_error::<TextBody>("text", &alone).unwrap_or_else(|| DrawingError::invalid(format!("text: {e}; {TEXT_FORMS}"))),
                 }
-                None => DrawingError::invalid(format!("text: {e}; {TEXT_FORMS}")),
             })
         }
         Some(_) => Err(DrawingError::invalid(TEXT_FORMS)),
@@ -760,6 +815,8 @@ fn insert(p: &Value) -> Result<DrawingObject> {
             spec.legend = Some(crate::chart::LegendPos::Right);
         }
         if given.as_object().is_some_and(|m| m.keys().any(|k| k != "kind")) {
+            let mut given = given;
+            crate::chart::new_chart_axes(&mut given, &start);
             crate::chart::ChartChange::parse(&given)?.apply(&mut spec)?;
         }
         o.chart = Some(spec);
@@ -824,6 +881,35 @@ mod tests {
             "invalid"
         );
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "fill": { "color": "nope" } })).unwrap_err().code, "invalid");
+    }
+
+    /// A chart is inserted as `drawing.describe` reads it: its axes with their `kind` and
+    /// `position`, renumbered for the new chart, and an axis without `majorGridlines` has none.
+    /// Insert, describe, insert the description, describe: the same.
+    #[test]
+    fn a_described_chart_inserts_as_it_was_described() {
+        let frame = json!({ "x": 0, "y": 0, "width": 300, "height": 200 });
+        let inserted = |chart: Value| -> Value {
+            let op = DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "frame": frame, "chart": chart }))
+                .unwrap_or_else(|error| panic!("{}", error.message));
+            let DrawingOp::Insert(o) = op else { panic!("an insert") };
+            serde_json::to_value(o.chart.unwrap_or_else(|| panic!("a chart"))).unwrap()
+        };
+        for kind in ["column", "bar", "scatter"] {
+            let first = inserted(json!({ "kind": kind, "categories": ["Q1", "Q2"], "series": [{ "name": "East", "values": [1, 2] }],
+                "axes": [{ "id": 1, "title": "Quarter", "majorGridlines": null }, { "id": 2, "title": "Sales", "majorGridlines": null }] }));
+            assert!(first["axes"].as_array().is_some_and(|axes| axes.iter().all(|axis| axis.get("majorGridlines").is_none())), "{first}");
+            let mut elsewhere = first.clone();
+            // The same description read from a chart whose axes a file numbered otherwise.
+            elsewhere["axes"][0]["id"] = json!(500);
+            elsewhere["axes"][1]["id"] = json!(501);
+            assert_eq!(inserted(first.clone()), first, "{kind}: the description inserts as it was described");
+            assert_eq!(inserted(elsewhere), first, "{kind}: by kind and position, whatever ids it had");
+        }
+        let mut chart = crate::chart::ChartSpec::sample(crate::chart::ChartKind::Column);
+        let change =
+            crate::chart::ChartChange::parse(&json!({ "axes": [{ "id": 1, "kind": "value" }] })).unwrap_or_else(|error| panic!("{}", error.message));
+        assert!(change.apply(&mut chart).is_err(), "axis 1 of a column chart is the category axis");
     }
 
     /// A paragraph is written in full through `drawing.text`, in the stored words: indents,
@@ -1019,7 +1105,7 @@ mod tests {
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.vertical_align, t.warp.unwrap().preset.as_str()), ("Kept", model::VerticalAlign::Center, "textWave1"));
         let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "verticalAlign": "middle" } })).unwrap_err();
-        assert!(e.message.starts_with("text: ") && e.message.contains("`text` is a string"), "{}", e.message);
+        assert!(e.message.starts_with("`text.verticalAlign` is \"middle\": ") && e.message.contains("one of top, center, bottom"), "{}", e.message);
     }
 
     /// `text` accepts the text object returned by `drawing.describe`.
@@ -1044,7 +1130,8 @@ mod tests {
         assert_eq!((t.text().as_str(), t.vertical_align), ("new", model::VerticalAlign::Center));
         for wrong in [json!({ "text": "Kition" }), json!(["Kition"]), json!(7)] {
             let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": wrong })).unwrap_err();
-            assert!(e.message.starts_with("`text` is a string") && e.message.contains("{paragraphs?: [{runs: [{text"), "{}", e.message);
+            assert!(e.message.starts_with("`text` is the text object") && e.message.contains("{paragraphs?: [{runs: [{text"), "{}", e.message);
+            assert!(!e.message.contains("string"), "no form a kit may refuse: {}", e.message);
         }
     }
 
@@ -1053,13 +1140,31 @@ mod tests {
     fn a_wrong_run_field_is_named() {
         let run = json!({ "runs": [{ "text": "Title", "fontFamily": { "fontSize": 48, "bold": true, "name": "Calibri" } }] });
         let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": { "paragraphs": [run] } })).unwrap_err();
-        assert!(e.message.starts_with("text.paragraphs[0].runs[0]: ") && e.message.contains("fields of the run itself"), "{}", e.message);
+        assert!(
+            e.message.starts_with("`text.paragraphs[0].runs[0].fontFamily` is ") && e.message.contains("fields of the run itself"),
+            "{}",
+            e.message
+        );
         let e = DrawingOp::parse(
             "drawing.text",
             &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] } }),
         )
         .unwrap_err();
-        assert!(e.message.starts_with("text.paragraphs[1].runs[0]: "), "{}", e.message);
+        assert!(e.message.starts_with("`text.paragraphs[1].runs[0].fontSize` is \"big\": a number of points"), "{}", e.message);
+        // A boolean underline names the member, what was given and the words it takes.
+        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a", "underline": true }] }] } }))
+            .unwrap_err();
+        assert!(
+            e.message.starts_with("`text.paragraphs[0].runs[0].underline` is true: one of the words ") && e.message.contains("double"),
+            "{}",
+            e.message
+        );
+        // An array of insets names the member and the one form, and offers no plain text.
+        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "insets": [1, 2, 3, 4], "paragraphs": [] } })).unwrap_err();
+        assert!(e.message.starts_with("`text.insets` is [1,2,3,4]: four sides by name") && !e.message.contains("string"), "{}", e.message);
+        let e =
+            DrawingOp::parse("drawing.transform", &json!({ "ids": ["a"], "frame": { "x": "left", "y": 0, "width": 1, "height": 1 } })).unwrap_err();
+        assert!(e.message.starts_with("`frame.x` is \"left\": a number of points"), "{}", e.message);
     }
 
     /// `drawing.insert` takes the text only as `text`: `paragraphs` is refused, naming `text`.
@@ -1067,7 +1172,11 @@ mod tests {
     fn insert_takes_paragraphs_only_in_text() {
         let e = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "paragraphs": [{ "runs": [{ "text": "a" }] }] })).unwrap_err();
         assert_eq!(e.code, "invalid");
-        assert!(e.message.starts_with("drawing.insert has no `paragraphs`: give the paragraphs in `text`; `text` is a string"), "{}", e.message);
+        assert!(
+            e.message.starts_with("drawing.insert has no `paragraphs`: give the paragraphs in `text`; `text` is the text object"),
+            "{}",
+            e.message
+        );
     }
 
     /// `drawing.text` takes the text only as `text` too, with the same refusal as `drawing.insert`.
@@ -1078,7 +1187,7 @@ mod tests {
         assert_eq!(e.code, "invalid");
         let insert = DrawingOp::parse("drawing.insert", &json!({ "paragraphs": given["paragraphs"] })).unwrap_err();
         assert_eq!(e.message, insert.message.replacen("drawing.insert", "drawing.text", 1));
-        assert!(e.message.starts_with("drawing.text has no `paragraphs`: give the paragraphs in `text`; `text` is a string"), "{}", e.message);
+        assert!(e.message.starts_with("drawing.text has no `paragraphs`: give the paragraphs in `text`; `text` is the text object"), "{}", e.message);
     }
 
     /// Every colour of the drawing commands is a colour object: a string is refused with the

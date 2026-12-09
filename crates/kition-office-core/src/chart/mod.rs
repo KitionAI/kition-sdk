@@ -579,10 +579,38 @@ pub struct AxisChange {
     pub title: Option<Option<String>>,
     /// `majorGridlines`: `{}` shows them, `null` hides them.
     pub gridlines: Option<bool>,
+    /// `kind` and `position` as `drawing.describe` writes them: read, so a description is written
+    /// back as it was read, and checked against the axis `id` names.
+    pub place: (Option<crate::stored::AxisKind>, Option<crate::stored::AxisPos>),
 }
 
 /// The members an axis change takes.
-const AXIS_MEMBERS: [&str; 8] = ["id", "min", "max", "major", "numberFormat", "hidden", "title", "majorGridlines"];
+const AXIS_MEMBERS: [&str; 10] = ["id", "kind", "position", "min", "max", "major", "numberFormat", "hidden", "title", "majorGridlines"];
+
+/// A new chart's `axes` as `drawing.describe` wrote them for another chart, made this chart's: an
+/// axis named by its `kind` and `position` takes the id of the main axis of that place (1 the
+/// category, or a scatter chart's X, axis; 2 the value axis), and one without `majorGridlines` has
+/// none, as it read. A described chart inserts as it was described, with no kit's help.
+pub fn new_chart_axes(given: &mut Value, kind: &ChartKind) {
+    let Some(axes) = given.get_mut("axes").and_then(Value::as_array_mut) else { return };
+    let (x, y) = main_axis_places(kind);
+    for axis in axes.iter_mut().filter_map(Value::as_object_mut) {
+        let read = |key: &str| axis.get(key).cloned();
+        let place = (
+            read("kind").and_then(|k| serde_json::from_value::<crate::stored::AxisKind>(k).ok()),
+            read("position").and_then(|p| serde_json::from_value::<crate::stored::AxisPos>(p).ok()),
+        );
+        let id = match place {
+            (Some(k), Some(p)) if (k, p) == x => Some(1),
+            (Some(k), Some(p)) if (k, p) == y => Some(2),
+            _ => None,
+        };
+        if let Some(id) = id {
+            axis.insert("id".into(), Value::from(id));
+        }
+        axis.entry("majorGridlines").or_insert(Value::Null);
+    }
+}
 
 /// What a change does to one series' look; `None` leaves a member as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -647,6 +675,25 @@ impl AxisChange {
             Some(Value::Object(o)) if o.is_empty() => Some(true),
             Some(_) => return Err(DrawingError::invalid("`majorGridlines` is {} (shown) or null (hidden)")),
         };
+        let word = |key: &str, words: &str| -> Result<Option<Value>, DrawingError> {
+            match p.get(key) {
+                None => Ok(None),
+                Some(v @ Value::String(_)) => Ok(Some(v.clone())),
+                Some(v) => Err(DrawingError::invalid(format!("an axis's `{key}` is {words}, as `drawing.describe` writes it, not {v}"))),
+            }
+        };
+        let kind = word("kind", "category, value or date")?
+            .map(|k| {
+                serde_json::from_value::<crate::stored::AxisKind>(k.clone())
+                    .map_err(|_| DrawingError::invalid(format!("an axis's `kind` is category, value or date, not {k}")))
+            })
+            .transpose()?;
+        let position = word("position", "bottom, left, top or right")?
+            .map(|w| {
+                serde_json::from_value::<crate::stored::AxisPos>(w.clone())
+                    .map_err(|_| DrawingError::invalid(format!("an axis's `position` is bottom, left, top or right, not {w}")))
+            })
+            .transpose()?;
         let number_format = match p.get("numberFormat") {
             None => None,
             Some(Value::Null) => Some(None),
@@ -667,6 +714,7 @@ impl AxisChange {
             major: number_or_null(p, "major", |n| n > 0.0)?,
             number_format,
             hidden,
+            place: (kind, position),
         };
         if let (Some(Some(min)), Some(Some(max))) = (a.min, a.max)
             && min >= max
@@ -1056,17 +1104,29 @@ impl ChartChange {
         }
         for a in self.axes.iter().flatten() {
             let id = |axis: &AxisSpec, default: u32| if axis.id == 0 { default } else { axis.id };
-            let axis = if !has_axes(&c.kind) {
+            let is_x = if !has_axes(&c.kind) {
                 None
             } else if a.id == id(&c.x_axis, 1) {
-                Some(&mut c.x_axis)
+                Some(true)
             } else if a.id == id(&c.y_axis, 2) {
-                Some(&mut c.y_axis)
+                Some(false)
             } else {
                 None
             };
-            let axis =
-                axis.ok_or_else(|| DrawingError::invalid(format!("the chart has no axis {}: `drawing.describe` gives its axes' ids", a.id)))?;
+            let is_x =
+                is_x.ok_or_else(|| DrawingError::invalid(format!("the chart has no axis {}: `drawing.describe` gives its axes' ids", a.id)))?;
+            let (x_place, y_place) = main_axis_places(&c.kind);
+            let place = if is_x { x_place } else { y_place };
+            if a.place.0.is_some_and(|kind| kind != place.0) || a.place.1.is_some_and(|position| position != place.1) {
+                let word = |value: Value| value.as_str().map(str::to_owned).unwrap_or_default();
+                return Err(DrawingError::invalid(format!(
+                    "axis {} is the {} axis on the {}, as `drawing.describe` gives it: its `kind` and `position` say another",
+                    a.id,
+                    word(serde_json::to_value(place.0).unwrap_or_default()),
+                    word(serde_json::to_value(place.1).unwrap_or_default())
+                )));
+            }
+            let axis = if is_x { &mut c.x_axis } else { &mut c.y_axis };
             a.apply(axis)?;
         }
         if let Some(p) = &self.label_position {
