@@ -20,7 +20,7 @@ What it adds:
   `.htm`, `.pdf`, `.docx`, `.xlsx`, `.pptx`, `.csv`, `.svg`, `.xls`) keeps DeepSeek Harness's
   preview; the kit is under **Open with** in the preview's toolbar ("Kition Note", "Kition Doc",
   ...), or first when you set it so (Settings, below). A type a kit only views (Sheet's `.csv`,
-  `.ods`, `.xls`; Vector's `.svg`, `.ai`, `.eps`; Design's `.fig`, `.sketch`; Layout's `.idml`)
+  `.ods`, `.xls`; Vector's `.ai`, `.eps`; Design's `.fig`, `.sketch`; Layout's `.idml`)
   opens read-only, marked so, whether or not the kit is installed yet. Saving is the editor's own
   (Cmd+S, its Save button). The tab's title shows `●` while it has unsaved edits and a Draft mark
   while an agent's draft waits (before the name, which a narrow tab cuts), and closing it with

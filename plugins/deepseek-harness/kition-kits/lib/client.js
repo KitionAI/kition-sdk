@@ -1139,7 +1139,7 @@ function liveWindowRect(viewport, conversation) {
 * - Extensions DeepSeek Harness previews itself (`.md`, `.docx`, `.xlsx`, `.pptx`, `.pdf`,
 *   `.html`, `.csv`, `.svg`) get the kit as a document preview under "Open with"; DeepSeek
 *   Harness's stays the default unless the person's setting says Kition.
-* - A kit's view-only formats (Vector's `.svg`, Sheet's `.csv`) open read-only.
+* - A kit's view-only formats (Sheet's `.csv`, Vector's `.ai`) open read-only.
 * - Each turn's kit tool calls are projected from the session's events (`kitionTurn`), and the
 *   turn's tail shows a card per file it changed: what changed, its state, Open, Review, and the
 *   person's own Merge and Discard. While an agent edits a file that is not open, a floating

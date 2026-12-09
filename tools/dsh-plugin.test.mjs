@@ -247,10 +247,10 @@ describe('the browser module', async () => {
       }
     }
     for (const [extension, kit] of edited) expect(table[extension], extension).toEqual({ kit, view: false })
-    // A format no kit edits opens read-only in the first kit that views it (Sheet's .csv, Vector's .svg).
+    // A format no kit edits opens read-only in the first kit that views it (Sheet's .csv, Vector's .ai).
     for (const [extension, kit] of viewed) if (!edited.has(extension)) expect(table[extension], extension).toEqual({ kit, view: true })
     expect(Object.keys(table).sort()).toEqual([...new Set([...edited.keys(), ...viewed.keys()])].sort())
-    expect(table).toMatchObject({ md: { kit: 'note' }, html: { kit: 'html', view: false }, htm: { kit: 'html' }, docx: { kit: 'doc' }, csv: { kit: 'sheet', view: true }, svg: { kit: 'vector', view: true }, ktable: { kit: 'table' } })
+    expect(table).toMatchObject({ md: { kit: 'note' }, html: { kit: 'html', view: false }, htm: { kit: 'html' }, docx: { kit: 'doc' }, csv: { kit: 'sheet', view: true }, svg: { kit: 'vector', view: false }, ktable: { kit: 'table' } })
     expect(new Set(Object.values(table).map((entry) => entry.kit))).toEqual(new Set(PUBLISHED_KITS))
   })
 })

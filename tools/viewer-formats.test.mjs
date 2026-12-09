@@ -17,6 +17,6 @@ describe('the table of files the viewer opens (docs/sdk/viewer.md)', () => {
     const published = JSON.parse(fs.readFileSync(path.join(root, 'published-kits.json'), 'utf8'))
     const listed = [...table.matchAll(/^\| `kit\.([a-z]+)` \|/gm)].map((match) => match[1])
     expect(listed.sort()).toEqual([...published].sort())
-    expect(table).toContain('| `kit.sheet` | `.xlsx`, `.xlsm` | `.xltx`, `.xltm`, `.xls`, `.xlt`, `.et`, `.ett`, `.xlsb`, `.ods`, `.csv` |')
+    expect(table).toContain('| `kit.sheet` | `.ksheet`, `.xlsx`, `.xlsm` | `.xltx`, `.xltm`, `.xls`, `.xlt`, `.et`, `.ett`, `.xlsb`, `.ods`, `.csv` |')
   })
 })
