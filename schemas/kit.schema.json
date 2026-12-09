@@ -619,7 +619,7 @@
           "type": "object",
           "propertyNames": { "pattern": "^(kdm|office)(\\.[A-Z][A-Za-z0-9]*)+$" },
           "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" } },
-          "description": "Kition platform (K21): the variants of shared value types the kit's commands take and its files keep, for example `{\"kdm.Color\": [\"rgb\", \"theme\"]}`: what `<prefix>_commands` shows of each type it lists. A type not named here shows the variants of its canonical example."
+          "description": "Kition platform (K21): the variants of shared value types the kit's commands take and its files keep, for example `{\"kdm.Color\": [\"rgb\", \"theme\"]}`: what `<prefix>_commands` shows of each type it lists. A type not named here shows the variants of its canonical example. `office.TextBody` names the forms a text parameter takes: `object` (the text object) and `string` (plain text); without `string` the commands answer the text object only."
         },
         "export": {
           "type": "object",

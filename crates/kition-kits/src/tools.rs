@@ -3240,7 +3240,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
                 command
             })
             .collect();
-        let (found, used) = with_shared_types(found);
+        let (found, used) = with_shared_types(found, kit);
         let mut answer = match page {
             Some(page) => paged_commands(found, page, detail),
             None => listed_commands_with(&query, found, detail),
@@ -3271,7 +3271,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
-    let (found, used) = with_shared_types(found);
+    let (found, used) = with_shared_types(found, kit);
     if let Some(page) = page {
         let mut answer = paged_commands(found, page, detail);
         add_types(&mut answer, kit, &used);
@@ -3288,13 +3288,18 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
 
 /// The commands with the shared values of their parameters typed ([`shared::typed`]), and the
 /// types each command's parameters reference, by command id.
-fn with_shared_types(found: Vec<Value>) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+    let text_forms = kit.agent.values.iter().find(|(name, _)| *name == "office.TextBody").map(|(_, forms)| *forms);
+    let plain_text = shared::takes_plain_text(text_forms);
     let mut used = std::collections::HashMap::new();
     let found = found
         .into_iter()
         .map(|mut command| {
             if command["params"].is_object() {
-                let (params, names) = shared::typed(&command["params"]);
+                let (mut params, names) = shared::typed(&command["params"]);
+                if !plain_text {
+                    shared::without_plain_text(&mut params);
+                }
                 command["params"] = params;
                 if !names.is_empty() {
                     used.insert(command["id"].as_str().unwrap_or_default().to_owned(), names);
@@ -4436,7 +4441,7 @@ mod tests {
                 entry
             })
             .collect();
-        with_shared_types(found)
+        with_shared_types(found, kit("kit.slide"))
     }
 
     /// What a search answers stays small enough to read on every later request: 12 commands in the
@@ -4492,6 +4497,29 @@ mod tests {
         assert_eq!(full.output["commands"].as_array().map(Vec::len), Some(1), "the command alone");
         assert!(size <= 12_000, "drawing.insert in full answers {size} characters");
         assert_eq!(full.output["commands"][0]["params"]["properties"]["fill"]["$ref"], "#/types/office.Fill");
+    }
+
+    /// A kit's manifest says which forms of a shared value its commands take (`agent.values`): a
+    /// kit that takes the text object only lists `text?: office.TextBody`, and its colours in the
+    /// variants it names.
+    #[test]
+    fn a_kits_declared_values_narrow_what_its_commands_answer() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/slide.json");
+        let mut manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        manifest["agent"]["values"] = json!({ "office.TextBody": ["object"], "kdm.Color": ["rgb", "theme"] });
+        let declared = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(declared.agent.values.len(), 2);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let insert =
+            catalogue["commands"].as_array().into_iter().flatten().find(|command| command["id"] == "drawing.insert").cloned().unwrap_or_default();
+        let (typed, used) = with_shared_types(vec![insert.clone()], declared);
+        let mut answer = listed_commands_with("drawing", typed, false);
+        add_types(&mut answer, declared, &used);
+        let line = answer.output["commands"][0]["params"].as_str().unwrap_or_default();
+        assert!(line.contains("text?: office.TextBody,") && !line.contains("plain text only"), "{line}");
+        let (plain, _) = with_shared_types(vec![insert], kit("kit.slide"));
+        assert!(plain[0]["params"]["properties"]["text"]["anyOf"].is_array(), "a kit that declares nothing keeps both forms");
     }
 
     /// A type shows the variants the kit declares it takes (`agent.values`), else those of its

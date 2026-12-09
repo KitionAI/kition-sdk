@@ -489,6 +489,36 @@ pub(crate) fn typed(params: &Value) -> (Value, BTreeSet<String>) {
     (schema, used)
 }
 
+/// The kit's declaration that its text parameters take the text object only
+/// (`agent.values: {"office.TextBody": ["object"]}`, no `"string"`): a text parameter typed as
+/// `office.TextBody` or a plain string ([`typed`]) is the text object alone.
+pub(crate) fn takes_plain_text(declared: Option<&[&str]>) -> bool {
+    declared.is_none_or(|forms| forms.contains(&"string"))
+}
+
+/// `schema` with every text parameter that takes `office.TextBody` or a plain string narrowed to
+/// the text object, for a kit that takes no plain string ([`takes_plain_text`]).
+pub(crate) fn without_plain_text(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            let plain = |branch: &Value| branch.get("description").and_then(Value::as_str) == Some("plain text only");
+            let narrowed = fields.get("anyOf").and_then(Value::as_array).and_then(|branches| match branches.as_slice() {
+                [object, string] if plain(string) && object.get("$ref").is_some() => Some(object.clone()),
+                _ => None,
+            });
+            if let Some(object) = narrowed {
+                fields.remove("anyOf");
+                if let Some(reference) = object.get("$ref") {
+                    fields.insert("$ref".into(), reference.clone());
+                }
+            }
+            fields.values_mut().for_each(without_plain_text);
+        }
+        Value::Array(items) => items.iter_mut().for_each(without_plain_text),
+        _ => {}
+    }
+}
+
 /// Types each property of an object schema that names a shared value, and looks inside the
 /// others (their members, their items, their branches).
 fn walk(schema: &mut Value) {
@@ -743,6 +773,18 @@ mod tests {
         }
         assert!(before.iter().any(|at| at == "drawing.insert.fill"), "the kit leaves them untyped: {before:?}");
         assert!(after.is_empty(), "shared values left untyped: {after:?}");
+    }
+
+    /// A kit that takes the text object only says so (`agent.values: {"office.TextBody":
+    /// ["object"]}`), and its `text` parameters are the text object alone.
+    #[test]
+    fn a_kit_that_takes_no_plain_text_has_text_parameters_of_the_text_object_only() {
+        let (mut schema, _) = typed(&drawing_insert());
+        assert!(takes_plain_text(None) && takes_plain_text(Some(&["object", "string"])) && !takes_plain_text(Some(&["object"])));
+        without_plain_text(&mut schema);
+        assert_eq!(schema["properties"]["text"]["$ref"], "#/types/office.TextBody", "{}", schema["properties"]["text"]);
+        assert!(schema["properties"]["text"].get("anyOf").is_none());
+        assert!(schema["properties"]["text"]["description"].is_string(), "the kit's description stays");
     }
 
     #[test]
