@@ -113,6 +113,10 @@ pub struct KitAgent {
     /// (`agent.values`, for example `{"kdm.Color": ["rgb", "theme"]}`): what `<prefix>_commands`
     /// shows of each type; a type the kit names none of shows its canonical example's.
     pub values: &'static [(&'static str, &'static [&'static str])],
+    /// The commands that are a person's, the editor's (`agent.editorOnly`): each with what an
+    /// agent uses instead. Kition's tools never list them to an agent and refuse a run or batch
+    /// step that names one, saying what to use; the kit and the tools' own reads still run them.
+    pub editor_only: &'static [(&'static str, &'static str)],
 }
 
 /// How `<prefix>_export` writes a new file through the kit's engine (`kit.json` `agent.export`).
@@ -316,6 +320,22 @@ impl KitDefinition {
             }
             Some(_) => return Err(format!("{id}: `agent.values` maps a shared value type to the variants the kit takes of it")),
         };
+        let editor_only = match agent.get("editorOnly") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Object(commands)) => {
+                let mut out = Vec::new();
+                for (command, instead) in commands {
+                    let Some(instead) = instead.as_str().filter(|instead| !instead.trim().is_empty() && !command.is_empty()) else {
+                        return Err(format!(
+                            "{id}: `agent.editorOnly.{command}` says what an agent uses instead (`\"drawing.insert {{kind: \\\"shape\\\", frame}}\"`)"
+                        ));
+                    };
+                    out.push((leak(command.clone()), leak(instead.to_owned())));
+                }
+                out
+            }
+            Some(_) => return Err(format!("{id}: `agent.editorOnly` maps each command that is a person's to what an agent uses instead")),
+        };
         let definition = Self {
             id: leak(id),
             name: leak(name),
@@ -350,6 +370,7 @@ impl KitDefinition {
                 parts,
                 export,
                 values: leak_all(values),
+                editor_only: leak_all(editor_only),
             },
         };
         Ok(Box::leak(Box::new(definition)))

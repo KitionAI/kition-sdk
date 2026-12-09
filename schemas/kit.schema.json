@@ -615,6 +615,12 @@
           "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "description": "Kition platform (K21): the kit's part nouns, for example `[\"sequence\"]`: the members a `<prefix>_run`'s `target` and a step's `at.part` take, each naming a part by the id the kit's inspect lists, passed unchanged to `context.set` (Kit Process Protocol section 7a). Without it a part is `slide`, `page`, `slideId` or `pageId`."
         },
+        "editorOnly": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*$" },
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "description": "Kition platform (K21): the commands that are a person's (the editor's), each with what an agent uses instead, for example `{\"shape.insert\": \"drawing.insert {kind: \\\"shape\\\", frame}\"}`. `<prefix>_commands` never lists them to an agent, and a `<prefix>_run` step or `<prefix>_batch` command operation that names one is refused (`unknown-command`) with that text, in a headless session and in the open editor alike. The kit and Kition's own tools still run them (`file.inspect`, a render or export command). `exclude` keeps a command from the agent with no replacement."
+        },
         "values": {
           "type": "object",
           "propertyNames": { "pattern": "^(kdm|office)(\\.[A-Z][A-Za-z0-9]*)+$" },

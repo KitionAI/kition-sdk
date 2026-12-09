@@ -1625,6 +1625,9 @@ pub async fn call_as(kits: &KitManager, name: &str, input: &Value, options: Call
 
 async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    if let Err(refused) = refuse_editor_only(kit, action, input) {
+        return Some(Err(refused));
+    }
     // The call a model meant that filled in every optional parameter (`basis: ""`, every kit's
     // `target` members): `given.rs`.
     let input = &given::arguments(kits, kit, input).await;
@@ -3291,6 +3294,8 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
 fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
     let text_forms = kit.agent.values.iter().find(|(name, _)| *name == "office.TextBody").map(|(_, forms)| *forms);
     let plain_text = shared::takes_plain_text(text_forms);
+    // A person's commands are never listed to an agent (`agent.editorOnly`).
+    let found: Vec<Value> = found.into_iter().filter(|command| command["id"].as_str().is_none_or(|id| editor_only(kit, id).is_none())).collect();
     let mut used = std::collections::HashMap::new();
     let found = found
         .into_iter()
@@ -4028,6 +4033,42 @@ fn refuse_files(
     Ok(())
 }
 
+/// What an agent uses instead of `command`, when the kit declares `command` a person's, the
+/// editor's (`agent.editorOnly`).
+pub(crate) fn editor_only(kit: &KitDefinition, command: &str) -> Option<&'static str> {
+    kit.agent.editor_only.iter().find(|(id, _)| *id == command).map(|(_, instead)| *instead)
+}
+
+/// Refuses a run step or a batch `command` operation that names a command the kit keeps for a
+/// person (`agent.editorOnly`): `unknown-command` at the step, saying what an agent uses
+/// instead, before anything runs. The kit and Kition's tools still run the command themselves.
+fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    if kit.agent.editor_only.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<&str> = match action {
+        Action::Run => input["steps"].as_array().into_iter().flatten().map(|step| step["command"].as_str().unwrap_or_default()).collect(),
+        Action::Batch => input["ops"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|op| if op["op"] == "command" { op["id"].as_str().unwrap_or_default() } else { "" })
+            .collect(),
+        _ => return Ok(()),
+    };
+    for (index, command) in named.iter().enumerate() {
+        if let Some(instead) = editor_only(kit, command) {
+            let what = if action == Action::Run { "step" } else { "op" };
+            return Err(KitToolError::new(
+                ErrorCode::UnknownCommand,
+                format!("{what} {index}: `{command}` is the editor's, not an agent's command: use {instead}. Nothing was run."),
+            )
+            .at(Some(index)));
+        }
+    }
+    Ok(())
+}
+
 /// A run that names its steps (`as`) on a document open in its editor: the editor runs every step
 /// in one request, so the server cannot put an earlier step's id into a later one. Refused, never
 /// run with `$name` left in.
@@ -4497,6 +4538,39 @@ mod tests {
         assert_eq!(full.output["commands"].as_array().map(Vec::len), Some(1), "the command alone");
         assert!(size <= 12_000, "drawing.insert in full answers {size} characters");
         assert_eq!(full.output["commands"][0]["params"]["properties"]["fill"]["$ref"], "#/types/office.Fill");
+    }
+
+    /// A command the kit declares a person's (`agent.editorOnly`) is never listed to an agent, and
+    /// a run step or batch operation that names it is refused before anything runs, saying what an
+    /// agent uses instead; other commands and other tools are untouched.
+    #[test]
+    fn a_persons_command_is_neither_listed_nor_run_for_an_agent() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/slide.json");
+        let mut manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        manifest["agent"]["editorOnly"] = json!({ "shape.insert": "drawing.insert {kind: \"shape\", frame}", "file.inspect": "slide_inspect" });
+        let slide = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(slide, "file.inspect"), Some("slide_inspect"));
+        let commands = vec![
+            json!({ "id": "shape.insert", "params": {} }),
+            json!({ "id": "drawing.insert", "params": {} }),
+            json!({ "id": "file.inspect", "params": {} }),
+        ];
+        let (listed, _) = with_shared_types(commands, slide);
+        assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("drawing.insert")]);
+        let run = json!({ "steps": [{ "command": "drawing.insert" }, { "command": "shape.insert", "params": {} }] });
+        let refused = refuse_editor_only(slide, Action::Run, &run).err().unwrap_or_else(|| panic!("refused"));
+        assert_eq!((refused.code, refused.index), (ErrorCode::UnknownCommand, Some(1)));
+        assert!(
+            refused.message.contains("`shape.insert` is the editor's") && refused.message.contains("drawing.insert {kind"),
+            "{}",
+            refused.message
+        );
+        let batch = json!({ "ops": [{ "op": "set", "target": "x" }, { "op": "command", "id": "file.inspect" }] });
+        assert_eq!(refuse_editor_only(slide, Action::Batch, &batch).err().map(|error| error.index), Some(Some(1)));
+        assert!(refuse_editor_only(slide, Action::Inspect, &json!({})).is_ok());
+        assert!(refuse_editor_only(slide, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
+        let bad = json!({ "agent": { "prefix": "x", "editorOnly": { "a.b": "" } } });
+        assert!(KitDefinition::from_manifest(&json!({ "id": "kit.x", "name": "X", "formats": [], "agent": bad["agent"] })).is_err());
     }
 
     /// A kit's manifest says which forms of a shared value its commands take (`agent.values`): a
