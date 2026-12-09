@@ -237,7 +237,9 @@ console.log(JSON.stringify({ replica: typeof kdm.Replica?.load, parseSchema: typ
   }
   const embed = await bundle('page-embed', `import { KitionEmbed } from '${SDK}/embed'\nwindow.KitionEmbed = KitionEmbed\n`)
   const embedText = embed.map(({ text }) => text).join('\n')
-  const editorMarkers = ['kitEngine.worker', '@kition/tessera', 'react.production', 'react-dom', '__SECRET_INTERNALS', 'useSyncExternalStore', 'ribbon']
+  // The ribbon is named by its class and attribute: the kit schemas a page does bundle may use the plain word
+  // (Vector's `ribbon3d` path effect, a description in Scene).
+  const editorMarkers = ['kitEngine.worker', '@kition/tessera', 'react.production', 'react-dom', '__SECRET_INTERNALS', 'useSyncExternalStore', 'kui-ribbon', 'data-ribbon-group']
   const present = editorMarkers.filter((marker) => embedText.includes(marker))
   assert.deepEqual(present, [], 'a page importing only /embed bundles nothing of the editor')
   const first = embed.reduce((smallest, file) => (file.text.includes('window.KitionEmbed') ? file : smallest), embed[0])
