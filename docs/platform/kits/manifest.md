@@ -271,8 +271,10 @@ Requirements:
   preview draws is the render command's own (below): a part noun is a view
   member only if the render command's `target` declares it too.
 
-  `agent.partIds: true` names a part by its id alone, as the kit's inspect
-  lists it, `<type>:<identity>` (`slide:257`, `page:p12`, `sheet:2`): a run's
+  `agent.partIds: "<type>"` (`"slide"`, `"page"`, `"sheet"`) names a part by its
+  id alone, as the kit's inspect lists it, `<type>:<identity>` (`slide:257`,
+  `page:p12`); a kit without `context.set` keeps no current part, and a part
+  named in a call is refused, the kit naming it in each command. A run's
   `target`, a step's `at.part` and an inspect's `target` are `{"id": "slide:257"}`,
   passed to `context.set` as the step's `part` unchanged, and `slide`, `page`,
   `sheet`, `slideId` and `pageId` are `invalid-params` for an agent, saying the

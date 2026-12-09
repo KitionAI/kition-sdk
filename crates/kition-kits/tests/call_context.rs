@@ -50,7 +50,7 @@ fn kit_with_parts(name: &str, headless: bool, parts: Option<&[&str]>) -> &'stati
         "agent": { "prefix": name, "tools": "document" }
     });
     if parts == Some(&["id"][..]) {
-        manifest["agent"]["partIds"] = json!(true);
+        manifest["agent"]["partIds"] = json!("slide");
     } else if let Some(parts) = parts {
         manifest["agent"]["parts"] = json!(parts);
     }
@@ -207,7 +207,23 @@ async fn a_kit_that_names_parts_by_id_inspects_and_runs_one_part_by_it() {
     assert_eq!(ran["saved"], true, "{ran}");
     assert_eq!(f.read(), "a1|a2\nb1|b2|B3", "the slide named by its id changed");
     let refused = f.refused("run", json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "x")] })).await;
-    says(&refused, &["slide:257"]);
+    says(&refused, &["slide:<id>"]);
+    f.shutdown().await;
+}
+
+/// A kit that names its parts by id and keeps no current part (no `context.set`): an inspect or a
+/// run that names a part is refused in one sentence saying the kit names it in each command.
+#[tokio::test]
+async fn a_kit_without_a_current_part_refuses_a_target_id() {
+    let Some(f) = Fixture::declaring("partless", SLIDES_WITHOUT_HOOKS, Some(&["id"])).await else { return };
+    for (tool, input) in
+        [("inspect", json!({ "target": { "id": "slide:101" } })), ("run", json!({ "target": { "id": "slide:101" }, "steps": [set_text("s1", "x")] }))]
+    {
+        let refused = f.refused(tool, input).await;
+        assert_eq!(refused["error"]["code"], "unsupported", "{tool}: {refused}");
+        says(&refused, &["keeps no current slide", "each command's own parameter", "slide:<id>"]);
+    }
+    assert_eq!(f.read(), DECK, "nothing ran");
     f.shutdown().await;
 }
 

@@ -620,8 +620,9 @@
           "description": "Kition platform (K21): the kit's part nouns, for example `[\"sequence\"]`: the members a `<prefix>_run`'s `target` and a step's `at.part` take, each naming a part by the id the kit's inspect lists, passed unchanged to `context.set` (Kit Process Protocol section 7a). Without it a part is `slide`, `page`, `slideId` or `pageId`."
         },
         "partIds": {
-          "type": "boolean",
-          "description": "Kition platform: the kit names a part by its id alone, as its inspect lists it (`slide:257`, `page:p12`, `sheet:2`): a run's `target` and a step's `at.part` are `{\"id\": \"<type>:<identity>\"}`, passed to `context.set` as `part`, and the positional forms (`slide`, `page`, `sheet`, `slideId`, `pageId`) are refused for agents. Not with `parts`. Default false."
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "description": "Kition platform: the kit names a part by its id alone, and this is its part type, the word its part ids start with (`\"page\"` for `page:p3`): a run's `target` and a step's `at.part` are `{\"id\": \"<type>:<identity>\"}`, passed to `context.set` as `part`, and the positional forms (`slide`, `page`, `sheet`, `slideId`, `pageId`) are refused for agents. A kit without `context.set` keeps no current part: a part named there is refused, the kit naming it in each command's own parameter. Not with `parts`."
         },
         "on": {
           "enum": ["ids", "ranges"],

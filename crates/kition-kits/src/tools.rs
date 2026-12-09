@@ -291,12 +291,15 @@ pub(crate) fn draft_property() -> Value {
 /// What a run's `target` and a step's `at.part` take: one of the kit's declared part nouns
 /// (`agent.parts`), each a part's id as the inspect tool lists it, or else a slide or page.
 fn part_schema(kit: &KitDefinition) -> Value {
-    let properties = match kit.agent.parts {
-        Some(crate::definitions::PART_ID) => json!({ "id": {
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
+        let properties = json!({ "id": {
             "type": "string",
-            "pattern": "^[a-z][A-Za-z0-9]*:.+$",
-            "description": "A part by its id as the inspect tool lists it (`slide:257`, `page:p12`, `sheet:2`): it names the same part after parts are added, deleted or moved."
-        } }),
+            "pattern": format!("^{ty}:.+$"),
+            "description": format!("A part by its id as the inspect tool lists it (`{ty}:<id>`): it names the same part after parts are added, deleted or moved.")
+        } });
+        return json!({ "type": "object", "properties": properties, "additionalProperties": false, "minProperties": 1, "maxProperties": 1 });
+    }
+    let properties = match kit.agent.parts {
         Some(nouns) => Value::Object(
             nouns
                 .iter()
@@ -328,8 +331,13 @@ fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str) -> Value {
 /// A run's `target` ([`part_schema`]), described.
 fn run_target_schema(kit: &KitDefinition) -> Value {
     let mut schema = part_schema(kit);
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
+        schema["description"] = json!(format!(
+            "The part the steps act on, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call."
+        ));
+        return schema;
+    }
     schema["description"] = json!(match kit.agent.parts {
-        Some(crate::definitions::PART_ID) => "The part the steps act on, by its id as the inspect tool lists it: {\"id\": \"slide:257\"}. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call.".to_owned(),
         Some(nouns) => format!(
             "The part the steps act on: {}, by the id the inspect tool lists. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call.",
             nouns.iter().map(|noun| format!("{{\"{noun}\": id}}")).collect::<Vec<_>>().join(" or ")
@@ -789,11 +797,11 @@ fn check_target_part(input: &Value, parts: Option<&[&str]>) -> Result<(), KitToo
     let Some(target) = input.get("target") else {
         return Ok(());
     };
-    if parts == Some(crate::definitions::PART_ID)
+    if let Some(ty) = crate::definitions::part_id_type(parts)
         && let Some(place) = ["slide", "page", "slideId", "pageId", "sheet"].into_iter().find(|key| target.get(*key).is_some())
     {
         return Err(KitToolError::invalid(format!(
-            "`target` has `{place}`: this kit names a part by its id alone, `{{\"id\": \"slide:257\"}}` as the inspect tool lists it, never by its place"
+            "`target` has `{place}`: this kit names a part by its id alone, `{{\"id\": \"{ty}:<id>\"}}` as the inspect tool lists it, never by its place"
         )));
     }
     if let Some(nouns) = parts {
@@ -3123,6 +3131,13 @@ async fn inspect_view(
     let goes = target_part(kit, input).is_some() || target_part_id(kit, input).is_some() || declared.is_some();
     let saved = if goes { context::save(kits, view.kit_id, &view.document_id).await? } else { context::Saved::Unsupported };
     let (kit_id, document_id) = (view.kit_id, view.document_id.clone());
+    // A kit that names its parts by id but keeps no current part names the part in each command.
+    if let (Some(_), Some(ty)) = (&declared, crate::definitions::part_id_type(kit.agent.parts))
+        && !saved.hooks()
+    {
+        let _ = context::restore(kits, kit_id, &document_id, &saved).await;
+        return Err(KitToolError::new(ErrorCode::Unsupported, context::no_current_part(ty)));
+    }
     if let Some(part) = declared
         && saved.hooks()
     {
@@ -3208,7 +3223,7 @@ async fn inspect_part(
     }
     // A kit that names parts by id alone (`agent.partIds`): the inspect went to the part through
     // `context.set`; its objects are the kit's part listing there, named for coming back by that id.
-    if kit.agent.parts == Some(crate::definitions::PART_ID)
+    if crate::definitions::part_id_type(kit.agent.parts).is_some()
         && let Some(id) = input.pointer("/target/id").and_then(Value::as_str)
         && let Some(objects) = part_command(kits, &view, ["slide.inspect", "page.inspect"], Map::new(), &format!("part `{id}`: "))
             .await?

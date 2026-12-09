@@ -611,6 +611,14 @@ fn either(names: &[&str]) -> String {
 /// number or a string), which goes to the kit unchanged; a kit that declares none takes `slide`,
 /// `page`, `slideId` or `pageId`, a slide or page counted from 1 or a part's id. `at` names it in
 /// messages.
+/// What a kit that names its parts by id but keeps no current part (no `context.set`) answers a
+/// call that names a part as its `target`, `at.part` or inspect `target`.
+pub(crate) fn no_current_part(ty: &str) -> String {
+    format!(
+        "this kit keeps no current {ty}: it names the {ty} in each command's own parameter, so leave `target.id` and `at.part` out and give the {ty}'s id (`{ty}:<id>`) to the command; nothing was run."
+    )
+}
+
 /// Whether `id` is a typed id, `<type>:<identity>` (`slide:257`): a lower camel case type, a
 /// colon, and a non-empty identity.
 pub(crate) fn is_typed_id(id: &str) -> bool {
@@ -632,22 +640,21 @@ pub(crate) fn check_part(part: &Value, at: &str, parts: Option<&[&str]>) -> Resu
             ),
         }));
     };
-    let by_id = parts == Some(crate::definitions::PART_ID);
+    let by_id = crate::definitions::part_id_type(parts);
+    let example = by_id.map(|ty| format!("{{\"id\": \"{ty}:<id>\"}}")).unwrap_or_default();
     for (key, value) in fields {
-        if by_id && key != "id" {
+        if by_id.is_some() && key != "id" {
             return Err(KitToolError::invalid(format!(
-                "`{at}` has `{key}`: this kit names a part by its id alone, `{{\"id\": \"slide:257\"}}` as the inspect tool lists it, never by its place"
+                "`{at}` has `{key}`: this kit names a part by its id alone, `{example}` as the inspect tool lists it, never by its place"
             )));
         }
         if !accepted.contains(&key.as_str()) {
             return Err(KitToolError::invalid(format!("`{at}` has `{key}`, which names no part of this kit: a part is {}", either(accepted))));
         }
         match key.as_str() {
-            "id" if by_id => {
+            "id" if by_id.is_some() => {
                 if !value.as_str().is_some_and(is_typed_id) {
-                    return Err(KitToolError::invalid(format!(
-                        "`{at}.id` is {value}: a part's id as the inspect tool lists it, `<type>:<identity>` (`slide:257`, `page:p12`, `sheet:2`)"
-                    )));
+                    return Err(KitToolError::invalid(format!("`{at}.id` is {value}: a part's id as the inspect tool lists it, `{example}`")));
                 }
             }
             // A declared noun carries the part's id as the kit lists it, even `slide` or `page`.
@@ -1083,6 +1090,8 @@ fn plan_step(
     if let Some(part) = part {
         if hooks {
             set.insert("part".into(), part);
+        } else if let Some(ty) = crate::definitions::part_id_type(parts) {
+            return Err(KitToolError::new(ErrorCode::Unsupported, no_current_part(ty)));
         } else if parts.is_some() {
             // A declared part noun has no command to go to it: only `context.set` reaches it.
             return Err(KitToolError::new(
@@ -1399,11 +1408,11 @@ mod tests {
     /// (`{slide: 3}`), a bare number or an id without its type is refused, saying the one form.
     #[test]
     fn a_kit_that_names_parts_by_id_takes_the_id_alone() {
-        let by_id = Some(crate::definitions::PART_ID);
+        let by_id: Option<&[&str]> = Some(&["id", "slide"]);
         assert!(check_part(&json!({ "id": "slide:257" }), "target", by_id).is_ok());
         for refused in [json!({ "slide": 3 }), json!({ "slideId": 257 }), json!({ "id": 257 }), json!({ "id": "257" }), json!({ "id": "slide:" })] {
             let error = check_part(&refused, "target", by_id).err().unwrap_or_else(|| panic!("{refused} refused"));
-            assert!(error.message.contains("slide:257"), "{refused}: {}", error.message);
+            assert!(error.message.contains("slide:<id>"), "{refused}: {}", error.message);
         }
         let planned = plan(&[json!({ "command": "text.append", "at": { "part": { "id": "page:p12" } } })], None, &acts(), true, by_id)
             .unwrap_or_else(|error| panic!("{}", error.message));

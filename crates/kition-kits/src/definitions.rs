@@ -171,9 +171,14 @@ fn extension_list(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The one part member of a kit that names its parts by id alone (`agent.partIds`): `{"id":
-/// "slide:257"}`.
-pub const PART_ID: &[&str] = &["id"];
+/// The part type of a kit that names its parts by id alone (`agent.partIds: "<type>"`), from its
+/// part members (`["id", "<type>"]`): the one member a part is named by is `id`.
+pub fn part_id_type<'a>(parts: Option<&[&'a str]>) -> Option<&'a str> {
+    match parts {
+        Some(["id", ty]) => Some(ty),
+        _ => None,
+    }
+}
 
 /// The model-facing files of a kit (KHP K17), at their paths beside its `kit.json`.
 pub const GUIDE_FILE: &str = "agent/guide.md";
@@ -300,13 +305,21 @@ impl KitDefinition {
             Some(_) => return Err(format!("{id}: `agent.parts` is a list of the kit's part nouns")),
         };
         // `agent.partIds`: a part is named by its id alone (`{"id": "slide:257"}`), never by a place.
+        // `agent.partIds: "<type>"`: a part is named by its id alone, `<type>:<identity>`
+        // (`{"id": "page:p3"}`), never by a place; the type is the kit's own part type.
         let parts = match agent.get("partIds") {
-            None | Some(Value::Null) | Some(Value::Bool(false)) => parts,
-            Some(Value::Bool(true)) if parts.is_none() => Some(PART_ID),
-            Some(Value::Bool(true)) => {
+            None | Some(Value::Null) => parts,
+            Some(Value::String(ty))
+                if parts.is_none() && ty.starts_with(|c: char| c.is_ascii_lowercase()) && ty.chars().all(|c| c.is_ascii_alphanumeric()) =>
+            {
+                Some(leak_all(vec!["id", leak(ty.clone())]))
+            }
+            Some(Value::String(_)) if parts.is_some() => {
                 return Err(format!("{id}: `agent.partIds` names a part by its id alone, so the kit declares no part nouns (`agent.parts`)"));
             }
-            Some(_) => return Err(format!("{id}: `agent.partIds` is true or false")),
+            Some(_) => {
+                return Err(format!("{id}: `agent.partIds` is the kit's part type, the word its part ids start with (`\"slide\"` for `slide:257`)"));
+            }
         };
         // `agent.on`: what a run step's `on` names, whole objects (`ids`, the default) or ranges
         // inside them (`ranges`).
@@ -1068,14 +1081,15 @@ mod tests {
             KitDefinition::from_manifest(&manifest(json!({ "prefix": "switcha", "objectModel": true }))).unwrap_or_else(|error| panic!("{error}"));
         assert!(!plain.agent.batch && plain.agent.parts.is_none() && !plain.agent.on_ranges);
         let all = KitDefinition::from_manifest(&manifest(
-            json!({ "prefix": "switchb", "objectModel": true, "batch": true, "partIds": true, "on": "ranges" }),
+            json!({ "prefix": "switchb", "objectModel": true, "batch": true, "partIds": "page", "on": "ranges" }),
         ))
         .unwrap_or_else(|error| panic!("{error}"));
-        assert!(all.agent.batch && all.agent.parts == Some(PART_ID) && all.agent.on_ranges);
+        assert!(all.agent.batch && part_id_type(all.agent.parts) == Some("page") && all.agent.on_ranges);
         let no_model =
             KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchc", "batch": true }))).unwrap_or_else(|error| panic!("{error}"));
         assert!(!no_model.agent.batch, "a batch needs an object model");
-        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchd", "partIds": true, "parts": ["sheet"] }))).is_err());
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchd", "partIds": "sheet", "parts": ["sheet"] }))).is_err());
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchf", "partIds": true }))).is_err(), "the part type is named");
         assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switche", "on": "objects" }))).is_err());
     }
 }
