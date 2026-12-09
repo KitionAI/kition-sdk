@@ -67,15 +67,15 @@ try {
         command: 'drawing.insert',
         params: {
           kind: 'textBox',
-          frame: { x: 40, y: 40, w: 500, h: 80 },
-          paragraphs: [{ runs: [{ text: 'First line\nSecond line', size: 36 }] }],
+          frame: { x: 40, y: 40, width: 500, height: 80 },
+          text: { paragraphs: [{ runs: [{ text: 'First line\nSecond line', fontSize: 36 }] }] },
         },
       })
       await call('save')
       const saved = await call('markSaved')
       const before = await call('modelVersion')
       const add = { command: 'slide.new', params: { at: 1, layout: 'blank' } }
-      const paint = { command: 'slide.background', params: { index: 1, color: '#102B36' } }
+      const paint = { command: 'slide.background', params: { index: 1, color: { rgb: '#102B36' } } }
       const { token } = await plan({ action: 'begin', step: 1, steps: [add] })
       try {
         await plan({ action: 'read', token, method: 'under', params: { ...paint, step: 1 } })
@@ -97,7 +97,7 @@ try {
   assert.ok(result.before)
   assert.equal(result.afterPlan, result.before, 'planning leaves the live replica at its inspected version')
   assert.notEqual(result.after, result.before)
-  assert.equal(result.slide.background.toUpperCase(), '#102B36')
+  assert.equal(result.slide.background.color.rgb.toUpperCase(), '#102B36')
   console.log('PASS', workers[0], 'planned and applied slide.new + slide.background')
 } finally {
   await browser?.close()
