@@ -49,7 +49,7 @@ version that standardizes it.
   "placement": { "kind": "slide" },
   "geometry": { "preset": "ellipse", "adjust": {} },
   "fill": { "color": { "rgb": "#5645D4" } },
-  "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1 },
+  "stroke": { "color": { "theme": "accent1", "mods": [{ "kind": "luminanceMultiply", "amount": 0.75 }] }, "width": 1 },
   "text": {
     "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18, "bold": true }] }],
     "verticalAlign": "center",
@@ -89,10 +89,10 @@ version that standardizes it.
   `{ "spot": ink, "fallback": colour }` or `{ "index": n }`, where `slot` is a theme colour slot
   (`accent1` to `accent6`, `text1`, `background1`, `text2`, `background2`, `dark1`, `light1`,
   `dark2`, `light2`, `hyperlink`, `followedHyperlink`), with optional `alpha` (0 to 1)
-  and `mods` (DrawingML color transforms in order, each `[name, amount]`
-  with the amount a fraction, `["lumMod", 0.75]` for 75%, or degrees for
-  `hue` and `hueOff`; `[name]` for `comp`, `inv`, `gray`, `gamma` and
-  `invGamma`; DR-S2). A drawing stores every one of these and `drawing.describe` gives it back
+  and `mods` (colour transforms in order, each `{kind, amount}` with the
+  transform's word and the amount a fraction, `{"kind": "luminanceMultiply",
+  "amount": 0.75}` for 75%, or degrees for `hue` and `hueOffset`; `{kind}` for
+  `complement`, `inverse`, `grayscale`, `gamma` and `inverseGamma`; DR-S2). A drawing stores every one of these and `drawing.describe` gives it back
   unchanged: nothing is rounded to 8 bits or converted to RGB until the drawing is painted.
   A colour the object inherits is left out, so `{ "auto": true }`, `byLayer` and `byBlock` are
   not a drawing's colours. Every colour a command takes is this object, as
@@ -376,15 +376,17 @@ DrawingML preset text warp (`a:bodyPr/a:prstTxWarp`, ECMA-376 Part 1,
 
 - **DR-S2** Units follow `KitModel` M29 in descriptions, command parameters
   and files alike. The amount of a colour transform is a fraction, 1 being
-  100% (`["lumMod", 0.75]`, not `75000`), or degrees for `hue` and `hueOff`.
-  A transform without an amount (`comp`, `inv`, `gray`, `gamma`, `invGamma`)
-  is `[name]`. An amount outside its transform's range fails a command with
+  100% (`{"kind": "luminanceMultiply", "amount": 0.75}`, not `75000`), or
+  degrees for `hue` and `hueOffset`. A transform without an amount
+  (`complement`, `inverse`, `grayscale`, `gamma`, `inverseGamma`) is `{kind}`. An amount outside its transform's range fails a command with
   `invalid` and fails reading a file, so a value in a file format's unit is
-  refused instead of misread. The ranges: `tint`, `shade`, `lum`, `sat`,
-  `red`, `green` and `blue` 0 to 1; the offsets (`lumOff`, `satOff`,
-  `alphaOff`, `redOff`, `greenOff`, `blueOff`) -1 to 1; the multipliers
-  (`lumMod`, `satMod`, `hueMod`, `alphaMod`, `redMod`, `greenMod`, `blueMod`)
-  0 to 10; `hue` 0 to 360 (360 excluded); `hueOff` -360 to 360. A kit
+  refused instead of misread. The ranges: `tint`, `shade`, `luminance`,
+  `saturation`, `red`, `green` and `blue` 0 to 1; the offsets
+  (`luminanceOffset`, `saturationOffset`, `opacityOffset`, `redOffset`,
+  `greenOffset`, `blueOffset`) -1 to 1; the multipliers (`luminanceMultiply`,
+  `saturationMultiply`, `hueMultiply`, `opacityMultiply`, `redMultiply`,
+  `greenMultiply`, `blueMultiply`) 0 to 10; `hue` 0 to 360 (360 excluded);
+  `hueOffset` -360 to 360. A kit
   reading an interchange file clamps a value outside these ranges into them.
 - **DR-S3** One colour has one encoding. Its opacity is the `alpha` member,
   written only when it is below 1. A writer never writes an `alpha`
@@ -428,8 +430,9 @@ and `kition_office_core::drawingml` for theme slots and preset colour names).
 Pattern presets and numbering styles are plain words too (`darkDownwardDiagonal` for
 `dkDnDiag`, `upperRomanPeriod` for `romanUcPeriod`; `kition_office_core::drawingml`'s
 `PATTERN_PRESETS` and `NUMBERING_STYLES` hold every pair). Preset shape names (`rtTriangle`,
-`snip1Rect`), preset text warps (`textArchUp`), bevel presets and colour transform names
-(`lumMod`) are catalogues an outside standard defines and keep their names:
+`snip1Rect`), preset text warps (`textArchUp`) and bevel presets are catalogues an outside standard
+defines and keep their names; colour transforms are full words (`luminanceMultiply` for `lumMod`,
+`kition_kdm::color::TRANSFORM_WORDS`):
 
 - A fill and a geometry are told apart by the one member that names their
   shape (`{"color":...}`, `{"gradient":...}`, `{"none":true}`;
@@ -517,40 +520,40 @@ nearest `rgb` (each component clamped to 0 to 1, then rounded to 8 bits; `Rgb::f
 DrawingML writer writes it (`a:srgbClr`), and a spot colour by its fallback, and
 has no automatic, CMYK, grey, Lab, index or by-layer colour: converted to the description (`TryFrom<&Color> for model::Color`), it
 fails with `ConvertError` and the kit leaves the described member out; a line in it is described
-without `color`. A transform is `[name,
-amount]`, the amount a fraction (`["lumMod", 0.75]` is 75%) or, for `hue` and `hueOff`, degrees.
-The transforms without an amount are `[name]`. An amount outside its transform's range is refused,
+without `color`. A transform is `{kind,
+amount}`, the amount a fraction (`{"kind": "luminanceMultiply", "amount": 0.75}` is 75%) or, for
+`hue` and `hueOffset`, degrees. The transforms without an amount are `{kind}`. An amount outside its transform's range is refused,
 so a value in DrawingML's unit (`75000`) fails instead of being misread:
 
 | Transforms | Amount |
 | --- | --- |
-| `tint`, `shade`, `lum`, `sat`, `red`, `green`, `blue` | 0 to 1 |
-| `lumOff`, `satOff`, `alphaOff`, `redOff`, `greenOff`, `blueOff` | -1 to 1 |
-| `lumMod`, `satMod`, `hueMod`, `alphaMod`, `redMod`, `greenMod`, `blueMod` | 0 to 10 |
+| `tint`, `shade`, `luminance`, `saturation`, `red`, `green`, `blue` | 0 to 1 |
+| `luminanceOffset`, `saturationOffset`, `opacityOffset`, `redOffset`, `greenOffset`, `blueOffset` | -1 to 1 |
+| `luminanceMultiply`, `saturationMultiply`, `hueMultiply`, `opacityMultiply`, `redMultiply`, `greenMultiply`, `blueMultiply` | 0 to 10 |
 | `hue` | 0 to 360 degrees, 360 excluded |
-| `hueOff` | -360 to 360 degrees |
-| `comp`, `inv`, `gray`, `gamma`, `invGamma` | none: `[name]` |
+| `hueOffset` | -360 to 360 degrees |
+| `complement`, `inverse`, `grayscale`, `gamma`, `inverseGamma` | none: `{kind}` |
 
 The amount lies on the grid an Office file holds (1/100,000; 1/60,000 degree). A value read from an
 Office file outside a range is clamped into it.
 
-Opacity has one form: the `alpha` member, written only below 1. A transform named `alpha` is
-refused.
+Opacity has one form: the `alpha` member, written only below 1. A transform named `alpha` or
+`opacity` is refused.
 
 ```json
 {"rgb":"#156082"}
-{"theme":"accent1","mods":[["lumMod",0.75],["lumOff",0.25]]}
-{"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}
-{"theme":"placeholder","mods":[["satMod",3.5]]}
+{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.75},{"kind":"luminanceOffset","amount":0.25}]}
+{"theme":"accent1","alpha":0.5,"mods":[{"kind":"luminanceMultiply","amount":0.75}]}
+{"theme":"placeholder","mods":[{"kind":"saturationMultiply","amount":3.5}]}
 {"preset":"red"}
 {"system":"windowText","last":"#000000"}
 {"auto":true}
 {"rgbFloat":[4.0,1.0,0.25],"alpha":0.5}
 {"cmyk":[0.0,0.5,1.0,0.0]}
-{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[["tint",0.5]]}
+{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[{"kind":"tint","amount":0.5}]}
 {"index":1}
 {"byLayer":true}
-{"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}
+{"rgb":"#FF0000","mods":[{"kind":"complement"},{"kind":"hueOffset","amount":-30.0}]}
 ```
 
 ### 10.2 Fill (`office.Fill`)
@@ -638,7 +641,7 @@ line; `medium` is the default and is left out.
 
 ```json
 {"none":true}
-{"color":{"theme":"accent1","mods":[["shade",0.5]]},"width":1.5}
+{"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]},"width":1.5}
 {"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"shortDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","width":"large"},"tail":{"kind":"oval","width":"small","length":"small"},"penAlign":"inside","miterLimit":8.0}
 {"dash":[[4.0,3.0],[1.0,3.0]]}
 ```
@@ -744,7 +747,7 @@ A shape's references into its theme (`p:style`, `wps:style`, `xdr:style`).
 | `fontRef` | `{idx, color?}` | The theme font of the shape's text (`major`, `minor` or `none`) and its colour. |
 
 ```json
-{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}
+{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}
 ```
 
 ### 10.6 Frame and geometry

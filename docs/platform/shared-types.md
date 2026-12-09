@@ -41,39 +41,39 @@ Told apart by the one member it holds:
 
 ## kdm.Color.Mod
 
-One colour transform, `[name, amount]` or `[name]`, told apart by its name: a ratio as a fraction (`["lumMod", 0.75]`), `hue` and `hueOff` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.
+One colour transform, `{kind, amount}` (`{"kind": "luminanceMultiply", "amount": 0.75}`) or `{kind}` for one without an amount: a ratio as a fraction, `hue` and `hueOffset` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.
 
-Value: array that is one of `alphaMod`, `alphaOff`, `blue`, `blueMod`, `blueOff`, `comp`, `gamma`, `gray`, `green`, `greenMod`, `greenOff`, `hue` and 15 more.
+Value: object tagged by `kind`: `blue`, `blueMultiply`, `blueOffset`, `complement`, `gamma`, `grayscale`, `green`, `greenMultiply`, `greenOffset`, `hue`, `hueMultiply`, `hueOffset` and 15 more.
 
-Told apart by the first item:
+Told apart by `kind`:
 
-- `alphaMod`: [`"alphaMod"`, number (≥ 0, ≤ 10)]
-- `alphaOff`: [`"alphaOff"`, number (≥ -1, ≤ 1)]
-- `blue`: [`"blue"`, number (≥ 0, ≤ 1)]
-- `blueMod`: [`"blueMod"`, number (≥ 0, ≤ 10)]
-- `blueOff`: [`"blueOff"`, number (≥ -1, ≤ 1)]
-- `comp`: [`"comp"`]
-- `gamma`: [`"gamma"`]
-- `gray`: [`"gray"`]
-- `green`: [`"green"`, number (≥ 0, ≤ 1)]
-- `greenMod`: [`"greenMod"`, number (≥ 0, ≤ 10)]
-- `greenOff`: [`"greenOff"`, number (≥ -1, ≤ 1)]
-- `hue`: [`"hue"`, number (≥ 0, ≤ 360)]
-- `hueMod`: [`"hueMod"`, number (≥ 0, ≤ 10)]
-- `hueOff`: [`"hueOff"`, number (≥ -360, ≤ 360)]
-- `inv`: [`"inv"`]
-- `invGamma`: [`"invGamma"`]
-- `lum`: [`"lum"`, number (≥ 0, ≤ 1)]
-- `lumMod`: [`"lumMod"`, number (≥ 0, ≤ 10)]
-- `lumOff`: [`"lumOff"`, number (≥ -1, ≤ 1)]
-- `red`: [`"red"`, number (≥ 0, ≤ 1)]
-- `redMod`: [`"redMod"`, number (≥ 0, ≤ 10)]
-- `redOff`: [`"redOff"`, number (≥ -1, ≤ 1)]
-- `sat`: [`"sat"`, number (≥ 0, ≤ 1)]
-- `satMod`: [`"satMod"`, number (≥ 0, ≤ 10)]
-- `satOff`: [`"satOff"`, number (≥ -1, ≤ 1)]
-- `shade`: [`"shade"`, number (≥ 0, ≤ 1)]
-- `tint`: [`"tint"`, number (≥ 0, ≤ 1)]
+- `blue`: `amount`: number (≥ 0, ≤ 1)
+- `blueMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `blueOffset`: `amount`: number (≥ -1, ≤ 1)
+- `complement`: no further members
+- `gamma`: no further members
+- `grayscale`: no further members
+- `green`: `amount`: number (≥ 0, ≤ 1)
+- `greenMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `greenOffset`: `amount`: number (≥ -1, ≤ 1)
+- `hue`: `amount`: number (≥ 0, ≤ 360)
+- `hueMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `hueOffset`: `amount`: number (≥ -360, ≤ 360)
+- `inverse`: no further members
+- `inverseGamma`: no further members
+- `luminance`: `amount`: number (≥ 0, ≤ 1)
+- `luminanceMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `luminanceOffset`: `amount`: number (≥ -1, ≤ 1)
+- `opacityMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `opacityOffset`: `amount`: number (≥ -1, ≤ 1)
+- `red`: `amount`: number (≥ 0, ≤ 1)
+- `redMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `redOffset`: `amount`: number (≥ -1, ≤ 1)
+- `saturation`: `amount`: number (≥ 0, ≤ 1)
+- `saturationMultiply`: `amount`: number (≥ 0, ≤ 10)
+- `saturationOffset`: `amount`: number (≥ -1, ≤ 1)
+- `shade`: `amount`: number (≥ 0, ≤ 1)
+- `tint`: `amount`: number (≥ 0, ≤ 1)
 
 ## kdm.CommentAnchor
 

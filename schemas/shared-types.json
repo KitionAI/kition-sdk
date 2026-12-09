@@ -368,329 +368,233 @@
       }
     },
     "kdm.Color.Mod": {
-      "description": "One colour transform, `[name, amount]` or `[name]`, told apart by its name: a ratio as a fraction (`[\"lumMod\", 0.75]`), `hue` and `hueOff` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.",
-      "kind": "array",
+      "description": "One colour transform, `{kind, amount}` (`{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}`) or `{kind}` for one without an amount: a ratio as a fraction, `hue` and `hueOffset` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.",
+      "tag": "kind",
       "variants": {
-        "alphaMod": {
-          "tuple": [
-            {
-              "const": "alphaMod"
-            },
-            {
-              "kind": "number",
-              "maximum": 10.0,
-              "minimum": 0.0,
-              "unit": "ratio"
-            }
-          ]
-        },
-        "alphaOff": {
-          "tuple": [
-            {
-              "const": "alphaOff"
-            },
-            {
-              "kind": "number",
-              "maximum": 1.0,
-              "minimum": -1.0,
-              "unit": "ratio"
-            }
-          ]
-        },
         "blue": {
-          "tuple": [
-            {
-              "const": "blue"
-            },
-            {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "blueMod": {
-          "tuple": [
-            {
-              "const": "blueMod"
-            },
-            {
+        "blueMultiply": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 10.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "blueOff": {
-          "tuple": [
-            {
-              "const": "blueOff"
-            },
-            {
+        "blueOffset": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": -1.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "comp": {
-          "tuple": [
-            {
-              "const": "comp"
-            }
-          ]
-        },
-        "gamma": {
-          "tuple": [
-            {
-              "const": "gamma"
-            }
-          ]
-        },
-        "gray": {
-          "tuple": [
-            {
-              "const": "gray"
-            }
-          ]
-        },
+        "complement": {},
+        "gamma": {},
+        "grayscale": {},
         "green": {
-          "tuple": [
-            {
-              "const": "green"
-            },
-            {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "greenMod": {
-          "tuple": [
-            {
-              "const": "greenMod"
-            },
-            {
+        "greenMultiply": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 10.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "greenOff": {
-          "tuple": [
-            {
-              "const": "greenOff"
-            },
-            {
+        "greenOffset": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": -1.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
         "hue": {
-          "tuple": [
-            {
-              "const": "hue"
-            },
-            {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 360,
               "minimum": 0,
               "unit": "deg"
             }
-          ]
+          }
         },
-        "hueMod": {
-          "tuple": [
-            {
-              "const": "hueMod"
-            },
-            {
+        "hueMultiply": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 10.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "hueOff": {
-          "tuple": [
-            {
-              "const": "hueOff"
-            },
-            {
+        "hueOffset": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 360.0,
               "minimum": -360.0,
               "unit": "deg"
             }
-          ]
+          }
         },
-        "inv": {
-          "tuple": [
-            {
-              "const": "inv"
-            }
-          ]
-        },
-        "invGamma": {
-          "tuple": [
-            {
-              "const": "invGamma"
-            }
-          ]
-        },
-        "lum": {
-          "tuple": [
-            {
-              "const": "lum"
-            },
-            {
+        "inverse": {},
+        "inverseGamma": {},
+        "luminance": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "lumMod": {
-          "tuple": [
-            {
-              "const": "lumMod"
-            },
-            {
+        "luminanceMultiply": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 10.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "lumOff": {
-          "tuple": [
-            {
-              "const": "lumOff"
-            },
-            {
+        "luminanceOffset": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": -1.0,
               "unit": "ratio"
             }
-          ]
+          }
+        },
+        "opacityMultiply": {
+          "members": {
+            "amount": {
+              "kind": "number",
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "unit": "ratio"
+            }
+          }
+        },
+        "opacityOffset": {
+          "members": {
+            "amount": {
+              "kind": "number",
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "unit": "ratio"
+            }
+          }
         },
         "red": {
-          "tuple": [
-            {
-              "const": "red"
-            },
-            {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "redMod": {
-          "tuple": [
-            {
-              "const": "redMod"
-            },
-            {
+        "redMultiply": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 10.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "redOff": {
-          "tuple": [
-            {
-              "const": "redOff"
-            },
-            {
+        "redOffset": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": -1.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "sat": {
-          "tuple": [
-            {
-              "const": "sat"
-            },
-            {
+        "saturation": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "satMod": {
-          "tuple": [
-            {
-              "const": "satMod"
-            },
-            {
+        "saturationMultiply": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 10.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
-        "satOff": {
-          "tuple": [
-            {
-              "const": "satOff"
-            },
-            {
+        "saturationOffset": {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": -1.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
         "shade": {
-          "tuple": [
-            {
-              "const": "shade"
-            },
-            {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         },
         "tint": {
-          "tuple": [
-            {
-              "const": "tint"
-            },
-            {
+          "members": {
+            "amount": {
               "kind": "number",
               "maximum": 1.0,
               "minimum": 0.0,
               "unit": "ratio"
             }
-          ]
+          }
         }
       }
     },

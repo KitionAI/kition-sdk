@@ -645,8 +645,8 @@ pub enum VerticalAlign {
     Bottom,
 }
 
-/// How text and its box fit each other (DR8), told apart by `kind`: `{"kind": "none"}`,
-/// `{"kind": "resize"}`, or `{"kind": "shrink", "fontScale"?, "lineSpacingReduction"?}`. The one
+/// How text and its box fit each other (DR8), told apart by `kind`: `{"kind":"none"}`,
+/// `{"kind":"resize"}`, or `{"kind":"shrink", "fontScale"?, "lineSpacingReduction"?}`. The one
 /// form a stored text body, a description and a command's `text` all use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "AutofitRepr", into = "AutofitRepr")]
@@ -849,7 +849,7 @@ mod tests {
           "placement": { "kind": "slide" },
           "geometry": { "preset": "ellipse", "adjust": {} },
           "fill": { "color": { "rgb": "#5645D4" } },
-          "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1.0 },
+          "stroke": { "color": { "theme": "accent1", "mods": [{"kind":"luminanceMultiply","amount":0.75}] }, "width": 1.0 },
           "text": { "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18.0, "bold": true }] }], "verticalAlign": "center", "insets": { "left": 7.2, "top": 3.6, "right": 7.2, "bottom": 3.6 } }
         });
         let o: DrawingObject = serde_json::from_value(v).unwrap();
@@ -888,34 +888,37 @@ mod tests {
         assert!(parse_color(&json!({ "rgb": "#000000", "alpah": 0.5 })).is_err());
         assert!(parse_color(&json!({ "auto": true })).is_err());
         assert!(parse_color(&json!({ "auto": true, "alpha": 0.5 })).is_err());
-        assert!(parse_color(&json!({ "auto": true, "mods": [["lumMod", 0.5]] })).is_err());
+        assert!(parse_color(&json!({ "auto": true, "mods": [{"kind":"luminanceMultiply","amount":0.5}] })).is_err());
         assert_eq!(Fill::from_value(&json!({ "none": true })), Some(Fill::None));
     }
 
     #[test]
     fn colour_transforms_take_fractions() {
-        let c = color_from_value(&json!({ "theme": "accent1", "mods": [["lumMod", 0.75], ["hueOff", -30], ["comp"]] })).unwrap();
+        let c = color_from_value(&json!({ "theme": "accent1", "mods": [{"kind":"luminanceMultiply","amount":0.75}, {"kind":"hueOffset","amount":-30}, {"kind":"complement"}] })).unwrap();
         assert_eq!(c.mods, vec![ColorMod::LumMod(75_000), ColorMod::HueOff(-1_800_000), ColorMod::Comp]);
-        assert_eq!(serde_json::to_value(&c).unwrap(), json!({ "theme": "accent1", "mods": [["lumMod", 0.75], ["hueOff", -30.0], ["comp"]] }));
+        assert_eq!(
+            serde_json::to_value(&c).unwrap(),
+            json!({ "theme": "accent1", "mods": [{"kind":"luminanceMultiply","amount":0.75}, {"kind":"hueOffset","amount":-30.0}, {"kind":"complement"}] })
+        );
         // A value in DrawingML's unit is refused, with the range.
-        let e = parse_color(&json!({ "theme": "accent1", "mods": [["lumMod", 75000]] })).unwrap_err();
-        assert!(e.contains("lumMod") && e.contains("0.75"), "{e}");
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["hueOff", 400]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["comp", 0]] })).is_err());
+        let e = parse_color(&json!({ "theme": "accent1", "mods": [{"kind":"luminanceMultiply","amount":75000}] })).unwrap_err();
+        assert!(e.contains("luminanceMultiply") && e.contains("0.75"), "{e}");
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{"kind":"hueOffset","amount":400}] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{"kind":"complement","amount":0}] })).is_err());
         assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["glow", 0.5]] })).is_err());
         // An `alpha` transform is the opacity: read into `alpha`, never written as a transform.
-        let c = color_from_value(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
+        let c = color_from_value(&json!({ "rgb": "#000000", "mods": [{ "kind": "opacity","amount":0.4 }] })).unwrap();
         assert_eq!((c.alpha, c.mods.len()), (Some(0.4), 0));
         assert_eq!(serde_json::to_value(&c).unwrap(), json!({ "rgb": "#000000", "alpha": 0.4 }));
-        assert!(parse_color(&json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "alpha": 1, "mods": [["alpha", 0.4]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["alpha", 0.4], ["alpha", 0.5]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["alpha", 1.5]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["alpha"]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["tint", 1.5]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["lumMod", -0.5]] })).is_err());
-        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [["hue", 360]] })).is_err());
-        assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "mods": [["lumOff", 1.5]] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "alpha": 0.5, "mods": [{ "kind": "opacity","amount":0.4 }] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "alpha": 1, "mods": [{ "kind": "opacity","amount":0.4 }] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{ "kind": "opacity","amount":0.4 }, { "kind": "opacity","amount":0.5 }] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{ "kind": "opacity","amount":1.5 }] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{ "kind": "opacity" }] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{ "kind": "tint","amount":1.5 }] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{"kind":"luminanceMultiply","amount":-0.5}] })).is_err());
+        assert!(parse_color(&json!({ "rgb": "#000000", "mods": [{ "kind": "hue","amount":360 }] })).is_err());
+        assert!(serde_json::from_value::<Color>(json!({ "rgb": "#000000", "mods": [{"kind":"luminanceOffset","amount":1.5}] })).is_err());
         // An opaque colour has no `alpha`.
         assert_eq!(color_from_value(&json!({ "rgb": "#000000", "alpha": 1 })), Some(Color::rgb(Rgb(0, 0, 0))));
     }

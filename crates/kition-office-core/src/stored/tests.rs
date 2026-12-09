@@ -45,11 +45,11 @@ fn t1_colors() {
     same(&Color::rgb(Rgb(0x15, 0x60, 0x82)), r##"{"rgb":"#156082"}"##);
     same(
         &Color::theme(SchemeSlot::Accent1).with(ColorMod::LumMod(75_000)).with(ColorMod::LumOff(25_000)),
-        r#"{"theme":"accent1","mods":[["lumMod",0.75],["lumOff",0.25]]}"#,
+        r#"{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.75},{"kind":"luminanceOffset","amount":0.25}]}"#,
     );
     same(
         &Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
-        r#"{"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}"#,
+        r#"{"theme":"accent1","alpha":0.5,"mods":[{"kind":"luminanceMultiply","amount":0.75}]}"#,
     );
     same(&Color::theme(SchemeSlot::FollowedHyperlink), r#"{"theme":"followedHyperlink"}"#);
     same(&Color::theme(SchemeSlot::Placeholder), r#"{"theme":"placeholder"}"#);
@@ -63,12 +63,15 @@ fn t1_colors() {
     assert_eq!(serde_json::to_string(&Color::auto().with_alpha(0.5).with(ColorMod::LumMod(75_000))).unwrap(), r#"{"auto":true}"#);
     same(
         &Color::rgb(Rgb(0xFF, 0, 0)).with(ColorMod::Comp).with(ColorMod::HueOff(-1_800_000)),
-        r##"{"rgb":"#FF0000","mods":[["comp"],["hueOff",-30.0]]}"##,
+        r##"{"rgb":"#FF0000","mods":[{"kind":"complement"},{"kind":"hueOffset","amount":-30.0}]}"##,
     );
     assert_eq!(Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4).opacity(), 0.4);
     assert_eq!(Color::rgb(Rgb(0, 0, 0)).opacity(), 1.0);
     // DR-S2: amounts are fractions; a multiplier may exceed 1 (a theme's `satMod` of 350%).
-    same(&Color::theme(SchemeSlot::Placeholder).with(ColorMod::SatMod(350_000)), r#"{"theme":"placeholder","mods":[["satMod",3.5]]}"#);
+    same(
+        &Color::theme(SchemeSlot::Placeholder).with(ColorMod::SatMod(350_000)),
+        r#"{"theme":"placeholder","mods":[{"kind":"saturationMultiply","amount":3.5}]}"#,
+    );
     // DR-S3: an opaque colour has no `alpha`; one written as 1 reads as none.
     same(&Color::rgb(Rgb(0, 0, 0)).with_alpha(1.0), r##"{"rgb":"#000000"}"##);
     assert_eq!(serde_json::from_str::<Color>(r##"{"rgb":"#000000","alpha":1.0}"##).unwrap(), Color::rgb(Rgb(0, 0, 0)));
@@ -84,7 +87,7 @@ fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
         r#"{"theme":"accent9"}"#,
         r#"{"auto":false}"#,
         r#"{"auto":true,"alpha":0.5}"#,
-        r#"{"auto":true,"mods":[["lumMod",0.5]]}"#,
+        r#"{"auto":true,"mods":[{"kind":"luminanceMultiply","amount":0.5}]}"#,
         r##"{"auto":true,"rgb":"#000000"}"##,
         r#"{"theme":"dk1"}"#,
         r#"{"theme":"phClr"}"#,
@@ -94,17 +97,17 @@ fn t1_a_colour_has_exactly_one_base_and_one_opacity() {
         r##"{"rgb":"#000000","alpha":-0.1}"##,
         r##"{"rgb":"#000000","alpha":"0.5"}"##,
         r#"{"auto":true,"alpha":1.0}"#,
-        r##"{"rgb":"#000000","alpha":0.5,"mods":[["alpha",0.4]]}"##,
-        r##"{"rgb":"#000000","mods":[["tint",1.5]]}"##,
-        r##"{"rgb":"#000000","mods":[["lumMod",-0.5]]}"##,
-        r##"{"rgb":"#000000","mods":[["hue",360.0]]}"##,
-        r##"{"rgb":"#000000","mods":[["alpha",0.5]]}"##,
+        r##"{"rgb":"#000000","alpha":0.5,"mods":[{"kind":"opacity","amount":0.4}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"tint","amount":1.5}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"luminanceMultiply","amount":-0.5}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"hue","amount":360.0}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"opacity","amount":0.5}]}"##,
         r##"{"rgb":"#000000","mods":[["lighten",0.5]]}"##,
-        r##"{"rgb":"#000000","mods":[["lumMod",75000]]}"##,
-        r##"{"rgb":"#000000","mods":[["lumOff",1.5]]}"##,
-        r##"{"rgb":"#000000","mods":[["hueOff",-1800000]]}"##,
-        r##"{"rgb":"#000000","mods":[["comp",0]]}"##,
-        r##"{"rgb":"#000000","mods":[["shade"]]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"luminanceMultiply","amount":75000}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"luminanceOffset","amount":1.5}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"hueOffset","amount":-1800000}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"complement","amount":0}]}"##,
+        r##"{"rgb":"#000000","mods":[{"kind":"shade"}]}"##,
         r##"{"rgb":"#000000","mods":[{"op":"lumMod","val":0.5}]}"##,
     ] {
         assert!(serde_json::from_str::<Color>(bad).is_err(), "{bad}");
@@ -185,7 +188,7 @@ fn t3_lines() {
     same(&Line::none(), r#"{"none":true}"#);
     same(
         &Line::solid(Color::theme(SchemeSlot::Accent1).with(ColorMod::Shade(50_000)), 1.5),
-        r#"{"color":{"theme":"accent1","mods":[["shade",0.5]]},"width":1.5}"#,
+        r#"{"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]},"width":1.5}"#,
     );
     same(
         &Line {
@@ -327,7 +330,7 @@ fn t5_scheme_colours_keep_every_base() {
     scheme.set(SchemeSlot::Placeholder, Color::rgb(Rgb(1, 2, 3)));
     same(
         &scheme,
-        r##"{"name":"Print","dark1":{"system":"windowText","last":"#101010"},"light1":{"system":"window","last":"#FFFFFF"},"dark2":{"auto":true},"light2":{"rgb":"#EDEBE7"},"accent1":{"cmyk":[0.0,0.5,1.0,0.0]},"accent2":{"rgb":"#808080","mods":[["lumMod",0.5]]},"accent3":{"rgb":"#2EA36F","alpha":0.5},"accent4":{"gray":0.5},"accent5":{"rgbFloat":[1.5,0.25,-0.1]},"accent6":{"preset":"lightGray"},"hyperlink":{"spot":"PANTONE 185 C","fallback":{"rgb":"#E4002B"}},"followedHyperlink":{"lab":[50.0,20.0,-30.0]}}"##,
+        r##"{"name":"Print","dark1":{"system":"windowText","last":"#101010"},"light1":{"system":"window","last":"#FFFFFF"},"dark2":{"auto":true},"light2":{"rgb":"#EDEBE7"},"accent1":{"cmyk":[0.0,0.5,1.0,0.0]},"accent2":{"rgb":"#808080","mods":[{"kind":"luminanceMultiply","amount":0.5}]},"accent3":{"rgb":"#2EA36F","alpha":0.5},"accent4":{"gray":0.5},"accent5":{"rgbFloat":[1.5,0.25,-0.1]},"accent6":{"preset":"lightGray"},"hyperlink":{"spot":"PANTONE 185 C","fallback":{"rgb":"#E4002B"}},"followedHyperlink":{"lab":[50.0,20.0,-30.0]}}"##,
     );
     let written = serde_json::to_value(&scheme).unwrap();
     let read: ColorScheme = serde_json::from_value(written.clone()).unwrap();
@@ -386,7 +389,7 @@ fn t5_shape_styles() {
             effect_ref: StyleRef { idx: 0, color: accent() },
             font_ref: FontRef { idx: FontCollection::Minor, color: Some(Color::theme(SchemeSlot::Light1)) },
         },
-        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[["shade",0.5]]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}"#,
+        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}"#,
     );
     same(&FontRef { idx: FontCollection::None, color: None }, r#"{"idx":"none"}"#);
 }
@@ -541,10 +544,10 @@ fn n3_values_lie_on_the_grid() {
     assert!(!quant::is_length(61.111));
     assert_eq!(quant::angle(quant::angle(359.999_999_9)), quant::angle(359.999_999_9));
     // Colour transforms: their values as a file writes them, their amounts in N3's units.
-    assert_eq!(ColorMod::parse("lumMod", Some(0.75)), Ok(ColorMod::LumMod(75_000)));
-    assert_eq!(ColorMod::parse("lumMod", Some(0.123_456)), Ok(ColorMod::LumMod(12_346)));
-    assert_eq!(ColorMod::parse("hueOff", Some(90.0)), Ok(ColorMod::HueOff(5_400_000)));
-    assert_eq!(ColorMod::parse("comp", None), Ok(ColorMod::Comp));
+    assert_eq!(ColorMod::parse("luminanceMultiply", Some(0.75)), Ok(ColorMod::LumMod(75_000)));
+    assert_eq!(ColorMod::parse("luminanceMultiply", Some(0.123_456)), Ok(ColorMod::LumMod(12_346)));
+    assert_eq!(ColorMod::parse("hueOffset", Some(90.0)), Ok(ColorMod::HueOff(5_400_000)));
+    assert_eq!(ColorMod::parse("complement", None), Ok(ColorMod::Comp));
     assert!(ColorMod::parse("alpha", Some(0.5)).is_err());
     assert_eq!(ColorMod::from_units("bogus", 1), None);
     assert_eq!(ColorMod::LumMod(75_000).amount(), Some(0.75));
@@ -605,7 +608,7 @@ fn described_values_read_as_stored_values_unchanged() {
         "frame": { "x": 72, "y": 144, "width": 216, "height": 108 },
         "geometry": { "preset": "ellipse", "adjust": {} },
         "fill": { "color": { "rgb": "#5645D4" } },
-        "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1 }
+        "stroke": { "color": { "theme": "accent1", "mods": [{"kind":"luminanceMultiply","amount":0.75}] }, "width": 1 }
     }))
     .unwrap();
     described_reads_as_stored::<_, Xfrm>(&example.frame);
@@ -621,9 +624,9 @@ fn model_colours_convert_both_ways() {
     assert_eq!(stored, Color::theme(SchemeSlot::Accent1).with_alpha(0.5).with(ColorMod::LumMod(75_000)));
     assert_eq!(described_colour(&stored).unwrap(), described);
     // An `alpha` transform becomes the opacity.
-    let transform = model::color_from_value(&serde_json::json!({ "rgb": "#000000", "mods": [["alpha", 0.4]] })).unwrap();
+    let transform = model::color_from_value(&serde_json::json!({ "rgb": "#000000", "mods": [{ "kind": "opacity","amount":0.4 }] })).unwrap();
     assert_eq!(stored_colour(&transform).unwrap(), Color::rgb(Rgb(0, 0, 0)).with_alpha(0.4));
-    assert!(model::color_from_value(&serde_json::json!({ "rgb": "#000000", "alpha": 0.5, "mods": [["alpha", 0.4]] })).is_none());
+    assert!(model::color_from_value(&serde_json::json!({ "rgb": "#000000", "alpha": 0.5, "mods": [{ "kind": "opacity","amount":0.4 }] })).is_none());
     assert!(model::color_from_value(&serde_json::json!({ "theme": "accent9" })).is_none());
     // An opacity outside 0 to 1 is refused both ways, not dropped; 1 is no opacity.
     assert!(stored_colour(&Color { alpha: Some(2.0), ..Color::rgb(Rgb(0, 0, 0)) }).is_err());
@@ -670,14 +673,14 @@ fn every_colour_base_round_trips_through_a_drawing() {
         (Color::cmyk(0.1, 0.2, 0.3, 0.4), r#"{"cmyk":[0.1,0.2,0.3,0.4]}"#),
         (
             Color::theme(SchemeSlot::Accent1).with_alpha(0.4).with(ColorMod::LumMod(75_000)),
-            r#"{"theme":"accent1","alpha":0.4,"mods":[["lumMod",0.75]]}"#,
+            r#"{"theme":"accent1","alpha":0.4,"mods":[{"kind":"luminanceMultiply","amount":0.75}]}"#,
         ),
         (Color::lab(50.0, 10.0, -20.0), r#"{"lab":[50.0,10.0,-20.0]}"#),
         (Color::preset("lightGray"), r#"{"preset":"lightGray"}"#),
         (Color::system("windowText", Rgb(0, 0, 0)), r##"{"system":"windowText","last":"#000000"}"##),
         (
             Color::spot("PANTONE 185 C", Color::cmyk(0.0, 0.9, 0.8, 0.0)).with(ColorMod::Tint(50_000)),
-            r#"{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.9,0.8,0.0]},"mods":[["tint",0.5]]}"#,
+            r#"{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.9,0.8,0.0]},"mods":[{"kind":"tint","amount":0.5}]}"#,
         ),
         (Color::index(3), r#"{"index":3}"#),
     ];
