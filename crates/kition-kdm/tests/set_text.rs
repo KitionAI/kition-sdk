@@ -94,6 +94,23 @@ fn set_keeps_the_marks_of_the_characters_it_keeps() {
     assert_eq!(replica.text(&ObjectId::from_string("p1"), "text").unwrap(), "A🙂é");
 }
 
+/// Characters that replace others take the marks of the first character they replace: `set`
+/// from a bold "Hello" to "Jello" keeps the `J` bold (before, it came out plain beside a bold
+/// "ello"), a whole new text takes the first run's marks, and a replaced plain character stays
+/// plain.
+#[test]
+fn set_gives_replaced_characters_the_marks_of_the_text_they_replace() {
+    let mut replica = marked();
+    set(&mut replica, json!("Jello world")).unwrap();
+    assert_eq!(runs(&replica), vec![TextRun::new("Jello").with("bold", json!(true)), TextRun::new(" world")]);
+    set(&mut replica, json!("Jello worlds")).unwrap();
+    assert_eq!(runs(&replica), vec![TextRun::new("Jello").with("bold", json!(true)), TextRun::new(" worlds")], "an insertion as before");
+    set(&mut replica, json!("Jello Words")).unwrap();
+    assert_eq!(runs(&replica), vec![TextRun::new("Jello").with("bold", json!(true)), TextRun::new(" Words")], "a plain character stays plain");
+    set(&mut replica, json!("MRR")).unwrap();
+    assert_eq!(runs(&replica), vec![TextRun::new("MRR").with("bold", json!(true))], "a whole new text takes the first run's marks");
+}
+
 /// A text takes a string only, and the refusal says how to write it; an excerpt of a long text,
 /// as a receipt shows one, is not the text.
 #[test]

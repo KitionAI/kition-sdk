@@ -193,7 +193,9 @@ impl<'a> Tx<'a> {
 
     /// Replaces the characters of text field `field` with `text`: deletes the run between the
     /// start and the end the two share and inserts the new run there (counted in Unicode scalar
-    /// values).
+    /// values). Characters that replace others take the marks of the first character they
+    /// replace (a whole new text, the first run's), so a word written over keeps its look; a pure
+    /// insertion takes its neighbours' marks as any insertion does.
     fn replace_text(&mut self, id: &ObjectId, field: &str, text: &str) -> Result<()> {
         let was: Vec<char> = self.text(id, field)?.chars().collect();
         let now: Vec<char> = text.chars().collect();
@@ -201,12 +203,18 @@ impl<'a> Tx<'a> {
         // `start` is at most the shorter length, and `end` at most what is left of either after it.
         let end = was.iter().skip(start).rev().zip(now.iter().skip(start).rev()).take_while(|(a, b)| a == b).count();
         let removed = was.len() - start - end;
+        let added: String = now.iter().skip(start).take(now.len() - start - end).collect();
+        let name = self.container_field(id, field, FieldKind::Text)?;
+        let replaced =
+            if removed > 0 && !added.is_empty() { self.staged_text(id, name)?.as_ref().and_then(|text| text.marks_at(start).cloned()) } else { None };
         if removed > 0 {
             self.text_delete(id, field, start, removed)?;
         }
-        let added: String = now.iter().skip(start).take(now.len() - start - end).collect();
         if !added.is_empty() {
-            self.text_insert(id, field, start, &added)?;
+            match replaced {
+                Some(marks) => self.insert_text(id, name, start, &added, Some(marks))?,
+                None => self.text_insert(id, field, start, &added)?,
+            }
         }
         Ok(())
     }
