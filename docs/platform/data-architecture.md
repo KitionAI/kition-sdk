@@ -148,7 +148,7 @@ the same in the description and in the file.
 | `office.Line` | paint, width, dash, cap, join, compound, line ends, pen alignment |
 | `office.Effects`, `office.Shadow`, `office.Glow`, `office.Reflection` | outer and inner shadow, glow, soft edge, reflection, bevel |
 | `office.Theme`, `office.ColorMap`, `office.ShapeStyle` | colour, font and format schemes; the colour map; a shape's references into its theme |
-| `office.Xfrm`, `office.Geom` | a frame `{x, y, width, height, rotation?, flipH?, flipV?}`; a preset or custom geometry |
+| `office.Frame`, `office.Geom` | a frame `{x, y, width, height, rotation?, flipH?, flipV?}`; a preset or custom geometry |
 | `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the text of a shape: frame, paragraphs, runs, list styles, links |
 | `office.Chart` | a chart, its data inline or as references into a workbook |
 | `office.DocProps` | title, author, keywords, dates, custom properties (`KitCommon` CM-P1) |

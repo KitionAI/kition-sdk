@@ -29,7 +29,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("kdm.Color", r##"{"rgb": "#1E3A8A"}"##),
     ("office.Fill", r##"{"color": {"rgb": "#FFFFFF"}}"##),
     ("office.Line", r##"{"color": {"rgb": "#E2DED5"}, "width": 1}"##),
-    ("office.Xfrm", r#"{"x": 48, "y": 150, "width": 276, "height": 120}"#),
+    ("office.Frame", r#"{"x": 48, "y": 150, "width": 276, "height": 120}"#),
     ("office.Geom", r#"{"preset": "roundRect"}"#),
     ("office.Effects", r##"{"shadow": {"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}}"##),
     ("office.Shadow", r##"{"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}"##),
@@ -60,7 +60,7 @@ fn named_type(name: &str) -> Option<&'static str> {
         "fill" | "markerFill" => "office.Fill",
         "stroke" | "markerStroke" => "office.Line",
         "color" | "fg" | "bg" | "underlineColor" => "kdm.Color",
-        "frame" => "office.Xfrm",
+        "frame" => "office.Frame",
         "geometry" => "office.Geom",
         "effects" => "office.Effects",
         "shadow" | "innerShadow" => "office.Shadow",
@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(properties["chart"]["description"], "{kind?, legend?}; left out: none");
         assert_eq!(properties["effects"]["$ref"], "#/types/office.Effects", "an object of the type's members only is the type");
         assert_eq!(properties["geometry"]["$ref"], "#/types/office.Geom", "{}", properties["geometry"]);
-        assert_eq!(properties["frame"]["$ref"], "#/types/office.Xfrm", "an object of the type's members is the type");
+        assert_eq!(properties["frame"]["$ref"], "#/types/office.Frame", "an object of the type's members is the type");
         assert_eq!(
             properties["kind"],
             json!({ "type": "string", "enum": ["shape", "textBox", "chart"] }),
@@ -797,7 +797,7 @@ mod tests {
             ("Fill", "office.Fill"),
             ("Color", "kdm.Color"),
             ("Stroke", "office.Line"),
-            ("Frame", "office.Xfrm"),
+            ("Frame", "office.Frame"),
             ("office.Chart", "office.Chart"),
         ] {
             let (found, answer) = describe(name).unwrap_or_else(|| panic!("{name}"));

@@ -177,6 +177,7 @@ export const SHARED_TYPES: readonly string[] = [
   'office.DocProps',
   'office.Effects',
   'office.Fill',
+  'office.Frame',
   'office.Geom',
   'office.Glow',
   'office.Gradient',
@@ -191,9 +192,10 @@ export const SHARED_TYPES: readonly string[] = [
   'office.RunProps',
   'office.Shadow',
   'office.ShapeStyle',
+  'office.Sides',
+  'office.Table',
   'office.TextBody',
   'office.Theme',
-  'office.Xfrm',
 ]
 
 /** The units a `unit` annotation may give in every schema (M29, M31); a schema may declare its domain's own in `units`. */

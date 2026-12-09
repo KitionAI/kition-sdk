@@ -55,12 +55,16 @@ pub struct Shadow {
     pub distance: f64,
     pub angle: f64,
     #[serde(default = "one", skip_serializing_if = "is_one")]
+    #[serde(rename = "scaleX")]
     pub sx: f64,
     #[serde(default = "one", skip_serializing_if = "is_one")]
+    #[serde(rename = "scaleY")]
     pub sy: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(rename = "skewX")]
     pub kx: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(rename = "skewY")]
     pub ky: f64,
     /// The point the shadow is scaled and skewed from; left out, the format's default (bottom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,8 +89,8 @@ pub struct Glow {
     pub size: f64,
 }
 
-/// A reflection: the shape mirrored below itself, fading from `startAlpha` at `startPos` to
-/// `endAlpha` at `endPos` (fractions of its height), blurred by `blur` and moved `distance`
+/// A reflection: the shape mirrored below itself, fading from `startOpacity` at `startPosition`
+/// to `endOpacity` at `endPosition` (fractions of its height), blurred by `blur` and moved `distance`
 /// points in direction `angle`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -94,20 +98,26 @@ pub struct Reflection {
     #[serde(skip_serializing_if = "is_zero")]
     pub blur: f64,
     #[serde(skip_serializing_if = "is_one")]
+    #[serde(rename = "startOpacity")]
     pub start_alpha: f64,
     #[serde(skip_serializing_if = "is_zero")]
+    #[serde(rename = "startPosition")]
     pub start_pos: f64,
     #[serde(skip_serializing_if = "is_zero")]
+    #[serde(rename = "endOpacity")]
     pub end_alpha: f64,
     #[serde(skip_serializing_if = "is_one")]
+    #[serde(rename = "endPosition")]
     pub end_pos: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub distance: f64,
     /// Horizontal scale of the mirror image (1 is its own width).
     #[serde(skip_serializing_if = "is_one")]
+    #[serde(rename = "scaleX")]
     pub sx: f64,
     /// Vertical scale of the mirror image (-1, the default, is a full-height mirror image).
     #[serde(skip_serializing_if = "is_minus_one")]
+    #[serde(rename = "scaleY")]
     pub sy: f64,
     /// Offset direction, degrees (default 90, down).
     #[serde(skip_serializing_if = "is_ninety")]
@@ -117,8 +127,10 @@ pub struct Reflection {
     pub fade_angle: f64,
     /// Skew angles, degrees.
     #[serde(skip_serializing_if = "is_zero")]
+    #[serde(rename = "skewX")]
     pub kx: f64,
     #[serde(skip_serializing_if = "is_zero")]
+    #[serde(rename = "skewY")]
     pub ky: f64,
     /// The point the reflection is scaled from (default `bottomLeft`).
     #[serde(skip_serializing_if = "RectAlign::is_bottom_left")]

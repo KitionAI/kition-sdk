@@ -106,6 +106,7 @@ impl TryFrom<FillRepr> for Fill {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GradientStop {
+    #[serde(rename = "position")]
     pub pos: f64,
     pub color: Color,
 }

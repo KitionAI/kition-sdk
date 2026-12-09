@@ -130,11 +130,11 @@ fn t2_fills() {
     same(&Fill::Solid(Color::theme(SchemeSlot::Accent2)), r#"{"color":{"theme":"accent2"}}"#);
     same(
         &Fill::Gradient(Gradient::linear(two_stops(), 90.0)),
-        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}"##,
+        r##"{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}"##,
     );
     same(
         &Fill::Gradient(Gradient::along(two_stops(), GradientPath::Rectangle)),
-        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"rectangle"}}"##,
+        r##"{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"rectangle"}}"##,
     );
     same(
         &Fill::Gradient(Gradient {
@@ -143,7 +143,7 @@ fn t2_fills() {
             rotate_with_shape: false,
             ..Gradient::along(two_stops(), GradientPath::Circle)
         }),
-        r##"{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0],"tileRect":[0.0,0.0,-0.5,0.0],"rotateWithShape":false}}"##,
+        r##"{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0],"tileRect":[0.0,0.0,-0.5,0.0],"rotateWithShape":false}}"##,
     );
     same(&Fill::Gradient(Gradient { scaled: true, ..Gradient::linear(Vec::new(), 45.0) }), r#"{"gradient":{"stops":[],"angle":45.0,"scaled":true}}"#);
     same(
@@ -178,7 +178,7 @@ fn t2_t8_picture_fills() {
     };
     same(
         &Fill::Picture(Box::new(full)),
-        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
+        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
     );
 }
 
@@ -240,11 +240,11 @@ fn t4_effects() {
     };
     same(
         &effects,
-        r##"{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":6.0,"distance":3.0,"angle":90.0,"rotateWithShape":false},"innerShadow":{"color":{"rgb":"#000000"},"blur":2.0,"distance":0.0,"angle":0.0},"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0},"softEdge":2.5,"reflection":{"endPos":0.5,"distance":1.0},"bevel":"circle"}"##,
+        r##"{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":6.0,"distance":3.0,"angle":90.0,"rotateWithShape":false},"innerShadow":{"color":{"rgb":"#000000"},"blur":2.0,"distance":0.0,"angle":0.0},"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0},"softEdge":2.5,"reflection":{"endPosition":0.5,"distance":1.0},"bevel":"circle"}"##,
     );
     same(
         &Shadow { distance: 2.0, angle: 45.0, sy: 0.23, kx: -20.0, align: Some(RectAlign::BottomLeft), ..Shadow::new(black) },
-        r##"{"color":{"rgb":"#000000"},"blur":0.0,"distance":2.0,"angle":45.0,"sy":0.23,"kx":-20.0,"align":"bottomLeft"}"##,
+        r##"{"color":{"rgb":"#000000"},"blur":0.0,"distance":2.0,"angle":45.0,"scaleY":0.23,"skewX":-20.0,"align":"bottomLeft"}"##,
     );
     same(&Reflection::default(), "{}");
     same(
@@ -264,7 +264,7 @@ fn t4_effects() {
             align: RectAlign::TopLeft,
             rotate_with_shape: true,
         },
-        r#"{"blur":0.5,"startAlpha":0.6,"startPos":0.1,"endAlpha":0.2,"endPos":0.9,"distance":4.0,"sx":0.5,"sy":-0.5,"angle":0.0,"fadeAngle":270.0,"kx":10.0,"ky":-10.0,"align":"topLeft","rotateWithShape":true}"#,
+        r#"{"blur":0.5,"startOpacity":0.6,"startPosition":0.1,"endOpacity":0.2,"endPosition":0.9,"distance":4.0,"scaleX":0.5,"scaleY":-0.5,"angle":0.0,"fadeAngle":270.0,"skewX":10.0,"skewY":-10.0,"align":"topLeft","rotateWithShape":true}"#,
     );
     same(&Effects { raw3d: Some("<a:sp3d/>".into()), ..Default::default() }, r#"{"raw3d":"<a:sp3d/>"}"#);
 }
@@ -295,7 +295,7 @@ fn t5_themes() {
     };
     same(
         &theme,
-        r##"{"name":"Kition","colors":{"name":"Kition","dark1":{"system":"windowText","last":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]}}"##,
+        r##"{"name":"Kition","colors":{"name":"Kition","dark1":{"system":"windowText","last":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"strokes":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]}}"##,
     );
     // A system colour shows as the value it had when the file was saved.
     assert_eq!(theme.colors.rgb(SchemeSlot::Dark1), Some(Rgb(0, 0, 0)));
@@ -389,9 +389,9 @@ fn t5_shape_styles() {
             effect_ref: StyleRef { idx: 0, color: accent() },
             font_ref: FontRef { idx: FontCollection::Minor, color: Some(Color::theme(SchemeSlot::Light1)) },
         },
-        r#"{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}"#,
+        r#"{"strokeRef":{"index":2,"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]}},"fillRef":{"index":1,"color":{"theme":"accent1"}},"effectRef":{"index":0,"color":{"theme":"accent1"}},"fontRef":{"index":"minor","color":{"theme":"light1"}}}"#,
     );
-    same(&FontRef { idx: FontCollection::None, color: None }, r#"{"idx":"none"}"#);
+    same(&FontRef { idx: FontCollection::None, color: None }, r#"{"index":"none"}"#);
 }
 
 #[test]
@@ -453,7 +453,7 @@ fn t8_picture_adjustments() {
     same(&PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 1.0, sy: 1.0, flip: TileFlip::None, align: RectAlign::TopLeft }, r#"{"kind":"tile"}"#);
     same(
         &PictureMode::Tile { tx: 2.5, ty: -1.0, sx: 1.0, sy: 1.0, flip: TileFlip::Vertical, align: RectAlign::BottomRight },
-        r#"{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"vertical","align":"bottomRight"}"#,
+        r#"{"kind":"tile","offsetX":2.5,"offsetY":-1.0,"flip":"vertical","align":"bottomRight"}"#,
     );
 }
 

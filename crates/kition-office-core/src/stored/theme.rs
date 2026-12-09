@@ -292,11 +292,11 @@ pub struct FormatScheme {
     pub name: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<Fill>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "strokes", skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<Line>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effects>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "backgroundFills", skip_serializing_if = "Vec::is_empty")]
     pub bg_fills: Vec<Fill>,
 }
 
@@ -312,6 +312,7 @@ impl FormatScheme {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShapeStyle {
+    #[serde(rename = "strokeRef")]
     pub line_ref: StyleRef,
     pub fill_ref: StyleRef,
     pub effect_ref: StyleRef,
@@ -323,6 +324,7 @@ pub struct ShapeStyle {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StyleRef {
+    #[serde(rename = "index")]
     pub idx: u32,
     pub color: Color,
 }
@@ -331,6 +333,7 @@ pub struct StyleRef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FontRef {
+    #[serde(rename = "index")]
     pub idx: FontCollection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,

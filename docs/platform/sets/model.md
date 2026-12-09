@@ -196,7 +196,7 @@ A kit on the KDM ships `model/schema.json`:
   without reading the kit's code:
 
   ```json
-  "xfrm":   { "kind": "json", "type": "office.Xfrm" },
+  "xfrm":   { "kind": "json", "type": "office.Frame" },
   "look":   { "kind": "map",  "entries": { "fill": { "type": "office.Fill" }, "line": { "type": "office.Line" } } },
   "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0 }, "top": { "unit": "pt", "minimum": 0 } } }
   ```

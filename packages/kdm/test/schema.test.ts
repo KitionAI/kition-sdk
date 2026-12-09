@@ -28,7 +28,7 @@ describe('schema', () => {
     const schema = (fields: object) => ({ kdm: 1, kit: 'kit.t', schemaVersion: 1, root: 'A', types: { A: { fields } } })
     const described = parseSchema(
       schema({
-        xfrm: { kind: 'json', type: 'office.Xfrm' },
+        xfrm: { kind: 'json', type: 'office.Frame' },
         look: { kind: 'map', entries: { fill: { type: 'office.Fill' }, dash: { values: ['solid', 'dash'], optional: true, default: 'solid' } } },
         margin: { kind: 'json', members: { left: { unit: 'pt', minimum: 0, description: 'The left margin.' }, kind: { values: ['a', 'b'] } } },
         body: { kind: 'text', marks: { link: { expand: 'none', type: 'kdm.Link' } } },

@@ -571,10 +571,15 @@ pub enum Bullet {
     /// No bullet (overrides an inherited one).
     None,
     /// A character.
-    Char { char: String },
+    #[serde(rename = "character")]
+    Char {
+        #[serde(rename = "character")]
+        char: String,
+    },
     /// An automatic number in a numbering style named in plain words (`arabicPeriod`,
     /// `upperRomanPeriod`, `lowerLetterParenRight`…, [`crate::drawingml::NUMBERING_STYLES`]),
     /// counting from `startAt` (default 1).
+    #[serde(rename = "numbered")]
     AutoNum {
         #[serde(deserialize_with = "crate::drawingml::numbering_style")]
         scheme: String,
@@ -614,6 +619,7 @@ impl TabAlign {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabStop {
+    #[serde(rename = "position")]
     pub pos: f64,
     #[serde(default, skip_serializing_if = "TabAlign::is_left")]
     pub align: TabAlign,

@@ -580,7 +580,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `stops` | array of `{pos, color}` | `pos`: fraction | required | The colours, in order along the gradient. |
+| `stops` | array of `{position, color}` | `position`: fraction | required | The colours, in order along the gradient. |
 | `angle` | number | degrees | 0, always written | A linear gradient's direction, clockwise from left to right. |
 | `path` | `circle`, `rectangle`, `shape` | | left out: linear | A path gradient's outline. DrawingML's `rect` is `rectangle`; `GradientPath::ooxml` and `GradientPath::from_ooxml` convert at that boundary. |
 | `focus` | `[l, t, r, b]` | fractions | `[0.5,0.5,0.5,0.5]`, the centre | The insets of a path gradient's focus rectangle. |
@@ -589,7 +589,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 | `rotateWithShape` | boolean | | `true` | The gradient turns with the shape. |
 
 ```json
-{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}
+{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}
 {"gradient":{"stops":[...],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0],"tileRect":[0.0,0.0,-0.5,0.0],"rotateWithShape":false}}
 ```
 
@@ -607,7 +607,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 
 ```json
 {"picture":{"media":"7"}}
-{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","sx":0.5,"sy":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
+{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
 ```
 
 ### 10.3 Line (`office.Line`)
@@ -669,8 +669,8 @@ A Shadow:
 | `blur` | number | points | required | The blur radius. |
 | `distance` | number | points | required | How far the shadow is cast. |
 | `angle` | number | degrees, clockwise from right | required | The direction (90 is down). |
-| `sx`, `sy` | number | fraction | 1 | Scale, for perspective shadows. |
-| `kx`, `ky` | number | degrees | 0 | Skew, for perspective shadows. |
+| `scaleX`, `scaleY` | number | fraction | 1 | Scale, for perspective shadows. |
+| `skewX`, `skewY` | number | degrees | 0 | Skew, for perspective shadows. |
 | `align` | rectangle point | | left out: the format's default | The point the shadow is scaled and skewed from: `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight`. |
 | `rotateWithShape` | boolean | | `true` | The shadow turns with the shape. |
 
@@ -679,17 +679,17 @@ A Reflection (every member has a default):
 | Member | Unit | Default | Meaning |
 | --- | --- | --- | --- |
 | `blur` | points | 0 | The blur radius. |
-| `startAlpha`, `endAlpha` | fraction | 1, 0 | The opacity where the fade starts and ends. |
-| `startPos`, `endPos` | fraction of the height | 0, 1 | Where the fade starts and ends. |
+| `startOpacity`, `endOpacity` | fraction | 1, 0 | The opacity where the fade starts and ends. |
+| `startPosition`, `endPosition` | fraction of the height | 0, 1 | Where the fade starts and ends. |
 | `distance` | points | 0 | The gap between the shape and its reflection. |
-| `sx`, `sy` | fraction | 1, -1 | Scale of the mirror image (-1 is a full-height mirror image). |
+| `scaleX`, `scaleY` | fraction | 1, -1 | Scale of the mirror image (-1 is a full-height mirror image). |
 | `angle`, `fadeAngle` | degrees | 90, 90 | The offset direction, and the direction the fade runs in. |
-| `kx`, `ky` | degrees | 0 | Skew. |
+| `skewX`, `skewY` | degrees | 0 | Skew. |
 | `align` | rectangle point | `bottomLeft` | The point the reflection is scaled from. |
 | `rotateWithShape` | boolean | `false` | The reflection turns with the shape. |
 
 ```json
-{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":6.0,"distance":3.0,"angle":90.0,"rotateWithShape":false},"innerShadow":{"color":{"rgb":"#000000"},"blur":2.0,"distance":0.0,"angle":0.0},"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0},"softEdge":2.5,"reflection":{"endPos":0.5,"distance":1.0},"bevel":"circle"}
+{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":6.0,"distance":3.0,"angle":90.0,"rotateWithShape":false},"innerShadow":{"color":{"rgb":"#000000"},"blur":2.0,"distance":0.0,"angle":0.0},"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0},"softEdge":2.5,"reflection":{"endPosition":0.5,"distance":1.0},"bevel":"circle"}
 ```
 
 ### 10.5 Theme, colour map and shape style
@@ -716,13 +716,13 @@ A FontScheme has `name` (left out when empty), `major` (headings) and `minor` (b
 FontSet: the font families `latin`, `eastAsian` and `complexScript`, each left out when empty, and
 `scripts`, an array of `{script, fontFamily}` (an ISO 15924 tag such as `Arab`).
 
-A FormatScheme has `name`, `fills`, `lines`, `effects` and `bgFills`, each left out when empty.
-`fills`, `lines` and `effects` hold the subtle, moderate and intense entries (style index 1 to 3);
-`bgFills` holds the background fills (index 1001 to 1003). They are painted in the slot
+A FormatScheme has `name`, `fills`, `strokes`, `effects` and `backgroundFills`, each left out when
+empty. `fills`, `strokes` and `effects` hold the subtle, moderate and intense entries (style index 1 to 3);
+`backgroundFills` holds the background fills (index 1001 to 1003). They are painted in the slot
 `placeholder`.
 
 ```json
-{"name":"Kition","colors":{"name":"Kition","dark1":{"system":"windowText","last":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"lines":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]}}
+{"name":"Kition","colors":{"name":"Kition","dark1":{"system":"windowText","last":"#000000"},"light1":{"rgb":"#FFFFFF"},"dark2":{"rgb":"#1E2B3C"},"light2":{"rgb":"#EDEBE7"},"accent1":{"rgb":"#2E6FD8"},"accent2":{"rgb":"#F26B1D"},"accent3":{"rgb":"#2EA36F"},"accent4":{"rgb":"#8A5CD8"},"accent5":{"rgb":"#D83F6B"},"accent6":{"rgb":"#E3B21C"},"hyperlink":{"rgb":"#2E6FD8"},"followedHyperlink":{"rgb":"#7A5BA6"}},"fonts":{"name":"Kition","major":{"latin":"Inter","eastAsian":"Noto Sans SC"},"minor":{"latin":"Inter","scripts":[{"script":"Arab","fontFamily":"Noto Naskh Arabic"}]}},"format":{"fills":[{"color":{"theme":"placeholder"}}],"strokes":[{"color":{"theme":"placeholder"},"width":0.75}],"effects":[{}]}}
 ```
 
 #### 10.5.2 Colour map
@@ -743,16 +743,16 @@ A shape's references into its theme (`p:style`, `wps:style`, `xdr:style`).
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `lineRef`, `fillRef`, `effectRef` | `{idx, color}` | An entry of the style matrix (`idx` 0 for none, 1 to 3, or 1001 to 1003 for background fills), painted with `color` as its slot `placeholder`. |
-| `fontRef` | `{idx, color?}` | The theme font of the shape's text (`major`, `minor` or `none`) and its colour. |
+| `strokeRef`, `fillRef`, `effectRef` | `{index, color}` | An entry of the style matrix (`index` 0 for none, 1 to 3, or 1001 to 1003 for background fills), painted with `color` as its slot `placeholder`. |
+| `fontRef` | `{index, color?}` | The theme font of the shape's text (`major`, `minor` or `none`) and its colour. |
 
 ```json
-{"lineRef":{"idx":2,"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]}},"fillRef":{"idx":1,"color":{"theme":"accent1"}},"effectRef":{"idx":0,"color":{"theme":"accent1"}},"fontRef":{"idx":"minor","color":{"theme":"light1"}}}
+{"strokeRef":{"index":2,"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]}},"fillRef":{"index":1,"color":{"theme":"accent1"}},"effectRef":{"index":0,"color":{"theme":"accent1"}},"fontRef":{"index":"minor","color":{"theme":"light1"}}}
 ```
 
 ### 10.6 Frame and geometry
 
-#### 10.6.1 Frame (`office.Xfrm`)
+#### 10.6.1 Frame (`office.Frame`)
 
 The frame is `kition_office_core::Xfrm`, the same type the drawing description uses. A kit keeps
 its own placement (Doc's floats, Sheet's cell anchors, Slide's placeholders) beside it. A member
@@ -815,7 +815,7 @@ A picture's mode is tagged by `kind`:
 | `kind` | Members |
 | --- | --- |
 | `stretch` | `fillRect` (`[l, t, r, b]` insets, fractions; default `[0,0,0,0]`, the whole box) |
-| `tile` | `tx`, `ty` (offset, points, default 0), `sx`, `sy` (scale, fraction, default 1), `flip` (`none`, `horizontal`, `vertical`, `both`; default `none`), `align` (rectangle point, default `topLeft`) |
+| `tile` | `offsetX`, `offsetY` (offset, points, default 0), `scaleX`, `scaleY` (scale, fraction, default 1), `flip` (`none`, `horizontal`, `vertical`, `both`; default `none`), `align` (rectangle point, default `topLeft`) |
 
 A KeptRel is a relationship that kept XML names: `id` (`rId3`), `relType` (the full URI),
 `media` (the target, by the kit's media id) and `rels` (the target's own relationships, left out
@@ -824,7 +824,7 @@ when empty).
 ```json
 {"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"text1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"opacity":0.75}
 {"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}
-{"kind":"tile","tx":2.5,"ty":-1.0,"flip":"vertical","align":"bottomRight"}
+{"kind":"tile","offsetX":2.5,"offsetY":-1.0,"flip":"vertical","align":"bottomRight"}
 ```
 
 ### 10.8 Text (`office.TextBody`)
@@ -877,9 +877,9 @@ empty paragraph types with). Its properties, each inherited when left out:
 | `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
 | `lineSpacing` | a number, `{"points": n}` or `{"atLeast": n}` | lines (1.25; 1 is single), points for an exact size, or points for a least size (the line is higher when its text needs it) | Line spacing. |
 | `spaceBefore`, `spaceAfter` | a number, or `{"points": n}` | lines, or points for an exact size | Space before and after the paragraph. |
-| `bullet` | tagged by `kind`: `none`, `char` (`char`), `autoNum` (`scheme`, a numbering style in plain words such as `arabicPeriod`, `upperRomanPeriod`, `lowerLetterParenRight`, one of `NUMBERING_STYLES`; `startAt`, default 1), `picture` (`media`) | | The bullet. |
+| `bullet` | tagged by `kind`: `none`, `character` (`character`), `numbered` (`scheme`, a numbering style in plain words such as `arabicPeriod`, `upperRomanPeriod`, `lowerLetterParenRight`, one of `NUMBERING_STYLES`; `startAt`, default 1), `picture` (`media`) | | The bullet. |
 | `bulletFontFamily`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's font size | Left out: the text's. |
-| `tabs` | array of `{pos, align}` (`left` default, `center`, `right`, `decimal`) | `pos`: points | Tab stops; `[]` clears inherited ones. |
+| `tabs` | array of `{position, align}` (`left` default, `center`, `right`, `decimal`) | `position`: points | Tab stops; `[]` clears inherited ones. |
 | `defaultTab` | number | points | The distance between default stops. |
 | `rtl` | boolean | | Right to left. |
 | `fontAlign` | `auto`, `top`, `center`, `baseline`, `bottom` | | How characters of different sizes line up. |
@@ -937,7 +937,7 @@ A ListStyle has `levels`, an object of the levels set by their number `"1"` to `
 (`a:defPPr`).
 
 ```json
-{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
+{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"character","character":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
 ```
 
 #### 10.8.1 Run marks

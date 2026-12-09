@@ -19,7 +19,7 @@ const schema = {
     Slide: {
       fields: {
         look: { kind: 'map', entries: { fill: { type: 'office.Fill', optional: true }, kind: { values: ['shape', 'textBox'], default: 'shape' } } },
-        frame: { kind: 'json', type: 'office.Xfrm' },
+        frame: { kind: 'json', type: 'office.Frame' },
         text: { kind: 'text', marks: { size: { expand: 'after', unit: 'pt' }, bold: { expand: 'after' }, link: { expand: 'none', type: 'office.Hyperlink' } } },
       },
     },

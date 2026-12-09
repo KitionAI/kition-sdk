@@ -521,6 +521,20 @@ Told apart by the one member it holds:
 | `fg` | [`kdm.Color`](#kdmcolor) |  | required | The foreground colour. |
 | `preset` | one of `percent5`, `percent10`, `percent20`, `percent25`, `percent30`, `percent40`, `percent50`, `percent60`, `percent70`, `percent75`, `percent80`, `percent90` and 42 more |  | required | The pattern (`percent50`, `darkDownwardDiagonal`). |
 
+## office.Frame
+
+A shape's frame (section 10.6.1).
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `flipH` | boolean |  | `false` | Mirrored left to right. |
+| `flipV` | boolean |  | `false` | Mirrored top to bottom. |
+| `height` | number | points | `0` |  |
+| `rotation` | number | degrees | `0` | The rotation about the centre, clockwise. |
+| `width` | number | points | `0` |  |
+| `x` | number | points | `0` |  |
+| `y` | number | points | `0` |  |
+
 ## office.Geom
 
 A shape's outline: a preset or custom paths, told apart by their member (section 10.6.2).
@@ -559,7 +573,7 @@ Told apart by the one member it holds:
 | `path` | one of `circle`, `rectangle`, `shape` |  |  | A path gradient's shape; left out: linear. |
 | `rotateWithShape` | boolean |  | `true` | The gradient turns with the shape. |
 | `scaled` | boolean |  | `false` | A linear gradient scales with the shape. |
-| `stops` | array of object: `color`, `pos` |  | required | The colour stops, in order. |
+| `stops` | array of object: `color`, `position` |  | required | The colour stops, in order. |
 | `tileRect` | [number, number, number, number] |  |  | The tile rectangle `[l, t, r, b]`. |
 
 ## office.Hyperlink
@@ -717,13 +731,13 @@ Also has every member of [`office.Paragraph.Props`](#officeparagraphprops).
 
 ## office.Paragraph.Bullet
 
-Value: object tagged by `kind`: `autoNum`, `char`, `none`, `picture`.
+Value: object tagged by `kind`: `character`, `none`, `numbered`, `picture`.
 
 Told apart by `kind`:
 
-- `autoNum`: `scheme`: one of `lowerLetterParenBoth`, `upperLetterParenBoth`, `lowerLetterParenRight`, `upperLetterParenRight`, `lowerLetterPeriod`, `upperLetterPeriod`, `arabicParenBoth`, `arabicParenRight`, `arabicPeriod`, `arabicPlain`, `lowerRomanParenBoth`, `upperRomanParenBoth` and 29 more; `startAt`: integer (≥ 0, ≤ 4294967295) (optional)
-- `char`: `char`: string
+- `character`: `character`: string
 - `none`: no further members
+- `numbered`: `scheme`: one of `lowerLetterParenBoth`, `upperLetterParenBoth`, `lowerLetterParenRight`, `upperLetterParenRight`, `lowerLetterPeriod`, `upperLetterPeriod`, `arabicParenBoth`, `arabicParenRight`, `arabicPeriod`, `arabicPlain`, `lowerRomanParenBoth`, `upperRomanParenBoth` and 29 more; `startAt`: integer (≥ 0, ≤ 4294967295) (optional)
 - `picture`: `media`: string
 
 ## office.Paragraph.Props
@@ -782,7 +796,7 @@ Value: number, or object that is one of `atLeast`, `points`.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `align` | one of `left`, `center`, `right`, `decimal` |  | `"left"` |  |
-| `pos` | number | points | required |  |
+| `position` | number | points | required |  |
 
 ## office.Picture
 
@@ -816,7 +830,7 @@ Value: object tagged by `kind`: `stretch`, `tile`.
 Told apart by `kind`:
 
 - `stretch`: `fillRect`: [number, number, number, number] (optional)
-- `tile`: `align`: one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` (optional); `flip`: one of `none`, `horizontal`, `vertical`, `both` (optional); `sx`: number (optional); `sy`: number (optional); `tx`: number (optional); `ty`: number (optional)
+- `tile`: `align`: one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` (optional); `flip`: one of `none`, `horizontal`, `vertical`, `both` (optional); `offsetX`: number (optional); `offsetY`: number (optional); `scaleX`: number (optional); `scaleY`: number (optional)
 
 ## office.PictureAdjust
 
@@ -842,16 +856,16 @@ A picture's corrections (section 10.7); every member at its default leaves the p
 | `angle` | number | degrees | `90` | The offset direction. |
 | `blur` | number | points | `0` | The blur radius. |
 | `distance` | number | points | `0` | The gap between the shape and its reflection. |
-| `endAlpha` | number | fraction | `0` | The opacity where the fade ends. |
-| `endPos` | number | fraction | `1` | Where the fade ends, a fraction of the height. |
+| `endOpacity` | number | fraction | `0` | The opacity where the fade ends. |
+| `endPosition` | number | fraction | `1` | Where the fade ends, a fraction of the height. |
 | `fadeAngle` | number | degrees | `90` | The direction the fade runs in. |
-| `kx` | number | degrees | `0` | Horizontal skew. |
-| `ky` | number | degrees | `0` | Vertical skew. |
 | `rotateWithShape` | boolean |  | `false` | The reflection turns with the shape. |
-| `startAlpha` | number | fraction | `1` | The opacity where the fade starts. |
-| `startPos` | number | fraction | `0` | Where the fade starts, a fraction of the height. |
-| `sx` | number | fraction | `1` | Horizontal scale. |
-| `sy` | number | fraction | `-1` | Vertical scale (-1 is a full-height mirror image). |
+| `scaleX` | number | fraction | `1` | Horizontal scale. |
+| `scaleY` | number | fraction | `-1` | Vertical scale (-1 is a full-height mirror image). |
+| `skewX` | number | degrees | `0` | Horizontal skew. |
+| `skewY` | number | degrees | `0` | Vertical skew. |
+| `startOpacity` | number | fraction | `1` | The opacity where the fade starts. |
+| `startPosition` | number | fraction | `0` | Where the fade starts, a fraction of the height. |
 
 ## office.RunProps
 
@@ -899,11 +913,11 @@ Told apart by the one member it holds:
 | `blur` | number | points | required | The blur radius. |
 | `color` | [`kdm.Color`](#kdmcolor) |  | required | The shadow's colour and opacity. |
 | `distance` | number | points | required | How far the shadow is cast. |
-| `kx` | number | degrees | `0` | Horizontal skew. |
-| `ky` | number | degrees | `0` | Vertical skew. |
 | `rotateWithShape` | boolean |  | `true` | The shadow turns with the shape. |
-| `sx` | number | fraction | `1` | Horizontal scale. |
-| `sy` | number | fraction | `1` | Vertical scale. |
+| `scaleX` | number | fraction | `1` | Horizontal scale. |
+| `scaleY` | number | fraction | `1` | Vertical scale. |
+| `skewX` | number | degrees | `0` | Horizontal skew. |
+| `skewY` | number | degrees | `0` | Vertical skew. |
 
 ## office.ShapeStyle
 
@@ -914,21 +928,21 @@ A shape's references into its theme (section 10.5.3).
 | `effectRef` | [`office.ShapeStyle.Ref`](#officeshapestyleref) |  | required |  |
 | `fillRef` | [`office.ShapeStyle.Ref`](#officeshapestyleref) |  | required |  |
 | `fontRef` | [`office.ShapeStyle.FontRef`](#officeshapestylefontref) |  | required |  |
-| `lineRef` | [`office.ShapeStyle.Ref`](#officeshapestyleref) |  | required |  |
+| `strokeRef` | [`office.ShapeStyle.Ref`](#officeshapestyleref) |  | required |  |
 
 ## office.ShapeStyle.FontRef
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `color` | [`kdm.Color`](#kdmcolor) |  |  |  |
-| `idx` | one of `major`, `minor`, `none` |  | required | The theme font. |
+| `index` | one of `major`, `minor`, `none` |  | required | The theme font. |
 
 ## office.ShapeStyle.Ref
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `color` | [`kdm.Color`](#kdmcolor) |  | required | The colour the entry is painted in (its slot `placeholder`). |
-| `idx` | integer (≥ 0, ≤ 4294967295) |  | required | The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills. |
+| `index` | integer (≥ 0, ≤ 4294967295) |  | required | The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills. |
 
 ## office.Sides
 
@@ -1071,22 +1085,8 @@ The style matrix: subtle, moderate and intense entries, painted in the slot `pla
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `bgFills` | array of [`office.Fill`](#officefill) |  |  | The background fills (style index 1001 to 1003). |
+| `backgroundFills` | array of [`office.Fill`](#officefill) |  |  | The background fills (style index 1001 to 1003). |
 | `effects` | array of [`office.Effects`](#officeeffects) |  |  |  |
 | `fills` | array of [`office.Fill`](#officefill) |  |  |  |
-| `lines` | array of [`office.Line`](#officeline) |  |  |  |
 | `name` | string |  | `""` |  |
-
-## office.Xfrm
-
-A shape's frame (section 10.6.1).
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `flipH` | boolean |  | `false` | Mirrored left to right. |
-| `flipV` | boolean |  | `false` | Mirrored top to bottom. |
-| `height` | number | points | `0` |  |
-| `rotation` | number | degrees | `0` | The rotation about the centre, clockwise. |
-| `width` | number | points | `0` |  |
-| `x` | number | points | `0` |  |
-| `y` | number | points | `0` |  |
+| `strokes` | array of [`office.Line`](#officeline) |  |  |  |

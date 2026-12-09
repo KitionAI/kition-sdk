@@ -50,7 +50,7 @@ const DEFINED: &[(&str, &str)] = &[
     ("ShapeStyle", "office.ShapeStyle"),
     ("StyleRef", "office.ShapeStyle.Ref"),
     ("FontRef", "office.ShapeStyle.FontRef"),
-    ("Xfrm", "office.Xfrm"),
+    ("Xfrm", "office.Frame"),
     ("Geom", "office.Geom"),
     ("CustomPath", "office.Geom.Path"),
     ("DocProps", "office.DocProps"),
@@ -324,7 +324,7 @@ fn a_shared_type_with_a_kits_members_and_the_paths_of_violations() {
     let found = shared().check(&asset, &wrong);
     let paths: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(paths, ["asset", "height", "mime"], "{found:?}");
-    let fill = serde_json::json!({ "gradient": { "stops": [{ "pos": "0", "color": { "rgb": "#FFFFFF" } }], "angle": 90.0 } });
+    let fill = serde_json::json!({ "gradient": { "stops": [{ "position": "0", "color": { "rgb": "#FFFFFF" } }], "angle": 90.0 } });
     let found = shared().check_type("office.Fill", &fill);
-    assert_eq!(found, [("gradient.stops[0].pos".to_owned(), "expects a number, not a string".to_owned())]);
+    assert_eq!(found, [("gradient.stops[0].position".to_owned(), "expects a number, not a string".to_owned())]);
 }

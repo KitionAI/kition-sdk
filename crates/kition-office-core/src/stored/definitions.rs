@@ -184,7 +184,7 @@ fn fills(put: &mut impl FnMut(&str, Value)) {
         "office.Gradient",
         object(json!({
             "stops": described(array_of(object(json!({
-                "pos": described(unit("ratio"), "Where the stop is along the gradient."),
+                "position": described(unit("ratio"), "Where the stop is along the gradient."),
                 "color": typed("kdm.Color"),
             }))), "The colour stops, in order."),
             "angle": described(defaulting(unit("deg"), json!(0)), "The direction of a linear gradient."),
@@ -293,10 +293,10 @@ fn effects(put: &mut impl FnMut(&str, Value)) {
             "blur": described(unit("pt"), "The blur radius."),
             "distance": described(unit("pt"), "How far the shadow is cast."),
             "angle": described(unit("deg"), "The direction, clockwise from right (90 is down)."),
-            "sx": described(defaulting(unit("ratio"), json!(1)), "Horizontal scale."),
-            "sy": described(defaulting(unit("ratio"), json!(1)), "Vertical scale."),
-            "kx": described(defaulting(unit("deg"), json!(0)), "Horizontal skew."),
-            "ky": described(defaulting(unit("deg"), json!(0)), "Vertical skew."),
+            "scaleX": described(defaulting(unit("ratio"), json!(1)), "Horizontal scale."),
+            "scaleY": described(defaulting(unit("ratio"), json!(1)), "Vertical scale."),
+            "skewX": described(defaulting(unit("deg"), json!(0)), "Horizontal skew."),
+            "skewY": described(defaulting(unit("deg"), json!(0)), "Vertical skew."),
             "align": align(None),
             "rotateWithShape": flag(true, "The shadow turns with the shape."),
         })),
@@ -312,17 +312,17 @@ fn effects(put: &mut impl FnMut(&str, Value)) {
         "office.Reflection",
         object(json!({
             "blur": described(defaulting(unit("pt"), json!(0)), "The blur radius."),
-            "startAlpha": described(defaulting(unit("ratio"), json!(1)), "The opacity where the fade starts."),
-            "startPos": described(defaulting(unit("ratio"), json!(0)), "Where the fade starts, a fraction of the height."),
-            "endAlpha": described(defaulting(unit("ratio"), json!(0)), "The opacity where the fade ends."),
-            "endPos": described(defaulting(unit("ratio"), json!(1)), "Where the fade ends, a fraction of the height."),
+            "startOpacity": described(defaulting(unit("ratio"), json!(1)), "The opacity where the fade starts."),
+            "startPosition": described(defaulting(unit("ratio"), json!(0)), "Where the fade starts, a fraction of the height."),
+            "endOpacity": described(defaulting(unit("ratio"), json!(0)), "The opacity where the fade ends."),
+            "endPosition": described(defaulting(unit("ratio"), json!(1)), "Where the fade ends, a fraction of the height."),
             "distance": described(defaulting(unit("pt"), json!(0)), "The gap between the shape and its reflection."),
-            "sx": described(defaulting(unit("ratio"), json!(1)), "Horizontal scale."),
-            "sy": described(defaulting(unit("ratio"), json!(-1)), "Vertical scale (-1 is a full-height mirror image)."),
+            "scaleX": described(defaulting(unit("ratio"), json!(1)), "Horizontal scale."),
+            "scaleY": described(defaulting(unit("ratio"), json!(-1)), "Vertical scale (-1 is a full-height mirror image)."),
             "angle": described(defaulting(unit("deg"), json!(90)), "The offset direction."),
             "fadeAngle": described(defaulting(unit("deg"), json!(90)), "The direction the fade runs in."),
-            "kx": described(defaulting(unit("deg"), json!(0)), "Horizontal skew."),
-            "ky": described(defaulting(unit("deg"), json!(0)), "Vertical skew."),
+            "skewX": described(defaulting(unit("deg"), json!(0)), "Horizontal skew."),
+            "skewY": described(defaulting(unit("deg"), json!(0)), "Vertical skew."),
             "align": align(Some("bottomLeft")),
             "rotateWithShape": flag(false, "The reflection turns with the shape."),
         })),
@@ -381,9 +381,9 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
             object(json!({
                 "name": defaulting(string(), json!("")),
                 "fills": optional(array_of(typed("office.Fill"))),
-                "lines": optional(array_of(typed("office.Line"))),
+                "strokes": optional(array_of(typed("office.Line"))),
                 "effects": optional(array_of(typed("office.Effects"))),
-                "bgFills": described(optional(array_of(typed("office.Fill"))), "The background fills (style index 1001 to 1003)."),
+                "backgroundFills": described(optional(array_of(typed("office.Fill"))), "The background fills (style index 1001 to 1003)."),
             })),
             "The style matrix: subtle, moderate and intense entries, painted in the slot `placeholder`.",
         ),
@@ -406,7 +406,7 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
         "office.ShapeStyle",
         described(
             object(json!({
-                "lineRef": typed("office.ShapeStyle.Ref"),
+                "strokeRef": typed("office.ShapeStyle.Ref"),
                 "fillRef": typed("office.ShapeStyle.Ref"),
                 "effectRef": typed("office.ShapeStyle.Ref"),
                 "fontRef": typed("office.ShapeStyle.FontRef"),
@@ -417,14 +417,14 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.ShapeStyle.Ref",
         object(json!({
-            "idx": described(count(), "The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills."),
+            "index": described(count(), "The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills."),
             "color": described(typed("kdm.Color"), "The colour the entry is painted in (its slot `placeholder`)."),
         })),
     );
     put(
         "office.ShapeStyle.FontRef",
         object(json!({
-            "idx": described(words(&["major", "minor", "none"]), "The theme font."),
+            "index": described(words(&["major", "minor", "none"]), "The theme font."),
             "color": optional(typed("kdm.Color")),
         })),
     );
@@ -432,7 +432,7 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
 
 fn frame_and_geometry(put: &mut impl FnMut(&str, Value)) {
     put(
-        "office.Xfrm",
+        "office.Frame",
         described(
             object(json!({
                 "x": defaulting(unit("pt"), json!(0)),
@@ -516,10 +516,10 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
             "variants": {
                 "stretch": object(json!({ "fillRect": defaulting(sides("Insets of the stretched picture."), json!([0, 0, 0, 0])) })),
                 "tile": object(json!({
-                    "tx": described(defaulting(unit("pt"), json!(0)), "Horizontal offset."),
-                    "ty": described(defaulting(unit("pt"), json!(0)), "Vertical offset."),
-                    "sx": described(defaulting(unit("ratio"), json!(1)), "Horizontal scale."),
-                    "sy": described(defaulting(unit("ratio"), json!(1)), "Vertical scale."),
+                    "offsetX": described(defaulting(unit("pt"), json!(0)), "Horizontal offset."),
+                    "offsetY": described(defaulting(unit("pt"), json!(0)), "Vertical offset."),
+                    "scaleX": described(defaulting(unit("ratio"), json!(1)), "Horizontal scale."),
+                    "scaleY": described(defaulting(unit("ratio"), json!(1)), "Vertical scale."),
                     "flip": described(defaulting(words(&names!(TileFlip)), json!("none")), "Tiles mirrored left to right, top to bottom, or both."),
                     "align": defaulting(words(&names!(RectAlign)), json!("topLeft")),
                 }))
@@ -693,8 +693,8 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             "tag": "kind",
             "variants": {
                 "none": {},
-                "char": object(json!({ "char": string() })),
-                "autoNum": object(json!({ "scheme": described(words(&crate::drawingml::NUMBERING_STYLES.map(|(word, _)| word)), "The numbering style (`arabicPeriod`, `upperRomanPeriod`)."), "startAt": defaulting(count(), json!(1)) })),
+                "character": object(json!({ "character": string() })),
+                "numbered": object(json!({ "scheme": described(words(&crate::drawingml::NUMBERING_STYLES.map(|(word, _)| word)), "The numbering style (`arabicPeriod`, `upperRomanPeriod`)."), "startAt": defaulting(count(), json!(1)) })),
                 "picture": object(json!({ "media": described(string(), "The picture, by the kit's media id.") }))
             }
         }),
@@ -702,7 +702,7 @@ fn text(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Paragraph.Tab",
         object(json!({
-            "pos": unit("pt"),
+            "position": unit("pt"),
             "align": defaulting(words(&["left", "center", "right", "decimal"]), json!("left")),
         })),
     );

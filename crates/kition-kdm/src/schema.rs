@@ -398,6 +398,7 @@ pub const SHARED_TYPES: &[&str] = &[
     "office.DocProps",
     "office.Effects",
     "office.Fill",
+    "office.Frame",
     "office.Geom",
     "office.Glow",
     "office.Gradient",
@@ -416,7 +417,6 @@ pub const SHARED_TYPES: &[&str] = &[
     "office.Table",
     "office.TextBody",
     "office.Theme",
-    "office.Xfrm",
 ];
 
 /// The units a `unit` annotation may give in every schema (M29, M31). A schema may declare more,

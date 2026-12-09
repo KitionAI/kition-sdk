@@ -399,6 +399,7 @@ pub struct PatternFill {
 /// One colour of a gradient at `pos` (0 to 1 along it).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GradientStop {
+    #[serde(rename = "position")]
     pub pos: f64,
     #[serde(deserialize_with = "lenient::colour")]
     pub color: Color,
@@ -478,7 +479,7 @@ impl Fill {
                 .get("stops")?
                 .as_array()?
                 .iter()
-                .map(|st| Some(GradientStop { pos: st.get("pos")?.as_f64()?, color: color_from_value(st.get("color")?)? }))
+                .map(|st| Some(GradientStop { pos: st.get("position")?.as_f64()?, color: color_from_value(st.get("color")?)? }))
                 .collect::<Option<Vec<_>>>()?;
             let angle = match g.get("angle") {
                 None => 0.0,
@@ -937,7 +938,7 @@ mod tests {
     #[test]
     fn gradients_have_two_to_ten_stops_in_order() {
         let g: Fill = serde_json::from_value(
-            json!({ "gradient": { "stops": [{ "pos": 0, "color": "#5645D4" }, { "pos": 1, "color": { "theme": "accent2" } }], "angle": 450 } }),
+            json!({ "gradient": { "stops": [{ "position": 0, "color": "#5645D4" }, { "position": 1, "color": { "theme": "accent2" } }], "angle": 450 } }),
         )
         .unwrap();
         let Fill::Gradient(ref gr) = g else { panic!("{g:?}") };
@@ -945,9 +946,9 @@ mod tests {
         let back: Fill = serde_json::from_value(serde_json::to_value(&g).unwrap()).unwrap();
         assert_eq!(back, g);
         for bad in [
-            json!({ "gradient": { "stops": [{ "pos": 0, "color": "#000000" }] } }),
-            json!({ "gradient": { "stops": [{ "pos": 0.8, "color": "#000000" }, { "pos": 0.2, "color": "#FFFFFF" }] } }),
-            json!({ "gradient": { "stops": [{ "pos": 0, "color": "#000000" }, { "pos": 1, "color": "#FFFFFF" }], "path": "star" } }),
+            json!({ "gradient": { "stops": [{ "position": 0, "color": "#000000" }] } }),
+            json!({ "gradient": { "stops": [{ "position": 0.8, "color": "#000000" }, { "position": 0.2, "color": "#FFFFFF" }] } }),
+            json!({ "gradient": { "stops": [{ "position": 0, "color": "#000000" }, { "position": 1, "color": "#FFFFFF" }], "path": "star" } }),
         ] {
             assert!(serde_json::from_value::<Fill>(bad.clone()).is_err(), "{bad}");
         }

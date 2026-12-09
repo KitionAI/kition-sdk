@@ -2413,6 +2413,47 @@
         }
       }
     },
+    "office.Frame": {
+      "description": "A shape's frame (section 10.6.1).",
+      "members": {
+        "flipH": {
+          "default": false,
+          "description": "Mirrored left to right.",
+          "kind": "boolean"
+        },
+        "flipV": {
+          "default": false,
+          "description": "Mirrored top to bottom.",
+          "kind": "boolean"
+        },
+        "height": {
+          "default": 0,
+          "kind": "number",
+          "unit": "pt"
+        },
+        "rotation": {
+          "default": 0,
+          "description": "The rotation about the centre, clockwise.",
+          "kind": "number",
+          "unit": "deg"
+        },
+        "width": {
+          "default": 0,
+          "kind": "number",
+          "unit": "pt"
+        },
+        "x": {
+          "default": 0,
+          "kind": "number",
+          "unit": "pt"
+        },
+        "y": {
+          "default": 0,
+          "kind": "number",
+          "unit": "pt"
+        }
+      }
+    },
     "office.Geom": {
       "description": "A shape's outline: a preset or custom paths, told apart by their member (section 10.6.2).",
       "variants": {
@@ -2561,7 +2602,7 @@
               "color": {
                 "type": "kdm.Color"
               },
-              "pos": {
+              "position": {
                 "description": "Where the stop is along the gradient.",
                 "kind": "number",
                 "unit": "ratio"
@@ -3425,7 +3466,15 @@
     "office.Paragraph.Bullet": {
       "tag": "kind",
       "variants": {
-        "autoNum": {
+        "character": {
+          "members": {
+            "character": {
+              "kind": "string"
+            }
+          }
+        },
+        "none": {},
+        "numbered": {
           "members": {
             "scheme": {
               "description": "The numbering style (`arabicPeriod`, `upperRomanPeriod`).",
@@ -3481,14 +3530,6 @@
             }
           }
         },
-        "char": {
-          "members": {
-            "char": {
-              "kind": "string"
-            }
-          }
-        },
-        "none": {},
         "picture": {
           "members": {
             "media": {
@@ -3708,7 +3749,7 @@
             "decimal"
           ]
         },
-        "pos": {
+        "position": {
           "kind": "number",
           "unit": "pt"
         }
@@ -3842,29 +3883,29 @@
                 "both"
               ]
             },
-            "sx": {
-              "default": 1,
-              "description": "Horizontal scale.",
-              "kind": "number",
-              "unit": "ratio"
-            },
-            "sy": {
-              "default": 1,
-              "description": "Vertical scale.",
-              "kind": "number",
-              "unit": "ratio"
-            },
-            "tx": {
+            "offsetX": {
               "default": 0,
               "description": "Horizontal offset.",
               "kind": "number",
               "unit": "pt"
             },
-            "ty": {
+            "offsetY": {
               "default": 0,
               "description": "Vertical offset.",
               "kind": "number",
               "unit": "pt"
+            },
+            "scaleX": {
+              "default": 1,
+              "description": "Horizontal scale.",
+              "kind": "number",
+              "unit": "ratio"
+            },
+            "scaleY": {
+              "default": 1,
+              "description": "Vertical scale.",
+              "kind": "number",
+              "unit": "ratio"
             }
           }
         }
@@ -3963,13 +4004,13 @@
           "kind": "number",
           "unit": "pt"
         },
-        "endAlpha": {
+        "endOpacity": {
           "default": 0,
           "description": "The opacity where the fade ends.",
           "kind": "number",
           "unit": "ratio"
         },
-        "endPos": {
+        "endPosition": {
           "default": 1,
           "description": "Where the fade ends, a fraction of the height.",
           "kind": "number",
@@ -3981,44 +4022,44 @@
           "kind": "number",
           "unit": "deg"
         },
-        "kx": {
-          "default": 0,
-          "description": "Horizontal skew.",
-          "kind": "number",
-          "unit": "deg"
-        },
-        "ky": {
-          "default": 0,
-          "description": "Vertical skew.",
-          "kind": "number",
-          "unit": "deg"
-        },
         "rotateWithShape": {
           "default": false,
           "description": "The reflection turns with the shape.",
           "kind": "boolean"
         },
-        "startAlpha": {
-          "default": 1,
-          "description": "The opacity where the fade starts.",
-          "kind": "number",
-          "unit": "ratio"
-        },
-        "startPos": {
-          "default": 0,
-          "description": "Where the fade starts, a fraction of the height.",
-          "kind": "number",
-          "unit": "ratio"
-        },
-        "sx": {
+        "scaleX": {
           "default": 1,
           "description": "Horizontal scale.",
           "kind": "number",
           "unit": "ratio"
         },
-        "sy": {
+        "scaleY": {
           "default": -1,
           "description": "Vertical scale (-1 is a full-height mirror image).",
+          "kind": "number",
+          "unit": "ratio"
+        },
+        "skewX": {
+          "default": 0,
+          "description": "Horizontal skew.",
+          "kind": "number",
+          "unit": "deg"
+        },
+        "skewY": {
+          "default": 0,
+          "description": "Vertical skew.",
+          "kind": "number",
+          "unit": "deg"
+        },
+        "startOpacity": {
+          "default": 1,
+          "description": "The opacity where the fade starts.",
+          "kind": "number",
+          "unit": "ratio"
+        },
+        "startPosition": {
+          "default": 0,
+          "description": "Where the fade starts, a fraction of the height.",
           "kind": "number",
           "unit": "ratio"
         }
@@ -4223,34 +4264,34 @@
           "kind": "number",
           "unit": "pt"
         },
-        "kx": {
-          "default": 0,
-          "description": "Horizontal skew.",
-          "kind": "number",
-          "unit": "deg"
-        },
-        "ky": {
-          "default": 0,
-          "description": "Vertical skew.",
-          "kind": "number",
-          "unit": "deg"
-        },
         "rotateWithShape": {
           "default": true,
           "description": "The shadow turns with the shape.",
           "kind": "boolean"
         },
-        "sx": {
+        "scaleX": {
           "default": 1,
           "description": "Horizontal scale.",
           "kind": "number",
           "unit": "ratio"
         },
-        "sy": {
+        "scaleY": {
           "default": 1,
           "description": "Vertical scale.",
           "kind": "number",
           "unit": "ratio"
+        },
+        "skewX": {
+          "default": 0,
+          "description": "Horizontal skew.",
+          "kind": "number",
+          "unit": "deg"
+        },
+        "skewY": {
+          "default": 0,
+          "description": "Vertical skew.",
+          "kind": "number",
+          "unit": "deg"
         }
       }
     },
@@ -4266,7 +4307,7 @@
         "fontRef": {
           "type": "office.ShapeStyle.FontRef"
         },
-        "lineRef": {
+        "strokeRef": {
           "type": "office.ShapeStyle.Ref"
         }
       }
@@ -4277,7 +4318,7 @@
           "optional": true,
           "type": "kdm.Color"
         },
-        "idx": {
+        "index": {
           "description": "The theme font.",
           "values": [
             "major",
@@ -4293,7 +4334,7 @@
           "description": "The colour the entry is painted in (its slot `placeholder`).",
           "type": "kdm.Color"
         },
-        "idx": {
+        "index": {
           "description": "The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills.",
           "kind": "integer",
           "maximum": 4294967295,
@@ -4783,7 +4824,7 @@
     "office.Theme.FormatScheme": {
       "description": "The style matrix: subtle, moderate and intense entries, painted in the slot `placeholder`.",
       "members": {
-        "bgFills": {
+        "backgroundFills": {
           "description": "The background fills (style index 1001 to 1003).",
           "items": {
             "type": "office.Fill"
@@ -4802,56 +4843,15 @@
           },
           "optional": true
         },
-        "lines": {
+        "name": {
+          "default": "",
+          "kind": "string"
+        },
+        "strokes": {
           "items": {
             "type": "office.Line"
           },
           "optional": true
-        },
-        "name": {
-          "default": "",
-          "kind": "string"
-        }
-      }
-    },
-    "office.Xfrm": {
-      "description": "A shape's frame (section 10.6.1).",
-      "members": {
-        "flipH": {
-          "default": false,
-          "description": "Mirrored left to right.",
-          "kind": "boolean"
-        },
-        "flipV": {
-          "default": false,
-          "description": "Mirrored top to bottom.",
-          "kind": "boolean"
-        },
-        "height": {
-          "default": 0,
-          "kind": "number",
-          "unit": "pt"
-        },
-        "rotation": {
-          "default": 0,
-          "description": "The rotation about the centre, clockwise.",
-          "kind": "number",
-          "unit": "deg"
-        },
-        "width": {
-          "default": 0,
-          "kind": "number",
-          "unit": "pt"
-        },
-        "x": {
-          "default": 0,
-          "kind": "number",
-          "unit": "pt"
-        },
-        "y": {
-          "default": 0,
-          "kind": "number",
-          "unit": "pt"
         }
       }
     }

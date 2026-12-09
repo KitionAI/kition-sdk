@@ -1045,7 +1045,7 @@ mod tests {
             ),
             (
                 "drawing.format",
-                json!({ "id": "1", "fill": { "gradient": { "stops": [{ "pos": 0, "color": "#000000" }, { "pos": 1, "color": { "rgb": "#FFFFFF" } }] } } }),
+                json!({ "id": "1", "fill": { "gradient": { "stops": [{ "position": 0, "color": "#000000" }, { "position": 1, "color": { "rgb": "#FFFFFF" } }] } } }),
                 "fill colour: a colour is an object, not the string `\"#000000\"`",
             ),
             ("drawing.format", json!({ "id": "1", "stroke": { "color": "#000000" } }), "stroke color: a colour is an object"),

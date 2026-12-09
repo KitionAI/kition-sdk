@@ -16,7 +16,7 @@ fn shared() -> SharedTypes {
         types.insert(name, serde_json::from_value(def).unwrap());
     }
     let more = json!({
-        "office.Xfrm": { "members": { "x": { "unit": "pt" }, "y": { "unit": "pt" } } },
+        "office.Frame": { "members": { "x": { "unit": "pt" }, "y": { "unit": "pt" } } },
         "office.Fill": {
             "variants": {
                 "none": { "members": { "none": { "const": true } } },
@@ -48,7 +48,7 @@ fn schema() -> Schema {
                 "count": { "kind": "integer", "minimum": 0, "optional": true },
                 "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0 }, "top": { "unit": "pt", "optional": true } } },
                 "picture": { "kind": "json", "type": "kdm.AssetRef", "members": { "width": { "kind": "integer", "unit": "px", "optional": true } } },
-                "frame": { "kind": "json", "type": "office.Xfrm" },
+                "frame": { "kind": "json", "type": "office.Frame" },
                 "look": { "kind": "map", "entries": { "kind": { "values": ["a", "b"] }, "weight": { "unit": "pt", "optional": true } } },
                 "links": { "kind": "map", "type": "kdm.Link" },
                 "body": { "kind": "text", "marks": {

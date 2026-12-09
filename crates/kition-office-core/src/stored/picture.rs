@@ -86,13 +86,13 @@ pub enum PictureMode {
     /// Tiled: offset `tx`, `ty` points, scaled `sx`, `sy`, mirrored by `flip`, the first tile at
     /// `align`.
     Tile {
-        #[serde(default, skip_serializing_if = "is_zero")]
+        #[serde(rename = "offsetX", default, skip_serializing_if = "is_zero")]
         tx: f64,
-        #[serde(default, skip_serializing_if = "is_zero")]
+        #[serde(rename = "offsetY", default, skip_serializing_if = "is_zero")]
         ty: f64,
-        #[serde(default = "super::one", skip_serializing_if = "is_one")]
+        #[serde(rename = "scaleX", default = "super::one", skip_serializing_if = "is_one")]
         sx: f64,
-        #[serde(default = "super::one", skip_serializing_if = "is_one")]
+        #[serde(rename = "scaleY", default = "super::one", skip_serializing_if = "is_one")]
         sy: f64,
         #[serde(default, skip_serializing_if = "TileFlip::is_none")]
         flip: TileFlip,

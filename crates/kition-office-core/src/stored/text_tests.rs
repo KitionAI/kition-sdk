@@ -115,7 +115,7 @@ pub(super) fn two_paragraphs() -> TextBody {
     }
 }
 
-pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"char","char":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"pos":0.0,"color":{"rgb":"#FFFFFF"}},{"pos":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
+pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"character","character":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
 
 #[test]
 fn t12_text_bodies() {
@@ -167,7 +167,7 @@ fn t12_text_bodies() {
             raw_text3d: Some("<a:flatTx/>".into()),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"wrap":false,"autofit":{"kind":"resize"},"horizontalCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"autoNum","scheme":"arabicPeriod","startAt":3}},"run":{"fontSize":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
+        r#"{"paragraphs":[],"wrap":false,"autofit":{"kind":"resize"},"horizontalCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"numbered","scheme":"arabicPeriod","startAt":3}},"run":{"fontSize":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
     );
     for d in [
         TextDirection::Horizontal,
@@ -213,10 +213,10 @@ fn t12_paragraphs() {
             },
             ..Default::default()
         },
-        r#"{"align":"justify","alignLast":"center","justifyBy":"kashida","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"pos":72.0},{"pos":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
+        r#"{"align":"justify","alignLast":"center","justifyBy":"kashida","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"position":72.0},{"position":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
     );
     same(&Bullet::None, r#"{"kind":"none"}"#);
-    same(&Bullet::AutoNum { scheme: "upperRomanPeriod".into(), start_at: 1 }, r#"{"kind":"autoNum","scheme":"upperRomanPeriod"}"#);
+    same(&Bullet::AutoNum { scheme: "upperRomanPeriod".into(), start_at: 1 }, r#"{"kind":"numbered","scheme":"upperRomanPeriod"}"#);
     same(&ParaProps { tabs: Some(Vec::new()), ..Default::default() }, r#"{"tabs":[]}"#);
     let p = Paragraph { level: 2, runs: vec![Run::new("x")], ..Default::default() };
     same(&p.without_runs(), r#"{"level":2,"runs":[]}"#);
@@ -336,7 +336,7 @@ fn t12_members_left_out_read_as_their_defaults() {
     assert_eq!(serde_json::from_str::<RunProps>("{}").unwrap(), RunProps::default());
     assert_eq!(serde_json::from_str::<ListStyle>("{}").unwrap(), ListStyle::default());
     assert_eq!(serde_json::from_str::<Run>(r#"{"text":"a","kind":"text"}"#).unwrap(), Run::new("a"));
-    assert_eq!(serde_json::from_str::<TabStop>(r#"{"pos":10}"#).unwrap(), TabStop { pos: 10.0, align: TabAlign::Left });
+    assert_eq!(serde_json::from_str::<TabStop>(r#"{"position":10}"#).unwrap(), TabStop { pos: 10.0, align: TabAlign::Left });
     let body: TextBody = serde_json::from_str(r#"{"autofit":{"kind":"shrink","fontScale":0.8}}"#).unwrap();
     assert_eq!(body.autofit, Some(Autofit::Shrink { font_scale: 0.8, line_spacing_reduction: 0.0 }));
     assert_eq!(body.resolved_insets(), TextBody::DEFAULT_INSETS);
@@ -632,7 +632,7 @@ fn numbering_styles_and_pattern_presets_are_words() {
     };
     for (word, code) in NUMBERING_STYLES {
         assert_eq!((numbering_style_ooxml(word), numbering_style_from_ooxml(code)), (Some(code), Some(word)));
-        same(&Bullet::AutoNum { scheme: word.into(), start_at: 1 }, &format!(r#"{{"kind":"autoNum","scheme":"{word}"}}"#));
+        same(&Bullet::AutoNum { scheme: word.into(), start_at: 1 }, &format!(r#"{{"kind":"numbered","scheme":"{word}"}}"#));
     }
     for (word, code) in PATTERN_PRESETS {
         assert_eq!((pattern_preset_ooxml(word), pattern_preset_from_ooxml(code)), (Some(code), Some(word)));
@@ -642,7 +642,7 @@ fn numbering_styles_and_pattern_presets_are_words() {
     }
     let words = |table: &[(&str, &str)]| table.iter().map(|(w, _)| *w).collect::<std::collections::BTreeSet<_>>().len();
     assert_eq!((words(&NUMBERING_STYLES), words(&PATTERN_PRESETS)), (NUMBERING_STYLES.len(), PATTERN_PRESETS.len()), "one word each");
-    let error = serde_json::from_str::<Bullet>(r#"{"kind":"autoNum","scheme":"romanUcPeriod"}"#).unwrap_err().to_string();
+    let error = serde_json::from_str::<Bullet>(r#"{"kind":"numbered","scheme":"romanUcPeriod"}"#).unwrap_err().to_string();
     assert!(error.starts_with("`romanUcPeriod` is not a numbering style (write `upperRomanPeriod`): one of lowerLetterParenBoth, "), "{error}");
     let error = serde_json::from_str::<super::fill::Fill>(r##"{"pattern":{"preset":"pct50","fg":{"rgb":"#000000"},"bg":{"rgb":"#FFFFFF"}}}"##)
         .unwrap_err()
