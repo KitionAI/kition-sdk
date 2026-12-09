@@ -447,12 +447,12 @@ A document's properties (KitCommon CM-P1).
 | `author` | string |  | `""` |  |
 | `category` | string |  | `""` |  |
 | `company` | string |  | `""` |  |
-| `created` | string |  | `""` | ISO 8601 UTC. |
+| `created` | string |  |  | ISO 8601 UTC; left out when not known. |
 | `custom` | object of string, or number, or boolean, or object: `date` |  |  | Custom properties by name. |
 | `description` | string |  | `""` |  |
 | `keywords` | string |  | `""` |  |
 | `lastModifiedBy` | string |  | `""` |  |
-| `modified` | string |  | `""` | ISO 8601 UTC. |
+| `modified` | string |  |  | ISO 8601 UTC; left out when not known. |
 | `revision` | integer (≥ 0, ≤ 4294967295) |  | `0` |  |
 | `subject` | string |  | `""` |  |
 | `title` | string |  | `""` |  |
@@ -508,7 +508,7 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `bg` | [`kdm.Color`](#kdmcolor) |  | required | The background colour. |
 | `fg` | [`kdm.Color`](#kdmcolor) |  | required | The foreground colour. |
-| `preset` | one of `percent5`, `percent10`, `percent20`, `percent25`, `percent30`, `percent40`, `percent50`, `percent60`, `percent70`, `percent75`, `percent80`, `percent90` and 42 more |  | required | The pattern (`percent50`, `darkDownwardDiagonal`). |
+| `preset` | one of `percent5`, `percent10`, `percent20`, `percent25`, `percent30`, `percent40`, `percent50`, `percent60`, `percent70`, `percent75`, `percent80`, `percent90` and 44 more |  | required | The pattern (`percent50`, `darkDownwardDiagonal`; `percent12` and `percent6` are a spreadsheet's 12.5% and 6.25% grey). |
 
 ## office.Frame
 
@@ -680,7 +680,7 @@ An equation (section 9): its nodes, tagged by `kind`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `jc` | one of `centerGroup`, `center`, `left`, `right` |  | `"centerGroup"` |  |
+| `align` | one of `centerAsGroup`, `center`, `left`, `right` |  | `"centerAsGroup"` | How a display equation is aligned: centred as a group, or each line centred, left or right. |
 | `linear` | boolean |  | `false` | Shown as its linear form. |
 | `nodes` | array of [`office.Math.Node`](#officemathnode) |  | `[]` |  |
 | `omml` | string |  | `""` | The source `m:oMath`, written back unchanged. |

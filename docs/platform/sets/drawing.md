@@ -455,7 +455,8 @@ defines and keep their names; colour transforms are full words (`luminanceMultip
   and read as `{}` when left out; a guide left out takes the preset's
   default.
 - A shadow's `blur`, `distance` and `angle` are written when they are 0.
-- An equation (`office.Math`, `kition_office_core::math`) tags its nodes by
+- An equation (`office.Math`, `kition_office_core::math`) is aligned by `align`
+  (`centerAsGroup`, the default, `center`, `left`, `right`; OMML's `m:jc`) and tags its nodes by
   `kind`; a fraction's and a script's own form is their member `form`; its
   members are lower camel case (`degHide`, `limLoc`, `colJc`) and a member
   not set is left out.
@@ -578,7 +579,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 | `color` | Color | One colour. |
 | `gradient` | Gradient (10.2.1) | A gradient. |
 | `picture` | PictureFill (10.2.2) | A picture. |
-| `pattern` | `{preset, fg, bg}` | A two-colour pattern. `preset` is the pattern in plain words (`percent5`, `darkDownwardDiagonal`, `smallCheck`; one of `PATTERN_PRESETS`); `fg` and `bg` are colours. |
+| `pattern` | `{preset, fg, bg}` | A two-colour pattern. `preset` is the pattern in plain words (`percent5`, `darkDownwardDiagonal`, `smallCheck`; one of `PATTERN_PRESETS`, or `percent12` and `percent6`, a spreadsheet cell's 12.5% and 6.25% grey, which DrawingML writes as `pct10` and `pct5`); `fg` and `bg` are colours. |
 | `group` | `true` | The fill of the group the shape is in. |
 | `background` | `true` | The slide or page background behind the shape. |
 

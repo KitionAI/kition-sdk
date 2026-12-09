@@ -36,11 +36,11 @@ pub struct DocProps {
     /// Who saved the document last.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub last_modified_by: String,
-    /// When the document was made, ISO 8601 UTC.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    /// When the document was made, ISO 8601 UTC; empty, and left out, when it is not known.
+    #[serde(skip_serializing_if = "String::is_empty", deserialize_with = "date")]
     pub created: String,
-    /// When the document was last saved, ISO 8601 UTC.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    /// When the document was last saved, ISO 8601 UTC; empty, and left out, when it is not known.
+    #[serde(skip_serializing_if = "String::is_empty", deserialize_with = "date")]
     pub modified: String,
     /// The revision number; 0 when the document has none.
     #[serde(skip_serializing_if = "is_zero_u32")]
@@ -94,4 +94,13 @@ impl<'de> Deserialize<'de> for PropValue {
             _ => Err(shape()),
         }
     }
+}
+
+/// Reads a time: a date written is not empty (a time not known is left out).
+fn date<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    if text.trim().is_empty() {
+        return Err(D::Error::custom("a time not known is left out, not written as an empty string"));
+    }
+    Ok(text)
 }

@@ -450,7 +450,7 @@ fn fill(v: &Value) -> Result<Fill> {
     let stops = v.pointer("/gradient/stops").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("color"));
     let pattern = ["fg", "bg"].into_iter().filter_map(|k| v.get("pattern").and_then(|p| p.get(k)));
     if let Some(preset) = v.pointer("/pattern/preset").and_then(Value::as_str)
-        && !crate::drawingml::PATTERN_PRESETS.iter().any(|(word, _)| *word == preset)
+        && !crate::drawingml::is_pattern_preset(preset)
     {
         return Err(DrawingError::unsupported("fill.pattern.preset", format!("pattern `{preset}`")));
     }

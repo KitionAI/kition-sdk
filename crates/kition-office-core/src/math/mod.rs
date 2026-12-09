@@ -27,6 +27,7 @@ pub const MAX_DEPTH: usize = 64;
 
 /// An equation's structure, plus what's needed to write it back.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Math {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Arg,
@@ -34,8 +35,8 @@ pub struct Math {
     /// equations made here.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub omml: String,
-    /// Justification of a display equation.
-    #[serde(default, skip_serializing_if = "is_default")]
+    /// How a display equation is aligned, written `align`.
+    #[serde(rename = "align", default, skip_serializing_if = "is_default")]
     pub jc: MathJc,
     /// Shown as its linear-format text (Equation › Convert › Linear) instead of built up.
     #[serde(default, skip_serializing_if = "is_default")]
@@ -56,7 +57,9 @@ impl Math {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MathJc {
+    /// Centred as a group (OMML `centerGroup`), written `centerAsGroup`.
     #[default]
+    #[serde(rename = "centerAsGroup")]
     CenterGroup,
     Center,
     Left,

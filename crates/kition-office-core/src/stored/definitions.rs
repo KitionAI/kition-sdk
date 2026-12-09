@@ -172,7 +172,7 @@ fn fills(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Fill.Pattern",
         object(json!({
-            "preset": described(words(&crate::drawingml::PATTERN_PRESETS.map(|(word, _)| word)), "The pattern (`percent50`, `darkDownwardDiagonal`)."),
+            "preset": described(words(&crate::drawingml::pattern_preset_words()), "The pattern (`percent50`, `darkDownwardDiagonal`; `percent12` and `percent6` are a spreadsheet's 12.5% and 6.25% grey)."),
             "fg": described(typed("kdm.Color"), "The foreground colour."),
             "bg": described(typed("kdm.Color"), "The background colour."),
         })),
@@ -1111,7 +1111,7 @@ fn other(put: &mut impl FnMut(&str, Value)) {
             "A table as a drawing object (`kind: \"table\"`): its cells, sizes, style and options.",
         ),
     );
-    let date = || described(defaulting(string(), json!("")), "ISO 8601 UTC.");
+    let date = || described(optional(string()), "ISO 8601 UTC; left out when not known.");
     put(
         "office.DocProps",
         described(
@@ -1153,7 +1153,7 @@ fn other(put: &mut impl FnMut(&str, Value)) {
             object(json!({
                 "nodes": defaulting(arg(), json!([])),
                 "omml": described(defaulting(string(), json!("")), "The source `m:oMath`, written back unchanged."),
-                "jc": defaulting(words(&["centerGroup", "center", "left", "right"]), json!("centerGroup")),
+                "align": described(defaulting(words(&["centerAsGroup", "center", "left", "right"]), json!("centerAsGroup")), "How a display equation is aligned: centred as a group, or each line centred, left or right."),
                 "linear": flag(false, "Shown as its linear form."),
             })),
             "An equation (section 9): its nodes, tagged by `kind`.",

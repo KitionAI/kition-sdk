@@ -883,3 +883,31 @@ fn positional_tuples_are_refused() {
     let named: crate::table::CellFill = serde_json::from_str(r#"{"cell":{"row":1,"column":2},"fill":{"none":true}}"#).unwrap();
     assert_eq!((named.cell.row, named.cell.column), (1, 2));
 }
+
+/// One way per thing (2026-12-09): an equation's alignment is `align`, a time not known is left
+/// out, and a spreadsheet's two grey patterns are pattern words like the others.
+#[test]
+fn equations_times_and_spreadsheet_patterns_have_one_form() {
+    let math = crate::math::Math { jc: crate::math::MathJc::Left, ..Default::default() };
+    same(&math, r#"{"align":"left"}"#);
+    let value = serde_json::to_value(crate::math::Math { jc: crate::math::MathJc::Center, ..Default::default() }).unwrap();
+    assert_eq!(value, serde_json::json!({ "align": "center" }));
+    assert_eq!(serde_json::from_str::<crate::math::Math>("{}").unwrap().jc, crate::math::MathJc::CenterGroup);
+    for bad in [r#"{"jc":"left"}"#, r#"{"align":"centerGroup"}"#] {
+        assert!(serde_json::from_str::<crate::math::Math>(bad).is_err(), "{bad}");
+    }
+    for bad in [r#"{"created":""}"#, r#"{"modified":" "}"#] {
+        assert!(serde_json::from_str::<DocProps>(bad).is_err(), "{bad}");
+    }
+    same(
+        &Fill::Pattern(PatternFill { preset: "percent12".into(), fg: Color::rgb(Rgb(0, 0, 0)), bg: Color::rgb(Rgb(0xFF, 0xFF, 0xFF)) }),
+        r##"{"pattern":{"preset":"percent12","fg":{"rgb":"#000000"},"bg":{"rgb":"#FFFFFF"}}}"##,
+    );
+    assert_eq!(
+        (crate::drawingml::pattern_preset_ooxml("percent12"), crate::drawingml::pattern_preset_ooxml("percent6")),
+        (Some("pct10"), Some("pct5"))
+    );
+    let error =
+        serde_json::from_str::<Fill>(r##"{"pattern":{"preset":"gray125","fg":{"rgb":"#000000"},"bg":{"rgb":"#FFFFFF"}}}"##).unwrap_err().to_string();
+    assert!(error.contains("write `percent12`"), "{error}");
+}

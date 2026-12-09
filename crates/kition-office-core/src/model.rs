@@ -467,7 +467,7 @@ impl Fill {
         }
         if let Some(p) = v.get("pattern") {
             let preset = p.get("preset")?.as_str()?;
-            crate::drawingml::PATTERN_PRESETS.iter().any(|(word, _)| *word == preset).then_some(())?;
+            crate::drawingml::is_pattern_preset(preset).then_some(())?;
             return Some(Fill::Pattern(PatternFill {
                 preset: preset.to_owned(),
                 fg: color_from_value(p.get("fg")?)?,

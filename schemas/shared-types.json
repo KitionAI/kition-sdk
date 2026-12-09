@@ -2146,9 +2146,9 @@
           "kind": "string"
         },
         "created": {
-          "default": "",
-          "description": "ISO 8601 UTC.",
-          "kind": "string"
+          "description": "ISO 8601 UTC; left out when not known.",
+          "kind": "string",
+          "optional": true
         },
         "custom": {
           "description": "Custom properties by name.",
@@ -2190,9 +2190,9 @@
           "kind": "string"
         },
         "modified": {
-          "default": "",
-          "description": "ISO 8601 UTC.",
-          "kind": "string"
+          "description": "ISO 8601 UTC; left out when not known.",
+          "kind": "string",
+          "optional": true
         },
         "revision": {
           "default": 0,
@@ -2368,7 +2368,7 @@
           "type": "kdm.Color"
         },
         "preset": {
-          "description": "The pattern (`percent50`, `darkDownwardDiagonal`).",
+          "description": "The pattern (`percent50`, `darkDownwardDiagonal`; `percent12` and `percent6` are a spreadsheet's 12.5% and 6.25% grey).",
           "values": [
             "percent5",
             "percent10",
@@ -2423,7 +2423,9 @@
             "shingle",
             "wave",
             "trellis",
-            "zigZag"
+            "zigZag",
+            "percent12",
+            "percent6"
           ]
         }
       }
@@ -3062,10 +3064,11 @@
     "office.Math": {
       "description": "An equation (section 9): its nodes, tagged by `kind`.",
       "members": {
-        "jc": {
-          "default": "centerGroup",
+        "align": {
+          "default": "centerAsGroup",
+          "description": "How a display equation is aligned: centred as a group, or each line centred, left or right.",
           "values": [
-            "centerGroup",
+            "centerAsGroup",
             "center",
             "left",
             "right"

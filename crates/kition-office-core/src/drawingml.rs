@@ -344,9 +344,30 @@ pub const NUMBERING_STYLES: [(&str, &str); 41] = [
     ("hindiConsonantPeriod", "hindiAlpha1Period"),
 ];
 
-/// The DrawingML code of the pattern preset `word` (`dkDnDiag` for `darkDownwardDiagonal`).
+/// The two grey patterns a spreadsheet's cell fill has beside DrawingML's (12.5% and 6.25% grey),
+/// each with its SpreadsheetML code (`patternType`). A DrawingML writer writes the nearest preset
+/// ([`pattern_preset_ooxml`]: `pct10`, `pct5`).
+pub const SPREADSHEET_PATTERNS: [(&str, &str); 2] = [("percent12", "gray125"), ("percent6", "gray0625")];
+
+/// Whether `word` is a pattern preset: one of [`PATTERN_PRESETS`] or [`SPREADSHEET_PATTERNS`].
+pub fn is_pattern_preset(word: &str) -> bool {
+    PATTERN_PRESETS.iter().chain(&SPREADSHEET_PATTERNS).any(|(w, _)| *w == word)
+}
+
+/// Every pattern preset word: [`PATTERN_PRESETS`]' and [`SPREADSHEET_PATTERNS`]'.
+pub fn pattern_preset_words() -> Vec<&'static str> {
+    PATTERN_PRESETS.iter().chain(&SPREADSHEET_PATTERNS).map(|(word, _)| *word).collect()
+}
+
+/// The DrawingML code of the pattern preset `word` (`dkDnDiag` for `darkDownwardDiagonal`); a
+/// spreadsheet's grey pattern is written as the nearest DrawingML one (`pct10` for `percent12`,
+/// `pct5` for `percent6`).
 pub fn pattern_preset_ooxml(word: &str) -> Option<&'static str> {
-    PATTERN_PRESETS.iter().find(|(w, _)| *w == word).map(|(_, code)| *code)
+    match word {
+        "percent12" => Some("pct10"),
+        "percent6" => Some("pct5"),
+        _ => PATTERN_PRESETS.iter().find(|(w, _)| *w == word).map(|(_, code)| *code),
+    }
 }
 
 /// The pattern preset the DrawingML code `code` names (`darkDownwardDiagonal` for `dkDnDiag`).
@@ -560,9 +581,10 @@ fn word_of<'de, D: serde::Deserializer<'de>>(d: D, what: &str, table: &[(&str, &
     Err(D::Error::custom(format!("`{given}` is not a {what}{instead}: one of {}", words.join(", "))))
 }
 
-/// Reads a pattern fill preset ([`PATTERN_PRESETS`]).
+/// Reads a pattern fill preset ([`PATTERN_PRESETS`], [`SPREADSHEET_PATTERNS`]).
 pub fn pattern_preset<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    word_of(d, "pattern preset", &PATTERN_PRESETS)
+    let all: Vec<(&str, &str)> = PATTERN_PRESETS.iter().chain(&SPREADSHEET_PATTERNS).copied().collect();
+    word_of(d, "pattern preset", &all)
 }
 
 /// Reads a numbering style ([`NUMBERING_STYLES`]).
