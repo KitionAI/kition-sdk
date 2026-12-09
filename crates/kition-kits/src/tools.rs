@@ -3314,8 +3314,17 @@ fn with_shared_types(found: Vec<Value>) -> (Vec<Value>, std::collections::HashMa
 fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
     let mut names = std::collections::BTreeSet::new();
     for command in answer.output["commands"].as_array().into_iter().flatten() {
-        if let Some(listed) = command["id"].as_str().and_then(|id| used.get(id)) {
-            names.extend(listed.iter().cloned());
+        let Some(listed) = command["id"].as_str().and_then(|id| used.get(id)) else { continue };
+        match command["params"].as_str() {
+            // A one-line row: the types the line names (a nested object's members are named
+            // without their types there).
+            Some(line) => names.extend(
+                listed
+                    .iter()
+                    .filter(|name| line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.')).any(|word| word == name.as_str()))
+                    .cloned(),
+            ),
+            None => names.extend(listed.iter().cloned()),
         }
     }
     if names.is_empty() {
@@ -3432,11 +3441,9 @@ fn brief_command(command: Value) -> Value {
 
 /// [`brief_command`] with the parameter notes the answer gave already (`seen`, [`signature_noting`]).
 fn brief_command_noting(command: Value, seen: &mut std::collections::HashSet<(String, String)>) -> Value {
-    let mut out = json!({ "id": command["id"], "params": signature_noting(&command["params"], seen) });
-    // What it does, else its title (the title says less, so a row has one of them).
-    match command["description"].as_str().filter(|text| !text.is_empty()) {
-        Some(description) => out["description"] = Value::String(first_sentence(description, 140)),
-        None => out["title"] = command["title"].clone(),
+    let mut out = json!({ "id": command["id"], "title": command["title"], "params": signature_noting(&command["params"], seen) });
+    if let Some(description) = command["description"].as_str().filter(|text| !text.is_empty()) {
+        out["description"] = Value::String(first_sentence(description, 140));
     }
     if let Some(returns) = lean_params(&command["params"]).get("returns").cloned() {
         out["returns"] = returns;
@@ -3506,6 +3513,17 @@ fn signature_noting(schema: &Value, seen: &mut std::collections::HashSet<(String
     format!("{{{}}}", fields.join(", "))
 }
 
+/// An object parameter's members in a one-line listing: their names, `?` after an optional one;
+/// their types are in the command's full form (`detail`).
+fn member_names(schema: &Value) -> String {
+    let required: Vec<&str> =
+        schema.get("required").and_then(Value::as_array).map(|keys| keys.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let mut names: Vec<&String> = schema["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
+    names.sort();
+    let names: Vec<String> = names.into_iter().map(|name| format!("{name}{}", if required.contains(&name.as_str()) { "" } else { "?" })).collect();
+    format!("{{{}}}", names.join(", "))
+}
+
 fn type_text(property: &Value) -> String {
     if let Some(name) = property.get("$ref").and_then(Value::as_str).and_then(|text| text.strip_prefix("#/types/")) {
         return name.to_owned();
@@ -3529,7 +3547,7 @@ fn type_text(property: &Value) -> String {
     }
     match property.get("type").and_then(Value::as_str) {
         Some("array") => format!("{}[]", property.get("items").map_or_else(|| "any".to_owned(), type_text)),
-        Some("object") if property.get("properties").is_some() => signature(property),
+        Some("object") if property.get("properties").is_some() => member_names(property),
         Some(kind) => kind.to_owned(),
         None => "any".to_owned(),
     }
@@ -4460,7 +4478,10 @@ mod tests {
         let line = brief.output["commands"][0]["params"].as_str().unwrap_or_default();
         assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody|string (plain text only)"), "{line}");
         let types = brief.output["types"].as_object().cloned().unwrap_or_default();
-        assert!(types.contains_key("kdm.Color") && types.contains_key("office.Fill"), "{types:?}");
+        assert!(
+            types.contains_key("office.Fill") && types.contains_key("office.TextBody") && !types.contains_key("kdm.Color"),
+            "the types the lines name, not those nested in them: {types:?}"
+        );
         assert!(types.values().all(|entry| entry["is"].is_string() && entry.get("anyOf").is_none()), "{types:?}");
         assert!(!types.contains_key("office.RunProps"), "a type a line does not name is not listed: {types:?}");
         assert!(brief.output["typesMore"].as_str().is_some_and(|more| more.contains("slide_query")), "{}", brief.output);
@@ -4480,7 +4501,7 @@ mod tests {
         let names = std::collections::BTreeSet::from(["kdm.Color".to_owned()]);
         let default = shared::compact(&names, &|_| None);
         let line = default["kdm.Color"]["is"].as_str().unwrap_or_default();
-        assert!(line.contains("rgb") && !line.contains("cmyk") && line.contains("more: describe `kdm.Color`"), "{line}");
+        assert!(line.contains("rgb") && !line.contains("cmyk") && line.contains("(describe `kdm.Color`)"), "{line}");
         let declared: &'static [&'static str] = &["rgb", "theme"];
         let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared));
         let line = slide["kdm.Color"]["is"].as_str().unwrap_or_default();

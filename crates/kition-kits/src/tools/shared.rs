@@ -286,7 +286,7 @@ fn shown_variants(name: &str, declared: Option<&[&str]>) -> Option<Vec<String>> 
 
 /// A definition in one line of notation: members `{a: T, b?: T}`, words `a|b`, lists `T[]`,
 /// another type by its name (never expanded), and of a type's variants those `shown`, the rest
-/// counted (`… and 9 more: describe kdm.Color`).
+/// counted (`| …+9 (describe `kdm.Color`)`).
 fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more_of: &str) -> String {
     let Some(given) = def.as_object() else { return "any".to_owned() };
     let structured = given.contains_key("members") || given.contains_key("variants") || given.contains_key("oneOf");
@@ -317,7 +317,22 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         return format!("[{}]", items.join(", "));
     }
     if let Some(branches) = given.get("oneOf").and_then(Value::as_array) {
-        return branches.iter().map(|branch| notation(branch, None, None, more_of)).collect::<Vec<_>>().join(" | ");
+        // The first form in full, the others named by their kind: one line stays one line.
+        let first = branches.first().map(|branch| notation(branch, None, None, more_of)).unwrap_or_default();
+        let others: Vec<&str> = branches
+            .iter()
+            .skip(1)
+            .map(|branch| {
+                if branch.get("members").is_some() {
+                    "{…}"
+                } else if branch.get("items").is_some() {
+                    "[…]"
+                } else {
+                    "…"
+                }
+            })
+            .collect();
+        return if others.is_empty() { first } else { format!("{first} | {}", others.join(" | ")) };
     }
     let members = |members: Option<&Map<String, Value>>, example: Option<&Value>| -> String {
         let Some(members) = members else { return String::new() };
@@ -348,7 +363,7 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
             })
             .collect();
         if total > shown {
-            parts.push(format!("… {} more", total - shown));
+            parts.push(format!("…+{}", total - shown));
         }
         if let Some(any) = members.get("*") {
             parts.push(format!("<name>: {}", notation(any, None, None, more_of)));
@@ -364,7 +379,7 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         let named: Vec<&String> = variants.keys().filter(|variant| *variant != "*").collect();
         let picked: Vec<&String> = named.iter().copied().filter(|variant| shown.is_none_or(|shown| shown.contains(*variant))).collect();
         let hidden = named.len() - picked.len();
-        let tail = if hidden > 0 { format!(" … and {hidden} more: describe `{more_of}`") } else { String::new() };
+        let tail = if hidden > 0 { format!(" | …+{hidden} (describe `{more_of}`)") } else { String::new() };
         match given.get("tag").and_then(Value::as_str) {
             Some(tag) => {
                 let words: Vec<&str> = picked.iter().map(|word| word.as_str()).collect();

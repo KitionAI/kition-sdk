@@ -553,7 +553,7 @@
   {
    "id": "arrange.align",
    "title": "Align",
-   "description": "Aligns shapes' edges or centers, `horizontal` (left, center, right) and `vertical` (top, center, bottom), to the slide or to the selection. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
+   "description": "Aligns shapes' edges or centers: `{\"ids\": [\"shape:…\"], \"horizontal\": \"left\" | \"center\" | \"right\", \"vertical\": \"top\" | \"center\" | \"bottom\", \"to\": \"slide\" | \"selection\"}`, with `horizontal`, `vertical` or both; `to` is what they line up with, the slide or the bounds of the shapes together (default: the slide for one shape, the selection for several). Without `ids` it aligns the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2296,6 +2296,7 @@
       "x-khp-part": "value"
      }
     },
+    "returns": "{objects}: shapes, text boxes, charts, groups and connectors by their members; a table as {id, kind: table, frame, table: {cells, widths, heights, style, headerRow, totalRow, bandedRows, bandedColumns, firstColumn, lastColumn, fills?}}",
     "type": "object"
    }
   },
@@ -2460,32 +2461,95 @@
     "properties": {
      "chart": {
       "additionalProperties": true,
-      "description": "{kind?, title? (left out: none), categories?, series?: [{name, values, color?}], legend? (left out: none), dataLabels?, gridlines?, xTitle?, yTitle?}; left out: none; left out: none",
+      "description": "{kind?: column|bar|line|area|pie|…, title? (left out: none), categories?, series?: [{name, values, color?, lineWidth?, marker?, smooth?, trendline?, errorBars?, secondary?, kind?}], legend?: top|bottom|left|right|topRight (left out: none), dataLabels?: bool, dataLabelPosition?: bestFit|top|bottom|left|right|center|insideEnd|outsideEnd|insideBase, gridlines?, xTitle?, yTitle?, xAxis?: {min?, max?, major?, numberFormat?, hidden?}, yAxis?: {min?, max?, major?, numberFormat?, hidden?}, seriesFormat?} (the members drawing.chart takes and drawing.describe reads; any other member is refused); left out: none; left out: none; the members drawing.chart takes and drawing.describe reads; any other member is refused",
       "properties": {
        "categories": {},
-       "dataLabels": {},
+       "dataLabelPosition": {
+        "enum": [
+         "bestFit",
+         "top",
+         "bottom",
+         "left",
+         "right",
+         "center",
+         "insideEnd",
+         "outsideEnd",
+         "insideBase"
+        ],
+        "type": "string"
+       },
+       "dataLabels": {
+        "type": "boolean"
+       },
        "gridlines": {},
-       "kind": {},
-       "legend": {},
+       "kind": {
+        "description": "column|bar|line|area|pie|…"
+       },
+       "legend": {
+        "enum": [
+         "top",
+         "bottom",
+         "left",
+         "right",
+         "topRight"
+        ],
+        "type": "string"
+       },
        "series": {
-        "description": "[{name, values, color?}]",
+        "description": "[{name, values, color?, lineWidth?, marker?, smooth?, trendline?, errorBars?, secondary?, kind?}]",
         "items": {
          "additionalProperties": true,
          "properties": {
           "color": {},
+          "errorBars": {},
+          "kind": {},
+          "lineWidth": {},
+          "marker": {},
           "name": {
            "type": "string"
           },
+          "secondary": {},
+          "smooth": {},
+          "trendline": {},
           "values": {}
          },
          "type": "object"
         },
         "type": "array"
        },
+       "seriesFormat": {},
        "title": {
         "type": "string"
        },
+       "xAxis": {
+        "additionalProperties": true,
+        "description": "{min?, max?, major?, numberFormat?, hidden?}",
+        "properties": {
+         "hidden": {
+          "type": "boolean"
+         },
+         "major": {},
+         "max": {},
+         "min": {},
+         "numberFormat": {}
+        },
+        "type": "object"
+       },
        "xTitle": {},
+       "yAxis": {
+        "additionalProperties": true,
+        "description": "{min?, max?, major?, numberFormat?, hidden?}",
+        "properties": {
+         "hidden": {
+          "type": "boolean"
+         },
+         "major": {},
+         "max": {},
+         "min": {},
+         "numberFormat": {}
+        },
+        "type": "object"
+       },
        "yTitle": {}
       },
       "type": "object"
