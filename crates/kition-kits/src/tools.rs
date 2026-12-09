@@ -4644,6 +4644,20 @@ mod tests {
         std::os::unix::fs::symlink(&outside, workspace.join("link")).unwrap_or_else(|error| panic!("{error}"));
         let workspace = std::fs::canonicalize(&workspace).unwrap_or_else(|error| panic!("{error}"));
         let kits = KitManager::new(Some(workspace.clone()), Vec::new());
+        let picture = context::Acts::of(
+            &json!({ "properties": { "picture": { "type": "object", "properties": { "path": { "type": "string", "x-khp-file": { "access": "read", "accept": ["png"] } } } } } }),
+        );
+        let nested = context::Planned {
+            command: "drawing.insert".into(),
+            params: Map::from_iter([("picture".to_owned(), json!({ "path": "../outside/o.png" }))]),
+            set: None,
+            go: None,
+            name: None,
+        };
+        let refused = refuse_files(&kits, &std::collections::HashMap::from([("drawing.insert".to_owned(), picture)]), &[nested])
+            .err()
+            .unwrap_or_else(|| panic!("a file member of an object parameter is checked too"));
+        assert!(refused.message.contains("`picture.path`"), "{}", refused.message);
         let acts = std::collections::HashMap::from([(
             "image.insert".to_owned(),
             context::Acts::of(

@@ -244,6 +244,15 @@ impl Acts {
                 .or_else(|| node.get("oneOf").and_then(Value::as_array).and_then(|branches| branches.iter().find_map(file_of)))
         }
         let mut found = Vec::new();
+        // A file member of an object parameter (`picture.path`), one level down.
+        for (name, schema) in &self.properties {
+            let (Some(members), Some(given)) = (schema.get("properties").and_then(Value::as_object), params.get(name).and_then(Value::as_object))
+            else {
+                continue;
+            };
+            let inner = Acts { properties: members.clone(), ..Acts::default() };
+            found.extend(inner.files(given).into_iter().map(|(member, path, accept)| (format!("{name}.{member}"), path, accept)));
+        }
         for (name, schema) in &self.properties {
             let (Some(file), Some(given)) = (file_of(schema), params.get(name)) else { continue };
             let accept: Vec<String> =

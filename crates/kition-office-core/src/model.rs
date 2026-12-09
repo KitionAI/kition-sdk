@@ -38,6 +38,9 @@ pub struct DrawingObject {
     /// A chart's description (`KitDrawing` 1.1, DR15); only on objects of kind `chart`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart: Option<crate::chart::ChartSpec>,
+    /// A picture's description ([`PictureSpec`]); only on objects of kind `picture`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PictureSpec>,
     /// A table's description ([`crate::table::TableSpec`]); only on objects of kind `table`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<crate::table::TableSpec>,
@@ -107,6 +110,26 @@ pub enum ObjectKind {
     Group,
     /// A table (`table` holds its cells, sizes, style and options, [`crate::table::TableSpec`]).
     Table,
+    /// A picture (`picture`, [`PictureSpec`]).
+    Picture,
+}
+
+/// A picture object's picture. `drawing.insert {kind: "picture", frame, picture: {path}}` takes
+/// the workspace path of the image file (the server checks it is inside the workspace, KHP A29);
+/// `drawing.describe` answers the picture as the document holds it, by its `media` id (the stored
+/// `office.Picture`'s), and its alternative text. A described picture names no path.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct PictureSpec {
+    /// The image file to insert, relative to the workspace (insert only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The picture in the document, by the kit's media id (described only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
+    /// The alternative text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// How the frame is kept (DR5): `kind` plus the kit's own members, passed through unchanged.

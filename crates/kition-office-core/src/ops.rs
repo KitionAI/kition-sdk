@@ -657,7 +657,7 @@ fn insert(p: &Value) -> Result<DrawingObject> {
     let kind: ObjectKind = match p.get("kind") {
         None => ObjectKind::Shape,
         Some(k) => serde_json::from_value(k.clone())
-            .map_err(|_| DrawingError::unsupported("kind", "KitDrawing inserts `shape`, `textBox`, `chart`, and `table`"))?,
+            .map_err(|_| DrawingError::unsupported("kind", "KitDrawing inserts `shape`, `textBox`, `chart`, `table`, and `picture`"))?,
     };
     if kind == ObjectKind::Group {
         return Err(DrawingError::unsupported("kind", "a group is made with `drawing.group`"));
@@ -671,6 +671,24 @@ fn insert(p: &Value) -> Result<DrawingObject> {
             ));
         }
         (_, Some(_)) => return Err(DrawingError::invalid("`table` is for `kind: \"table\"`")),
+        (_, None) => {}
+    }
+    match (kind, p.get("picture")) {
+        (ObjectKind::Picture, Some(given)) => {
+            let picture: model::PictureSpec =
+                serde_json::from_value(given.clone()).map_err(|e| DrawingError::invalid(format!("`picture` is {{path, description?}}: {e}")))?;
+            let path = picture.path.as_deref().map(str::trim).unwrap_or_default();
+            if path.is_empty() || picture.media.is_some() {
+                return Err(DrawingError::invalid(
+                    "a picture is inserted from an image file: `picture: {path}`, the file's path in the workspace (a described picture's `media` is not taken)",
+                ));
+            }
+            o.picture = Some(picture);
+        }
+        (ObjectKind::Picture, None) => {
+            return Err(DrawingError::invalid("a picture is inserted with `picture: {path}`, an image file in the workspace"));
+        }
+        (_, Some(_)) => return Err(DrawingError::invalid("`picture` is for `kind: \"picture\"`")),
         (_, None) => {}
     }
     if kind == ObjectKind::Chart {
@@ -745,7 +763,7 @@ mod tests {
         assert_eq!(o.text.unwrap().text(), "Hi");
         let tb = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox" })).unwrap();
         assert!(matches!(tb, DrawingOp::Insert(o) if o.text.is_some() && o.kind == ObjectKind::TextBox));
-        let bad = DrawingOp::parse("drawing.insert", &json!({ "kind": "picture" })).unwrap_err();
+        let bad = DrawingOp::parse("drawing.insert", &json!({ "kind": "video" })).unwrap_err();
         assert_eq!((bad.code, bad.property.as_deref()), ("unsupported", Some("kind")));
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "geometry": { "preset": "noSuchShape" } })).unwrap_err().code, "unsupported");
         assert_eq!(
@@ -753,6 +771,33 @@ mod tests {
             "invalid"
         );
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "fill": { "color": "nope" } })).unwrap_err().code, "invalid");
+    }
+
+    /// A picture is a drawing object: inserted from a workspace file (`picture: {path}`),
+    /// described by its media id; a picture without a path, or given as a described one, is refused.
+    #[test]
+    fn a_picture_is_inserted_from_a_file_and_described_by_its_media() {
+        let op = DrawingOp::parse(
+            "drawing.insert",
+            &json!({ "kind": "picture", "frame": { "x": 0, "y": 0, "width": 200, "height": 100 }, "picture": { "path": "art/logo.png", "description": "Logo" } }),
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        let DrawingOp::Insert(o) = op else { panic!("an insert") };
+        assert_eq!((o.kind, o.picture.as_ref().and_then(|p| p.path.as_deref())), (ObjectKind::Picture, Some("art/logo.png")));
+        let described = DrawingObject {
+            kind: ObjectKind::Picture,
+            picture: Some(model::PictureSpec { media: Some("media:7".into()), description: Some("Logo".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(serde_json::to_value(&described).unwrap()["picture"], json!({ "media": "media:7", "description": "Logo" }));
+        for bad in [
+            json!({ "kind": "picture" }),
+            json!({ "kind": "picture", "picture": { "media": "media:7" } }),
+            json!({ "kind": "picture", "picture": { "path": "a.png", "data": "AAA" } }),
+            json!({ "picture": { "path": "a.png" } }),
+        ] {
+            assert!(DrawingOp::parse("drawing.insert", &bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
