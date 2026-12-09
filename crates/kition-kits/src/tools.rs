@@ -3206,6 +3206,30 @@ async fn inspect_part(
             if kit.agent.batch { "query and batch tools take" } else { "query tool takes" }
         ));
     }
+    // A kit that names parts by id alone (`agent.partIds`): the inspect went to the part through
+    // `context.set`; its objects are the kit's part listing there, named for coming back by that id.
+    if kit.agent.parts == Some(crate::definitions::PART_ID)
+        && let Some(id) = input.pointer("/target/id").and_then(Value::as_str)
+        && let Some(objects) = part_command(kits, &view, ["slide.inspect", "page.inspect"], Map::new(), &format!("part `{id}`: "))
+            .await?
+            .and_then(|executed| executed.result)
+    {
+        answer = document_summary_json(&view);
+        if draft {
+            answer["path"] = Value::String(path.to_owned());
+            answer["draft"] = Value::Bool(true);
+        }
+        answer["part"] = objects;
+        lean_objects(&mut answer["part"]);
+        answer["edit"] = json!(format!(
+            "Edit these objects by their `id` with {} and a command (find commands with {}{}); commands keep formatting. \
+                 To come back to this part later, pass `target: {{\"id\": \"{id}\"}}` to the run tool: it names this part even after parts are added, deleted or moved. The {} these ids too.",
+            tool_name(kit, Action::Run),
+            tool_name(kit, Action::Commands),
+            edit_example(kit).map(|command| format!(", for example `{command}`")).unwrap_or_default(),
+            if kit.agent.batch { "query and batch tools take" } else { "query tool takes" }
+        ));
+    }
     if let Some(shows) = shows {
         answer["preview"] = shows;
     }

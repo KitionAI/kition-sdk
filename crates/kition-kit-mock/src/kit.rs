@@ -2166,7 +2166,18 @@ impl Kit {
                         (None, Some(id)) => {
                             (0..count).find(|at| slide_id(*at) == id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id {id}")))?
                         }
-                        (None, None) => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide` or `slideId`"))),
+                        // A kit that names parts by id alone (`agent.partIds`): `{"id": "slide:<id>"}`.
+                        (None, None) => match part
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .and_then(|id| id.strip_prefix("slide:"))
+                            .and_then(|id| id.parse::<u64>().ok())
+                        {
+                            Some(id) => (0..count)
+                                .find(|at| slide_id(*at) == id)
+                                .ok_or_else(|| RpcError::invalid_params(format!("no slide has id slide:{id}")))?,
+                            None => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide`, `slideId` or `id`"))),
+                        },
                     };
                     if document.current != index {
                         document.selection.clear();
