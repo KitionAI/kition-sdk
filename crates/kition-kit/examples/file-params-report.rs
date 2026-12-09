@@ -3,7 +3,7 @@
 //!
 //! `cargo run -p kition-kit --example file-params-report -- commands.json [kit.json]` reads a JSON
 //! list of `{ "id", "schema" }` (a kit's `commands()`) and the kit's manifest (for
-//! `agent.include` and `agent.exclude`), and prints each flagged parameter, one per line.
+//! `agent.editorOnly`), and prints each flagged parameter, one per line.
 use kition_kit::KitCommand;
 use serde_json::Value;
 

@@ -254,7 +254,7 @@ pub trait KitBackend: Send + 'static {
 
     fn commands(&mut self, id: Option<&str>) -> Result<Vec<CommandSummary>, RpcError>;
     /// What `command.list` answers on an agent's connection: [`KitBackend::commands`] less what
-    /// the kit keeps from the agent (its manifest's `agent.include` and `agent.exclude`).
+    /// the kit keeps for a person (its manifest's `agent.editorOnly`).
     fn agent_commands(&mut self, id: Option<&str>) -> Result<Vec<CommandSummary>, RpcError> {
         self.commands(id)
     }

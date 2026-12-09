@@ -801,7 +801,7 @@ async fn with_refs(kits: &KitManager, view: &DocumentView, mut request: Value) -
     warm(kits, view).await;
     let mut refs = std::collections::HashMap::new();
     for command in ["slide.inspect", "page.inspect"] {
-        if let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, Map::new()).await
+        if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, command, Map::new()).await
             && let Some(result) = executed.result
         {
             collect_refs(&result["shapes"], &mut refs);

@@ -610,7 +610,7 @@ them yet.
 - **A36** *(proposed) Schemas.* Every agent-facing command of an Agent-ready
   kit MUST carry a `ParameterSchemaSpec` (A5, A6): the coverage report
   (`schema-report`, A6a) MUST count 100% of the commands the manifest's
-  `agent.include` selects. A schema converted from kit command notation
+  agent is offered (all but `agent.editorOnly`). A schema converted from kit command notation
   whose parameters end as `json` with the notation as description counts as
   covered only when the command's parameters are free-form. Every such
   command MUST answer a call with empty params (`{}`) with a typed error

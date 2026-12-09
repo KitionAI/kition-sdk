@@ -559,7 +559,7 @@ maps to a command, so agents and people have the same abilities.
 
 Parameters: optional `documentId`, optional `groups` (array of tool group ids
 from the manifest). On an `agent` connection the list leaves out what the
-manifest keeps from the agent (`agent.include`, `agent.exclude`).
+manifest keeps for a person (`agent.editorOnly`).
 
 Result: `{ commands: CommandInfo[] }` where `CommandInfo` is:
 

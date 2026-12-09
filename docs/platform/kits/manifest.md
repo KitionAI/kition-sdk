@@ -352,9 +352,9 @@ Requirements:
   so it tests the path agents take. `exports[].command` is optional in
   `kit.schema.json` and nothing reads it: omit it (K5). A kit whose formats
   need different commands gives them one command that switches on
-  `format`. The export command MUST be one the agent may run (`agent.include`
-  selects it, `agent.exclude` does not name it, and `agent/commands.json`
-  lists it). `tools/check-manifest.mjs` warns about an `exports[].command`
+  `format`. The export command is run by Kition's tools themselves, so it may
+  be one the kit keeps for a person (`agent.editorOnly`); `agent/commands.json`
+  lists it. `tools/check-manifest.mjs` warns about an `exports[].command`
   that names another command and about an export command the agent may not
   run, since only the engine's own command list settles which is right.
 - **K22** *(Kition platform, [`KitText 1.0`](../sets/text.md))*

@@ -163,7 +163,7 @@ The engine contract is specified member by member in
   every command a caller runs, from `command.execute` and from each
   `command` operation of `model.batch` alike: it exists, the caller may run it
   (no parameter naming a file the kit did not declare safe, nothing the
-  manifest keeps from the agent with `agent.include` or `agent.exclude`), and
+  manifest keeps for a person with `agent.editorOnly`), and
   its parameters fit its schema ([`KitAgent 1.4`](../sets/agent.md) A28, A29,
   section 10.6). While the engine runs, `may_run` answers that same check for
   the caller (`kition_kit::dispatch::role()` says whom: the person, the agent,

@@ -164,8 +164,7 @@ await file.shutdown()                // kit.shutdown; the process exits
 - A batch's `command` operations pass the check `command.execute` applies,
   for whom the batch runs (its `origin`; an `agent` batch gets the agent's
   limits): the command exists, names no file the kit did not declare safe,
-  is not kept from the agent by the manifest (`agent.include`,
-  `agent.exclude`), and has the parameters its schema states. Every command
+  is not kept for a person by the manifest (`agent.editorOnly`), and has the parameters its schema states. Every command
   operation is checked before anything runs; a refused one fails the whole
   batch with the error `command.execute` answers for it
   (`command_not_found`, `command_disabled`, `invalid_params`) and

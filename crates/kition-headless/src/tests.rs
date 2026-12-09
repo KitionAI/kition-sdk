@@ -699,8 +699,7 @@ fn notes_kit() -> KitInfo {
         sandboxed: Vec::new(),
         volatile: Vec::new(),
         capabilities: Vec::new(),
-        agent_include: None,
-        agent_exclude: Vec::new(),
+        editor_only: Vec::new(),
     }
 }
 

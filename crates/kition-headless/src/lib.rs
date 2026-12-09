@@ -104,11 +104,9 @@ pub struct KitInfo {
     /// [`kition_kit::text::CAPABILITY`] the kit serves `file.text` through
     /// [`KitDocument::text`].
     pub capabilities: Vec<String>,
-    /// The commands the manifest offers the agent (`agent.include`, `*` matching any run of
-    /// characters); `None` offers every command the other rules let through.
-    pub agent_include: Option<Vec<String>>,
-    /// The commands the manifest keeps from the agent (`agent.exclude`, the same patterns).
-    pub agent_exclude: Vec<String>,
+    /// The commands that are a person's, the editor's (`agent.editorOnly`), each with what an agent
+    /// uses instead: an agent's connection neither lists nor runs them, saying what to use.
+    pub editor_only: Vec<(String, String)>,
 }
 
 impl KitInfo {
@@ -132,6 +130,14 @@ impl KitInfo {
         formats.sort_by_key(|(_, _, edit)| !*edit);
         if !formats.first().is_some_and(|(_, _, edit)| *edit) {
             return Err("kit.json declares no `edit` format".into());
+        }
+        // One way to keep a command from agents: `agent.editorOnly`, saying what to use instead.
+        for gone in ["include", "exclude"] {
+            if manifest["agent"].get(gone).is_some() {
+                return Err(format!(
+                    "kit.json has `agent.{gone}`: a command an agent does not run is declared in `agent.editorOnly`, with what an agent uses instead"
+                ));
+            }
         }
         // The editor state the manifest publishes to hosts (platform K23) is the engine's list.
         if let Some(declared) = manifest["engine"].get("editorState") {
@@ -159,8 +165,10 @@ impl KitInfo {
                 .as_array()
                 .map(|capabilities| capabilities.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default(),
-            agent_include: manifest["agent"]["include"].as_array().map(|patterns| strings(patterns)),
-            agent_exclude: manifest["agent"]["exclude"].as_array().map(|patterns| strings(patterns)).unwrap_or_default(),
+            editor_only: manifest["agent"]["editorOnly"]
+                .as_object()
+                .map(|commands| commands.iter().filter_map(|(id, instead)| Some((id.clone(), instead.as_str()?.to_owned()))).collect())
+                .unwrap_or_default(),
         })
     }
 
@@ -181,15 +189,21 @@ impl KitInfo {
         is_protocol_id(&command.id) && (self.is_sandboxed(&command.id) || !names_files(command))
     }
 
-    /// Whether the manifest offers `command` to the agent (`agent.include`, `agent.exclude`).
-    fn offers_agent(&self, command: &str) -> bool {
-        let named = |patterns: &[String]| patterns.iter().any(|pattern| dispatch::pattern_matches(pattern, command));
-        self.agent_include.as_deref().is_none_or(named) && !named(&self.agent_exclude)
+    /// What an agent uses instead of `command`, when the manifest keeps it for a person
+    /// (`agent.editorOnly`). Undo and redo are never held back here: the host takes back a failed
+    /// run's own steps with them on the agent's connection (Kition's tools refuse an agent's step
+    /// that names one the kit keeps for a person).
+    fn editor_only(&self, command: &str) -> Option<&str> {
+        if matches!(command, "edit.undo" | "edit.redo") {
+            return None;
+        }
+        self.editor_only.iter().find(|(id, _)| id == command).map(|(_, instead)| instead.as_str())
     }
-}
 
-fn strings(values: &[Value]) -> Vec<String> {
-    values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()
+    /// Whether the manifest offers `command` to the agent: it is not a person's (`agent.editorOnly`).
+    fn offers_agent(&self, command: &str) -> bool {
+        self.editor_only(command).is_none()
+    }
 }
 
 /// Parameter names that make a command without a schema reach the file system. A command with a
@@ -498,26 +512,20 @@ struct CommandGate {
     role: Role,
     commands: Vec<KitCommand>,
     sandboxed: Vec<String>,
-    agent_include: Option<Vec<String>>,
-    agent_exclude: Vec<String>,
+    editor_only: Vec<(String, String)>,
 }
 
 impl CommandGate {
     fn new(kit: &KitInfo, commands: Vec<KitCommand>, role: Role) -> Self {
-        Self { role, commands, sandboxed: kit.sandboxed.clone(), agent_include: kit.agent_include.clone(), agent_exclude: kit.agent_exclude.clone() }
+        Self { role, commands, sandboxed: kit.sandboxed.clone(), editor_only: kit.editor_only.clone() }
     }
 
     fn rules(&self) -> KitInfo {
-        KitInfo {
-            sandboxed: self.sandboxed.clone(),
-            agent_include: self.agent_include.clone(),
-            agent_exclude: self.agent_exclude.clone(),
-            ..KitInfo::default()
-        }
+        KitInfo { sandboxed: self.sandboxed.clone(), editor_only: self.editor_only.clone(), ..KitInfo::default() }
     }
 
     /// Whether this caller is offered `command`: listed (no file it may not name), and for the
-    /// agent kept by the manifest's `agent.include` and `agent.exclude`.
+    /// agent not a person's (`agent.editorOnly`).
     fn offered(&self, rules: &KitInfo, command: &KitCommand) -> bool {
         rules.listed(command) && (self.role != Role::Agent || rules.offers_agent(&command.id))
     }
@@ -533,11 +541,13 @@ impl CommandGate {
         if !rules.listed(spec) || (!rules.is_sandboxed(command) && spec.schema.is_none() && touches_files(None, params.as_object())) {
             return Err(Refusal::new(RefusalCode::NotAllowed, command, NAMES_FILES));
         }
-        if self.role == Role::Agent && !rules.offers_agent(command) {
+        if self.role == Role::Agent
+            && let Some(instead) = rules.editor_only(command)
+        {
             return Err(Refusal::new(
                 RefusalCode::NotAllowed,
                 command,
-                "the kit's manifest does not offer this command to the agent (agent.include, agent.exclude)",
+                format!("`{command}` is the editor's, not an agent's command (agent.editorOnly): use {instead}"),
             ));
         }
         Ok(spec)
@@ -1014,8 +1024,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.kit.listed(command)
     }
 
-    /// Whether the agent is offered `command`: listed, and kept by `agent.include` and
-    /// `agent.exclude`.
+    /// Whether the agent is offered `command`: listed, and not a person's (`agent.editorOnly`).
     fn offered_to_agent(&self, command: &KitCommand) -> bool {
         self.kit.listed(command) && self.kit.offers_agent(&command.id)
     }
@@ -1263,8 +1272,8 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         self.summaries(id, false)
     }
 
-    /// What the agent's connection lists: [`KitBackend::commands`] less what the manifest keeps
-    /// from the agent (`agent.include`, `agent.exclude`).
+    /// What the agent's connection lists: [`KitBackend::commands`] less the person's commands
+    /// (`agent.editorOnly`).
     fn agent_commands(&mut self, id: Option<&str>) -> Result<Vec<CommandSummary>, RpcError> {
         self.summaries(id, true)
     }

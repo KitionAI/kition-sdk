@@ -215,8 +215,8 @@ if (manifest.files) {
 // Export commands (K21): <prefix>_export and the kit's self-test run agent.export.command for every
 // format, and nothing reads exports[].command (optional in the schema, to be omitted); where a kit
 // still names one that disagrees, the check says so. The export command is one the agent may run. The manifest cannot say which of two disagreeing commands is right (the
-// engine decides), so these are warnings, as is a command that agent.include, agent.exclude, or
-// agent/commands.json shows the agent cannot run.
+// engine decides), so these are warnings, as is a command agent/commands.json shows the agent
+// cannot run.
 const agentExport = typeof manifest.agent?.export?.command === 'string' ? manifest.agent.export.command : null
 const exportNames = [...new Set((manifest.exports ?? []).map((exported) => exported.command).filter((command) => typeof command === 'string'))]
 if (exportNames.length > 1) {
@@ -232,8 +232,6 @@ if (agentExport) {
     }
   }
 }
-const glob = (pattern) => new RegExp(`^${pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
-const matches = (patterns, command) => Array.isArray(patterns) && patterns.some((pattern) => typeof pattern === 'string' && glob(pattern).test(command))
 const catalogueFile = path.join(path.dirname(path.resolve(file)), 'agent', 'commands.json')
 let catalogue = null
 if (fs.existsSync(catalogueFile)) {
@@ -246,8 +244,6 @@ if (fs.existsSync(catalogueFile)) {
 }
 /** Why the agent cannot run `command`, when the manifest and its package show it; null otherwise. */
 const notAgentFacing = (command) => {
-  if (matches(manifest.agent?.exclude, command)) return 'agent.exclude names it'
-  if (Array.isArray(manifest.agent?.include) && !matches(manifest.agent.include, command)) return 'agent.include does not select it'
   if (catalogue && !catalogue.has(command)) return 'agent/commands.json does not list it'
   return null
 }

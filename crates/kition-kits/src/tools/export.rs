@@ -152,7 +152,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             None
         };
         if let Some((view, comp)) = native {
-            let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, on_comp(params.clone(), comp)).await?;
+            let executed = kits.execute(Caller::User, view.kit_id, &view.document_id, export.command, on_comp(params.clone(), comp)).await?;
             (Exported::One(decode(export, executed.result.as_ref())?), false, false)
         } else {
             let answer = kits
@@ -229,7 +229,7 @@ async fn headless(
     export: &KitExport,
     params: Map<String, Value>,
 ) -> Result<Exported, KitToolError> {
-    let executed = kits.execute(Caller::Agent, kit_id, document_id, export.command, params.clone()).await?;
+    let executed = kits.execute(Caller::User, kit_id, document_id, export.command, params.clone()).await?;
     let answer = executed.result.as_ref();
     let outputs = answer.and_then(|answer| answer.get("outputs")).and_then(Value::as_array);
     let Some(outputs) = outputs.filter(|_| answer.and_then(|answer| answer.get(export.data)).is_none()) else {
@@ -250,7 +250,7 @@ async fn headless(
     for page in pages {
         let mut one = params.clone();
         one.insert("pages".into(), json!(page.to_string()));
-        let executed = kits.execute(Caller::Agent, kit_id, document_id, export.command, one).await?;
+        let executed = kits.execute(Caller::User, kit_id, document_id, export.command, one).await?;
         let bytes = decode(export, executed.result.as_ref()).map_err(|error| error.context(&format!("page {page}: ")))?;
         pictures.push((page, bytes));
     }

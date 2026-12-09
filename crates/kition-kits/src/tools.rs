@@ -1268,7 +1268,7 @@ async fn rendered_preview(
     let caption = rendered_caption(kit, &params, view.path.as_deref().unwrap_or(&view.title));
     let mut params = params;
     let executed = loop {
-        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, params.clone()).await {
+        match kits.execute(Caller::User, view.kit_id, &view.document_id, command, params.clone()).await {
             Err(error) if let Some(narrowed) = part_alone(kit, &params, &error.to_string()) => params = narrowed,
             other => break other,
         }
@@ -1339,14 +1339,14 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
         return None;
     }
     let (params, asked) = content_params(target);
-    if let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "sheet.read", params).await
+    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "sheet.read", params).await
         && let Some(result) = executed.result
     {
         return Some(sheet_content(&result, asked));
     }
     let mut params = Map::new();
     params.insert("text".into(), json!(true));
-    if let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "file.inspect", params).await
+    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", params).await
         && let Some(blocks) = executed.result.as_ref().and_then(|r| r.get("blocks")).and_then(Value::as_array)
     {
         let span = target
@@ -1499,7 +1499,7 @@ async fn part_command(
     context: &str,
 ) -> Result<Option<crate::manager::ExecuteView>, KitToolError> {
     for command in commands {
-        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, params.clone()).await {
+        match kits.execute(Caller::User, view.kit_id, &view.document_id, command, params.clone()).await {
             Ok(executed) => return Ok(Some(executed)),
             Err(KitError::Kit { reason: Some(kition_kit_process_protocol::ErrorReason::CommandNotFound), .. }) => {}
             Err(error) => return Err(KitToolError::from(error).context(context)),

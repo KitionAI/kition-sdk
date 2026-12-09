@@ -248,7 +248,7 @@ fn schemas<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace)
     let file = workspace.root.join(basic);
     let before = read(&file)?;
     let mut id = open(kit, workspace, basic)?;
-    // What the agent's connection lists (the manifest's `agent.include` and `agent.exclude`).
+    // What the agent's connection lists (all but the person's commands, `agent.editorOnly`).
     let listed = kit.agent_commands(Some(&id)).map_err(|e| vec![format!("command.list failed: {}", e.message)])?;
     let mut failures = Vec::new();
     if listed.is_empty() {

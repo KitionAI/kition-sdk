@@ -429,12 +429,15 @@ describe('check-manifest export commands (platform K21)', () => {
   })
 
   it('warns when an export command is not one the agent may run', () => {
-    const excluded = checkManifest(exporting([png('file.exportBytes')], { export: { command: 'file.exportBytes', data: 'data' }, exclude: ['file.export*'] }))
-    expect(excluded.out).toContain('WARN agent.export.command: "file.exportBytes" is not an agent-facing command: agent.exclude names it (platform K21)')
-    const unselected = checkManifest(exporting([png('file.exportBytes')], { export: { command: 'file.exportBytes', data: 'data' }, include: ['edit.*'] }))
-    expect(unselected.out).toContain('WARN agent.export.command: "file.exportBytes" is not an agent-facing command: agent.include does not select it (platform K21)')
-    const selected = checkManifest(exporting([png('file.exportBytes')], { export: { command: 'file.exportBytes', data: 'data' }, include: ['edit.*', 'file.export*'] }))
-    expect(selected.out).not.toContain('WARN')
+    // A command kept for a person (agent.editorOnly) is still the export's: Kition's tools run it
+    // themselves. The patterns agent.include and agent.exclude are gone: a manifest with one fails.
+    const personal = checkManifest(exporting([png('file.exportBytes')], { export: { command: 'file.exportBytes', data: 'data' }, editorOnly: { 'file.exportBytes': 'example_export' } }))
+    expect(personal.out).not.toContain('WARN')
+    for (const gone of [{ exclude: ['file.export*'] }, { include: ['edit.*'] }]) {
+      const refused = checkManifest(exporting([png('file.exportBytes')], { export: { command: 'file.exportBytes', data: 'data' }, ...gone }))
+      expect(refused.code).not.toBe(0)
+      expect(refused.out).toContain(Object.keys(gone)[0])
+    }
     const unlisted = checkFolder(exporting([png('file.render')]), { 'agent/commands.json': { khp: '1.0', kit: example.id, commands: [{ command: 'file.export' }] } })
     expect(unlisted.out).toContain('WARN exports.png.command: "file.render" is not an agent-facing command: agent/commands.json does not list it (platform K21)')
     expect(unlisted.code).toBe(0)

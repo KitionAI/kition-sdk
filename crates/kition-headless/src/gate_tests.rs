@@ -17,8 +17,8 @@ use crate::test_support::lent_turn;
 use crate::tests::notes;
 
 /// The notes kit of `kition-kit`'s tests, with commands an agent may not run: one that names a
-/// file by its parameter's name (no schema), one that names it by type, and one its manifest leaves
-/// out of the agent's list (`agent.exclude`). Each only records that it ran.
+/// file by its parameter's name (no schema), one that names it by type, and one its manifest keeps
+/// for a person (`agent.editorOnly`). Each only records that it ran.
 struct Gated {
     notes: notes::NotesDocument,
     ran: Vec<String>,
@@ -31,7 +31,7 @@ const HIDDEN: [&str; 3] = ["file.writeCopy", "notes.exportPicture", "notes.secre
 const MANIFEST: &str = r#"{
   "id": "kit.notes", "version": "0.1.0",
   "formats": [{ "id": "notes", "extensions": ["notes"], "role": "edit" }],
-  "agent": { "prefix": "notes", "exclude": ["notes.secret"] }
+  "agent": { "prefix": "notes", "editorOnly": { "notes.secret": "note.clear" } }
 }"#;
 
 fn gated_kit() -> KitInfo {
@@ -216,10 +216,11 @@ fn a_batch_runs_no_command_commands_execute_refuses() {
         assert_eq!(reason(&unknown), "command_not_found", "{name}: {unknown:?}");
         assert_eq!(unknown.data.as_ref().unwrap()["model"]["code"], "unknown-command", "{name}");
         assert!(unknown.data.as_ref().unwrap()["detail"].as_str().unwrap_or_default().contains("did you mean `note.clear`"), "{name}: {unknown:?}");
-        // The manifest leaves `notes.secret` out of the agent's list (`agent.exclude`): the agent
-        // runs it neither way; the person does.
+        // The manifest keeps `notes.secret` for a person (`agent.editorOnly`): the agent runs it
+        // neither way, told what to use instead; the person does.
         let refused = kit.execute(&id, "notes.secret", Map::new(), Origin::Agent).unwrap_err();
         assert_eq!(reason(&refused), "command_disabled", "{name}");
+        assert!(format!("{refused:?}").contains("use note.clear"), "{name}: the refusal names what to use: {refused:?}");
         let refused = kit.model("model.batch", batch(&id, "agent", "notes.secret", json!({}))).unwrap_err();
         assert_eq!(refused.data.as_ref().unwrap()["model"]["code"], "not-allowed", "{name}");
         assert!(ran(&kit, &id).is_empty(), "{name}: {:?}", ran(&kit, &id));
@@ -278,8 +279,9 @@ fn a_kits_own_dispatcher_runs_its_steps_through_the_gate() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// `agent.include` and `agent.exclude` patterns read as `tools/check-manifest.mjs` reads them: `*`
-/// is any run of characters, and a pattern matches the whole id.
+/// Command and file patterns: `*` is any run of characters, and a pattern matches the whole id.
+/// A manifest's `agent.include` and `agent.exclude` are gone: they are refused, naming
+/// `agent.editorOnly`.
 #[test]
 fn manifest_command_patterns_match_whole_ids() {
     for (pattern, id, matches) in [
@@ -294,6 +296,11 @@ fn manifest_command_patterns_match_whole_ids() {
         ("file.open", "file.opens", false),
     ] {
         assert_eq!(kition_kit::dispatch::pattern_matches(pattern, id), matches, "{pattern} {id}");
+    }
+    for old in ["include", "exclude"] {
+        let manifest = MANIFEST.replace(r#""editorOnly": { "notes.secret": "note.clear" }"#, &format!(r#""{old}": ["notes.secret"]"#));
+        let error = KitInfo::from_manifest(&manifest, &[], &[]).err().unwrap_or_default();
+        assert!(error.contains(&format!("agent.{old}")) && error.contains("agent.editorOnly"), "{old}: {error}");
     }
 }
 

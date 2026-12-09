@@ -649,18 +649,6 @@
             "data": { "type": "string", "minLength": 1, "description": "The field of the command's answer that holds the file, base64." },
             "params": { "type": "object", "description": "Parameters every export passes, so the open editor and the headless kit export the same thing (KHP A26) whatever the person has selected." }
           }
-        },
-        "include": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "exclude": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         }
       }
     },

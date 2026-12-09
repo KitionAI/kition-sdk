@@ -444,7 +444,13 @@ impl StateDiff {
                         let entry = told.entry(now.clone()).or_default();
                         entry.ty = after.type_of(&now).unwrap_or_default().to_owned();
                         entry.fields.push(list_of(&to));
-                        entry.edits.push(FieldEdit { field: list_of(&to), before: Value::String(from), after: Value::String(to), named: None, marks: None });
+                        entry.edits.push(FieldEdit {
+                            field: list_of(&to),
+                            before: Value::String(from),
+                            after: Value::String(to),
+                            named: None,
+                            marks: None,
+                        });
                     }
                 }
                 (from, to) => {
@@ -454,7 +460,13 @@ impl StateDiff {
                         let entry = told.entry(was.clone()).or_default();
                         entry.ty = before.type_of(&was).unwrap_or_default().to_owned();
                         entry.fields.push(list_of(&from));
-                        entry.edits.push(FieldEdit { field: list_of(&from), before: Value::String(from), after: Value::Null, named: None, marks: None });
+                        entry.edits.push(FieldEdit {
+                            field: list_of(&from),
+                            before: Value::String(from),
+                            after: Value::Null,
+                            named: None,
+                            marks: None,
+                        });
                     }
                     if let Some((now, to)) = to
                         && !created_ids.contains(&now)
@@ -1252,7 +1264,13 @@ pub(crate) fn diff_objects(
                 let mut edits = Vec::new();
                 if type_of(was) != type_of(now) {
                     fields.push(TYPE_KEY.to_owned());
-                    edits.push(FieldEdit { field: TYPE_KEY.to_owned(), before: was[TYPE_KEY].clone(), after: now[TYPE_KEY].clone(), named: None, marks: None });
+                    edits.push(FieldEdit {
+                        field: TYPE_KEY.to_owned(),
+                        before: was[TYPE_KEY].clone(),
+                        after: now[TYPE_KEY].clone(),
+                        named: None,
+                        marks: None,
+                    });
                 }
                 for name in names {
                     let (a, b) = (was_fields.get(name).unwrap_or(&Value::Null), now_fields.get(name).unwrap_or(&Value::Null));
