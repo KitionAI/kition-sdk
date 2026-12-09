@@ -38,6 +38,9 @@ pub struct DrawingObject {
     /// A chart's description (`KitDrawing` 1.1, DR15); only on objects of kind `chart`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart: Option<crate::chart::ChartSpec>,
+    /// A table's description ([`crate::table::TableSpec`]); only on objects of kind `table`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<crate::table::TableSpec>,
     /// An ink object's strokes (`KitDrawing` 1.2); only on objects of kind `ink`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ink: Option<Vec<crate::ink::InkStroke>>,
@@ -102,6 +105,8 @@ pub enum ObjectKind {
     Ink,
     /// `KitDrawing` 1.4 (DR22): objects grouped; `members` lists them.
     Group,
+    /// A table (`table` holds its cells, sizes, style and options, [`crate::table::TableSpec`]).
+    Table,
 }
 
 /// How the frame is kept (DR5): `kind` plus the kit's own members, passed through unchanged.

@@ -43,6 +43,7 @@ pub mod preset;
 pub mod smartart;
 pub mod stored;
 pub mod stroke;
+pub mod table;
 pub mod warp;
 pub mod xml;
 

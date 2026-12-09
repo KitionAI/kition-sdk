@@ -4397,6 +4397,94 @@
         }
       }
     },
+    "office.Table": {
+      "description": "A table as a drawing object (`kind: \"table\"`): its cells, sizes, style and options.",
+      "members": {
+        "bandedColumns": {
+          "default": false,
+          "description": "Columns alternate in shade.",
+          "kind": "boolean"
+        },
+        "bandedRows": {
+          "default": true,
+          "description": "Rows alternate in shade.",
+          "kind": "boolean"
+        },
+        "cells": {
+          "description": "The cells' texts, one list per row; every row has as many.",
+          "items": {
+            "items": {
+              "kind": "string"
+            }
+          }
+        },
+        "fills": {
+          "description": "Cells' own fills.",
+          "items": {
+            "members": {
+              "cell": {
+                "description": "The cell, `[row, column]` from 0.",
+                "tuple": [
+                  {
+                    "kind": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "kind": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "fill": {
+                "type": "office.Fill"
+              }
+            }
+          },
+          "optional": true
+        },
+        "firstColumn": {
+          "default": false,
+          "description": "The first column is emphasized.",
+          "kind": "boolean"
+        },
+        "headerRow": {
+          "default": true,
+          "description": "The first row is styled as a header.",
+          "kind": "boolean"
+        },
+        "heights": {
+          "description": "One height per row; left out on insert: the frame's height shared out.",
+          "items": {
+            "kind": "number",
+            "unit": "pt"
+          },
+          "optional": true
+        },
+        "lastColumn": {
+          "default": false,
+          "description": "The last column is emphasized.",
+          "kind": "boolean"
+        },
+        "style": {
+          "description": "The table style's name; left out: the kit's default.",
+          "kind": "string",
+          "optional": true
+        },
+        "totalRow": {
+          "default": false,
+          "description": "The last row is styled as a total.",
+          "kind": "boolean"
+        },
+        "widths": {
+          "description": "One width per column; left out on insert: the frame's width shared out.",
+          "items": {
+            "kind": "number",
+            "unit": "pt"
+          },
+          "optional": true
+        }
+      }
+    },
     "office.TextBody": {
       "description": "The text of a shape or a text box (section 10.8). Every frame member is optional: one left out is inherited.",
       "members": {

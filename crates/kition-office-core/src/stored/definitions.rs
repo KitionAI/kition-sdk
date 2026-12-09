@@ -1108,6 +1108,30 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
 }
 
 fn other(put: &mut impl FnMut(&str, Value)) {
+    // A table as a drawing object (`crate::table::TableSpec`): what `drawing.describe` answers and
+    // `drawing.insert {kind: "table"}` takes.
+    put(
+        "office.Table",
+        described(
+            object(json!({
+                "cells": described(array_of(array_of(string())), "The cells' texts, one list per row; every row has as many."),
+                "widths": described(optional(array_of(unit("pt"))), "One width per column; left out on insert: the frame's width shared out."),
+                "heights": described(optional(array_of(unit("pt"))), "One height per row; left out on insert: the frame's height shared out."),
+                "style": text_member("The table style's name; left out: the kit's default."),
+                "headerRow": flag(true, "The first row is styled as a header."),
+                "totalRow": flag(false, "The last row is styled as a total."),
+                "bandedRows": flag(true, "Rows alternate in shade."),
+                "bandedColumns": flag(false, "Columns alternate in shade."),
+                "firstColumn": flag(false, "The first column is emphasized."),
+                "lastColumn": flag(false, "The last column is emphasized."),
+                "fills": described(optional(array_of(object(json!({
+                    "cell": described(json!({ "tuple": [index(), index()] }), "The cell, `[row, column]` from 0."),
+                    "fill": typed("office.Fill"),
+                })))), "Cells' own fills."),
+            })),
+            "A table as a drawing object (`kind: \"table\"`): its cells, sizes, style and options.",
+        ),
+    );
     let date = || described(defaulting(string(), json!("")), "ISO 8601 UTC.");
     put(
         "office.DocProps",

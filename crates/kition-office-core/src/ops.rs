@@ -656,14 +656,23 @@ fn check_text(body: &TextBody) -> Result<()> {
 fn insert(p: &Value) -> Result<DrawingObject> {
     let kind: ObjectKind = match p.get("kind") {
         None => ObjectKind::Shape,
-        Some(k) => {
-            serde_json::from_value(k.clone()).map_err(|_| DrawingError::unsupported("kind", "KitDrawing inserts `shape`, `textBox`, and `chart`"))?
-        }
+        Some(k) => serde_json::from_value(k.clone())
+            .map_err(|_| DrawingError::unsupported("kind", "KitDrawing inserts `shape`, `textBox`, `chart`, and `table`"))?,
     };
     if kind == ObjectKind::Group {
         return Err(DrawingError::unsupported("kind", "a group is made with `drawing.group`"));
     }
     let mut o = DrawingObject { kind, ..Default::default() };
+    match (kind, p.get("table")) {
+        (ObjectKind::Table, Some(table)) => o.table = Some(crate::table::TableSpec::parse(table)?),
+        (ObjectKind::Table, None) => {
+            return Err(DrawingError::invalid(
+                "a table is inserted with `table`: {cells: [[\"A\", \"B\"], [\"1\", \"2\"]], widths?, heights?, style?, …}",
+            ));
+        }
+        (_, Some(_)) => return Err(DrawingError::invalid("`table` is for `kind: \"table\"`")),
+        (_, None) => {}
+    }
     if kind == ObjectKind::Chart {
         // A sample chart of the type asked for, then the members given (DR16).
         let given = p.get("chart").cloned().unwrap_or_else(|| json!({}));

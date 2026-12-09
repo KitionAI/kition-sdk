@@ -45,6 +45,10 @@ const EXAMPLES: &[(&str, &str)] = &[
         "office.Chart",
         r#"{"kind": "column", "title": "Sales", "categories": ["Q1", "Q2"], "series": [{"name": "East", "values": [10, 30], "color": {"theme": "accent1"}}], "legend": "bottom"}"#,
     ),
+    (
+        "office.Table",
+        r##"{"cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "fills": [{"cell": [1, 1], "fill": {"color": {"rgb": "#DDF1E6"}}}]}"##,
+    ),
     ("office.Chart.Series", r##"{"name": "East", "values": [10, 30], "color": {"rgb": "#1E3A8A"}}"##),
 ];
 
@@ -65,6 +69,7 @@ fn named_type(name: &str) -> Option<&'static str> {
         "runs" => "office.Paragraph.Run",
         "autofit" => "office.TextBody.Autofit",
         "chart" => "office.Chart",
+        "table" => "office.Table",
         "gradient" => "office.Gradient",
         "pattern" => "office.Fill.Pattern",
         "series" => "office.Chart.Series",
@@ -756,5 +761,9 @@ mod tests {
             assert!(answer["types"].get(ty).is_some(), "{name}");
         }
         assert!(describe("Slide").is_none());
+        let (table, _) = describe("Table").unwrap_or_else(|| panic!("a table is a shared value"));
+        assert_eq!(table, "office.Table");
+        let line = compact(&BTreeSet::from([table]), &|_| None);
+        assert!(line["office.Table"]["is"].as_str().is_some_and(|is| is.starts_with("{cells: string[][]")), "{line:?}");
     }
 }
