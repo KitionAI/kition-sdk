@@ -537,7 +537,7 @@ One JSON object a line, keys sorted:
 | `inverse` | whether the task starts from the edited file |
 | `setup` | inverse tasks only: the `<prefix>_batch` operations that make the edited file from `file` |
 | `solution` | the `<prefix>_batch` operations that make the ground truth from the task's starting file, checked when the task was made |
-| `resampled` | the edits discarded before this one: `[{ kind, reason }]` |
+| `resampled` | the edits discarded before this one: `[{ kind, reason, message? }]` (`message`: the tool's own words where it refused the edit) |
 
 The same files, seed and options choose the same samples and instructions. Kits
 with deterministic allocation give byte-identical lines; a kit that allocates

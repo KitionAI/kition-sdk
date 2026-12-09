@@ -148,10 +148,39 @@ fn fits_type(schema: &Value, value: &Value) -> bool {
     }
 }
 
-/// The type a schema allows, in words (`a number`, `an integer or a string`).
+/// Whether `value` holds a step's `"$name"` anywhere.
+fn holds_reference(value: &Value) -> bool {
+    match value {
+        Value::String(_) => reference(value).is_some(),
+        Value::Array(items) => items.iter().any(holds_reference),
+        Value::Object(members) => members.values().any(holds_reference),
+        _ => false,
+    }
+}
+
+/// The first thing `value` breaks of its parameter's `schema`, where it breaks it
+/// (` at /fill/color: …`); `None` when it keeps it, or when the schema cannot be compiled on its
+/// own (it refers to definitions elsewhere). A member left out is never an error here: `on` may
+/// give it.
+fn schema_error(schema: &Value, value: &Value) -> Option<String> {
+    let validator = jsonschema::validator_for(schema).ok()?;
+    let error = validator.iter_errors(value).find(|error| !matches!(error.kind(), jsonschema::error::ValidationErrorKind::Required { .. }))?;
+    let at = error.instance_path().to_string();
+    let at = if at.is_empty() { String::new() } else { format!(" at {at}") };
+    Some(format!("{at}: {error}"))
+}
+
+/// The type a schema allows, in words (`a number`, `an integer or a string`), each named once:
+/// a `oneOf` of three objects is `an object`.
 fn type_words(schema: &Value) -> String {
     if let Some(branches) = schema.get("oneOf").or_else(|| schema.get("anyOf")).and_then(Value::as_array) {
-        return branches.iter().map(type_words).collect::<Vec<_>>().join(" or ");
+        let mut words: Vec<String> = Vec::new();
+        for word in branches.iter().map(type_words) {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        return words.join(" or ");
     }
     let word = |kind: &str| match kind {
         "integer" | "array" | "object" => format!("an {kind}"),
@@ -509,6 +538,18 @@ impl Acts {
             return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {}", type_words(schema))));
         }
         Ok(())
+    }
+
+    /// What `params` break inside a parameter of what its schema states (an id's pattern, a
+    /// member's type, a word), where; `None` when they keep it. A value that holds a step's
+    /// `"$name"` is the kit's to check once the run has made it. The premise guard answers no
+    /// conflict about a step that breaks it: the kit says why.
+    pub(crate) fn schema_break(&self, command: &str, params: Option<&Value>) -> Option<String> {
+        let coerced = params.and_then(Value::as_object).map(|params| self.coerced(params));
+        coerced.iter().flatten().filter(|(_, value)| !value.is_null() && !holds_reference(value)).find_map(|(name, value)| {
+            let schema = self.properties.get(name)?;
+            schema_error(schema, value).map(|error| format!("`{command}`: `{name}`{error}"))
+        })
     }
 
     /// What the command reads that no call context sets (`mode`, `active`, `area`), said to the model so
@@ -1249,6 +1290,32 @@ mod tests {
         assert_eq!(refused.code, ErrorCode::InvalidParams);
         assert!(refused.message.contains("`near`") && refused.message.contains("`opacity`"), "{}", refused.message);
         assert!(acts["shape.text"].refuse_unknown("shape.text", Some(&json!({ "anything": 1 }))).is_ok(), "an open schema takes any key");
+    }
+
+    /// What a parameter's schema states inside it (an id's pattern, a member's type) is checked
+    /// before the guard, so a malformed value is never answered as a conflict; a member `on` may
+    /// give, or a step's `"$name"`, is not counted. A type error names each type once.
+    #[test]
+    fn a_parameter_is_checked_whole_before_the_guard() {
+        let format = Acts::of(&json!({ "type": "object", "properties": {
+            "id": { "type": "string", "pattern": "^shape:", "x-khp-role": "targets" },
+            "fill": { "type": "object", "properties": { "color": { "oneOf": [
+                { "type": "object", "required": ["rgb"] }, { "type": "object", "required": ["theme"] }, { "type": "object", "required": ["auto"] }
+            ] } } }
+        } }));
+        let malformed = format.schema_break("drawing.format", Some(&json!({ "id": "nope" }))).unwrap_or_else(|| panic!("broken"));
+        assert!(malformed.contains("`id`"), "{malformed}");
+        assert!(format.refuse_unknown("drawing.format", Some(&json!({ "id": "nope" }))).is_ok(), "the type fits: the kit says why");
+        let deep = format.schema_break("drawing.format", Some(&json!({ "fill": { "color": "#FF0000" } }))).unwrap_or_else(|| panic!("broken"));
+        assert!(deep.contains("/color"), "where inside: {deep}");
+        assert!(format.schema_break("drawing.format", Some(&json!({ "fill": { "color": { "rgb": "#FF0000" } } }))).is_none());
+        assert!(
+            format.schema_break("drawing.format", Some(&json!({ "fill": { "color": "$shade" } }))).is_none(),
+            "a step's name is the kit's to check"
+        );
+        let colour = json!({ "oneOf": [{ "type": "object" }, { "type": "object" }, { "type": "object" }] });
+        assert_eq!(type_words(&colour), "an object");
+        assert_eq!(type_words(&json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "integer" }] })), "an integer or a string");
     }
 
     /// a target parameter's index spelling (`x-khp-index`) is a place: `on` refuses it

@@ -46,9 +46,12 @@ use crate::manager::{Caller, DocumentView, KitDefinition, KitError, KitManager, 
 const PREVIEW_SIZE: u32 = 1024;
 const MAX_COMMANDS: usize = 12;
 /// Commands a page when `<prefix>_commands` lists every command (no query, KHP A5b): the default
-/// and the most a page may hold.
-const DEFAULT_LISTED: usize = 50;
-const MAX_LISTED: usize = 200;
+/// and the most a page may hold. A page also stops at [`PAGE_BUDGET`] characters, so a kit's whole
+/// catalogue (485 commands for Doc) is listed in a few pages of one line each.
+const DEFAULT_LISTED: usize = 200;
+const MAX_LISTED: usize = 500;
+/// The most characters a page of the whole listing holds (one command at least).
+const PAGE_BUDGET: usize = 24_000;
 
 /// What a kit tool does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -381,7 +384,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: commands.clone(),
             description: format!(
-                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to {run}.",
+                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to {run}.",
                 agent.covers
             ),
             input_schema: json!({
@@ -391,7 +394,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "query": { "type": "string", "description": format!("Keywords to match in the command id, title, or description, for example {}. Leave it out to list every command.", agent.queries) },
                     "detail": { "type": "boolean", "description": "List each command's full parameter and result schemas instead of one line." },
                     "cursor": { "type": "string", "description": "Without a query: the `next` of the previous page." },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LISTED, "description": format!("Without a query: commands a page, at most {MAX_LISTED} (default {DEFAULT_LISTED}).") }
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LISTED, "description": format!("Without a query: commands a page, at most {MAX_LISTED} (default {DEFAULT_LISTED}); a page also stops at {PAGE_BUDGET} characters.") }
                 },
                 "required": ["path"]
             }),
@@ -2418,9 +2421,13 @@ async fn guarded(
     let Some(since) = since else { return Ok(None) };
     let ops = batch_ops;
     let needs_acts = action == Action::Run || action == Action::Batch;
-    // A step or operation whose parameters the command's schema refuses is the kit's to refuse
-    // (`invalid-params`), never a conflict: checked first, as the kit would.
-    let refuse_unknown = |acts: &std::collections::HashMap<String, context::Acts>| -> Result<(), KitToolError> {
+    // A step or operation whose parameters the command's schema refuses is never a conflict: a
+    // parameter it does not take, or a top-level value of the wrong type, is refused here
+    // (`invalid-params`), as the kit would; a value that breaks what the schema states inside a
+    // parameter (a malformed id, a member's type, `Ok(false)`) gets no conflict either: the guard
+    // stands aside, and the kit's premise plan or the run says why; a run that fails is rolled
+    // back whole.
+    let refuse_unknown = |acts: &std::collections::HashMap<String, context::Acts>| -> Result<bool, KitToolError> {
         let steps = input.get("steps").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let named = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let calls: Vec<(String, Option<&Value>)> = match action {
@@ -2433,6 +2440,7 @@ async fn guarded(
         };
         // A step's `"$name"` stands for an id only the run makes: its type is the kit's to check.
         let named = action == Action::Run && context::names_steps(steps);
+        let mut valid = true;
         for (index, (command, params)) in calls.iter().enumerate() {
             if let Some(declared) = acts.get(command) {
                 let unnamed = params.filter(|_| named).and_then(|params| params.as_object()).map(|params| {
@@ -2446,12 +2454,15 @@ async fn guarded(
                 declared
                     .refuse_unknown(command, unnamed.as_ref().or(*params))
                     .map_err(|error| if action == Action::Run { error.at(Some(index)).context(&format!("step {index}: ")) } else { error })?;
+                if declared.schema_break(command, unnamed.as_ref().or(*params)).is_some() {
+                    valid = false;
+                }
             }
         }
         if action == Action::Run {
             context::plan(steps, input.get("target"), acts, true, kit.agent.parts)?;
         }
-        Ok(())
+        Ok(valid)
     };
     let owned;
     let reader = match editor {
@@ -2476,8 +2487,11 @@ async fn guarded(
     } else {
         Default::default()
     };
-    refuse_unknown(&acts)?;
+    let valid = refuse_unknown(&acts)?;
     let inspect = tool_name(kit, Action::Inspect);
+    if !valid && !matches!(since, journal::Since::Covered(_)) {
+        return Ok(None);
+    }
     let entries = match since {
         journal::Since::Unknown(why) => {
             if mode == Guard::Off {
@@ -2535,7 +2549,7 @@ async fn guarded(
             guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await?
         }
     };
-    if conflicts.is_empty() {
+    if conflicts.is_empty() || !valid {
         return Ok(None);
     }
     let listed: Vec<String> = conflicts
@@ -3143,11 +3157,12 @@ async fn inspect_part(
         answer["part"] = objects;
         lean_objects(&mut answer["part"]);
         answer["edit"] = json!(format!(
-            "Edit these objects by their `id` with {} and a command (find commands with {}), for example text.set {{\"id\": <id>, \"text\": \"...\"}}; commands keep formatting. \
+            "Edit these objects by their `id` with {} and a command (find commands with {}{}); commands keep formatting. \
                  {back} \
                  Commands count slides and pages from 0: this part ({part}, counted from 1) is `index` {}. The query and batch tools take these ids too.",
             tool_name(kit, Action::Run),
             tool_name(kit, Action::Commands),
+            edit_example(kit).map(|command| format!(", for example `{command}`")).unwrap_or_default(),
             part - 1
         ));
     }
@@ -3156,6 +3171,13 @@ async fn inspect_part(
     }
     let opened = if draft { format!("Opened your draft of `{path}`: {}", view.summary) } else { format!("Opened `{path}`: {}", view.summary) };
     Ok(KitToolOutput { previews, ..KitToolOutput::new(opened, answer) })
+}
+
+/// The command an edit hint names as its example: the one the kit declares
+/// (`agent.describe.example`), unless it is a person's (`agent.editorOnly`); none otherwise, so a
+/// hint never names a command the kit withholds from an agent.
+fn edit_example(kit: &KitDefinition) -> Option<&'static str> {
+    Some(kit.agent.command).filter(|command| !command.is_empty() && editor_only(kit, command).is_none())
 }
 
 /// `<prefix>_check` (standard 2.0 A22): the diagnostics of the agent's draft, of the open editor's
@@ -3638,23 +3660,42 @@ impl Page {
 fn paged_commands(mut found: Vec<Value>, page: Page, detail: bool) -> KitToolOutput {
     found.sort_by(|a, b| a["id"].as_str().unwrap_or_default().cmp(b["id"].as_str().unwrap_or_default()));
     let total = found.len();
-    let end = page.start.saturating_add(page.limit).min(total);
+    let mut size = 0;
     let listed: Vec<Value> = found
         .into_iter()
         .skip(page.start)
         .take(page.limit)
-        .map(|command| if detail { detailed_command(command) } else { brief_command(command) })
+        .map(|command| if detail { detailed_command(command) } else { listed_row(command) })
+        .take_while(|row| {
+            let first = size == 0;
+            size += row.to_string().len();
+            first || size <= PAGE_BUDGET
+        })
         .collect();
+    let end = page.start.saturating_add(listed.len()).min(total);
     let mut output = json!({ "commands": listed, "total": total });
     let summary = if page.start >= total {
         format!("No commands after the first {total}.")
     } else if end < total {
         output["next"] = json!(end.to_string());
-        format!("Commands {}–{end} of {total}, by id; pass `cursor: \"{end}\"` for the next page.", page.start + 1)
+        format!("Commands {}–{end} of {total}, by id; {} more: pass `cursor: \"{end}\"` for the next page.", page.start + 1, total - end)
     } else {
         format!("Commands {}–{end} of {total}, by id.", page.start + 1)
     };
     KitToolOutput::new(summary, output)
+}
+
+/// A command as the whole listing (no query) gives it: its id, title and one-line parameters; a
+/// search or the command's id as the query says more.
+fn listed_row(command: Value) -> Value {
+    let brief = brief_command(command);
+    let mut row = json!({ "id": brief["id"], "title": brief["title"], "params": brief["params"] });
+    for flag in ["enabled", "dependsOn"] {
+        if let Some(value) = brief.get(flag) {
+            row[flag] = value.clone();
+        }
+    }
+    row
 }
 
 /// The commands that matched, at most [`MAX_COMMANDS`] of them, as the tool answers them.
@@ -4597,6 +4638,13 @@ mod tests {
         assert_eq!(refuse_editor_only(slide, Action::Batch, &batch).err().map(|error| error.index), Some(Some(1)));
         assert!(refuse_editor_only(slide, Action::Inspect, &json!({})).is_ok());
         assert!(refuse_editor_only(slide, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
+        // The inspect tool's edit hint names the kit's own example, never a person's command.
+        assert_eq!(edit_example(slide), Some(slide.agent.command).filter(|command| editor_only(slide, command).is_none()));
+        let mut withheld = manifest.clone();
+        let example = slide.agent.command.to_owned();
+        withheld["agent"]["editorOnly"][&example] = json!("drawing.text");
+        let withheld = KitDefinition::from_manifest(&withheld).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(edit_example(withheld), None, "`{example}` is a person's: the hint names no example");
         let bad = json!({ "agent": { "prefix": "x", "editorOnly": { "a.b": "" } } });
         assert!(KitDefinition::from_manifest(&json!({ "id": "kit.x", "name": "X", "formats": [], "agent": bad["agent"] })).is_err());
     }
@@ -5220,5 +5268,20 @@ mod tests {
         assert!(Page::from_input(&json!({ "cursor": "x" })).is_err());
         assert!(Page::from_input(&json!({ "limit": 0 })).is_err());
         assert!(Page::from_input(&json!({ "limit": MAX_LISTED + 1 })).is_err());
+        // A catalogue the size of Doc's is listed whole in a few pages within the budget.
+        let many: Vec<Value> = (0..485).map(|at| command(&format!("cmd.number{at:03}"))).collect();
+        let (mut start, mut pages, mut seen) = (0, 0, 0);
+        loop {
+            let page = paged_commands(many.clone(), Page { start, limit: DEFAULT_LISTED }, false);
+            assert!(page.output["commands"].to_string().len() <= PAGE_BUDGET, "page {pages}");
+            seen += page.output["commands"].as_array().map_or(0, Vec::len);
+            pages += 1;
+            match page.output["next"].as_str() {
+                Some(next) => start = next.parse().unwrap_or_default(),
+                None => break,
+            }
+        }
+        assert_eq!(seen, 485);
+        assert!(pages <= 4, "{pages} pages");
     }
 }

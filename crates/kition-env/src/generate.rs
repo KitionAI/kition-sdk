@@ -304,7 +304,7 @@ async fn run(session: &Session, workspace: &Path, paths: &[String], options: &Ge
                     });
                     break;
                 }
-                Err(why) => resampled.push(json!({ "kind": kind, "reason": why })),
+                Err(why) => resampled.push(why.entry(kind)),
             }
         }
         match task {
@@ -313,6 +313,31 @@ async fn run(session: &Session, workspace: &Path, paths: &[String], options: &Ge
         }
     }
     Ok(generated)
+}
+
+/// Why an attempt made no task: its reason, a word the statistics count, and the tool's own
+/// message where a tool refused (a batch the kit refused says why).
+#[derive(Debug)]
+struct Why {
+    reason: &'static str,
+    message: Option<String>,
+}
+
+impl From<&'static str> for Why {
+    fn from(reason: &'static str) -> Self {
+        Self { reason, message: None }
+    }
+}
+
+impl Why {
+    /// The attempt's entry in a task's `resampled`: `{ kind, reason, message? }`.
+    fn entry(&self, kind: &str) -> Value {
+        let mut entry = json!({ "kind": kind, "reason": self.reason });
+        if let Some(message) = &self.message {
+            entry["message"] = json!(message);
+        }
+        entry
+    }
 }
 
 /// What a successful attempt makes: the ground truth, the instruction, the setup of an inverse
@@ -327,7 +352,7 @@ async fn attempt_edit(
     ops: Vec<Value>,
     kind: &str,
     inverse: bool,
-) -> Result<Result<Made, &'static str>, EnvError> {
+) -> Result<Result<Made, Why>, EnvError> {
     let copy = format!("{work}/{}", file_name(&source.path));
     session.write(&copy, &source.bytes)?;
     let outcome = edit(session, source, &copy, &ops, kind, inverse).await;
@@ -336,10 +361,13 @@ async fn attempt_edit(
 }
 
 /// `ops` as one batch on `path`: its change set, or why it is no edit to make a task of.
-async fn batch(session: &Session, path: &str, ops: &[Value]) -> Result<Value, &'static str> {
-    let answer = session.call("batch", path, json!({ "ops": ops, "changes": "all" })).await.map_err(|_| "refused")?;
+async fn batch(session: &Session, path: &str, ops: &[Value]) -> Result<Value, Why> {
+    let answer = session.call("batch", path, json!({ "ops": ops, "changes": "all" })).await.map_err(|error| Why {
+        reason: "refused",
+        message: Some(error["error"]["message"].as_str().map_or_else(|| error.to_string(), str::to_owned)),
+    })?;
     if !answer["changes"].is_object() {
-        return Err("no-receipt");
+        return Err(Why::from("no-receipt"));
     }
     Ok(core(&answer["changes"]))
 }
@@ -389,21 +417,14 @@ async fn remakes(
     Ok(goal.same_created(&made, &expected, &created))
 }
 
-async fn edit(
-    session: &Session,
-    source: &Source,
-    copy: &str,
-    ops: &[Value],
-    kind: &str,
-    inverse: bool,
-) -> Result<Result<Made, &'static str>, EnvError> {
+async fn edit(session: &Session, source: &Source, copy: &str, ops: &[Value], kind: &str, inverse: bool) -> Result<Result<Made, Why>, EnvError> {
     let start = &source.start;
     let forward = match batch(session, copy, ops).await {
         Ok(changes) => changes,
         Err(why) => return Ok(Err(why)),
     };
     if is_empty(&forward) {
-        return Ok(Err("no-change"));
+        return Ok(Err(Why::from("no-change")));
     }
     // A field write whose effect is more than that field: not the edit its instruction would say.
     if matches!(kind, "set-field" | "replace-text")
@@ -411,56 +432,56 @@ async fn edit(
         && (["created", "deleted", "moved"].iter().any(|list| forward[*list].as_array().is_some_and(|items| !items.is_empty()))
             || forward["changed"].as_array().map_or(0, Vec::len) != 1)
     {
-        return Ok(Err("effect-differs"));
+        return Ok(Err(Why::from("effect-differs")));
     }
     if !new_errors(&source.errors, &session.errors(copy).await?).is_empty() {
-        return Ok(Err("new-error"));
+        return Ok(Err(Why::from("new-error")));
     }
     if !instruction_complete(&forward, start) && crate::changes::cascade_root(&forward, start).is_none() {
-        return Ok(Err("instruction-incomplete"));
+        return Ok(Err(Why::from("instruction-incomplete")));
     }
     let edited = reread(session, copy).await?;
     let forward = creation_values(forward, &edited);
     if diff(start, &edited) != forward {
-        return Ok(Err("receipt-differs"));
+        return Ok(Err(Why::from("receipt-differs")));
     }
     if has_excerpt(&forward) {
-        return Ok(Err("long-text"));
+        return Ok(Err(Why::from("long-text")));
     }
-    let Ok((setup, mut bindings)) = replay_for(&forward, start) else { return Ok(Err("not-replayable")) };
+    let Ok((setup, mut bindings)) = replay_for(&forward, start) else { return Ok(Err(Why::from("not-replayable"))) };
     let check = format!("{}/check/{}", copy.rsplit_once('/').map_or("", |(dir, _)| dir), file_name(copy));
     if !inverse {
         if !remakes(session, &check, &source.bytes, &[&setup], &edited, &forward, &bindings).await? {
-            return Ok(Err("not-replayable"));
+            return Ok(Err(Why::from("not-replayable")));
         }
-        let Some(instruction) = instruction(kind, &forward, start, false) else { return Ok(Err("not-describable")) };
+        let Some(instruction) = instruction(kind, &forward, start, false) else { return Ok(Err(Why::from("not-describable"))) };
         return Ok(Ok((forward, instruction, None, setup, bindings)));
     }
-    let Ok(back) = ops_for(&diff(&edited, start), &edited) else { return Ok(Err("inverse-not-restorable")) };
+    let Ok(back) = ops_for(&diff(&edited, start), &edited) else { return Ok(Err(Why::from("inverse-not-restorable"))) };
     let truth = match batch(session, copy, &back).await {
         Ok(changes) => changes,
-        Err(_) => return Ok(Err("inverse-not-restorable")),
+        Err(_) => return Ok(Err(Why::from("inverse-not-restorable"))),
     };
     let restored = reread(session, copy).await?;
     if !restored.same(start) {
-        return Ok(Err("inverse-not-restorable"));
+        return Ok(Err(Why::from("inverse-not-restorable")));
     }
     let truth = creation_values(truth, &restored);
     if diff(&edited, &restored) != truth {
-        return Ok(Err("receipt-differs"));
+        return Ok(Err(Why::from("receipt-differs")));
     }
     if has_excerpt(&truth) {
-        return Ok(Err("long-text"));
+        return Ok(Err(Why::from("long-text")));
     }
-    let Ok((solution, inverse_bindings)) = replay_for(&truth, &edited) else { return Ok(Err("not-replayable")) };
+    let Ok((solution, inverse_bindings)) = replay_for(&truth, &edited) else { return Ok(Err(Why::from("not-replayable"))) };
     bindings.extend(inverse_bindings);
     if !instruction_complete(&truth, &edited) {
-        return Ok(Err("instruction-incomplete"));
+        return Ok(Err(Why::from("instruction-incomplete")));
     }
     if !remakes(session, &check, &source.bytes, &[&setup, &solution], start, &truth, &bindings).await? {
-        return Ok(Err("not-replayable"));
+        return Ok(Err(Why::from("not-replayable")));
     }
-    let Some(instruction) = instruction(kind, &truth, &edited, true) else { return Ok(Err("not-describable")) };
+    let Some(instruction) = instruction(kind, &truth, &edited, true) else { return Ok(Err(Why::from("not-describable"))) };
     Ok(Ok((truth, instruction, Some(setup), solution, bindings)))
 }
 

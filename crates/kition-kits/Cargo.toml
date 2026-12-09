@@ -20,6 +20,8 @@ kition-office-core = { path = "../kition-office-core" }
 
 base64 = "0.22"
 hex = "0.4"
+# A run step's parameters checked against the command's schema before the premise guard.
+jsonschema = { version = "0.58", default-features = false }
 rand = "0.9"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -44,7 +46,6 @@ name = "kition-kits"
 path = "src/bin/kition-kits.rs"
 
 [dev-dependencies]
-jsonschema = { version = "0.58", default-features = false }
 
 [[test]]
 name = "process_control"
