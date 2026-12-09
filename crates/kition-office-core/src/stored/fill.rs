@@ -125,14 +125,14 @@ pub struct Gradient {
     pub path: Option<GradientPath>,
     /// A path gradient's focus rectangle: its insets left, top, right, bottom as fractions of the
     /// box. Left out: the centre, `[0.5, 0.5, 0.5, 0.5]`.
-    #[serde(default = "centre", skip_serializing_if = "is_centre")]
+    #[serde(default = "centre", skip_serializing_if = "is_centre", with = "super::ratio_sides")]
     pub focus: [f64; 4],
     /// A linear gradient's angle is scaled with the shape's aspect ratio.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scaled: bool,
     /// The tile rectangle's insets (left, top, right, bottom) as fractions of the shape's box;
     /// negative values grow it past that edge. Left out: the box itself.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "super::ratio_sides::option")]
     pub tile_rect: Option<[f64; 4]>,
     /// Whether the gradient turns with the shape (default true).
     #[serde(default = "yes", skip_serializing_if = "is_true")]

@@ -140,3 +140,56 @@ fn yes() -> bool {
 fn one() -> f64 {
     1.0
 }
+
+/// Four sides as fractions of a box, written by name, `{left, top, right, bottom}`, a side at 0
+/// left out (`{}` is none cut off): a crop, a gradient's focus and tile rectangle, a stretched
+/// picture's fill rectangle. `[left, top, right, bottom]` in memory; read from an object by name
+/// only, never from an array. A kit that stores such a value of its own (a picture's crop) writes it
+/// with `#[serde(with = "kition_office_core::stored::ratio_sides")]`.
+pub mod ratio_sides {
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::{Map, Value};
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    struct Named {
+        #[serde(skip_serializing_if = "super::is_zero")]
+        left: f64,
+        #[serde(skip_serializing_if = "super::is_zero")]
+        top: f64,
+        #[serde(skip_serializing_if = "super::is_zero")]
+        right: f64,
+        #[serde(skip_serializing_if = "super::is_zero")]
+        bottom: f64,
+    }
+
+    pub fn serialize<S: Serializer>(sides: &[f64; 4], s: S) -> Result<S::Ok, S::Error> {
+        let [left, top, right, bottom] = *sides;
+        Named { left, top, right, bottom }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[f64; 4], D::Error> {
+        let Ok(map) = Map::<String, Value>::deserialize(d) else {
+            return Err(D::Error::custom("four sides are {left, top, right, bottom} by name (fractions, each 0 when left out), not an array"));
+        };
+        let named: Named = serde_json::from_value(Value::Object(map)).map_err(|e| D::Error::custom(format!("four sides: {e}")))?;
+        Ok([named.left, named.top, named.right, named.bottom])
+    }
+
+    /// The same, for an optional member.
+    pub mod option {
+        use serde::{Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(sides: &Option<[f64; 4]>, s: S) -> Result<S::Ok, S::Error> {
+            match sides {
+                Some(sides) => super::serialize(sides, s),
+                None => s.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[f64; 4]>, D::Error> {
+            super::deserialize(d).map(Some)
+        }
+    }
+}

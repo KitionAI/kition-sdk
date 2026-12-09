@@ -251,13 +251,40 @@ impl PenAlign {
     }
 }
 
-/// A dash: a preset's name (`"shortDot"`, as `KitDrawing` writes it) or custom dash and gap
-/// lengths in multiples of the line's width (`[[4.0,3.0],[1.0,3.0]]`).
+/// A dash: a preset's name (`"shortDot"`, as `KitDrawing` writes it) or custom dash and space
+/// lengths in multiples of the line's width, `[dash, space]` in memory and written by name
+/// (`[{"dash":4.0,"space":3.0},{"dash":1.0,"space":3.0}]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Dash {
     Preset(DashPreset),
-    Custom(Vec<[f64; 2]>),
+    Custom(#[serde(with = "dash_segments")] Vec<[f64; 2]>),
+}
+
+/// Custom dash segments by name, `{dash, space}`, never pairs.
+mod dash_segments {
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::{Map, Value};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Segment {
+        dash: f64,
+        space: f64,
+    }
+
+    pub fn serialize<S: Serializer>(segments: &[[f64; 2]], s: S) -> Result<S::Ok, S::Error> {
+        segments.iter().map(|[dash, space]| Segment { dash: *dash, space: *space }).collect::<Vec<_>>().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<[f64; 2]>, D::Error> {
+        let maps =
+            Vec::<Map<String, Value>>::deserialize(d).map_err(|_| D::Error::custom("a custom dash is [{dash, space}, ...] by name, not pairs"))?;
+        maps.into_iter()
+            .map(|map| serde_json::from_value::<Segment>(Value::Object(map)).map(|s| [s.dash, s.space]).map_err(D::Error::custom))
+            .collect()
+    }
 }
 
 impl Dash {

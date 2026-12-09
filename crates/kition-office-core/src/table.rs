@@ -6,14 +6,14 @@
 //! ```json
 //! { "cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "heights": [30, 30],
 //!   "style": "Medium Style 2 - Accent 1", "headerRow": true, "bandedRows": true,
-//!   "fills": [{ "cell": [1, 1], "fill": { "color": { "rgb": "#DDF1E6" } } }] }
+//!   "fills": [{ "cell": { "row": 1, "column": 1 }, "fill": { "color": { "rgb": "#DDF1E6" } } }] }
 //! ```
 //!
 //! `cells` is a rectangle of plain texts, one list per row. `widths` and `heights`, when given,
 //! have one value per column and per row; left out on insert, the kit shares the frame's width
 //! and height out evenly. A style option left out is `false`, except `headerRow` and
 //! `bandedRows`, which are `true` as a new table in an Office application has them. `fills` names
-//! cells by `[row, column]`, counted from 0.
+//! cells by `{row, column}`, counted from 0.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,11 +36,31 @@ fn yes() -> bool {
     true
 }
 
-/// One cell's own fill: the cell by `[row, column]` from 0, and its fill.
+/// One cell's own fill: the cell by `{row, column}` from 0, and its fill.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CellFill {
-    pub cell: [usize; 2],
+    pub cell: CellAt,
     pub fill: Fill,
+}
+
+/// A cell of a table by `row` and `column`, from 0. Read from an object by name only, never from
+/// a pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "std::collections::BTreeMap<String, usize>")]
+pub struct CellAt {
+    pub row: usize,
+    pub column: usize,
+}
+
+impl TryFrom<std::collections::BTreeMap<String, usize>> for CellAt {
+    type Error = String;
+    fn try_from(named: std::collections::BTreeMap<String, usize>) -> std::result::Result<CellAt, String> {
+        match (named.get("row"), named.get("column"), named.len()) {
+            (Some(row), Some(column), 2) => Ok(CellAt { row: *row, column: *column }),
+            _ => Err("a cell is {row, column} by name, each counted from 0".into()),
+        }
+    }
 }
 
 /// A table's description (module docs).
@@ -123,10 +143,10 @@ impl TableSpec {
         };
         sizes("widths", &self.widths, columns, "columns")?;
         sizes("heights", &self.heights, rows, "rows")?;
-        if let Some(fill) = self.fills.iter().find(|fill| fill.cell[0] >= rows || fill.cell[1] >= columns) {
+        if let Some(fill) = self.fills.iter().find(|fill| fill.cell.row >= rows || fill.cell.column >= columns) {
             return Err(DrawingError::invalid(format!(
-                "`table.fills` names cell {:?}, and the table has {rows} rows and {columns} columns (counted from 0)",
-                fill.cell
+                "`table.fills` names cell {{row: {}, column: {}}}, and the table has {rows} rows and {columns} columns (counted from 0)",
+                fill.cell.row, fill.cell.column
             )));
         }
         Ok(())
@@ -148,7 +168,7 @@ mod tests {
         let table = json!({
             "cells": [["Region", "Sales"], ["East", "10"]], "widths": [200.0, 120.0], "heights": [30.0, 30.0],
             "style": "Medium Style 2 - Accent 1", "firstColumn": true, "bandedRows": false,
-            "fills": [{ "cell": [1, 1], "fill": { "color": { "rgb": "#DDF1E6" } } }]
+            "fills": [{ "cell": { "row": 1, "column": 1 }, "fill": { "color": { "rgb": "#DDF1E6" } } }]
         });
         let op = DrawingOp::parse(
             "drawing.insert",
@@ -182,7 +202,7 @@ mod tests {
             (json!({ "cells": [["A", "B"], ["1"]] }), "every row has as many"),
             (json!({ "cells": [] }), "at least one row"),
             (json!({ "cells": [["A"]], "widths": [1, 2] }), "one each"),
-            (json!({ "cells": [["A"]], "fills": [{ "cell": [0, 3], "fill": { "color": { "rgb": "#000000" } } }] }), "names cell"),
+            (json!({ "cells": [["A"]], "fills": [{ "cell": { "row": 0, "column": 3 }, "fill": { "color": { "rgb": "#000000" } } }] }), "names cell"),
             (json!({ "cells": [["A"]], "rows": 2 }), "has no `rows`"),
         ] {
             let error = insert(table.clone()).err().unwrap_or_else(|| panic!("refused: {table}"));

@@ -48,7 +48,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "office.Table",
-        r##"{"cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "fills": [{"cell": [1, 1], "fill": {"color": {"rgb": "#DDF1E6"}}}]}"##,
+        r##"{"cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "fills": [{"cell": {"row": 1, "column": 1}, "fill": {"color": {"rgb": "#DDF1E6"}}}]}"##,
     ),
     ("office.Chart.Series", r##"{"name": "East", "values": [10, 30], "color": {"rgb": "#1E3A8A"}}"##),
 ];

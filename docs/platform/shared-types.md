@@ -445,9 +445,14 @@ Which scheme colour each mapped slot stands for, as the entries that differ from
 
 ## office.Crop
 
-`[left, top, right, bottom]`, the fractions of the picture cut off each side; a negative value pads.
+The fractions of the picture cut off each side, by name; a negative value pads.
 
-Value: [number, number, number, number].
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `bottom` | number | fraction | `0` |  |
+| `left` | number | fraction | `0` |  |
+| `right` | number | fraction | `0` |  |
+| `top` | number | fraction | `0` |  |
 
 ## office.DocProps
 
@@ -569,12 +574,12 @@ Told apart by the one member it holds:
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `angle` | number | degrees | `0` | The direction of a linear gradient. |
-| `focus` | [number, number, number, number] |  | `[0.5,0.5,0.5,0.5]` | A path gradient's focus rectangle `[l, t, r, b]`. |
+| `focus` | object: `bottom`, `left`, `right`, `top` |  | `{"bottom":0.5,"left":0.5,"right":0.5,"top":0.5}` | A path gradient's focus rectangle: its insets from the box's sides. |
 | `path` | one of `circle`, `rectangle`, `shape` |  |  | A path gradient's shape; left out: linear. |
 | `rotateWithShape` | boolean |  | `true` | The gradient turns with the shape. |
 | `scaled` | boolean |  | `false` | A linear gradient scales with the shape. |
 | `stops` | array of object: `color`, `position` |  | required | The colour stops, in order. |
-| `tileRect` | [number, number, number, number] |  |  | The tile rectangle `[l, t, r, b]`. |
+| `tileRect` | object: `bottom`, `left`, `right`, `top` |  |  | The tile rectangle: its insets from the box's sides; a negative one grows it past that side. |
 
 ## office.Hyperlink
 
@@ -606,7 +611,7 @@ One ink stroke (section 7).
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `color` | [`kdm.Color`](#kdmcolor) |  |  | Left out: the stroke has no colour of its own. |
-| `points` | array of [number, number, number] |  | `[]` | `[x, y, pressure]`, in the kit's coordinates. |
+| `points` | array of [number, number, number] |  | `[]` | `[x, y, pressure]`, in the kit's coordinates: a point is the one value stored as a tuple. |
 | `tool` | one of `pen`, `pencil`, `highlighter` |  | `"pen"` |  |
 | `width` | number | points | `0` |  |
 
@@ -635,9 +640,9 @@ Told apart by the one member it holds:
 
 ## office.Line.Dash
 
-A preset dash, or custom `[dash, space]` pairs in multiples of the line width.
+A preset dash, or custom `{dash, space}` segments in multiples of the line width.
 
-Value: one of `solid`, `dot`, `dash`, `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`, `shortDot`, `shortDashDot`, `shortDashDotDot`, or array of [number, number].
+Value: one of `solid`, `dot`, `dash`, `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`, `shortDot`, `shortDashDot`, `shortDashDotDot`, or array of object: `dash`, `space`.
 
 ## office.Line.End
 
@@ -805,7 +810,7 @@ A picture fill (section 10.7).
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `adjust` | [`office.PictureAdjust`](#officepictureadjust) |  |  |  |
-| `crop` | [`office.Crop`](#officecrop) |  | `[0,0,0,0]` |  |
+| `crop` | [`office.Crop`](#officecrop) |  | `{}` |  |
 | `ext` | string |  |  | The fill's extensions as read, written back unchanged. |
 | `extRels` | array of [`office.Picture.KeptRel`](#officepicturekeptrel) |  |  | The relationships the kept extensions name. |
 | `media` | string |  | required | The picture, by the kit's media id. |
@@ -829,7 +834,7 @@ Value: object tagged by `kind`: `stretch`, `tile`.
 
 Told apart by `kind`:
 
-- `stretch`: `fillRect`: [number, number, number, number] (optional)
+- `stretch`: `fillRect`: object: `bottom`, `left`, `right`, `top` (optional)
 - `tile`: `align`: one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` (optional); `flip`: one of `none`, `horizontal`, `vertical`, `both` (optional); `offsetX`: number (optional); `offsetY`: number (optional); `scaleX`: number (optional); `scaleY`: number (optional)
 
 ## office.PictureAdjust
@@ -840,9 +845,9 @@ A picture's corrections (section 10.7); every member at its default leaves the p
 | --- | --- | --- | --- | --- |
 | `biLevel` | number |  |  | Black and white at this luminance threshold, 0 to 1. |
 | `brightness` | number |  | `0` | -1 to 1. |
-| `clearColor` | `#RRGGBB` |  |  | The colour made transparent. |
+| `clearColor` | [`kdm.Color`](#kdmcolor) |  |  | The colour made transparent. |
 | `contrast` | number |  | `0` | -1 to 1. |
-| `duotone` | [[`kdm.Color`](#kdmcolor), [`kdm.Color`](#kdmcolor)] |  |  | Recoloured between a dark and a light colour. |
+| `duotone` | object: `dark`, `light` |  |  | Recoloured between a dark and a light colour. |
 | `grayscale` | boolean |  | `false` | Grey scale. |
 | `opacity` | number | fraction | `1` | The picture's opacity. |
 | `saturation` | number |  |  | 0 to 4; 1 keeps the colours. |

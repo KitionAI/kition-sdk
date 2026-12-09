@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use kition_kdm::color::{Color, Rgb};
+use kition_kdm::color::Color;
 
 use super::{is_false, is_one, is_true, is_zero, yes};
 
@@ -36,12 +36,12 @@ pub struct PictureAdjust {
     /// Black and white at this luminance threshold (0 to 1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bi_level: Option<f64>,
-    /// Recoloured between a dark and a light colour.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Recoloured between a dark and a light colour: `[dark, light]`, written `{dark, light}`.
+    #[serde(skip_serializing_if = "Option::is_none", with = "duotone")]
     pub duotone: Option<[Color; 2]>,
     /// The colour made transparent.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub clear_color: Option<Rgb>,
+    pub clear_color: Option<Color>,
     /// -1 (soften) to 1 (sharpen).
     #[serde(skip_serializing_if = "is_zero")]
     pub sharpen: f64,
@@ -80,7 +80,7 @@ pub enum PictureMode {
     /// Stretched into the box less `fillRect` (insets left, top, right, bottom as fractions of
     /// the box; left out, the whole box).
     Stretch {
-        #[serde(rename = "fillRect", default, skip_serializing_if = "is_no_crop")]
+        #[serde(rename = "fillRect", default, skip_serializing_if = "is_no_crop", with = "super::ratio_sides")]
         fill_rect: [f64; 4],
     },
     /// Tiled: offset `tx`, `ty` points, scaled `sx`, `sy`, mirrored by `flip`, the first tile at
@@ -169,7 +169,7 @@ pub struct PictureFill {
     /// The image, by the kit's own id for its media (the key of its media table, which holds the
     /// image's asset reference, `kition_kdm::asset::AssetRef`).
     pub media: String,
-    #[serde(default, skip_serializing_if = "is_no_crop")]
+    #[serde(default, skip_serializing_if = "is_no_crop", with = "super::ratio_sides")]
     pub crop: Crop,
     #[serde(default, skip_serializing_if = "PictureMode::is_default")]
     pub mode: PictureMode,
@@ -216,4 +216,32 @@ pub struct KeptRel {
     /// The target part's own relationships, by the ids its bytes use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Vec<KeptRel>,
+}
+
+/// A duotone `[dark, light]`, written by name `{dark, light}`, never as a pair.
+mod duotone {
+    use kition_kdm::color::Color;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Named {
+        dark: Color,
+        light: Color,
+    }
+
+    pub fn serialize<S: Serializer>(duotone: &Option<[Color; 2]>, s: S) -> Result<S::Ok, S::Error> {
+        match duotone {
+            Some([dark, light]) => Named { dark: dark.clone(), light: light.clone() }.serialize(s),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[Color; 2]>, D::Error> {
+        use serde::de::Error as _;
+        let map = serde_json::Map::<String, serde_json::Value>::deserialize(d)
+            .map_err(|_| D::Error::custom("a duotone is {dark, light}, two colours by name, not an array"))?;
+        let named: Named = serde_json::from_value(serde_json::Value::Object(map)).map_err(|e| D::Error::custom(format!("duotone: {e}")))?;
+        Ok(Some([named.dark, named.light]))
+    }
 }

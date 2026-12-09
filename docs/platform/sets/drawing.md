@@ -485,7 +485,7 @@ shared value, and an editor or an agent never reads it.
 | `office.Effects` | inner shadow, soft edge, reflection, bevel, kept 3-D settings; a shadow's scale, skew and alignment |
 | `office.Theme` | colour scheme (12 slots), font scheme (major and minor, per script), format scheme; the colour map; shape style references |
 | `office.Geom` | custom paths' shading and the kept `a:custGeom` |
-| `office.Picture` | crop `[left, top, right, bottom]` as fractions, brightness, contrast, saturation, grayscale, duotone, bi-level, tile or stretch mode |
+| `office.Picture` | crop `{left, top, right, bottom}` as fractions, brightness, contrast, saturation, grayscale, duotone, bi-level, tile or stretch mode |
 | `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, horizontal centring, kept 3-D text and list styles; a shrink's scale; paragraph margins, indent, spacing, bullets, tabs, level, direction; run font families by script, underline style and colour, strikethrough, baseline, capitals, spacing, kerning, non-solid paint, stroke, highlight, hyperlink, language, effects; fields, breaks and equations |
 | `office.Chart` | data as workbook references; X values and sizes; series fills, pens, markers, labels, data points, explosion, more trendlines and error bars; full axes; title, legend, chart and plot area formats; label formats; chart style, palette, gaps, 3-D view, data table, up and down bars; the kept chart part |
 
@@ -583,14 +583,14 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 | `stops` | array of `{position, color}` | `position`: fraction | required | The colours, in order along the gradient. |
 | `angle` | number | degrees | 0, always written | A linear gradient's direction, clockwise from left to right. |
 | `path` | `circle`, `rectangle`, `shape` | | left out: linear | A path gradient's outline. DrawingML's `rect` is `rectangle`; `GradientPath::ooxml` and `GradientPath::from_ooxml` convert at that boundary. |
-| `focus` | `[l, t, r, b]` | fractions | `[0.5,0.5,0.5,0.5]`, the centre | The insets of a path gradient's focus rectangle. |
+| `focus` | `{left, top, right, bottom}` | fractions, each 0 when left out | all four 0.5, the centre | The insets of a path gradient's focus rectangle. |
 | `scaled` | boolean | | `false` | A linear gradient's angle follows the shape's aspect ratio. |
-| `tileRect` | `[l, t, r, b]` | fractions | left out: the shape's box | The tile rectangle's insets. A negative value grows it past that edge. |
+| `tileRect` | `{left, top, right, bottom}` | fractions, each 0 when left out | left out: the shape's box | The tile rectangle's insets. A negative value grows it past that edge. |
 | `rotateWithShape` | boolean | | `true` | The gradient turns with the shape. |
 
 ```json
 {"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}
-{"gradient":{"stops":[...],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0],"tileRect":[0.0,0.0,-0.5,0.0],"rotateWithShape":false}}
+{"gradient":{"stops":[...],"angle":0.0,"path":"circle","focus":{"right":1.0,"bottom":1.0},"tileRect":{"right":-0.5},"rotateWithShape":false}}
 ```
 
 #### 10.2.2 Picture fill
@@ -598,7 +598,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `media` | string | | required | The picture, by the kit's own media id. The kit's media table holds its asset reference (`KitModel` M30). |
-| `crop` | `[l, t, r, b]` | fractions | `[0,0,0,0]` | What is cut off each side. A negative value pads. |
+| `crop` | `{left, top, right, bottom}` | fractions, each 0 when left out | `{}` | What is cut off each side. A negative value pads. |
 | `mode` | object, tagged by `kind` | | `{"kind":"stretch"}` | How the picture fills the box (10.7). |
 | `adjust` | PictureAdjust | | all defaults | Corrections and opacity (10.7). |
 | `rotateWithShape` | boolean | | `true` | The picture turns with the shape. |
@@ -607,7 +607,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 
 ```json
 {"picture":{"media":"7"}}
-{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
+{"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
 ```
 
 ### 10.3 Line (`office.Line`)
@@ -622,7 +622,7 @@ the default line).
 | `color` | Color | | inherited | A solid line's colour. |
 | `fill` | Fill | | inherited | A line painted otherwise: a gradient, a picture, a pattern. Never `none` or a colour, which are the members above. At most one of `none`, `color` and `fill`. |
 | `width` | number | points | inherited | The width. |
-| `dash` | string or array | | inherited | A preset dash name, or custom `[[dash, gap], ...]` in multiples of the width. |
+| `dash` | string or array | | inherited | A preset dash name, or custom `[{dash, space}, ...]` segments in multiples of the width. |
 | `cap` | `flat`, `round`, `square` | | inherited | Line ends. |
 | `join` | `round`, `bevel`, `miter` | | inherited | Corners. |
 | `compound` | `single`, `double`, `thickThin`, `thinThick`, `triple` | | inherited | Single or several lines. |
@@ -643,7 +643,7 @@ line; `medium` is the default and is left out.
 {"none":true}
 {"color":{"theme":"accent1","mods":[{"kind":"shade","amount":0.5}]},"width":1.5}
 {"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"shortDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","width":"large"},"tail":{"kind":"oval","width":"small","length":"small"},"penAlign":"inside","miterLimit":8.0}
-{"dash":[[4.0,3.0],[1.0,3.0]]}
+{"dash":[{"dash":4.0,"space":3.0},{"dash":1.0,"space":3.0}]}
 ```
 
 ### 10.4 Effects (`office.Effects`)
@@ -792,8 +792,11 @@ stroked; and how a filled path shades the shape's fill (`lighten`, `lightenLess`
 
 ### 10.7 Pictures (`office.Picture`)
 
-A crop is `[left, top, right, bottom]`, the fractions of the picture cut off each side. A
-negative value pads that side. No crop is `[0,0,0,0]`.
+A crop (`office.Crop`) is `{left, top, right, bottom}`, the fractions of the picture cut off each
+side, a side at 0 left out. A negative value pads that side. No crop is `{}`. Four sides are always
+named: a crop, a focus, a tile or fill rectangle, a custom dash, a duotone and a table cell are
+objects, never arrays whose order a reader must know. A point (`[x, y]`, an ink point
+`[x, y, pressure]`) is the one value stored as an array.
 
 A PictureAdjust holds a picture's corrections. Every member at its default leaves the picture as
 it is.
@@ -805,8 +808,8 @@ it is.
 | `saturation` | number | 0 to 4 | left out | Saturation (1 keeps the colours). |
 | `grayscale` | boolean | | `false` | Grey scale. |
 | `biLevel` | number | 0 to 1 | left out | Black and white at this luminance threshold. |
-| `duotone` | `[Color, Color]` | | left out | Recoloured between a dark and a light colour. |
-| `clearColor` | `"#RRGGBB"` | | left out | The colour made transparent. |
+| `duotone` | `{dark, light}`, two Colors | | left out | Recoloured between a dark and a light colour. |
+| `clearColor` | Color | | left out | The colour made transparent. |
 | `sharpen` | number | -1 to 1 | 0 | Soften (negative) or sharpen. |
 | `opacity` | number | fraction | 1 | The picture's opacity. |
 
@@ -814,7 +817,7 @@ A picture's mode is tagged by `kind`:
 
 | `kind` | Members |
 | --- | --- |
-| `stretch` | `fillRect` (`[l, t, r, b]` insets, fractions; default `[0,0,0,0]`, the whole box) |
+| `stretch` | `fillRect` (`{left, top, right, bottom}` insets, fractions; default `{}`, the whole box) |
 | `tile` | `offsetX`, `offsetY` (offset, points, default 0), `scaleX`, `scaleY` (scale, fraction, default 1), `flip` (`none`, `horizontal`, `vertical`, `both`; default `none`), `align` (rectangle point, default `topLeft`) |
 
 A KeptRel is a relationship that kept XML names: `id` (`rId3`), `relType` (the full URI),
@@ -822,8 +825,8 @@ A KeptRel is a relationship that kept XML names: `id` (`rId3`), `relType` (the f
 when empty).
 
 ```json
-{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"text1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"opacity":0.75}
-{"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}
+{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":{"dark":{"theme":"text1"},"light":{"rgb":"#FFFFFF"}},"clearColor":{"rgb":"#FF00FF"},"sharpen":-0.25,"opacity":0.75}
+{"kind":"stretch","fillRect":{"left":0.1,"top":0.1,"right":0.1,"bottom":0.1}}
 {"kind":"tile","offsetX":2.5,"offsetY":-1.0,"flip":"vertical","align":"bottomRight"}
 ```
 

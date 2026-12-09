@@ -105,10 +105,6 @@ fn words(words: &[&str]) -> Value {
     json!({ "values": words })
 }
 
-fn rgb() -> Value {
-    json!({ "format": "rgb" })
-}
-
 fn array_of(item: Value) -> Value {
     json!({ "items": item })
 }
@@ -137,9 +133,10 @@ fn slots() -> Vec<&'static str> {
     SchemeSlot::ALL.iter().map(|slot| slot.name()).collect()
 }
 
-/// `[left, top, right, bottom]`, fractions.
+/// Four sides by name, fractions of a box, each 0 when left out (`stored::ratio_sides`).
 fn sides(description: &str) -> Value {
-    described(json!({ "tuple": [unit("ratio"), unit("ratio"), unit("ratio"), unit("ratio")] }), description)
+    let side = || defaulting(unit("ratio"), json!(0));
+    described(object(json!({ "left": side(), "top": side(), "right": side(), "bottom": side() })), description)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -189,9 +186,9 @@ fn fills(put: &mut impl FnMut(&str, Value)) {
             }))), "The colour stops, in order."),
             "angle": described(defaulting(unit("deg"), json!(0)), "The direction of a linear gradient."),
             "path": described(optional(words(&names!(GradientPath))), "A path gradient's shape; left out: linear."),
-            "focus": described(defaulting(json!({ "tuple": [unit("ratio"), unit("ratio"), unit("ratio"), unit("ratio")] }), json!([0.5, 0.5, 0.5, 0.5])), "A path gradient's focus rectangle `[l, t, r, b]`."),
+            "focus": defaulting(sides("A path gradient's focus rectangle: its insets from the box's sides."), json!({ "left": 0.5, "top": 0.5, "right": 0.5, "bottom": 0.5 })),
             "scaled": flag(false, "A linear gradient scales with the shape."),
-            "tileRect": described(optional(json!({ "tuple": [unit("ratio"), unit("ratio"), unit("ratio"), unit("ratio")] })), "The tile rectangle `[l, t, r, b]`."),
+            "tileRect": optional(sides("The tile rectangle: its insets from the box's sides; a negative one grows it past that side.")),
             "rotateWithShape": flag(true, "The gradient turns with the shape."),
         })),
     );
@@ -248,10 +245,10 @@ fn lines(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Line.Dash",
         json!({
-            "description": "A preset dash, or custom `[dash, space]` pairs in multiples of the line width.",
+            "description": "A preset dash, or custom `{dash, space}` segments in multiples of the line width.",
             "oneOf": [
                 words(&names!(DashPreset)),
-                array_of(json!({ "tuple": [number(), number()] }))
+                array_of(object(json!({ "dash": described(number(), "The dash's length."), "space": described(number(), "The space after it.") })))
             ]
         }),
     );
@@ -476,7 +473,7 @@ fn frame_and_geometry(put: &mut impl FnMut(&str, Value)) {
 }
 
 fn pictures(put: &mut impl FnMut(&str, Value)) {
-    put("office.Crop", sides("`[left, top, right, bottom]`, the fractions of the picture cut off each side; a negative value pads."));
+    put("office.Crop", sides("The fractions of the picture cut off each side, by name; a negative value pads."));
     put(
         "office.PictureAdjust",
         described(
@@ -486,8 +483,8 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
                 "saturation": described(optional(number()), "0 to 4; 1 keeps the colours."),
                 "grayscale": flag(false, "Grey scale."),
                 "biLevel": described(optional(number()), "Black and white at this luminance threshold, 0 to 1."),
-                "duotone": described(optional(json!({ "tuple": [typed("kdm.Color"), typed("kdm.Color")] })), "Recoloured between a dark and a light colour."),
-                "clearColor": described(optional(rgb()), "The colour made transparent."),
+                "duotone": described(optional(object(json!({ "dark": typed("kdm.Color"), "light": typed("kdm.Color") }))), "Recoloured between a dark and a light colour."),
+                "clearColor": described(optional(typed("kdm.Color")), "The colour made transparent."),
                 "sharpen": described(defaulting(number(), json!(0)), "Soften (negative) or sharpen, -1 to 1."),
                 "opacity": described(defaulting(unit("ratio"), json!(1)), "The picture's opacity."),
             })),
@@ -499,7 +496,7 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
         described(
             object(json!({
                 "media": described(string(), "The picture, by the kit's media id."),
-                "crop": defaulting(typed("office.Crop"), json!([0, 0, 0, 0])),
+                "crop": defaulting(typed("office.Crop"), json!({})),
                 "mode": described(optional(typed("office.Picture.Mode")), "Stretched or tiled; left out: stretched over the whole box."),
                 "adjust": optional(typed("office.PictureAdjust")),
                 "rotateWithShape": flag(true, "The picture turns with the shape."),
@@ -514,7 +511,7 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
         json!({
             "tag": "kind",
             "variants": {
-                "stretch": object(json!({ "fillRect": defaulting(sides("Insets of the stretched picture."), json!([0, 0, 0, 0])) })),
+                "stretch": object(json!({ "fillRect": defaulting(sides("Insets of the stretched picture."), json!({})) })),
                 "tile": object(json!({
                     "offsetX": described(defaulting(unit("pt"), json!(0)), "Horizontal offset."),
                     "offsetY": described(defaulting(unit("pt"), json!(0)), "Vertical offset."),
@@ -1134,7 +1131,7 @@ fn other(put: &mut impl FnMut(&str, Value)) {
                 "firstColumn": flag(false, "The first column is emphasized."),
                 "lastColumn": flag(false, "The last column is emphasized."),
                 "fills": described(optional(array_of(object(json!({
-                    "cell": described(json!({ "tuple": [index(), index()] }), "The cell, `[row, column]` from 0."),
+                    "cell": described(object(json!({ "row": index(), "column": index() })), "The cell by `row` and `column`, from 0."),
                     "fill": typed("office.Fill"),
                 })))), "Cells' own fills."),
             })),
@@ -1169,7 +1166,7 @@ fn other(put: &mut impl FnMut(&str, Value)) {
                 "tool": defaulting(words(&["pen", "pencil", "highlighter"]), json!("pen")),
                 "color": described(optional(typed("kdm.Color")), "Left out: the stroke has no colour of its own."),
                 "width": defaulting(unit("pt"), json!(0)),
-                "points": described(defaulting(array_of(json!({ "tuple": [unit("pt"), unit("pt"), unit("ratio")] })), json!([])), "`[x, y, pressure]`, in the kit's coordinates."),
+                "points": described(defaulting(array_of(json!({ "tuple": [unit("pt"), unit("pt"), unit("ratio")] })), json!([])), "`[x, y, pressure]`, in the kit's coordinates: a point is the one value stored as a tuple."),
             })),
             "One ink stroke (section 7).",
         ),

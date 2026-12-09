@@ -143,7 +143,7 @@ fn t2_fills() {
             rotate_with_shape: false,
             ..Gradient::along(two_stops(), GradientPath::Circle)
         }),
-        r##"{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0],"tileRect":[0.0,0.0,-0.5,0.0],"rotateWithShape":false}}"##,
+        r##"{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":0.0,"path":"circle","focus":{"right":1.0,"bottom":1.0},"tileRect":{"right":-0.5},"rotateWithShape":false}}"##,
     );
     same(&Fill::Gradient(Gradient { scaled: true, ..Gradient::linear(Vec::new(), 45.0) }), r#"{"gradient":{"stops":[],"angle":45.0,"scaled":true}}"#);
     same(
@@ -178,7 +178,7 @@ fn t2_t8_picture_fills() {
     };
     same(
         &Fill::Picture(Box::new(full)),
-        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0],"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
+        r#"{"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
     );
 }
 
@@ -205,7 +205,10 @@ fn t3_lines() {
         },
         r#"{"fill":{"gradient":{"stops":[],"angle":0.0}},"width":0.75,"dash":"shortDot","cap":"round","join":"miter","compound":"double","head":{"kind":"triangle","width":"large"},"tail":{"kind":"oval","width":"small","length":"small"},"penAlign":"inside","miterLimit":8.0}"#,
     );
-    same(&Line { dash: Some(Dash::Custom(vec![[4.0, 3.0], [1.0, 3.0]])), ..Default::default() }, r#"{"dash":[[4.0,3.0],[1.0,3.0]]}"#);
+    same(
+        &Line { dash: Some(Dash::Custom(vec![[4.0, 3.0], [1.0, 3.0]])), ..Default::default() },
+        r#"{"dash":[{"dash":4.0,"space":3.0},{"dash":1.0,"space":3.0}]}"#,
+    );
     for bad in [
         r##"{"none":true,"color":{"rgb":"#000000"}}"##,
         r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
@@ -442,14 +445,17 @@ fn t8_picture_adjustments() {
             grayscale: true,
             bi_level: Some(0.5),
             duotone: Some([Color::theme(SchemeSlot::Text1), Color::rgb(Rgb(0xFF, 0xFF, 0xFF))]),
-            clear_color: Some(Rgb(0xFF, 0x00, 0xFF)),
+            clear_color: Some(Color::rgb(Rgb(0xFF, 0x00, 0xFF))),
             sharpen: -0.25,
             opacity: 0.75,
         },
-        r##"{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":[{"theme":"text1"},{"rgb":"#FFFFFF"}],"clearColor":"#FF00FF","sharpen":-0.25,"opacity":0.75}"##,
+        r##"{"brightness":0.1,"contrast":0.2,"saturation":0.0,"grayscale":true,"biLevel":0.5,"duotone":{"dark":{"theme":"text1"},"light":{"rgb":"#FFFFFF"}},"clearColor":{"rgb":"#FF00FF"},"sharpen":-0.25,"opacity":0.75}"##,
     );
     same(&PictureMode::default(), r#"{"kind":"stretch"}"#);
-    same(&PictureMode::Stretch { fill_rect: [0.1, 0.1, 0.1, 0.1] }, r#"{"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}"#);
+    same(
+        &PictureMode::Stretch { fill_rect: [0.1, 0.1, 0.1, 0.1] },
+        r#"{"kind":"stretch","fillRect":{"left":0.1,"top":0.1,"right":0.1,"bottom":0.1}}"#,
+    );
     same(&PictureMode::Tile { tx: 0.0, ty: 0.0, sx: 1.0, sy: 1.0, flip: TileFlip::None, align: RectAlign::TopLeft }, r#"{"kind":"tile"}"#);
     same(
         &PictureMode::Tile { tx: 2.5, ty: -1.0, sx: 1.0, sy: 1.0, flip: TileFlip::Vertical, align: RectAlign::BottomRight },
@@ -856,4 +862,24 @@ fn radial_stops() -> Vec<model::GradientStop> {
         model::GradientStop { pos: 0.0, color: Color::rgb(Rgb(0, 0, 0)) },
         model::GradientStop { pos: 1.0, color: Color::theme(SchemeSlot::Accent1) },
     ]
+}
+
+/// Four sides, a duotone, a custom dash and a table cell are stored by name: the positional
+/// arrays they were once written as are refused (one way per thing, 2026-12-09).
+#[test]
+fn positional_tuples_are_refused() {
+    for json in [
+        r#"{"picture":{"media":"7","crop":[0.1,0.0,0.1,0.0]}}"#,
+        r##"{"gradient":{"stops":[],"angle":0.0,"path":"circle","focus":[0.0,0.0,1.0,1.0]}}"##,
+        r##"{"gradient":{"stops":[],"angle":0.0,"tileRect":[0.0,0.0,-0.5,0.0]}}"##,
+        r#"{"picture":{"media":"7","mode":{"kind":"stretch","fillRect":[0.1,0.1,0.1,0.1]}}}"#,
+    ] {
+        assert!(serde_json::from_str::<Fill>(json).is_err(), "{json}");
+    }
+    assert!(serde_json::from_str::<Line>(r#"{"dash":[[4.0,3.0]]}"#).is_err());
+    assert!(serde_json::from_str::<PictureAdjust>(r##"{"duotone":[{"theme":"text1"},{"rgb":"#FFFFFF"}]}"##).is_err());
+    assert!(serde_json::from_str::<PictureAdjust>(r##"{"clearColor":"#FF00FF"}"##).is_err());
+    assert!(serde_json::from_str::<crate::table::CellFill>(r##"{"cell":[1,1],"fill":{"none":true}}"##).is_err());
+    let named: crate::table::CellFill = serde_json::from_str(r#"{"cell":{"row":1,"column":2},"fill":{"none":true}}"#).unwrap();
+    assert_eq!((named.cell.row, named.cell.column), (1, 2));
 }
