@@ -757,12 +757,52 @@ fn model_fills_convert_both_ways() {
     assert!(Fill::try_from(&model::Fill::Other("picture".into())).is_err());
     assert_eq!(model::Fill::try_from(&Fill::Picture(Box::new(PictureFill::new("7")))).unwrap(), model::Fill::Other("picture".into()));
     assert_eq!(model::Fill::try_from(&Fill::Group).unwrap(), model::Fill::Other("group".into()));
-    assert_eq!(model::Fill::try_from(&Fill::Background).unwrap(), model::Fill::Other("background".into()));
+    assert_eq!(model::Fill::try_from(&Fill::Background).unwrap(), model::Fill::Background);
+}
+
+/// A pattern or background fill and a line's caps, joins and arrowheads are described in the
+/// stored words and convert both ways unchanged.
+#[test]
+fn pattern_fills_and_line_ends_are_described_in_the_stored_words() {
+    use crate::ops::DrawingOp;
+    let op = DrawingOp::parse(
+        "drawing.insert",
+        &serde_json::json!({
+            "fill": { "pattern": { "preset": "percent50", "fg": { "rgb": "#112233" }, "bg": { "rgb": "#FFFFFF" } } },
+            "stroke": { "color": { "rgb": "#000000" }, "width": 2, "cap": "round", "join": "miter", "head": { "kind": "oval" }, "tail": { "kind": "triangle", "width": "large" } }
+        }),
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    let DrawingOp::Insert(o) = op else { panic!("an insert") };
+    let fill = o.fill.clone().unwrap_or_else(|| panic!("a fill"));
+    assert!(matches!(&fill, model::Fill::Pattern(p) if p.preset == "percent50"));
+    assert_eq!(model::Fill::try_from(&Fill::try_from(&fill).unwrap()).unwrap(), fill);
+    let stroke = o.stroke.clone().unwrap_or_else(|| panic!("a stroke"));
+    assert_eq!(model::Stroke::try_from(&Line::try_from(&stroke).unwrap()).unwrap(), stroke);
+    let described = serde_json::to_value(&*o).unwrap();
+    assert_eq!(described["stroke"]["tail"], serde_json::json!({ "kind": "triangle", "width": "large" }));
+    assert_eq!(described["fill"]["pattern"]["preset"], "percent50");
+    let background = model::Fill::Background;
+    assert_eq!(serde_json::to_value(&background).unwrap(), serde_json::json!({ "background": true }));
+    assert_eq!(model::Fill::try_from(&Fill::try_from(&background).unwrap()).unwrap(), background);
+    for bad in [
+        serde_json::json!({ "fill": { "pattern": { "preset": "checkers", "fg": { "rgb": "#000000" }, "bg": { "rgb": "#FFFFFF" } } } }),
+        serde_json::json!({ "stroke": { "cap": "rnd" } }),
+        serde_json::json!({ "stroke": { "head": { "kind": "arrowhead" } } }),
+    ] {
+        assert!(DrawingOp::parse("drawing.insert", &bad).is_err(), "{bad}");
+    }
 }
 
 #[test]
 fn model_strokes_convert_both_ways() {
-    let stroke = model::Stroke { none: false, color: Some(Color::rgb(Rgb(0x11, 0x22, 0x33))), width: Some(2.0), dash: Some("dash".into()) };
+    let stroke = model::Stroke {
+        none: false,
+        color: Some(Color::rgb(Rgb(0x11, 0x22, 0x33))),
+        width: Some(2.0),
+        dash: Some("dash".into()),
+        ..Default::default()
+    };
     let line = Line::try_from(&stroke).unwrap();
     assert_eq!(line, Line { dash: Some(Dash::Preset(DashPreset::Dash)), ..Line::solid(Color::rgb(Rgb(0x11, 0x22, 0x33)), 2.0) });
     assert_eq!(model::Stroke::try_from(&line).unwrap(), stroke);

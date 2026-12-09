@@ -55,7 +55,9 @@ pub fn display_list(o: &DrawingObject, res: &dyn Resources) -> DisplayList {
         // A gradient is the kit's to paint; its first colour stands in here.
         Some(Fill::Gradient(g)) => g.stops.first().and_then(|s| resolve(&s.color, res)),
         // A picture or pattern is the kit's to paint; `default_fill` may stand in.
-        Some(Fill::Other(_)) => res.default_fill(o),
+        // A pattern's foreground colour stands in.
+        Some(Fill::Pattern(p)) => resolve(&p.fg, res),
+        Some(Fill::Other(_) | Fill::Background) => res.default_fill(o),
         None if o.kind == ObjectKind::TextBox => None,
         None => res.default_fill(o),
     };

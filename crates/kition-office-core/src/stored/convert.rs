@@ -90,6 +90,10 @@ impl TryFrom<&model::Fill> for Fill {
             model::Fill::None => Fill::None,
             model::Fill::Solid(c) => Fill::Solid(stored_colour(c)?),
             model::Fill::Gradient(g) => Fill::Gradient(Gradient::try_from(g)?),
+            model::Fill::Pattern(p) => {
+                Fill::Pattern(super::PatternFill { preset: p.preset.clone(), fg: stored_colour(&p.fg)?, bg: stored_colour(&p.bg)? })
+            }
+            model::Fill::Background => Fill::Background,
             model::Fill::Other(kind) => return err(format!("a described `{kind}` fill has no stored value")),
         })
     }
@@ -105,9 +109,11 @@ impl TryFrom<&Fill> for model::Fill {
             Fill::Solid(color) => model::Fill::Solid(described_colour(color)?),
             Fill::Gradient(g) => model::Fill::Gradient(model::Gradient::try_from(g)?),
             Fill::Picture(_) => model::Fill::Other("picture".into()),
-            Fill::Pattern(_) => model::Fill::Other("pattern".into()),
+            Fill::Pattern(p) => {
+                model::Fill::Pattern(model::PatternFill { preset: p.preset.clone(), fg: described_colour(&p.fg)?, bg: described_colour(&p.bg)? })
+            }
             Fill::Group => model::Fill::Other("group".into()),
-            Fill::Background => model::Fill::Other("background".into()),
+            Fill::Background => model::Fill::Background,
         })
     }
 }
@@ -131,7 +137,7 @@ impl TryFrom<&model::Stroke> for Line {
                 None => return err(format!("`{name}` is not a preset dash")),
             },
         };
-        Ok(Line { fill, width: s.width, dash, ..Default::default() })
+        Ok(Line { fill, width: s.width, dash, cap: s.cap, join: s.join, head: s.head, tail: s.tail, ..Default::default() })
     }
 }
 
@@ -150,7 +156,7 @@ impl TryFrom<&Line> for model::Stroke {
             Some(Dash::Preset(preset)) => Some(preset.name().to_string()),
             _ => None,
         };
-        Ok(model::Stroke { none, color, width: l.width, dash })
+        Ok(model::Stroke { none, color, width: l.width, dash, cap: l.cap, join: l.join, head: l.head, tail: l.tail })
     }
 }
 

@@ -378,7 +378,22 @@ pub enum Fill {
     Solid(Color),
     /// `KitDrawing` 1.4 (DR23): a gradient.
     Gradient(Gradient),
+    /// A two-colour pattern (`{pattern: {preset, fg, bg}}`, the stored `office.Fill.Pattern`).
+    Pattern(PatternFill),
+    /// The slide's or page's background shows through (`{background: true}`).
+    Background,
     Other(String),
+}
+
+/// A pattern fill: a DrawingML preset pattern's word (`percent50`, `darkDownwardDiagonal`) in a
+/// foreground and a background colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatternFill {
+    pub preset: String,
+    #[serde(deserialize_with = "lenient::colour")]
+    pub fg: Color,
+    #[serde(deserialize_with = "lenient::colour")]
+    pub bg: Color,
 }
 
 /// One colour of a gradient at `pos` (0 to 1 along it).
@@ -420,6 +435,8 @@ impl Serialize for Fill {
             Fill::None => serde_json::json!({ "none": true }).serialize(s),
             Fill::Solid(color) => serde_json::json!({ "color": color }).serialize(s),
             Fill::Gradient(g) => serde_json::json!({ "gradient": g }).serialize(s),
+            Fill::Pattern(p) => serde_json::json!({ "pattern": p }).serialize(s),
+            Fill::Background => serde_json::json!({ "background": true }).serialize(s),
             Fill::Other(kind) => serde_json::json!({ "kind": kind }).serialize(s),
         }
     }
@@ -443,6 +460,18 @@ impl Fill {
         }
         if v.get("none").and_then(serde_json::Value::as_bool) == Some(true) {
             return Some(Fill::None);
+        }
+        if v.get("background").and_then(serde_json::Value::as_bool) == Some(true) {
+            return Some(Fill::Background);
+        }
+        if let Some(p) = v.get("pattern") {
+            let preset = p.get("preset")?.as_str()?;
+            crate::drawingml::PATTERN_PRESETS.iter().any(|(word, _)| *word == preset).then_some(())?;
+            return Some(Fill::Pattern(PatternFill {
+                preset: preset.to_owned(),
+                fg: color_from_value(p.get("fg")?)?,
+                bg: color_from_value(p.get("bg")?)?,
+            }));
         }
         if let Some(g) = v.get("gradient") {
             let stops = g
@@ -481,6 +510,18 @@ pub struct Stroke {
     /// A preset dash (`solid`, `dash`, `shortDot`…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dash: Option<String>,
+    /// The line's ends: `flat`, `round` or `square`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cap: Option<crate::stored::LineCap>,
+    /// Where segments meet: `round`, `bevel` or `miter`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub join: Option<crate::stored::LineJoin>,
+    /// The arrowhead at the start and at the end (`{kind, width?, length?}`, the stored
+    /// `office.Line.End`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<crate::stored::LineEnd>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tail: Option<crate::stored::LineEnd>,
 }
 
 /// The preset dashes.

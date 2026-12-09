@@ -305,7 +305,16 @@ fn merge_stroke(old: Option<Stroke>, new: &Stroke) -> Stroke {
         return Stroke { none: true, ..Default::default() };
     }
     let old = old.unwrap_or_default();
-    Stroke { none: false, color: new.color.clone().or(old.color), width: new.width.or(old.width), dash: new.dash.clone().or(old.dash) }
+    Stroke {
+        none: false,
+        color: new.color.clone().or(old.color),
+        width: new.width.or(old.width),
+        dash: new.dash.clone().or(old.dash),
+        cap: new.cap.or(old.cap),
+        join: new.join.or(old.join),
+        head: new.head.or(old.head),
+        tail: new.tail.or(old.tail),
+    }
 }
 
 fn ids(p: &Value) -> Result<Vec<String>> {
@@ -423,7 +432,7 @@ fn effects(e: &Value) -> Result<Format> {
 }
 
 /// The forms of a fill a command takes.
-const FILL_FORMS: &str = "a fill is {color}, {gradient: {stops: [{pos, color}], angle?, path?}}, or {none: true}, each colour \
+const FILL_FORMS: &str = "a fill is {color}, {gradient: {stops: [{pos, color}], angle?, path?}}, {pattern: {preset, fg, bg}}, {background: true}, or {none: true}, each colour \
      {rgb|theme, alpha?, mods?}";
 
 /// A fill a command gives: `{color}`, `{gradient}` or `{none: true}`, each colour an object
@@ -439,7 +448,13 @@ fn fill(v: &Value) -> Result<Fill> {
         return Err(DrawingError::invalid(format!("{why}; {FILL_FORMS}")));
     }
     let stops = v.pointer("/gradient/stops").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("color"));
-    for c in v.get("color").into_iter().chain(stops) {
+    let pattern = ["fg", "bg"].into_iter().filter_map(|k| v.get("pattern").and_then(|p| p.get(k)));
+    if let Some(preset) = v.pointer("/pattern/preset").and_then(Value::as_str)
+        && !crate::drawingml::PATTERN_PRESETS.iter().any(|(word, _)| *word == preset)
+    {
+        return Err(DrawingError::unsupported("fill.pattern.preset", format!("pattern `{preset}`")));
+    }
+    for c in v.get("color").into_iter().chain(stops).chain(pattern) {
         if let Err(e) = model::color_param(c) {
             return Err(DrawingError::invalid(format!("fill colour: {e}")));
         }
@@ -477,7 +492,25 @@ fn stroke(v: &Value) -> Result<Stroke> {
         Some(d) if model::DASHES.contains(&d) => Some(d.to_string()),
         Some(d) => return Err(DrawingError::invalid(format!("unknown dash `{d}`"))),
     };
-    Ok(Stroke { none: false, color, width, dash })
+    fn word<T: serde::de::DeserializeOwned>(v: &Value, key: &str, words: &str) -> Result<Option<T>> {
+        match v.get(key) {
+            None => Ok(None),
+            Some(given) => {
+                serde_json::from_value(given.clone()).map(Some).map_err(|_| DrawingError::invalid(format!("stroke `{key}` is {words}, not {given}")))
+            }
+        }
+    }
+    let ends = "{kind: none|triangle|stealth|diamond|oval|arrow, width?: small|medium|large, length?: small|medium|large}";
+    Ok(Stroke {
+        none: false,
+        color,
+        width,
+        dash,
+        cap: word(v, "cap", "flat, round or square")?,
+        join: word(v, "join", "round, bevel or miter")?,
+        head: word(v, "head", ends)?,
+        tail: word(v, "tail", ends)?,
+    })
 }
 
 fn geometry(v: &Value) -> Result<Geometry> {
