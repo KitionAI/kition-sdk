@@ -23,11 +23,19 @@ name: release
 # by the real release; a rehearsal given one builds the bundles and release files too, one without
 # builds kition and the packages only); kit (a kit each platform's copy of kition installs from the
 # scope before anything is published; empty: none). tools/stage-package.mjs `target` checks them.
+# kit_executables (build, the default: each platform builds every published kit's headless
+# executable from the commit the lock pins; published: it takes them from the kits' published
+# packages <scope>/<kit>-<platform> at the lock's versions instead, checked against the lock by
+# tools/kit-executables.mjs, and the release files say so; a package missing or failing a check
+# stops the run, nothing is built instead); dry_run (false; true: everything is built and checked,
+# and nothing is published: no npm package, no GitHub Release, no attestation, no npmmirror
+# request; the release files are an artifact of the run, as a rehearsal's).
 #
 # It builds, from one commit:
 # - kition for each platform (and kition-kits, kition-kits-mcp and every published kit's headless
-#   executable, built from the commit Kition's lock pins for its package, which must answer
-#   kit.initialize with that package's version), the platform packages <scope>/cli-<platform>, the
+#   executable, built from the commit Kition's lock pins for its package, or with kit_executables
+#   published taken from that package, which must answer kit.initialize with that package's
+#   version), the platform packages <scope>/cli-<platform>, the
 #   launcher <scope>/cli (the `kition` command, a Node launcher depending on exactly those
 #   platform packages and carrying install.sh and install.ps1, which install <scope>/cli-<platform>),
 #   <scope>/sdk (the SDK's TypeScript libraries in one package, packages/sdk) and <scope>/dsh-kits
@@ -88,6 +96,17 @@ on:
         description: "A kit each platform's kition installs from the scope before anything is published (empty for none)"
         type: string
         default: 'note'
+      kit_executables:
+        description: "The kits' headless executables: build (from the commits the lock pins) or published (the lock's <scope>/<kit>-<platform> packages, checked; none missing)"
+        type: choice
+        options:
+          - build
+          - published
+        default: build
+      dry_run:
+        description: "Build and check everything, publish nothing (no npm package, no GitHub Release, no attestation); the release files are an artifact"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -174,6 +193,19 @@ jobs:
           fi
           echo "::notice::sdk-v$VERSION is released: this run publishes only its npm packages still missing"
           echo "released=true" >> "$GITHUB_OUTPUT"
+      # Published kit executables are the lock's packages: there is no lock without the bundles.
+      - name: Where the kit executables come from
+        env:
+          KIT_EXECUTABLES: ${{ inputs.kit_executables }}
+          BUNDLE: ${{ steps.target.outputs.bundle }}
+        run: |
+          set -euo pipefail
+          case "$KIT_EXECUTABLES" in build|published) ;; *) echo "::error::kit_executables is $KIT_EXECUTABLES, not build or published" >&2; exit 1 ;; esac
+          if [ "$KIT_EXECUTABLES" = published ] && [ "$BUNDLE" != true ]; then
+            echo "::error::kit_executables=published takes the kits' packages Kition's lock pins: give kition_commit" >&2
+            exit 1
+          fi
+          echo "kit executables: $KIT_EXECUTABLES"
       - name: Kition's kit lock at the commit given
         if: steps.target.outputs.bundle == 'true'
         env:
@@ -422,14 +454,14 @@ jobs:
       # runners with 503 now and then: every curl retries.
       - name: Restore the kits' fonts
         id: fonts-cache
-        if: needs.target.outputs.bundle == 'true'
+        if: needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published'
         uses: actions/cache/restore@v4
         with:
           path: target/kit-fonts
           key: ${{ steps.kits.outputs.fonts-key }}
           restore-keys: kit-fonts-v1-
       - name: The kits' fonts
-        if: needs.target.outputs.bundle == 'true'
+        if: needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published'
         run: |
           set -euo pipefail
           printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
@@ -439,7 +471,7 @@ jobs:
             if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then bash "../kition-$kit/tools/scripts/fetch-fonts.sh" "target/kit-fonts/$kit"; fi
           done
       - name: Save the kits' fonts
-        if: needs.target.outputs.bundle == 'true' && steps.fonts-cache.outputs.cache-hit != 'true'
+        if: needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published' && steps.fonts-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: target/kit-fonts
@@ -447,7 +479,7 @@ jobs:
       # The dist profile (Cargo.toml): the shipped executables with LTO, stripped.
       - run: cargo "$CARGO_BUILD" --locked --profile dist -p kition-kits --bins -p kition-cli --target "$BUILD_TARGET"
       - name: Build each published kit's headless executable
-        if: needs.target.outputs.bundle == 'true'
+        if: needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published'
         run: |
           set -euo pipefail
           for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
@@ -460,6 +492,17 @@ jobs:
               cd "../kition-$kit" && cargo "$CARGO_BUILD" --locked --release -p "kition-$kit" --target "$BUILD_TARGET"
             )
           done
+      # kit_executables published: each kit's package <scope>/<kit>-<platform> at the version the
+      # lock pins, with its integrity and size, built from the pinned commit (kition.build.commit),
+      # its kit.json the checkout's, its executable this platform's, written where the build above
+      # writes it; kit-packages.json beside the executables names each one's package for the
+      # bundles and the release manifest. A kit missing or failing a check stops the job.
+      - name: Take each published kit's headless executable from its package
+        if: needs.target.outputs.bundle == 'true' && inputs.kit_executables == 'published'
+        run: |
+          set -euo pipefail
+          node tools/kit-executables.mjs --lock target/lock/kits.lock.json --scope "$SCOPE" --platform "$PLATFORM" \
+            --target "$TARGET" --kits-root .. --record "target/release-bin/$PLATFORM/kit-packages.json"
       # The executables, each kit's kit.json (kits/<kit>/kit.json), and what each kit answered to
       # kit.initialize here (handshakes.json); without the bundles, kition and the two servers.
       - name: Collect and check the executables
@@ -711,9 +754,10 @@ jobs:
           (cd target/sdk-release && sha256sum -c SHA256SUMS)
           node tools/sdk-release.mjs --notes "target/sdk-release/kition-sdk-$version.json" --scope "$SCOPE" > target/release-notes.md
           cat target/release-notes.md
-      # A rehearsal's release files are this run's artifact: no tag, no release, no attestation.
+      # A rehearsal's release files are this run's artifact: no tag, no release, no attestation;
+      # so are a dry run's (dry_run: nothing below is published).
       - uses: actions/upload-artifact@v4
-        if: needs.target.outputs.real != 'true' && needs.target.outputs.bundle == 'true'
+        if: (needs.target.outputs.real != 'true' || (inputs.dry_run && needs.target.outputs.released != 'true')) && needs.target.outputs.bundle == 'true'
         with:
           name: sdk-release-files
           path: |
@@ -721,7 +765,7 @@ jobs:
             target/release-notes.md
           if-no-files-found: error
       - uses: actions/attest-build-provenance@v2
-        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'
+        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true' && inputs.dry_run != true
         with:
           subject-path: |
             target/sdk-release/*.tar.gz
@@ -733,7 +777,7 @@ jobs:
       # stops the run, since npm may hold packages that run published from its commit. gh uploads
       # every asset to the draft, so the release never shows without its files.
       - name: The GitHub Release, as a draft
-        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'
+        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true' && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -758,6 +802,7 @@ jobs:
       # is missing; other bytes stop it. latest is set explicitly: a rehearsal's prerelease needs a
       # tag, and the real version may be lower than one npm has.
       - name: Publish
+        if: inputs.dry_run != true
         env:
           # NPM_TOKEN for @kition only, NPM_TOKEN_STAGE for any other scope; never one for the other.
           NODE_AUTH_TOKEN: ${{ inputs.scope == '@kition' && secrets.NPM_TOKEN || (inputs.scope != '@kition' && secrets.NPM_TOKEN_STAGE || '') }}
@@ -778,6 +823,7 @@ jobs:
           done < "$RUNNER_TEMP/order.txt"
           echo "PUBLISHED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - name: Wait until npm serves them
+        if: inputs.dry_run != true
         run: |
           set -euo pipefail
           # Each one's metadata, latest pointing at it (not npm's placeholder 0.0.0-stage of a first
@@ -807,7 +853,7 @@ jobs:
       # asking it to copy the packages people install now makes them reachable from mainland China
       # sooner. A refusal is only a warning. Not for a rehearsal.
       - name: Ask npmmirror to copy the packages
-        if: needs.target.outputs.real == 'true'
+        if: needs.target.outputs.real == 'true' && inputs.dry_run != true
         continue-on-error: true
         run: |
           while read -r archive name version integrity; do
@@ -817,13 +863,14 @@ jobs:
       # Last: the draft becomes the release, and the latest one, once npm has every package it
       # tells people to install.
       - name: Publish the GitHub Release
-        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'
+        if: needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true' && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh release edit "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
       - name: How to use it
+        if: inputs.dry_run != true
         env:
           TESSERA: ${{ inputs.tessera }}
         run: |

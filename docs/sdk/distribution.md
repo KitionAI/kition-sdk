@@ -57,6 +57,12 @@ from (the `commit` Kition's `kits/kits.lock.json` pins for it, which the package
 field names) and was started on its platform before the release
 was made: it answered `kit.initialize` with its package's kit id and version and the SDK's Kit
 Process Protocol version, or there is no release.
+A release run with `kit_executables: published` builds no kit: it takes each kit executable from
+the kit's published package `@kition/<kit>-<platform>` at the version, integrity and commit the
+lock pins (`tools/kit-executables.mjs`; a package missing or not matching the lock stops the run)
+and checks it as it checks a built one. Its `kition-sdk-<version>.json` then names that package,
+version and integrity for each kit executable (`package`), and its notes say the release did not
+build them; the attestations attest the files the run made, not a build of those executables.
 
 The `kition` command line takes kits one at a time instead: it downloads each kit's npm package,
 as the kit index names it, into a store under `~/.kition` when it is needed ([cli.md](cli.md)).
@@ -291,6 +297,8 @@ npm scope, so what is rehearsed is what ships. It is started by hand. Its inputs
 | `tessera` | the published `<scope>/tessera@<version>`, such as `@kitionstage/tessera@0.1.0-stage.2`; `<scope>/sdk` names its peer `@kition/tessera` at exactly that version | `@kition/tessera` at a published version in `^0.1.0`; `@kition/sdk` names its peer at `^0.1.0` |
 | `kition_commit` | empty: `kition`, `kition-kits` and `kition-kits-mcp` only, no kits, bundles or release files; given: as the real release builds them (the release files are an artifact of the run), from a lock that pins every published kit on npm in the rehearsal's scope | the KitionAI/kition commit whose `kits/kits.lock.json` pins every published kit on npm in `@kition` (below), the kits built for the SDK bundles |
 | `kit` | `note`: each platform's copy of `kition` installs it from the scope before anything is published | the same |
+| `kit_executables` | `build`, the default: each platform builds every kit's headless executable from the commit the lock pins; `published`: it takes them from the lock's packages `<scope>/<kit>-<platform>` instead (above), which needs `kition_commit` | the same |
+| `dry_run` | `false`; `true`: everything is built and checked and nothing is published (no npm package, no GitHub Release, no attestation, no npmmirror request), the release files are an artifact of the run | the same |
 | npm token | `NPM_TOKEN_STAGE` | `NPM_TOKEN` |
 
 ```sh

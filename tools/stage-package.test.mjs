@@ -511,6 +511,10 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     expect(inputs.tessera.required).toBe(true)
     expect(inputs.kition_commit.default).toBe('')
     expect(inputs.kit.default).toBe('note')
+    // The kits' executables are built unless the run names the published packages; nothing is
+    // skipped from publishing unless the run asks for a dry run.
+    expect(inputs.kit_executables).toMatchObject({ type: 'choice', options: ['build', 'published'], default: 'build' })
+    expect(inputs.dry_run).toMatchObject({ type: 'boolean', default: false })
     expect(workflow.permissions).toEqual({ contents: 'read' })
     expect(workflow.env).toMatchObject({ SCOPE: '${{ inputs.scope }}' })
     // Every input is checked by tools/stage-package.mjs target before anything is built.
@@ -568,6 +572,28 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     expect(check.run).toContain('--platforms target/release --kition-version "$(node -p \'require("./sdk.json").version\')"')
     const downloaded = executables.steps.filter((step) => step.uses?.startsWith('actions/download-artifact')).map((step) => step.with.name)
     expect(downloaded).toContain('release-dsh-kits')
+    // The kits' executables: built (and their fonts fetched) by default, taken from the lock's
+    // packages with kit_executables published, either way before the same checks of them.
+    const named = (name) => executables.steps.find((step) => step.name === name)
+    for (const name of ["Restore the kits' fonts", "The kits' fonts", "Build each published kit's headless executable"]) expect(named(name).if, name).toBe("needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published'")
+    expect(named("Save the kits' fonts").if).toBe("needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published' && steps.fonts-cache.outputs.cache-hit != 'true'")
+    const taken = named("Take each published kit's headless executable from its package")
+    expect(taken.if).toBe("needs.target.outputs.bundle == 'true' && inputs.kit_executables == 'published'")
+    expect(taken.run).toContain('node tools/kit-executables.mjs --lock target/lock/kits.lock.json --scope "$SCOPE" --platform "$PLATFORM"')
+    expect(taken.run).toContain('--target "$TARGET" --kits-root .. --record "target/release-bin/$PLATFORM/kit-packages.json"')
+    ordered(runs(executables), [
+      'git -C "../kition-$kit" checkout --quiet FETCH_HEAD',
+      'cd "../kition-$kit" && cargo "$CARGO_BUILD" --locked --release -p "kition-$kit" --target "$BUILD_TARGET"',
+      'node tools/kit-executables.mjs',
+      'cp "../kition-$kit/target/$TARGET/release/kition-$kit$exe" "$out/"',
+      'node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits',
+      'node tools/kit-handshake.mjs --record "$out"',
+      'kition kit add "$smoke/kits/$kit"',
+    ])
+    // published needs the lock: the target job refuses it without kition_commit.
+    const source = workflow.jobs.target.steps.find((step) => step.name === 'Where the kit executables come from')
+    expect(source.env).toEqual({ KIT_EXECUTABLES: '${{ inputs.kit_executables }}', BUNDLE: '${{ steps.target.outputs.bundle }}' })
+    expect(source.run).toContain('if [ "$KIT_EXECUTABLES" = published ] && [ "$BUNDLE" != true ]; then')
   })
 
   it('asks npm about every copy before publishing any, publishes platform packages, launcher, SDK in that order, and waits until npm serves them', () => {
@@ -599,10 +625,17 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     expect(step('Publish').run).toContain('node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY"')
     expect(step('Publish').run).toContain('case "$name" in "$SCOPE"/*)')
     // A rehearsal: no tag, no GitHub Release, no attestation, no npmmirror request; its release files are an artifact.
-    for (const name of ['The GitHub Release, as a draft', 'Publish the GitHub Release']) expect(step(name).if, name).toBe("needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'")
-    expect(step('Ask npmmirror to copy the packages').if).toBe("needs.target.outputs.real == 'true'")
-    expect(publish.steps.find((each) => each.uses?.startsWith('actions/attest-build-provenance')).if).toBe("needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true'")
-    expect(publish.steps.find((each) => each.with?.name === 'sdk-release-files').if).toBe("needs.target.outputs.real != 'true' && needs.target.outputs.bundle == 'true'")
+    for (const name of ['The GitHub Release, as a draft', 'Publish the GitHub Release']) expect(step(name).if, name).toBe("needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true' && inputs.dry_run != true")
+    expect(step('Ask npmmirror to copy the packages').if).toBe("needs.target.outputs.real == 'true' && inputs.dry_run != true")
+    expect(publish.steps.find((each) => each.uses?.startsWith('actions/attest-build-provenance')).if).toBe("needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true' && inputs.dry_run != true")
+    expect(publish.steps.find((each) => each.with?.name === 'sdk-release-files').if).toBe("(needs.target.outputs.real != 'true' || (inputs.dry_run && needs.target.outputs.released != 'true')) && needs.target.outputs.bundle == 'true'")
+    // A dry run publishes nothing: no npm package and no wait for one, no summary saying npm has it.
+    for (const name of ['Publish', 'Wait until npm serves them', 'How to use it']) expect(step(name).if, name).toBe('inputs.dry_run != true')
+    // Every step that writes to npm, GitHub or npmmirror, or attests, names dry_run.
+    for (const each of publish.steps) {
+      const writes = /npm publish|gh release (create|edit|delete)|npmmirror/.test(each.run ?? '') || each.uses?.startsWith('actions/attest-build-provenance')
+      if (writes) expect(each.if, each.name ?? each.uses).toContain('inputs.dry_run != true')
+    }
     // The kits and the SDK bundles: always for the real release, for a rehearsal given a kition_commit.
     expect(runs(workflow.jobs.target)).toContain(`if [ "$(node -p 'require(process.argv[1]).real' "$RUNNER_TEMP/target.json")" = true ] || [ -n "$KITION_COMMIT" ]; then echo "bundle=true"; else echo "bundle=false"; fi`)
     for (const name of ['The kit index snapshot', 'The SDK bundle of each platform, and the release files']) expect(step(name).if, name).toBe("needs.target.outputs.bundle == 'true' && needs.target.outputs.released != 'true'")

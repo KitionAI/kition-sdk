@@ -590,11 +590,14 @@ features:
       - tools/sdk-bundle.mjs
       - tools/kit-lock.mjs
       - tools/kit-lock.test.mjs
+      - tools/kit-executables.mjs
+      - tools/kit-executables.test.mjs
       - tools/kits-index.mjs
       - docs/sdk/distribution.md
     cases:
       - sdk.distribution.release/manifest
       - sdk.distribution.release/index-snapshot
+      - sdk.distribution.release/published-executables
       - regressions/issue-kit-lock-npm-pin
     since: "2026-11-17"
   - id: sdk.distribution.glibc-floor

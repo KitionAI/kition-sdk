@@ -27,7 +27,9 @@
 // --no-kits      leave the kit packages out (a packages-and-docs bundle)
 // --no-build     use the packages' existing dist/
 // --bin          executables built and checked on another machine for --platform: the folder
-//                holds them and the handshakes.json that `kit-handshake.mjs --record` wrote there
+//                holds them and the handshakes.json that `kit-handshake.mjs --record` wrote there,
+//                and kit-packages.json when the kit executables were taken from their published
+//                npm packages (tools/kit-executables.mjs): each kit's entry then names its package
 // --platform     the platform of --bin (`darwin-arm64`, `linux-x64`, `win32-x64`, ...)
 // --archive      also write <folder>.tar.gz (and .sha256) next to the folder
 //
@@ -40,6 +42,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brokenLinks, shippedFiles } from './bundle-docs.mjs'
+import { KIT_PACKAGES } from './kit-executables.mjs'
 import { handshake, readHandshakes, sdkProtocol } from './kit-handshake.mjs'
 import { lockPins } from './kit-lock.mjs'
 import { fetchPackage, integrityOf, registries as npmRegistries } from './kit-npm.mjs'
@@ -285,6 +288,9 @@ try {
   const exe = opts.platform.startsWith('win32') ? '.exe' : ''
   const from = (name, variable) => (opts.bin ? path.join(opts.bin, `${name}${exe}`) : process.env[variable])
   const recorded = opts.bin ? readHandshakes(opts.bin) : null
+  // Kit executables the release took from their published packages (tools/kit-executables.mjs),
+  // not built: each one's package, version and integrity go into its entry.
+  const published = opts.bin && fs.existsSync(path.join(opts.bin, KIT_PACKAGES)) ? JSON.parse(fs.readFileSync(path.join(opts.bin, KIT_PACKAGES), 'utf8')) : null
   const executables = [
     { name: sdk.binaries.service.name, from: from(sdk.binaries.service.name, sdk.binaries.service.env), speaks: { service: `kits-service/${sdk.binaries.service.version}`, protocol: `kition-kit/${protocol}` } },
     { name: sdk.binaries.mcp.name, from: from(sdk.binaries.mcp.name, sdk.binaries.mcp.env), speaks: { protocol: `kition-kit/${protocol}` } },
@@ -315,7 +321,15 @@ try {
       }
       kitVersion = seen.kit.version
     }
-    manifest.binaries.push({ name, ...(kit ? { kit, kitVersion } : {}), ...said, ...entry(bundle, target) })
+    let takenFrom = null
+    if (kit && published) {
+      const taken = published[`${name}${exe}`]
+      if (!taken) throw new Error(`${opts.bin}/${KIT_PACKAGES} names no package of ${name}${exe}`)
+      if (taken.sha256 !== sha256(target)) throw new Error(`${name}${exe} is not the file ${KIT_PACKAGES} took from ${taken.package}@${taken.version}`)
+      if (taken.version !== kitVersion) throw new Error(`${name}${exe} answers ${kitVersion}; ${KIT_PACKAGES} took it from ${taken.package}@${taken.version}`)
+      takenFrom = { name: taken.package, version: taken.version, integrity: taken.integrity }
+    }
+    manifest.binaries.push({ name, ...(kit ? { kit, kitVersion } : {}), ...said, ...(takenFrom ? { package: takenFrom } : {}), ...entry(bundle, target) })
   }
 
   for (const file of copyDocs(bundle, opts.standard)) manifest.docs.push(path.relative(bundle, file).split(path.sep).join('/'))

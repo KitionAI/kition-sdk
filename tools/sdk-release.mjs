@@ -6,7 +6,9 @@
 //   kition-sdk-<version>.json   the release manifest: the SDK version, tag and commit; each kit
 //                               (version, package tag, commit, URL and SHA-256); each platform's
 //                               bundle and every executable in it, with its size and SHA-256 and,
-//                               for a kit, the kit version it answered kit.initialize with; each
+//                               for a kit, the kit version it answered kit.initialize with (and
+//                               the npm package it was taken from when the release built none,
+//                               tools/kit-executables.mjs); each
 //                               platform's `kition` archive; the kit index snapshot; the install
 //                               scripts; and each schema with its URL
 //   <schema>.schema.json        the SDK's schemas (schemas/), each its own asset, so the release
@@ -197,6 +199,8 @@ export function releaseNotes(m, { scope }) {
   const kits = m.kits.map((k) => `- ${k.id} ${k.version}: npm ${k.package}@${k.version} (${k.integrity}), built from ${k.commit}`).join('\n')
   const platforms = Object.entries(m.platforms).map(([p, b]) => `- ${p}: ${b.bundle} (sha256 ${b.sha256})`).join('\n')
   const archives = Object.entries(m.cli).map(([p, a]) => `- ${p}: ${a.file} (sha256 ${a.sha256})`).join('\n')
+  // Kit executables taken from their published npm packages (tools/kit-executables.mjs), not built by the release.
+  const taken = Object.values(m.platforms).some((b) => (b.binaries ?? []).some((binary) => binary.package))
   return [
     `Kition SDK ${m.version}, built from ${m.commit}.`,
     '',
@@ -218,6 +222,7 @@ export function releaseNotes(m, { scope }) {
     '',
     'SDK bundles (bin/<platform>/ holds kition-kits, kition-kits-mcp and each kit executable):',
     platforms,
+    ...(taken ? ['', `This release did not build the kit executables: each is the kit's published npm package ${scope}/<kit>-<platform> at the version and integrity Kition's kit lock pins, which the kit's repository built from the commit named under Kits; kition-sdk-${m.version}.json names each one's package (package).`] : []),
     '',
     `Every executable with its SHA-256 and the kit version it answers: kition-sdk-${m.version}.json. All assets: SHA256SUMS. Provenance: gh attestation verify <file> --repo ${m.repository}.`,
     'See docs/sdk/distribution.md.',

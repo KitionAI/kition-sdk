@@ -1,0 +1,26 @@
+format: 1
+id: sdk.distribution.release/published-executables
+feature: sdk.distribution.release
+intent: >-
+  A release run with kit_executables published takes each kit executable from the kit's published
+  headless package at the version, integrity and size Kition's lock pins, and only when the package
+  is that kit's for that platform, built from the pinned commit, with the kit's kit.json at that
+  commit and an executable of the platform's format and CPU; it writes it where the build writes it
+  and records the package, which the release notes then name as not built by the release. Any other
+  package stops the run; nothing is built instead.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/kit-executables.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/kit-executables.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-08"
+timeout_s: 60

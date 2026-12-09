@@ -213,4 +213,13 @@ describe('the release notes', () => {
     const staged = releaseNotes(m, { scope: '@kitionstage' })
     for (const line of ['npm install -g @kitionstage/cli', 'https://unpkg.com/@kitionstage/cli@0.1.0/dist/install.sh', '@kitionstage/cli-<platform>', 'npm install @kitionstage/sdk@0.1.0', 'the kit index @kitionstage/kits lists']) expect(staged, line).toContain(line)
   })
+
+  it('say the release built no kit executable when the bundles took them from their packages (kit_executables: published), and only then', () => {
+    const built = { ...m, platforms: { 'darwin-arm64': { ...m.platforms['darwin-arm64'], binaries: [{ name: 'kition-note', kit: 'note', kitVersion: '0.1.0' }] } } }
+    expect(releaseNotes(built, { scope: '@kition' })).toBe(releaseNotes(m, { scope: '@kition' }))
+    expect(releaseNotes(built, { scope: '@kition' })).not.toContain('did not build')
+    const taken = { ...m, platforms: { 'darwin-arm64': { ...m.platforms['darwin-arm64'], binaries: [{ name: 'kition-note', kit: 'note', kitVersion: '0.1.0', package: { name: '@kition/note-darwin-arm64', version: '0.1.0', integrity } }] } } }
+    expect(releaseNotes(taken, { scope: '@kition' })).toContain("This release did not build the kit executables: each is the kit's published npm package @kition/<kit>-<platform> at the version and integrity Kition's kit lock pins")
+    expect(releaseNotes(taken, { scope: '@kition' })).toContain('kition-sdk-0.1.0.json names each one')
+  })
 })
