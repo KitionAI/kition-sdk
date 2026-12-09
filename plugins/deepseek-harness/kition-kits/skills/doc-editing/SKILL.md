@@ -60,7 +60,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them as
   `content.paragraphs`, each with its `index` (counted from **0**), `style` (`Heading1`, `Normal`,
-  …), `type` (`paragraph` or `table`) and `text`. A table shows as one block with empty `text`;
+  …), `kind` (`paragraph` or `table`) and `text`. A table shows as one block with empty `text`;
   read its cells with `doc_query`.
 - Most editing commands act on the **selection**. Set it with
   [`select.range`](/kits/doc/commands/select.range/):
@@ -70,8 +70,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   ```
 
 - `block` is the index of a body paragraph, counted from 0, as `doc_inspect` lists it.
-- `off` is a **byte offset** into the paragraph's text (UTF-8), counted from 0. The end of a
-  paragraph is its text's byte length. A caret is a selection whose `anchor` equals its `focus`.
+- `off` counts **characters** (Unicode scalar values, not UTF-8 bytes) into the paragraph's
+  text, from 0: `日本語😀` is 4 long. The end of a paragraph is its text's length in characters.
+  Every position and offset a command takes or answers counts so. A caret is a selection whose
+  `anchor` equals its `focus`.
 - Inside a table, or in another story, give the full path:
   `{ "story": "body", "path": [table, row, cell, paragraph], "off": n }`, every position counted
   from 0. `{ "path": [...] }` without `story` is refused.
@@ -86,8 +88,16 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `part:` and what a save keeps of it (`part:header-1-default`: section 1's default header;
   `part:footnote-2`; `part:textbox-7`, the text box of shape 7). A position may name its
   paragraph by id instead of index: `{ "para": "p1A2B3C4D", "off": 5 }`. A step's `on` takes
-  paragraph ids (it selects them whole) or the numbers of drawing objects, pictures and
-  equations.
+  paragraph ids (it selects them whole) and the numbers of drawing objects, pictures and
+  equations; the selection is put back afterwards. For a range inside a paragraph, put a
+  `select.range` step just before the command in the same `doc_run` call:
+
+  ```json
+  [
+    { "command": "select.range", "params": { "anchor": { "para": "p1A2B3C4D", "off": 6 }, "focus": { "para": "p1A2B3C4D", "off": 11 } } },
+    { "command": "format.bold", "params": {} }
+  ]
+  ```
 - A paragraph's text is split into **runs** with the same formatting. You never address runs:
   select text, then run a formatting command, and the kit splits runs for you.
 - Headers, footers, footnotes and endnotes are separate **stories** (`parts` in `doc_query`).
@@ -113,12 +123,12 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - `doc_query { "select": "root" }` returns the whole object model: `body` (block ids), `styles`
   (one entry per style, keyed by style id), `styleDefaults` (the document's default character and
   paragraph formatting), `settings` (theme fonts), `lastSection` (page size and margins in points).
-  It is large; ask for the objects you need. A table's columns are its `cols` (each a `width` in
+  It is large; ask for the objects you need. A table's columns are its `columns` (each a `width` in
   points).
 - New paragraph at the caret: [`text.newParagraph`](/kits/doc/commands/text.newParagraph/).
 - Text at the caret: [`text.insert`](/kits/doc/commands/text.insert/) `{ "text": "..." }`.
 - Bold the selection: [`format.bold`](/kits/doc/commands/format.bold/).
-- Table at the caret: [`table.insert`](/kits/doc/commands/table.insert/) `{ "rows": 2, "cols": 2 }`.
+- Table at the caret: [`table.insert`](/kits/doc/commands/table.insert/) `{ "rows": 2, "columns": 2 }`.
 
 ## Example 1: bold a word and add a sentence
 
@@ -149,7 +159,7 @@ doc_run {
   "steps": [
     { "command": "select.range", "params": { "anchor": { "block": 2, "off": 34 }, "focus": { "block": 2, "off": 34 } } },
     { "command": "text.newParagraph", "params": {} },
-    { "command": "table.insert", "params": { "rows": 2, "cols": 2 } },
+    { "command": "table.insert", "params": { "rows": 2, "columns": 2 } },
     { "command": "select.range", "params": { "anchor": { "story": "body", "path": [3, 0, 0, 0], "off": 0 }, "focus": { "story": "body", "path": [3, 0, 0, 0], "off": 0 } } },
     { "command": "text.insert", "params": { "text": "Region" } },
     { "command": "select.range", "params": { "anchor": { "story": "body", "path": [3, 0, 1, 0], "off": 0 }, "focus": { "story": "body", "path": [3, 0, 1, 0], "off": 0 } } },
@@ -158,8 +168,9 @@ doc_run {
 }
 ```
 
-[`table.insert`](/kits/doc/commands/table.insert/) answers `{ "table": [3] }`: the table is block 3,
-and the empty paragraph the caret was in follows it as block 4. Cell paths are
+[`table.insert`](/kits/doc/commands/table.insert/) answers `{ "table": [3], "id": "t…" }`: the table is
+block 3 (`id` is the table's id, as `doc_query` lists its block), and the empty paragraph the
+caret was in follows it as block 4. Cell paths are
 `[3, row, cell, 0]`. Afterwards `doc_check` may report `doc.font-substituted` (info) for the new
 cells' theme font; that is expected.
 
@@ -173,11 +184,24 @@ cells' theme font; that is expected.
 - **A failed step:** `doc_run` stops at the first failing step (`error.index`) and undoes the
   steps before it, so the document is as it was before the call and nothing is saved. Fix the
   failing step and send the whole run again.
-- **Colours:** give `"C00000"`, a theme slot (`"accent1"`) or the stored form
-  (`{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, amounts as fractions); `doc_inspect` answers
-  the stored form. A theme colour follows the document's theme. Shapes, text boxes and pictures
+- **Colours:** give the stored form, the shared colour: `{"rgb": "#C00000"}`,
+  `{"theme": "accent1", "mods": [["lumMod", 0.75]]}` (amounts as fractions) or, for text,
+  `{"auto": true}`; `doc_inspect` and `format.state` answer it so. Every colour parameter takes
+  only this form (text such as `"C00000"` is refused, naming the object to write). A theme colour follows the document's theme. Shapes, text boxes and pictures
   store the shared drawing values `drawing.describe` gives (`fill`, `stroke`, `effects`,
-  `geometry`); an effect's opacity is its colour's `alpha`.
+  `geometry`, `text`, and `frame` as `{x, y, width, height, rotation?, flipH?, flipV?}` in points
+  and degrees); an effect's opacity is its colour's `alpha` (`shape.effects` sets it with `opacity`, 0 to 1).
+- **Names:** a command that sets a stored value takes it under the stored name and in the stored
+  form, and a read answers it so: `format.fontName` takes `fontFamily`, `format.fontSize`
+  `fontSize` (points), `format.underline` `style` as stored (`double`, `wavy`, …). `format.state`
+  answers in `props` what is set on the text itself (`fontFamily`, `fontSize`, `bold`,
+  `strikethrough` as `none`/`single`/`double`, `color`, …), which `format.set` takes back
+  unchanged as its `props`, and in `effective` what the text looks like once its styles resolve
+  (read only: `effective.bold` is whether the selection is bold, from a style or not). Ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%).
+- **Objects by id:** the `arrange.*` and `image.*` commands act on the selected object, or on the
+  objects their `ids` name (the ids `drawing.describe` lists, as `drawing.*` take them):
+  `{ "command": "arrange.rotation", "params": { "ids": ["5"], "rotation": 30 } }`. Give `ids`
+  rather than selecting first. `arrange.bounds` takes `frame: {x, y, width, height}` in points.
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no
@@ -260,7 +284,7 @@ whose handlers read the same things; it is not always one namespace):
 | `change`, `spelling`, `comment.next`, `comment.previous`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Next and Previous Comment: the comments; Track Changes and Restrict Editing: the settings |
 | the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`; without `id`, Resolve and Delete act on the thread the selection is in) | the comments |
 | the section commands of `page` (`page.margins`, `page.size`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `arrange.position`, `table.autofit`, `table.fromText`, `table.quick`, `table.draw`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
-| `arrange`, `shape`, `image` on the selected drawing object | the object (`arrange`: where it is and how it wraps; `shape.effects`: its look; the other `shape` commands only that it is there); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
+| `arrange`, `shape`, `image` on the selected drawing object | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text; the other `shape` commands only that it is there); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |
 | `style` | the style it names, else all styles |
 | `edit` | replace: every paragraph's text and properties |

@@ -43,8 +43,8 @@ The kit has no object model, so it has no `html_query` or `html_batch`, and it h
   source.
 - [`preview.click`](/kits/html/commands/preview.click/) `{x, y}` takes **CSS pixels** on the rendered
   page, from its top-left corner `(0, 0)`, with `x` growing right and `y` growing down.
-- [`preview.advance`](/kits/html/commands/preview.advance/) `{millis}` takes a whole number of
-  **milliseconds**.
+- [`preview.advance`](/kits/html/commands/preview.advance/) `{duration}` takes a whole number of
+  **milliseconds** (at most 1000).
 
 ## Workflow
 
@@ -63,7 +63,7 @@ The kit has no object model, so it has no `html_query` or `html_batch`, and it h
 |---|---|---|
 | [`file.setSource`](/kits/html/commands/file.setSource/) | `{source}` | Replaces the whole page with `source` (one undo step) |
 | [`preview.click`](/kits/html/commands/preview.click/) | `{x, y}` | Clicks the preview at those pixels (runs the page's handlers; the source is unchanged) |
-| [`preview.advance`](/kits/html/commands/preview.advance/) | `{millis}` | Moves the preview's clock (timers, animations; the source is unchanged) |
+| [`preview.advance`](/kits/html/commands/preview.advance/) | `{duration}` | Moves the preview's clock (timers, animations; the source is unchanged) |
 | [`edit.undo`](/kits/html/commands/edit.undo/), [`edit.redo`](/kits/html/commands/edit.redo/) | `{}` | Takes back or redoes your last source change |
 | [`comment.add`](/kits/html/commands/comment.add/) | `{anchor: {point: {x, y}}, body}` | Starts a comment thread at a point of the rendered page (CSS pixels, as `preview.click`); comments are kept with the page's history, never in the HTML file |
 | [`comment.list`](/kits/html/commands/comment.list/) | `{}` | The comment threads, with the ids `comment.reply`, `comment.resolve` and `comment.delete` take |

@@ -16,17 +16,17 @@ written. Paths are relative to the project folder.
 
 1. Embed the workspace PNG or JPEG at the requested size with `photo_create`, for example `{"path":"Poster.psd","source":"landscape.png","size":{"width":1080,"height":1440}}`. For a 16:9 video cover, use 1920 × 1080. On an existing canvas use `file.placeEmbedded` with `{"path":"landscape.png","cover":true}`.
 2. Send one `photo_run` with the created path, its revision as `basis`, `"save":true` and the following three `steps` in order. The saved PSD is the editable deliverable.
-   - Frame with `image.reframe`. For a portrait poster use `{"aspect":"3:4"}` and let Photo choose. A wide still can sit in a `band` with an editable mask blending its edges into a gradient sampled from the photo. For a full-bleed video thumbnail use `{"aspect":"16:9","layout":"full-bleed"}`. The `full-bleed` layout fills the frame. Use `minimal` for small type near an edge. Both framing and type accept `layout`. The frame result gives each detected subject in `subjects` and their union in `subject`, in canvas pixels as [x,y,width,height].
+   - Frame with `image.reframe`. For a portrait poster use `{"aspect":"3:4"}` and let Photo choose. A wide still can sit in a `band` with an editable mask blending its edges into a gradient sampled from the photo. For a full-bleed video thumbnail use `{"aspect":"16:9","layout":"fullBleed"}`. The `fullBleed` layout fills the frame. Use `minimal` for small type near an edge. Both framing and type accept `layout`. The frame result gives each detected subject in `subjects` and their union in `subject`, in canvas pixels as [x,y,width,height].
    - Grade with `image.applyLook`, for example `{"style":"japanese-film","amount":0.8}`. Other editable looks include cinematic, golden-hour, night-neon and mono.
    - Set editable type with `text.posterLayout`, for example `{"title":"The Crossing","subtitle":"A summer film","date":"August 16"}`. For a cover, keep the title big enough to read at 320 px wide. Use a short title on one line and a smaller supporting line. Photo uses subject clearance and background contrast to choose placement and light or dark type.
-3. To revise, send just the changed settings in one saved `photo_run` using the latest revision. For “move the title to the top-right sky” use `{"command":"text.posterLayout","params":{"position":"top-right"}}`. The top-right anchor uses full-bleed. If the subjects leave too little room there, report the placement error. Use `"position":"auto"` when another placement is acceptable. For “make the title bigger” use `{"command":"text.posterLayout","params":{"emphasis":1.25}}`. Emphasis is absolute from a default of 1. Include a new `tagline` in the same step if requested. Omitted copy stays editable and reflows with the title.
+3. To revise, send just the changed settings in one saved `photo_run` using the latest revision. For “move the title to the top-right sky” use `{"command":"text.posterLayout","params":{"position":"topRight"}}`. The top-right anchor uses full-bleed. If the subjects leave too little room there, report the placement error. Use `"position":"auto"` when another placement is acceptable. For “make the title bigger” use `{"command":"text.posterLayout","params":{"emphasis":1.25}}`. Emphasis is absolute from a default of 1. Include a new `tagline` in the same step if requested. Omitted copy stays editable and reflows with the title.
 4. Run `photo_check` and follow any indicated fix. Use `photo_export` for the requested image, e.g. `{"path":"Cover.psd","format":"jpg","to":"Cover.jpg"}` or `{"path":"Poster.psd","format":"png","to":"Poster.png"}`. Present the returned path. Inspect with `preview:false` when you only need measurements.
 
 ## Split a picture into layers
 
 1. `photo_create` with the workspace picture as `source` at its own size, then one saved `photo_run` with `image.splitLayers` on the picture's layer (`photo_inspect` gives its id). It replaces the layer with a group: a hidden `Original`, `Sky`, background and foreground layers (each an editable mask over one completed plate), one masked layer per subject and an overlay of small bright marks (embers, sparkles).
-2. Box each subject you can see, front or back, in canvas pixels: `{"subjects":[{"name":"Girl","rect":[x,y,w,h]}],"names":{"background":"Buildings","foreground":"Rubble"}}`. Add `include` points on parts that share the background's colour (dark hair against a night sky, a dark sleeve) and `exclude` points on background inside the box. Without `subjects` Photo boxes the salient parts itself, which merges touching subjects.
-3. The answer lists each layer's id, name, role and bounds, `edge` scores per subject and any warning codes. Run `photo_check`; for `photo.split-matte-halo` or `photo.split-matte-uncertain` run the split again (undo first) with points on that edge. The fill is classical: plausible for walls, windows and sky, not for faces or text hidden behind a subject.
+2. Box each subject you can see, front or back, in canvas pixels: `{"subjects":[{"name":"Girl","area":{"x":x,"y":y,"width":w,"height":h}}],"names":{"background":"Buildings","foreground":"Rubble"}}`. Add `include` points on parts that share the background's colour (dark hair against a night sky, a dark sleeve) and `exclude` points on background inside the box. Without `subjects` Photo boxes the salient parts itself, which merges touching subjects.
+3. The answer lists each layer's id, name, role and `area`, `edge` scores per subject and any warning codes. Run `photo_check`; for `photo.split-matte-halo` or `photo.split-matte-uncertain` run the split again (undo first) with points on that edge. The fill is classical: plausible for walls, windows and sky, not for faces or text hidden behind a subject.
 
 <!-- extended-guide -->
 
@@ -63,9 +63,9 @@ your draft of the image and leave the file as it is; only the person merges or d
   growing down. `photo_inspect` answers the canvas `width` and `height` in pixels, with its `mode`,
   `depth` and `resolution`.
 - `photo_inspect` lists the **layers** top layer first. Each layer has an `id`, a `name`, a `kind`
-  (`Pixel`, `Type`, `Smart`, `Group`, `Adjustment`, …), `visible`, `opacity`, `blend` and `bounds`
-  as `[x, y, width, height]` in pixels. A type layer adds `text: { text, font, sizePt }`, its size
-  in points.
+  (`raster`, `text`, `smart`, `group`, `adjustment`, `fill`, `shape`), `hidden`, `opacity`, `blend` and, when it draws something,
+  its `area` `{x, y, width, height}` in pixels (read-only). A type layer adds
+  `text: { text, fontFamily, fontSize, weight }`, its size in points. A member that is not set is left out.
 - [`select.rect`](/kits/photo/commands/select.rect/) `{ x, y, width, height }` makes a rectangular
   selection in pixels; [`text.add`](/kits/photo/commands/text.add/) `{ x, y, … }` places text
   with `y` its baseline.
@@ -110,7 +110,11 @@ your draft of the image and leave the file as it is; only the person merges or d
   with `"invert": true` for the rest. Explicit `null` clears the selection for that call. Without it they act inside the current selection (made with
   `select.*` earlier in the same run), or everywhere when there is none.
 - Commands that use the **foreground or background color** take `foregroundColor` /
-  `backgroundColor` (`"#rrggbb"`) for that call.
+  `backgroundColor` (a colour object, `{"rgb": "#RRGGBB"}`) for that call.
+- **Every colour** a command takes or reads is the shared colour object: `{"rgb": "#RRGGBB"}`,
+  with `"alpha": 0.5` when translucent (also `rgbFloat`, `gray`, `cmyk`, `lab`). A `"#rrggbb"`
+  string or an `[r, g, b]` array is refused. **Angles** are degrees from 3 o'clock, clockwise on
+  the image positive (a light from the upper left is `-120`).
 - An image has **no parts**: its artboards are layer groups in the image's own coordinates. A
   step's `at.part` and `at.time` are refused.
 - Diagnostics' `target` is `{ "path": "layer:<id>" }`.
@@ -131,7 +135,7 @@ what you act on (`layer`, `on`, `region`) instead of relying on what is selected
   the composite. It answers the PNG with `region`, `scale` and `mapping` (image x = region x +
   pixel x / scale), and `drawn`.
 - [`image.measure`](/kits/photo/commands/image.measure/) answers without looking: a layer's (or
-  the composite's) non-transparent `bounds`, how many `pixels` are not transparent, their `mean`
+  the composite's) non-transparent `area` `{x, y, width, height}`, how many `pixels` are not transparent, their `mean`
   color and a luminosity `histogram` inside a `region`, and with `with` another layer how many
   pixels both cover (`overlap`).
 
@@ -191,13 +195,13 @@ These premises follow the stored inputs the command reads or replaces. Ordinary 
 fills and filters do not hold clipping, display opacity, an adjustment above the target, or
 unrelated linked layers merely because those affect the preview. Composite sampling holds
 that appearance. A point follows Move Auto-Select (including masks, group visibility and
-locks), not the composited color. Historical null bounds cannot prove a deleted layer missed
+locks), not the composited color. A layer's missing historical area cannot prove a deleted layer missed
 the point, so the kit refuses when it cannot reconstruct the pick. Composite sampling holds
 the whole layer tree, including Clone/Healing Brush's `currentAndBelow` mode; a change above
 the sampled subset or to a layer's name can conservatively refuse it. Channel source fingerprints are compared for the addressed channel. Link memberships and inherited locks remain aggregate inputs; unrelated changes to those aggregates can conservatively refuse a write.
 
 Receipts tell pixel changes per tile (`tiles.1,0`) and a layer's non-transparent extent as
-`~bounds`; a change of the image's own fields (its size) names it `image`. A `.psd` stores a
+`~area`; a change of the image's own fields (its size) names it `image`. A `.psd` stores a
 layer's opacity and fill in 8 bits: the value you set is kept as the file stores it (`0.37`
 becomes `94/255`, `0.3686…`), and the receipt says so. A `.psd` still stores type and shape
 layers otherwise than the image holds them (colors, path anchors in fixed point, the type's own
@@ -212,7 +216,9 @@ opacity bytes and 16.16 DPI. Mask density also settles to a PSD byte. Surface `p
 declares density and opacity 0–1 and feather at least zero through JSON `members` limits.
 The kit checks nested vector-mask density/feather and effect fraction/range limits atomically;
 the SDK's `members` declarations address immediate members only. Command schemas carry the
-numeric ranges for canvas sizes, resolution, mask controls and effect percentages/scales.
+numeric ranges for canvas sizes, resolution, mask controls and effect amounts. A layer effect's
+opacity, spread, choke, noise, range, scale and depth are ratios (`"unit": "ratio"`, 1 is 100%):
+`{"opacity": 0.75}`, not 75.
 
 A created layer must be placed in `image.layers`; only a group can hold child layers.
 Missing raster/group defaults are filled before the receipt; other kinds require `data`.
@@ -250,7 +256,7 @@ Agents cannot replay Last Filter, Transform Again or snapshot-based undo from un
 |---|---|
 | New empty layer | [`layer.new.layer`](/kits/photo/commands/layer.new.layer/) `{ "name": "..." }` |
 | Rectangular selection | [`select.rect`](/kits/photo/commands/select.rect/) `{ x, y, width, height }` |
-| Fill the selection | [`edit.fill`](/kits/photo/commands/edit.fill/) `{ "color": "#rrggbb" }` |
+| Fill the selection | [`edit.fill`](/kits/photo/commands/edit.fill/) `{ "color": {"rgb": "#RRGGBB"} }` |
 | Deselect | [`edit.deselectAll`](/kits/photo/commands/edit.deselectAll/) |
 | Type layer | [`text.add`](/kits/photo/commands/text.add/) `{ x, y, text, size, color }` |
 | Show a hidden layer | [`layer.showLayers`](/kits/photo/commands/layer.showLayers/) `{ "layer": id }` |
@@ -271,16 +277,17 @@ photo_run {
   "steps": [
     { "command": "layer.new.layer", "params": { "name": "Badge" } },
     { "command": "select.rect", "params": { "x": 220, "y": 120, "width": 60, "height": 40 } },
-    { "command": "edit.fill", "params": { "color": "#c0392b" } },
+    { "command": "edit.fill", "params": { "color": {"rgb": "#C0392B"} } },
     { "command": "edit.deselectAll", "params": {} },
-    { "command": "text.add", "params": { "x": 40, "y": 170, "text": "Summer sale", "size": 20, "color": "#000000" } }
+    { "command": "text.add", "params": { "x": 40, "y": 170, "text": "Summer sale", "fontSize": 20, "color": {"rgb": "#000000"} } }
   ]
 }
 ```
 
-It answers `"layer": 3` for the new layer and `"layer": 4, "bounds": [41, 155, 162, 171]` for the
-text, and the summary becomes `3 layers`. `photo_inspect` then lists `Summer sale` (Type, Inter
-20 pt), `Badge` (Pixel, bounds `[220, 120, 60, 40]`) and `Background`. Export it:
+It answers `"layer": 3` for the new layer and `"layer": 4, "area": {"x": 41, "y": 155, "width": 162,
+"height": 171}` for the text, and the summary becomes `3 layers`. `photo_inspect` then lists
+`Summer sale` (`text`, Inter 20 pt), `Badge` (`raster`, area `{"x": 220, "y": 120, "width": 60,
+"height": 40}`) and `Background`. Export it:
 
 ```json
 photo_export { "path": "poster.psd", "format": "png", "to": "poster.png" }

@@ -16,12 +16,12 @@
   "commonExempt": [
     {
       "rule": "CM-S2",
-      "reason": "A 3D viewport has no percentage zoom: the view moves its camera closer or farther (view.zoom's factor, the scroll wheel, Ctrl/Cmd+= and −), and there is no document size to fit or show at 100 %"
+      "reason": "A 3D viewport has no percentage zoom: the view moves its camera closer or farther (view.zoom's `zoom` ratio, the scroll wheel, Ctrl/Cmd+= and −), and there is no document size to fit or show at 100 %"
     }
   ],
   "id": "kit.scene",
   "name": "Scene",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -145,10 +145,10 @@
   "extras": {
     "traceStep": {
       "params": [
-        "budgetMs: f64"
+        "budget: f64"
       ],
       "returns": "string",
-      "description": "Advances the path-traced render started with render.trace.start by about budgetMs milliseconds: { samples, target, fraction, done, width, height }."
+      "description": "Advances the path-traced render started with render.trace.start by about `budget` milliseconds: { samples, target, fraction, done, width, height }."
     },
     "traceShard": {
       "params": [

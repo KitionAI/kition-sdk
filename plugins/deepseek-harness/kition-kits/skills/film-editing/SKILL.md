@@ -53,7 +53,7 @@ The object model's types are the project's `Project`, `Bin`, `Item`, `Sequence`,
 
 - A project holds **items**: media (footage, stills, generators such as colour mattes), sequences
   and subclips. `film_inspect` answers them as `details.project.root.children`, each with its `item`
-  id, `name`, `type` (`Sequence`, `Synthetic`, `Movie`, …) and `duration`.
+  id, `name`, `kind` (`sequence`, `synthetic`, `movie`, `audioOnly`, …) and `duration`.
 - `details.sequence` is the **open sequence**, the one timeline commands act on
   ([`sequence.open`](/kits/film/commands/sequence.open/) `{ "item": 12 }` opens another), with its
   `id`, its video tracks (`V1`, `V2`, …) and audio tracks (`A1`, …). Each track lists its clips
@@ -78,23 +78,27 @@ The object model's types are the project's `Project`, `Bin`, `Item`, `Sequence`,
 
   | Spelling | Unit | Where |
   |---|---|---|
-  | `time`, `duration`, `sourceIn`, `delta`, `mediaTime`, `start`/`end` in a command | ticks | most timeline commands; `mediaTime` is the clip's media time |
-  | `seconds`, `startSeconds`, `endSeconds` | seconds | where the schema offers them ([`timeline.place`](/kits/film/commands/timeline.place/) `{ "seconds": 2 }`) |
-  | `frame`, `startFrame`, `durationFrames`, `deltaFrames`, `fadeInFrames`, … | frames of the sequence, from **0** | where the schema offers them |
+  | `time`, `duration`, `sourceIn`, `delta`, `mediaTime`, `start`/`end`, `fadeIn`, `tolerance`, … in a command | ticks, `{ "seconds": 2 }`, or `{ "frames": 12 }` | every time and duration a command takes ([`timeline.place`](/kits/film/commands/timeline.place/) `{ "time": { "seconds": 2 } }`, [`timeline.trim`](/kits/film/commands/timeline.trim/) `{ "delta": { "frames": -3 } }`); `mediaTime` is the clip's media time; answers are always ticks |
+  | `frame`, `startFrame`, `endFrame` | a frame of the sequence, from **0** | where the schema offers them (a place, not a duration) |
   | `timecode` | `HH:MM:SS:FF` of the sequence | where the schema offers it |
   | a step's `at.time` | seconds | any step (see [Steps](#steps-on-and-at)) |
   | a preview's `target.time`, `target.range`; caption word times | seconds | `film_inspect`, `caption.add` |
   | diagnostics and their fixes | ticks | pass them on unchanged |
 
-  Use seconds where the schema offers them. A command whose optional `time` defaults to the
-  playhead ([`timeline.razor`](/kits/film/commands/timeline.razor/),
+  Write a time in seconds as `{ "seconds": 3.5 }` (the nearest tick), and a count of frames as
+  `{ "frames": 12 }` (whole frames at the frame rate of the sequence the command acts on, of the
+  Source clip for a Source marker; refused when no sequence is open); a bare number is ticks, and
+  a whole number below 100,000 is refused as almost certainly seconds. A command whose optional
+  `time` defaults to the playhead ([`timeline.razor`](/kits/film/commands/timeline.razor/),
   [`marker.add`](/kits/film/commands/marker.add/),
   [`effect.addKeyframe`](/kits/film/commands/effect.addKeyframe/), the mixer and multicam
-  commands, …) takes seconds as the step's `at.time`. Some take ticks only: `sequence.closeGap`'s
-  `time`, `timeline.move`'s `moves[].time`, `timeline.place`'s `sourceIn` and `duration`,
-  `timeline.rateStretch`'s `delta`, the keyframe commands' `mediaTime` and `to`,
-  `mixer.deleteKeyframe` and `mixer.moveKeyframe`'s `time` and `newTime`, and
-  `project.setMarks`'s `in` and `out`.
+  commands, …) also takes the step's `at.time` (seconds).
+- **Ratios:** a scale, an opacity, a pan or a balance is a ratio, 1 being 100%: Motion's `scale`
+  and `scaleWidth` (0.5 is half size, 2 is double), every video effect's `opacity` (0 to 1), a
+  graphic layer's `scale`, `scaleWidth`, `opacity`, `backgroundOpacity` and `shadowOpacity`, the
+  Transform effect's `scaleHeight` and `scaleWidth`, a clip's `speed` (`clip.speedDuration`: 1 is
+  normal speed, 0.5 half, 2 double), and a pan or balance from -1 (left) to 1 (right). `effect.list` gives each such
+  parameter `"unit": "ratio"`; the editor shows them as percentages.
 - A sequence renders what its tracks hold at each moment. A preview shows the sequence and the
   time you name (see [Previews](#previews)); it never depends on the playhead or on which sequence
   is open.
@@ -303,7 +307,7 @@ synchronization and editor-input paths still need comparison.
   and reads nothing of where the transition is. A write by id whose needs are not stated here is
   held on every field and position of its clip (the default above).
 - **When you name by time, pass `basis`.** A step that names no clip and acts at a time
-  (`at.time`, or the command's own `time`, `seconds`, `frame`, `timecode`) and on tracks (its
+  (`at.time`, or the command's own `time`, `frame`, `timecode`) and on tracks (its
   `track`, the targeted tracks, the source patching) acts on whatever is there when it runs:
   `timeline.selectClipAtPlayhead`, a razor cut on a track, Add Edit, an insert or overwrite
   (`timeline.place`, `source.insert`, `source.overwrite`), a marker, a caption or a title put at
@@ -412,18 +416,18 @@ A promo is cut to music: put the music down, read its beats, cut picture on them
 effects to the frames that matter. Each command below is one undo step.
 
 - **Many sounds at once:** [`timeline.placeMany`](/kits/film/commands/timeline.placeMany/)
-  `{ "items": [{ "item": 12, "frame": 45, "alignPeak": true, "gainDb": -5.2 }, …] }` puts each
+  `{ "items": [{ "item": 12, "frame": 45, "alignPeak": true, "gain": -5.2 }, …] }` puts each
   sound on the first audio track with room for it (never over another sound). `alignPeak` lands the
   sound's loudest moment on `frame` instead of its start: a whoosh or impact has a silent or rising
-  head, and placing its start on the cut makes it late. Volume is `gainDb` (or `volume`, linear:
-  0.55 → −5.2 dB); `fadeInFrames` / `fadeOutFrames` fade the edges; `durationFrames` cuts a long
-  sample short.
+  head, and placing its start on the cut makes it late. Volume is `gain` in dB (a linear
+  0.55 is −5.2 dB); `fadeIn` / `fadeOut` fade the edges; `duration` cuts a long sample short (times:
+  ticks or `{ "seconds": 0.5 }`).
 - **Stock phrases:** [`sound.phrase`](/kits/film/commands/sound.phrase/) `{ "preset": "closing",
   "frame": 300, "items": { "riser": 21, "impact": 22, "sparkle": 23 } }` builds the closing phrase:
   the riser from the shot start, the impact 35 frames later at 0.55 (the loudest sound of the film;
   use at most three such hits), a sparkle 25 frames after it. `titleIn` (`swoosh`, 0.4), `sceneIn`
   (`transition`, 0.4), `click` (0.6) and `hitRun` (`hit` / `hitAlt` in turn, 0.40 → 0.25 over
-  `count` hits, `spacingFrames` tightening to `endSpacingFrames`; give a `swoosh` for hits closer
+  `count` hits, `spacing` tightening to `endSpacing` (times); give a `swoosh` for hits closer
   than 3 frames, which blur into one sound) are the others. You import the sound files; the command
   only places them.
 - **Cut on the beat:** [`audio.detectBeats`](/kits/film/commands/audio.detectBeats/)
@@ -434,19 +438,20 @@ effects to the frames that matter. Each command below is one undo step.
   effects and sounds used in turn) and lands each whoosh's peak on its cut. `effect: "cut"` keeps
   straight cuts and only adds the sounds.
 - **Transition parameters:** [`effect.list`](/kits/film/commands/effect.list/)
-  `{ "effect": "push" }` answers each parameter's type, range, choices and what it `accepts`.
-  Amounts such as `motion_blur` take a number or `true` / `false`; `direction` takes its choice
-  ("From East") or where the picture moves (`left`, `right`, `up`, `down`).
+  `{ "effect": "push" }` answers each parameter's type, range, options (`{value, label}`) and what
+  it `accepts`. Amounts such as `motionBlur` take a number or `true` / `false`; a choice takes its
+  option's word, as reads give it (`direction`: `fromNorth`, `fromEast`, `fromSouth`, `fromWest`).
 - **Karaoke captions:** [`caption.add`](/kits/film/commands/caption.add/) `{ "words": [{ "text":
-  "卡点", "start": 1.03, "end": 1.47 }, …] }` (sequence seconds) makes one caption over the words;
+  "卡点", "start": { "seconds": 1.03 }, "end": { "seconds": 1.47 } }, …] }` (sequence times) makes one
+  caption over the words;
   burned in, the word being sung takes the track's
-  [`caption.setStyle`](/kits/film/commands/caption.setStyle/) `{ "highlightColor": "#ffd60a",
-  "highlightScale": 1.2 }`. Give Chinese per word or per character, as you want it lit; lines break
+  [`caption.setStyle`](/kits/film/commands/caption.setStyle/) `{ "highlightColor": { "rgb":
+  "#FFD60A" }, "highlightScale": 1.2 }`. Give Chinese per word or per character, as you want it lit; lines break
   between words. For Chinese text call the host's `addFont` with a CJK font and set the track
   `font` first.
 - **Music bed:** [`audio.bed`](/kits/film/commands/audio.bed/) `{ "item": <music> }` lays the music
   from frame 0 to the end of the picture at −9.4 dB (≈0.34, room for the effects) with a 1 s fade in
-  and a 1.7 s fade out; `duck: { "against": "dialogue", "reduceDb": -12 }` dips it under speech. Do
+  and a 1.7 s fade out; `duck: { "against": "dialogue", "reduce": -12 }` dips it under speech. Do
   the picture first: the bed and every sound are pinned to frames, so a change in shot lengths means
   pinning them again.
 
@@ -455,13 +460,13 @@ effects to the frames that matter. Each command below is one undo step.
 On a new project, `film_check` answers `film.empty-sequence` for `Sequence 01` (`sequence:7`).
 
 ```json
-film_run { "path": "edit.kfilm", "steps": [{ "command": "item.newColorMatte", "params": { "color": "#1f4e8c", "seconds": 2 } }] }
+film_run { "path": "edit.kfilm", "steps": [{ "command": "item.newColorMatte", "params": { "color": { "rgb": "#1F4E8C" }, "duration": { "seconds": 2 } } }] }
 ```
 
 It answers `{ "item": 8 }`. Place that item:
 
 ```json
-film_run { "path": "edit.kfilm", "steps": [{ "command": "timeline.place", "params": { "item": 8, "track": "V1", "seconds": 0 } }] }
+film_run { "path": "edit.kfilm", "steps": [{ "command": "timeline.place", "params": { "item": 8, "track": "V1", "time": 0 } }] }
 ```
 
 It answers `{ "clips": [9] }`, and `film_check` then answers `the kit found nothing wrong`.
@@ -489,7 +494,7 @@ film_run { "path": "edit.kfilm", "steps": [{ "command": "timeline.razor", "at": 
 ```
 
 It answers `{ "cuts": 1, "clips": [28], … }`: V1 is cut at 3.5 s (frame 84 at 24 fps), and the
-playhead is where the person left it. `"params": { "seconds": 3.5, "track": "V1" }` does the same.
+playhead is where the person left it. `"params": { "time": { "seconds": 3.5 }, "track": "V1" }` does the same.
 
 ## Example 4: edit two sequences in one run
 
@@ -514,9 +519,9 @@ editor back afterwards, so Main is still the open sequence. To see Other's clips
 - **A failed step** stops the run and the kit undoes the steps before it, so the project is as it
   was before the call and nothing is saved (an item made in step 0 is gone). Read `error.index`
   for the failing step, fix it, and send the whole run again.
-- **Ticks or seconds:** a `time`, `duration` or `sourceIn` in a command is in ticks, not seconds.
-  Use `seconds` where the schema offers it, or the step's `at.time`. A preview's `target.time`
-  and `target.range` are seconds.
+- **Ticks or seconds:** a `time`, `duration` or `sourceIn` in a command is in ticks; write seconds
+  as `{ "seconds": 1.5 }` and frames as `{ "frames": 36 }`, or use the step's `at.time`. A preview's `target.time` and
+  `target.range` are seconds.
 - **The open sequence after a run:** the run puts it back; name another sequence in each step's
   `at.part` (or the run's `target`).
 - **Shot lengths:** sounds and the music bed are pinned to frames, so finish the picture before you

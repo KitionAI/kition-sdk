@@ -27,7 +27,7 @@ The kit's prefix is `scene`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `scene_inspect` | The scene as JSON (every object with its `id`, `name`, `type`, location, rotation, scale, dimensions and material; materials, images, the camera, the world, the render size); with `preview: true`, a picture of the views and the time you name |
+| `scene_inspect` | The scene as JSON (every object with its `id`, `name`, `kind`, location, rotation, scale, dimensions and material; materials, images, the camera, the world, the render size); with `preview: true`, a picture of the views and the time you name |
 | `scene_query` | Reads objects of the scene's object model by id, or by following fields from the root |
 | `scene_commands` | Finds commands by keywords (`cube`, `cylinder`, `material`, `modifier`, `extrude`, `light`, `camera`, `render`), each with its parameter schema; at most 12 answers |
 | `scene_run` | Runs a list of 1 to 50 command steps `{command, params?, on?, at?}`, in order |
@@ -62,6 +62,17 @@ your draft of the scene and leave the file as it is; only the person merges or d
   picture answer it as `image`, and [`compositor.setImage`](/kits/scene/commands/compositor.setImage/)
   `image`, a Displace modifier's `image` and [`node.setValue`](/kits/scene/commands/node.setValue/)
   on an Image node take it.
+- **What you read, you can write back.** A modifier, a constraint, a curve object's `curve`
+  (its `splines` too), a text object's `text`, a camera's `camera` (its depth of field is the member `dof`), a driver's `variables` and a
+  material's image slots, as the details give them, go back as they are to `modifier.set` (with
+  `object`), `constraint.set` (with `object`), `curve.set`, `text.set`, `camera.set`, `driver.set`
+  and `material.set`, and change nothing. What is derived from a curve or a text is read beside it,
+  never inside it, and is not written: a curve's `summary` (each spline's kind, points, cyclic) and
+  the `evaluated` mesh's counts. A driver variable names its source as stored: a single
+  property's `target` is the object's id (the material's for a material's property), a transform's
+  `target` and a distance's `a` and `b` are `{object, bone?}`, and a transform reads `channel`
+  (`location`, `rotation`, `scale`) with `axis` (0 to 2; 3 is a scale's average). A member that is not set is left out, never `null`; give
+  `null` to clear one (`"normalTexture": null`, `"followCurve": null`).
 - **Mesh elements:** vertex and face indices of a mesh, counted from **0**, in an edit-mode
   command's `elements` or in [`mesh.select`](/kits/scene/commands/mesh.select/).
 - **Particle systems:** `system` is a system's name or its index on the object, counted from **0**.
@@ -431,11 +442,11 @@ an unsupported mesh is refused without changing it.
 Give two meshes rigid bodies with [`physics.rigidBody.add`](/kits/scene/commands/physics.rigidBody.add/),
 create an empty for their constraint, and use
 [`physics.constraint.add`](/kits/scene/commands/physics.constraint.add/)
-`{objects, type: "motor", object1, object2}`. The Physics panel shows the same settings. Turn on
+`{objects, kind: "motor", object1, object2}`. The Physics panel shows the same settings. Turn on
 `linearMotor` and/or `angularMotor` with [`physics.constraint.set`](/kits/scene/commands/physics.constraint.set/);
-both drives start off. Set `linearTargetVelocity` in m/s and `angularTargetVelocity` in rad/s, plus
-their `linearMaxImpulse` and `angularMaxImpulse`. Both target velocities and both impulses default
-to 1. A positive velocity drives the first body relative to the second along or about the
+both drives start off. Set `linearTargetVelocity` in m/s and `angularTargetVelocity` in degrees per
+second, plus their `linearMaxImpulse` and `angularMaxImpulse`. The linear target velocity and both
+impulses default to 1, the angular target velocity to 57.29578 (one radian a second). A positive velocity drives the first body relative to the second along or about the
 constraint's X axis. A motor leaves the other axes free; another constraint can guide the motion.
 
 Use [`physics.bake`](/kits/scene/commands/physics.bake/) to simulate, then
@@ -510,7 +521,7 @@ and [`object.lookAt`](/kits/scene/commands/object.lookAt/) on the camera), then:
   camera, aimed at `target` (an object, meaning its bounding box's centre, or a point) on every
   frame. Presets: `pushIn` (`amount` 0.3 of the distance, ease cubic-bezier(0.33, 0, 0.15, 1)),
   `pushHover` (hold 4 frames, push in 18 with `yaw` 34° and `tilt` 8°, hover creeping in by at most
-  `creep` 1.5 %, settle back; 90 frames), `orbit` (`degrees`, constant speed; `radius` and `height`
+  `creep` 1.5 %, settle back; 90 frames), `orbit` (`angle` in degrees, constant speed; `radius` and `height`
   place it, `easeEnds: "in" | "out" | "inOut"` ramps only the ends), `craneRise` (from close and
   low, the target 3 times larger, a 1.5 % push first, then rise `rise` 25° and pull back to where
   the camera is with cubic-bezier(0.2, 0, 0.25, 1); 110 frames), `reveal` (from a close-up `scale`
@@ -620,7 +631,7 @@ There is no Shader to RGB node; build flat tones from the normal instead, in a s
 [`node.addNode`](/kits/scene/commands/node.addNode/) and [`node.link`](/kits/scene/commands/node.link/)):
 
 - Geometry `Normal` → Mapping (`vectorType: "point"`, `Scale` 0.5, `Location` 0.5, `Rotation` the
-  Euler angles in radians that turn the key light's direction onto +Z) → Separate Color `Blue`
+  Euler angles in degrees that turn the key light's direction onto +Z) → Separate Color `Blue`
   → Color Ramp (`interpolation: "constant"`; shadow at 0, lit at 0.5) → Emission → Surface.
 - Ink rims on smooth shapes: Layer Weight `Facing` → a constant Color Ramp (black to white at about
   0.75) → a Mix Shader's `Fac`, between the tones' Emission and a dark Emission. Flat-faced boxes
@@ -750,7 +761,7 @@ was not before. Without `elements`, the same run would be `mode.set {mode: "edit
   primitive's real size in metres.
 - **Parenting to a bone:** [`object.parent`](/kits/scene/commands/object.parent/) parents to an
   object; to make an object follow a bone (a hat on a character's head), add
-  [`constraint.add`](/kits/scene/commands/constraint.add/) `{type: "childOf", object, target:
+  [`constraint.add`](/kits/scene/commands/constraint.add/) `{kind: "childOf", object, target:
   <armature>, targetBone: <bone>}`. glTF export bakes the constraint into the object's motion.
 
 ## Checks

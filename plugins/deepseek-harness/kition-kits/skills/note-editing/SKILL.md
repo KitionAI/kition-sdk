@@ -53,9 +53,8 @@ with one-inch margins); it never replaces a file.
 - **Lines count from 1.** [`task.toggle`](/kits/note/commands/task.toggle/) `{line}`,
   [`heading.setLevel`](/kits/note/commands/heading.setLevel/) `{line}` and the outline in
   `note_inspect` all use the line as the file shows it.
-- **Text positions count from 0**, in Unicode scalar values by default (`unit: "scalar"`; `utf16`
-  counts UTF-16 code units, as the editor does). Get them from
-  [`text.find`](/kits/note/commands/text.find/) `{find}`, which answers `from`, `to` and `line` for
+- **Text positions count from 0**, in Unicode scalar values. Get them from
+  [`text.find`](/kits/note/commands/text.find/) `{find}`, which answers `start`, `end` and `line` for
   each match; do not count characters yourself.
 - **Headings are paths** of their plain text from the top: `["Launch plan", "Tasks"]` is the
   `## Tasks` under `# Launch plan`. Use the path, or `line`, in `section.*`,
@@ -109,7 +108,7 @@ rests on. A run's later step is checked on the note as the run's earlier steps l
 
 | A write names its place by | Examples | Refused when another writer | Applies when they |
 |---|---|---|---|
-| position | `text.insert {at}`, `text.replace {from, to}`, `link.insert {at}`, `comment.add {from, to}` | inserted or deleted text before it (`relocated`), or edited the range itself (`changed`) | changed only text after it, or text before it without changing its length: a position holds the characters at it, not the section around them |
+| position | `text.insert {at}`, `text.replace {start, end}`, `link.insert {at}`, `comment.add {anchor: {range: {start, end}}}` | inserted or deleted text before it (`relocated`), or edited the range itself (`changed`) | changed only text after it, or text before it without changing its length: a position holds the characters at it, not the section around them |
 | line | `task.toggle {line}`, `heading.setLevel {line}`, `section.* {line}`, `link.update {line, index}` | added or removed lines above it (`relocated`), or edited that line (`changed`) | changed text below it (a line added right below it too), or above it without a line break |
 | id | `section.* {section}`, `section.move {toSection}`, `heading.setLevel {section}`, `task.toggle {task}` | edited what it replaces (`changed`; a task's whole line, a heading's level marker), deleted it (`deleted`), or made it unproven (`unknown`) | renamed or moved it (a section's heading line is its name), or changed anything else |
 | table number | `table.* {table}` | inserted or removed a table before it (`relocated`), or edited that table (`changed`; `table.deleteRow` and `table.moveRow` only the rows they delete or move, `table.align` only the column's alignment) | changed other tables or text |
@@ -187,7 +186,7 @@ note_run {"path": "plan.md", "steps": [
 ]}
 ```
 
-It answers `{"count": 1, "matches": [{"from": 292, "line": 20, "to": 321, ...}]}`. Insert after the
+It answers `{"count": 1, "matches": [{"end": 321, "line": 20, "start": 292, ...}]}`. Insert after the
 item, then check off line 20:
 
 ```json
@@ -232,7 +231,7 @@ the front matter says `status: review`, and the check finds nothing wrong.
 - **Extending a list:** [`section.insert`](/kits/note/commands/section.insert/)
   `{position: "end"}` adds a new block, separated by a blank line, so a list item added that way
   starts a new list. To extend a list, [`text.find`](/kits/note/commands/text.find/) its last item
-  and [`text.insert`](/kits/note/commands/text.insert/) at its `to` with `"\n- item"`.
+  and [`text.insert`](/kits/note/commands/text.insert/) at its `end` with `"\n- item"`.
 - **Front matter:** [`text.insert`](/kits/note/commands/text.insert/) at 0 puts text above the front
   matter, which then stops being front matter. Insert after the properties block (find the first
   heading or paragraph).

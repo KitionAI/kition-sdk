@@ -35,7 +35,7 @@ dialogue when their text is actually supplied.
 ```json
 motion_create {"path":"Cut.kmotion","size":{"width":1080,"height":1920}}
 motion_run {"path":"Cut.kmotion","basis":"<returned revision>","steps":[
-  {"command":"video.montage","params":{"file":"source.mp4","duration":15,"title":"<hook>","captions":["<line drawn from the visual cues>"]}}
+  {"command":"video.montage","params":{"file":"source.mp4","duration":{"seconds":15},"title":"<hook>","captions":["<line drawn from the visual cues>"]}}
 ]}
 motion_export {"path":"Cut.kmotion","format":"mp4","to":"Cut.mp4"}
 ```
@@ -46,7 +46,7 @@ caption text and timing, closing line and editable layer IDs. A singular caption
 changes the hook (the title when it serves as the hook). Use `layer.setText` with its layer ID for
 a text-only edit. To change the pace too, rerun the montage with the original file, title, complete
 caption list and closing line, changing only the requested text and pace (`slow`, `medium` or `fast`).
-Preserve timing with `{text, at: start, duration: end - start}` from each caption in the receipt. Replace all captions only on an explicit request for all.
+Preserve timing with `{text, at: start, duration: end - start}` (ticks, as the receipt gives them) from each caption in the receipt. Replace all captions only on an explicit request for all.
 For detailed object changes request `changes: "all"` on the run.
 
 ## One prompt to a short video
@@ -62,8 +62,8 @@ brand wordmark with a call to action.
 ```json
 motion_create {"path":"Intro.kmotion","size":{"width":1080,"height":1920}}
 motion_run {"path":"Intro.kmotion","steps":[
-  {"command":"comp.settings","params":{"frameRate":30,"duration":15}},
-  {"command":"video.storyboard","params":{"duration":15,"theme":"midnight","bpm":128,"scenes":[
+  {"command":"comp.settings","params":{"frameRate":30,"duration":{"seconds":15}}},
+  {"command":"video.storyboard","params":{"duration":{"seconds":15},"theme":"midnight","bpm":128,"scenes":[
     {"component":"hook","text":"One prompt. One video.","accent":"One prompt."},
     {"component":"stat","text":"1 prompt → 15 seconds","subtitle":"From an idea to a finished video"},
     {"component":"list","text":"Create with words","items":["Documents","Slides","Video"]},
@@ -73,6 +73,6 @@ motion_run {"path":"Intro.kmotion","steps":[
 motion_export {"path":"Intro.kmotion","format":"mp4","to":"Intro.mp4"}
 ```
 
-For an explicit frame review, request `motion_inspect` with `preview: true` and `target: {"range":[0,15],"frames":8}`.
+For an explicit frame review, request `motion_inspect` with `preview: true` and `target: {"range":[{"seconds":0},{"seconds":15}],"frames":8}`.
 
 For other editing commands and advanced options, read the relevant section of `references/guide.md` in this skill’s base directory.

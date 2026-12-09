@@ -72,39 +72,46 @@ For a request to convert `Forecast.xlsx` to PDF in DeepSeek Harness, call the un
 - **Tables and pivots** have `table:<sheetId>:<id>` and `pivot:<sheetId>:<id>` tool ids.
   A sheet holds its features as objects: `tables` (each `Table` with its `columns`, one
   `TableColumn` each), `pivots`, `merges`, `condFormats`, `validations` and `sparklines`, and its
-  filter in `autofilter`; their ranges name rows and columns by their objects. They are written
-  by the kit's commands only (read-only to batch writes); `groups` is a read-only index of the
-  shapes' groups. Commands accept table/pivot tool ids through rename and save/reopen.
-- **Comments** are `Comment` objects in the sheet's `comments` map, keyed by the cell's row and
-  column objects: `author`, `text`, `replies` (each a `Reply` with `author` and `text`),
-  `threaded`, `resolved` and `visible`. Workbook `styleObjects` names immutable interned styles by
+  filter in `autofilter`; their ranges name rows and columns by their objects. The kit's commands
+  change them, and `set` writes the paths a receipt names in `tables`, `condFormats`,
+  `validations` and `autofilter` (a value that does not read as one is refused, naming the
+  member); `merges`, `sparklines`, `pivots` and `groups` (a read-only index of the shapes' groups)
+  are read-only to batch writes. Commands accept table/pivot tool ids through rename and save/reopen.
+- **Comments** are `CommentThread` objects: `anchor` (where the thread is), `kind` (`note` or
+  `thread`), `resolved`, `hidden` (a note shown only on hover; left out, hidden) and `comments`
+  (each a `Comment` with `author`, `name`, `body` and `created`, left out when the time is not
+  known). Workbook `styleObjects` names immutable interned styles by
   content hash (`style:<hash>`), named cell styles by definition name (`style:cell:<hash>`), and
   named table styles by their native UID (`style:table:<uid>`). Table-style rename preserves
   that UID; redefining a cell style preserves its id. Commands that apply or modify existing
   styles take those named tool ids. Cell styles have no rename command. Named-style keys follow
   the engine's ASCII case comparison, so distinct non-ASCII names remain independent.
 - **Values** (a cell's `style`, a rule, print settings, the objects' `props`) are written the
-  way the file stores them: member names in lower camel case (`numFmt`, `diagDown`), words in
+  way the file stores them: member names in lower camel case (`numberFormat`, `diagonalDown`), words in
   lower camel case (`"center"`, `"thin"`, `"moveAndSize"`), a value of several shapes with its
   `kind` (`{"kind": "cellIs", …}`, `{"kind": "values", …}`), nothing unset written as `null`, and
-  lengths in points (an object's anchor, a row's or column's `info.size`, page margins) with
+  lengths in points (where an object sits: `from.dx`, `from.dy`, `width`, `height`; a row's `info.height` or column's `info.width`, page margins) with
   ratios as fractions (a print scale of 100% is `1`). `format.cells` takes a style in that form.
-  Command parameters take the same units (`page.margins` and `page.pageSetup` margins in points,
-  72 to the inch; a print `scale` as a fraction), and `sheet_inspect`'s `rowHeights`,
-  `colWidths` and default sizes are points.
+  Command parameters take the same units (`row.setHeight`'s `height` and `column.setWidth`'s
+  `width` in points, `page.margins` and `page.pageSetup` margins in points, 72 to the inch; a print
+  `scale` as a fraction), and `sheet_inspect`'s `rowHeights`, `colWidths` and default sizes are
+  points: a height read there is the `height` to write back.
 - **Colours** are the shared office colour, in stored values and command parameters alike:
   `{"rgb": "#C00000"}` or `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`; an automatic colour
-  is left out (`"auto"` in a parameter). A cell's text marks carry `color` the same way.
+  is left out (`{"auto": true}` in a parameter). A cell's text marks carry `color` the same way.
 - **Document properties** are the workbook's `properties` (`title`, `author`, …, `custom`).
 - **Shapes** are the shared drawing object: `drawing.describe` answers, member for member, what
   the sheet stores (`kind` `shape`, `textBox` or `ink`; the outline is `geometry`'s preset name or
   custom paths, not a kind; `fill`, `stroke` and `effects` with widths and blurs in points, angles
   in degrees, colour transform amounts as fractions). `drawing.format` and `drawing.insert` take the
-  same JSON; an ink stroke's points are `[x, y, pressure]` in sheet coordinates. A shape's `text`
-  is the shared text (`paragraphs` with `align` and `runs` with `font`, `size`, `bold`, `italic`,
-  `underline`, `color`; `anchor`, `insets`, `wrap`, `autofit`, `warp`): `drawing.text` with plain
-  `text` keeps the looks of the characters it keeps, with `paragraphs` it sets the alignment and
-  run properties given. Pictures carry
+  same JSON, and a shape's `frame` (`x`, `y`, `width`, `height`, `rotation`, `flipH`, `flipV`, in
+  points and degrees); an ink stroke's points are `[x, y, pressure]` in sheet coordinates. A shape's `text`
+  is the shared text (`paragraphs` with `align` and `runs` with `fontFamily`, `fontSize`, `bold`,
+  `italic`, `underline`, `color`; `verticalAlign`, `insets`, `wrap`, `autofit`, `warp`): `drawing.text` with plain
+  `text` keeps the looks of the characters it keeps, with the text object (`text: {"paragraphs": [...]}`)
+  it sets the alignment and run properties given. Every colour a drawing, chart or pen command takes
+  is a colour object (`{"rgb": "#C00000"}`, `{"theme": "accent2"}`), never a string; `ink.state`
+  answers the pen's `color` the same way, and `ink.pen` takes it back. Pictures carry
   their `crop` (`[left, top, right, bottom]`, fractions cut off) and `adjust` (brightness,
   contrast, …) in their `props`.
 - **Commands' `sheet`** takes a sheet's name or tool id (or a position from 0, which changes when
@@ -326,7 +333,7 @@ sheet_run {
   "path": "budget.xlsx", "basis": "qx7", "target": { "sheet": "sheet:2" },
   "steps": [
     { "command": "format.bold", "on": ["A1:D1"], "params": { "on": true } },
-    { "command": "format.fillColor", "on": ["A1:D1"], "params": { "color": "#DDEBF7" } }
+    { "command": "format.fillColor", "on": ["A1:D1"], "params": { "color": { "rgb": "#DDEBF7" } } }
   ]
 }
 ```

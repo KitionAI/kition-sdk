@@ -79,17 +79,17 @@ file. Without `pages` it writes the page an editor shows, which is not yours to 
   middle of the left edge, `[1, 0.5]` the middle of the right edge.
 - To see a route before you write it, [`connector.getRoute`](/kits/board/commands/connector.getRoute/)
   answers how connectors would be drawn and changes nothing: `{"connectors": [{"from": …, "to": …,
-  "type": "elbow"}]}` for a new one, `{"id": …, "to": …}` for a stored one with that end moved, or
+  "connectorKind": "elbow"}]}` for a new one, `{"id": …, "to": …}` for a stored one with that end moved, or
   stored ones with `"move": {"ids": […], "delta": [dx, dy]}` for elements you are about to move.
   Each answer has `points` (the corners the route turns at), the resolved `start` and `end`, the
-  arrowheads and the label's place: try anchors and route types there, then run `connector.add`
+  arrowheads and the label's place: try anchors and route kinds there, then run `connector.add`
   or `connector.bind` with the one whose route crosses no node.
 - **Sticky notes, flow-chart nodes and mind-map nodes are shapes** with a `shapeStyle`: `sticky`,
   `flowNode`, `mindNode`. There is no element kind `sticky`.
 - A shape belongs to a frame through `parent` (the frame's id). Moving the frame moves it.
 - A `line` shape runs along its box's longer side, through its middle: give it a tall box for a
   vertical line; `rotation` turns it. A freehand `stroke` takes `dashStyle` as shapes do.
-- A shape's `shapeType` is one of 44, in four groups (`shape.previews` lists them with a picture
+- A shape's `shapeKind` is one of 44, in four groups (`shape.previews` lists them with a picture
   of each). Basic: `rectangle`, `ellipse`, `triangle`, `rightTriangle`, `diamond`, `pentagon`,
   `hexagon`, `octagon`, `trapezoid`, `parallelogram`, `pill`, `cross`, `star`, `cloud`, `heart`,
   `callout`. Arrows: `arrowLeft`, `arrowRight`, `arrowUp`, `arrowDown`, `arrowLeftRight`,
@@ -182,9 +182,9 @@ selection or viewport. The agent must name the page explicitly where required.
 | `element.setText`, `text.mark`, `connector.setLabel` | Text, kind and lock; label position only when supplied. |
 | `connector.setWaypoints`, `card.setTarget`, `image.setAlt`, `element.lock` | The replaced value (waypoints, card, alt, locked), kind and lock. |
 | `element.move` by delta | The subtree's positions, free endpoints and points, kinds and locks; a carried member's `parent`. A lone element's container is not read (coordinates are world coordinates). Several selected leaves need no parents either; when a selected container can carry another selection, their ancestry determines the roots. A container's move holds its page's hierarchy. |
-| Move `to`, resize, rotate, align, distribute, stack | Above, plus the selected roots' `~bounds` (a group's members', a connector's ends and their targets). A selected child carried by a selected frame does not independently set its alignment delta. Resize writes position and size (a text's font size when several scale); one box resized holds its box and lock only (what it holds stays where it is, so a locked child does not refuse it). Rotation about each element's own centre holds its rotation (a stroke's points, a connector's route), not where it is; a group or frame turns as one about its own centre, holding its members' boxes and bounds; about the selection, the bounds, position and size. Frames and cards have no rotation: they only move. Arranging leaves out a connector bound at both ends without bends (it follows its elements). |
+| Move `to`, resize, rotate, align, distribute, stack | Above, plus the selected roots' `~area` (a group's members', a connector's ends and their targets). A selected child carried by a selected frame does not independently set its alignment delta. Resize writes position and size (a text's font size when several scale); one box resized holds its box and lock only (what it holds stays where it is, so a locked child does not refuse it). Rotation about each element's own centre holds its rotation (a stroke's points, a connector's route), not where it is; a group or frame turns as one about its own centre, holding its members' boxes and bounds; about the selection, the bounds, position and size. Frames and cards have no rotation: they only move. Arranging leaves out a connector bound at both ends without bends (it follows its elements). |
 | Move with `reparent: true` | Above, plus each root's parent and that parent's kind, and the frame under each destination centre: `covers`/`covered` replay the same smallest-frame query execution uses (a destination frame's own fields are not read). This is the Board's point-addressed write; there is no general pick command. |
-| `connector.add`, `connector.bind` | An end element's `~bounds`, position and rotation (the edge an end faces turns with it); bind: the connector's lock, the end replaced and the other end (its binding, and without an anchor its target's box). |
+| `connector.add`, `connector.bind` | An end element's `~area`, position and rotation (the edge an end faces turns with it); bind: the connector's lock, the end replaced and the other end (its binding, and without an anchor its target's box). |
 | `arrange.group`, `frame.add` | Members' kind, lock and parent, and their ancestors' (which are roots, the common parent). They do not hold the global structure. Where the new group or frame goes in the list follows its first member. |
 | `element.delete`, `element.duplicate`, `edit.copy` | Every field of each element and of what it holds; the board's structure for a container. |
 | `arrange.ungroup` | Every field of the group (it goes), its members' lock and `parent` (written), its page's hierarchy. A locked member refuses ungrouping. |
@@ -215,7 +215,7 @@ The Board has no components, instances, constraints or persistent auto-layout co
 Layout commands name their siblings explicitly. Other command families retain the SDK's
 conservative default when the kit states no premise.
 
-`~bounds` is an element's own bounds, null for groups and connectors; transform premises
+`~area` is an element's own area, null for groups and connectors; transform premises
 expand their geometry dependencies explicitly. `~frame` is its unrotated frame rectangle.
 Page `~hierarchy` fingerprints its sorted parent links, without stacking or connector bindings;
 Page `~geometry` is its content bounds, so default placement does not hold another page;
@@ -569,7 +569,7 @@ changed its fill colour:
 
 ```json
 board_run {"path": "plan.kboard", "basis": "dio3", "steps": [
-  {"command": "element.style", "on": ["01a1cef1-398a-72fc-ae77-768467687375"], "params": {"style": {"fillColor": "red"}}}
+  {"command": "element.style", "on": ["01a1cef1-398a-72fc-ae77-768467687375"], "params": {"style": {"fillColor": {"preset": "red"}}}}
 ]}
 ```
 
@@ -582,7 +582,7 @@ write: text is outside its premise.
 
 ## Example 5: a whole flow chart without coordinates
 
-`diagram.add` takes nodes (`key`, `text`, `shape`: a `shapeType`, rectangle by default; `diamond`
+`diagram.add` takes nodes (`key`, `text`, `shapeKind`: rectangle by default; `diamond`
 for a decision, `pill` or `ellipse` for a start or an end) and edges between their keys (`text`: a
 label; the same key twice is a loop). It sizes each box to its text, lays the chart out in layers
 growing `direction` (`down` by default, `right`, `up`, `left`), breaks cycles for the layering
@@ -593,11 +593,11 @@ boxes, and places the chart right of the page's content (or centred at `at`). On
 board_run {"path": "release.kboard", "steps": [
   {"command": "diagram.add", "params": {"page": "01a1cef6-5add-739b-9664-509d775221f1",
     "nodes": [
-      {"key": "start", "text": "Start", "shape": "pill"},
+      {"key": "start", "text": "Start", "shapeKind": "pill"},
       {"key": "build", "text": "Build it"},
-      {"key": "test", "text": "Do the tests pass?", "shape": "diamond"},
+      {"key": "test", "text": "Do the tests pass?", "shapeKind": "diamond"},
       {"key": "fix", "text": "Fix the bugs"},
-      {"key": "ship", "text": "Release", "shape": "pill"}],
+      {"key": "ship", "text": "Release", "shapeKind": "pill"}],
     "edges": [
       {"from": "start", "to": "build"}, {"from": "build", "to": "test"},
       {"from": "test", "to": "ship", "text": "yes"}, {"from": "test", "to": "fix", "text": "no"},
@@ -607,7 +607,7 @@ board_check {"path": "release.kboard"}
 ```
 
 It answers `nodes` (each key's element id), `edges` (the connectors' ids in order), `created` and
-`box` (the chart's box); the check finds nothing wrong. A key given twice, an edge to a key no node
+`area` (`{x, y, width, height}`, what the chart covers); the check finds nothing wrong. A key given twice, an edge to a key no node
 has, an unknown field or shape, or more than 500 nodes or 1000 edges is refused as
 `invalid-params`, naming the node or edge, and nothing is made. To change the chart afterwards, use
 the ids from the answer with the ordinary commands, and `layout.apply {"ids": [...]}` to lay it out
@@ -640,7 +640,7 @@ board_check {"path": "plan.kboard"}
 ```
 
 It answers `nodes` (each Mermaid id's element), `edges`, `frames` (each subgraph's frame), `created`,
-`box` and `ignored`; for an outline `root`, `nodes` and `branches` (in the outline's order). Styling
+`area` and `ignored`; for an outline `root`, `nodes` and `branches` (in the outline's order). Styling
 (`style`, `classDef`, `class`, `linkStyle` lines and `:::` classes after nodes) is left out, the board
 drawing the chart in its own colours, and `ignored` says on how many lines; there is no need to strip
 it first. Anything else of Mermaid (another diagram type such as `sequenceDiagram` or `classDiagram`,

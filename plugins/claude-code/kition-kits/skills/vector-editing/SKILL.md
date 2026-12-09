@@ -24,7 +24,7 @@ The kit's prefix is `vector`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `vector_inspect` | The drawing as JSON (artboards, layers, and objects with ids, bounds, fill and stroke), with a preview on request |
+| `vector_inspect` | The drawing as JSON (artboards, layers, and objects with ids, kinds, frames, fill and stroke), with a preview on request |
 | `vector_query` | Reads objects of the drawing's object model by id, or by following fields from the root |
 | `vector_commands` | Finds commands by keywords, each with its parameter schema |
 | `vector_run` | Runs a list of command steps |
@@ -40,15 +40,28 @@ your draft of the drawing and leave the file as it is; only the person merges or
 ## Addressing and coordinates
 
 - A drawing has **artboards** (the pages that export and print) and **layers**. Layers hold
-  **objects**: paths and shapes (`Rectangle`, `Ellipse`, `Path`), type (`Type`), groups, images and
-  symbol instances.
-- Coordinates are **points** in the drawing's space: `x` grows to the right, `y` grows **down**, and
-  `(0, 0)` is the top-left corner of the first artboard. `vector_inspect` lists each artboard's `x`,
-  `y`, `width` and `height`.
+  **objects**: paths (`kind: "path"`; a live shape also has `live: {"kind": "rectangle"}`,
+  `"ellipse"`, `"polygon"` or `"line"`), compound paths (`"compound"`), type (`"text"`), groups
+  (`"group"`; a clip group has `clip: true`), images (`"image"`) and symbol instances
+  (`"symbolInstance"`). `vector_inspect` reads every name and value as the drawing stores it.
+- Coordinates are **pixels** (`px`, SVG user units: 96 per inch, so 1 pt is 4/3 px) in the
+  drawing's space: `x` grows to the right, `y` grows **down**, and `(0, 0)` is the top-left corner
+  of the first artboard. `vector_inspect` lists each artboard's `frame` (`x`, `y`, `width`,
+  `height`) and each object's `frame`: its bounding box as an unturned `x`, `y`, `width`,
+  `height` box, turned about its centre by `rotation` (left out at 0). Hand a frame read there to
+  [`object.setFrame`](/kits/vector/commands/object.setFrame/) `{id, frame}` to move, size or turn
+  the object; written back unchanged it changes nothing. Its `origin` (`"topLeft"`, `"center"`,
+  `"bottomRight"`, ... default `"topLeft"`) names the point of the box that `x`, `y` place and that a
+  new `width` or `height` grows away from; `measure: "visual"` sizes the box with its strokes.
+  Layers have no `frame`. Every length a command takes or answers (sizes, stroke widths, font sizes, offsets) is in px.
+- **Angles** are degrees, positive from `x+` toward `y+`: clockwise on the page.
+  **Ratios** (an object's opacity, a tint, scales, gradient positions) run from 0 to 1 (`0.5` is
+  50%); a time is integer milliseconds. A live effect's `params` are in the units its entry in
+  [`effect.list`](/kits/vector/commands/effect.list/) gives.
 - Every object has a numeric **`id`** (an integer, never a name). Read ids from `vector_inspect`
   (`details.layers[].children[].id`) or from the `result` of the command that made the object
   ([`shape.rectangle`](/kits/vector/commands/shape.rectangle/) → `{id}`).
-- Diagnostics name objects as `target.path` `object:<id>`; pass the number in `ids`.
+- Diagnostics name objects as `target.objectId` (the object's id as text); pass the number in `ids`.
 - A command that takes `ids` (paint, stroke, appearance, transparency, `object.setProps`, the
   Layers panel's `layer.*`) acts on them; give the ids as numbers, or as the step's `on`, which
   fills `ids`. Commands without `ids` ([`object.move`](/kits/vector/commands/object.move/),
@@ -56,8 +69,8 @@ your draft of the drawing and leave the file as it is; only the person merges or
   [`object.align`](/kits/vector/commands/object.align/), Pathfinder, clipping and compound paths)
   act on **the selection**: give the step `on: [ids]`, which becomes the selection for that step
   only; the person's selection, current layer and new-art paint are put back after the call.
-- Other things have ids too: artboards (`artboard:<n>` in receipts; commands take an artboard's
-  index from 0), slices and export assets (numbers). Swatches, colour groups, graphic styles,
+- Other things have ids too: artboards (`artboard:<n>`, as `vector_inspect` and receipts give it;
+  the `artboard.*` commands take it as `id`, `{"id": "artboard:2"}`), slices and export assets (numbers). Swatches, colour groups, graphic styles,
   character and paragraph styles, symbols and patterns have ids of their own, saved with the file
   and kept when they are renamed (`swatch:3f2a9c01b2d4`, `charStyle:…` in receipts and
   `vector_query`); commands take their names (`{"swatch": "Brand"}`). A name is once in its table
@@ -105,7 +118,8 @@ artboard 12, the other 31 families 153):
   artboard and layer writes that carry guides), the variables (data sets), the colour mode (a colour
   given), document setup (type), the perspective grid, the raster effects resolution, the tables
   a document-wide write rewrites;
-- a write by artboard index: the artboard at that index (another board put there refuses); moving,
+- a write to an artboard by its `id`: that artboard and its place in the list (another board moved
+  before it refuses); moving,
   resizing, duplicating or rearranging an artboard with its art: the art on it;
 - new art: the layer it goes into staying shown and unlocked (an agent's new art or paste into a
   locked or hidden layer is refused: show and unlock it, or make another layer current); a new layer: the current
@@ -137,12 +151,23 @@ Commands that pick objects by a point or a stroke when nothing is selected (`pat
 unlocked into it, or the object under it moved out, refuses them; a change elsewhere does not.
 With nothing selected, a colleague's delete of an object anywhere refuses them too (the kit
 cannot tell whether it lay under the point): give them `on`, or inspect again.
-- Colours are `"#rrggbb"` strings; CMYK, grey and Lab objects are accepted too (see each command's
-  parameters).
+- A colour is a `kdm.Color`: `{"rgb": "#RRGGBB"}`, `{"cmyk": [c, m, y, k]}`, `{"gray": level}` or
+  `{"lab": [l, a, b]}`, and every command that takes a colour takes only the object: the paint
+  commands, gradient stops, freeform and mesh points, swatches and effects, the type colours
+  (`text.add`'s `color`, `text.setStyle`'s `fill`, `text.setRangeStyle`'s `fill` and `stroke`), the
+  colour queries and themes (`color.harmony`, `color.convert`, `color.gamutCheck`,
+  `colorTheme.save`), Recolor Artwork's new colours (`recolor.apply`'s `to` and `groupColors`),
+  `library.add`, `symbol.adjust`, `object.vectorHalftone`, a slice's background, `file.setup`'s
+  `gridColors`, the perspective grid's colours, and the `background` of `file.export`,
+  `file.exportForScreens` and `object.rasterize` (or `"transparent"`). A bare `"#RRGGBB"` string is refused with how
+  to write it. A fill or stroke reads as the stored paint: `{"kind": "solid", "color": {"rgb":
+  "#FF0000"}}`, `{"kind": "none"}`, a gradient or a pattern; a colour a query answers is a
+  `kdm.Color` too. Recolor Artwork's `from` matches colours by their keys (`"cmyk 0 100 100 0"`,
+  as `recolor.colors` lists them) or by the `"#rrggbb"` they show as.
 
 ## Workflow
 
-1. `vector_inspect {path}`: artboards, layers, and objects with ids, bounds, fill and stroke. Add
+1. `vector_inspect {path}`: artboards, layers, and objects with ids, kinds, frames, fill and stroke. Add
    `preview: true` for a picture.
 2. `vector_commands {path, query}`: find commands by keywords (`"rectangle"`, `"align"`,
    `"setFill"`). Each result has the command `id` and its parameter schema; the `description` says
@@ -161,7 +186,7 @@ cannot tell whether it lay under the point): give them `on`, or inspect again.
 ```json
 vector_run {"path": "Badge.kvector", "steps": [
   {"command": "shape.rectangle", "params": {"x": 10, "y": 10, "width": 180, "height": 80, "radius": 12}},
-  {"command": "text.add", "params": {"x": 100, "y": 58, "text": "Kition", "size": 28, "color": "#ffffff"}}
+  {"command": "text.add", "params": {"x": 100, "y": 58, "text": "Kition", "fontSize": 28, "color": {"rgb": "#ffffff"}}}
 ]}
 ```
 
@@ -171,7 +196,7 @@ result: {id: 5}}]`. Use those ids:
 ```json
 vector_run {"path": "Badge.kvector", "steps": [
   {"command": "select.set", "params": {"ids": [4]}},
-  {"command": "paint.setFill", "params": {"color": "#5645d4"}},
+  {"command": "paint.setFill", "params": {"color": {"rgb": "#5645d4"}}},
   {"command": "select.set", "params": {"ids": [5]}},
   {"command": "object.align", "params": {"horizontal": "center", "vertical": "center", "to": "artboard"}}
 ]}
@@ -189,16 +214,15 @@ vector_check {"path": "Poster.kvector"}
 
 ```json
 {"diagnostics": [{"code": "vector.off-artboard", "severity": "warning",
-  "target": {"path": "object:4"},
+  "target": {"objectId": "4"},
   "message": "Object 4 lies outside every artboard, so exports and prints leave it out."}]}
 ```
 
-No `fix` is given, so move the object yourself (its bounds are in `vector_inspect`):
+No `fix` is given, so move the object yourself (its `frame` is in `vector_inspect`):
 
 ```json
 vector_run {"path": "Poster.kvector", "steps": [
-  {"command": "select.set", "params": {"ids": [4]}},
-  {"command": "object.move", "params": {"dx": -560, "dy": 40}}
+  {"command": "object.setFrame", "params": {"id": 4, "frame": {"x": 40, "y": 120}}}
 ]}
 ```
 
@@ -206,7 +230,7 @@ A diagnostic with a fix is applied as given:
 
 ```json
 vector_check {"path": "Icons.kvector"}
-→ {"diagnostics": [{"code": "vector.empty-group", "severity": "info", "target": {"path": "object:1004"},
+→ {"diagnostics": [{"code": "vector.empty-group", "severity": "info", "target": {"objectId": "1004"},
     "fix": {"command": "edit.delete", "params": {"ids": [1004]}}}]}
 vector_run {"path": "Icons.kvector", "steps": [{"command": "edit.delete", "params": {"ids": [1004]}}]}
 vector_check {"path": "Icons.kvector"}
@@ -215,10 +239,14 @@ vector_check {"path": "Icons.kvector"}
 
 ## Pitfalls
 
-- **Ids are integers.** Strings, names or `"$n"` references are refused.
-- **Results of earlier steps:** `vector_run` steps cannot refer to an earlier step's result
-  (`"$0.id"` is refused). Make the objects in one call, read their ids from `completed[].result`,
-  then use them in the next call.
+- **Ids are integers.** Strings or names are refused as ids.
+- **Results of earlier steps:** a `vector_run` step's own params cannot refer to an earlier
+  step's result. To chain inside one call, run the commands as one step,
+  [`command.batch`](/kits/vector/commands/command.batch/) `{commands: [{command, params}]}`: there a
+  parameter that is exactly `"$N.path"` takes that value from the result of batch step `N`
+  (0-based: `"$0.id"`, `"$1.ids.0"`) and `"$last.id"` from the step before; `$$` stands for a
+  literal `$`. Otherwise make the objects in one call, read their ids from `completed[].result`,
+  and use them in the next call.
 - **Select first:** [`paint.setFill`](/kits/vector/commands/paint.setFill/) with nothing selected
   changes nothing.
 - **`y` grows down:** a rectangle at `y: 10` sits near the top.
@@ -243,7 +271,7 @@ Every code the kit reports is on the [checks page](/kits/vector/checks/).
 | `vector.missing-symbol` | error | The instance names a symbol the drawing lacks: create the symbol again or delete the instance |
 | `vector.no-artboard` | warning | Add an artboard around the art |
 | `vector.missing-graphic-style` | warning | Apply an existing graphic style or clear the link |
-| `vector.off-artboard` | warning | Select the object and [`object.move`](/kits/vector/commands/object.move/) it onto an artboard, or delete it |
+| `vector.off-artboard` | warning | Move it onto an artboard with [`object.setFrame`](/kits/vector/commands/object.setFrame/) `{id, frame: {x, y}}`, or delete it |
 | `vector.font-substituted` | info | The font is not installed here; choose an available family ([`text.fontList`](/kits/vector/commands/text.fontList/)) |
 | `vector.empty-group`, `vector.empty-text`, `vector.stray-point` | info | `fix`: [`edit.delete`](/kits/vector/commands/edit.delete/) `{ids}` |
 | `vector.truncated` | info | More of one code than listed: fix the listed ones and check again |
