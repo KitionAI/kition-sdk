@@ -350,6 +350,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     let (name, noun) = (kit.name, agent.noun);
     let commands = tool_name(kit, Action::Commands);
     let run = tool_name(kit, Action::Run);
+    let query = tool_name(kit, Action::Query);
     let inspect = tool_name(kit, Action::Inspect);
     let mut run_changes = receipts::input_properties()[0].1.clone();
     run_changes["description"] = json!(
@@ -380,7 +381,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: commands.clone(),
             description: format!(
-                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type once under `types`, with its one way to write it as an example (in full as JSON Schema with `detail`). Pass an id to {run}.",
+                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to {run}.",
                 agent.covers
             ),
             input_schema: json!({
@@ -3244,7 +3245,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             Some(page) => paged_commands(found, page, detail),
             None => listed_commands_with(&query, found, detail),
         };
-        add_types(&mut answer, &used, detail);
+        add_types(&mut answer, kit, &used);
         return Ok(answer);
     }
     let view = kits.open(Caller::Agent, &path).await?;
@@ -3273,11 +3274,11 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
     let (found, used) = with_shared_types(found);
     if let Some(page) = page {
         let mut answer = paged_commands(found, page, detail);
-        add_types(&mut answer, &used, detail);
+        add_types(&mut answer, kit, &used);
         return Ok(answer);
     }
     let mut answer = listed_commands_with(&query, found, detail);
-    add_types(&mut answer, &used, detail);
+    add_types(&mut answer, kit, &used);
     if let Some(hint) = file_tool_hint(kit, &query) {
         answer.summary = format!("{hint}\n{}", answer.summary);
         answer.output["hint"] = json!(hint);
@@ -3305,10 +3306,12 @@ fn with_shared_types(found: Vec<Value>) -> (Vec<Value>, std::collections::HashMa
     (found, used)
 }
 
-/// The shared value types the listed commands' parameters reference, once for the answer
-/// (`types`): in full as JSON Schema with `detail` (and what they reference), else each one's
-/// description and example. A parameter's `$ref` (`#/types/office.Fill`) points into it.
-fn add_types(answer: &mut KitToolOutput, used: &std::collections::HashMap<String, std::collections::BTreeSet<String>>, detail: bool) {
+/// The shared value types the listed commands' parameters name, once for the answer (`types`):
+/// each in one line of notation with its canonical example, the types it names not expanded,
+/// and of a type's variants those the kit declares it takes (`agent.values`). A parameter's
+/// `$ref` (`#/types/office.Fill`) points into it; a type's whole JSON Schema is
+/// `<prefix>_query {describe: "<type>"}`'s answer.
+fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
     let mut names = std::collections::BTreeSet::new();
     for command in answer.output["commands"].as_array().into_iter().flatten() {
         if let Some(listed) = command["id"].as_str().and_then(|id| used.get(id)) {
@@ -3318,9 +3321,9 @@ fn add_types(answer: &mut KitToolOutput, used: &std::collections::HashMap<String
     if names.is_empty() {
         return;
     }
-    // A command in full (its id as the query) refers into the types as `detail` does.
-    let full = detail || answer.output["commands"].as_array().into_iter().flatten().any(|command| command["params"].get("properties").is_some());
-    answer.output["types"] = Value::Object(if full { shared::closure(&names) } else { shared::brief(&names) });
+    let declared = |name: &str| kit.agent.values.iter().find(|(named, _)| *named == name).map(|(_, variants)| *variants);
+    answer.output["types"] = Value::Object(shared::compact(&names, &declared));
+    answer.output["typesMore"] = json!(format!("whole schema: {} {{describe: \"<type>\"}}", tool_name(kit, Action::Query)));
 }
 
 /// Points a search for exporting or creating files at `<prefix>_export` and `<prefix>_create`:
@@ -3424,9 +3427,16 @@ fn detailed_command(command: Value) -> Value {
 /// `a|b`), with what it answers. The schema in full is one call away (`detail: true`, or the id as
 /// the query).
 fn brief_command(command: Value) -> Value {
-    let mut out = json!({ "id": command["id"], "title": command["title"], "params": signature(&command["params"]) });
-    if let Some(description) = command["description"].as_str().filter(|text| !text.is_empty()) {
-        out["description"] = Value::String(first_sentence(description, 140));
+    brief_command_noting(command, &mut std::collections::HashSet::new())
+}
+
+/// [`brief_command`] with the parameter notes the answer gave already (`seen`, [`signature_noting`]).
+fn brief_command_noting(command: Value, seen: &mut std::collections::HashSet<(String, String)>) -> Value {
+    let mut out = json!({ "id": command["id"], "params": signature_noting(&command["params"], seen) });
+    // What it does, else its title (the title says less, so a row has one of them).
+    match command["description"].as_str().filter(|text| !text.is_empty()) {
+        Some(description) => out["description"] = Value::String(first_sentence(description, 140)),
+        None => out["title"] = command["title"].clone(),
     }
     if let Some(returns) = lean_params(&command["params"]).get("returns").cloned() {
         out["returns"] = returns;
@@ -3463,6 +3473,13 @@ fn first_sentence(text: &str, max: usize) -> String {
 
 /// An object schema as one line: `{name: type, optional?: type (short note)}`.
 fn signature(schema: &Value) -> String {
+    signature_noting(schema, &mut std::collections::HashSet::new())
+}
+
+/// [`signature`] that gives a parameter's note only the first time the answer shows that
+/// parameter with that note (`seen`): `onSlide?: integer (the slide the ids are on, from 1)` once
+/// for a search of twelve commands that all take it.
+fn signature_noting(schema: &Value, seen: &mut std::collections::HashSet<(String, String)>) -> String {
     let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
         return "{}".to_owned();
     };
@@ -3476,7 +3493,11 @@ fn signature(schema: &Value) -> String {
         .into_iter()
         .map(|(name, property)| {
             let mut field = format!("{name}{}: {}", if required.contains(&name.as_str()) { "" } else { "?" }, type_text(property));
-            if let Some(note) = property.get("description").and_then(Value::as_str).filter(|note| note.chars().count() <= 48) {
+            // A member list or a named type says its shape itself: a note restating it is left out.
+            let shaped = property.get("properties").is_some() || property.get("$ref").is_some();
+            if let Some(note) = property.get("description").and_then(Value::as_str).filter(|note| note.chars().count() <= 48 && !shaped)
+                && seen.insert((name.clone(), note.to_owned()))
+            {
                 field.push_str(&format!(" ({note})"));
             }
             field
@@ -3490,7 +3511,14 @@ fn type_text(property: &Value) -> String {
         return name.to_owned();
     }
     if let Some(branches) = property.get("anyOf").and_then(Value::as_array) {
-        return branches.iter().map(type_text).collect::<Vec<_>>().join("|");
+        return branches
+            .iter()
+            .map(|branch| match branch.get("description").and_then(Value::as_str) {
+                Some(note @ "plain text only") => format!("{} ({note})", type_text(branch)),
+                _ => type_text(branch),
+            })
+            .collect::<Vec<_>>()
+            .join("|");
     }
     if let Some(values) = property.get("enum").and_then(Value::as_array) {
         let names: Vec<String> = values.iter().take(10).map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned)).collect();
@@ -3595,7 +3623,12 @@ fn listed_commands(query: &str, found: Vec<Value>) -> KitToolOutput {
 /// with `detail`; a command whose id is the query is always in full.
 fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitToolOutput {
     let wanted = query.trim();
-    let shown = |command: Value| if detail || command["id"] == wanted { detailed_command(command) } else { brief_command(command) };
+    // A command's id as the query answers that command alone, in full.
+    if let Some(command) = found.iter().find(|command| command["id"] == wanted && command["closest"] != true).cloned() {
+        return KitToolOutput::new(format!("`{wanted}`, in full."), json!({ "commands": [detailed_command(command)], "total": 1 }));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut shown = |command: Value| if detail { detailed_command(command) } else { brief_command_noting(command, &mut seen) };
     if found.first().is_some_and(|command| command["closest"] == true) {
         // Marked as not matching (KHP A49): the answer and each command it lists.
         let listed: Vec<Value> = found
@@ -4367,6 +4400,92 @@ fn lean_completed(answer: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Slide kit's catalogue (`tests/fixtures/catalogues/slide.json`) as the commands tool reads
+    /// a kit's command list, with the shared values typed.
+    fn slide_catalogue() -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let found = catalogue["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|command| {
+                let mut entry = command.clone();
+                entry["enabled"] = json!(true);
+                entry["mutates"] = json!(true);
+                entry["closest"] = json!(false);
+                entry
+            })
+            .collect();
+        with_shared_types(found)
+    }
+
+    /// What a search answers stays small enough to read on every later request: 12 commands in the
+    /// one-line notation with the types they name, in one line each, at most 6,000 characters;
+    /// a command's id as the query (with `detail`) that command alone, its types one level deep,
+    /// at most 12,000. A type is never a JSON Schema here, and nested types are named, not expanded.
+    #[test]
+    fn a_command_search_and_a_command_in_full_stay_within_their_budgets() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let (found, used) = slide_catalogue();
+        let drawing = [
+            "drawing.insert",
+            "drawing.describe",
+            "drawing.delete",
+            "drawing.transform",
+            "drawing.format",
+            "drawing.text",
+            "drawing.arrange",
+            "drawing.reconnect",
+            "drawing.connect",
+            "drawing.group",
+            "drawing.ungroup",
+            "drawing.chart",
+        ];
+        let searched: Vec<Value> = drawing.iter().filter_map(|id| found.iter().find(|command| command["id"] == *id).cloned()).collect();
+        assert_eq!(searched.len(), 12);
+        let mut brief = listed_commands_with("drawing", searched, false);
+        add_types(&mut brief, slide, &used);
+        let size = brief.output.to_string().len();
+        let parts: Vec<String> = brief.output["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|command| format!("{} {}", command["id"], command.to_string().len()))
+            .chain(brief.output["types"].as_object().into_iter().flatten().map(|(name, line)| format!("{name} {}", line.to_string().len())))
+            .collect();
+        assert!(size <= 6_000, "a search of 12 commands answers {size} characters ({}): {}", parts.join(", "), brief.output);
+        let line = brief.output["commands"][0]["params"].as_str().unwrap_or_default();
+        assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody|string (plain text only)"), "{line}");
+        let types = brief.output["types"].as_object().cloned().unwrap_or_default();
+        assert!(types.contains_key("kdm.Color") && types.contains_key("office.Fill"), "{types:?}");
+        assert!(types.values().all(|entry| entry["is"].is_string() && entry.get("anyOf").is_none()), "{types:?}");
+        assert!(!types.contains_key("office.RunProps"), "a type a line does not name is not listed: {types:?}");
+        assert!(brief.output["typesMore"].as_str().is_some_and(|more| more.contains("slide_query")), "{}", brief.output);
+
+        let mut full = listed_commands_with("drawing.insert", found, true);
+        add_types(&mut full, slide, &used);
+        let size = full.output.to_string().len();
+        assert_eq!(full.output["commands"].as_array().map(Vec::len), Some(1), "the command alone");
+        assert!(size <= 12_000, "drawing.insert in full answers {size} characters");
+        assert_eq!(full.output["commands"][0]["params"]["properties"]["fill"]["$ref"], "#/types/office.Fill");
+    }
+
+    /// A type shows the variants the kit declares it takes (`agent.values`), else those of its
+    /// canonical example, and counts the others with the call that answers them.
+    #[test]
+    fn a_type_shows_the_variants_the_kit_takes() {
+        let names = std::collections::BTreeSet::from(["kdm.Color".to_owned()]);
+        let default = shared::compact(&names, &|_| None);
+        let line = default["kdm.Color"]["is"].as_str().unwrap_or_default();
+        assert!(line.contains("rgb") && !line.contains("cmyk") && line.contains("more: describe `kdm.Color`"), "{line}");
+        let declared: &'static [&'static str] = &["rgb", "theme"];
+        let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared));
+        let line = slide["kdm.Color"]["is"].as_str().unwrap_or_default();
+        assert!(line.contains("{rgb: \"#RRGGBB\"") && line.contains("theme: ") && line.contains("accent1") && !line.contains("lab"), "{line}");
+    }
 
     /// A step's parameter error is one statement that keeps the step, the command, the parameter,
     /// the value and what it takes, without the prefix each layer adds.

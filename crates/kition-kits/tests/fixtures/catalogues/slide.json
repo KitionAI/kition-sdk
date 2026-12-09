@@ -1,8 +1,10 @@
 {
- "description": "The Slide kit 0.2.0 command catalogue (id and parameter schema of each command), as slide_commands listed it with detail before the shared values were typed: the parameters as the kit declares them.",
+ "description": "The Slide kit 0.2.0 command catalogue (id, title, description and parameter schema of each command), its parameters as the kit declares them, before the shared values are typed.",
  "commands": [
   {
    "id": "accessibility.check",
+   "title": "Check Accessibility",
+   "description": "Lists accessibility issues (missing slide titles, missing alt text, reading order) by slide and shape.",
    "params": {
     "additionalProperties": false,
     "description": "{} → [{slide, shape, issue}]",
@@ -12,6 +14,8 @@
   },
   {
    "id": "actionButton.insert",
+   "title": "Action Buttons",
+   "description": "Inserts an action button (back, forward, home, …) that moves through the slide show when clicked.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -66,6 +70,8 @@
   },
   {
    "id": "animation.add",
+   "title": "Add Animation",
+   "description": "Adds an animation effect to shapes in `ids` or the selection, after their existing ones, with start, duration and delay; a `customPath` motion path goes through `points` ([[dx, dy]] in points from the shape's place).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -166,6 +172,8 @@
   },
   {
    "id": "animation.clear",
+   "title": "Remove All Animations",
+   "description": "Removes every animation from slide `index` or the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -179,6 +187,8 @@
   },
   {
    "id": "animation.get",
+   "title": "Animations on Slide",
+   "description": "Answers the animations on slide `slide` (from 0, else the current slide) in playing order.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -193,6 +203,8 @@
   },
   {
    "id": "animation.list",
+   "title": "Animation Gallery",
+   "description": "Lists the animation effects the animation commands take, with class (entrance, emphasis, exit, path, media), options and a Wheel's spokes.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -208,6 +220,8 @@
   },
   {
    "id": "animation.move",
+   "title": "Reorder Animation",
+   "description": "Moves animation `index` to position `to` in the slide's animation order.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -225,6 +239,8 @@
   },
   {
    "id": "animation.options",
+   "title": "Effect Options",
+   "description": "Sets an animation's effect option (a word from its effect's options), text build (as one, by paragraph, word or letter) or a Wheel's spokes; a value the effect does not take is refused.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -263,6 +279,8 @@
   },
   {
    "id": "animation.painter",
+   "title": "Animation Painter",
+   "description": "Picks up the animations of a shape for `animation.painterApply`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -294,6 +312,8 @@
   },
   {
    "id": "animation.painterApply",
+   "title": "Apply Animation",
+   "description": "Applies the animations picked up by `animation.painter` to shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -327,6 +347,8 @@
   },
   {
    "id": "animation.remove",
+   "title": "Remove Animation",
+   "description": "Removes animation `index` on the slide, or all animations of shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -365,6 +387,8 @@
   },
   {
    "id": "animation.set",
+   "title": "Animation Styles",
+   "description": "Replaces the animations of shapes in `ids` or the selection with one effect (see `animation.list`); a `customPath` motion path goes through `points` ([[dx, dy]] in points from the shape's place), straight or `smooth`, open or `closed`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -467,6 +491,8 @@
   },
   {
    "id": "animation.timing",
+   "title": "Timing",
+   "description": "Sets start (on click, with or after previous), duration and delay of animation `index` or the selected shapes' animations. Appear and Disappear happen at once and take no duration, as a .pptx stores none for them: a duration given to them stays 0.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -526,6 +552,8 @@
   },
   {
    "id": "arrange.align",
+   "title": "Align",
+   "description": "Aligns shapes' edges or centers, `horizontal` (left, center, right) and `vertical` (top, center, bottom), to the slide or to the selection. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -583,6 +611,8 @@
   },
   {
    "id": "arrange.bringForward",
+   "title": "Bring Forward",
+   "description": "Brings shapes one step forward in the stacking order. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -615,6 +645,8 @@
   },
   {
    "id": "arrange.bringToFront",
+   "title": "Bring to Front",
+   "description": "Brings shapes to the front of the stacking order. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -647,6 +679,8 @@
   },
   {
    "id": "arrange.distribute",
+   "title": "Distribute",
+   "description": "Spaces shapes evenly across or down the slide or the selection. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -693,6 +727,8 @@
   },
   {
    "id": "arrange.flipHorizontal",
+   "title": "Flip Horizontal",
+   "description": "Flips shapes horizontally. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -725,6 +761,8 @@
   },
   {
    "id": "arrange.flipVertical",
+   "title": "Flip Vertical",
+   "description": "Flips shapes vertically. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -757,6 +795,8 @@
   },
   {
    "id": "arrange.group",
+   "title": "Group",
+   "description": "Groups the shapes into one group. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -789,6 +829,8 @@
   },
   {
    "id": "arrange.nudge",
+   "title": "Nudge",
+   "description": "Moves shapes by `dx`/`dy` points, as the arrow keys do. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -827,6 +869,8 @@
   },
   {
    "id": "arrange.regroup",
+   "title": "Regroup",
+   "description": "Groups again the shapes that were last ungrouped.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -836,6 +880,8 @@
   },
   {
    "id": "arrange.reorder",
+   "title": "Reorder Objects",
+   "description": "Puts shape `id` at position `index` in the slide's stacking order (0 is the back).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -868,6 +914,8 @@
   },
   {
    "id": "arrange.rotateLeft",
+   "title": "Rotate Left 90°",
+   "description": "Rotates shapes 90° counter-clockwise. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -900,6 +948,8 @@
   },
   {
    "id": "arrange.rotateRight",
+   "title": "Rotate Right 90°",
+   "description": "Rotates shapes 90° clockwise. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -932,6 +982,8 @@
   },
   {
    "id": "arrange.sendBackward",
+   "title": "Send Backward",
+   "description": "Sends shapes one step backward in the stacking order. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -964,6 +1016,8 @@
   },
   {
    "id": "arrange.sendToBack",
+   "title": "Send to Back",
+   "description": "Sends shapes to the back of the stacking order. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -996,6 +1050,8 @@
   },
   {
    "id": "arrange.ungroup",
+   "title": "Ungroup",
+   "description": "Ungroups the selected groups into their members. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1028,6 +1084,8 @@
   },
   {
    "id": "artText.insert",
+   "title": "Art text",
+   "description": "Inserts art text in one of the gallery styles on the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1048,6 +1106,8 @@
   },
   {
    "id": "audio.insert",
+   "title": "Audio from File",
+   "description": "Inserts an audio clip from a workspace file or base64 `data` on the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1113,6 +1173,8 @@
   },
   {
    "id": "chart.data",
+   "title": "Edit Data",
+   "description": "Replaces the categories and series values (and any series color, `kind` or waterfall totals given) of chart `id` (else the selected chart).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1163,6 +1225,8 @@
   },
   {
    "id": "chart.insert",
+   "title": "Chart",
+   "description": "Inserts a chart (column, bar, line, pie, waterfall, funnel, treemap, combo, …) with categories and series (each with an optional color, combo `kind` and waterfall totals) on the current slide; format.fontSize, format.color, format.bold and format.fontName on it format its text.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1256,6 +1320,8 @@
   },
   {
    "id": "chart.options",
+   "title": "Chart Elements",
+   "description": "Sets which chart elements show (title, legend position, data labels, gridlines), the colour palette (colorful1–4, monochrome1–13; others are refused), series colours, gap width and overlap of the selected or named chart.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1340,6 +1406,8 @@
   },
   {
    "id": "chart.type",
+   "title": "Change Chart Type",
+   "description": "Changes the chart `id` (else the selected chart) to another chart type, keeping its data; an unknown type is refused.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1373,6 +1441,8 @@
   },
   {
    "id": "command.list",
+   "title": "List Commands",
+   "description": "Lists the kit's commands with labels, parameters and whether they are enabled, filtered by a substring.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1392,6 +1462,8 @@
   },
   {
    "id": "comment.add",
+   "title": "New Comment",
+   "description": "Starts a comment thread with `body` at `anchor` (a shape in `ids`, the slide `page` from 0 as a string, a `point` in points), else on the selected shape or the current slide; answers the thread's id and its first comment's.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1475,6 +1547,8 @@
   },
   {
    "id": "comment.anchor",
+   "title": "Comment Anchor",
+   "description": "Answers the selected text, shapes, or point (`x`, `y`), else the current slide, as a comment anchor of object ids for a host that keeps comment threads.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1492,6 +1566,8 @@
   },
   {
    "id": "comment.delete",
+   "title": "Delete Comment",
+   "description": "Deletes comment `comment` of thread `id`, the whole thread without `comment`, or every thread with `all: true`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1520,6 +1596,8 @@
   },
   {
    "id": "comment.edit",
+   "title": "Edit Comment",
+   "description": "Changes the text of comment `comment` (the thread's first comment or a reply) of thread `id` to `body`; a person who may only comment edits only their own.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1561,6 +1639,8 @@
   },
   {
    "id": "comment.goto",
+   "title": "Go to Comment",
+   "description": "Shows comment thread `id`: goes to its slide and selects its shape, and answers its slide (`page`, from 0).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1581,6 +1661,8 @@
   },
   {
    "id": "comment.list",
+   "title": "Comments",
+   "description": "Lists every comment thread in deck order with its anchor (shape tool id, slide index from 0 as `page`, point, label, shape frame), its resolved state and its comments; `resolved` and `author` filter.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1599,6 +1681,8 @@
   },
   {
    "id": "comment.move",
+   "title": "Move Comment",
+   "description": "Gives comment thread `id` another anchor: another slide (`page`), a shape on it (`ids`) or a point.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1673,6 +1757,8 @@
   },
   {
    "id": "comment.next",
+   "title": "Next Comment",
+   "description": "Shows the next comment thread in deck order after thread `id` (else after the current slide), wrapping; null without threads.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1690,6 +1776,8 @@
   },
   {
    "id": "comment.place",
+   "title": "Place Comment Anchors",
+   "description": "Answers where each comment anchor in `anchors` is now: whether its object is found, its slide, and its shape's frame or point (in points).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1725,6 +1813,8 @@
   },
   {
    "id": "comment.previous",
+   "title": "Previous Comment",
+   "description": "Shows the previous comment thread in deck order before thread `id` (else before the current slide), wrapping; null without threads.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1742,6 +1832,8 @@
   },
   {
    "id": "comment.reply",
+   "title": "Reply",
+   "description": "Adds a reply with `body` to comment thread `id` and answers the new comment's id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1779,6 +1871,8 @@
   },
   {
    "id": "comment.resolve",
+   "title": "Resolve Thread",
+   "description": "Marks comment thread `id` resolved, or open again with `resolved: false`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1803,6 +1897,8 @@
   },
   {
    "id": "drawing.arrange",
+   "title": "Arrange Drawing Objects",
+   "description": "Moves drawing objects to the front, back, forward or backward in the stacking order.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -1844,6 +1940,8 @@
   },
   {
    "id": "drawing.chart",
+   "title": "Change Chart",
+   "description": "Changes a chart drawing object's kind, title, legend, data labels or data.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2035,6 +2133,8 @@
   },
   {
    "id": "drawing.connect",
+   "title": "Connect Drawing Objects",
+   "description": "Draws a connector of a given geometry between drawing objects `from` and `to`, with its `stroke` and `effects` as drawing.format takes them, and answers its id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2104,6 +2204,8 @@
   },
   {
    "id": "drawing.delete",
+   "title": "Delete Drawing Objects",
+   "description": "Deletes the objects in `ids` (on slide `onSlide`, from 1): drawing objects, tables, pictures, media and groups.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2151,6 +2253,8 @@
   },
   {
    "id": "drawing.describe",
+   "title": "Describe Drawing Objects",
+   "description": "Answers the drawing objects (shapes, text boxes, connectors, groups, charts) in KitDrawing form: geometry, frame, fill, stroke, text. Defaults to the selection, else every object on the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2197,6 +2301,8 @@
   },
   {
    "id": "drawing.erase",
+   "title": "Erase Ink",
+   "description": "Deletes the ink strokes a path, or a circle at `x`, `y`, touches.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2215,6 +2321,8 @@
   },
   {
    "id": "drawing.format",
+   "title": "Format Drawing Objects",
+   "description": "Sets fill, stroke or geometry of drawing objects by KitDrawing ids.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2274,6 +2382,8 @@
   },
   {
    "id": "drawing.group",
+   "title": "Group Drawing Objects",
+   "description": "Groups two or more drawing objects on the slide into one group and answers its id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2306,6 +2416,8 @@
   },
   {
    "id": "drawing.ink",
+   "title": "Draw Ink Strokes",
+   "description": "Draws ink strokes (pen, pencil or highlighter) through `points` on the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2341,6 +2453,8 @@
   },
   {
    "id": "drawing.insert",
+   "title": "Insert Drawing Object",
+   "description": "Inserts a KitDrawing object (shape, text box or chart) from geometry, frame, fill, stroke and text on the current slide and answers its id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2458,6 +2572,8 @@
   },
   {
    "id": "drawing.reconnect",
+   "title": "Reconnect Connector",
+   "description": "Moves one end of connector `id` to another object's site or to a point.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2509,6 +2625,8 @@
   },
   {
    "id": "drawing.text",
+   "title": "Set Drawing Object Text",
+   "description": "Sets a drawing object's text (plain or as paragraphs with runs), body properties and warp.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2552,6 +2670,8 @@
   },
   {
    "id": "drawing.transform",
+   "title": "Transform Drawing Objects",
+   "description": "Sets a drawing object's frame, or moves, rotates or flips it, by KitDrawing ids.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2616,6 +2736,8 @@
   },
   {
    "id": "drawing.ungroup",
+   "title": "Ungroup Drawing Objects",
+   "description": "Ungroups the groups in `ids` into their members.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2648,6 +2770,8 @@
   },
   {
    "id": "edit.copy",
+   "title": "Copy",
+   "description": "Copies the selected shapes or slides to the clipboard and answers their plain text.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2665,6 +2789,8 @@
   },
   {
    "id": "edit.cut",
+   "title": "Cut",
+   "description": "Removes the selected shapes (or with `scope: \"slides\"` the selected slides) and puts them on the clipboard.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2718,6 +2844,8 @@
   },
   {
    "id": "edit.delete",
+   "title": "Delete",
+   "description": "Deletes shapes, or the selected slides with `scope: \"slides\"`. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection; with nothing selected it deletes nothing.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2771,6 +2899,8 @@
   },
   {
    "id": "edit.deselectAll",
+   "title": "Deselect",
+   "description": "Clears the selection on the current slide.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -2780,6 +2910,8 @@
   },
   {
    "id": "edit.duplicate",
+   "title": "Duplicate",
+   "description": "Duplicates shapes in place, slightly offset. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2812,6 +2944,8 @@
   },
   {
    "id": "edit.paste",
+   "title": "Paste",
+   "description": "Pastes the clipboard (or `text` as plain text) onto the current slide, or as slides with `scope: \"slides\"`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2832,6 +2966,8 @@
   },
   {
    "id": "edit.pasteText",
+   "title": "Paste and Match Formatting",
+   "description": "Pastes `text` (or the clipboard) taking the destination's formatting instead of the source's.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2842,6 +2978,8 @@
   },
   {
    "id": "edit.redo",
+   "title": "Redo",
+   "description": "Applies again the edit the caller's last undo took back, in the same scope as `edit.undo`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2858,6 +2996,8 @@
   },
   {
    "id": "edit.select",
+   "title": "Select Objects",
+   "description": "Selects the shapes in `ids` (on slide `onSlide`, from 1) for selection-based commands; `add`/`toggle` change the selection instead of replacing it. Answers the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2903,6 +3043,8 @@
   },
   {
    "id": "edit.selectAll",
+   "title": "Select All",
+   "description": "Selects every shape on the current slide and answers their ids.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -2912,6 +3054,8 @@
   },
   {
    "id": "edit.undo",
+   "title": "Undo",
+   "description": "Takes back the caller's last edit (the person's, or the agent's with `scope: \"agent\"`), leaving the other's edits in place.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2928,6 +3072,8 @@
   },
   {
    "id": "field.insertDateTime",
+   "title": "Date & Time",
+   "description": "Inserts the date and time as a field in the text being edited (or the date placeholder), in a `format`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -2941,6 +3087,8 @@
   },
   {
    "id": "field.insertSlideNumber",
+   "title": "Slide Number",
+   "description": "Turns on the slide number placeholder on the current slide, or inserts a slide-number field in the text being edited.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -2950,6 +3098,8 @@
   },
   {
    "id": "file.close",
+   "title": "Close",
+   "description": "Closes the presentation in this session.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -2959,6 +3109,8 @@
   },
   {
    "id": "file.export",
+   "title": "Export",
+   "description": "Exports the slides in `format` (pdf, png, jpg, or txt: the slides' text as an outline) without changing the presentation: to `path`, or without it answers the file as base64 `data` (several pictures as outputs). `pages` (\"1-3,5\", from 1) picks slides; a picture without it is the current slide. A parameter that does not apply to the format is refused.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3058,6 +3210,8 @@
   },
   {
    "id": "file.inspect",
+   "title": "Inspect slide",
+   "description": "Answers the presentation: slides with ids, titles, layouts and shape counts, the current slide and selection, slide size, document properties, theme and fonts. Start here.",
    "params": {
     "additionalProperties": false,
     "description": "{} → slides with titles, layouts, shape counts; selection; size; properties; theme",
@@ -3067,6 +3221,8 @@
   },
   {
    "id": "file.new",
+   "title": "New slide",
+   "description": "Starts a new presentation, from a theme and slide size or blank, replacing the open one in this session.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3096,6 +3252,8 @@
   },
   {
    "id": "file.openBytes",
+   "title": "Open Data",
+   "description": "Opens a presentation from base64 `data` named `name` (.kslide or .pptx) instead of a file path.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3112,6 +3270,8 @@
   },
   {
    "id": "file.print",
+   "title": "Print",
+   "description": "Answers the slides to print as one PDF in base64 `data` for the host's print: `pages` (\"1-3,5\", from 1; else every slide shown), `copies` times over, as slides, notes pages or handouts.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3156,6 +3316,8 @@
   },
   {
    "id": "file.properties",
+   "title": "Properties",
+   "description": "Answers the presentation's facts (slides, hidden slides, slide size, sections, comments, layouts, masters) and its metadata (title, subject, author, keywords, comments, category, company); with `set` it changes those metadata fields in one undoable edit.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3201,6 +3363,8 @@
   },
   {
    "id": "file.recovery.discard",
+   "title": "Discard Recovered slide files",
+   "description": "Deletes the AutoRecover copy `uid` names (the number `file.recovery.list` answers), or every copy when `uid` is left out; a `uid` that names no copy is refused and deletes nothing.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3214,6 +3378,8 @@
   },
   {
    "id": "file.recovery.list",
+   "title": "Recovered slide files",
+   "description": "Lists the AutoRecover copies in the host's recovery folder (uid, path, title, saved time).",
    "params": {
     "additionalProperties": false,
     "description": "{} → [{uid, path, title, saved}]",
@@ -3223,6 +3389,8 @@
   },
   {
    "id": "file.recovery.open",
+   "title": "Open Recovered slide files",
+   "description": "Opens every AutoRecover copy as a recovered presentation.",
    "params": {
     "additionalProperties": false,
     "description": "{} → {opened: [document index]}",
@@ -3232,6 +3400,8 @@
   },
   {
    "id": "file.recovery.save",
+   "title": "Save AutoRecover Information",
+   "description": "Writes an AutoRecover copy of the presentation to the host's recovery folder now.",
    "params": {
     "additionalProperties": false,
     "description": "{} → {written}",
@@ -3241,6 +3411,8 @@
   },
   {
    "id": "file.render",
+   "title": "Render Slide",
+   "description": "Answers one slide as a PNG (base64) with its size in pixels (`pixelWidth`, `pixelHeight`), the agent's preview: `target.slide` (from 1) or `target.slideId`, or `slide` (an index from 0), else the first slide, never the current one; `scale` pixels per point (default 1, at most 16), brought down so the longest side is at most `maxSize` pixels; date fields show 2000-01-01, so the same call answers the same bytes. `edit: true` draws placeholder prompts as the editor does. Without `click` the slide is drawn with every shape shown; `click: n` draws it as the slide show shows it after n clicks of its animations (0: as it comes up, with what starts before any click played), and `clicks` answers how many clicks the slide has.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3288,6 +3460,8 @@
   },
   {
    "id": "file.revert",
+   "title": "Revert",
+   "description": "Throws away unsaved changes and reloads the presentation from its file.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -3297,6 +3471,8 @@
   },
   {
    "id": "file.saveBytes",
+   "title": "Save to Data",
+   "description": "Answers the presentation encoded as kslide or pptx (base64) without writing a file.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3314,6 +3490,8 @@
   },
   {
    "id": "font.embed",
+   "title": "Embed Font",
+   "description": "Embeds a TrueType or OpenType font (or collection) from a workspace file or base64 `data` in the presentation, so its text is drawn with it and a .pptx saved from it carries it; answers the family names it is embedded under (each face's family, name ID 1: the one the deck already uses, else the English one). A font whose licence forbids embedding (OS/2 fsType) is refused; one embedded already changes nothing.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3347,6 +3525,8 @@
   },
   {
    "id": "format.align",
+   "title": "Align",
+   "description": "Sets paragraph alignment (auto, left, center, right, justify; a justified paragraph's last line by `alignLast` and its spread by `justifyBy`) of the selected paragraphs or the shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3406,6 +3586,8 @@
   },
   {
    "id": "format.alignCenter",
+   "title": "Center",
+   "description": "Centers the selected paragraphs, or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3437,6 +3619,8 @@
   },
   {
    "id": "format.alignLeft",
+   "title": "Align Left",
+   "description": "Aligns the selected paragraphs, or shapes in `ids`, left.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3468,6 +3652,8 @@
   },
   {
    "id": "format.alignRight",
+   "title": "Align Right",
+   "description": "Aligns the selected paragraphs, or shapes in `ids`, right.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3499,6 +3685,8 @@
   },
   {
    "id": "format.autofit",
+   "title": "Autofit",
+   "description": "Sets autofit: none, shrink text on overflow, or resize the shape to fit the text, for shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3538,6 +3726,8 @@
   },
   {
    "id": "format.bold",
+   "title": "Bold",
+   "description": "Turns bold on or off (toggles without `on`) for the selected text or the whole text of shapes in `ids` (on slide `onSlide`, from 1).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3572,6 +3762,8 @@
   },
   {
    "id": "format.bullets",
+   "title": "Bullets",
+   "description": "Turns bullets on or off, with a character, color and size, for the selected paragraphs or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3615,6 +3807,8 @@
   },
   {
    "id": "format.caps",
+   "title": "Caps",
+   "description": "Sets small caps or all caps (or none) for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3654,6 +3848,8 @@
   },
   {
    "id": "format.case",
+   "title": "Change Case",
+   "description": "Changes the case (sentence, lower, upper, title, toggle) of the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3695,6 +3891,8 @@
   },
   {
    "id": "format.clear",
+   "title": "Clear All Formatting",
+   "description": "Removes character formatting from the selected text or shapes in `ids`, back to the placeholder's style.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3726,6 +3924,8 @@
   },
   {
    "id": "format.color",
+   "title": "Font Color",
+   "description": "Sets the font color (hex, a theme color such as accent1, or a scheme color with modifiers) of the selected text or the whole text of shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3767,6 +3967,8 @@
   },
   {
    "id": "format.columns",
+   "title": "Columns",
+   "description": "Sets the number of text columns and their spacing in shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3807,6 +4009,8 @@
   },
   {
    "id": "format.decreaseFontSize",
+   "title": "Decrease Font Size",
+   "description": "Decreases the font size one step of the size list for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3838,6 +4042,8 @@
   },
   {
    "id": "format.direction",
+   "title": "Text Direction",
+   "description": "Sets text direction (horizontal, vertical, vertical270, stacked, eastAsianVertical, mongolianVertical) in shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3880,6 +4086,8 @@
   },
   {
    "id": "format.fontName",
+   "title": "Font",
+   "description": "Sets the font family of the selected text or the whole text of shapes in `ids`; the answer says when this machine lacks the font and what draws it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3914,6 +4122,8 @@
   },
   {
    "id": "format.fontSize",
+   "title": "Font Size",
+   "description": "Sets the font size in points of the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3951,6 +4161,8 @@
   },
   {
    "id": "format.highlight",
+   "title": "Text Highlight Color",
+   "description": "Sets or removes the text highlight color of the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -3985,6 +4197,8 @@
   },
   {
    "id": "format.increaseFontSize",
+   "title": "Increase Font Size",
+   "description": "Increases the font size one step of the size list for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4016,6 +4230,8 @@
   },
   {
    "id": "format.indent",
+   "title": "Increase List Level",
+   "description": "Raises the list level of the selected paragraphs or shapes in `ids` by one.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4047,6 +4263,8 @@
   },
   {
    "id": "format.insets",
+   "title": "Text Box Margins",
+   "description": "Sets the text body's insets, the text's distance from the shape's edges in points (`left`, `top`, `right`, `bottom`), for shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4091,6 +4309,8 @@
   },
   {
    "id": "format.italic",
+   "title": "Italic",
+   "description": "Turns italic on or off for the selected text or the whole text of shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4125,6 +4345,8 @@
   },
   {
    "id": "format.justify",
+   "title": "Justify",
+   "description": "Justifies the selected paragraphs, or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4156,6 +4378,8 @@
   },
   {
    "id": "format.lineSpacing",
+   "title": "Line Spacing",
+   "description": "Sets line spacing as a multiple or exact points for the selected paragraphs or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4222,6 +4446,8 @@
   },
   {
    "id": "format.numbering",
+   "title": "Numbering",
+   "description": "Turns numbering on or off, with a scheme and start number, for the selected paragraphs or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4264,6 +4490,8 @@
   },
   {
    "id": "format.outdent",
+   "title": "Decrease List Level",
+   "description": "Lowers the list level of the selected paragraphs or shapes in `ids` by one.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4295,6 +4523,8 @@
   },
   {
    "id": "format.painter",
+   "title": "Format Painter",
+   "description": "Picks up the formatting of shape `id` (else of the text being edited or the selected shape) for `format.painterApply` (`sticky` keeps it for several applies).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4327,6 +4557,8 @@
   },
   {
    "id": "format.painterApply",
+   "title": "Paste Formatting",
+   "description": "Applies the formatting picked up by `format.painter` to the shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4359,6 +4591,8 @@
   },
   {
    "id": "format.paragraph",
+   "title": "Paragraph",
+   "description": "Sets paragraph alignment, indents and spacing before/after for the selected paragraphs or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4468,6 +4702,8 @@
   },
   {
    "id": "format.rtl",
+   "title": "Right-to-Left Text Direction",
+   "description": "Sets right-to-left (or left-to-right) paragraph direction for the selected paragraphs or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4502,6 +4738,8 @@
   },
   {
    "id": "format.spacing",
+   "title": "Character Spacing",
+   "description": "Sets character spacing in points for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4539,6 +4777,8 @@
   },
   {
    "id": "format.state",
+   "title": "Formatting State",
+   "description": "Answers the formatting at the selection: at the top level the values the text has set (`null` when inherited), which format.fontName, format.fontSize, format.bold, format.align and format.paragraph take back as they are; under `effective` the values in effect after inheritance (font, size, bold, italic, alignment, bullets, …), read only, as the ribbon shows them.",
    "params": {
     "additionalProperties": false,
     "description": "{} → {fontFamily, fontSize, bold, italic, underline, strikethrough, superscript, subscript, align, lineSpacing, painter, effective} (the values set at the selection, null when inherited, which format.* take back; effective: the values in effect, read only, with bullets and numbering)",
@@ -4548,6 +4788,8 @@
   },
   {
    "id": "format.strikethrough",
+   "title": "Strikethrough",
+   "description": "Turns single or double strikethrough on or off for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4585,6 +4827,8 @@
   },
   {
    "id": "format.subscript",
+   "title": "Subscript",
+   "description": "Turns subscript on or off for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4619,6 +4863,8 @@
   },
   {
    "id": "format.superscript",
+   "title": "Superscript",
+   "description": "Turns superscript on or off for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4653,6 +4899,8 @@
   },
   {
    "id": "format.textOutline",
+   "title": "Text Outline",
+   "description": "Sets a text outline color and width (or none) for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4689,6 +4937,8 @@
   },
   {
    "id": "format.textShadow",
+   "title": "Text Shadow",
+   "description": "Turns a text shadow on or off for the selected text or shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4723,6 +4973,8 @@
   },
   {
    "id": "format.transform",
+   "title": "Transform",
+   "description": "Applies an art text warp (arch, circle, wave, inflate, …) to shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4758,6 +5010,8 @@
   },
   {
    "id": "format.underline",
+   "title": "Underline",
+   "description": "Turns underline on or off, in a style, for the selected text or the whole text of shapes in `ids`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4811,6 +5065,8 @@
   },
   {
    "id": "format.verticalAlign",
+   "title": "Align Text",
+   "description": "Sets the vertical alignment of text (top, center, bottom) in shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4850,6 +5106,8 @@
   },
   {
    "id": "format.wrap",
+   "title": "Wrap Text in Shape",
+   "description": "Turns text wrapping inside the shape on or off for shapes in `ids` or the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4884,6 +5142,8 @@
   },
   {
    "id": "image.adjust",
+   "title": "Corrections",
+   "description": "Sets picture brightness, contrast, saturation, grayscale, opacity or recolor. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -4947,6 +5207,8 @@
   },
   {
    "id": "image.change",
+   "title": "Change Picture",
+   "description": "Replaces the picture with another file or base64 data, keeping size and position. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5007,6 +5269,8 @@
   },
   {
    "id": "image.crop",
+   "title": "Crop",
+   "description": "Crops pictures by fractions (0..1) of each edge. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5061,6 +5325,8 @@
   },
   {
    "id": "image.insert",
+   "title": "Picture from File",
+   "description": "Inserts a picture from a workspace file or base64 `data` on the current slide, at `frame` or fitted to the slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5125,6 +5391,8 @@
   },
   {
    "id": "image.reset",
+   "title": "Reset Picture",
+   "description": "Removes the crop and corrections from pictures. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5158,6 +5426,8 @@
   },
   {
    "id": "ink.eraser",
+   "title": "Eraser",
+   "description": "Selects the ink eraser in the editor; answers the tool state.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -5167,6 +5437,8 @@
   },
   {
    "id": "ink.highlighter",
+   "title": "Highlighter",
+   "description": "Selects the highlighter ink tool in the editor; answers the tool state.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5193,6 +5465,8 @@
   },
   {
    "id": "ink.pen",
+   "title": "Pen",
+   "description": "Selects the pen ink tool in the editor with a color and width; answers the tool state.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5219,6 +5493,8 @@
   },
   {
    "id": "ink.pencil",
+   "title": "Pencil",
+   "description": "Selects the pencil ink tool in the editor; answers the tool state.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5245,6 +5521,8 @@
   },
   {
    "id": "ink.select",
+   "title": "Select",
+   "description": "Leaves inking in the editor and goes back to selecting; answers the tool state.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -5254,6 +5532,8 @@
   },
   {
    "id": "ink.state",
+   "title": "Draw State",
+   "description": "Answers the editor's current ink tool, color and width.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -5263,6 +5543,8 @@
   },
   {
    "id": "link.insert",
+   "title": "Link",
+   "description": "Adds a link to a URL or to the slide whose id is `slide` (not its place) on the selected text or on the shapes in `ids`; with nothing selected inserts `text` as a link.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5319,6 +5601,8 @@
   },
   {
    "id": "master.deleteLayout",
+   "title": "Delete Layout",
+   "description": "Deletes the layout `layout` names (its id or type); refused while slides use it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5345,6 +5629,8 @@
   },
   {
    "id": "master.insertLayout",
+   "title": "Insert Layout",
+   "description": "Adds a new layout to the current master in slide master view.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5357,6 +5643,8 @@
   },
   {
    "id": "master.insertPlaceholder",
+   "title": "Insert Placeholder",
+   "description": "Inserts a placeholder (content, text, picture, chart, table, media) on the layout `layout` names (its id or type), or without `layout` on the layout being edited in slide master view, and answers its id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5417,6 +5705,8 @@
   },
   {
    "id": "master.renameLayout",
+   "title": "Rename Layout",
+   "description": "Renames the layout `layout` names (its id or type).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5446,6 +5736,8 @@
   },
   {
    "id": "media.gifPlay",
+   "title": "Play/Pause GIF",
+   "description": "Plays or pauses the animated GIF `id` (else the one on the slide) in the editor.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5497,6 +5789,8 @@
   },
   {
    "id": "media.info",
+   "title": "Media Info",
+   "description": "Answers the audio or video `id` (else the one on the slide): name, content type, size, duration and playback options.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5526,6 +5820,8 @@
   },
   {
    "id": "media.options",
+   "title": "Playback",
+   "description": "Sets audio/video playback options (autoplay, loop, rewind, volume, trim, fade). Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5601,6 +5897,8 @@
   },
   {
    "id": "media.pause",
+   "title": "Pause",
+   "description": "Pauses the audio or video `id` (else the one on the slide) in the editor.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5629,6 +5927,8 @@
   },
   {
    "id": "media.play",
+   "title": "Play",
+   "description": "Plays the audio or video `id` (else the one on the slide) in the editor, from `start` milliseconds.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5661,6 +5961,8 @@
   },
   {
    "id": "media.posterFrame",
+   "title": "Poster Frame",
+   "description": "Sets the video's poster frame to the frame at `time` (else the current position).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5693,6 +5995,8 @@
   },
   {
    "id": "media.seek",
+   "title": "Seek",
+   "description": "Moves the playback position of the audio or video `id` to `time` milliseconds.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5725,6 +6029,8 @@
   },
   {
    "id": "media.stop",
+   "title": "Stop",
+   "description": "Stops the audio or video `id` (else the one on the slide) and rewinds it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5753,6 +6059,8 @@
   },
   {
    "id": "media.toggle",
+   "title": "Play/Pause",
+   "description": "Plays or pauses the audio or video `id` (else the one on the slide) in the editor.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5781,6 +6089,8 @@
   },
   {
    "id": "presence.locate",
+   "title": "Locate Objects",
+   "description": "Answers where the objects in `ids` are drawn, as `{id, area: {x, y, width, height}}` in slide points (read only), for showing collaborators' cursors.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5813,6 +6123,8 @@
   },
   {
    "id": "presence.selection",
+   "title": "Selection for Presence",
+   "description": "Answers the selection in the form collaborators' presence shows it (slide and objects).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5828,6 +6140,8 @@
   },
   {
    "id": "section.add",
+   "title": "Add Section",
+   "description": "Adds a section starting at slide `at` (from 0, else the current slide), optionally named.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5844,6 +6158,8 @@
   },
   {
    "id": "section.move",
+   "title": "Move Section",
+   "description": "Moves section `index` with its slides to section position `to`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5861,6 +6177,8 @@
   },
   {
    "id": "section.remove",
+   "title": "Remove Section",
+   "description": "Removes section `index`, keeping its slides unless `slides: true`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5878,6 +6196,8 @@
   },
   {
    "id": "section.removeAll",
+   "title": "Remove All Sections",
+   "description": "Removes every section; the slides stay.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -5887,6 +6207,8 @@
   },
   {
    "id": "section.rename",
+   "title": "Rename Section",
+   "description": "Renames section `index` (from 0).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5903,6 +6225,8 @@
   },
   {
    "id": "shape.adjust",
+   "title": "Adjust Shape",
+   "description": "Sets a preset shape's adjustment handle `index` (corner radius, arrow head size) to `value`. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5944,6 +6268,8 @@
   },
   {
    "id": "shape.altText",
+   "title": "Alt Text",
+   "description": "Sets alternative text, or marks the shapes decorative. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -5981,6 +6307,8 @@
   },
   {
    "id": "shape.change",
+   "title": "Change Shape",
+   "description": "Changes the preset geometry (keeping text, fill and size). Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6017,6 +6345,8 @@
   },
   {
    "id": "shape.connect",
+   "title": "Connect Shapes",
+   "description": "Draws a connector between shapes `from` and `to` (at given connection sites or the closest pair) that follows them when they move.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6092,6 +6422,8 @@
   },
   {
    "id": "shape.delete",
+   "title": "Delete Shapes",
+   "description": "Deletes the shapes in `ids` (on slide `onSlide`, from 1).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6138,6 +6470,8 @@
   },
   {
    "id": "shape.effects",
+   "title": "Shape Effects",
+   "description": "Sets shadow, glow, soft edges, reflection, bevel or 3-D rotation effects. The shadow presets: `outer` is Offset: Bottom Right (black at 40 %, blurred 4 pt, 3 pt down and right; subtle by design), `bottom` is Offset: Bottom, `center` is Offset: Center; give {color, blur, dist, dir} (points, degrees) for a stronger one. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6255,6 +6589,8 @@
   },
   {
    "id": "shape.fill",
+   "title": "Shape Fill",
+   "description": "Sets the fill: a color, none, a gradient, a picture or a pattern. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6366,6 +6702,8 @@
   },
   {
    "id": "shape.flip",
+   "title": "Flip",
+   "description": "Flips horizontally or vertically. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6405,6 +6743,8 @@
   },
   {
    "id": "shape.freeform",
+   "title": "Freeform",
+   "description": "Draws a freeform line or closed filled shape through `points` (slide points), optionally smoothed into curves.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6438,6 +6778,8 @@
   },
   {
    "id": "shape.insert",
+   "title": "Shapes",
+   "description": "Inserts a preset shape (rect, roundRect, ellipse, rightArrow, star5, …; see `shape.presets`) on the current slide at `frame` {x, y, width, height} in points, with optional text and the preset's `adjust` values (as `geometry.adjust` reads them), selects it and answers its id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6498,6 +6840,8 @@
   },
   {
    "id": "shape.inspect",
+   "title": "Inspect Shape",
+   "description": "Answers the full properties of shape `id` (on slide `onSlide`, from 1) with its effective formatting.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6527,6 +6871,8 @@
   },
   {
    "id": "shape.line",
+   "title": "Shape Outline",
+   "description": "Sets the outline: color or none, width in points, dash, caps, joins and arrowheads. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6629,6 +6975,8 @@
   },
   {
    "id": "shape.lock",
+   "title": "Lock",
+   "description": "Locks shapes against moving and editing, or unlocks them. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6665,6 +7013,8 @@
   },
   {
    "id": "shape.merge",
+   "title": "Merge Shapes",
+   "description": "Merges shapes (union, combine, fragment, intersect, subtract) into new shapes; the first shape gives the formatting.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6708,6 +7058,8 @@
   },
   {
    "id": "shape.move",
+   "title": "Move",
+   "description": "Moves shapes by `dx`/`dy` or to `x`/`y` in slide points (a group member too; its group's box follows). Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6769,6 +7121,8 @@
   },
   {
    "id": "shape.presets",
+   "title": "Shape Gallery",
+   "description": "Lists the preset shapes `shape.insert` and `shape.change` take, with label and category.",
    "params": {
     "additionalProperties": false,
     "description": "{} → [{name, label, category}]",
@@ -6778,6 +7132,8 @@
   },
   {
    "id": "shape.quickStyle",
+   "title": "Quick Styles",
+   "description": "Applies a theme quick style (0..41: style row × accent color). Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6815,6 +7171,8 @@
   },
   {
    "id": "shape.rename",
+   "title": "Rename",
+   "description": "Sets the name of shape `id` (else the selected shape), as shown in the selection pane.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6847,6 +7205,8 @@
   },
   {
    "id": "shape.resize",
+   "title": "Size",
+   "description": "Sets the width and/or height in points, optionally keeping the aspect ratio. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6890,6 +7250,8 @@
   },
   {
    "id": "shape.rotate",
+   "title": "Rotation",
+   "description": "Rotates to `rotation` degrees clockwise, or by `by` degrees. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6930,6 +7292,8 @@
   },
   {
    "id": "shape.setDefault",
+   "title": "Set as Default Shape",
+   "description": "Makes the formatting of shape `id` (else the selected shape) the default for new shapes drawn in this session.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -6960,6 +7324,8 @@
   },
   {
    "id": "shape.setFrame",
+   "title": "Position and Size",
+   "description": "Sets position and size exactly: the members of `frame` given ({x, y, width, height, rotation, flipH, flipV} in slide points and degrees, as slide.inspect reads a shape's `frame`, a group member's too). Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7025,6 +7391,8 @@
   },
   {
    "id": "shape.sites",
+   "title": "Connection Sites",
+   "description": "Answers the connection sites of shape `id` as [x, y] slide points, numbered as `shape.connect` takes them.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7054,6 +7422,8 @@
   },
   {
    "id": "shape.visible",
+   "title": "Show/Hide",
+   "description": "Shows or hides shapes on the slide. Applies to the shapes in `ids` (on slide `onSlide`, from 1) or else the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7091,6 +7461,8 @@
   },
   {
    "id": "show.customShow",
+   "title": "Custom Slide Show",
+   "description": "Creates or replaces a custom show named `name` from slide indexes (from 0), or deletes it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7117,6 +7489,8 @@
   },
   {
    "id": "show.fromCurrent",
+   "title": "Play from Current Slide",
+   "description": "Starts the slide show from the current slide.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -7126,6 +7500,8 @@
   },
   {
    "id": "show.fromStart",
+   "title": "Play from Start",
+   "description": "Starts the slide show from the first slide.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -7135,6 +7511,8 @@
   },
   {
    "id": "show.setup",
+   "title": "Set Up Slide Show",
+   "description": "Sets slide show options: presenter or kiosk mode, looping, narration, animations, timings and slide range.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7180,6 +7558,8 @@
   },
   {
    "id": "slide.background",
+   "title": "Format Background",
+   "description": "Sets the background of the current slide to a color, gradient, picture or style, or resets it to the layout's; with `all` it is applied to all (Apply to All): the slide masters and layouts take it and the slides drop their own, so slides added later have it too.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7259,6 +7639,8 @@
   },
   {
    "id": "slide.delete",
+   "title": "Delete Slide",
+   "description": "Deletes slide `index` (from 0, else the current one), or the slides in `ids`. To delete several slides use `ids`: indexes shift after each deletion.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7291,6 +7673,8 @@
   },
   {
    "id": "slide.duplicate",
+   "title": "Duplicate Slide",
+   "description": "Duplicates slide `index` (from 0, else the current one) right after it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7304,6 +7688,8 @@
   },
   {
    "id": "slide.first",
+   "title": "First Slide",
+   "description": "Makes the first slide current and answers its index (0).",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -7313,6 +7699,8 @@
   },
   {
    "id": "slide.fromOutline",
+   "title": "Slides from Outline",
+   "description": "Adds slides from an outline `text`: each top-level line becomes a slide title and indented lines its bullets.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7323,6 +7711,8 @@
   },
   {
    "id": "slide.go",
+   "title": "Go to Slide",
+   "description": "Makes slide `index` (from 0) or slide id `id` the current slide, which selection-based commands act on.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7351,6 +7741,8 @@
   },
   {
    "id": "slide.headerFooter",
+   "title": "Header and Footer",
+   "description": "Turns date, slide number and footer placeholders on or off (and sets their text) on the current or all slides.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7383,6 +7775,8 @@
   },
   {
    "id": "slide.hide",
+   "title": "Hide Slide",
+   "description": "Hides slide `index` (from 0, else the current one) from the slide show, or shows it again with `hidden: false`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7399,6 +7793,8 @@
   },
   {
    "id": "slide.hideBackgroundGraphics",
+   "title": "Hide Background Graphics",
+   "description": "Hides or shows the master's background graphics on slide `index` (from 0, else the current slide); without `hide` it toggles.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7415,6 +7811,8 @@
   },
   {
    "id": "slide.inspect",
+   "title": "Inspect Slide",
+   "description": "Answers one slide (`index` from 0, else the current one): its shapes with ids, kinds, boxes, text and fills (a group's children with their boxes on the slide), plus animations, transition, notes and comments. An agent's read leaves the current slide and the selection as they were: name the slide in later calls (`onSlide`, or the run's `target` or a step's `at.part`).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7433,6 +7831,8 @@
   },
   {
    "id": "slide.last",
+   "title": "Last Slide",
+   "description": "Makes the last slide current and answers its index.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -7442,6 +7842,8 @@
   },
   {
    "id": "slide.layout",
+   "title": "Layout",
+   "description": "Applies a layout (its id or its type, such as titleAndContent) to slide `index` or the current one, keeping placeholder content.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7550,6 +7952,8 @@
   },
   {
    "id": "slide.move",
+   "title": "Move Slide",
+   "description": "Moves slide `from` (from 0, else the current one) to position `to`, or the slides in `ids` together: they keep their deck order and start at position `to` of the slides that stay.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7585,6 +7989,8 @@
   },
   {
    "id": "slide.new",
+   "title": "New Slide",
+   "description": "Adds a slide after the current one with a layout (its id, or its type such as title, titleAndContent, sectionHeader) and makes it current.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7702,6 +8108,8 @@
   },
   {
    "id": "slide.next",
+   "title": "Next Slide",
+   "description": "Makes the next slide current and answers its index.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -7711,6 +8119,8 @@
   },
   {
    "id": "slide.notes",
+   "title": "Notes",
+   "description": "Sets the speaker notes of slide `index` (from 0, else the current one) to `text`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7725,6 +8135,8 @@
   },
   {
    "id": "slide.previous",
+   "title": "Previous Slide",
+   "description": "Makes the previous slide current and answers its index.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -7734,6 +8146,8 @@
   },
   {
    "id": "slide.rename",
+   "title": "Rename Slide",
+   "description": "Sets the name of slide `index` (from 0, else the current one).",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7750,6 +8164,8 @@
   },
   {
    "id": "slide.reset",
+   "title": "Reset",
+   "description": "Resets the slide's placeholders to their layout's position, size and formatting.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7763,6 +8179,8 @@
   },
   {
    "id": "slide.selectSlides",
+   "title": "Select Slides",
+   "description": "Selects slides by id or index (from 0) in the slide panel, for slide-scope commands such as `edit.cut {scope: \"slides\"}`. Answers the selection.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7800,6 +8218,8 @@
   },
   {
    "id": "slide.size",
+   "title": "Slide Size",
+   "description": "Sets the slide size by preset or width/height in points, scaling content to maximize or ensure fit.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7848,6 +8268,8 @@
   },
   {
    "id": "smartGraphic.insert",
+   "title": "Smart graphics",
+   "description": "Inserts a smart graphic (list, process, cycle with arrows, hierarchy with connecting lines, pyramid, matrix) built from `items` in `frame` (else the lower slide) on the current slide, as a group: shape.fill, shape.line, shape.effects and format.* on the group format all its shapes.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7902,6 +8324,8 @@
   },
   {
    "id": "spelling.check",
+   "title": "Spelling",
+   "description": "Lists the words not in the built-in word list, by slide and shape.",
    "params": {
     "additionalProperties": false,
     "description": "{} → [{slide, shape, word}] (words not in the built-in list)",
@@ -7911,6 +8335,8 @@
   },
   {
    "id": "symbol.insert",
+   "title": "Symbol",
+   "description": "Inserts `text` (special characters) at the text insertion point.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7924,6 +8350,8 @@
   },
   {
    "id": "table.border",
+   "title": "Borders",
+   "description": "Sets borders on edges (all, outside, inside, top, …) of the selected or given cells of a table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -7990,6 +8418,8 @@
   },
   {
    "id": "table.cellFill",
+   "title": "Shading",
+   "description": "Sets the shading color (or none) of the given, selected or all cells of a table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8035,6 +8465,8 @@
   },
   {
    "id": "table.cellFormat",
+   "title": "Cell Formatting",
+   "description": "Sets the vertical alignment (`verticalAlign`), the text insets (`insets`) and the borders of the selected (or given) cells of a table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8102,6 +8534,8 @@
   },
   {
    "id": "table.clearCells",
+   "title": "Clear Cells",
+   "description": "Clears the text of the given (else selected) cells of a table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8140,6 +8574,8 @@
   },
   {
    "id": "table.columnWidth",
+   "title": "Width",
+   "description": "Sets the width in points of column `column` (from 0) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8177,6 +8613,8 @@
   },
   {
    "id": "table.deleteColumn",
+   "title": "Delete Columns",
+   "description": "Deletes column `column` (from 0, else the selected columns) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8208,6 +8646,8 @@
   },
   {
    "id": "table.deleteRow",
+   "title": "Delete Rows",
+   "description": "Deletes row `row` (from 0, else the selected rows) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8239,6 +8679,8 @@
   },
   {
    "id": "table.distributeColumns",
+   "title": "Distribute Columns",
+   "description": "Makes the table's columns the same width.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8267,6 +8709,8 @@
   },
   {
    "id": "table.distributeRows",
+   "title": "Distribute Rows",
+   "description": "Makes the table's rows the same height.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8295,6 +8739,8 @@
   },
   {
    "id": "table.insert",
+   "title": "Table",
+   "description": "Inserts a table of `rows` × `columns` (left out: the size of `data`) on the current slide, at `frame` or centered, its cells filled from `data` row by row.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8353,6 +8799,8 @@
   },
   {
    "id": "table.insertColumnLeft",
+   "title": "Insert Left",
+   "description": "Inserts a column left of column `column` (from 0, else the selected column) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8385,6 +8833,8 @@
   },
   {
    "id": "table.insertColumnRight",
+   "title": "Insert Right",
+   "description": "Inserts a column right of column `column` (from 0, else the selected column) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8417,6 +8867,8 @@
   },
   {
    "id": "table.insertRowAbove",
+   "title": "Insert Above",
+   "description": "Inserts a row above row `row` (from 0, else the selected row) of the table `id` or the selected table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8449,6 +8901,8 @@
   },
   {
    "id": "table.insertRowBelow",
+   "title": "Insert Below",
+   "description": "Inserts a row below row `row` (from 0, else the selected row) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8481,6 +8935,8 @@
   },
   {
    "id": "table.merge",
+   "title": "Merge Cells",
+   "description": "Merges the cells from [row, col] `from` to `to` (from 0) into one cell.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8523,6 +8979,8 @@
   },
   {
    "id": "table.options",
+   "title": "Table Style Options",
+   "description": "Turns table style options on or off: header row, total row, banded rows, first/last column, banded columns.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8569,6 +9027,8 @@
   },
   {
    "id": "table.rowHeight",
+   "title": "Height",
+   "description": "Sets the height in points of row `row` (from 0) of the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8606,6 +9066,8 @@
   },
   {
    "id": "table.selectCells",
+   "title": "Select Cells",
+   "description": "Selects table cells from [row, col] `from` to `to` (from 0) for cell commands.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8648,6 +9110,8 @@
   },
   {
    "id": "table.split",
+   "title": "Split Cells",
+   "description": "Splits a merged cell at [row, col] back into its cells.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8683,6 +9147,8 @@
   },
   {
    "id": "table.state",
+   "title": "Inspect Table Selection",
+   "description": "Answers the selected or named table's selected cells, rows, columns and style options, or null when no table is selected.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8711,6 +9177,8 @@
   },
   {
    "id": "table.style",
+   "title": "Table Styles",
+   "description": "Applies a table style (medium2Accent1, light1Accent2, grid, none, …) to the table.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8743,6 +9211,8 @@
   },
   {
    "id": "text.delete",
+   "title": "Delete Text",
+   "description": "Deletes a character or word backward or forward from the insertion point of the text being edited.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8763,6 +9233,8 @@
   },
   {
    "id": "text.edit",
+   "title": "Edit Text",
+   "description": "Starts editing the text of shape `id` (or a table cell, or the notes) with the insertion point at a paragraph and character, for the `text.*` typing commands.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8815,6 +9287,8 @@
   },
   {
    "id": "text.exit",
+   "title": "Stop Editing Text",
+   "description": "Stops editing text and selects the shape that was edited.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -8824,6 +9298,8 @@
   },
   {
    "id": "text.get",
+   "title": "Get Text",
+   "description": "Answers the text of shape `id` (else the selected shape) as plain text and as paragraphs with runs.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8853,6 +9329,8 @@
   },
   {
    "id": "text.insert",
+   "title": "Type Text",
+   "description": "Types `text` at the insertion point of the text being edited (`\\n` starts a paragraph). Needs `text.edit` first; to replace a shape's whole text use `text.set`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8863,6 +9341,8 @@
   },
   {
    "id": "text.move",
+   "title": "Move Insertion Point",
+   "description": "Moves the insertion point of the text being edited (left, right, word, line, paragraph, start, end), extending the selection with `extend`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8892,6 +9372,8 @@
   },
   {
    "id": "text.select",
+   "title": "Select Text",
+   "description": "Selects text from `anchor` to `caret` ([paragraph, character]) in the text being edited.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8915,6 +9397,8 @@
   },
   {
    "id": "text.selectAll",
+   "title": "Select All Text",
+   "description": "Selects all the text of the shape being edited.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -8924,6 +9408,8 @@
   },
   {
    "id": "text.selectParagraph",
+   "title": "Select Paragraph",
+   "description": "Selects the paragraph at the insertion point (or at `at`) in the text being edited.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8940,6 +9426,8 @@
   },
   {
    "id": "text.selectWord",
+   "title": "Select Word",
+   "description": "Selects the word at the insertion point (or at `at`) in the text being edited.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8956,6 +9444,8 @@
   },
   {
    "id": "text.set",
+   "title": "Set Text",
+   "description": "Replaces all the text of shape `id` (or a table cell) with `text`, keeping the first run's formatting. The way to write a shape's text without `text.edit`.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -8993,6 +9483,8 @@
   },
   {
    "id": "textBox.insert",
+   "title": "Text Box",
+   "description": "Inserts a text box at `frame` {x, y, width, height} in points on the current slide with optional `text`, selects it and answers its id.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9033,6 +9525,8 @@
   },
   {
    "id": "theme.colors",
+   "title": "Colors",
+   "description": "Applies a color scheme by name, or sets theme colors (dark1, light1, dark2, light2, accent1…accent6, hyperlink, followedHyperlink), each a colour object ({\"rgb\": \"#RRGGBB\"}, a system, preset, CMYK, Lab or spot colour, with its alpha and mods; not a theme slot), and answers the theme's scheme as {name, colors}, each slot the colour object it stores; with no parameters it only reads it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9056,6 +9550,8 @@
   },
   {
    "id": "theme.fonts",
+   "title": "Fonts",
+   "description": "Applies a font scheme by name, or sets the major (heading) and minor (body) fonts; the answer says when a font is missing.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9075,6 +9571,8 @@
   },
   {
    "id": "theme.list",
+   "title": "Theme Gallery",
+   "description": "Lists the themes, color schemes and font schemes the design commands take.",
    "params": {
     "additionalProperties": false,
     "description": "{} → themes, colour schemes and font schemes",
@@ -9084,6 +9582,8 @@
   },
   {
    "id": "theme.set",
+   "title": "Themes",
+   "description": "Applies a theme by name (see `theme.list`) to the whole presentation.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9096,6 +9596,8 @@
   },
   {
    "id": "transition.applyAll",
+   "title": "Apply To All",
+   "description": "Applies the transition and timing of slide `index` (from 0, else the current slide) to every slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9108,6 +9610,8 @@
   },
   {
    "id": "transition.list",
+   "title": "Transition Gallery",
+   "description": "Lists the transitions `transition.set` takes, with category, default duration and effect options.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9123,6 +9627,8 @@
   },
   {
    "id": "transition.options",
+   "title": "Effect Options",
+   "description": "Sets the transition's effect option (such as the direction) on slide `index` or the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9140,6 +9646,8 @@
   },
   {
    "id": "transition.set",
+   "title": "Transition",
+   "description": "Sets the transition into slide `index` (from 0, else the current slide): none, morph, fade, push, wipe, …",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9167,6 +9675,8 @@
   },
   {
    "id": "transition.timing",
+   "title": "Timing",
+   "description": "Sets transition duration, advance on click and automatic advance after a time on slide `index` or the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9202,6 +9712,8 @@
   },
   {
    "id": "video.insert",
+   "title": "Video from File",
+   "description": "Inserts a video from a workspace file or base64 `data` on the current slide.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9263,6 +9775,8 @@
   },
   {
    "id": "view.closeMaster",
+   "title": "Close Master View",
+   "description": "Leaves slide master view and goes back to the slides.",
    "params": {
     "additionalProperties": false,
     "description": "{}",
@@ -9272,6 +9786,8 @@
   },
   {
    "id": "view.comments",
+   "title": "Comments",
+   "description": "Shows or hides the comments (`value`, else the other way) in this session and answers whether they are shown.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9286,6 +9802,8 @@
   },
   {
    "id": "view.slideMaster",
+   "title": "Slide Master",
+   "description": "Opens slide master view on a master or layout, so edits apply to it.",
    "params": {
     "additionalProperties": false,
     "properties": {
@@ -9319,6 +9837,8 @@
   },
   {
    "id": "window.next",
+   "title": "Next Window",
+   "description": "Switches the editor to the next open presentation window (or window `index`).",
    "params": {
     "additionalProperties": false,
     "properties": {

@@ -245,8 +245,8 @@ fn referenced(schema: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-/// `names` and every type they reference, each as JSON Schema with its example: an answer's
-/// `types` with `detail`.
+/// `names` and every type they reference, each as JSON Schema with its example: what
+/// `<prefix>_query {describe: "<type>"}` answers for a type, never a commands answer.
 pub(crate) fn closure(names: &BTreeSet<String>) -> Map<String, Value> {
     let mut done: BTreeMap<String, Value> = BTreeMap::new();
     let mut next: Vec<String> = names.iter().cloned().collect();
@@ -263,21 +263,172 @@ pub(crate) fn closure(names: &BTreeSet<String>) -> Map<String, Value> {
     done.into_iter().collect()
 }
 
-/// `names` as a one-line listing: each type's description and example: an answer's `types`
-/// without `detail`.
-pub(crate) fn brief(names: &BTreeSet<String>) -> Map<String, Value> {
+/// The most members a compact line shows of one object; the rest are counted.
+const SHOWN_MEMBERS: usize = 6;
+/// The most words a compact line shows of one word list.
+const SHOWN_WORDS: usize = 10;
+
+/// The variants of type `name` a commands answer shows: those the kit declares it takes
+/// (`agent.values`), else those its canonical example uses; `None` shows them all.
+fn shown_variants(name: &str, declared: Option<&[&str]>) -> Option<Vec<String>> {
+    if let Some(declared) = declared {
+        return Some(declared.iter().map(|variant| (*variant).to_owned()).collect());
+    }
+    let example = example(name)?;
+    let def = DEFINITIONS.get(name)?;
+    let variants = def["variants"].as_object()?;
+    let shown: Vec<String> = match def["tag"].as_str() {
+        Some(tag) => example[tag].as_str().map(|word| vec![word.to_owned()]).unwrap_or_default(),
+        None => variants.keys().filter(|variant| example.get(variant.as_str()).is_some()).cloned().collect(),
+    };
+    (!shown.is_empty()).then_some(shown)
+}
+
+/// A definition in one line of notation: members `{a: T, b?: T}`, words `a|b`, lists `T[]`,
+/// another type by its name (never expanded), and of a type's variants those `shown`, the rest
+/// counted (`… and 9 more: describe kdm.Color`).
+fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more_of: &str) -> String {
+    let Some(given) = def.as_object() else { return "any".to_owned() };
+    let structured = given.contains_key("members") || given.contains_key("variants") || given.contains_key("oneOf");
+    if let Some(name) = given.get("type").and_then(Value::as_str).filter(|_| !structured) {
+        return name.to_owned();
+    }
+    if let Some(words) = given.get("values").and_then(Value::as_array) {
+        let listed: Vec<String> = words.iter().take(SHOWN_WORDS).map(|word| word.as_str().map_or_else(|| word.to_string(), str::to_owned)).collect();
+        let more = if words.len() > SHOWN_WORDS { format!("|… ({} words)", words.len()) } else { String::new() };
+        return format!("{}{more}", listed.join("|"));
+    }
+    if let Some(constant) = given.get("const") {
+        return constant.to_string();
+    }
+    if given.get("format").and_then(Value::as_str) == Some("rgb") {
+        return "\"#RRGGBB\"".to_owned();
+    }
+    if let Some(items) = given.get("items") {
+        return format!("{}[]", notation(items, None, None, more_of));
+    }
+    if let Some(tuple) = given.get("tuple").and_then(Value::as_array) {
+        let items: Vec<String> = tuple.iter().map(|item| notation(item, None, None, more_of)).collect();
+        if items.windows(2).all(|pair| pair[0] == pair[1])
+            && let Some(item) = items.first()
+        {
+            return format!("[{item} ×{}]", items.len());
+        }
+        return format!("[{}]", items.join(", "));
+    }
+    if let Some(branches) = given.get("oneOf").and_then(Value::as_array) {
+        return branches.iter().map(|branch| notation(branch, None, None, more_of)).collect::<Vec<_>>().join(" | ");
+    }
+    let members = |members: Option<&Map<String, Value>>, example: Option<&Value>| -> String {
+        let Some(members) = members else { return String::new() };
+        let mut names: Vec<&String> = members.keys().filter(|key| *key != "*").collect();
+        // The members the example writes first, then the required, then the rest.
+        let rank = |key: &String| {
+            let member = &members[key.as_str()];
+            if example.is_some_and(|example| example.get(key.as_str()).is_some()) {
+                0
+            } else if member.get("optional") != Some(&Value::Bool(true)) && member.get("default").is_none() {
+                1
+            } else {
+                2
+            }
+        };
+        names.sort_by_key(|key| rank(key));
+        let total = names.len();
+        // With an example, the members it writes and the required ones; else the first few.
+        let shown =
+            if example.is_some() && total > 3 { names.iter().filter(|key| rank(key) < 2).count().clamp(1, SHOWN_MEMBERS) } else { SHOWN_MEMBERS };
+        let mut parts: Vec<String> = names
+            .into_iter()
+            .take(shown)
+            .map(|key| {
+                let member = &members[key.as_str()];
+                let optional = member.get("optional") == Some(&Value::Bool(true)) || member.get("default").is_some();
+                format!("{key}{}: {}", if optional { "?" } else { "" }, notation(member, None, None, more_of))
+            })
+            .collect();
+        if total > shown {
+            parts.push(format!("… {} more", total - shown));
+        }
+        if let Some(any) = members.get("*") {
+            parts.push(format!("<name>: {}", notation(any, None, None, more_of)));
+        }
+        format!("{{{}}}", parts.join(", "))
+    };
+    let mut line = String::new();
+    if let Some(name) = given.get("type").and_then(Value::as_str) {
+        line.push_str(&format!("{name} & "));
+    }
+    let own = members(given.get("members").and_then(Value::as_object), example);
+    if let Some(variants) = given.get("variants").and_then(Value::as_object) {
+        let named: Vec<&String> = variants.keys().filter(|variant| *variant != "*").collect();
+        let picked: Vec<&String> = named.iter().copied().filter(|variant| shown.is_none_or(|shown| shown.contains(*variant))).collect();
+        let hidden = named.len() - picked.len();
+        let tail = if hidden > 0 { format!(" … and {hidden} more: describe `{more_of}`") } else { String::new() };
+        match given.get("tag").and_then(Value::as_str) {
+            Some(tag) => {
+                let words: Vec<&str> = picked.iter().map(|word| word.as_str()).collect();
+                let mut extra = Vec::new();
+                for word in &picked {
+                    if let Some(members) = variants[word.as_str()]["members"].as_object() {
+                        extra.push(format!("{word}: {}", members_line(members, more_of)));
+                    }
+                }
+                let with = if extra.is_empty() { String::new() } else { format!(" ({})", extra.join("; ")) };
+                if !own.is_empty() {
+                    line.push_str(&own);
+                    line.push_str(" with ");
+                }
+                line.push_str(&format!("{{{tag}: {}}}{with}{tail}", words.join("|")));
+            }
+            None => {
+                let branches: Vec<String> =
+                    picked.iter().map(|variant| members(variants[variant.as_str()]["members"].as_object(), example)).collect();
+                if !own.is_empty() {
+                    line.push_str(&own);
+                    line.push_str(" with one of ");
+                }
+                line.push_str(&branches.join(" | "));
+                line.push_str(&tail);
+            }
+        }
+        return line;
+    }
+    if !own.is_empty() {
+        line.push_str(&own);
+        return line;
+    }
+    let mut kind = match given.get("kind").and_then(Value::as_str) {
+        Some(kind) => kind.to_owned(),
+        None => "any".to_owned(),
+    };
+    match (given.get("minimum"), given.get("maximum")) {
+        (Some(minimum), Some(maximum)) if maximum.as_f64().is_some_and(|maximum| maximum < 1e9) => kind.push_str(&format!(" {minimum}–{maximum}")),
+        _ => {}
+    }
+    if let Some(unit) = given.get("unit").and_then(Value::as_str).filter(|unit| *unit != "ratio") {
+        kind.push_str(&format!(" ({unit})"));
+    }
+    kind
+}
+
+fn members_line(members: &Map<String, Value>, more_of: &str) -> String {
+    notation(&json!({ "members": members }), None, None, more_of)
+}
+
+/// `names` as an answer of `<prefix>_commands` lists them: each in one line of notation (`is`)
+/// with its canonical example, the types it names not expanded. `declared` gives the variants
+/// the kit says it takes of a type (`agent.values`).
+pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Option<&'static [&'static str]>) -> Map<String, Value> {
     names
         .iter()
         .filter_map(|name| {
             let def = DEFINITIONS.get(name)?;
-            let mut entry = json!({ "description": def["description"].as_str().unwrap_or_default() });
-            if let Some(example) = example(name) {
+            let shown = shown_variants(name, declared(name));
+            let example = example(name);
+            let mut entry = json!({ "is": notation(def, shown.as_deref(), example.as_ref(), name) });
+            if let Some(example) = example {
                 entry["example"] = example;
-            }
-            // A type that is a word (`office.Chart.Kind`): its words.
-            let words = def.get("values").or_else(|| def["oneOf"].as_array()?.iter().find_map(|branch| branch.get("values")));
-            if let Some(words) = words {
-                entry["words"] = words.clone();
             }
             Some((name.clone(), entry))
         })
@@ -346,13 +497,26 @@ fn type_property(property: &mut Value, name: &str, ty: Option<&str>) {
     let description = property.get("description").cloned();
     if untyped(property) {
         let typed = if name == "text" {
-            json!({ "anyOf": [{ "type": "string", "description": "Plain text, one paragraph per line." }, reference(ty)] })
+            json!({ "anyOf": [reference(ty), { "type": "string", "description": "plain text only" }] })
         } else if matches!(ty, "office.Paragraph" | "office.Paragraph.Run" | "office.Chart.Series") {
             json!({ "type": "array", "items": reference(ty) })
         } else {
             reference(ty)
         };
         *property = typed;
+        if let Some(description) = description {
+            property["description"] = description;
+        }
+        return;
+    }
+    // An object of the type's members only, none of them narrowed to words of the kit's own: the
+    // type itself, which says each member's form once (the kit's description stays beside it).
+    let members = members_of(ty);
+    if let Some(properties) = property.get("properties").and_then(Value::as_object)
+        && !properties.is_empty()
+        && properties.iter().all(|(key, schema)| members.contains_key(key) && schema.get("enum").is_none() && schema.get("properties").is_none())
+    {
+        *property = reference(ty);
         if let Some(description) = description {
             property["description"] = description;
         }
@@ -383,10 +547,16 @@ fn type_members(object: &mut Value, ty: &str) {
             continue;
         };
         if untyped(property) {
+            // The kit's words for its member, if any; the type's own are in its schema.
             let description = property.get("description").cloned();
             *property = json_schema(member);
-            if let Some(description) = description {
-                property["description"] = description;
+            match description {
+                Some(description) => property["description"] = description,
+                None => {
+                    if let Some(fields) = property.as_object_mut() {
+                        fields.remove("description");
+                    }
+                }
             }
         } else {
             let inner = member["type"].as_str().or_else(|| member["items"]["type"].as_str()).map(str::to_owned);
@@ -449,7 +619,7 @@ mod tests {
             "geometry": { "type": "object", "properties": { "preset": { "type": "string" }, "adjust": {} } },
             "frame": { "type": "object", "properties": { "x": { "type": "number" } } },
             "chart": { "type": "object", "description": "{kind?, legend?}; left out: none; left out: none", "properties": {
-                "kind": {}, "legend": {}, "dataLabels": {}, "title": { "type": "string" },
+                "kind": {}, "legend": {}, "dataLabels": {}, "title": { "type": "string" }, "valueAxis": { "type": "object" },
                 "series": { "type": "array", "items": { "type": "object", "properties": { "color": {}, "name": { "type": "string" }, "values": {} } } }
             } },
             "kind": { "type": "string", "enum": ["shape", "textBox", "chart"] }
@@ -465,20 +635,26 @@ mod tests {
         let properties = &schema["properties"];
         assert_eq!(properties["fill"], json!({ "$ref": "#/types/office.Fill" }));
         assert_eq!(properties["stroke"], json!({ "$ref": "#/types/office.Line" }));
-        assert_eq!(properties["text"]["anyOf"][1], json!({ "$ref": "#/types/office.TextBody" }));
+        assert_eq!(properties["text"]["anyOf"][0], json!({ "$ref": "#/types/office.TextBody" }), "the form drawing.describe reads back first");
+        assert_eq!(properties["text"]["anyOf"][1]["description"], "plain text only");
         assert_eq!(properties["text"]["description"], "string | {paragraphs, verticalAlign?} (the text object drawing.describe reads)");
         assert_eq!(properties["effects"]["description"], "{shadow?, glow?} (as drawing.describe reads them)");
         assert_eq!(properties["chart"]["description"], "{kind?, legend?}; left out: none");
-        assert_eq!(properties["effects"]["properties"]["shadow"]["$ref"], "#/types/office.Shadow");
-        assert!(properties["geometry"]["properties"]["adjust"]["additionalProperties"]["type"] == "number", "{}", properties["geometry"]);
-        assert_eq!(properties["frame"], json!({ "type": "object", "properties": { "x": { "type": "number" } } }), "a typed parameter stays");
+        assert_eq!(properties["effects"]["$ref"], "#/types/office.Effects", "an object of the type's members only is the type");
+        assert_eq!(properties["geometry"]["$ref"], "#/types/office.Geom", "{}", properties["geometry"]);
+        assert_eq!(properties["frame"]["$ref"], "#/types/office.Xfrm", "an object of the type's members is the type");
+        assert_eq!(
+            properties["kind"],
+            json!({ "type": "string", "enum": ["shape", "textBox", "chart"] }),
+            "a typed parameter of no shared type stays"
+        );
         let chart = &properties["chart"]["properties"];
         assert_eq!(chart["kind"]["$ref"], "#/types/office.Chart.Kind", "{}", chart["kind"]);
         assert_eq!(chart["legend"]["enum"], json!(["top", "bottom", "left", "right", "topRight"]));
         assert_eq!(chart["dataLabels"]["type"], "boolean");
         assert_eq!(chart["series"]["items"]["properties"]["color"]["$ref"], "#/types/kdm.Color");
         assert_eq!(properties["warp"], json!({}), "a name of no shared type stays as the kit gives it");
-        for name in ["office.Fill", "office.Line", "office.TextBody", "office.Shadow", "kdm.Color"] {
+        for name in ["office.Fill", "office.Line", "office.TextBody", "office.Effects", "kdm.Color"] {
             assert!(used.contains(name), "{name}: {used:?}");
         }
 
@@ -501,9 +677,12 @@ mod tests {
         color["$ref"] = json!("#/types/office.Fill");
         let validator = jsonschema::validator_for(&color).unwrap_or_else(|error| panic!("{error}"));
         assert!(!validator.is_valid(&json!("#1E3A8A")) && !validator.is_valid(&json!({ "color": "#1E3A8A" })), "one way to write a colour");
-        assert!(brief(&used)["office.Fill"]["example"].is_object());
-        let kinds = brief(&BTreeSet::from(["office.Chart.Kind".to_owned()]));
-        assert!(kinds["office.Chart.Kind"]["words"].to_string().contains("stackedColumn"), "{kinds:?}");
+        let none = |_: &str| None;
+        let lines = compact(&used, &none);
+        assert!(lines["office.Fill"]["example"].is_object());
+        assert!(lines.values().all(|line| line["is"].is_string()), "one line of notation each: {lines:?}");
+        let kinds = compact(&BTreeSet::from(["office.Chart.Kind".to_owned()]), &none);
+        assert!(kinds["office.Chart.Kind"]["is"].as_str().is_some_and(|line| line.contains("stackedColumn")), "{kinds:?}");
     }
 
     /// The untyped schemas (`{}`, or one with only a description) at the parameters a shared type

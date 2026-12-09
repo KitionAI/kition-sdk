@@ -109,6 +109,10 @@ pub struct KitAgent {
     /// How `<prefix>_export` writes the document to a new file (KHP A41, `agent.export`); `None`
     /// when the agent cannot export through the kit.
     pub export: Option<KitExport>,
+    /// The variants of shared value types the kit's commands take and its files keep
+    /// (`agent.values`, for example `{"kdm.Color": ["rgb", "theme"]}`): what `<prefix>_commands`
+    /// shows of each type; a type the kit names none of shows its canonical example's.
+    pub values: &'static [(&'static str, &'static [&'static str])],
 }
 
 /// How `<prefix>_export` writes a new file through the kit's engine (`kit.json` `agent.export`).
@@ -297,6 +301,21 @@ impl KitDefinition {
             }
             None => None,
         };
+        let values = match agent.get("values") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Object(types)) => {
+                let mut values = Vec::new();
+                for (name, variants) in types {
+                    let Some(variants) = variants.as_array().filter(|variants| !variants.is_empty() && variants.iter().all(Value::is_string)) else {
+                        return Err(format!("{id}: `agent.values.{name}` lists the variants the kit takes of that type (`[\"rgb\", \"theme\"]`)"));
+                    };
+                    let variants: Vec<&'static str> = variants.iter().filter_map(Value::as_str).map(|variant| leak(variant.to_owned())).collect();
+                    values.push((leak(name.clone()), leak_all(variants)));
+                }
+                values
+            }
+            Some(_) => return Err(format!("{id}: `agent.values` maps a shared value type to the variants the kit takes of it")),
+        };
         let definition = Self {
             id: leak(id),
             name: leak(name),
@@ -330,6 +349,7 @@ impl KitDefinition {
                 render: render.map(leak),
                 parts,
                 export,
+                values: leak_all(values),
             },
         };
         Ok(Box::leak(Box::new(definition)))
