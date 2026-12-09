@@ -975,6 +975,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
                     .map_err(|error| KitToolError::from(error).context("the batch was applied but saving failed: "))?;
             }
             answer["saved"] = Value::Bool(save && writes && !view.dirty);
+            if !save && view.dirty {
+                answer["note"] = json!(super::UNSAVED_NOTE);
+            }
             answer["document"] = json!({ "path": view.path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
             if let Some(receipt) = receipt {
                 super::receipts::add(

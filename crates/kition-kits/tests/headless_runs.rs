@@ -187,6 +187,8 @@ async fn atomic_a_failing_run_keeps_the_unsaved_edits_of_earlier_runs_and_drops_
     let path = "a.unsaved";
     let kept = f.ok("unsaved_run", json!({ "path": path, "steps": [append(" kept")], "save": false })).await;
     assert_eq!(kept["saved"], false, "{kept}");
+    let note = kept["note"].as_str().unwrap_or_default();
+    assert!(note.contains("the next call that saves") && note.contains("edit.undo"), "the answer says the edit stays and is saved later: {kept}");
     assert_eq!(f.read(path), "hello", "an unsaved run does not write the file");
     let before = f.ok("unsaved_inspect", json!({ "path": path })).await;
     assert_eq!(before["details"]["text"], "hello kept", "{before}");

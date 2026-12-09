@@ -3885,6 +3885,9 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     }
     let saved = if save { "saved" } else { "not saved" };
     let mut answer = json!({ "completed": done, "saved": save, "document": document_summary_json(&view) });
+    if !save && view.dirty {
+        answer["note"] = json!(UNSAVED_NOTE);
+    }
     receipts::add(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, receipt, wanted, &mut answer).await;
     let mut summary = format!("Ran {} commands on `{path}` ({saved}): {}{unrestored}{}", done.len(), view.summary, receipts::summary(&answer));
     // The after-picture: the kit's render command draws the run's `view` (the whole document
@@ -4221,6 +4224,10 @@ fn lean_params(params: &Value) -> Value {
     }
     schema
 }
+
+/// What a call with `save: false` that left edits in the open document says: they are not lost,
+/// and they are not kept out of the file either.
+pub(crate) const UNSAVED_NOTE: &str = "Not saved: the changes stay in the open document, and the next call that saves (any run or batch without `save: false`) writes them to the file with its own. To drop them, undo them (`edit.undo`).";
 
 /// A kit's refusal of step `index` (`command`) as one statement: `step 2 (`x`) failed: …`, or
 /// for a refusal of its parameters `step 2 (`x`) has invalid parameters: …` without the prefixes
