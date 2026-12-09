@@ -44,9 +44,9 @@ mod tests;
 mod text_tests;
 
 pub use chart::{
-    Area, Axis, AxisKind, AxisPos, BarType, CellRef, Cells, Chart, ChartKept, ChartText, CrossBetween, Crosses, DataLabels, DataPoint, DataTable,
-    ElementFormat, ErrorBars, LabelFormat, LabelPos, ManualLayout, NumberData, PointLabels, Series, SeriesName, TickLabelPos, TickMark, Trendline,
-    UpDownBars, View3d,
+    Area, Axis, AxisKind, AxisPos, BLANKS_AS, BarType, CellRef, Cells, Chart, ChartKept, ChartText, CrossBetween, Crosses, DataLabels, DataPoint,
+    DataTable, ElementFormat, ErrorBars, LabelFormat, LabelPos, ManualLayout, NumberData, OF_PIE, PointLabels, RADAR_STYLES, SCATTER_STYLES,
+    SPLIT_TYPES, Series, SeriesName, TickLabelPos, TickMark, Trendline, UpDownBars, View3d, split_type_from_ooxml, split_type_ooxml,
 };
 pub use convert::{ConvertError, described_colour, stored_colour};
 pub use definitions::shared_type_definitions;

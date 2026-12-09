@@ -27,8 +27,10 @@ const SPEC: ChartSpec = {
     { name: "West", values: [3, null] },
   ],
   legend: "bottom",
-  dataLabels: false,
-  gridlines: true,
+  axes: [
+    { id: 1, kind: "category", position: "bottom" },
+    { id: 2, kind: "value", position: "left", majorGridlines: {} },
+  ],
 };
 
 function fakeEditor(spec: ChartSpec | null = SPEC, locale = "en-US") {
@@ -124,6 +126,7 @@ describe("chart controls", () => {
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
       kind: "bar",
+      grouping: "clustered",
     });
     // A pie shows one series: the change keeps the first.
     click(byTestId("c-type"));
@@ -142,13 +145,15 @@ describe("chart controls", () => {
     click(byTestId("c-data-labels"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      dataLabels: true,
+      labels: { value: true },
     });
     click(byTestId("c-axis-titles"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      xTitle: "Axis Title",
-      yTitle: "Axis Title",
+      axes: [
+        { id: 1, title: "Axis Title" },
+        { id: 2, title: "Axis Title" },
+      ],
     });
   });
 
@@ -236,7 +241,7 @@ describe("chart controls", () => {
   });
 
   it("format an axis: blank is automatic, a bad scale is refused", async () => {
-    const editor = fakeEditor({ ...SPEC, yAxis: { max: 10 } });
+    const editor = fakeEditor({ ...SPEC, axes: [SPEC.axes![0], { ...SPEC.axes![1], max: 10 }] });
     await render(editor, <ChartDesignGroups id="c1" testId="c" />);
     click(byTestId("c-format-axis"));
     expect((byTestId("c-axis-max") as HTMLInputElement).value).toBe("10");
@@ -248,7 +253,7 @@ describe("chart controls", () => {
     click(byTestId("c-axis-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      yAxis: { min: 0, max: 10, major: 2.5, numberFormat: "0.0", hidden: false },
+      axes: [{ id: 2, min: 0, max: 10, major: 2.5, numberFormat: "0.0", hidden: false }],
     });
     // A column chart's category axis has no scale: it only shows or hides.
     click(byTestId("c-format-axis"));
@@ -262,7 +267,7 @@ describe("chart controls", () => {
     click(byTestId("c-axis-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      xAxis: { numberFormat: null, hidden: true },
+      axes: [{ id: 1, numberFormat: null, hidden: true }],
     });
   });
 
@@ -274,8 +279,7 @@ describe("chart controls", () => {
     click(byTestId("c-label-position-outsideEnd"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      dataLabels: true,
-      dataLabelPosition: "outsideEnd",
+      labels: { value: true, position: "outsideEnd" },
     });
   });
 
@@ -297,7 +301,7 @@ describe("chart controls", () => {
     click(byTestId("c-series-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      seriesFormat: [{ index: 1, lineWidth: null, marker: "circle", smooth: true, kind: null, secondary: false }],
+      seriesFormat: [{ index: 1, lineWidth: null, marker: "circle", smooth: true, kind: null, grouping: null, secondary: false }],
     });
 
     document.body.innerHTML = "";
@@ -334,7 +338,7 @@ describe("chart controls", () => {
     click(byTestId("c-series-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
       id: "c1",
-      seriesFormat: [{ index: 1, lineWidth: null, kind: "line", secondary: true }],
+      seriesFormat: [{ index: 1, lineWidth: null, kind: "line", grouping: null, secondary: true }],
     });
   });
 });

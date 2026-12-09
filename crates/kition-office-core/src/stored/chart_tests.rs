@@ -12,7 +12,7 @@ use serde_json::Value;
 use kition_kdm::color::{Color, ColorMod, Rgb, SchemeSlot};
 
 use super::*;
-use crate::chart::{AxisSpec, ChartKind, ChartSpec, LegendPos, SeriesSpec};
+use crate::chart::{AxisSpec, ChartKind, ChartSpec, Grouping, LabelsSpec, LegendPos, SeriesSpec};
 use crate::model;
 
 /// No `null` anywhere but as a missing point inside an array of numbers (`KitDrawing` DR15).
@@ -91,10 +91,19 @@ pub(super) fn inline_chart() -> Chart {
             ..Series::inline("East", vec![Some(10.0), None, Some(30.0)])
         }],
         legend: Some(LegendPos::Bottom),
-        gridlines: true,
-        x_title: Some("Quarter".into()),
-        y_title: Some("USD".into()),
-        y_axis: AxisSpec { min: Some(0.0), max: Some(40.0), ..Default::default() },
+        axes: vec![
+            Axis { id: 1, title: Some("Quarter".into()), ..Default::default() },
+            Axis {
+                id: 2,
+                kind: AxisKind::Value,
+                position: AxisPos::Left,
+                min: Some(0.0),
+                max: Some(40.0),
+                major_gridlines: Some(Line::default()),
+                title: Some("USD".into()),
+                ..Default::default()
+            },
+        ],
         style: Some(2),
         gap_width: Some(2.19),
         overlap: Some(-0.27),
@@ -102,7 +111,7 @@ pub(super) fn inline_chart() -> Chart {
     }
 }
 
-pub(super) const INLINE_CHART: &str = r##"{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outsideEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}"##;
+pub(super) const INLINE_CHART: &str = r##"{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outsideEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","axes":[{"id":1,"kind":"category","position":"bottom","title":"Quarter"},{"id":2,"kind":"value","position":"left","min":0.0,"max":40.0,"majorGridlines":{},"title":"USD"}],"style":2,"gapWidth":2.19,"overlap":-0.27}"##;
 
 /// A chart whose data are a workbook's cells: the second example of `KitDrawing` section 10.9.
 pub(super) fn ref_chart() -> Chart {
@@ -125,23 +134,26 @@ pub(super) fn ref_chart() -> Chart {
             Series { kind: Some(ChartKind::Column), secondary: true, ..column('C') },
         ],
         legend: Some(LegendPos::Right),
-        gridlines: true,
+        axes: vec![
+            Axis { id: 1, ..Default::default() },
+            Axis { id: 2, kind: AxisKind::Value, position: AxisPos::Left, major_gridlines: Some(Line::default()), ..Default::default() },
+        ],
         source: Some(CellRef::new("Sheet1!$A$1:$C$5")),
         ..Default::default()
     }
 }
 
-pub(super) const REF_CHART: &str = r#"{"kind":"line","title":"Revenue","categories":[],"series":[{"name":{"ref":"Sheet1!$B$1"},"values":{"ref":"Sheet1!$B$2:$B$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"marker":"circle","smooth":true,"trendline":{"kind":"linear","forward":1.0}},{"name":{"ref":"Sheet1!$C$1"},"values":{"ref":"Sheet1!$C$2:$C$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"kind":"column","secondary":true}],"legend":"right","dataLabels":false,"gridlines":true,"source":{"ref":"Sheet1!$A$1:$C$5"}}"#;
+pub(super) const REF_CHART: &str = r#"{"kind":"line","title":"Revenue","categories":[],"series":[{"name":{"ref":"Sheet1!$B$1"},"values":{"ref":"Sheet1!$B$2:$B$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"marker":"circle","smooth":true,"trendline":{"kind":"linear","forward":1.0}},{"name":{"ref":"Sheet1!$C$1"},"values":{"ref":"Sheet1!$C$2:$C$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"kind":"column","secondary":true}],"legend":"right","axes":[{"id":1,"kind":"category","position":"bottom"},{"id":2,"kind":"value","position":"left","majorGridlines":{}}],"source":{"ref":"Sheet1!$A$1:$C$5"}}"#;
 
 #[test]
 fn t11_charts() {
-    same(&Chart::default(), r#"{"kind":"column","categories":[],"series":[],"dataLabels":false,"gridlines":false}"#);
+    same(&Chart::default(), r#"{"kind":"column","categories":[],"series":[]}"#);
     same(&inline_chart(), INLINE_CHART);
     same(&ref_chart(), REF_CHART);
     same(&Series::default(), r#"{"name":"","values":[]}"#);
     same(
         &Chart { kind: ChartKind::Other("bubbleChart".into()), ..Default::default() },
-        r#"{"kind":{"other":"bubbleChart"},"categories":[],"series":[],"dataLabels":false,"gridlines":false}"#,
+        r#"{"kind":{"other":"bubbleChart"},"categories":[],"series":[]}"#,
     );
     same(
         &Series {
@@ -178,15 +190,20 @@ fn t11_pie_labels_titles_areas_and_kept_parts() {
             ..Default::default()
         }],
         legend: Some(LegendPos::Right),
-        data_labels: true,
-        data_label_position: Some(LabelPos::Center),
-        labels: LabelFormat {
-            category: true,
-            separator: Some("; ".into()),
-            text: ChartText { props: RunProps { font_size: Some(9.0), bold: Some(true), ..Default::default() }, ..Default::default() },
-            deleted: vec![0],
-            points: vec![PointLabels { index: 1, labels: DataLabels { value: true, position: Some(LabelPos::OutsideEnd), ..Default::default() } }],
-            ..Default::default()
+        labels: DataLabels {
+            value: true,
+            position: Some(LabelPos::Center),
+            format: LabelFormat {
+                category: true,
+                separator: Some("; ".into()),
+                text: ChartText { props: RunProps { font_size: Some(9.0), bold: Some(true), ..Default::default() }, ..Default::default() },
+                deleted: vec![0],
+                points: vec![PointLabels {
+                    index: 1,
+                    labels: DataLabels { value: true, position: Some(LabelPos::OutsideEnd), ..Default::default() },
+                }],
+                ..Default::default()
+            },
         },
         title_format: ElementFormat {
             text: size(14.0),
@@ -230,7 +247,7 @@ fn t11_pie_labels_titles_areas_and_kept_parts() {
     };
     same(
         &chart,
-        r##"{"kind":"pie","title":"Share","categories":["A","B"],"series":[{"name":"","values":[3.0,1.0],"index":0,"labels":{"position":"bestFit","percent":true,"numberFormat":"0%"},"points":[{"index":1,"fill":{"color":{"theme":"accent2"}},"explosion":0.1}],"explosion":0.05}],"legend":"right","dataLabels":true,"gridlines":false,"dataLabelPosition":"center","labels":{"category":true,"separator":"; ","text":{"fontSize":9.0,"bold":true},"deleted":[0],"points":[{"index":1,"value":true,"position":"outsideEnd"}]},"titleFormat":{"text":{"fontSize":14.0},"layout":{"x":0.1,"y":0.02,"xEdge":true,"yEdge":true},"overlay":true},"legendFormat":{"fill":{"none":true},"stroke":{"none":true}},"legendDeleted":[1],"style":26,"palette":"colorful2","varyColors":true,"firstSliceAngle":90.0,"threeD":true,"view3d":{"rotationX":30.0,"rotationY":0.0,"depth":1.0},"text":{"fontFamily":"Inter"},"chartArea":{"fill":{"color":{"rgb":"#FFFFFF"}},"stroke":{"none":true},"effects":{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4.0,"distance":2.0,"angle":90.0}}},"plotArea":{"layout":{"inner":true,"x":0.1,"y":0.1,"width":0.8,"height":0.8}},"roundedCorners":true,"kept":{"xml":"<c:chartSpace/>","rels":[{"id":"rId1","relType":"http://schemas.microsoft.com/office/2011/relationships/chartStyle","media":"9"}]}}"##,
+        r##"{"kind":"pie","title":"Share","categories":["A","B"],"series":[{"name":"","values":[3.0,1.0],"index":0,"labels":{"position":"bestFit","percent":true,"numberFormat":"0%"},"points":[{"index":1,"fill":{"color":{"theme":"accent2"}},"explosion":0.1}],"explosion":0.05}],"legend":"right","labels":{"value":true,"position":"center","category":true,"separator":"; ","text":{"fontSize":9.0,"bold":true},"deleted":[0],"points":[{"index":1,"value":true,"position":"outsideEnd"}]},"titleFormat":{"text":{"fontSize":14.0},"layout":{"x":0.1,"y":0.02,"xEdge":true,"yEdge":true},"overlay":true},"legendFormat":{"fill":{"none":true},"stroke":{"none":true}},"legendDeleted":[1],"style":26,"palette":"colorful2","varyColors":true,"firstSliceAngle":90.0,"threeD":true,"view3D":{"rotationX":30.0,"rotationY":0.0,"depth":1.0},"text":{"fontFamily":"Inter"},"chartArea":{"fill":{"color":{"rgb":"#FFFFFF"}},"stroke":{"none":true},"effects":{"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4.0,"distance":2.0,"angle":90.0}}},"plotArea":{"layout":{"inner":true,"x":0.1,"y":0.1,"width":0.8,"height":0.8}},"roundedCorners":true,"kept":{"xml":"<c:chartSpace/>","rels":[{"id":"rId1","relType":"http://schemas.microsoft.com/office/2011/relationships/chartStyle","media":"9"}]}}"##,
     );
 }
 
@@ -248,7 +265,7 @@ fn t11_axes_series_formats_and_the_rest() {
         marker_stroke: Some(Line::none()),
         marker_effects: Some(Effects::default()),
         trendline: Some(Trendline {
-            kind: "poly".into(),
+            kind: "polynomial".into(),
             order: Some(3),
             forward: Some(0.5),
             backward: Some(0.5),
@@ -257,9 +274,9 @@ fn t11_axes_series_formats_and_the_rest() {
             stroke: Line::solid(Color::rgb(Rgb(0xFF, 0, 0)), 1.0),
             period: None,
         }),
-        more_trendlines: vec![Trendline { kind: "movingAvg".into(), period: Some(2), ..Default::default() }],
+        more_trendlines: vec![Trendline { kind: "movingAverage".into(), period: Some(2), ..Default::default() }],
         error_bars: Some(ErrorBars {
-            kind: "cust".into(),
+            kind: "custom".into(),
             value: None,
             bar_type: BarType::Plus,
             no_end_cap: true,
@@ -311,9 +328,6 @@ fn t11_axes_series_formats_and_the_rest() {
         kind: ChartKind::Column,
         categories: vec!["Jan".into(), "Feb".into()],
         series: vec![series],
-        gridlines: true,
-        y_title: Some("USD".into()),
-        y_axis: AxisSpec { min: Some(0.0), max: Some(100.0), major: Some(20.0), number_format: Some("0".into()), hidden: false },
         axes: vec![category, value],
         gap_width: Some(1.5),
         overlap: Some(1.0),
@@ -332,7 +346,7 @@ fn t11_axes_series_formats_and_the_rest() {
     };
     same(
         &chart,
-        r##"{"kind":"column","categories":["Jan","Feb"],"series":[{"name":"Profit","values":[5.0,-2.0],"fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}},"lineWidth":0.75,"stroke":{"dash":"dash"},"marker":"square","markerSize":7.0,"markerFill":{"color":{"theme":"accent1"}},"markerStroke":{"none":true},"markerEffects":{},"trendline":{"kind":"poly","order":3,"forward":0.5,"backward":0.5,"intercept":0.0,"name":"Fit","stroke":{"color":{"rgb":"#FF0000"},"width":1.0}},"moreTrendlines":[{"kind":"movingAvg","period":2}],"errorBars":{"kind":"cust","barType":"plus","noEndCap":true,"stroke":{"color":{"rgb":"#000000"},"width":0.75},"plus":[1.0,0.5],"minus":{"ref":"Sheet1!$D$2:$D$3"}},"axes":[1,2],"invertIfNegative":true,"numberFormat":"0.0","totals":[1]}],"dataLabels":false,"gridlines":true,"yTitle":"USD","yAxis":{"min":0.0,"max":100.0,"major":20.0,"numberFormat":"0"},"axes":[{"id":1,"kind":"category","position":"bottom","majorTick":"out","minorTick":"none","labelPosition":"nextTo","stroke":{"color":{"rgb":"#D9D9D9"},"width":0.75},"text":{"fontSize":9.0},"crossAxis":2,"crosses":"autoZero","labelSkip":1,"labelOffset":1.0},{"id":2,"kind":"value","position":"left","reversed":true,"min":0.0,"max":100.0,"major":20.0,"minor":5.0,"logBase":10.0,"numberFormat":"0","majorGridlines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"title":"USD","titleFormat":{"text":{"rotation":-90.0}},"crossAxis":1,"crossesAt":0.0,"crossBetween":"between"}],"gapWidth":1.5,"overlap":1.0,"blanksAs":"gap","categoryFormat":"mmm yy","dropLines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"upDownBars":{"gapWidth":1.5,"up":{"color":{"rgb":"#FFFFFF"}},"down":{"color":{"rgb":"#000000"}},"downStroke":{"none":true}},"dataTable":{"horizontal":true,"vertical":true,"outline":true,"keys":true,"text":{"fontSize":8.0}}}"##,
+        r##"{"kind":"column","categories":["Jan","Feb"],"series":[{"name":"Profit","values":[5.0,-2.0],"fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}},"lineWidth":0.75,"stroke":{"dash":"dash"},"marker":"square","markerSize":7.0,"markerFill":{"color":{"theme":"accent1"}},"markerStroke":{"none":true},"markerEffects":{},"trendline":{"kind":"polynomial","order":3,"forward":0.5,"backward":0.5,"intercept":0.0,"name":"Fit","stroke":{"color":{"rgb":"#FF0000"},"width":1.0}},"moreTrendlines":[{"kind":"movingAverage","period":2}],"errorBars":{"kind":"custom","direction":"plus","noEndCap":true,"stroke":{"color":{"rgb":"#000000"},"width":0.75},"plus":[1.0,0.5],"minus":{"ref":"Sheet1!$D$2:$D$3"}},"axes":[1,2],"invertIfNegative":true,"numberFormat":"0.0","totals":[1]}],"axes":[{"id":1,"kind":"category","position":"bottom","majorTick":"out","minorTick":"none","labelPosition":"nextTo","stroke":{"color":{"rgb":"#D9D9D9"},"width":0.75},"text":{"fontSize":9.0},"crossAxis":2,"crosses":"autoZero","labelSkip":1,"labelOffset":1.0},{"id":2,"kind":"value","position":"left","reversed":true,"min":0.0,"max":100.0,"major":20.0,"minor":5.0,"logBase":10.0,"numberFormat":"0","majorGridlines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"title":"USD","titleFormat":{"text":{"rotation":-90.0}},"crossAxis":1,"crossesAt":0.0,"crossBetween":"between"}],"gapWidth":1.5,"overlap":1.0,"blanksAs":"gap","categoryFormat":"mmm yy","dropLines":{"color":{"rgb":"#D9D9D9"},"width":0.75},"upDownBars":{"gapWidth":1.5,"up":{"color":{"rgb":"#FFFFFF"}},"down":{"color":{"rgb":"#000000"}},"downStroke":{"none":true}},"dataTable":{"horizontal":true,"vertical":true,"border":true,"keys":true,"text":{"fontSize":8.0}}}"##,
     );
     same(&Axis::default(), r#"{"id":0,"kind":"category","position":"bottom"}"#);
     for p in LabelPos::ALL {
@@ -352,13 +366,40 @@ fn t11_malformed_charts_are_refused() {
         r#"{"series":[{"values":{"ref":"A1:A3","cached":[1]}}]}"#,
         r#"{"series":[{"values":["a"]}]}"#,
         r#"{"series":[{"name":3}]}"#,
-        r#"{"dataLabelPosition":"middle"}"#,
-        r#"{"dataLabelPosition":"outEnd"}"#,
+        r#"{"labels":{"position":"middle"}}"#,
+        r#"{"labels":{"position":"outEnd"}}"#,
         r#"{"legend":"b"}"#,
         r#"{"kind":"columnClustered"}"#,
         r#"{"axes":[{"id":1,"position":"b"}]}"#,
         r#"{"axes":[{"id":1,"majorTick":"outside"}]}"#,
-        r#"{"series":[{"errorBars":{"kind":"fixedVal","barType":"both ways"}}]}"#,
+        r#"{"series":[{"errorBars":{"kind":"fixedValue","direction":"both ways"}}]}"#,
+    ] {
+        assert!(serde_json::from_str::<Chart>(bad).is_err(), "{bad}");
+    }
+    // One way per thing (2026-12-09): the second layer of members, stacked types, DrawingML's codes
+    // and abbreviated member names are refused.
+    for bad in [
+        r#"{"dataLabels":true}"#,
+        r#"{"dataLabelPosition":"center"}"#,
+        r#"{"gridlines":true}"#,
+        r#"{"xTitle":"X"}"#,
+        r#"{"yAxis":{"min":0}}"#,
+        r#"{"percentStacked":true}"#,
+        r#"{"kind":"stackedColumn"}"#,
+        r#"{"kind":"percentBar"}"#,
+        r#"{"series":[{"trendline":{"kind":"poly"}}]}"#,
+        r#"{"series":[{"errorBars":{"kind":"fixedVal"}}]}"#,
+        r#"{"series":[{"errorBars":{"kind":"cust","barType":"plus"}}]}"#,
+        r#"{"series":[{"marker":"heart"}]}"#,
+        r#"{"splitType":"pos"}"#,
+        r#"{"scatterStyle":"lineMarkers"}"#,
+        r#"{"blanksAs":"blank"}"#,
+        r#"{"hiLowLines":{}}"#,
+        r#"{"splitPos":2}"#,
+        r#"{"view3d":{"rotationX":10}}"#,
+        r#"{"axes":[{"id":1,"crossBetween":"midCat"}]}"#,
+        r#"{"dataTable":{"outline":true}}"#,
+        r#"{"text":{"textDirection":"stackedRtl"}}"#,
     ] {
         assert!(serde_json::from_str::<Chart>(bad).is_err(), "{bad}");
     }
@@ -370,7 +411,10 @@ fn t11_members_left_out_read_as_their_defaults() {
     assert_eq!(serde_json::from_str::<Series>("{}").unwrap(), Series::default());
     assert_eq!(serde_json::from_str::<Axis>("{}").unwrap(), Axis::default());
     assert_eq!(serde_json::from_str::<DataLabels>("{}").unwrap(), DataLabels::default());
-    assert_eq!(serde_json::from_str::<ErrorBars>(r#"{"kind":"stdErr"}"#).unwrap(), ErrorBars { kind: "stdErr".into(), ..Default::default() });
+    assert_eq!(
+        serde_json::from_str::<ErrorBars>(r#"{"kind":"standardError"}"#).unwrap(),
+        ErrorBars { kind: "standardError".into(), ..Default::default() }
+    );
     let s: Series = serde_json::from_str(r#"{"lineWidth":2}"#).unwrap();
     assert_eq!(s.stroke, Line { width: Some(2.0), ..Default::default() });
 }
@@ -379,23 +423,22 @@ fn t11_members_left_out_read_as_their_defaults() {
 fn t11_described_charts_read_as_stored_charts_unchanged() {
     for kind in [
         ChartKind::Column,
-        ChartKind::StackedColumn,
-        ChartKind::PercentColumn,
         ChartKind::Bar,
-        ChartKind::StackedBar,
-        ChartKind::PercentBar,
         ChartKind::Line,
         ChartKind::LineMarkers,
-        ChartKind::StackedLine,
         ChartKind::Area,
-        ChartKind::StackedArea,
         ChartKind::Pie,
         ChartKind::Doughnut,
         ChartKind::Scatter,
         ChartKind::Radar,
         ChartKind::Other("stockChart".into()),
     ] {
-        described_reads_as_stored(&ChartSpec::sample(kind));
+        described_reads_as_stored(&ChartSpec::sample(kind.clone()));
+        if kind.stacks() {
+            for grouping in [Grouping::Stacked, Grouping::PercentStacked] {
+                described_reads_as_stored(&ChartSpec { grouping, ..ChartSpec::sample(kind.clone()) });
+            }
+        }
     }
     described_reads_as_stored(&ChartSpec::default());
     described_reads_as_stored(&full_spec());
@@ -406,10 +449,10 @@ fn t11_described_charts_read_as_stored_charts_unchanged() {
         "categories": ["Q1", "Q2", "Q3"],
         "series": [{ "name": "East", "values": [10, null, 30], "color": { "theme": "accent1" } }],
         "legend": "bottom",
-        "dataLabels": false,
-        "gridlines": true,
-        "xTitle": "Quarter",
-        "yTitle": "USD"
+        "axes": [
+            { "id": 1, "kind": "category", "position": "bottom", "title": "Quarter" },
+            { "id": 2, "kind": "value", "position": "left", "majorGridlines": {}, "title": "USD" }
+        ]
     }))
     .unwrap();
     described_reads_as_stored(&example);
@@ -427,11 +470,18 @@ fn full_spec() -> ChartSpec {
                 values: vec![Some(1.0), None, Some(3.5)],
                 color: Some(model::Color { mods: vec![ColorMod::LumMod(75_000)], ..model::Color::theme(SchemeSlot::Accent1) }),
                 kind: None,
+                grouping: None,
                 line_width: Some(2.25),
                 marker: Some("diamond".into()),
                 smooth: true,
-                trendline: Some(crate::chart::Trendline { kind: "poly".into(), order: Some(2), period: None, forward: Some(1.0), backward: None }),
-                error_bars: Some(crate::chart::ErrorBars { kind: "percentage".into(), value: Some(5.0) }),
+                trendline: Some(crate::chart::Trendline {
+                    kind: "polynomial".into(),
+                    order: Some(2),
+                    period: None,
+                    forward: Some(1.0),
+                    backward: None,
+                }),
+                error_bars: Some(crate::chart::ErrorBars { kind: "percentage".into(), value: Some(0.05) }),
                 secondary: false,
                 points: vec![crate::chart::PointSpec::new(2, model::Color::rgb(kition_kdm::color::Rgb(0xD9, 0x48, 0x0F)))],
             },
@@ -439,19 +489,23 @@ fn full_spec() -> ChartSpec {
                 name: "Two".into(),
                 values: vec![Some(2.0), Some(2.0), Some(2.0)],
                 kind: Some(ChartKind::Column),
+                grouping: Some(Grouping::Stacked),
                 secondary: true,
                 ..Default::default()
             },
         ],
         legend: Some(LegendPos::TopRight),
-        data_labels: true,
-        gridlines: false,
-        x_title: Some("X".into()),
-        y_title: Some("Y".into()),
-        x_axis: AxisSpec { hidden: true, ..Default::default() },
-        y_axis: AxisSpec { min: Some(-1.0), max: Some(5.0), major: Some(1.0), number_format: Some("0.0".into()), hidden: false },
-        data_label_position: Some("top".into()),
-        labels: crate::chart::LabelsSpec { number_format: Some("#,##0".into()) },
+        grouping: Grouping::Clustered,
+        labels: LabelsSpec { value: true, position: Some("top".into()), number_format: Some("#,##0".into()) },
+        x_axis: AxisSpec { hidden: true, title: Some("X".into()), ..Default::default() },
+        y_axis: AxisSpec {
+            min: Some(-1.0),
+            max: Some(5.0),
+            major: Some(1.0),
+            number_format: Some("0.0".into()),
+            title: Some("Y".into()),
+            ..Default::default()
+        },
     }
 }
 
@@ -483,10 +537,13 @@ fn t11_model_charts_convert_both_ways() {
     let stored = Chart::try_from(&spec).unwrap();
     assert_eq!(stored.series[0].fill, Some(Fill::Solid(Color::theme(SchemeSlot::Accent1).with(ColorMod::LumMod(75_000)))));
     assert_eq!(stored.series[0].stroke.width, Some(2.25));
-    assert_eq!(stored.data_label_position, Some(LabelPos::Top));
+    assert_eq!(stored.labels.position, Some(LabelPos::Top));
+    assert_eq!((stored.category_axis().and_then(|a| a.title.as_deref()), stored.value_axis().and_then(|a| a.max)), (Some("X"), Some(5.0)));
     assert_eq!(ChartSpec::try_from(&stored).unwrap(), spec);
     assert_eq!(ChartSpec::try_from(&Chart::sample(ChartKind::Pie)).unwrap(), ChartSpec::sample(ChartKind::Pie));
-    assert!(Chart::try_from(&ChartSpec { data_label_position: Some("middle".into()), ..Default::default() }).is_err());
+    assert!(
+        Chart::try_from(&ChartSpec { labels: LabelsSpec { position: Some("middle".into()), ..Default::default() }, ..Default::default() }).is_err()
+    );
     // The stored chart described: what the description has no word for is left out.
     let described = ChartSpec::try_from(&inline_chart()).unwrap();
     assert_eq!(described.series[0].color, Some(model::Color::theme(SchemeSlot::Accent1)));
@@ -494,7 +551,7 @@ fn t11_model_charts_convert_both_ways() {
     assert_eq!(described.series[0].values, vec![Some(10.0), None, Some(30.0)]);
     let mut formatted = inline_chart();
     formatted.series[0].fill = Some(Fill::Gradient(Gradient::linear(Vec::new(), 0.0)));
-    formatted.series[0].error_bars = Some(ErrorBars { kind: "cust".into(), ..Default::default() });
+    formatted.series[0].error_bars = Some(ErrorBars { kind: "custom".into(), ..Default::default() });
     formatted.series[0].more_trendlines = vec![Trendline { kind: "linear".into(), ..Default::default() }];
     let described = ChartSpec::try_from(&formatted).unwrap();
     assert_eq!(
@@ -502,7 +559,7 @@ fn t11_model_charts_convert_both_ways() {
         (None, None, None)
     );
     formatted.series[0].fill = Some(Fill::Solid(Color::auto()));
-    formatted.series[0].error_bars = Some(ErrorBars { kind: "fixedVal".into(), bar_type: BarType::Minus, ..Default::default() });
+    formatted.series[0].error_bars = Some(ErrorBars { kind: "fixedValue".into(), bar_type: BarType::Minus, ..Default::default() });
     let described = ChartSpec::try_from(&formatted).unwrap();
     assert_eq!((described.series[0].color.as_ref(), described.series[0].error_bars.as_ref()), (None, None));
     // A scatter chart without categories is described with its X values (DR15).
@@ -530,62 +587,62 @@ fn t11_model_charts_convert_both_ways() {
 }
 
 #[test]
-fn t11_percent_stacked_lines_and_areas() {
-    // A 100% stacked area chart with a 100% stacked line series: `kind` says stacked,
-    // `percentStacked` says to 100%.
+fn t11_stacking_is_a_grouping() {
+    // A 100% stacked area chart with a 100% stacked line series: the type is the basic one, the
+    // stacking its `grouping`, and a series of its own type has a grouping of its own.
     let chart = Chart {
-        kind: ChartKind::StackedArea,
+        kind: ChartKind::Area,
+        grouping: Grouping::PercentStacked,
         categories: vec!["A".into(), "B".into()],
         series: vec![
             Series::inline("One", vec![Some(1.0), Some(3.0)]),
-            Series { kind: Some(ChartKind::StackedLine), ..Series::inline("Two", vec![Some(2.0), Some(1.0)]) },
+            Series { kind: Some(ChartKind::Line), grouping: Some(Grouping::PercentStacked), ..Series::inline("Two", vec![Some(2.0), Some(1.0)]) },
+            Series { kind: Some(ChartKind::Column), ..Series::inline("Three", vec![Some(1.0), Some(1.0)]) },
         ],
-        percent_stacked: true,
         ..Default::default()
     };
     same(
         &chart,
-        r#"{"kind":"stackedArea","categories":["A","B"],"series":[{"name":"One","values":[1.0,3.0]},{"name":"Two","values":[2.0,1.0],"kind":"stackedLine"}],"dataLabels":false,"gridlines":false,"percentStacked":true}"#,
+        r#"{"kind":"area","grouping":"percentStacked","categories":["A","B"],"series":[{"name":"One","values":[1.0,3.0]},{"name":"Two","values":[2.0,1.0],"kind":"line","grouping":"percentStacked"},{"name":"Three","values":[1.0,1.0],"kind":"column"}]}"#,
     );
-    assert!(chart.has_stacked_line_or_area());
-    assert!(chart.is_percent(&ChartKind::StackedArea) && chart.is_percent(&ChartKind::StackedLine));
-    assert!(!chart.is_percent(&ChartKind::Line) && !chart.is_percent(&ChartKind::Area) && !chart.is_percent(&ChartKind::Column));
-    // Without it the stacked plots stack their values; column and bar say 100% in their kind.
-    let stacked = Chart { percent_stacked: false, ..chart.clone() };
-    assert!(!stacked.is_percent(&ChartKind::StackedArea) && !stacked.is_percent(&ChartKind::StackedLine));
-    assert!(stacked.is_percent(&ChartKind::PercentColumn) && stacked.is_percent(&ChartKind::PercentBar));
-    let columns = Chart::sample(ChartKind::PercentColumn);
-    assert!(!columns.has_stacked_line_or_area() && !columns.percent_stacked);
-    let combo = Chart { series: vec![Series { kind: Some(ChartKind::StackedArea), ..Series::default() }], ..Chart::sample(ChartKind::Column) };
-    assert!(combo.has_stacked_line_or_area());
-    // The description has no word for it: such a chart is described as stacked, and a chart
-    // stored from a description is not stacked to 100%.
+    assert_eq!(
+        chart.series.iter().map(|s| chart.grouping_of(s)).collect::<Vec<_>>(),
+        [Grouping::PercentStacked, Grouping::PercentStacked, Grouping::Clustered]
+    );
+    // The description has the same members: described and stored again, it is unchanged.
     let described = ChartSpec::try_from(&chart).unwrap();
-    assert_eq!((described.kind.clone(), described.series[1].kind.clone()), (ChartKind::StackedArea, Some(ChartKind::StackedLine)));
-    assert!(!Chart::try_from(&described).unwrap().percent_stacked);
-    assert_eq!(serde_json::from_str::<Chart>(r#"{"percentStacked":false}"#).unwrap(), Chart::default());
+    assert_eq!((described.grouping, described.series[1].grouping), (Grouping::PercentStacked, Some(Grouping::PercentStacked)));
+    let again = Chart::try_from(&described).unwrap();
+    assert_eq!(
+        (again.grouping, again.series[1].grouping, again.series[2].grouping),
+        (Grouping::PercentStacked, Some(Grouping::PercentStacked), None)
+    );
+    // A series' grouping goes with its own type.
+    assert!(
+        serde_json::from_str::<ChartSpec>(r#"{"kind":"column","categories":[],"series":[{"name":"x","values":[],"grouping":"stacked"}]}"#).is_err()
+    );
 }
 
 #[test]
 fn t11_further_error_bar_sets() {
     let series = Series {
         x_values: Some(NumberData::Values(vec![Some(1.0), Some(2.0)])),
-        error_bars: Some(ErrorBars { kind: "fixedVal".into(), value: Some(1.0), ..Default::default() }),
-        x_error_bars: Some(ErrorBars { kind: "stdErr".into(), ..Default::default() }),
+        error_bars: Some(ErrorBars { kind: "fixedValue".into(), value: Some(1.0), ..Default::default() }),
+        x_error_bars: Some(ErrorBars { kind: "standardError".into(), ..Default::default() }),
         more_error_bars: vec![ErrorBars {
-            kind: "cust".into(),
+            kind: "custom".into(),
             bar_type: BarType::Plus,
             plus: Some(NumberData::Ref(CellRef::new("Sheet1!$C$2:$C$5"))),
             ..Default::default()
         }],
-        more_x_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(5.0), bar_type: BarType::Minus, ..Default::default() }],
+        more_x_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(0.05), bar_type: BarType::Minus, ..Default::default() }],
         ..Series::inline("S", vec![Some(3.0), Some(4.0)])
     };
     same(
         &series,
-        r#"{"name":"S","values":[3.0,4.0],"xValues":[1.0,2.0],"errorBars":{"kind":"fixedVal","value":1.0},"xErrorBars":{"kind":"stdErr"},"moreErrorBars":[{"kind":"cust","barType":"plus","plus":{"ref":"Sheet1!$C$2:$C$5"}}],"moreXErrorBars":[{"kind":"percentage","value":5.0,"barType":"minus"}]}"#,
+        r#"{"name":"S","values":[3.0,4.0],"xValues":[1.0,2.0],"errorBars":{"kind":"fixedValue","value":1.0},"xErrorBars":{"kind":"standardError"},"moreErrorBars":[{"kind":"custom","direction":"plus","plus":{"ref":"Sheet1!$C$2:$C$5"}}],"moreXErrorBars":[{"kind":"percentage","value":0.05,"direction":"minus"}]}"#,
     );
-    assert_eq!(series.all_error_bars().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["fixedVal", "stdErr", "cust", "percentage"]);
+    assert_eq!(series.all_error_bars().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["fixedValue", "standardError", "custom", "percentage"]);
     // A further set's custom amounts are data: a reference there is resolved like any other.
     assert!(series.has_refs());
     let chart = Chart { kind: ChartKind::Scatter, series: vec![series], ..Default::default() };
@@ -594,6 +651,6 @@ fn t11_further_error_bar_sets() {
     assert_eq!(resolved.series[0].more_error_bars[0].plus, Some(NumberData::Values(vec![Some(5.0), Some(6.0), Some(7.0), Some(8.0)])));
     // Only the first set along the values is described (DR16b); the others stay stored.
     let described = ChartSpec::try_from(&resolved).unwrap();
-    assert_eq!(described.series[0].error_bars, Some(crate::chart::ErrorBars { kind: "fixedVal".into(), value: Some(1.0) }));
+    assert_eq!(described.series[0].error_bars, Some(crate::chart::ErrorBars { kind: "fixedValue".into(), value: Some(1.0) }));
     assert_eq!(Chart::try_from(&described).unwrap().series[0].more_error_bars, Vec::new());
 }

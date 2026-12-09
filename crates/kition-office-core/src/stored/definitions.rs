@@ -774,51 +774,29 @@ fn text(put: &mut impl FnMut(&str, Value)) {
     );
 }
 
-const CHART_KINDS: [&str; 15] = [
-    "column",
-    "stackedColumn",
-    "percentColumn",
-    "bar",
-    "stackedBar",
-    "percentBar",
-    "line",
-    "lineMarkers",
-    "stackedLine",
-    "area",
-    "stackedArea",
-    "pie",
-    "doughnut",
-    "scatter",
-    "radar",
-];
+const CHART_KINDS: [&str; 9] = ["column", "bar", "line", "lineMarkers", "area", "pie", "doughnut", "scatter", "radar"];
 
 fn charts(put: &mut impl FnMut(&str, Value)) {
     let label_positions = names!(LabelPos);
     let stroke = || optional(typed("office.Line"));
     let fill = || optional(typed("office.Fill"));
     let chart_text = || optional(typed("office.Chart.Text"));
+    let grouping = || words(&crate::chart::Grouping::ALL.map(|g| g.name()));
     let mut members = json!({
                 "kind": described(defaulting(typed("office.Chart.Kind"), json!("column")), "The chart's type; always written."),
+                "grouping": described(defaulting(grouping(), json!("clustered")), "How a column, bar, line or area chart's series stand: side by side, stacked, or stacked to 100%."),
                 "title": text_member("The title's text."),
                 "categories": described(defaulting(array_of(string()), json!([])), "The categories of a chart with inline data; always written."),
                 "series": described(defaulting(array_of(typed("office.Chart.Series")), json!([])), "The series, in order; always written."),
                 "legend": described(optional(words(&["top", "bottom", "left", "right", "topRight"])), "Where the legend is; left out: no legend."),
-                "dataLabels": flag(false, "The data labels show the values; always written."),
-                "gridlines": flag(false, "The value axis has major gridlines; always written."),
-                "xTitle": text_member("The category axis title."),
-                "yTitle": text_member("The value axis title."),
-                "xAxis": optional(typed("office.Chart.AxisScale")),
-                "yAxis": optional(typed("office.Chart.AxisScale")),
-                "dataLabelPosition": optional(words(&label_positions)),
-                "labels": optional(typed("office.Chart.LabelFormat")),
+                "labels": described(optional(typed("office.Chart.DataLabels")), "The data labels: whether they show the value, where they sit, their look."),
                 "titleFormat": optional(typed("office.Chart.ElementFormat")),
                 "legendFormat": optional(typed("office.Chart.ElementFormat")),
                 "legendDeleted": described(optional(array_of(index())), "Legend entries deleted, by index."),
-                "axes": described(optional(array_of(typed("office.Chart.Axis"))), "Every axis, in full, when the file gives them."),
-                "style": described(optional(count()), "The chart style, 1 to 48."),
+                "axes": described(optional(array_of(typed("office.Chart.Axis"))), "Every axis, in full; left out: the type's automatic axes."),
+                "style": described(optional(count()), "The chart style, 1 to 48: the file format's own catalogue of styles, kept as its number."),
                 "palette": text_member("The colour palette (`colorful1`)."),
                 "varyColors": flag(false, "Each point of a one-series chart takes its own colour."),
-                "percentStacked": flag(false, "Its stacked line and stacked area plots are stacked to 100%."),
     });
     let more = json!({
                 "gapWidth": described(optional(unit("ratio")), "The gap between bars, a fraction of a bar's width."),
@@ -826,15 +804,15 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
                 "holeSize": described(optional(unit("ratio")), "A doughnut's hole."),
                 "firstSliceAngle": described(defaulting(unit("deg"), json!(0)), "Where a pie starts."),
                 "bubbleScale": optional(unit("ratio")),
-                "scatterStyle": text_member("`marker`, `lineMarker`, `line`, `smooth`, `smoothMarker` or `none`."),
-                "radarStyle": text_member("`standard`, `marker` or `filled`."),
-                "ofPie": text_member("`pie` or `bar`: a pie of a pie or a bar of a pie."),
+                "scatterStyle": described(optional(words(&super::chart::SCATTER_STYLES)), "A scatter chart's lines and markers."),
+                "radarStyle": described(optional(words(&super::chart::RADAR_STYLES)), "A radar chart's look."),
+                "ofPie": described(optional(words(&super::chart::OF_PIE)), "A pie of a pie or a bar of a pie."),
                 "secondPieSize": optional(unit("ratio")),
-                "splitType": text_member("`auto`, `cust`, `percent`, `pos` or `val`."),
-                "splitPos": optional(number()),
-                "blanksAs": text_member("How missing points are drawn: `gap`, `span` or `zero`."),
+                "splitType": described(optional(words(&super::chart::SPLIT_TYPES.map(|(word, _)| word))), "How a pie of a pie splits its points."),
+                "splitPosition": described(optional(number()), "Where it splits them."),
+                "blanksAs": described(optional(words(&super::chart::BLANKS_AS)), "How missing points are drawn."),
                 "threeD": flag(false, "Drawn in 3-D."),
-                "view3d": optional(typed("office.Chart.View3d")),
+                "view3D": optional(typed("office.Chart.View3D")),
                 "categoryFormat": text_member("The number format of numeric categories."),
                 "text": described(chart_text(), "Every text's defaults."),
                 "chartArea": optional(typed("office.Chart.Area")),
@@ -842,7 +820,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
                 "roundedCorners": flag(false, "The chart area has rounded corners."),
                 "colorScheme": described(optional(typed("office.Theme.ColorScheme")), "The colours a theme override gives the chart."),
                 "dropLines": stroke(),
-                "hiLowLines": stroke(),
+                "highLowLines": stroke(),
                 "seriesLines": stroke(),
                 "upDownBars": optional(typed("office.Chart.UpDownBars")),
                 "dataTable": optional(typed("office.Chart.DataTable")),
@@ -873,21 +851,11 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
         }),
     );
     put(
-        "office.Chart.AxisScale",
-        object(json!({
-            "min": optional(number()),
-            "max": optional(number()),
-            "major": described(optional(number()), "The major unit."),
-            "numberFormat": text_member("The labels' number format."),
-            "hidden": flag(false, "The axis is hidden."),
-        })),
-    );
-    put(
         "office.Chart.Text",
         json!({
-            "description": "A chart text's run properties, its rotation and whether it runs vertically.",
+            "description": "A chart text's run properties, its rotation and the way its lines run.",
             "type": "office.RunProps",
-            "members": { "rotation": optional(unit("deg")), "vertical": flag(false, "The text runs vertically.") }
+            "members": { "rotation": optional(unit("deg")), "textDirection": described(optional(words(&names!(super::text::TextDirection))), "The way lines run; left out: horizontal.") }
         }),
     );
     put(
@@ -954,7 +922,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Chart.Trendline",
         object(json!({
-            "kind": described(defaulting(string(), json!("")), "`linear`, `exp`, `log`, `poly`, `power` or `movingAvg`."),
+            "kind": described(defaulting(words(&crate::chart::TRENDLINES), json!("")), "The trendline's type."),
             "order": optional(count()),
             "period": optional(count()),
             "forward": optional(number()),
@@ -967,9 +935,9 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Chart.ErrorBars",
         object(json!({
-            "kind": described(defaulting(string(), json!("")), "`fixedVal`, `percentage` (5 is 5%), `stdDev`, `stdErr` or `cust`."),
-            "value": optional(number()),
-            "barType": defaulting(words(&["both", "plus", "minus"]), json!("both")),
+            "kind": described(defaulting(words(&crate::chart::ERROR_BAR_WORDS.map(|(word, _)| word)), json!("")), "The amount's type."),
+            "value": described(optional(number()), "The amount: a value, a ratio of each value for `percentage` (0.05 is 5%), or a number of standard deviations."),
+            "direction": described(defaulting(words(&["both", "plus", "minus"]), json!("both")), "Which way the bars reach from a point."),
             "noEndCap": flag(false, "The bars have no end caps."),
             "stroke": stroke(),
             "plus": described(optional(typed("office.Chart.Numbers")), "Custom amounts above."),
@@ -978,7 +946,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
     );
     let marker_members = || {
         json!({
-            "marker": text_member("A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`."),
+            "marker": described(optional(words(&crate::chart::MARKERS)), "The marker symbol."),
             "markerSize": optional(unit("pt")),
             "markerFill": fill(),
             "markerStroke": stroke(),
@@ -1004,6 +972,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
         "xValues": described(optional(typed("office.Chart.Numbers")), "A scatter or bubble series' X values."),
         "sizes": described(optional(typed("office.Chart.Numbers")), "A bubble series' sizes."),
         "kind": described(optional(typed("office.Chart.Kind")), "Its own type in a combination."),
+        "grouping": described(optional(grouping()), "Its own type's grouping, with `kind` only; left out: clustered."),
         "lineWidth": described(optional(unit("pt")), "Its line's or outline's width."),
         "stroke": described(optional(typed("office.Line.Pen")), "The rest of its pen."),
         "smooth": flag(false, "The line is smoothed."),
@@ -1062,7 +1031,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
             "crossAxis": described(defaulting(count(), json!(0)), "The id of the axis it crosses."),
             "crosses": optional(words(&["autoZero", "min", "max"])),
             "crossesAt": optional(number()),
-            "crossBetween": optional(words(&["between", "midCat"])),
+            "crossBetween": optional(words(&["between", "midCategory"])),
             "labelSkip": optional(count()),
             "labelOffset": optional(unit("ratio")),
         })),
@@ -1082,14 +1051,14 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
         object(json!({
             "horizontal": flag(false, "Horizontal borders."),
             "vertical": flag(false, "Vertical borders."),
-            "outline": flag(false, "An outline."),
+            "border": flag(false, "An outer border."),
             "keys": flag(false, "Legend keys."),
             "stroke": stroke(),
             "text": chart_text(),
         })),
     );
     put(
-        "office.Chart.View3d",
+        "office.Chart.View3D",
         object(json!({
             "rotationX": defaulting(unit("deg"), json!(0)),
             "rotationY": defaulting(unit("deg"), json!(0)),

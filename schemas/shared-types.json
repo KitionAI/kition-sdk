@@ -711,16 +711,20 @@
       "description": "A chart (section 10.9): its data inline or as references into a workbook.",
       "members": {
         "axes": {
-          "description": "Every axis, in full, when the file gives them.",
+          "description": "Every axis, in full; left out: the type's automatic axes.",
           "items": {
             "type": "office.Chart.Axis"
           },
           "optional": true
         },
         "blanksAs": {
-          "description": "How missing points are drawn: `gap`, `span` or `zero`.",
-          "kind": "string",
-          "optional": true
+          "description": "How missing points are drawn.",
+          "optional": true,
+          "values": [
+            "gap",
+            "span",
+            "zero"
+          ]
         },
         "bubbleScale": {
           "kind": "number",
@@ -753,25 +757,6 @@
           "optional": true,
           "type": "office.Theme.ColorScheme"
         },
-        "dataLabelPosition": {
-          "optional": true,
-          "values": [
-            "bestFit",
-            "bottom",
-            "center",
-            "insideBase",
-            "insideEnd",
-            "left",
-            "outsideEnd",
-            "right",
-            "top"
-          ]
-        },
-        "dataLabels": {
-          "default": false,
-          "description": "The data labels show the values; always written.",
-          "kind": "boolean"
-        },
         "dataTable": {
           "optional": true,
           "type": "office.Chart.DataTable"
@@ -792,12 +777,16 @@
           "optional": true,
           "unit": "ratio"
         },
-        "gridlines": {
-          "default": false,
-          "description": "The value axis has major gridlines; always written.",
-          "kind": "boolean"
+        "grouping": {
+          "default": "clustered",
+          "description": "How a column, bar, line or area chart's series stand: side by side, stacked, or stacked to 100%.",
+          "values": [
+            "clustered",
+            "stacked",
+            "percentStacked"
+          ]
         },
-        "hiLowLines": {
+        "highLowLines": {
           "optional": true,
           "type": "office.Line"
         },
@@ -818,8 +807,9 @@
           "type": "office.Chart.Kind"
         },
         "labels": {
+          "description": "The data labels: whether they show the value, where they sit, their look.",
           "optional": true,
-          "type": "office.Chart.LabelFormat"
+          "type": "office.Chart.DataLabels"
         },
         "legend": {
           "description": "Where the legend is; left out: no legend.",
@@ -845,9 +835,12 @@
           "type": "office.Chart.ElementFormat"
         },
         "ofPie": {
-          "description": "`pie` or `bar`: a pie of a pie or a bar of a pie.",
-          "kind": "string",
-          "optional": true
+          "description": "A pie of a pie or a bar of a pie.",
+          "optional": true,
+          "values": [
+            "pie",
+            "bar"
+          ]
         },
         "overlap": {
           "description": "Bar overlap, a fraction of a bar's width.",
@@ -860,19 +853,18 @@
           "kind": "string",
           "optional": true
         },
-        "percentStacked": {
-          "default": false,
-          "description": "Its stacked line and stacked area plots are stacked to 100%.",
-          "kind": "boolean"
-        },
         "plotArea": {
           "optional": true,
           "type": "office.Chart.Area"
         },
         "radarStyle": {
-          "description": "`standard`, `marker` or `filled`.",
-          "kind": "string",
-          "optional": true
+          "description": "A radar chart's look.",
+          "optional": true,
+          "values": [
+            "standard",
+            "marker",
+            "filled"
+          ]
         },
         "roundedCorners": {
           "default": false,
@@ -880,9 +872,16 @@
           "kind": "boolean"
         },
         "scatterStyle": {
-          "description": "`marker`, `lineMarker`, `line`, `smooth`, `smoothMarker` or `none`.",
-          "kind": "string",
-          "optional": true
+          "description": "A scatter chart's lines and markers.",
+          "optional": true,
+          "values": [
+            "marker",
+            "lineMarker",
+            "line",
+            "smooth",
+            "smoothMarker",
+            "none"
+          ]
         },
         "secondPieSize": {
           "kind": "number",
@@ -905,17 +904,24 @@
           "optional": true,
           "type": "office.Chart.CellRef"
         },
-        "splitPos": {
+        "splitPosition": {
+          "description": "Where it splits them.",
           "kind": "number",
           "optional": true
         },
         "splitType": {
-          "description": "`auto`, `cust`, `percent`, `pos` or `val`.",
-          "kind": "string",
-          "optional": true
+          "description": "How a pie of a pie splits its points.",
+          "optional": true,
+          "values": [
+            "auto",
+            "custom",
+            "percent",
+            "position",
+            "value"
+          ]
         },
         "style": {
-          "description": "The chart style, 1 to 48.",
+          "description": "The chart style, 1 to 48: the file format's own catalogue of styles, kept as its number.",
           "kind": "integer",
           "maximum": 4294967295,
           "minimum": 0,
@@ -949,27 +955,9 @@
           "description": "Each point of a one-series chart takes its own colour.",
           "kind": "boolean"
         },
-        "view3d": {
+        "view3D": {
           "optional": true,
-          "type": "office.Chart.View3d"
-        },
-        "xAxis": {
-          "optional": true,
-          "type": "office.Chart.AxisScale"
-        },
-        "xTitle": {
-          "description": "The category axis title.",
-          "kind": "string",
-          "optional": true
-        },
-        "yAxis": {
-          "optional": true,
-          "type": "office.Chart.AxisScale"
-        },
-        "yTitle": {
-          "description": "The value axis title.",
-          "kind": "string",
-          "optional": true
+          "type": "office.Chart.View3D"
         }
       }
     },
@@ -1006,7 +994,7 @@
           "optional": true,
           "values": [
             "between",
-            "midCat"
+            "midCategory"
           ]
         },
         "crosses": {
@@ -1143,33 +1131,6 @@
         }
       }
     },
-    "office.Chart.AxisScale": {
-      "members": {
-        "hidden": {
-          "default": false,
-          "description": "The axis is hidden.",
-          "kind": "boolean"
-        },
-        "major": {
-          "description": "The major unit.",
-          "kind": "number",
-          "optional": true
-        },
-        "max": {
-          "kind": "number",
-          "optional": true
-        },
-        "min": {
-          "kind": "number",
-          "optional": true
-        },
-        "numberFormat": {
-          "description": "The labels' number format.",
-          "kind": "string",
-          "optional": true
-        }
-      }
-    },
     "office.Chart.CellRef": {
       "description": "A reference into a workbook.",
       "members": {
@@ -1229,9 +1190,21 @@
           "optional": true
         },
         "marker": {
-          "description": "A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`.",
-          "kind": "string",
-          "optional": true
+          "description": "The marker symbol.",
+          "optional": true,
+          "values": [
+            "none",
+            "auto",
+            "circle",
+            "dash",
+            "diamond",
+            "dot",
+            "plus",
+            "square",
+            "star",
+            "triangle",
+            "x"
+          ]
         },
         "markerEffects": {
           "optional": true,
@@ -1258,6 +1231,11 @@
     },
     "office.Chart.DataTable": {
       "members": {
+        "border": {
+          "default": false,
+          "description": "An outer border.",
+          "kind": "boolean"
+        },
         "horizontal": {
           "default": false,
           "description": "Horizontal borders.",
@@ -1266,11 +1244,6 @@
         "keys": {
           "default": false,
           "description": "Legend keys.",
-          "kind": "boolean"
-        },
-        "outline": {
-          "default": false,
-          "description": "An outline.",
           "kind": "boolean"
         },
         "stroke": {
@@ -1319,8 +1292,9 @@
     },
     "office.Chart.ErrorBars": {
       "members": {
-        "barType": {
+        "direction": {
           "default": "both",
+          "description": "Which way the bars reach from a point.",
           "values": [
             "both",
             "plus",
@@ -1329,8 +1303,14 @@
         },
         "kind": {
           "default": "",
-          "description": "`fixedVal`, `percentage` (5 is 5%), `stdDev`, `stdErr` or `cust`.",
-          "kind": "string"
+          "description": "The amount's type.",
+          "values": [
+            "fixedValue",
+            "percentage",
+            "standardDeviation",
+            "standardError",
+            "custom"
+          ]
         },
         "minus": {
           "description": "Custom amounts below.",
@@ -1352,6 +1332,7 @@
           "type": "office.Line"
         },
         "value": {
+          "description": "The amount: a value, a ratio of each value for `percentage` (0.05 is 5%), or a number of standard deviations.",
           "kind": "number",
           "optional": true
         }
@@ -1379,16 +1360,10 @@
         {
           "values": [
             "column",
-            "stackedColumn",
-            "percentColumn",
             "bar",
-            "stackedBar",
-            "percentBar",
             "line",
             "lineMarkers",
-            "stackedLine",
             "area",
-            "stackedArea",
             "pie",
             "doughnut",
             "scatter",
@@ -1567,6 +1542,15 @@
           "kind": "number",
           "unit": "ratio"
         },
+        "grouping": {
+          "description": "Its own type's grouping, with `kind` only; left out: clustered.",
+          "optional": true,
+          "values": [
+            "clustered",
+            "stacked",
+            "percentStacked"
+          ]
+        },
         "index": {
           "description": "Its place in the automatic colour sequence.",
           "kind": "integer",
@@ -1595,9 +1579,21 @@
           "unit": "pt"
         },
         "marker": {
-          "description": "A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`.",
-          "kind": "string",
-          "optional": true
+          "description": "The marker symbol.",
+          "optional": true,
+          "values": [
+            "none",
+            "auto",
+            "circle",
+            "dash",
+            "diamond",
+            "dot",
+            "plus",
+            "square",
+            "star",
+            "triangle",
+            "x"
+          ]
         },
         "markerEffects": {
           "optional": true,
@@ -1724,17 +1720,25 @@
       }
     },
     "office.Chart.Text": {
-      "description": "A chart text's run properties, its rotation and whether it runs vertically.",
+      "description": "A chart text's run properties, its rotation and the way its lines run.",
       "members": {
         "rotation": {
           "kind": "number",
           "optional": true,
           "unit": "deg"
         },
-        "vertical": {
-          "default": false,
-          "description": "The text runs vertically.",
-          "kind": "boolean"
+        "textDirection": {
+          "description": "The way lines run; left out: horizontal.",
+          "optional": true,
+          "values": [
+            "horizontal",
+            "vertical",
+            "vertical270",
+            "stacked",
+            "stackedRightToLeft",
+            "eastAsianVertical",
+            "mongolianVertical"
+          ]
         }
       },
       "type": "office.RunProps"
@@ -1755,8 +1759,15 @@
         },
         "kind": {
           "default": "",
-          "description": "`linear`, `exp`, `log`, `poly`, `power` or `movingAvg`.",
-          "kind": "string"
+          "description": "The trendline's type.",
+          "values": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "polynomial",
+            "power",
+            "movingAverage"
+          ]
         },
         "name": {
           "kind": "string",
@@ -1805,7 +1816,7 @@
         }
       }
     },
-    "office.Chart.View3d": {
+    "office.Chart.View3D": {
       "members": {
         "depth": {
           "description": "The depth, a fraction of the width.",

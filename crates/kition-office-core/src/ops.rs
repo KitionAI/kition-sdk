@@ -736,7 +736,7 @@ fn insert(p: &Value) -> Result<DrawingObject> {
         let mut spec = crate::chart::ChartSpec::sample(start.clone());
         if start.is_pie() {
             spec.series.truncate(1);
-            spec.gridlines = false;
+            spec.y_axis.gridlines = false;
             spec.legend = Some(crate::chart::LegendPos::Right);
         }
         if given.as_object().is_some_and(|m| m.keys().any(|k| k != "kind")) {

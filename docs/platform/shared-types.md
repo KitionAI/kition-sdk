@@ -111,55 +111,48 @@ A chart (section 10.9): its data inline or as references into a workbook.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `axes` | array of [`office.Chart.Axis`](#officechartaxis) |  |  | Every axis, in full, when the file gives them. |
-| `blanksAs` | string |  |  | How missing points are drawn: `gap`, `span` or `zero`. |
+| `axes` | array of [`office.Chart.Axis`](#officechartaxis) |  |  | Every axis, in full; left out: the type's automatic axes. |
+| `blanksAs` | one of `gap`, `span`, `zero` |  |  | How missing points are drawn. |
 | `bubbleScale` | number | fraction |  |  |
 | `byRows` | boolean |  | `false` | Its series are the source's rows. |
 | `categories` | array of string |  | `[]` | The categories of a chart with inline data; always written. |
 | `categoryFormat` | string |  |  | The number format of numeric categories. |
 | `chartArea` | [`office.Chart.Area`](#officechartarea) |  |  |  |
 | `colorScheme` | [`office.Theme.ColorScheme`](#officethemecolorscheme) |  |  | The colours a theme override gives the chart. |
-| `dataLabelPosition` | one of `bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top` |  |  |  |
-| `dataLabels` | boolean |  | `false` | The data labels show the values; always written. |
 | `dataTable` | [`office.Chart.DataTable`](#officechartdatatable) |  |  |  |
 | `dropLines` | [`office.Line`](#officeline) |  |  |  |
 | `firstSliceAngle` | number | degrees | `0` | Where a pie starts. |
 | `gapWidth` | number | fraction |  | The gap between bars, a fraction of a bar's width. |
-| `gridlines` | boolean |  | `false` | The value axis has major gridlines; always written. |
-| `hiLowLines` | [`office.Line`](#officeline) |  |  |  |
+| `grouping` | one of `clustered`, `stacked`, `percentStacked` |  | `"clustered"` | How a column, bar, line or area chart's series stand: side by side, stacked, or stacked to 100%. |
+| `highLowLines` | [`office.Line`](#officeline) |  |  |  |
 | `holeSize` | number | fraction |  | A doughnut's hole. |
 | `kept` | [`office.Chart.Kept`](#officechartkept) |  |  | The chart part as read; an editor or an agent never reads it. |
 | `kind` | [`office.Chart.Kind`](#officechartkind) |  | `"column"` | The chart's type; always written. |
-| `labels` | [`office.Chart.LabelFormat`](#officechartlabelformat) |  |  |  |
+| `labels` | [`office.Chart.DataLabels`](#officechartdatalabels) |  |  | The data labels: whether they show the value, where they sit, their look. |
 | `legend` | one of `top`, `bottom`, `left`, `right`, `topRight` |  |  | Where the legend is; left out: no legend. |
 | `legendDeleted` | array of integer (≥ 0) |  |  | Legend entries deleted, by index. |
 | `legendFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
-| `ofPie` | string |  |  | `pie` or `bar`: a pie of a pie or a bar of a pie. |
+| `ofPie` | one of `pie`, `bar` |  |  | A pie of a pie or a bar of a pie. |
 | `overlap` | number | fraction |  | Bar overlap, a fraction of a bar's width. |
 | `palette` | string |  |  | The colour palette (`colorful1`). |
-| `percentStacked` | boolean |  | `false` | Its stacked line and stacked area plots are stacked to 100%. |
 | `plotArea` | [`office.Chart.Area`](#officechartarea) |  |  |  |
-| `radarStyle` | string |  |  | `standard`, `marker` or `filled`. |
+| `radarStyle` | one of `standard`, `marker`, `filled` |  |  | A radar chart's look. |
 | `roundedCorners` | boolean |  | `false` | The chart area has rounded corners. |
-| `scatterStyle` | string |  |  | `marker`, `lineMarker`, `line`, `smooth`, `smoothMarker` or `none`. |
+| `scatterStyle` | one of `marker`, `lineMarker`, `line`, `smooth`, `smoothMarker`, `none` |  |  | A scatter chart's lines and markers. |
 | `secondPieSize` | number | fraction |  |  |
 | `series` | array of [`office.Chart.Series`](#officechartseries) |  | `[]` | The series, in order; always written. |
 | `seriesLines` | [`office.Line`](#officeline) |  |  |  |
 | `source` | [`office.Chart.CellRef`](#officechartcellref) |  |  | The range a chart made from cells came from. |
-| `splitPos` | number |  |  |  |
-| `splitType` | string |  |  | `auto`, `cust`, `percent`, `pos` or `val`. |
-| `style` | integer (≥ 0, ≤ 4294967295) |  |  | The chart style, 1 to 48. |
+| `splitPosition` | number |  |  | Where it splits them. |
+| `splitType` | one of `auto`, `custom`, `percent`, `position`, `value` |  |  | How a pie of a pie splits its points. |
+| `style` | integer (≥ 0, ≤ 4294967295) |  |  | The chart style, 1 to 48: the file format's own catalogue of styles, kept as its number. |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  | Every text's defaults. |
 | `threeD` | boolean |  | `false` | Drawn in 3-D. |
 | `title` | string |  |  | The title's text. |
 | `titleFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
 | `upDownBars` | [`office.Chart.UpDownBars`](#officechartupdownbars) |  |  |  |
 | `varyColors` | boolean |  | `false` | Each point of a one-series chart takes its own colour. |
-| `view3d` | [`office.Chart.View3d`](#officechartview3d) |  |  |  |
-| `xAxis` | [`office.Chart.AxisScale`](#officechartaxisscale) |  |  |  |
-| `xTitle` | string |  |  | The category axis title. |
-| `yAxis` | [`office.Chart.AxisScale`](#officechartaxisscale) |  |  |  |
-| `yTitle` | string |  |  | The value axis title. |
+| `view3D` | [`office.Chart.View3D`](#officechartview3d) |  |  |  |
 
 ## office.Chart.Area
 
@@ -175,7 +168,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `crossAxis` | integer (≥ 0, ≤ 4294967295) |  | `0` | The id of the axis it crosses. |
-| `crossBetween` | one of `between`, `midCat` |  |  |  |
+| `crossBetween` | one of `between`, `midCategory` |  |  |  |
 | `crosses` | one of `autoZero`, `min`, `max` |  |  |  |
 | `crossesAt` | number |  |  |  |
 | `hidden` | boolean |  | `false` | The axis is hidden. |
@@ -200,16 +193,6 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `title` | string |  |  |  |
 | `titleFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
-
-## office.Chart.AxisScale
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `hidden` | boolean |  | `false` | The axis is hidden. |
-| `major` | number |  |  | The major unit. |
-| `max` | number |  |  |  |
-| `min` | number |  |  |  |
-| `numberFormat` | string |  |  | The labels' number format. |
 
 ## office.Chart.CellRef
 
@@ -239,7 +222,7 @@ A point with its own look.
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `index` | integer (≥ 0) |  | `0` |  |
 | `invertIfNegative` | boolean |  |  |  |
-| `marker` | string |  |  | A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`. |
+| `marker` | one of `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x` |  |  | The marker symbol. |
 | `markerEffects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `markerFill` | [`office.Fill`](#officefill) |  |  |  |
 | `markerSize` | number | points |  |  |
@@ -250,9 +233,9 @@ A point with its own look.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `border` | boolean |  | `false` | An outer border. |
 | `horizontal` | boolean |  | `false` | Horizontal borders. |
 | `keys` | boolean |  | `false` | Legend keys. |
-| `outline` | boolean |  | `false` | An outline. |
 | `stroke` | [`office.Line`](#officeline) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `vertical` | boolean |  | `false` | Vertical borders. |
@@ -272,13 +255,13 @@ A point with its own look.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `barType` | one of `both`, `plus`, `minus` |  | `"both"` |  |
-| `kind` | string |  | `""` | `fixedVal`, `percentage` (5 is 5%), `stdDev`, `stdErr` or `cust`. |
+| `direction` | one of `both`, `plus`, `minus` |  | `"both"` | Which way the bars reach from a point. |
+| `kind` | one of `fixedValue`, `percentage`, `standardDeviation`, `standardError`, `custom` |  | `""` | The amount's type. |
 | `minus` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | Custom amounts below. |
 | `noEndCap` | boolean |  | `false` | The bars have no end caps. |
 | `plus` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | Custom amounts above. |
 | `stroke` | [`office.Line`](#officeline) |  |  |  |
-| `value` | number |  |  |  |
+| `value` | number |  |  | The amount: a value, a ratio of each value for `percentage` (0.05 is 5%), or a number of standard deviations. |
 
 ## office.Chart.Kept
 
@@ -291,7 +274,7 @@ A point with its own look.
 
 A KitDrawing DR15 chart type, or `{"other": element}` for a type that is kept as read.
 
-Value: one of `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie` and 3 more, or object: `other`.
+Value: one of `column`, `bar`, `line`, `lineMarkers`, `area`, `pie`, `doughnut`, `scatter`, `radar`, or object: `other`.
 
 ## office.Chart.LabelFormat
 
@@ -350,12 +333,13 @@ A series: its data, its paint (at most one of `color` and `fill`) and its look.
 | `effects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `errorBars` | [`office.Chart.ErrorBars`](#officecharterrorbars) |  |  |  |
 | `explosion` | number | fraction | `0` | Pie slices pulled out, a fraction of the radius. |
+| `grouping` | one of `clustered`, `stacked`, `percentStacked` |  |  | Its own type's grouping, with `kind` only; left out: clustered. |
 | `index` | integer (≥ 0, ≤ 4294967295) |  |  | Its place in the automatic colour sequence. |
 | `invertIfNegative` | boolean |  | `false` | A negative bar is drawn inverted. |
 | `kind` | [`office.Chart.Kind`](#officechartkind) |  |  | Its own type in a combination. |
 | `labels` | [`office.Chart.DataLabels`](#officechartdatalabels) |  |  |  |
 | `lineWidth` | number | points |  | Its line's or outline's width. |
-| `marker` | string |  |  | A marker symbol: `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x`. |
+| `marker` | one of `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x` |  |  | The marker symbol. |
 | `markerEffects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `markerFill` | [`office.Fill`](#officefill) |  |  |  |
 | `markerSize` | number | points |  |  |
@@ -384,14 +368,14 @@ Told apart by the one member it holds:
 
 ## office.Chart.Text
 
-A chart text's run properties, its rotation and whether it runs vertically.
+A chart text's run properties, its rotation and the way its lines run.
 
 Also has every member of [`office.RunProps`](#officerunprops).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `rotation` | number | degrees |  |  |
-| `vertical` | boolean |  | `false` | The text runs vertically. |
+| `textDirection` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRightToLeft`, `eastAsianVertical`, `mongolianVertical` |  |  | The way lines run; left out: horizontal. |
 
 ## office.Chart.Trendline
 
@@ -400,7 +384,7 @@ Also has every member of [`office.RunProps`](#officerunprops).
 | `backward` | number |  |  |  |
 | `forward` | number |  |  |  |
 | `intercept` | number |  |  |  |
-| `kind` | string |  | `""` | `linear`, `exp`, `log`, `poly`, `power` or `movingAvg`. |
+| `kind` | one of `linear`, `exponential`, `logarithmic`, `polynomial`, `power`, `movingAverage` |  | `""` | The trendline's type. |
 | `name` | string |  |  |  |
 | `order` | integer (≥ 0, ≤ 4294967295) |  |  |  |
 | `period` | integer (≥ 0, ≤ 4294967295) |  |  |  |
@@ -416,7 +400,7 @@ Also has every member of [`office.RunProps`](#officerunprops).
 | `up` | [`office.Fill`](#officefill) |  |  |  |
 | `upStroke` | [`office.Line`](#officeline) |  |  |  |
 
-## office.Chart.View3d
+## office.Chart.View3D
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |

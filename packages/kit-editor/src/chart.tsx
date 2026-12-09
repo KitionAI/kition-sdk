@@ -19,13 +19,22 @@ import { RibbonMenu, useKitEditor } from "./editor";
  * the person's edit and an agent's are the same change.
  */
 
-/** An axis's scale and labels (`AxisSpec`); members left out are automatic. */
+/**
+ * One of a chart's main axes as `drawing.describe` gives it (`axes`, the stored chart's members):
+ * its `id`, which `drawing.chart` names it by, its kind and side, scale, labels, gridlines and
+ * title; members left out are automatic.
+ */
 export type ChartAxis = {
+  id: number;
+  kind?: string;
+  position?: string;
   min?: number;
   max?: number;
   major?: number;
   numberFormat?: string;
   hidden?: boolean;
+  majorGridlines?: Record<string, unknown>;
+  title?: string;
 };
 
 /** A chart's description (`ChartSpec`, `KitDrawing 1.1` DR15). */
@@ -38,6 +47,7 @@ export type ChartSpec = {
     values: Array<number | null>;
     color?: unknown;
     kind?: string | { other: string };
+    grouping?: string;
     lineWidth?: number;
     marker?: string;
     smooth?: boolean;
@@ -45,15 +55,33 @@ export type ChartSpec = {
     errorBars?: { kind: string; value?: number };
     secondary?: boolean;
   }>;
+  /** How a column, bar, line or area chart's series stand; left out: clustered. */
+  grouping?: string;
   legend?: string;
-  dataLabels: boolean;
-  gridlines: boolean;
-  xTitle?: string;
-  yTitle?: string;
-  xAxis?: ChartAxis;
-  yAxis?: ChartAxis;
-  dataLabelPosition?: string;
+  labels?: { value?: boolean; position?: string; numberFormat?: string };
+  axes?: ChartAxis[];
 };
+
+/**
+ * The chart's two main axes: the category (or a scatter chart's horizontal) axis and the value
+ * axis, as the stored chart picks them.
+ */
+export function mainAxes(spec: ChartSpec | null): { x?: ChartAxis; y?: ChartAxis } {
+  const axes = spec?.axes ?? [];
+  const x =
+    axes.find((a) => a.kind === "category" || a.kind === "date") ??
+    axes.find((a) => a.kind === "value" && (a.position === "bottom" || a.position === "top"));
+  const y = axes.find((a) => a !== x && a.kind === "value");
+  return { x, y };
+}
+
+/** The id of the type `spec` is in the type menus: its kind, and `stackedColumn` for a stacked column chart. */
+export function chartTypeOf(spec: { kind?: ChartSpec["kind"]; grouping?: string } | null | undefined): string | undefined {
+  const kind = spec?.kind;
+  if (typeof kind !== "string") return undefined;
+  const grouping = spec?.grouping ?? "clustered";
+  return CHART_KINDS.find((k) => k.kind === kind && (k.grouping ?? "clustered") === grouping)?.id ?? kind;
+}
 
 /** The formatting a kit's charts take through `drawing.chart` (Chart Design › Format). */
 export type ChartFormat =
@@ -75,7 +103,7 @@ export const CHART_FORMATS: readonly ChartFormat[] = [
   "combo",
 ];
 
-/** The types a series of a combination takes (Format Series › Chart Type). */
+/** The types a series of a combination takes (Format Series › Chart Type), by their menu id. */
 export const COMBO_KINDS = ["column", "stackedColumn", "line", "lineMarkers", "area"] as const;
 
 /**
@@ -96,7 +124,7 @@ export const CHART_TRENDLINES: ReadonlyArray<{ id: string; label: string; trendl
  */
 export const CHART_ERROR_BARS: ReadonlyArray<{ id: string; label: string; errorBars: { kind: string; value?: number } }> = [
   { id: "standardError", label: "chartError_standardError", errorBars: { kind: "standardError" } },
-  { id: "percentage", label: "chartError_percentage", errorBars: { kind: "percentage", value: 5 } },
+  { id: "percentage", label: "chartError_percentage", errorBars: { kind: "percentage", value: 0.05 } },
   { id: "standardDeviation", label: "chartError_standardDeviation", errorBars: { kind: "standardDeviation", value: 1 } },
 ];
 
@@ -115,8 +143,9 @@ export const CHART_MARKERS = [
   "x",
 ] as const;
 
-/** Where a type's data labels may sit, as Office offers them. */
-export function labelPositions(kind: ChartSpec["kind"] | undefined): string[] {
+/** Where a type's data labels may sit, as Office offers them: a stacked bar has no outside end. */
+export function labelPositions(kind: ChartSpec["kind"] | undefined, grouping?: string): string[] {
+  const stacked = grouping === "stacked" || grouping === "percentStacked";
   switch (kind) {
     case "pie":
       return ["bestFit", "center", "insideEnd", "outsideEnd"];
@@ -124,15 +153,9 @@ export function labelPositions(kind: ChartSpec["kind"] | undefined): string[] {
       return [];
     case "column":
     case "bar":
-      return ["center", "insideBase", "insideEnd", "outsideEnd"];
-    case "stackedColumn":
-    case "percentColumn":
-    case "stackedBar":
-    case "percentBar":
-      return ["center", "insideBase", "insideEnd"];
+      return stacked ? ["center", "insideBase", "insideEnd"] : ["center", "insideBase", "insideEnd", "outsideEnd"];
     case "line":
     case "lineMarkers":
-    case "stackedLine":
     case "scatter":
       return ["center", "left", "right", "top", "bottom"];
     default:
@@ -142,36 +165,43 @@ export function labelPositions(kind: ChartSpec["kind"] | undefined): string[] {
 
 /** Whether a type draws its series as lines, which take markers and smoothing. */
 export function linesOf(kind: ChartSpec["kind"] | undefined): boolean {
-  return (
-    kind === "line" ||
-    kind === "lineMarkers" ||
-    kind === "stackedLine" ||
-    kind === "scatter" ||
-    kind === "radar"
-  );
+  return kind === "line" || kind === "lineMarkers" || kind === "scatter" || kind === "radar";
 }
 
-/** The chart types the controls offer, by `KitDrawing` name. */
+/**
+ * The chart types the controls offer: a menu id, the `KitDrawing` kind and, for a stacked type,
+ * its grouping (`{kind: "column", grouping: "stacked"}`).
+ */
 export const CHART_KINDS: ReadonlyArray<{
+  id: string;
   kind: string;
+  grouping?: string;
   icon: IconComponent;
   label: string;
 }> = [
-  { kind: "column", icon: ChartColumn, label: "chartColumn" },
+  { id: "column", kind: "column", icon: ChartColumn, label: "chartColumn" },
   {
-    kind: "stackedColumn",
+    id: "stackedColumn",
+    kind: "column",
+    grouping: "stacked",
     icon: ChartColumnStacked,
     label: "chartStackedColumn",
   },
-  { kind: "bar", icon: BarChart3, label: "chartBar" },
-  { kind: "line", icon: ChartLine, label: "chartLine" },
-  { kind: "lineMarkers", icon: ChartLine, label: "chartLineMarkers" },
-  { kind: "area", icon: AreaChart, label: "chartArea" },
-  { kind: "pie", icon: ChartPie, label: "chartPie" },
-  { kind: "doughnut", icon: ChartPie, label: "chartDoughnut" },
-  { kind: "scatter", icon: ChartScatter, label: "chartScatter" },
-  { kind: "radar", icon: Radar, label: "chartRadar" },
+  { id: "bar", kind: "bar", icon: BarChart3, label: "chartBar" },
+  { id: "line", kind: "line", icon: ChartLine, label: "chartLine" },
+  { id: "lineMarkers", kind: "lineMarkers", icon: ChartLine, label: "chartLineMarkers" },
+  { id: "area", kind: "area", icon: AreaChart, label: "chartArea" },
+  { id: "pie", kind: "pie", icon: ChartPie, label: "chartPie" },
+  { id: "doughnut", kind: "doughnut", icon: ChartPie, label: "chartDoughnut" },
+  { id: "scatter", kind: "scatter", icon: ChartScatter, label: "chartScatter" },
+  { id: "radar", kind: "radar", icon: Radar, label: "chartRadar" },
 ];
+
+/** A menu type's `kind` and `grouping`, as `drawing.insert` and `drawing.chart` take them. */
+function typeParams(id: string): { kind: string; grouping?: string } {
+  const k = CHART_KINDS.find((c) => c.id === id);
+  return k?.grouping ? { kind: k.kind, grouping: k.grouping } : { kind: k?.kind ?? id };
+}
 
 const LEGENDS = ["top", "bottom", "left", "right"] as const;
 
@@ -195,14 +225,14 @@ export function ChartInsertMenu({
     >
       {CHART_KINDS.map((k) => (
         <MenuItem
-          key={k.kind}
+          key={k.id}
           icon={k.icon}
           label={t(k.label)}
-          testId={`${testId}-insert-${k.kind}`}
+          testId={`${testId}-insert-${k.id}`}
           onSelect={() =>
             void editor.run("drawing.insert", {
               kind: "chart",
-              chart: { kind: k.kind },
+              chart: typeParams(k.id),
             })
           }
         />
@@ -267,6 +297,7 @@ export function ChartDesignGroups({
   const pie = spec?.kind === "pie" || spec?.kind === "doughnut";
   // Pies, doughnuts, radar and the types the description does not edit take neither.
   const noTrends = pie || spec?.kind === "radar" || fixedType;
+  const { x: xAxis, y: yAxis } = mainAxes(spec);
   // A trendline or error bars, as Office's Chart Elements add them: on every series.
   const everySeries = (look: Record<string, unknown>) =>
     change({ seriesFormat: (spec?.series ?? []).map((_, index) => ({ index, ...look })) });
@@ -282,16 +313,16 @@ export function ChartDesignGroups({
         >
           {CHART_KINDS.map((k) => (
             <MenuItem
-              key={k.kind}
+              key={k.id}
               icon={k.icon}
               label={t(k.label)}
-              checked={spec?.kind === k.kind}
-              testId={`${testId}-type-${k.kind}`}
+              checked={chartTypeOf(spec) === k.id}
+              testId={`${testId}-type-${k.id}`}
               onSelect={() =>
                 change(
                   k.kind === "pie" || k.kind === "doughnut"
                     ? pieOf(spec, k.kind)
-                    : { kind: k.kind },
+                    : { kind: k.kind, grouping: k.grouping ?? "clustered" },
                 )
               }
             />
@@ -338,9 +369,9 @@ export function ChartDesignGroups({
           <RibbonButton
             icon={Hash}
             label={t("chartDataLabels")}
-            pressed={spec?.dataLabels ?? false}
+            pressed={spec?.labels?.value ?? false}
             disabled={disabled}
-            onClick={() => change({ dataLabels: !spec?.dataLabels })}
+            onClick={() => change({ labels: { value: !(spec?.labels?.value ?? false) } })}
             data-testid={`${testId}-data-labels`}
           />
         </RibbonStack>
@@ -348,9 +379,9 @@ export function ChartDesignGroups({
           <RibbonButton
             icon={Grid3x3}
             label={t("chartGridlines")}
-            pressed={spec?.gridlines ?? false}
+            pressed={yAxis?.majorGridlines != null}
             disabled={disabled || pie}
-            onClick={() => change({ gridlines: !spec?.gridlines })}
+            onClick={() => yAxis && change({ axes: [{ id: yAxis.id, majorGridlines: yAxis.majorGridlines != null ? null : {} }] })}
             data-testid={`${testId}-gridlines`}
           />
           {formats.includes("trends") ? (
@@ -374,14 +405,13 @@ export function ChartDesignGroups({
           <RibbonButton
             icon={Type}
             label={t("chartAxisTitles")}
-            pressed={spec?.xTitle != null || spec?.yTitle != null}
+            pressed={xAxis?.title != null || yAxis?.title != null}
             disabled={disabled || pie}
             onClick={() =>
-              spec?.xTitle != null || spec?.yTitle != null
-                ? change({ xTitle: null, yTitle: null })
+              xAxis?.title != null || yAxis?.title != null
+                ? change({ axes: [xAxis, yAxis].filter((a) => a != null).map((a) => ({ id: a.id, title: null })) })
                 : change({
-                    xTitle: t("chartAxisTitleText"),
-                    yTitle: t("chartAxisTitleText"),
+                    axes: [xAxis, yAxis].filter((a) => a != null).map((a) => ({ id: a.id, title: t("chartAxisTitleText") })),
                   })
             }
             data-testid={`${testId}-axis-titles`}
@@ -456,7 +486,7 @@ function ChartFormatGroup({
   const { t } = useKitEditor();
   const pie = spec?.kind === "pie" || spec?.kind === "doughnut";
   const fixedType = typeof spec?.kind === "object";
-  const positions = labelPositions(spec?.kind);
+  const positions = labelPositions(spec?.kind, spec?.grouping);
   const seriesFormats = formats.filter(
     (f) => f === "lineWidth" || f === "marker" || f === "smooth" || f === "combo",
   );
@@ -496,11 +526,11 @@ function ChartFormatGroup({
                 key={pos}
                 label={t(`chartLabel_${pos}`)}
                 checked={
-                  spec?.dataLabels === true && spec.dataLabelPosition === pos
+                  spec?.labels?.value === true && spec.labels.position === pos
                 }
                 testId={`${testId}-label-position-${pos}`}
                 onSelect={() =>
-                  onChange({ dataLabels: true, dataLabelPosition: pos })
+                  onChange({ labels: { value: true, position: pos } })
                 }
               />
             ))}
@@ -543,7 +573,8 @@ export function ChartAxisDialog({
 }) {
   const { t } = useKitEditor();
   const [which, setWhich] = useState<"yAxis" | "xAxis">("yAxis");
-  const axisOf = (w: "yAxis" | "xAxis") => spec[w] ?? {};
+  const axes = mainAxes(spec);
+  const axisOf = (w: "yAxis" | "xAxis"): Partial<ChartAxis> => (w === "yAxis" ? axes.y : axes.x) ?? {};
   const [fields, setFields] = useState(() => fieldsOf(axisOf("yAxis")));
   // The category axis has a scale only on a scatter chart, whose X values are numbers.
   const scaled = which === "yAxis" || spec.kind === "scatter";
@@ -568,7 +599,8 @@ export function ChartAxisDialog({
       hidden: !fields.shown,
     };
     if (scaled) Object.assign(axis, { min, max, major });
-    onApply({ [which]: axis });
+    const id = axisOf(which).id;
+    if (id != null) onApply({ axes: [{ id, ...axis }] });
     onClose();
   };
   const field = (
@@ -650,7 +682,7 @@ export function ChartAxisDialog({
   );
 }
 
-function fieldsOf(a: ChartAxis) {
+function fieldsOf(a: Partial<ChartAxis>) {
   return {
     min: text(a.min),
     max: text(a.max),
@@ -688,7 +720,7 @@ export function ChartSeriesDialog({
       lineWidth: text(s?.lineWidth),
       marker: s?.marker ?? "",
       smooth: s?.smooth ?? false,
-      kind: typeof s?.kind === "string" ? s.kind : "",
+      kind: typeof s?.kind === "string" ? chartTypeOf(s) ?? "" : "",
       secondary: s?.secondary ?? false,
     };
   };
@@ -702,7 +734,9 @@ export function ChartSeriesDialog({
       format.marker = look.marker === "" ? null : look.marker;
     if (lines && formats.includes("smooth")) format.smooth = look.smooth;
     if (combo) {
-      format.kind = look.kind === "" ? null : look.kind;
+      const own = look.kind === "" ? null : typeParams(look.kind);
+      format.kind = own?.kind ?? null;
+      format.grouping = own?.grouping ?? null;
       format.secondary = look.secondary;
     }
     onApply({ seriesFormat: [format] });
@@ -789,7 +823,7 @@ export function ChartSeriesDialog({
                 value={look.kind}
                 choices={[
                   ["", t("chartSeriesTypeChart")] as const,
-                  ...COMBO_KINDS.map((k) => [k, t(CHART_KINDS.find((c) => c.kind === k)?.label ?? k)] as const),
+                  ...COMBO_KINDS.map((k) => [k, t(CHART_KINDS.find((c) => c.id === k)?.label ?? k)] as const),
                 ]}
                 onChange={(kind) => setLook((all) => ({ ...all, kind }))}
                 testId={`${testId}-series-kind`}

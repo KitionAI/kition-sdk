@@ -21,22 +21,17 @@ pub const MAX_SERIES: usize = 255;
 
 /// The chart types `KitDrawing` charts edit. Others a file holds (stock, surface, bubble, 3-D,
 /// the 2016 chart types) are described as [`ChartKind::Other`] with their element name: their
-/// data and titles edit, their type does not change.
+/// data and titles edit, their type does not change. A stacked chart is its basic type with a
+/// [`Grouping`] (`{"kind": "column", "grouping": "stacked"}`), never a type of its own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ChartKind {
     #[default]
     Column,
-    StackedColumn,
-    PercentColumn,
     Bar,
-    StackedBar,
-    PercentBar,
     Line,
     LineMarkers,
-    StackedLine,
     Area,
-    StackedArea,
     Pie,
     Doughnut,
     Scatter,
@@ -51,6 +46,58 @@ impl ChartKind {
     /// A pie or doughnut: one series, no axes.
     pub fn is_pie(&self) -> bool {
         matches!(self, ChartKind::Pie | ChartKind::Doughnut)
+    }
+    /// A column, bar, line or area chart: the types that stack ([`Grouping`]).
+    pub fn stacks(&self) -> bool {
+        matches!(self, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::LineMarkers | ChartKind::Area)
+    }
+}
+
+/// How a column, bar, line or area chart's series stand: side by side (`clustered`, the default,
+/// left out; a line or area chart's series simply overlap), stacked on each other (`stacked`), or
+/// stacked to 100% (`percentStacked`). DrawingML's `c:grouping` has the same words (and `standard`,
+/// which a reader reads as `clustered`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Grouping {
+    #[default]
+    Clustered,
+    Stacked,
+    PercentStacked,
+}
+
+impl Grouping {
+    pub const ALL: [Grouping; 3] = [Grouping::Clustered, Grouping::Stacked, Grouping::PercentStacked];
+
+    /// Its name, as stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            Grouping::Clustered => "clustered",
+            Grouping::Stacked => "stacked",
+            Grouping::PercentStacked => "percentStacked",
+        }
+    }
+
+    pub fn is_clustered(&self) -> bool {
+        *self == Grouping::Clustered
+    }
+
+    /// The grouping a DrawingML `c:grouping` names (`standard` and anything unknown: clustered).
+    pub fn from_ooxml(name: &str) -> Grouping {
+        match name {
+            "stacked" => Grouping::Stacked,
+            "percentStacked" => Grouping::PercentStacked,
+            _ => Grouping::Clustered,
+        }
+    }
+
+    /// Its DrawingML word for a chart of `kind`: a line or area chart that is not stacked is
+    /// `standard`.
+    pub fn ooxml(self, kind: &ChartKind) -> &'static str {
+        match (self, kind) {
+            (Grouping::Clustered, ChartKind::Line | ChartKind::LineMarkers | ChartKind::Area) => "standard",
+            (g, _) => g.name(),
+        }
     }
 }
 
@@ -98,6 +145,9 @@ pub struct SeriesSpec {
     /// Its own type in a combination chart.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<ChartKind>,
+    /// Its own type's grouping, with `kind` only; `None`: clustered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<Grouping>,
     /// Its line's (or its bars' outline's) width in points; `None`: the chart's style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_width: Option<f64>,
@@ -169,10 +219,43 @@ fn points_param(v: &Value) -> Result<Vec<PointSpec>, DrawingError> {
     Ok(out)
 }
 
-/// Trendline types (DrawingML `ST_TrendlineType`).
-pub const TRENDLINES: [&str; 6] = ["linear", "exp", "log", "poly", "power", "movingAvg"];
-/// Error amount types (DrawingML `ST_ErrValType`, less custom values).
-pub const ERROR_BARS: [&str; 4] = ["fixedVal", "percentage", "stdDev", "stdErr"];
+/// Trendline types in words, each with its DrawingML `ST_TrendlineType` code.
+pub const TRENDLINE_WORDS: [(&str, &str); 6] = [
+    ("linear", "linear"),
+    ("exponential", "exp"),
+    ("logarithmic", "log"),
+    ("polynomial", "poly"),
+    ("power", "power"),
+    ("movingAverage", "movingAvg"),
+];
+/// Trendline types (the words of [`TRENDLINE_WORDS`]).
+pub const TRENDLINES: [&str; 6] = ["linear", "exponential", "logarithmic", "polynomial", "power", "movingAverage"];
+/// Error amount types in words, each with its DrawingML `ST_ErrValType` code; `custom` (amounts
+/// per point) only in a stored chart.
+pub const ERROR_BAR_WORDS: [(&str, &str); 5] =
+    [("fixedValue", "fixedVal"), ("percentage", "percentage"), ("standardDeviation", "stdDev"), ("standardError", "stdErr"), ("custom", "cust")];
+/// Error amount types a description takes (the words of [`ERROR_BAR_WORDS`] less `custom`).
+pub const ERROR_BARS: [&str; 4] = ["fixedValue", "percentage", "standardDeviation", "standardError"];
+
+/// The DrawingML code of a trendline type in words (`exp` for `exponential`).
+pub fn trendline_ooxml(word: &str) -> Option<&'static str> {
+    TRENDLINE_WORDS.iter().find(|(w, _)| *w == word).map(|(_, code)| *code)
+}
+
+/// The trendline type a DrawingML code names (`exponential` for `exp`).
+pub fn trendline_from_ooxml(code: &str) -> Option<&'static str> {
+    TRENDLINE_WORDS.iter().find(|(_, c)| *c == code).map(|(word, _)| *word)
+}
+
+/// The DrawingML code of an error amount type in words (`stdDev` for `standardDeviation`).
+pub fn error_bars_ooxml(word: &str) -> Option<&'static str> {
+    ERROR_BAR_WORDS.iter().find(|(w, _)| *w == word).map(|(_, code)| *code)
+}
+
+/// The error amount type a DrawingML code names (`standardDeviation` for `stdDev`).
+pub fn error_bars_from_ooxml(code: &str) -> Option<&'static str> {
+    ERROR_BAR_WORDS.iter().find(|(_, c)| *c == code).map(|(word, _)| *word)
+}
 
 /// A series' trendline (`c:trendline`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -200,8 +283,9 @@ pub struct Trendline {
 pub struct ErrorBars {
     /// One of [`ERROR_BARS`].
     pub kind: String,
-    /// The amount: a value (`fixedVal`), a percent (`percentage`), or how many standard
-    /// deviations (`stdDev`); `None`: Office's default (1, 5% or 1). `stdErr` takes none.
+    /// The amount: a value (`fixedValue`), a ratio of each value (`percentage`, 0.05 is 5%), or
+    /// how many standard deviations (`standardDeviation`); `None`: the default (1, 0.05 or 1).
+    /// `standardError` takes none. DrawingML writes a percentage as a percent (5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
 }
@@ -242,73 +326,74 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
-/// The markers a series takes (DrawingML `ST_MarkerStyle`).
+/// The markers a series takes (DrawingML `ST_MarkerStyle`, whose words are plain).
 pub const MARKERS: [&str; 11] = ["none", "auto", "circle", "dash", "diamond", "dot", "plus", "square", "star", "triangle", "x"];
 /// Where data labels sit (`KitDrawing` DR16a; `stored::LabelPos` names their DrawingML words).
 pub const LABEL_POSITIONS: [&str; 9] = ["bestFit", "bottom", "center", "insideBase", "insideEnd", "left", "outsideEnd", "right", "top"];
 
-/// An axis's scale and labels; members left `None` are automatic.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+/// One of a chart's two main axes, described: its id (the stored chart's axis id; 0 for the
+/// default id, 1 for the X axis and 2 for the value axis, which is how it is read back), its scale, labels and title, and whether it has major gridlines. Members left `None` are
+/// automatic.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct AxisSpec {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: u32,
     pub min: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
     /// The distance between major tick marks and gridlines.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub major: Option<f64>,
-    /// An Excel number format code (`0.0%`); `None`: as the data are formatted.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// A spreadsheet number format code (`0.0%`); `None`: as the data are formatted.
     pub number_format: Option<String>,
     /// The axis (its line and labels) is not shown.
-    #[serde(skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// The axis title's text.
+    pub title: Option<String>,
+    /// The axis has major gridlines.
+    pub gridlines: bool,
 }
 
 impl AxisSpec {
+    /// Whether nothing but its id is set.
     pub fn is_default(&self) -> bool {
-        *self == AxisSpec::default()
+        *self == AxisSpec { id: self.id, ..AxisSpec::default() }
     }
 }
 
-/// A chart, described.
+/// A chart, described: its type and grouping, title, categories, series, legend, data labels and
+/// its two main axes, the members of the stored chart (`office.Chart`) of the same names.
+///
+/// Written `{kind, grouping?, title?, categories, series, legend?, labels?, axes?}`: `labels` the
+/// data labels (`{value?, position?, numberFormat?}`), `axes` the category (or a scatter chart's
+/// X) axis and the value axis as the stored chart's `axes` hold them (`{id, kind, position,
+/// hidden?, min?, max?, major?, numberFormat?, majorGridlines?, title?}`), written for every
+/// chart that has axes. A member the description does not name is refused.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(try_from = "ChartSpecRepr", into = "ChartSpecRepr")]
 pub struct ChartSpec {
     pub kind: ChartKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// How the chart's series stand ([`Grouping`]); only a column, bar, line or area chart stacks.
+    pub grouping: Grouping,
     pub title: Option<String>,
     pub categories: Vec<String>,
     pub series: Vec<SeriesSpec>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub legend: Option<LegendPos>,
-    pub data_labels: bool,
-    pub gridlines: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub x_title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub y_title: Option<String>,
+    /// The data labels.
+    pub labels: LabelsSpec,
     /// The category (or a scatter chart's X) axis.
-    #[serde(skip_serializing_if = "AxisSpec::is_default")]
     pub x_axis: AxisSpec,
     /// The value axis.
-    #[serde(skip_serializing_if = "AxisSpec::is_default")]
     pub y_axis: AxisSpec,
-    /// Where data labels sit: one of [`LABEL_POSITIONS`]; `None`: the type's.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data_label_position: Option<String>,
-    /// The data labels' look beyond `dataLabels` and `dataLabelPosition`, as the stored chart's
-    /// `labels` holds it: their number format.
-    #[serde(skip_serializing_if = "LabelsSpec::is_default")]
-    pub labels: LabelsSpec,
 }
 
-/// The data labels' number format, an Excel format code (`#,##0`, `0.0%`); `None`: as the
-/// values are formatted.
+/// The chart's data labels, as the stored chart's `labels` holds them: whether they show the
+/// value, where they sit (one of [`LABEL_POSITIONS`]; `None`: the type's) and their number format
+/// (a spreadsheet format code, `#,##0`, `0.0%`; `None`: as the values are formatted).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct LabelsSpec {
+    #[serde(skip_serializing_if = "is_false")]
+    pub value: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number_format: Option<String>,
 }
@@ -319,11 +404,146 @@ impl LabelsSpec {
     }
 }
 
+/// A described axis as written: the stored axis's members of the same names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct AxisRepr {
+    id: u32,
+    kind: crate::stored::AxisKind,
+    position: crate::stored::AxisPos,
+    #[serde(skip_serializing_if = "is_false")]
+    hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    major: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    major_gridlines: Option<crate::stored::Line>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct ChartSpecRepr {
+    kind: ChartKind,
+    #[serde(skip_serializing_if = "Grouping::is_clustered")]
+    grouping: Grouping,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    categories: Vec<String>,
+    series: Vec<SeriesSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legend: Option<LegendPos>,
+    #[serde(skip_serializing_if = "LabelsSpec::is_default")]
+    labels: LabelsSpec,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    axes: Vec<AxisRepr>,
+}
+
+/// The two main axes' kinds and sides for a chart of `kind`: (X, Y).
+fn main_axis_places(kind: &ChartKind) -> ((crate::stored::AxisKind, crate::stored::AxisPos), (crate::stored::AxisKind, crate::stored::AxisPos)) {
+    use crate::stored::{AxisKind, AxisPos};
+    match kind {
+        ChartKind::Bar => ((AxisKind::Category, AxisPos::Left), (AxisKind::Value, AxisPos::Bottom)),
+        ChartKind::Scatter => ((AxisKind::Value, AxisPos::Bottom), (AxisKind::Value, AxisPos::Left)),
+        _ => ((AxisKind::Category, AxisPos::Bottom), (AxisKind::Value, AxisPos::Left)),
+    }
+}
+
+/// Whether a chart of `kind` has axes: not a pie or a doughnut.
+pub fn has_axes(kind: &ChartKind) -> bool {
+    !kind.is_pie()
+}
+
+impl From<ChartSpec> for ChartSpecRepr {
+    fn from(c: ChartSpec) -> ChartSpecRepr {
+        let mut axes = Vec::new();
+        if has_axes(&c.kind) {
+            let ((x_kind, x_side), (y_kind, y_side)) = main_axis_places(&c.kind);
+            for (axis, kind, position, default_id) in [(&c.x_axis, x_kind, x_side, 1), (&c.y_axis, y_kind, y_side, 2)] {
+                axes.push(AxisRepr {
+                    id: if axis.id == 0 { default_id } else { axis.id },
+                    kind,
+                    position,
+                    hidden: axis.hidden,
+                    min: axis.min,
+                    max: axis.max,
+                    major: axis.major,
+                    number_format: axis.number_format.clone(),
+                    major_gridlines: axis.gridlines.then(crate::stored::Line::default),
+                    title: axis.title.clone(),
+                });
+            }
+        }
+        ChartSpecRepr {
+            kind: c.kind,
+            grouping: c.grouping,
+            title: c.title,
+            categories: c.categories,
+            series: c.series,
+            legend: c.legend,
+            labels: c.labels,
+            axes,
+        }
+    }
+}
+
+impl TryFrom<ChartSpecRepr> for ChartSpec {
+    type Error = String;
+    fn try_from(r: ChartSpecRepr) -> Result<ChartSpec, String> {
+        use crate::stored::AxisKind;
+        if !r.grouping.is_clustered() && !r.kind.stacks() {
+            return Err(format!("only a column, bar, line or area chart has a `grouping` (`{}`)", r.grouping.name()));
+        }
+        if r.series.iter().any(|s| s.grouping.is_some() && s.kind.is_none()) {
+            return Err("a series' `grouping` goes with its own `kind`".into());
+        }
+        if r.axes.len() > 2 {
+            return Err("a described chart has its two main axes: the category (or X) axis and the value axis".into());
+        }
+        if let Some(p) = r.labels.position.as_deref().filter(|p| !LABEL_POSITIONS.contains(p)) {
+            return Err(format!("`labels.position` is one of {}, not `{p}`", LABEL_POSITIONS.join(", ")));
+        }
+        let spec = |a: &AxisRepr, default_id: u32| AxisSpec {
+            id: if a.id == default_id { 0 } else { a.id },
+            min: a.min,
+            max: a.max,
+            major: a.major,
+            number_format: a.number_format.clone(),
+            hidden: a.hidden,
+            title: a.title.clone(),
+            gridlines: a.major_gridlines.is_some(),
+        };
+        // The X axis is the category (or date) axis, or a scatter chart's horizontal value axis.
+        let x = r
+            .axes
+            .iter()
+            .position(|a| matches!(a.kind, AxisKind::Category | AxisKind::Date))
+            .or_else(|| r.axes.iter().position(|a| matches!(a.position, crate::stored::AxisPos::Bottom | crate::stored::AxisPos::Top)));
+        let y = r.axes.iter().enumerate().position(|(i, a)| Some(i) != x && a.kind == AxisKind::Value);
+        Ok(ChartSpec {
+            kind: r.kind,
+            grouping: r.grouping,
+            title: r.title,
+            categories: r.categories,
+            series: r.series,
+            legend: r.legend,
+            labels: r.labels,
+            x_axis: x.map(|i| spec(&r.axes[i], 1)).unwrap_or_default(),
+            y_axis: y.map(|i| spec(&r.axes[i], 2)).unwrap_or_default(),
+        })
+    }
+}
+
 impl ChartSpec {
     /// A new chart's data: three categories, two series, as an inserted chart starts.
     pub fn sample(kind: ChartKind) -> Self {
         ChartSpec {
-            kind,
             title: Some("Chart Title".into()),
             categories: vec!["Category 1".into(), "Category 2".into(), "Category 3".into()],
             series: vec![
@@ -331,22 +551,38 @@ impl ChartSpec {
                 SeriesSpec { name: "Series 2".into(), values: vec![Some(2.4), Some(4.4), Some(1.8)], ..Default::default() },
             ],
             legend: Some(LegendPos::Bottom),
-            data_labels: false,
-            gridlines: true,
+            y_axis: AxisSpec { gridlines: has_axes(&kind), ..Default::default() },
+            kind,
             ..Default::default()
+        }
+    }
+
+    /// The grouping of the plot of `kind` (the chart's, or a series' own with its `grouping`).
+    pub fn grouping_of(&self, series: &SeriesSpec) -> Grouping {
+        match &series.kind {
+            Some(_) => series.grouping.unwrap_or_default(),
+            None => self.grouping,
         }
     }
 }
 
-/// What a change does to an axis; `None` leaves a member as it is.
+/// What a change does to an axis, which it names by `id` (the id `drawing.describe` gives); `None`
+/// leaves a member as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AxisChange {
+    pub id: u32,
     pub min: Option<Option<f64>>,
     pub max: Option<Option<f64>>,
     pub major: Option<Option<f64>>,
     pub number_format: Option<Option<String>>,
     pub hidden: Option<bool>,
+    pub title: Option<Option<String>>,
+    /// `majorGridlines`: `{}` shows them, `null` hides them.
+    pub gridlines: Option<bool>,
 }
+
+/// The members an axis change takes.
+const AXIS_MEMBERS: [&str; 8] = ["id", "min", "max", "major", "numberFormat", "hidden", "title", "majorGridlines"];
 
 /// What a change does to one series' look; `None` leaves a member as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -360,6 +596,8 @@ pub struct SeriesFormat {
     pub secondary: Option<bool>,
     /// Its own type in a combination chart (`null`: the chart's).
     pub kind: Option<Option<ChartKind>>,
+    /// Its own type's grouping (`null`: clustered).
+    pub grouping: Option<Option<Grouping>>,
     /// The points with their own colour, all of them (`[]`: none).
     pub points: Option<Vec<PointSpec>>,
 }
@@ -389,6 +627,26 @@ fn choice_or_null(p: &Value, k: &str, allowed: &[&str]) -> Result<Option<Option<
 
 impl AxisChange {
     fn parse(p: &Value) -> Result<AxisChange, DrawingError> {
+        if let Some(other) = p.as_object().and_then(|o| o.keys().find(|k| !AXIS_MEMBERS.contains(&k.as_str()))) {
+            return Err(DrawingError::invalid(format!("an axis has no `{other}`: it is {{id, {}}}", AXIS_MEMBERS[1..].join("?, ") + "?")));
+        }
+        let id = p
+            .get("id")
+            .and_then(Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or_else(|| DrawingError::invalid("an axis is named by its `id`, as `drawing.describe` gives it"))?;
+        let title = match p.get("title") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::String(t)) if t.chars().count() <= 1000 => Some(Some(t.clone())),
+            Some(_) => return Err(DrawingError::invalid("an axis's `title` is a text (at most 1000 characters) or null")),
+        };
+        let gridlines = match p.get("majorGridlines") {
+            None => None,
+            Some(Value::Null) => Some(false),
+            Some(Value::Object(o)) if o.is_empty() => Some(true),
+            Some(_) => return Err(DrawingError::invalid("`majorGridlines` is {} (shown) or null (hidden)")),
+        };
         let number_format = match p.get("numberFormat") {
             None => None,
             Some(Value::Null) => Some(None),
@@ -401,6 +659,9 @@ impl AxisChange {
             Some(_) => return Err(DrawingError::invalid("`hidden` is true or false")),
         };
         let a = AxisChange {
+            id,
+            title,
+            gridlines,
             min: number_or_null(p, "min", |_| true)?,
             max: number_or_null(p, "max", |_| true)?,
             major: number_or_null(p, "major", |n| n > 0.0)?,
@@ -430,6 +691,12 @@ impl AxisChange {
         if let Some(v) = self.hidden {
             a.hidden = v;
         }
+        if let Some(v) = &self.title {
+            a.title.clone_from(v);
+        }
+        if let Some(v) = self.gridlines {
+            a.gridlines = v;
+        }
         if let (Some(min), Some(max)) = (a.min, a.max)
             && min >= max
         {
@@ -451,12 +718,14 @@ impl SeriesFormat {
             Some(Value::Bool(b)) => Some(*b),
             Some(_) => return Err(DrawingError::invalid("`smooth` is true or false")),
         };
-        // A kind's name alone, or the whole description; `null` removes it.
+        // The whole description, `{kind, ...}`; `null` removes it.
         let trendline = match p.get("trendline") {
             None => None,
             Some(Value::Null) => Some(None),
-            Some(Value::String(k)) => Some(Some(Trendline { kind: k.clone(), ..Default::default() })),
-            Some(v) => Some(Some(serde_json::from_value::<Trendline>(v.clone()).map_err(|e| DrawingError::invalid(format!("trendline: {e}")))?)),
+            Some(v @ Value::Object(_)) => {
+                Some(Some(serde_json::from_value::<Trendline>(v.clone()).map_err(|e| DrawingError::invalid(format!("trendline: {e}")))?))
+            }
+            Some(_) => return Err(DrawingError::invalid("a `trendline` is {kind, order?, period?, forward?, backward?} or null")),
         };
         if let Some(Some(t)) = &trendline {
             t.check()?;
@@ -464,8 +733,10 @@ impl SeriesFormat {
         let error_bars = match p.get("errorBars") {
             None => None,
             Some(Value::Null) => Some(None),
-            Some(Value::String(k)) => Some(Some(ErrorBars { kind: k.clone(), ..Default::default() })),
-            Some(v) => Some(Some(serde_json::from_value::<ErrorBars>(v.clone()).map_err(|e| DrawingError::invalid(format!("errorBars: {e}")))?)),
+            Some(v @ Value::Object(_)) => {
+                Some(Some(serde_json::from_value::<ErrorBars>(v.clone()).map_err(|e| DrawingError::invalid(format!("errorBars: {e}")))?))
+            }
+            Some(_) => return Err(DrawingError::invalid("`errorBars` is {kind, value?} or null")),
         };
         if let Some(Some(e)) = &error_bars {
             e.check()?;
@@ -483,8 +754,17 @@ impl SeriesFormat {
             }
             Some(_) => return Err(DrawingError::invalid("a series' `kind` is a chart type or null")),
         };
+        let grouping = match p.get("grouping") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(v) => Some(Some(
+                serde_json::from_value::<Grouping>(v.clone())
+                    .map_err(|_| DrawingError::invalid("a series' `grouping` is clustered, stacked, percentStacked or null"))?,
+            )),
+        };
         let points = p.get("points").filter(|v| !v.is_null()).map(points_param).transpose()?;
         Ok(SeriesFormat {
+            grouping,
             points,
             color,
             line_width: number_or_null(p, "lineWidth", |n| (0.0..=100.0).contains(&n))?,
@@ -521,6 +801,9 @@ impl SeriesFormat {
         if let Some(v) = &self.kind {
             s.kind.clone_from(v);
         }
+        if let Some(v) = self.grouping {
+            s.grouping = v;
+        }
         if let Some(v) = &self.points {
             s.points.clone_from(v);
         }
@@ -531,22 +814,35 @@ impl SeriesFormat {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChartChange {
     pub kind: Option<ChartKind>,
+    pub grouping: Option<Grouping>,
     pub title: Option<Option<String>>,
     pub legend: Option<Option<LegendPos>>,
-    pub data_labels: Option<bool>,
-    pub gridlines: Option<bool>,
-    pub x_title: Option<Option<String>>,
-    pub y_title: Option<Option<String>>,
     pub categories: Option<Vec<String>>,
     pub series: Option<Vec<SeriesSpec>>,
-    pub x_axis: Option<AxisChange>,
-    pub y_axis: Option<AxisChange>,
-    pub data_label_position: Option<Option<String>>,
+    /// The axes changed, each by its id.
+    pub axes: Option<Vec<AxisChange>>,
+    /// `labels.value`.
+    pub label_value: Option<bool>,
+    /// `labels.position` (`null`: the type's).
+    pub label_position: Option<Option<String>>,
     /// `labels.numberFormat` (`null`: as the values are formatted).
     pub label_number_format: Option<Option<String>>,
     /// Series' looks by position, their data left as they are.
     pub series_format: Option<Vec<(usize, SeriesFormat)>>,
 }
+
+/// The parameters of `drawing.chart` other than the object's `id`, and where each member that
+/// once stood beside them is now.
+const CHART_MEMBERS: [&str; 9] = ["kind", "grouping", "title", "legend", "categories", "series", "axes", "labels", "seriesFormat"];
+const MOVED: [(&str, &str); 7] = [
+    ("dataLabels", "`labels.value`"),
+    ("dataLabelPosition", "`labels.position`"),
+    ("gridlines", "an axis's `majorGridlines` in `axes`"),
+    ("xTitle", "an axis's `title` in `axes`"),
+    ("yTitle", "an axis's `title` in `axes`"),
+    ("xAxis", "the axis in `axes`, by its `id`"),
+    ("yAxis", "the axis in `axes`, by its `id`"),
+];
 
 impl ChartChange {
     /// Whether it changes the data (categories or series), not only properties.
@@ -554,22 +850,25 @@ impl ChartChange {
         self.categories.is_some() || self.series.is_some()
     }
 
-    /// From `drawing.chart` parameters: `{id, kind?, title?: text | null, legend?: pos | null,
-    /// dataLabels?, gridlines?, xTitle?, yTitle?, categories?, series?: [{name, values, color?}]}`.
+    /// From `drawing.chart` parameters: `{id, kind?, grouping?, title?: text | null, legend?: pos |
+    /// null, categories?, series?: [{name, values, color?}], labels?: {value?, position?,
+    /// numberFormat?}, axes?: [{id, min?, max?, major?, numberFormat?, hidden?, title?,
+    /// majorGridlines?}], seriesFormat?}`, the members of the description.
     pub fn parse(p: &Value) -> Result<ChartChange, DrawingError> {
+        if let Some(object) = p.as_object() {
+            for key in object.keys().filter(|k| *k != "id" && !CHART_MEMBERS.contains(&k.as_str())) {
+                return Err(DrawingError::invalid(match MOVED.iter().find(|(old, _)| old == key) {
+                    Some((_, now)) => format!("a chart has no `{key}`: it is {now}"),
+                    None => format!("a chart has no `{key}`: it takes {}", CHART_MEMBERS.join(", ")),
+                }));
+            }
+        }
         let text = |k: &str| -> Result<Option<Option<String>>, DrawingError> {
             match p.get(k) {
                 None => Ok(None),
                 Some(Value::Null) => Ok(Some(None)),
                 Some(Value::String(s)) if s.chars().count() <= 1000 => Ok(Some(Some(s.clone()))),
                 Some(_) => Err(DrawingError::invalid(format!("`{k}` is a text (at most 1000 characters) or null"))),
-            }
-        };
-        let flag = |k: &str| -> Result<Option<bool>, DrawingError> {
-            match p.get(k) {
-                None => Ok(None),
-                Some(Value::Bool(b)) => Ok(Some(*b)),
-                Some(_) => Err(DrawingError::invalid(format!("`{k}` is true or false"))),
             }
         };
         let kind = match p.get("kind") {
@@ -623,12 +922,41 @@ impl ChartChange {
             }
             Some(_) => return Err(DrawingError::invalid(format!("`series` is a list of 1 to {MAX_SERIES} series"))),
         };
-        let axis = |k: &str| -> Result<Option<AxisChange>, DrawingError> {
-            match p.get(k) {
-                None => Ok(None),
-                Some(v @ Value::Object(_)) => Ok(Some(AxisChange::parse(v)?)),
-                Some(_) => Err(DrawingError::invalid(format!("`{k}` is {{min?, max?, major?, numberFormat?, hidden?}}"))),
+        let axes = match p.get("axes") {
+            None => None,
+            Some(Value::Array(a)) if !a.is_empty() && a.len() <= 8 => Some(a.iter().map(AxisChange::parse).collect::<Result<Vec<_>, _>>()?),
+            Some(_) => {
+                return Err(DrawingError::invalid(
+                    "`axes` is a list of axes, each {id, min?, max?, major?, numberFormat?, hidden?, title?, majorGridlines?}",
+                ));
             }
+        };
+        let grouping = match p.get("grouping") {
+            None => None,
+            Some(v) => Some(
+                serde_json::from_value::<Grouping>(v.clone())
+                    .map_err(|_| DrawingError::invalid("`grouping` is clustered, stacked or percentStacked"))?,
+            ),
+        };
+        let labels = match p.get("labels") {
+            None => None,
+            Some(Value::Object(labels)) => {
+                if let Some(other) = labels.keys().find(|k| !["value", "position", "numberFormat"].contains(&k.as_str())) {
+                    return Err(DrawingError::invalid(format!("`labels` has no `{other}`: it is {{value?, position?, numberFormat?}}")));
+                }
+                Some(labels)
+            }
+            Some(_) => return Err(DrawingError::invalid("`labels` is {value?, position?, numberFormat?}")),
+        };
+        let label_value = match labels.and_then(|l| l.get("value")) {
+            None => None,
+            Some(Value::Bool(b)) => Some(*b),
+            Some(_) => return Err(DrawingError::invalid("`labels.value` is true or false")),
+        };
+        let label_position = match labels.map(|l| Value::Object(l.clone())) {
+            None => None,
+            Some(l) => choice_or_null(&l, "position", &LABEL_POSITIONS)
+                .map_err(|_| DrawingError::invalid(format!("`labels.position` is one of {} or null", LABEL_POSITIONS.join(", "))))?,
         };
         let series_format = match p.get("seriesFormat") {
             None => None,
@@ -651,26 +979,20 @@ impl ChartChange {
             }
         };
         let change = ChartChange {
-            x_axis: axis("xAxis")?,
-            y_axis: axis("yAxis")?,
-            data_label_position: choice_or_null(p, "dataLabelPosition", &LABEL_POSITIONS)?,
-            label_number_format: match p.get("labels") {
+            axes,
+            label_value,
+            label_position,
+            label_number_format: match labels.and_then(|l| l.get("numberFormat")) {
                 None => None,
-                Some(Value::Object(labels)) if labels.keys().all(|key| key == "numberFormat") => match labels.get("numberFormat") {
-                    Some(Value::Null) => Some(None),
-                    Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= 255 => Some(Some(s.clone())),
-                    _ => return Err(DrawingError::invalid("`labels.numberFormat` is a format code (`#,##0`, at most 255 characters) or null")),
-                },
-                Some(_) => return Err(DrawingError::invalid("`labels` is {numberFormat}")),
+                Some(Value::Null) => Some(None),
+                Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= 255 => Some(Some(s.clone())),
+                Some(_) => return Err(DrawingError::invalid("`labels.numberFormat` is a format code (`#,##0`, at most 255 characters) or null")),
             },
             series_format,
             kind,
+            grouping,
             title: text("title")?,
             legend,
-            data_labels: flag("dataLabels")?,
-            gridlines: flag("gridlines")?,
-            x_title: text("xTitle")?,
-            y_title: text("yTitle")?,
             categories,
             series,
         };
@@ -688,24 +1010,24 @@ impl ChartChange {
                 return Err(DrawingError::unsupported("chart.kind", format!("a {name} chart keeps its type")));
             }
             c.kind = k.clone();
+            if !c.kind.stacks() && self.grouping.is_none() {
+                c.grouping = Grouping::Clustered;
+            }
         }
         if let Some(t) = &self.title {
             c.title.clone_from(t);
         }
+        if let Some(g) = self.grouping {
+            c.grouping = g;
+        }
+        if !c.grouping.is_clustered() && !c.kind.stacks() {
+            return Err(DrawingError::unsupported("grouping", "only a column, bar, line or area chart stacks"));
+        }
         if let Some(l) = self.legend {
             c.legend = l;
         }
-        if let Some(b) = self.data_labels {
-            c.data_labels = b;
-        }
-        if let Some(b) = self.gridlines {
-            c.gridlines = b;
-        }
-        if let Some(t) = &self.x_title {
-            c.x_title.clone_from(t);
-        }
-        if let Some(t) = &self.y_title {
-            c.y_title.clone_from(t);
+        if let Some(b) = self.label_value {
+            c.labels.value = b;
         }
         if let Some(cats) = &self.categories {
             c.categories.clone_from(cats);
@@ -721,6 +1043,7 @@ impl ChartChange {
                     SeriesSpec {
                         color: s.color.clone().or_else(|| prev.and_then(|p| p.color.clone())),
                         kind: s.kind.clone().or_else(|| prev.and_then(|p| p.kind.clone())),
+                        grouping: s.grouping.or_else(|| prev.and_then(|p| p.grouping)),
                         line_width: s.line_width.or_else(|| prev.and_then(|p| p.line_width)),
                         marker: s.marker.clone().or_else(|| prev.and_then(|p| p.marker.clone())),
                         smooth: s.smooth || prev.is_some_and(|p| p.smooth),
@@ -733,14 +1056,23 @@ impl ChartChange {
                 })
                 .collect();
         }
-        if let Some(a) = &self.x_axis {
-            a.apply(&mut c.x_axis)?;
+        for a in self.axes.iter().flatten() {
+            let id = |axis: &AxisSpec, default: u32| if axis.id == 0 { default } else { axis.id };
+            let axis = if !has_axes(&c.kind) {
+                None
+            } else if a.id == id(&c.x_axis, 1) {
+                Some(&mut c.x_axis)
+            } else if a.id == id(&c.y_axis, 2) {
+                Some(&mut c.y_axis)
+            } else {
+                None
+            };
+            let axis =
+                axis.ok_or_else(|| DrawingError::invalid(format!("the chart has no axis {}: `drawing.describe` gives its axes' ids", a.id)))?;
+            a.apply(axis)?;
         }
-        if let Some(a) = &self.y_axis {
-            a.apply(&mut c.y_axis)?;
-        }
-        if let Some(p) = &self.data_label_position {
-            c.data_label_position.clone_from(p);
+        if let Some(p) = &self.label_position {
+            c.labels.position.clone_from(p);
         }
         if let Some(f) = &self.label_number_format {
             c.labels.number_format.clone_from(f);
@@ -755,6 +1087,9 @@ impl ChartChange {
                 return Err(DrawingError::unsupported(property, "pie, doughnut and radar series take neither trendlines nor error bars"));
             }
             f.apply(s);
+            if s.grouping.is_some() && s.kind.is_none() {
+                return Err(DrawingError::invalid("a series' `grouping` goes with its own `kind`"));
+            }
             // A combination: series of a pie or doughnut, or of a radar chart, mix with no other type.
             let own = s.kind.clone().unwrap_or_else(|| kind.clone());
             if s.secondary && (own.is_pie() || own == ChartKind::Radar) {
@@ -817,9 +1152,8 @@ mod tests {
     fn axis_and_series_format_changes_parse_check_and_apply() {
         let mut c = ChartSpec::sample(ChartKind::Line);
         let change = ChartChange::parse(&json!({
-            "yAxis": { "min": 0, "max": 100, "major": 20, "numberFormat": "0%" },
-            "xAxis": { "hidden": true },
-            "dataLabelPosition": "top",
+            "axes": [{ "id": 2, "min": 0, "max": 100, "major": 20, "numberFormat": "0%" }, { "id": 1, "hidden": true }],
+            "labels": { "position": "top" },
             "seriesFormat": [{ "index": 1, "lineWidth": 3, "marker": "circle", "smooth": true, "color": { "rgb": "#FF0000" } }]
         }))
         .unwrap();
@@ -827,43 +1161,46 @@ mod tests {
         change.apply(&mut c).unwrap();
         assert_eq!((c.y_axis.min, c.y_axis.max, c.y_axis.major, c.y_axis.number_format.as_deref()), (Some(0.0), Some(100.0), Some(20.0), Some("0%")));
         assert!(c.x_axis.hidden);
-        assert_eq!(c.data_label_position.as_deref(), Some("top"));
+        assert_eq!(c.labels.position.as_deref(), Some("top"));
         assert_eq!((c.series[1].line_width, c.series[1].marker.as_deref(), c.series[1].smooth), (Some(3.0), Some("circle"), true));
         // null returns a member to automatic; an axis's min stays below its max.
-        ChartChange::parse(&json!({ "yAxis": { "max": null } })).unwrap().apply(&mut c).unwrap();
+        ChartChange::parse(&json!({ "axes": [{ "id": 2, "max": null }] })).unwrap().apply(&mut c).unwrap();
         assert_eq!(c.y_axis.max, None);
-        assert!(ChartChange::parse(&json!({ "yAxis": { "min": 5, "max": 5 } })).is_err());
+        assert!(ChartChange::parse(&json!({ "axes": [{ "id": 2, "min": 5, "max": 5 }] })).is_err());
         assert!(
-            ChartChange::parse(&json!({ "yAxis": { "min": 200 } }))
+            ChartChange::parse(&json!({ "axes": [{ "id": 2, "min": 200 }] }))
                 .unwrap()
                 .apply(&mut ChartSpec { y_axis: AxisSpec { max: Some(100.0), ..Default::default() }, ..c.clone() })
                 .is_err()
         );
-        assert!(ChartChange::parse(&json!({ "yAxis": { "major": 0 } })).is_err());
-        assert!(ChartChange::parse(&json!({ "dataLabelPosition": "middle" })).is_err());
-        assert!(ChartChange::parse(&json!({ "dataLabelPosition": "t" })).is_err(), "a file format's short name is not a position");
+        assert!(ChartChange::parse(&json!({ "axes": [{ "id": 2, "major": 0 }] })).is_err());
+        assert!(ChartChange::parse(&json!({ "labels": { "position": "middle" } })).is_err());
+        assert!(ChartChange::parse(&json!({ "labels": { "position": "t" } })).is_err(), "a file format's short name is not a position");
         assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "marker": "heart" }] })).is_err());
         // A series' own type and axis; a pie series has no secondary axis.
         let mut combo = ChartSpec::sample(ChartKind::Column);
         ChartChange::parse(&json!({ "seriesFormat": [{ "index": 1, "kind": "line", "secondary": true }] })).unwrap().apply(&mut combo).unwrap();
         assert_eq!((combo.series[1].kind.clone(), combo.series[1].secondary), (Some(ChartKind::Line), true));
         assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 1, "kind": "pie" }] })).unwrap().apply(&mut combo).is_err());
-        // Trendlines and error bars, by name or in full; pies refuse them.
+        // Trendlines and error bars, in full; pies refuse them.
         let mut lines = ChartSpec::sample(ChartKind::Line);
-        ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": "linear", "errorBars": { "kind": "fixedVal", "value": 0.5 } }] }))
-            .unwrap()
-            .apply(&mut lines)
-            .unwrap();
+        ChartChange::parse(
+            &json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "linear" }, "errorBars": { "kind": "fixedValue", "value": 0.5 } }] }),
+        )
+        .unwrap()
+        .apply(&mut lines)
+        .unwrap();
         assert_eq!(
             (lines.series[0].trendline.as_ref().unwrap().kind.as_str(), lines.series[0].error_bars.as_ref().unwrap().value),
             ("linear", Some(0.5))
         );
         ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": null }] })).unwrap().apply(&mut lines).unwrap();
         assert_eq!(lines.series[0].trendline, None);
-        assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": "spline" }] })).is_err());
-        assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "poly", "order": 9 } }] })).is_err());
+        assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "spline" } }] })).is_err());
+        assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "polynomial", "order": 9 } }] })).is_err());
         let mut pie = ChartSpec::sample(ChartKind::Pie);
-        let e = ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": "linear" }] })).unwrap().apply(&mut pie).unwrap_err();
+        let e =
+            ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "linear" } }] })).unwrap().apply(&mut pie).unwrap_err();
         assert_eq!(e.property.as_deref(), Some("trendline"));
         assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 9, "smooth": true }] })).unwrap().apply(&mut c).is_err());
         // A series given anew keeps its look unless given another.
@@ -872,5 +1209,59 @@ mod tests {
             .apply(&mut c)
             .unwrap();
         assert_eq!((c.series[1].line_width, c.series[1].marker.as_deref()), (Some(3.0), Some("circle")));
+    }
+
+    /// One way per thing (2026-12-09): stacking is a grouping, the data labels are `labels` and the
+    /// axes are named by id in `axes`; the old members, a stacked type of its own and a trendline or
+    /// error bars by name alone are refused, saying where the member is now.
+    #[test]
+    fn stacking_labels_and_axes_have_one_form() {
+        let mut c = ChartSpec::sample(ChartKind::Column);
+        ChartChange::parse(&json!({ "grouping": "percentStacked", "labels": { "value": true }, "axes": [{ "id": 1, "title": "Quarter" }, { "id": 2, "majorGridlines": null }] }))
+            .unwrap()
+            .apply(&mut c)
+            .unwrap();
+        assert_eq!(
+            (c.grouping, c.labels.value, c.x_axis.title.as_deref(), c.y_axis.gridlines),
+            (Grouping::PercentStacked, true, Some("Quarter"), false)
+        );
+        let described = serde_json::to_value(&c).unwrap();
+        assert_eq!(described["grouping"], "percentStacked");
+        assert_eq!(described["labels"], json!({ "value": true }));
+        assert_eq!(
+            described["axes"],
+            json!([{ "id": 1, "kind": "category", "position": "bottom", "title": "Quarter" }, { "id": 2, "kind": "value", "position": "left" }])
+        );
+        assert_eq!(serde_json::from_value::<ChartSpec>(described).unwrap(), c, "the description reads back");
+        // Changed to a pie, the chart stands clustered; a pie does not stack.
+        ChartChange::parse(&json!({ "kind": "pie" })).unwrap().apply(&mut c).unwrap();
+        assert_eq!(c.grouping, Grouping::Clustered);
+        assert!(ChartChange::parse(&json!({ "grouping": "stacked" })).unwrap().apply(&mut c).is_err());
+        for (old, now) in [
+            (json!({ "dataLabels": true }), "`labels.value`"),
+            (json!({ "dataLabelPosition": "top" }), "`labels.position`"),
+            (json!({ "gridlines": true }), "`majorGridlines`"),
+            (json!({ "xTitle": "X" }), "`title` in `axes`"),
+            (json!({ "yAxis": { "min": 0 } }), "by its `id`"),
+        ] {
+            let error = ChartChange::parse(&old).unwrap_err();
+            assert!(error.message.contains(now), "{old}: {}", error.message);
+        }
+        for bad in [
+            json!({ "kind": "stackedColumn" }),
+            json!({ "seriesFormat": [{ "index": 0, "trendline": "linear" }] }),
+            json!({ "seriesFormat": [{ "index": 0, "errorBars": "standardError" }] }),
+            json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "poly" } }] }),
+            json!({ "axes": [{ "min": 0 }] }),
+        ] {
+            assert!(ChartChange::parse(&bad).is_err(), "{bad}");
+        }
+        for bad in [
+            json!({ "kind": "stackedColumn", "categories": [], "series": [] }),
+            json!({ "kind": "pie", "grouping": "stacked", "categories": [], "series": [] }),
+            json!({ "kind": "column", "categories": [], "series": [], "dataLabels": true }),
+        ] {
+            assert!(serde_json::from_value::<ChartSpec>(bad.clone()).is_err(), "{bad}");
+        }
     }
 }

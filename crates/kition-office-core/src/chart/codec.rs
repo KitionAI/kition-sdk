@@ -8,7 +8,7 @@
 //!   show, and an embedded workbook is the kit's to update.
 //! - [`write`]: a new chart part from a spec (an inserted chart).
 
-use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, LegendPos, MAX_POINTS, MAX_SERIES, PointSpec, SeriesSpec, Trendline};
+use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, Grouping, LegendPos, MAX_POINTS, MAX_SERIES, PointSpec, SeriesSpec, Trendline};
 use kition_kdm::color::Rgb;
 
 use crate::model::{Color, ColorBase, SchemeSlot};
@@ -45,18 +45,23 @@ const TYPES: [&str; 16] = [
     "surface3DChart",
 ];
 
+/// How a chart-type element's series stand: its `c:grouping` (none, or `standard`: clustered).
+fn grouping_of(e: &Element) -> Grouping {
+    match e.local() {
+        "barChart" | "lineChart" | "areaChart" | "bar3DChart" | "line3DChart" | "area3DChart" => {
+            Grouping::from_ooxml(e.val("grouping").unwrap_or(""))
+        }
+        _ => Grouping::Clustered,
+    }
+}
+
 fn kind_of(e: &Element) -> ChartKind {
-    let grouping = e.val("grouping").unwrap_or("clustered");
     match e.local() {
         "barChart" => {
-            let horizontal = e.val("barDir") == Some("bar");
-            match (horizontal, grouping) {
-                (false, "stacked") => ChartKind::StackedColumn,
-                (false, "percentStacked") => ChartKind::PercentColumn,
-                (false, _) => ChartKind::Column,
-                (true, "stacked") => ChartKind::StackedBar,
-                (true, "percentStacked") => ChartKind::PercentBar,
-                (true, _) => ChartKind::Bar,
+            if e.val("barDir") == Some("bar") {
+                ChartKind::Bar
+            } else {
+                ChartKind::Column
             }
         }
         "lineChart" => {
@@ -66,19 +71,9 @@ fn kind_of(e: &Element) -> ChartKind {
             let markers = series.peek().is_some()
                 && series.all(|s| s.path("marker/symbol").and_then(|m| m.attr("val")) != Some("none"))
                 && e.val("marker") != Some("0");
-            match grouping {
-                "stacked" | "percentStacked" => ChartKind::StackedLine,
-                _ if markers => ChartKind::LineMarkers,
-                _ => ChartKind::Line,
-            }
+            if markers { ChartKind::LineMarkers } else { ChartKind::Line }
         }
-        "areaChart" => {
-            if matches!(grouping, "stacked" | "percentStacked") {
-                ChartKind::StackedArea
-            } else {
-                ChartKind::Area
-            }
-        }
+        "areaChart" => ChartKind::Area,
         "pieChart" => ChartKind::Pie,
         "doughnutChart" => ChartKind::Doughnut,
         "scatterChart" => ChartKind::Scatter,
@@ -202,6 +197,9 @@ fn axis_roles(plot: &Element) -> (Option<usize>, Option<usize>) {
 fn axis_of(a: &Element) -> AxisSpec {
     let num = |p: &str| a.path(p).and_then(|e| e.attr("val")).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
     AxisSpec {
+        id: 0,
+        title: title_of(a.child("title")),
+        gridlines: a.child("majorGridlines").is_some(),
         min: num("scaling/min"),
         max: num("scaling/max"),
         major: num("majorUnit"),
@@ -227,12 +225,15 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
     let types: Vec<&Element> = plot.elements().filter(|e| TYPES.contains(&e.local())).collect();
     let first = types.first().ok_or_else(|| ChartError("no chart type in the plot area".into()))?;
     let kind = kind_of(first);
-    let mut spec = ChartSpec { kind: kind.clone(), ..Default::default() };
+    let mut spec = ChartSpec { kind: kind.clone(), grouping: grouping_of(first), ..Default::default() };
     // A chart type on other axes than the first's is on the secondary axes.
     let axes_of = |t: &Element| t.elements().filter(|e| e.local() == "axId").filter_map(|e| e.attr("val").map(str::to_string)).collect::<Vec<_>>();
     let primary = axes_of(first);
     for (ti, t) in types.iter().enumerate() {
         let own = kind_of(t);
+        let own_grouping = grouping_of(t);
+        // A plot of another type or grouping than the first's is the series' own.
+        let separate = ti > 0 && (own != kind || own_grouping != spec.grouping);
         let secondary = ti > 0 && !primary.is_empty() && axes_of(t) != primary;
         for ser in t.elements().filter(|e| e.local() == "ser").take(MAX_SERIES) {
             let scatter = matches!(own, ChartKind::Scatter);
@@ -255,7 +256,8 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
                 name: name.unwrap_or_else(|| format!("Series {}", spec.series.len() + 1)),
                 values,
                 color: color_of(ser.child("spPr")),
-                kind: (ti > 0 && own != kind).then_some(own.clone()),
+                kind: separate.then_some(own.clone()),
+                grouping: (separate && !own_grouping.is_clustered()).then_some(own_grouping),
                 line_width: ser
                     .path("spPr/ln")
                     .and_then(|l| l.attr("w"))
@@ -264,7 +266,7 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
                     .map(|w| w / 12_700.0),
                 // A line chart without markers says so on each series: that is its type, not a
                 // choice. On such a chart a series that names no marker has automatic ones.
-                marker: match (ser.path("marker/symbol").and_then(|m| m.attr("val")), matches!(own, ChartKind::Line | ChartKind::StackedLine)) {
+                marker: match (ser.path("marker/symbol").and_then(|m| m.attr("val")), own == ChartKind::Line) {
                     (Some("none"), true) => None,
                     (None, true) => Some("auto".to_string()),
                     (v, _) => v.map(str::to_string),
@@ -281,7 +283,7 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
                 .filter(|e| e.local() == "ser")
                 .any(|s| s.path("dLbls/showVal").and_then(|e| e.attr("val")).is_some_and(|v| v == "1" || v == "true"))
         {
-            spec.data_labels = true;
+            spec.labels.value = true;
         }
     }
     // In their order, not grouped by type.
@@ -307,10 +309,9 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
     let (cat_at, val_at) = axis_roles(plot);
     let at = |i: Option<usize>| i.and_then(|i| plot.elements().nth(i));
     let (cat_ax, val_ax) = (at(cat_at), at(val_at));
-    spec.gridlines = val_ax.is_some_and(|a| a.child("majorGridlines").is_some());
     spec.x_axis = cat_ax.map(axis_of).unwrap_or_default();
     spec.y_axis = val_ax.map(axis_of).unwrap_or_default();
-    spec.data_label_position = types
+    spec.labels.position = types
         .iter()
         .find_map(|t| t.path("dLbls/dLblPos").or_else(|| t.elements().filter(|e| e.local() == "ser").find_map(|s| s.path("dLbls/dLblPos"))))
         .and_then(|e| e.attr("val"))
@@ -322,8 +323,6 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
         .and_then(|e| e.attr("formatCode"))
         .filter(|code| !code.is_empty())
         .map(str::to_string);
-    spec.x_title = cat_ax.and_then(|a| title_of(a.child("title")));
-    spec.y_title = val_ax.and_then(|a| title_of(a.child("title")));
     Ok(spec)
 }
 
@@ -473,7 +472,7 @@ fn set_cache(src: &mut Element, cache: Element) {
 /// A series element made from the spec (for a new chart, or one a type change rebuilds).
 /// Whether series of `kind` take markers and a smooth line.
 fn has_markers(kind: &ChartKind) -> bool {
-    matches!(kind, ChartKind::Line | ChartKind::LineMarkers | ChartKind::StackedLine | ChartKind::Scatter | ChartKind::Radar)
+    matches!(kind, ChartKind::Line | ChartKind::LineMarkers | ChartKind::Scatter | ChartKind::Radar)
 }
 
 /// `sppr` with its line width set to `width` points (or the style's, for `None`).
@@ -497,7 +496,7 @@ fn trendline_of(ser: &Element) -> Option<Trendline> {
     let t = ser.child("trendline")?;
     let num = |k: &str| t.val(k).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
     let line = Trendline {
-        kind: t.val("trendlineType").unwrap_or("linear").to_string(),
+        kind: super::trendline_from_ooxml(t.val("trendlineType").unwrap_or("linear"))?.to_string(),
         order: num("order").map(|v| v as u32),
         period: num("period").map(|v| v as u32),
         forward: num("forward").filter(|v| *v > 0.0),
@@ -513,25 +512,26 @@ fn error_bars_of(ser: &Element) -> Option<ErrorBars> {
     if e.val("errBarType").is_some_and(|t| t != "both") {
         return None;
     }
-    let bars = ErrorBars {
-        kind: e.val("errValType").unwrap_or("fixedVal").to_string(),
-        value: e.val("val").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()),
-    };
+    let kind = super::error_bars_from_ooxml(e.val("errValType").unwrap_or("fixedVal"))?;
+    // DrawingML writes a percentage as a percent (5); the description holds a ratio (0.05).
+    let value = e.val("val").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+    let value = if kind == "percentage" { value.map(|v| crate::stored::quant::fraction(v / 100.0)) } else { value };
+    let bars = ErrorBars { kind: kind.to_string(), value };
     bars.check().is_ok().then_some(bars)
 }
 
 fn trendline_el(t: &Trendline) -> Element {
-    let mut e = Element::new("c:trendline").with_child(val("c:trendlineType", &t.kind));
-    if t.kind == "poly" {
+    let mut e = Element::new("c:trendline").with_child(val("c:trendlineType", super::trendline_ooxml(&t.kind).unwrap_or("linear")));
+    if t.kind == "polynomial" {
         e = e.with_child(val("c:order", &t.order.unwrap_or(2).to_string()));
     }
-    if t.kind == "movingAvg" {
+    if t.kind == "movingAverage" {
         e = e.with_child(val("c:period", &t.period.unwrap_or(2).to_string()));
     }
-    if let Some(f) = t.forward.filter(|_| t.kind != "movingAvg") {
+    if let Some(f) = t.forward.filter(|_| t.kind != "movingAverage") {
         e = e.with_child(val("c:forward", &f.to_string()));
     }
-    if let Some(b) = t.backward.filter(|_| t.kind != "movingAvg") {
+    if let Some(b) = t.backward.filter(|_| t.kind != "movingAverage") {
         e = e.with_child(val("c:backward", &b.to_string()));
     }
     e.with_child(val("c:dispRSqr", "0")).with_child(val("c:dispEq", "0"))
@@ -542,13 +542,15 @@ fn error_bars_el(b: &ErrorBars, scatter: bool) -> Element {
     if scatter {
         e = e.with_child(val("c:errDir", "y"));
     }
-    e = e.with_child(val("c:errBarType", "both")).with_child(val("c:errValType", &b.kind)).with_child(val("c:noEndCap", "0"));
-    if b.kind != "stdErr" {
-        let v = b.value.unwrap_or(match b.kind.as_str() {
-            "percentage" => 5.0,
-            _ => 1.0,
-        });
-        e = e.with_child(val("c:val", &v.to_string()));
+    let code = super::error_bars_ooxml(&b.kind).unwrap_or("fixedVal");
+    e = e.with_child(val("c:errBarType", "both")).with_child(val("c:errValType", code)).with_child(val("c:noEndCap", "0"));
+    if b.kind != "standardError" {
+        // A percentage is a ratio here and a percent in the part.
+        let v = match b.kind.as_str() {
+            "percentage" => b.value.unwrap_or(0.05) * 100.0,
+            _ => b.value.unwrap_or(1.0),
+        };
+        e = e.with_child(val("c:val", &crate::stored::quant::fraction(v).to_string()));
     }
     e
 }
@@ -622,7 +624,7 @@ fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Op
         match (&s.marker, kept.and_then(|k| k.child("marker"))) {
             (Some(m), _) => e = e.with_child(marker_el(m)),
             // A line chart without markers says so on each series.
-            (None, _) if matches!(kind, ChartKind::Line | ChartKind::StackedLine) => e = e.with_child(marker_el("none")),
+            (None, _) if *kind == ChartKind::Line => e = e.with_child(marker_el("none")),
             (None, Some(k)) if *kind != ChartKind::LineMarkers || k.path("symbol").and_then(|m| m.attr("val")) != Some("none") => {
                 e = e.with_child(k.clone())
             }
@@ -650,18 +652,13 @@ fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Op
 }
 
 /// The chart-type element for `kind` holding `series`, on axes `ax_ids`.
-fn type_el(kind: &ChartKind, spec: &ChartSpec, series: &[(usize, &SeriesSpec)], ax_ids: &[String], kept: &[Element]) -> Element {
-    let (name, bar_dir, grouping) = match kind {
-        ChartKind::Column => ("c:barChart", Some("col"), Some("clustered")),
-        ChartKind::StackedColumn => ("c:barChart", Some("col"), Some("stacked")),
-        ChartKind::PercentColumn => ("c:barChart", Some("col"), Some("percentStacked")),
-        ChartKind::Bar => ("c:barChart", Some("bar"), Some("clustered")),
-        ChartKind::StackedBar => ("c:barChart", Some("bar"), Some("stacked")),
-        ChartKind::PercentBar => ("c:barChart", Some("bar"), Some("percentStacked")),
-        ChartKind::Line | ChartKind::LineMarkers => ("c:lineChart", None, Some("standard")),
-        ChartKind::StackedLine => ("c:lineChart", None, Some("stacked")),
-        ChartKind::Area => ("c:areaChart", None, Some("standard")),
-        ChartKind::StackedArea => ("c:areaChart", None, Some("stacked")),
+fn type_el(kind: &ChartKind, grouping: Grouping, spec: &ChartSpec, series: &[(usize, &SeriesSpec)], ax_ids: &[String], kept: &[Element]) -> Element {
+    let stacked = Some(grouping.ooxml(kind));
+    let (name, bar_dir, grouping_word) = match kind {
+        ChartKind::Column => ("c:barChart", Some("col"), stacked),
+        ChartKind::Bar => ("c:barChart", Some("bar"), stacked),
+        ChartKind::Line | ChartKind::LineMarkers => ("c:lineChart", None, stacked),
+        ChartKind::Area => ("c:areaChart", None, stacked),
         ChartKind::Pie => ("c:pieChart", None, None),
         ChartKind::Doughnut => ("c:doughnutChart", None, None),
         ChartKind::Scatter => ("c:scatterChart", None, None),
@@ -678,23 +675,23 @@ fn type_el(kind: &ChartKind, spec: &ChartSpec, series: &[(usize, &SeriesSpec)], 
     if *kind == ChartKind::Radar {
         e = e.with_child(val("c:radarStyle", "marker"));
     }
-    if let Some(g) = grouping {
+    if let Some(g) = grouping_word {
         e = e.with_child(val("c:grouping", g));
     }
     e = e.with_child(val("c:varyColors", if kind.is_pie() { "1" } else { "0" }));
     for (i, s) in series {
         e = e.with_child(new_ser(*i, s, &spec.categories, kind, kept.get(*i)));
     }
-    if spec.data_labels {
-        e = e.with_child(dlbls(spec.data_label_position.as_deref(), spec.labels.number_format.as_deref()));
+    if spec.labels.value {
+        e = e.with_child(dlbls(spec.labels.position.as_deref(), spec.labels.number_format.as_deref()));
     }
     if bar_dir.is_some() {
         e = e.with_child(val("c:gapWidth", "150"));
-        if grouping != Some("clustered") {
+        if !grouping.is_clustered() {
             e = e.with_child(val("c:overlap", "100"));
         }
     }
-    if matches!(kind, ChartKind::Line | ChartKind::LineMarkers | ChartKind::StackedLine) {
+    if matches!(kind, ChartKind::Line | ChartKind::LineMarkers) {
         e = e.with_child(val("c:marker", "1"));
     }
     if *kind == ChartKind::Doughnut {
@@ -740,7 +737,7 @@ fn axes(kind: &ChartKind, spec: &ChartSpec, ids: &[String]) -> Vec<Element> {
         return Vec::new();
     }
     let (a, b) = (ids.first().cloned().unwrap_or_else(|| "100000001".into()), ids.get(1).cloned().unwrap_or_else(|| "100000002".into()));
-    let horizontal = matches!(kind, ChartKind::Bar | ChartKind::StackedBar | ChartKind::PercentBar);
+    let horizontal = *kind == ChartKind::Bar;
     let scatter = *kind == ChartKind::Scatter;
     let base = |name: &str, id: &str, cross: &str, pos: &str, title: &Option<String>, grid: bool, axis: &AxisSpec| {
         let mut scaling = Element::new("c:scaling").with_child(val("c:orientation", "minMax"));
@@ -774,8 +771,8 @@ fn axes(kind: &ChartKind, spec: &ChartSpec, ids: &[String]) -> Vec<Element> {
         e
     };
     let cat_name = if scatter { "c:valAx" } else { "c:catAx" };
-    let cat = base(cat_name, &a, &b, if horizontal { "l" } else { "b" }, &spec.x_title, false, &spec.x_axis);
-    let value = base("c:valAx", &b, &a, if horizontal { "b" } else { "l" }, &spec.y_title, spec.gridlines, &spec.y_axis);
+    let cat = base(cat_name, &a, &b, if horizontal { "l" } else { "b" }, &spec.x_axis.title, spec.x_axis.gridlines, &spec.x_axis);
+    let value = base("c:valAx", &b, &a, if horizontal { "b" } else { "l" }, &spec.y_axis.title, spec.y_axis.gridlines, &spec.y_axis);
     vec![cat, value]
 }
 
@@ -799,20 +796,21 @@ fn ranks(plot: &Element) -> Vec<usize> {
     rank
 }
 
-/// A chart-type element's series: its type, whether it is on the secondary axes, and its series
-/// by position.
-type Group<'a> = (ChartKind, bool, Vec<(usize, &'a SeriesSpec)>);
+/// A chart-type element's series: its type and grouping, whether it is on the secondary axes,
+/// and its series by position.
+type Group<'a> = (ChartKind, Grouping, bool, Vec<(usize, &'a SeriesSpec)>);
 
-/// Series grouped into chart-type elements: by their own type and their axes, in the order they
-/// first appear.
+/// Series grouped into chart-type elements: by their own type, grouping and axes, in the order
+/// they first appear.
 fn groups(spec: &ChartSpec) -> Vec<Group<'_>> {
     let mut out: Vec<Group<'_>> = Vec::new();
     for (i, s) in spec.series.iter().enumerate() {
         let k = s.kind.clone().unwrap_or_else(|| spec.kind.clone());
+        let g = spec.grouping_of(s);
         let sec = s.secondary && !k.is_pie();
-        match out.iter_mut().find(|(g, gs, _)| *g == k && *gs == sec) {
-            Some((_, _, list)) => list.push((i, s)),
-            None => out.push((k, sec, vec![(i, s)])),
+        match out.iter_mut().find(|(gk, gg, gs, _)| *gk == k && *gg == g && *gs == sec) {
+            Some((_, _, _, list)) => list.push((i, s)),
+            None => out.push((k, g, sec, vec![(i, s)])),
         }
     }
     out
@@ -858,13 +856,13 @@ pub fn write(spec: &ChartSpec) -> String {
     }
     let mut plot = Element::new("c:plotArea").with_child(Element::new("c:layout"));
     let groups = groups(spec);
-    for (k, sec, list) in &groups {
-        plot = plot.with_child(type_el(k, spec, list, if *sec { &sec_ids } else { &ids }, &[]));
+    for (k, g, sec, list) in &groups {
+        plot = plot.with_child(type_el(k, *g, spec, list, if *sec { &sec_ids } else { &ids }, &[]));
     }
     for ax in axes(&spec.kind, spec, &ids) {
         plot = plot.with_child(ax);
     }
-    if !spec.kind.is_pie() && groups.iter().any(|(_, sec, _)| *sec) {
+    if !spec.kind.is_pie() && groups.iter().any(|(_, _, sec, _)| *sec) {
         for ax in secondary_axes(&sec_ids) {
             plot = plot.with_child(ax);
         }
@@ -928,9 +926,10 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
     // keeping the axes and each series' formatting where there was one.
     let own = |s: &SeriesSpec, main: &ChartKind| s.kind.clone().unwrap_or_else(|| main.clone());
     let kinds_changed = spec.kind != before.kind
+        || spec.grouping != before.grouping
         || spec.series.iter().enumerate().any(|(i, s)| match before.series.get(i) {
-            Some(b) => own(s, &spec.kind) != own(b, &before.kind) || s.secondary != b.secondary,
-            None => own(s, &spec.kind) != spec.kind || s.secondary,
+            Some(b) => own(s, &spec.kind) != own(b, &before.kind) || spec.grouping_of(s) != before.grouping_of(b) || s.secondary != b.secondary,
+            None => own(s, &spec.kind) != spec.kind || spec.grouping_of(s) != spec.grouping || s.secondary,
         });
     if kinds_changed {
         let kept: Vec<Element> = type_at
@@ -969,10 +968,10 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
             plot.children.remove(*i);
         }
         let groups = groups(spec);
-        let wants_sec = !spec.kind.is_pie() && groups.iter().any(|(_, sec, _)| *sec);
+        let wants_sec = !spec.kind.is_pie() && groups.iter().any(|(_, _, sec, _)| *sec);
         let sec_ids: Vec<String> = old_sec.clone().unwrap_or_else(|| SECONDARY_IDS.iter().map(|s| s.to_string()).collect());
-        for (n, (k, sec, list)) in groups.iter().enumerate() {
-            plot.children.insert(first_at + n, Node::Element(type_el(k, spec, list, if *sec { &sec_ids } else { &ax_ids }, &kept)));
+        for (n, (k, g, sec, list)) in groups.iter().enumerate() {
+            plot.children.insert(first_at + n, Node::Element(type_el(k, *g, spec, list, if *sec { &sec_ids } else { &ax_ids }, &kept)));
         }
         // Secondary axes: made for the first secondary series, removed after the last.
         match (wants_sec, &old_sec) {
@@ -1117,7 +1116,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         }
     }
     // Data labels on every chart type of the plot area.
-    if spec.data_labels != before.data_labels {
+    if spec.labels.value != before.labels.value {
         for n in plot.children.iter_mut() {
             if let Node::Element(t) = n
                 && TYPES.contains(&t.local())
@@ -1126,9 +1125,9 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                     ser.remove_children("dLbls");
                 }
                 t.remove_children("dLbls");
-                if spec.data_labels {
+                if spec.labels.value {
                     t.put(
-                        dlbls(spec.data_label_position.as_deref(), spec.labels.number_format.as_deref()),
+                        dlbls(spec.labels.position.as_deref(), spec.labels.number_format.as_deref()),
                         &["barDir", "grouping", "scatterStyle", "radarStyle", "varyColors", "ser"],
                     );
                 }
@@ -1146,7 +1145,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                 let own = kind_of(t);
                 let markers = has_markers(&own);
                 // On a line chart without markers, a series' default is none.
-                let bare = matches!(own, ChartKind::Line | ChartKind::StackedLine);
+                let bare = own == ChartKind::Line;
                 for ser in t.elements_mut().filter(|e| e.local() == "ser") {
                     let i = rank.get(k).copied().unwrap_or(k);
                     k += 1;
@@ -1194,7 +1193,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         }
     }
     // Where data labels sit.
-    if spec.data_label_position != before.data_label_position {
+    if spec.labels.position != before.labels.position {
         for n in plot.children.iter_mut() {
             if let Node::Element(t) = n
                 && TYPES.contains(&t.local())
@@ -1210,7 +1209,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                     }
                 }
                 for d in lists {
-                    match &spec.data_label_position {
+                    match &spec.labels.position {
                         Some(p) => d.put(val("c:dLblPos", &label_position_ooxml(p)), &["dLbl", "delete", "numFmt", "spPr", "txPr"]),
                         None => {
                             d.remove_children("dLblPos");
@@ -1271,13 +1270,6 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
     let (cat_at, val_at) = axis_roles(plot);
     for (i, ax) in plot.elements_mut().enumerate() {
         let (is_cat, is_y) = (Some(i) == cat_at, Some(i) == val_at);
-        if is_y && spec.gridlines != before.gridlines {
-            if spec.gridlines {
-                ax.put(Element::new("c:majorGridlines"), &["axId", "scaling", "delete", "axPos"]);
-            } else {
-                ax.remove_children("majorGridlines");
-            }
-        }
         let (want_axis, had_axis) = if is_cat {
             (&spec.x_axis, &before.x_axis)
         } else if is_y {
@@ -1285,13 +1277,19 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         } else {
             continue;
         };
+        if want_axis.gridlines != had_axis.gridlines {
+            if want_axis.gridlines {
+                ax.put(Element::new("c:majorGridlines"), &["axId", "scaling", "delete", "axPos"]);
+            } else {
+                ax.remove_children("majorGridlines");
+            }
+        }
         if want_axis != had_axis {
             patch_axis(ax, want_axis, had_axis);
         }
-        let (want, had) = if is_cat { (&spec.x_title, &before.x_title) } else { (&spec.y_title, &before.y_title) };
-        if want != had {
+        if want_axis.title != had_axis.title {
             ax.remove_children("title");
-            if let Some(t) = want {
+            if let Some(t) = &want_axis.title {
                 ax.put(title_el(t), &["axId", "scaling", "delete", "axPos", "majorGridlines", "minorGridlines"]);
             }
         }
@@ -1416,7 +1414,7 @@ mod tests {
     #[test]
     fn point_colours_and_the_label_number_format_survive_the_part() {
         let insert = serde_json::json!({
-            "kind": "column", "categories": ["Jul", "Aug", "Sep"], "dataLabels": true, "labels": { "numberFormat": "#,##0" },
+            "kind": "column", "categories": ["Jul", "Aug", "Sep"], "labels": { "value": true, "numberFormat": "#,##0" },
             "series": [{ "name": "Spend", "values": [362, 371, 398], "color": { "rgb": "#999999" }, "points": [{ "index": 2, "fill": { "color": { "rgb": "#D9480F" } } }] }]
         });
         let mut spec = ChartSpec::sample(ChartKind::Column);
@@ -1457,7 +1455,7 @@ mod tests {
         assert_eq!(s.series.len(), 1);
         assert_eq!((s.series[0].name.as_str(), s.series[0].values.clone()), ("East", vec![Some(10.0), Some(20.5)]));
         assert_eq!(s.series[0].color, Some(Color::theme(SchemeSlot::Accent1)));
-        assert_eq!((s.legend, s.gridlines, s.data_labels), (Some(LegendPos::Bottom), true, false));
+        assert_eq!((s.legend, s.y_axis.gridlines, s.labels.value), (Some(LegendPos::Bottom), true, false));
     }
 
     #[test]
@@ -1473,9 +1471,9 @@ mod tests {
         });
         s.title = Some("Revenue".into());
         s.legend = Some(LegendPos::Top);
-        s.data_labels = true;
-        s.gridlines = false;
-        s.y_title = Some("USD".into());
+        s.labels.value = true;
+        s.y_axis.gridlines = false;
+        s.y_axis.title = Some("USD".into());
         let out = patch(BAR, &s).unwrap();
         let back = read(&out).unwrap();
         assert_eq!(back, s);
@@ -1512,24 +1510,24 @@ mod tests {
 
     #[test]
     fn writes_new_charts_of_every_type_that_read_back() {
-        for kind in [
-            ChartKind::Column,
-            ChartKind::StackedBar,
-            ChartKind::PercentColumn,
-            ChartKind::Line,
-            ChartKind::LineMarkers,
-            ChartKind::StackedArea,
-            ChartKind::Pie,
-            ChartKind::Doughnut,
-            ChartKind::Scatter,
-            ChartKind::Radar,
+        for (kind, grouping) in [
+            (ChartKind::Column, Grouping::Clustered),
+            (ChartKind::Bar, Grouping::Stacked),
+            (ChartKind::Column, Grouping::PercentStacked),
+            (ChartKind::Line, Grouping::Clustered),
+            (ChartKind::LineMarkers, Grouping::Clustered),
+            (ChartKind::Area, Grouping::Stacked),
+            (ChartKind::Pie, Grouping::Clustered),
+            (ChartKind::Doughnut, Grouping::Clustered),
+            (ChartKind::Scatter, Grouping::Clustered),
+            (ChartKind::Radar, Grouping::Clustered),
         ] {
-            let mut s = ChartSpec::sample(kind.clone());
-            s.x_title = Some("When".into());
+            let mut s = ChartSpec { grouping, ..ChartSpec::sample(kind.clone()) };
+            s.x_axis.title = Some("When".into());
             if kind.is_pie() {
                 s.series.truncate(1);
-                s.x_title = None;
-                s.gridlines = false;
+                s.x_axis.title = None;
+                s.y_axis.gridlines = false;
             }
             let back = read(&write(&s)).unwrap();
             assert_eq!(back, s, "{kind:?}");
@@ -1552,7 +1550,7 @@ mod tests {
             }
             if kind.is_pie() {
                 spec.series.truncate(1);
-                spec.gridlines = false;
+                spec.y_axis.gridlines = false;
             }
             let part = write(&spec);
             assert!(!has_workbook(&part));
@@ -1575,10 +1573,11 @@ mod tests {
     fn axis_scales_label_positions_and_series_looks_write_read_and_patch() {
         // A new chart with them reads back as written.
         let mut spec = ChartSpec::sample(ChartKind::LineMarkers);
-        spec.y_axis = AxisSpec { min: Some(0.0), max: Some(10.0), major: Some(2.5), number_format: Some("0.0%".into()), hidden: false };
+        spec.y_axis =
+            AxisSpec { min: Some(0.0), max: Some(10.0), major: Some(2.5), number_format: Some("0.0%".into()), gridlines: true, ..Default::default() };
         spec.x_axis = AxisSpec { hidden: true, ..Default::default() };
-        spec.data_labels = true;
-        spec.data_label_position = Some("top".into());
+        spec.labels.value = true;
+        spec.labels.position = Some("top".into());
         spec.series[0].line_width = Some(2.25);
         spec.series[0].marker = Some("diamond".into());
         spec.series[1].smooth = true;
@@ -1590,20 +1589,27 @@ mod tests {
 
         // Patching a file's bar chart: the members change, the rest stays.
         let mut s = read(BAR).unwrap();
-        s.y_axis = AxisSpec { min: Some(5.0), max: Some(25.0), major: Some(5.0), number_format: Some("#,##0".into()), hidden: false };
+        s.y_axis = AxisSpec {
+            min: Some(5.0),
+            max: Some(25.0),
+            major: Some(5.0),
+            number_format: Some("#,##0".into()),
+            gridlines: true,
+            ..Default::default()
+        };
         s.x_axis.hidden = true;
         s.series[0].line_width = Some(1.5);
-        s.data_labels = true;
-        s.data_label_position = Some("outsideEnd".into());
+        s.labels.value = true;
+        s.labels.position = Some("outsideEnd".into());
         let out = patch(BAR, &s).unwrap();
         assert_eq!(read(&out).unwrap(), s);
         assert!(out.contains(r#"<c:dLblPos val="outEnd"/>"#), "the file holds DrawingML's word: {out}");
         assert!(out.contains(r#"<c:gapWidth val="219"/>"#) && out.contains("<keep/>") && out.contains("<c:f>Sheet1!$B$2:$B$3</c:f>"), "{out}");
         // And back: the automatic scale again.
         let mut auto = s.clone();
-        auto.y_axis = AxisSpec::default();
+        auto.y_axis = AxisSpec { gridlines: true, ..AxisSpec::default() };
         auto.series[0].line_width = None;
-        auto.data_label_position = None;
+        auto.labels.position = None;
         let back = patch(&out, &auto).unwrap();
         assert_eq!(read(&back).unwrap(), auto);
         assert!(!back.contains("c:majorUnit") && !back.contains("<c:min ") && !back.contains("dLblPos"), "{back}");
@@ -1635,9 +1641,15 @@ mod tests {
     #[test]
     fn trendlines_and_error_bars_write_read_and_patch() {
         let mut spec = ChartSpec::sample(ChartKind::LineMarkers);
-        spec.series[0].trendline = Some(Trendline { kind: "poly".into(), order: Some(3), forward: Some(1.0), ..Default::default() });
-        spec.series[1].error_bars = Some(ErrorBars { kind: "percentage".into(), value: Some(10.0) });
+        spec.series[0].trendline = Some(Trendline { kind: "polynomial".into(), order: Some(3), forward: Some(1.0), ..Default::default() });
+        spec.series[1].error_bars = Some(ErrorBars { kind: "percentage".into(), value: Some(0.1) });
         let xml = write(&spec);
+        assert!(
+            xml.contains(r#"<c:trendlineType val="poly"/>"#)
+                && xml.contains(r#"<c:errValType val="percentage"/>"#)
+                && xml.contains(r#"<c:val val="10"/>"#),
+            "the part holds DrawingML's codes and a percent: {xml}"
+        );
         let back = read(&xml).unwrap();
         assert_eq!(
             (back.series[0].trendline.clone(), back.series[1].error_bars.clone()),
@@ -1645,12 +1657,12 @@ mod tests {
         );
         // Patched: one replaced, one removed, one added; the rest of the part kept.
         let mut next = back.clone();
-        next.series[0].trendline = Some(Trendline { kind: "movingAvg".into(), period: Some(2), ..Default::default() });
+        next.series[0].trendline = Some(Trendline { kind: "movingAverage".into(), period: Some(2), ..Default::default() });
         next.series[1].error_bars = None;
         next.series[1].trendline = Some(Trendline { kind: "linear".into(), ..Default::default() });
         let patched = patch(&xml, &next).unwrap();
         let again = read(&patched).unwrap();
-        assert_eq!(again.series[0].trendline.as_ref().unwrap().kind, "movingAvg");
+        assert_eq!(again.series[0].trendline.as_ref().unwrap().kind, "movingAverage");
         assert_eq!((again.series[1].error_bars.clone(), again.series[1].trendline.as_ref().unwrap().kind.as_str()), (None, "linear"));
         assert_eq!(patched.matches("<c:trendline>").count(), 2);
         // A trendline sits before the values, as the schema orders a series.
@@ -1658,10 +1670,10 @@ mod tests {
         assert!(ser.find("<c:trendline>").unwrap() < ser.find("<c:val>").unwrap());
         // Scatter error bars name their direction; pies take none.
         let mut sc = ChartSpec::sample(ChartKind::Scatter);
-        sc.series[0].error_bars = Some(ErrorBars { kind: "stdErr".into(), value: None });
+        sc.series[0].error_bars = Some(ErrorBars { kind: "standardError".into(), value: None });
         let sx = write(&sc);
         assert!(sx.contains("<c:errDir val=\"y\"/>"), "{sx}");
-        assert_eq!(read(&sx).unwrap().series[0].error_bars.as_ref().unwrap().kind, "stdErr");
+        assert_eq!(read(&sx).unwrap().series[0].error_bars.as_ref().unwrap().kind, "standardError");
         let mut pie = ChartSpec::sample(ChartKind::Pie);
         pie.series[0].trendline = Some(Trendline { kind: "linear".into(), ..Default::default() });
         assert!(!write(&pie).contains("trendline"));

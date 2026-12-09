@@ -267,16 +267,20 @@ covers it (M24).
   "categories": ["Q1", "Q2", "Q3"],
   "series": [{ "name": "East", "values": [10, null, 30], "color": { "theme": "accent1" } }],
   "legend": "bottom",
-  "dataLabels": false,
-  "gridlines": true,
-  "xTitle": "Quarter",
-  "yTitle": "USD"
+  "axes": [
+    { "id": 1, "kind": "category", "position": "bottom", "title": "Quarter" },
+    { "id": 2, "kind": "value", "position": "left", "majorGridlines": {}, "title": "USD" }
+  ]
 }
 ```
 
-- **DR15** `kind` is one of `column`, `stackedColumn`, `percentColumn`,
-  `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`,
-  `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, and `radar`. A chart
+Every member is the stored chart's member of the same name (10.9, DR-S1): there is no second,
+shorter layer. A member the description does not name is refused.
+
+- **DR15** `kind` is one of `column`, `bar`, `line`, `lineMarkers`, `area`,
+  `pie`, `doughnut`, `scatter`, and `radar`. A column, bar, line or area chart
+  stacks by its `grouping`: `clustered` (left out), `stacked` or
+  `percentStacked`; a stacked chart is never a type of its own. A chart
   of another type (stock, surface, bubble) is described as
   `{ "other": element }` with its DrawingML element name (`bubbleChart`,
   `stockChart`, `surfaceChart`; for the chart types of a `cx:chartSpace`, the
@@ -285,31 +289,37 @@ covers it (M24).
   edit, its type does not change. A chart drawn in 3-D is described by the
   2-D type it is drawn from (1.5; the stored chart's `threeD`, section 10.9). A
   series of a combination chart has its own
-  `kind`. A series has one value per category, `null` for a gap; a scatter
+  `kind`, and with it its own `grouping`. A series has one value per category, `null` for a gap; a scatter
   chart's categories are its X values.
 - **DR16** `drawing.insert` with `kind: "chart"` takes `chart`, a
   `ChartSpec` (members left out take a sample chart's values).
-  `drawing.chart` takes `{ id, kind?, title?, legend?, dataLabels?,
-  gridlines?, xTitle?, yTitle?, categories?, series? }` and changes those
-  members in one transaction; `null` removes a title or the legend. A kit
+  `drawing.chart` takes `{ id, kind?, grouping?, title?, legend?, labels?,
+  axes?, categories?, series?, seriesFormat? }` and changes those members in
+  one transaction; `null` removes a title or the legend. A kit
   whose chart data are its own cells (a spreadsheet) MUST refuse
   `categories` and `series` with `unsupported` and edit the cells instead.
-- **DR16a** A chart also describes its axes' scale and labels, `xAxis` and
-  `yAxis` (`{ min?, max?, major?, numberFormat?, hidden? }`, members left out
-  automatic), where its data labels sit (`dataLabelPosition`: `bestFit`,
-  `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`,
-  `right`, `top`), and each series' look
-  (`lineWidth` in points, `marker`, `smooth`). `drawing.chart` takes `xAxis`
-  and `yAxis` (a `null` member returns it to automatic), `dataLabelPosition`,
-  and `seriesFormat: [{ index, color?, lineWidth?, marker?, smooth? }]`, which
+- **DR16a** A chart with axes describes its two main axes in `axes`, the
+  category (or a scatter chart's X) axis and the value axis, each
+  `{ id, kind, position, hidden?, min?, max?, major?, numberFormat?,
+  majorGridlines?, title? }` (members left out automatic; `majorGridlines` is
+  `{}` when the axis has them), its data labels in `labels` (`{ value?,
+  position?, numberFormat? }`, `position` one of `bestFit`, `bottom`,
+  `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top`),
+  and each series' look (`lineWidth` in points, `marker`, `smooth`).
+  `drawing.chart` takes `axes: [{ id, min?, max?, major?, numberFormat?,
+  hidden?, title?, majorGridlines? }]`, each axis named by the `id` the
+  description gives (a `null` member returns it to automatic; `majorGridlines`
+  `{}` shows them and `null` hides them), `labels`, and
+  `seriesFormat: [{ index, color?, lineWidth?, marker?, smooth? }]`, which
   changes series' looks without their data, so a kit whose data are cells
   takes it.
 - **DR16b** A bar, column, line, area or scatter series MAY have a
   `trendline` (`{ kind, order?, period?, forward?, backward? }`, `kind` one of
-  `linear`, `exp`, `log`, `poly`, `power`, `movingAvg`) and `errorBars`
-  (`{ kind, value? }`, `kind` one of `fixedVal`, `percentage`, `stdDev`,
-  `stdErr`, both ways on its values). `seriesFormat` sets them (a kind's name
-  alone, or the whole description) and `null` removes them; a pie, doughnut or
+  `linear`, `exponential`, `logarithmic`, `polynomial`, `power`,
+  `movingAverage`) and `errorBars` (`{ kind, value? }`, `kind` one of
+  `fixedValue`, `percentage`, `standardDeviation`, `standardError`, both ways
+  on its values; a `percentage` is a ratio, 0.05 for 5%). `seriesFormat` sets
+  them (the whole description) and `null` removes them; a pie, doughnut or
   radar series refuses them as `unsupported`. kition-sdk's
   `kition_office_core::chart::trend` fits the curves and measures the bars, so
   every kit draws the same ones; standard deviation bars stand around the
@@ -452,9 +462,9 @@ defines and keep their names; colour transforms are full words (`luminanceMultip
 - An ink stroke (section 7) leaves `color` out when the stroke has none of
   its own.
 - A text body's `paragraphs`, a paragraph's `runs` and a run's `text` are
-  written when empty, and a chart's `kind`, `categories`, `series`,
-  `dataLabels` and `gridlines` and a series' `name` and `values` are written
-  when empty or `false`, as `drawing.describe` writes them.
+  written when empty, and a chart's `kind`, `categories` and `series` and a
+  series' `name` and `values` are written when empty, as `drawing.describe`
+  writes them.
 - A run's underline is one word in `underline` (DR8). A text body's `insets` are an
   object of the sides set (`{"left": 7.2}`, `office.Sides`), stored, taken and
   described alike; four sides are never an array.
@@ -466,8 +476,10 @@ defines and keep their names; colour transforms are full words (`luminanceMultip
   values, X values, sizes and categories; `drawing.describe` gives the values
   the cells hold (`Chart::resolved`). This is the one member whose stored
   shape is not the described one.
-- A `percentage` error amount is a percent (5 is 5%) and a text warp's
-  `adjust` values are guide values, as DR16b and DR26 give them.
+- A text warp's `adjust` values are guide values, as DR26 gives them; a chart's
+  `style` is the format's own catalogue number. Every other amount is a
+  fraction: a `percentage` error amount is 0.05 for 5%, and DrawingML's
+  percent is converted at the boundary.
 
 Beside a shared value, a kit MAY keep a member of its own for what a file
 format types more finely than the shared type holds and must write back
@@ -990,42 +1002,38 @@ same type. `drawing.describe` gives a chart whose data are references with the v
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `kind` | a DR15 type, or `{"other": element}` | | `column`, always written | The chart's type. |
+| `grouping` | `clustered`, `stacked`, `percentStacked` | | `clustered`, left out | How a column, bar, line or area chart's series stand (DrawingML's `standard` is `clustered`). |
 | `title` | string | | none | The title's text. |
 | `categories` | array of strings | | `[]`, always written | The categories of a chart with inline data. |
 | `series` | array of Series | | `[]`, always written | The series, in order. |
 | `legend` | `top`, `bottom`, `left`, `right`, `topRight` | | none: no legend | Where the legend is. |
-| `dataLabels` | boolean | | `false`, always written | The data labels show the values. |
-| `gridlines` | boolean | | `false`, always written | The value axis has major gridlines. |
-| `xTitle`, `yTitle` | string | | none | The main axes' titles. |
-| `xAxis`, `yAxis` | `{min, max, major, numberFormat, hidden}` | | automatic | The main axes' scales (DR16a). |
-| `dataLabelPosition` | `bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top` | | the type's | Where the data labels sit. |
-| `labels` | LabelFormat | | empty | The rest of the chart's data label settings. |
+| `labels` | DataLabels | | empty | The chart's data labels: whether they show the value, where they sit (`bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top`), and their look. |
 | `titleFormat`, `legendFormat` | ElementFormat | | empty | The title's and the legend's text and box. |
 | `legendDeleted` | array of integers | | `[]` | Legend entries deleted, by index. |
-| `axes` | array of Axis | | `[]` | Every axis, in full, when the file gives them. |
+| `axes` | array of Axis | | `[]` | Every axis, in full; left out: the type's automatic axes. The main axes are the first category or date axis (or a scatter chart's first horizontal value axis) and the first other value axis (`Chart::main_axes`, `category_axis`, `value_axis`). |
 | `style`, `palette` | integer, string | | none | The chart style (1 to 48) and colour palette (`colorful1`). |
 | `varyColors` | boolean | | `false` | Each point of a one-series chart takes its own colour. |
-| `percentStacked` | boolean | | `false` | Its stacked line and stacked area plots (the chart's `kind` or a series' own `kind` `stackedLine` or `stackedArea`) are stacked to 100% (DrawingML grouping `percentStacked`). Written only while the chart has such a plot: a column or bar chart says it in its kind (`percentColumn`, `percentBar`). Described (section 6) by the stacked kind; a chart stored from a description is not `percentStacked`. `Chart::is_percent(kind)` answers for a plot of either sort. |
 | `gapWidth`, `overlap`, `holeSize` | number | fraction | the type's | Bar gaps and overlap (of a bar's width); a doughnut's hole. |
 | `firstSliceAngle` | number | degrees | 0 | Where a pie starts. |
 | `bubbleScale` | number | fraction | none | |
 | `scatterStyle`, `radarStyle` | `marker`, `lineMarker`, `line`, `smooth`, `smoothMarker`, `none`; `standard`, `marker`, `filled` | | none | |
-| `ofPie`, `secondPieSize`, `splitType`, `splitPos` | `pie` or `bar`, fraction, `auto`, `cust`, `percent`, `pos`, `val`, number | | none | A pie of a pie or a bar of a pie. |
+| `ofPie`, `secondPieSize`, `splitType`, `splitPosition` | `pie` or `bar`, fraction, `auto`, `custom`, `percent`, `position`, `value`, number | | none | A pie of a pie or a bar of a pie. |
 | `blanksAs` | `gap`, `span`, `zero` | | none | How missing points are drawn. |
-| `threeD`, `view3d` | boolean, `{rotationX, rotationY, depth?}` | degrees, `depth` fraction | `false`, none | Drawn in 3-D, and its view. |
+| `threeD`, `view3D` | boolean, `{rotationX, rotationY, depth?}` | degrees, `depth` fraction | `false`, none | Drawn in 3-D, and its view. |
 | `categoryFormat` | string | | none | The number format of numeric categories. |
 | `text` | ChartText | | empty | Every text's defaults. |
 | `chartArea`, `plotArea` | `{fill?, stroke?, effects?, layout?}` | | empty | The areas' look; the plot area's layout. |
 | `roundedCorners` | boolean | | `false` | |
 | `colorScheme` | ColorScheme (10.5.1) | | none | The colours a theme override gives the chart. |
-| `dropLines`, `hiLowLines`, `seriesLines` | Line | | none | |
+| `dropLines`, `highLowLines`, `seriesLines` | Line | | none | |
 | `upDownBars` | `{gapWidth?, up?, down?, upStroke?, downStroke?}` | `gapWidth` fraction | none | A stock chart's up and down bars. |
-| `dataTable` | `{horizontal, vertical, outline, keys, stroke?, text?}` | | none | A data table under the plot area. |
+| `dataTable` | `{horizontal, vertical, border, keys, stroke?, text?}` | | none | A data table under the plot area: its inner and outer borders, legend keys, pen and text. |
 | `source`, `byRows` | `{"ref"}`, boolean | | none, `false` | The range a chart made from cells came from, and whether its series are its rows. |
 | `kept` | `{xml?, rels?}` | | empty | The chart part as read and the parts it names (style and colour parts, an embedded workbook, as KeptRels), written back only while the part still reads as the chart. An editor or an agent never reads it. |
 
-`xAxis`, `yAxis`, `xTitle`, `yTitle` and `gridlines` describe the main axes; when `axes` lists the
-chart's axes, a kit that changes a described member changes the main axis that holds it too.
+A scatter, radar and bubble chart's style, a pie of a pie's split and how missing points are drawn
+are words from the lists above, refused otherwise; `chart::trendline_ooxml`,
+`chart::error_bars_ooxml` and `stored::split_type_ooxml` give DrawingML's codes.
 
 A Series, with DR15 and DR16a to DR16c's members first:
 
@@ -1038,6 +1046,7 @@ A Series, with DR15 and DR16a to DR16c's members first:
 | `color` | Color | none | Painted in one colour. |
 | `fill` | Fill | none | Painted otherwise; never one colour. |
 | `kind` | a DR15 type | none | Its own type in a combination. |
+| `grouping` | as the chart's | none: clustered | Its own type's grouping; only with `kind`. |
 | `lineWidth` | number, points | none | Its line's or outline's width. |
 | `stroke` | Line without `width` | none | The rest of its pen. |
 | `marker` | `chart::MARKERS` name | none | The marker symbol. |
@@ -1045,7 +1054,7 @@ A Series, with DR15 and DR16a to DR16c's members first:
 | `smooth` | boolean | `false` | |
 | `trendline` | Trendline | none | `{kind, order?, period?, forward?, backward?}` (DR16b), with `intercept`, `name` and `stroke`. |
 | `moreTrendlines` | array of Trendline | `[]` | Trendlines after the first. |
-| `errorBars`, `xErrorBars` | ErrorBars | none | Along the values; along X. `{kind, value?}` (DR16b, `kind` also `cust`), with `barType` (`both` default, `plus`, `minus`), `noEndCap`, `stroke`, and `plus`, `minus` (as `values`) for `cust`. |
+| `errorBars`, `xErrorBars` | ErrorBars | none | Along the values; along X. `{kind, value?}` (DR16b, `kind` also `custom`), with `direction` (`both` default, `plus`, `minus`), `noEndCap`, `stroke`, and `plus`, `minus` (as `values`) for `cust`. |
 | `moreErrorBars`, `moreXErrorBars` | array of ErrorBars | `[]` | The sets after the first along the values and along X (a part may give several `c:errBars` in one direction), in the part's order; empty while `errorBars` or `xErrorBars` is none. Not described; their `cust` references resolve like the others. |
 | `secondary` | boolean | `false` | On the secondary value axis. |
 | `axes` | array of axis ids | `[]` | The axes it is plotted against. |
@@ -1058,11 +1067,11 @@ A Series, with DR15 and DR16a to DR16c's members first:
 | `numberFormat` | string | none | The values' number format. |
 | `totals` | array of point indexes | `[]` | A waterfall's total points. |
 
-DataLabels are `value` (boolean), `position` (as `dataLabelPosition`) and a LabelFormat's members.
+DataLabels are `value` (boolean), `position` (a word of `labels` above) and a LabelFormat's members.
 A LabelFormat has `category`, `series`, `percent`, `bubbleSize`, `legendKey` (booleans: what the
 labels show), `numberFormat`, `separator`, `text` (ChartText), `fill`, `stroke`, `layout`, `deleted`
 (point indexes) and `points` (each `{index, ...DataLabels}`). A ChartText is run properties
-(10.8) with `rotation` (degrees) and `vertical`. An ElementFormat is `{text, fill, stroke, effects,
+(10.8) with `rotation` (degrees) and `textDirection` (10.8's words; left out: horizontal). An ElementFormat is `{text, fill, stroke, effects,
 layout, overlay}`. A ManualLayout is `{inner, x, y, width, height, xEdge, yEdge}`, fractions of
 the chart's size.
 
@@ -1071,10 +1080,10 @@ An Axis has `id`, `kind` (`category`, `value`, `date`, `series`) and `position` 
 `minor`, `logBase`, `numberFormat`, `majorTick` and `minorTick` (`none`, `in`, `out`, `cross`),
 `labelPosition` (`nextTo`, `low`, `high`, `none`), `stroke`, `majorGridlines`, `minorGridlines`,
 `text`, `title`, `titleFormat`, `crossAxis` (the id it crosses), `crosses` (`autoZero`, `min`,
-`max`), `crossesAt`, `crossBetween` (`between`, `midCat`), `labelSkip` and `labelOffset`
+`max`), `crossesAt`, `crossBetween` (`between`, `midCategory`), `labelSkip` and `labelOffset`
 (fraction).
 
 ```json
-{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outsideEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","dataLabels":false,"gridlines":true,"xTitle":"Quarter","yTitle":"USD","yAxis":{"min":0.0,"max":40.0},"style":2,"gapWidth":2.19,"overlap":-0.27}
-{"kind":"line","title":"Revenue","categories":[],"series":[{"name":{"ref":"Sheet1!$B$1"},"values":{"ref":"Sheet1!$B$2:$B$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"marker":"circle","smooth":true,"trendline":{"kind":"linear","forward":1.0}},{"name":{"ref":"Sheet1!$C$1"},"values":{"ref":"Sheet1!$C$2:$C$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"kind":"column","secondary":true}],"legend":"right","dataLabels":false,"gridlines":true,"source":{"ref":"Sheet1!$A$1:$C$5"}}
+{"kind":"column","title":"Sales","categories":["Q1","Q2","Q3"],"series":[{"name":"East","values":[10.0,null,30.0],"color":{"theme":"accent1"},"lineWidth":1.5,"labels":{"value":true,"position":"outsideEnd"},"points":[{"index":2,"fill":{"color":{"rgb":"#C00000"}}}]}],"legend":"bottom","axes":[{"id":1,"kind":"category","position":"bottom","title":"Quarter"},{"id":2,"kind":"value","position":"left","min":0.0,"max":40.0,"majorGridlines":{},"title":"USD"}],"style":2,"gapWidth":2.19,"overlap":-0.27}
+{"kind":"line","title":"Revenue","categories":[],"series":[{"name":{"ref":"Sheet1!$B$1"},"values":{"ref":"Sheet1!$B$2:$B$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"marker":"circle","smooth":true,"trendline":{"kind":"linear","forward":1.0}},{"name":{"ref":"Sheet1!$C$1"},"values":{"ref":"Sheet1!$C$2:$C$5"},"categories":{"ref":"Sheet1!$A$2:$A$5"},"kind":"column","secondary":true}],"legend":"right","axes":[{"id":1,"kind":"category","position":"bottom"},{"id":2,"kind":"value","position":"left","majorGridlines":{}}],"source":{"ref":"Sheet1!$A$1:$C$5"}}
 ```

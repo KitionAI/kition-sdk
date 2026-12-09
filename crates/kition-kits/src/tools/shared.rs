@@ -671,7 +671,7 @@ mod tests {
             "geometry": { "type": "object", "properties": { "preset": { "type": "string" }, "adjust": {} } },
             "frame": { "type": "object", "properties": { "x": { "type": "number" } } },
             "chart": { "type": "object", "description": "{kind?, legend?}; left out: none; left out: none", "properties": {
-                "kind": {}, "legend": {}, "dataLabels": {}, "title": { "type": "string" }, "valueAxis": { "type": "object" },
+                "kind": {}, "legend": {}, "labels": {}, "title": { "type": "string" }, "valueAxis": { "type": "object" },
                 "series": { "type": "array", "items": { "type": "object", "properties": { "color": {}, "name": { "type": "string" }, "values": {} } } }
             } },
             "kind": { "type": "string", "enum": ["shape", "textBox", "chart"] }
@@ -703,7 +703,7 @@ mod tests {
         let chart = &properties["chart"]["properties"];
         assert_eq!(chart["kind"]["$ref"], "#/types/office.Chart.Kind", "{}", chart["kind"]);
         assert_eq!(chart["legend"]["enum"], json!(["top", "bottom", "left", "right", "topRight"]));
-        assert_eq!(chart["dataLabels"]["type"], "boolean");
+        assert_eq!(chart["labels"]["$ref"], "#/types/office.Chart.DataLabels", "{}", chart["labels"]);
         assert_eq!(chart["series"]["items"]["properties"]["color"]["$ref"], "#/types/kdm.Color");
         assert_eq!(properties["warp"], json!({}), "a name of no shared type stays as the kit gives it");
         for name in ["office.Fill", "office.Line", "office.TextBody", "office.Effects", "kdm.Color"] {
@@ -715,7 +715,7 @@ mod tests {
         assert!(text.contains("\"verticalAlign\"") && text.contains("\"justify\""), "the vertical alignment words: {text}");
         assert!(types.contains_key("office.Paragraph.Run") && types.contains_key("office.RunProps"), "{:?}", types.keys().collect::<Vec<_>>());
         assert_eq!(types["kdm.Color"]["examples"], json!([{ "rgb": "#1E3A8A" }]));
-        assert!(types["office.Chart.Kind"].to_string().contains("\"stackedColumn\""), "the chart kinds: {}", types["office.Chart.Kind"]);
+        assert!(types["office.Chart.Kind"].to_string().contains("\"doughnut\""), "the chart kinds: {}", types["office.Chart.Kind"]);
         // Every example is valid against its type, and a colour string is not.
         let root = json!({ "types": closure(&EXAMPLES.iter().map(|(name, _)| (*name).to_owned()).collect()) });
         for (name, _) in EXAMPLES {
@@ -734,7 +734,7 @@ mod tests {
         assert!(lines["office.Fill"]["example"].is_object());
         assert!(lines.values().all(|line| line["is"].is_string()), "one line of notation each: {lines:?}");
         let kinds = compact(&BTreeSet::from(["office.Chart.Kind".to_owned()]), &none);
-        assert!(kinds["office.Chart.Kind"]["is"].as_str().is_some_and(|line| line.contains("stackedColumn")), "{kinds:?}");
+        assert!(kinds["office.Chart.Kind"]["is"].as_str().is_some_and(|line| line.contains("doughnut")), "{kinds:?}");
     }
 
     /// The untyped schemas (`{}`, or one with only a description) at the parameters a shared type
