@@ -418,3 +418,19 @@ fn a_set_takes_a_path_to_a_held_objects_field() {
         assert_eq!(answer, wanted, "{name}");
     }
 }
+
+/// A text whose characters stay and whose marks change (a colour-only or size-only edit) is told
+/// by the ranges whose marks changed; an edit of the characters, or of a value that is no text,
+/// gives no `marks`, so those receipts read as before.
+#[test]
+fn a_marks_only_text_edit_lists_the_ranges_whose_marks_changed() {
+    let runs = |attributes: Value| json!([{ "insert": "Hel" }, { "insert": "lo", "attributes": attributes }]);
+    let a = json!({"objects":{"root":{"$type":"Doc","body": runs(json!({ "bold": true }))}}});
+    let b = json!({"objects":{"root":{"$type":"Doc","body": runs(json!({ "bold": true, "fontSize": 18 }))}}});
+    let edit = diff_states(&a, &b).without_texts().to_json()["changed"][0]["edits"][0].clone();
+    assert_eq!(edit["field"], "body", "{edit}");
+    assert_eq!(edit["marks"], json!([{ "start": 3, "end": 5, "mark": "fontSize", "before": null, "after": 18 }]), "{edit}");
+    let typed = json!({"objects":{"root":{"$type":"Doc","body": [{ "insert": "Hello!" }]}}});
+    let edit = diff_states(&a, &typed).without_texts().to_json()["changed"][0]["edits"][0].clone();
+    assert!(edit.get("marks").is_none(), "the characters changed: the text tells it: {edit}");
+}
