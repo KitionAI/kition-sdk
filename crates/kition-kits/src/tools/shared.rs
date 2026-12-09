@@ -28,9 +28,9 @@ static DEFINITIONS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
 const EXAMPLES: &[(&str, &str)] = &[
     ("kdm.Color", r##"{"rgb": "#1E3A8A"}"##),
     ("office.Fill", r##"{"color": {"rgb": "#FFFFFF"}}"##),
-    ("office.Line", r##"{"color": {"rgb": "#E2DED5"}, "width": 1}"##),
+    ("office.Stroke", r##"{"color": {"rgb": "#E2DED5"}, "width": 1}"##),
     ("office.Frame", r#"{"x": 48, "y": 150, "width": 276, "height": 120}"#),
-    ("office.Geom", r#"{"preset": "roundRect"}"#),
+    ("office.Geometry", r#"{"preset": "roundRect"}"#),
     ("office.Effects", r##"{"shadow": {"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}}"##),
     ("office.Shadow", r##"{"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}"##),
     ("office.Glow", r##"{"color": {"rgb": "#FFD700"}, "size": 8}"##),
@@ -39,7 +39,7 @@ const EXAMPLES: &[(&str, &str)] = &[
         r##"{"verticalAlign": "center", "insets": {"left": 12, "top": 12, "right": 12, "bottom": 12}, "paragraphs": [{"align": "left", "runs": [{"text": "ARR", "fontSize": 15, "bold": true, "color": {"rgb": "#6B6B6B"}}]}]}"##,
     ),
     ("office.Paragraph", r##"{"align": "center", "runs": [{"text": "Hello", "color": {"rgb": "#1E3A8A"}}]}"##),
-    ("office.Paragraph.Run", r##"{"text": "Hello", "fontSize": 18, "bold": true, "color": {"rgb": "#1E3A8A"}}"##),
+    ("office.Run", r##"{"text": "Hello", "fontSize": 18, "bold": true, "color": {"rgb": "#1E3A8A"}}"##),
     ("office.TextBody.Autofit", r#"{"kind": "shrink"}"#),
     ("office.Sides", r#"{"left": 7.2, "top": 3.6, "right": 7.2, "bottom": 3.6}"#),
     (
@@ -58,16 +58,16 @@ const EXAMPLES: &[(&str, &str)] = &[
 fn named_type(name: &str) -> Option<&'static str> {
     Some(match name {
         "fill" | "markerFill" => "office.Fill",
-        "stroke" | "markerStroke" => "office.Line",
+        "stroke" | "markerStroke" => "office.Stroke",
         "color" | "fg" | "bg" | "underlineColor" => "kdm.Color",
         "frame" => "office.Frame",
-        "geometry" => "office.Geom",
+        "geometry" => "office.Geometry",
         "effects" => "office.Effects",
         "shadow" | "innerShadow" => "office.Shadow",
         "glow" => "office.Glow",
         "text" => "office.TextBody",
         "paragraphs" => "office.Paragraph",
-        "runs" => "office.Paragraph.Run",
+        "runs" => "office.Run",
         "autofit" => "office.TextBody.Autofit",
         "insets" | "margins" | "padding" => "office.Sides",
         "chart" => "office.Chart",
@@ -77,6 +77,35 @@ fn named_type(name: &str) -> Option<&'static str> {
         "series" => "office.Chart.Series",
         _ => return None,
     })
+}
+
+/// The names of the value types a command's parameters are typed as (the canonical examples' and
+/// the parameter names' types), sorted: what a refusal of an unknown type name lists.
+pub(crate) fn value_type_names() -> Vec<&'static str> {
+    const PARAMETERS: [&str; 18] = [
+        "fill",
+        "stroke",
+        "color",
+        "frame",
+        "geometry",
+        "effects",
+        "shadow",
+        "glow",
+        "text",
+        "paragraphs",
+        "runs",
+        "autofit",
+        "insets",
+        "chart",
+        "table",
+        "gradient",
+        "pattern",
+        "series",
+    ];
+    let mut names: Vec<&'static str> = EXAMPLES.iter().map(|(name, _)| *name).chain(PARAMETERS.iter().filter_map(|name| named_type(name))).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// A definition's own members: its `members`, every variant's, and those of the type it extends.
@@ -434,6 +463,26 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
     kind
 }
 
+/// The types listed one level deeper, with the members `drawing.*` takes of each, in order.
+pub(crate) const DEEP: [(&str, &[&str]); 2] =
+    [("office.Paragraph", &kition_office_core::model::PARAGRAPH_MEMBERS), ("office.Run", &kition_office_core::model::RUN_MEMBERS)];
+
+/// Type `name` in one line with each of the members `taken` (its own and those of the type it
+/// extends), other types named, not expanded. Each may be left out but the first (`runs`, `text`),
+/// as `drawing.*` takes them.
+fn every_member_line(name: &str, taken: &[&str]) -> String {
+    let members = members_of(name);
+    let parts: Vec<String> = taken
+        .iter()
+        .enumerate()
+        .filter_map(|(at, key)| {
+            let member = members.get(*key)?;
+            Some(format!("{key}{}: {}", if at == 0 { "" } else { "?" }, notation(member, None, None, name)))
+        })
+        .collect();
+    format!("{{{}}}", parts.join(", "))
+}
+
 fn members_line(members: &Map<String, Value>, more_of: &str) -> String {
     notation(&json!({ "members": members }), None, None, more_of)
 }
@@ -441,14 +490,26 @@ fn members_line(members: &Map<String, Value>, more_of: &str) -> String {
 /// `names` as an answer of `<prefix>_commands` lists them: each in one line of notation (`is`)
 /// with its canonical example, the types it names not expanded. `declared` gives the variants
 /// the kit says it takes of a type (`agent.values`).
+///
+/// A text object's paragraph and run are listed one level deeper ([`DEEP`]): with `office.TextBody`
+/// come `office.Paragraph` and `office.Run`, each in one line with every member `drawing.*` takes.
 pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Option<&'static [&'static str]>) -> Map<String, Value> {
+    let mut names = names.clone();
+    if names.contains("office.TextBody") || names.contains("office.Paragraph") {
+        names.extend(DEEP.iter().map(|(name, _)| (*name).to_owned()));
+    }
     names
         .iter()
         .filter_map(|name| {
             let def = DEFINITIONS.get(name)?;
             let shown = shown_variants(name, declared(name));
             let example = example(name);
-            let mut entry = json!({ "is": notation(def, shown.as_deref(), example.as_ref(), name) });
+            // A deeper type's example is in its holder's (`office.TextBody`).
+            let (is, example) = match DEEP.iter().find(|(deep, _)| deep == name) {
+                Some((_, taken)) => (every_member_line(name, taken), None),
+                None => (notation(def, shown.as_deref(), example.as_ref(), name), example),
+            };
+            let mut entry = json!({ "is": is });
             if let Some(example) = example {
                 entry["example"] = example;
             }
@@ -550,7 +611,7 @@ fn type_property(property: &mut Value, name: &str, ty: Option<&str>) {
     if untyped(property) {
         let typed = if name == "text" {
             json!({ "anyOf": [reference(ty), { "type": "string", "description": "plain text only" }] })
-        } else if matches!(ty, "office.Paragraph" | "office.Paragraph.Run" | "office.Chart.Series") {
+        } else if matches!(ty, "office.Paragraph" | "office.Run" | "office.Chart.Series") {
             json!({ "type": "array", "items": reference(ty) })
         } else {
             reference(ty)
@@ -686,14 +747,14 @@ mod tests {
         let (schema, used) = typed(&drawing_insert());
         let properties = &schema["properties"];
         assert_eq!(properties["fill"], json!({ "$ref": "#/types/office.Fill" }));
-        assert_eq!(properties["stroke"], json!({ "$ref": "#/types/office.Line" }));
+        assert_eq!(properties["stroke"], json!({ "$ref": "#/types/office.Stroke" }));
         assert_eq!(properties["text"]["anyOf"][0], json!({ "$ref": "#/types/office.TextBody" }), "the form drawing.describe reads back first");
         assert_eq!(properties["text"]["anyOf"][1]["description"], "plain text only");
         assert_eq!(properties["text"]["description"], "string | {paragraphs, verticalAlign?} (the text object drawing.describe reads)");
         assert_eq!(properties["effects"]["description"], "{shadow?, glow?} (as drawing.describe reads them)");
         assert_eq!(properties["chart"]["description"], "{kind?, legend?}; left out: none");
         assert_eq!(properties["effects"]["$ref"], "#/types/office.Effects", "an object of the type's members only is the type");
-        assert_eq!(properties["geometry"]["$ref"], "#/types/office.Geom", "{}", properties["geometry"]);
+        assert_eq!(properties["geometry"]["$ref"], "#/types/office.Geometry", "{}", properties["geometry"]);
         assert_eq!(properties["frame"]["$ref"], "#/types/office.Frame", "an object of the type's members is the type");
         assert_eq!(
             properties["kind"],
@@ -706,14 +767,14 @@ mod tests {
         assert_eq!(chart["labels"]["$ref"], "#/types/office.Chart.DataLabels", "{}", chart["labels"]);
         assert_eq!(chart["series"]["items"]["properties"]["color"]["$ref"], "#/types/kdm.Color");
         assert_eq!(properties["warp"], json!({}), "a name of no shared type stays as the kit gives it");
-        for name in ["office.Fill", "office.Line", "office.TextBody", "office.Effects", "kdm.Color"] {
+        for name in ["office.Fill", "office.Stroke", "office.TextBody", "office.Effects", "kdm.Color"] {
             assert!(used.contains(name), "{name}: {used:?}");
         }
 
         let types = closure(&used);
         let text = types["office.TextBody"].to_string();
         assert!(text.contains("\"verticalAlign\"") && text.contains("\"justify\""), "the vertical alignment words: {text}");
-        assert!(types.contains_key("office.Paragraph.Run") && types.contains_key("office.RunProps"), "{:?}", types.keys().collect::<Vec<_>>());
+        assert!(types.contains_key("office.Run") && types.contains_key("office.Run.Marks"), "{:?}", types.keys().collect::<Vec<_>>());
         assert_eq!(types["kdm.Color"]["examples"], json!([{ "rgb": "#1E3A8A" }]));
         assert!(types["office.Chart.Kind"].to_string().contains("\"doughnut\""), "the chart kinds: {}", types["office.Chart.Kind"]);
         // Every example is valid against its type, and a colour string is not.
@@ -733,8 +794,77 @@ mod tests {
         let lines = compact(&used, &none);
         assert!(lines["office.Fill"]["example"].is_object());
         assert!(lines.values().all(|line| line["is"].is_string()), "one line of notation each: {lines:?}");
+        // A text object brings its paragraph and run, one line each with every member drawing.* takes.
+        let text = compact(&BTreeSet::from(["office.TextBody".to_owned()]), &none);
+        let paragraph = text["office.Paragraph"]["is"].as_str().unwrap_or_default();
+        for member in kition_office_core::model::PARAGRAPH_MEMBERS {
+            assert!(paragraph.contains(&format!("{member}?:")) || paragraph.contains(&format!("{member}:")), "{member}: {paragraph}");
+        }
+        let run = text["office.Run"]["is"].as_str().unwrap_or_default();
+        for member in kition_office_core::model::RUN_MEMBERS {
+            assert!(run.contains(&format!("{member}?:")) || run.contains(&format!("{member}:")), "{member}: {run}");
+        }
+        assert!(!paragraph.contains("tabs") && !run.contains("strike"), "only what drawing.* takes: {paragraph} {run}");
         let kinds = compact(&BTreeSet::from(["office.Chart.Kind".to_owned()]), &none);
         assert!(kinds["office.Chart.Kind"]["is"].as_str().is_some_and(|line| line.contains("doughnut")), "{kinds:?}");
+    }
+
+    /// The `drawing.*` call that holds a type's value, `{}` marking where: every canonical example
+    /// goes through the shared parser there.
+    fn holder(name: &str) -> Option<(&'static str, Value)> {
+        let frame = json!({ "x": 10, "y": 10, "width": 200, "height": 100 });
+        let format = |member: Value| {
+            let mut params = json!({ "ids": ["a"] });
+            for (key, value) in member.as_object().into_iter().flatten() {
+                params[key] = value.clone();
+            }
+            ("drawing.format", params)
+        };
+        let text = |body: Value| ("drawing.text", json!({ "id": "a", "text": body }));
+        let chart = |chart: Value| ("drawing.insert", json!({ "kind": "chart", "frame": frame, "chart": chart }));
+        Some(match name {
+            "kdm.Color" => format(json!({ "fill": { "color": "{}" } })),
+            "office.Fill" => format(json!({ "fill": "{}" })),
+            "office.Stroke" => format(json!({ "stroke": "{}" })),
+            "office.Geometry" => format(json!({ "geometry": "{}" })),
+            "office.Effects" => format(json!({ "effects": "{}" })),
+            "office.Shadow" => format(json!({ "effects": { "shadow": "{}" } })),
+            "office.Glow" => format(json!({ "effects": { "glow": "{}" } })),
+            "office.Frame" => ("drawing.transform", json!({ "ids": ["a"], "frame": "{}" })),
+            "office.TextBody" => text(json!("{}")),
+            "office.Paragraph" => text(json!({ "paragraphs": ["{}"] })),
+            "office.Run" => text(json!({ "paragraphs": [{ "runs": ["{}"] }] })),
+            "office.TextBody.Autofit" => text(json!({ "autofit": "{}", "paragraphs": [{ "runs": [{ "text": "a" }] }] })),
+            "office.Sides" => text(json!({ "insets": "{}", "paragraphs": [{ "runs": [{ "text": "a" }] }] })),
+            "office.Chart" => chart(json!("{}")),
+            "office.Chart.Series" => chart(json!({ "kind": "column", "categories": ["Q1", "Q2"], "series": ["{}"] })),
+            "office.Table" => ("drawing.insert", json!({ "kind": "table", "frame": frame, "table": "{}" })),
+            _ => return None,
+        })
+    }
+
+    /// `value` with the string `"{}"` replaced by `example`.
+    fn filled(value: &Value, example: &Value) -> Value {
+        match value {
+            Value::String(at) if at == "{}" => example.clone(),
+            Value::Array(items) => Value::Array(items.iter().map(|item| filled(item, example)).collect()),
+            Value::Object(members) => Value::Object(members.iter().map(|(key, item)| (key.clone(), filled(item, example))).collect()),
+            other => other.clone(),
+        }
+    }
+
+    /// Every canonical example the commands tool shows under `types` is taken, as written, by the
+    /// shared `drawing.*` parser: an example never shows a form the parser refuses.
+    #[test]
+    fn every_canonical_example_is_taken_by_the_shared_parser() {
+        for (name, _) in EXAMPLES {
+            let example = example(name).unwrap_or_else(|| panic!("{name}: the example is no JSON"));
+            let (command, params) = holder(name).unwrap_or_else(|| panic!("{name}: no drawing call holds it; add one to `holder`"));
+            let params = filled(&params, &example);
+            if let Err(error) = kition_office_core::ops::DrawingOp::parse(command, &params) {
+                panic!("{name}: the parser refuses its example {example} ({command} {params}): {}", error.to_value());
+            }
+        }
     }
 
     /// The untyped schemas (`{}`, or one with only a description) at the parameters a shared type
@@ -792,11 +922,11 @@ mod tests {
     #[test]
     fn a_described_name_of_a_shared_value_answers_its_type() {
         for (name, ty) in [
-            ("Run", "office.Paragraph.Run"),
-            ("runs", "office.Paragraph.Run"),
+            ("Run", "office.Run"),
+            ("runs", "office.Run"),
             ("Fill", "office.Fill"),
             ("Color", "kdm.Color"),
-            ("Stroke", "office.Line"),
+            ("Stroke", "office.Stroke"),
             ("Frame", "office.Frame"),
             ("office.Chart", "office.Chart"),
         ] {

@@ -469,6 +469,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
                         ..Default::default()
                     },
                 ],
+                ..Default::default()
             },
             model::Paragraph {
                 align: Some(model::Align::Auto),
@@ -484,6 +485,31 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
         warp: Some(Warp { preset: "textWave1".into(), adjust: BTreeMap::from([("adj1".to_string(), 12500.0)]) }),
     };
     described_reads_as_stored(&full);
+    // A paragraph in full: indents, spacing, a bullet or a number, and its level.
+    let listed = model::TextBody {
+        paragraphs: vec![
+            model::Paragraph {
+                indent_left: Some(18.0),
+                indent_right: Some(6.0),
+                indent_first_line: Some(-18.0),
+                line_spacing: Some(model::Spacing::Lines { value: 1.25 }),
+                space_before: Some(model::Spacing::Points { value: 6.0 }),
+                space_after: Some(model::Spacing::Auto),
+                bullet: Some(model::Bullet::Char { char: "•".into() }),
+                level: 1,
+                runs: vec![model::Run { text: "first".into(), ..Default::default() }],
+                ..Default::default()
+            },
+            model::Paragraph {
+                bullet: Some(model::Bullet::AutoNum { scheme: "arabicPeriod".into(), start_at: 3 }),
+                line_spacing: Some(model::Spacing::AtLeast { value: 14.0 }),
+                runs: vec![model::Run { text: "second".into(), ..Default::default() }],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    described_reads_as_stored(&listed);
     // The example of `KitDrawing` DR1, as `drawing.describe` writes it.
     let example: model::DrawingObject = serde_json::from_value(serde_json::json!({
         "frame": { "x": 72, "y": 144, "width": 216, "height": 108 },
@@ -514,6 +540,7 @@ fn t12_model_text_converts_both_ways() {
                 underline: Some(Underline::Single),
                 color: Some(model::Color::theme(SchemeSlot::Accent2)),
             }],
+            ..Default::default()
         }],
         vertical_align: model::VerticalAlign::Center,
         insets: [1.0, 2.0, 3.0, 4.0],

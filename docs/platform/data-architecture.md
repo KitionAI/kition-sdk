@@ -144,12 +144,12 @@ the same in the description and in the file.
 
 | Type | What it holds |
 | --- | --- |
-| `office.Fill`, `office.Gradient`, `office.Picture`, `office.PictureAdjust`, `office.Crop` | none, one colour, a gradient, a picture, a pattern, the group's or the background's fill |
-| `office.Line` | paint, width, dash, cap, join, compound, line ends, pen alignment |
+| `office.Fill`, `office.Gradient`, `office.Picture`, `office.Picture.Adjust`, `office.Crop` | none, one colour, a gradient, a picture, a pattern, the group's or the background's fill |
+| `office.Stroke` | paint, width, dash, cap, join, compound, line ends, pen alignment |
 | `office.Effects`, `office.Shadow`, `office.Glow`, `office.Reflection` | outer and inner shadow, glow, soft edge, reflection, bevel |
 | `office.Theme`, `office.ColorMap`, `office.ShapeStyle` | colour, font and format schemes; the colour map; a shape's references into its theme |
-| `office.Frame`, `office.Geom` | a frame `{x, y, width, height, rotation?, flipH?, flipV?}`; a preset or custom geometry |
-| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the text of a shape: frame, paragraphs, runs, list styles, links |
+| `office.Frame`, `office.Geometry` | a frame `{x, y, width, height, rotation?, flipH?, flipV?}`; a preset or custom geometry |
+| `office.TextBody`, `office.Paragraph`, `office.Run.Marks`, `office.Hyperlink` | the text of a shape: frame, paragraphs, runs, list styles, links |
 | `office.Chart` | a chart, its data inline or as references into a workbook |
 | `office.DocProps` | title, author, keywords, dates, custom properties (`KitCommon` CM-P1) |
 | `office.InkStroke`, `office.Math` | an ink stroke's points and pressure; an equation's structure |

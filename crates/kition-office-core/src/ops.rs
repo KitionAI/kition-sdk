@@ -543,7 +543,8 @@ fn geometry(v: &Value) -> Result<Geometry> {
 
 /// What `text` is, for the error when it is neither.
 const TEXT_FORMS: &str = "`text` is a string (a line break starts a new paragraph), or the text object `drawing.describe` gives: \
-     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, color?}], align?}], verticalAlign?, insets?, wrap?, autofit?, warp?} \
+     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, color?}], align?, indentLeft?, indentRight?, indentFirstLine?, \
+     lineSpacing?, spaceBefore?, spaceAfter?, bullet?, level?}], verticalAlign?, insets?, wrap?, autofit?, warp?} \
      (without `paragraphs` it lays the text out and keeps the paragraphs)";
 
 /// The members of a text object (DR8).
@@ -677,6 +678,23 @@ fn check_text(body: &TextBody) -> Result<()> {
     if body.insets.iter().any(|v| !v.is_finite() || !(0.0..=1584.0).contains(v)) {
         return Err(DrawingError::invalid("insets are 0 to 1584 pt"));
     }
+    for p in &body.paragraphs {
+        if [p.indent_left, p.indent_right, p.indent_first_line].into_iter().flatten().any(|v| !v.is_finite() || v.abs() > 1584.0) {
+            return Err(DrawingError::invalid("paragraph indents are within ±1584 pt"));
+        }
+        let spaced = |s: &model::Spacing| match s {
+            model::Spacing::Lines { value } | model::Spacing::Points { value } | model::Spacing::AtLeast { value } => {
+                value.is_finite() && (0.0..=1584.0).contains(value)
+            }
+            model::Spacing::Auto => true,
+        };
+        if [&p.line_spacing, &p.space_before, &p.space_after].into_iter().flatten().any(|s| !spaced(s)) {
+            return Err(DrawingError::invalid("paragraph spacing is 0 to 1584 (lines or pt)"));
+        }
+        if p.level > 8 {
+            return Err(DrawingError::invalid("a paragraph's `level` is 0 to 8"));
+        }
+    }
     for r in body.paragraphs.iter().flat_map(|p| &p.runs) {
         if r.font_size.is_some_and(|s| !(1.0..=4000.0).contains(&s)) {
             return Err(DrawingError::invalid("`fontSize` is 1 to 4000 pt"));
@@ -806,6 +824,41 @@ mod tests {
             "invalid"
         );
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "fill": { "color": "nope" } })).unwrap_err().code, "invalid");
+    }
+
+    /// A paragraph is written in full through `drawing.text`, in the stored words: indents,
+    /// spacing, a bullet or a number and its level; what it does not name, or a value out of
+    /// range, is refused, never dropped.
+    #[test]
+    fn a_paragraph_is_written_in_full_through_drawing_text() {
+        let paragraph = json!({
+            "align": "left", "indentLeft": 18.0, "indentRight": 6.0, "indentFirstLine": -18.0,
+            "lineSpacing": 1.25, "spaceBefore": { "points": 6.0 }, "spaceAfter": { "auto": true },
+            "bullet": { "kind": "numbered", "scheme": "arabicPeriod", "startAt": 3 }, "level": 1,
+            "runs": [{ "text": "Third" }]
+        });
+        let op = DrawingOp::parse("drawing.text", &json!({ "id": "a", "text": { "paragraphs": [paragraph.clone()] } }))
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        let DrawingOp::Text { body, .. } = op else { panic!("a text change") };
+        let p = &body.paragraphs[0];
+        assert_eq!((p.indent_left, p.indent_right, p.indent_first_line, p.level), (Some(18.0), Some(6.0), Some(-18.0), 1));
+        assert_eq!(
+            (p.line_spacing, p.space_before, p.space_after),
+            (Some(model::Spacing::Lines { value: 1.25 }), Some(model::Spacing::Points { value: 6.0 }), Some(model::Spacing::Auto))
+        );
+        assert_eq!(serde_json::to_value(p).unwrap(), paragraph, "described as written");
+        let stored = crate::stored::TextBody::try_from(&body).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(model::TextBody::try_from(&stored).map(|back| back.paragraphs).ok(), Some(body.paragraphs.clone()), "stored and described back");
+        for (refused, why) in [
+            (json!({ "runs": [], "spacing": 2 }), "an unknown member"),
+            (json!({ "runs": [], "lineSpacing": { "auto": true } }), "a line spacing is never automatic"),
+            (json!({ "runs": [], "level": 9 }), "levels are 0 to 8"),
+            (json!({ "runs": [], "indentLeft": 5000 }), "an indent out of range"),
+            (json!({ "runs": [], "bullet": { "kind": "numbered", "scheme": "roman" } }), "an unknown numbering style"),
+        ] {
+            let error = DrawingOp::parse("drawing.text", &json!({ "id": "a", "text": { "paragraphs": [refused] } })).err();
+            assert_eq!(error.map(|error| error.code), Some("invalid"), "{why}");
+        }
     }
 
     /// A picture is a drawing object: inserted from a workspace file (`picture: {path}`),

@@ -603,7 +603,7 @@ kit-env trace --tasks tasks.jsonl --workspace corpus/ --kits-dir kits [--find] >
 A solver picks each next tool call from the observation and the steps so far; the built-in
 oracle replays the ground truth the way an agent works: `<prefix>_inspect` with a preview,
 `<prefix>_batch` with the task's solution (its receipt says what it changed), `<prefix>_check`.
-With `--find` it first reads the object model, `<prefix>_query` with `describe: true` and then
+With `--find` it first reads the object model, `<prefix>_query` with `describe: "types"` and then
 the objects each read names, until every object its batch names has been answered by a read, so
 the trace shows how the targets were found rather than only naming them.
 

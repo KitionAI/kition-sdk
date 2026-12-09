@@ -64,7 +64,7 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   items of a `list` or `tree`), and `"x-kdm-ops": [...]` on a container field
   (`text`, `list`, `tree`, `map`), naming the batch operations that change
   it; a field with `x-kdm-ops` is never the `field` of a `set`, except a text,
-  whose `set` takes a string (OM2). The one-line listing (`describe: true`)
+  whose `set` takes a string (OM2). The one-line listing (`describe: "types"`)
   marks the same: `ref to <type>`, `text (set a string, or text.* ops)`,
   `enum a|b|c`, `, read-only`, and `(read-only)` or
   `(read-only when <field> is <value>)` after a type's name. Where the kit

@@ -138,7 +138,7 @@ describe('aliasVerdict', () => {
   })
 
   it('reports line as the outline only when it holds a line', () => {
-    expect(verdict({ name: 'line', kind: 'ref', ref: 'office.Line' })).toMatchObject({ target: 'stroke', severity: 'violation' })
+    expect(verdict({ name: 'line', kind: 'ref', ref: 'office.Stroke' })).toMatchObject({ target: 'stroke', severity: 'violation' })
     expect(verdict({ name: 'line', kind: 'ref', ref: 'GuideLine' })).toBeNull()
   })
 

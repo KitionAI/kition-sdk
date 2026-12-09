@@ -763,7 +763,7 @@
         },
         "dropLines": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "firstSliceAngle": {
           "default": 0,
@@ -788,7 +788,7 @@
         },
         "highLowLines": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "holeSize": {
           "description": "A doughnut's hole.",
@@ -897,7 +897,7 @@
         },
         "seriesLines": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "source": {
           "description": "The range a chart made from cells came from.",
@@ -977,7 +977,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         }
       }
     },
@@ -1059,7 +1059,7 @@
         },
         "majorGridlines": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "majorTick": {
           "optional": true,
@@ -1084,7 +1084,7 @@
         },
         "minorGridlines": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "minorTick": {
           "optional": true,
@@ -1115,7 +1115,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "text": {
           "optional": true,
@@ -1221,11 +1221,11 @@
         },
         "markerStroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         }
       }
     },
@@ -1248,7 +1248,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "text": {
           "optional": true,
@@ -1282,7 +1282,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "text": {
           "optional": true,
@@ -1329,7 +1329,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "value": {
           "description": "The amount: a value, a ratio of each value for `percentage` (0.05 is 5%), or a number of standard deviations.",
@@ -1440,7 +1440,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "text": {
           "optional": true,
@@ -1610,7 +1610,7 @@
         },
         "markerStroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "moreErrorBars": {
           "items": {
@@ -1670,7 +1670,7 @@
         "stroke": {
           "description": "The rest of its pen.",
           "optional": true,
-          "type": "office.Line.Pen"
+          "type": "office.Stroke.Pen"
         },
         "totals": {
           "description": "A waterfall's total points.",
@@ -1741,7 +1741,7 @@
           ]
         }
       },
-      "type": "office.RunProps"
+      "type": "office.Run.Marks"
     },
     "office.Chart.Trendline": {
       "members": {
@@ -1787,7 +1787,7 @@
         },
         "stroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         }
       }
     },
@@ -1799,7 +1799,7 @@
         },
         "downStroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "gapWidth": {
           "kind": "number",
@@ -1812,7 +1812,7 @@
         },
         "upStroke": {
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         }
       }
     },
@@ -2471,14 +2471,14 @@
         }
       }
     },
-    "office.Geom": {
+    "office.Geometry": {
       "description": "A shape's outline: a preset or custom paths, told apart by their member (section 10.6.2).",
       "variants": {
         "paths": {
           "members": {
             "paths": {
               "items": {
-                "type": "office.Geom.Path"
+                "type": "office.Geometry.Path"
               }
             },
             "source": {
@@ -2507,7 +2507,7 @@
         }
       }
     },
-    "office.Geom.Path": {
+    "office.Geometry.Path": {
       "members": {
         "d": {
           "default": "",
@@ -2774,290 +2774,6 @@
           "default": 0,
           "kind": "number",
           "unit": "pt"
-        }
-      }
-    },
-    "office.Line": {
-      "description": "A stroke (section 10.3): at most one of `none`, `color` and `fill`, and the pen. Every member is optional; one left out is inherited.",
-      "members": {
-        "cap": {
-          "optional": true,
-          "values": [
-            "flat",
-            "round",
-            "square"
-          ]
-        },
-        "compound": {
-          "optional": true,
-          "values": [
-            "single",
-            "double",
-            "thickThin",
-            "thinThick",
-            "triple"
-          ]
-        },
-        "dash": {
-          "description": "The dash pattern.",
-          "optional": true,
-          "type": "office.Line.Dash"
-        },
-        "head": {
-          "description": "The line end at the start.",
-          "optional": true,
-          "type": "office.Line.End"
-        },
-        "join": {
-          "optional": true,
-          "values": [
-            "round",
-            "bevel",
-            "miter"
-          ]
-        },
-        "miterLimit": {
-          "kind": "number",
-          "optional": true
-        },
-        "penAlign": {
-          "description": "Where the pen sits on the outline: centred on it or inside it.",
-          "optional": true,
-          "values": [
-            "center",
-            "inside"
-          ]
-        },
-        "tail": {
-          "description": "The line end at the end.",
-          "optional": true,
-          "type": "office.Line.End"
-        },
-        "width": {
-          "description": "The stroke width.",
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        }
-      },
-      "variants": {
-        "*": {},
-        "color": {
-          "members": {
-            "color": {
-              "description": "One colour.",
-              "type": "kdm.Color"
-            }
-          }
-        },
-        "fill": {
-          "members": {
-            "fill": {
-              "description": "A paint other than one colour.",
-              "type": "office.Line.Fill"
-            }
-          }
-        },
-        "none": {
-          "members": {
-            "none": {
-              "const": true,
-              "description": "No stroke."
-            }
-          }
-        }
-      }
-    },
-    "office.Line.Dash": {
-      "description": "A preset dash, or custom `{dash, space}` segments in multiples of the line width.",
-      "oneOf": [
-        {
-          "values": [
-            "solid",
-            "dot",
-            "dash",
-            "longDash",
-            "dashDot",
-            "longDashDot",
-            "longDashDotDot",
-            "shortDash",
-            "shortDot",
-            "shortDashDot",
-            "shortDashDotDot"
-          ]
-        },
-        {
-          "items": {
-            "members": {
-              "dash": {
-                "description": "The dash's length.",
-                "kind": "number"
-              },
-              "space": {
-                "description": "The space after it.",
-                "kind": "number"
-              }
-            }
-          }
-        }
-      ]
-    },
-    "office.Line.End": {
-      "members": {
-        "kind": {
-          "values": [
-            "none",
-            "triangle",
-            "stealth",
-            "diamond",
-            "oval",
-            "arrow"
-          ]
-        },
-        "length": {
-          "default": "medium",
-          "description": "The end's length, relative to the line.",
-          "values": [
-            "small",
-            "medium",
-            "large"
-          ]
-        },
-        "width": {
-          "default": "medium",
-          "description": "The end's width, relative to the line.",
-          "values": [
-            "small",
-            "medium",
-            "large"
-          ]
-        }
-      }
-    },
-    "office.Line.Fill": {
-      "description": "A stroke's paint other than none or one colour.",
-      "variants": {
-        "background": {
-          "members": {
-            "background": {
-              "const": true,
-              "description": "The slide's or page's background."
-            }
-          }
-        },
-        "gradient": {
-          "members": {
-            "gradient": {
-              "type": "office.Gradient"
-            }
-          }
-        },
-        "group": {
-          "members": {
-            "group": {
-              "const": true,
-              "description": "The group's fill."
-            }
-          }
-        },
-        "pattern": {
-          "members": {
-            "pattern": {
-              "type": "office.Fill.Pattern"
-            }
-          }
-        },
-        "picture": {
-          "members": {
-            "picture": {
-              "type": "office.Picture"
-            }
-          }
-        }
-      }
-    },
-    "office.Line.Pen": {
-      "description": "A line without `width`: a chart series' pen, whose width is the series' `lineWidth`.",
-      "members": {
-        "cap": {
-          "optional": true,
-          "values": [
-            "flat",
-            "round",
-            "square"
-          ]
-        },
-        "compound": {
-          "optional": true,
-          "values": [
-            "single",
-            "double",
-            "thickThin",
-            "thinThick",
-            "triple"
-          ]
-        },
-        "dash": {
-          "description": "The dash pattern.",
-          "optional": true,
-          "type": "office.Line.Dash"
-        },
-        "head": {
-          "description": "The line end at the start.",
-          "optional": true,
-          "type": "office.Line.End"
-        },
-        "join": {
-          "optional": true,
-          "values": [
-            "round",
-            "bevel",
-            "miter"
-          ]
-        },
-        "miterLimit": {
-          "kind": "number",
-          "optional": true
-        },
-        "penAlign": {
-          "description": "Where the pen sits on the outline: centred on it or inside it.",
-          "optional": true,
-          "values": [
-            "center",
-            "inside"
-          ]
-        },
-        "tail": {
-          "description": "The line end at the end.",
-          "optional": true,
-          "type": "office.Line.End"
-        }
-      },
-      "variants": {
-        "*": {},
-        "color": {
-          "members": {
-            "color": {
-              "description": "One colour.",
-              "type": "kdm.Color"
-            }
-          }
-        },
-        "fill": {
-          "members": {
-            "fill": {
-              "description": "A paint other than one colour.",
-              "type": "office.Line.Fill"
-            }
-          }
-        },
-        "none": {
-          "members": {
-            "none": {
-              "const": true,
-              "description": "No stroke."
-            }
-          }
         }
       }
     },
@@ -3493,7 +3209,7 @@
         "endMarks": {
           "description": "The run properties of the end mark.",
           "optional": true,
-          "type": "office.RunProps"
+          "type": "office.Run.Marks"
         },
         "level": {
           "default": 0,
@@ -3506,7 +3222,7 @@
           "default": [],
           "description": "The runs; always written.",
           "items": {
-            "type": "office.Paragraph.Run"
+            "type": "office.Run"
           }
         }
       },
@@ -3718,46 +3434,6 @@
         }
       }
     },
-    "office.Paragraph.Run": {
-      "description": "A run: its text, its kind (left out for text) and its properties as its own members.",
-      "members": {
-        "text": {
-          "default": "",
-          "description": "The text; always written.",
-          "kind": "string"
-        }
-      },
-      "tag": "kind",
-      "type": "office.RunProps",
-      "variants": {
-        "*": {},
-        "break": {
-          "description": "A line break; `text` is empty."
-        },
-        "field": {
-          "members": {
-            "field": {
-              "description": "The field's type in words (`slideNumber`, `dateTime`); `text` is its last value.",
-              "kind": "string"
-            },
-            "format": {
-              "description": "A `dateTime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date.",
-              "kind": "string",
-              "optional": true
-            }
-          }
-        },
-        "math": {
-          "members": {
-            "math": {
-              "description": "The equation; `text` is its linear form.",
-              "type": "office.Math"
-            }
-          }
-        },
-        "text": {}
-      }
-    },
     "office.Paragraph.Spacing": {
       "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, for line spacing only a least size `{atLeast}`, or for space before or after only the application's automatic space `{auto: true}`.",
       "oneOf": [
@@ -3820,7 +3496,7 @@
       "members": {
         "adjust": {
           "optional": true,
-          "type": "office.PictureAdjust"
+          "type": "office.Picture.Adjust"
         },
         "crop": {
           "default": {},
@@ -3851,6 +3527,64 @@
           "default": true,
           "description": "The picture turns with the shape.",
           "kind": "boolean"
+        }
+      }
+    },
+    "office.Picture.Adjust": {
+      "description": "A picture's corrections (section 10.7); every member at its default leaves the picture as it is.",
+      "members": {
+        "biLevel": {
+          "description": "Black and white at this luminance threshold, 0 to 1.",
+          "kind": "number",
+          "optional": true
+        },
+        "brightness": {
+          "default": 0,
+          "description": "-1 to 1.",
+          "kind": "number"
+        },
+        "clearColor": {
+          "description": "The colour made transparent.",
+          "optional": true,
+          "type": "kdm.Color"
+        },
+        "contrast": {
+          "default": 0,
+          "description": "-1 to 1.",
+          "kind": "number"
+        },
+        "duotone": {
+          "description": "Recoloured between a dark and a light colour.",
+          "members": {
+            "dark": {
+              "type": "kdm.Color"
+            },
+            "light": {
+              "type": "kdm.Color"
+            }
+          },
+          "optional": true
+        },
+        "grayscale": {
+          "default": false,
+          "description": "Grey scale.",
+          "kind": "boolean"
+        },
+        "opacity": {
+          "default": 1,
+          "description": "The picture's opacity.",
+          "kind": "number",
+          "unit": "ratio"
+        },
+        "saturation": {
+          "description": "0 to 4; 1 keeps the colours.",
+          "kind": "number",
+          "optional": true
+        },
+        "sharpen": {
+          "default": 0,
+          "description": "Soften (negative) or sharpen, -1 to 1.",
+          "kind": "number"
         }
       }
     },
@@ -3965,64 +3699,6 @@
         }
       }
     },
-    "office.PictureAdjust": {
-      "description": "A picture's corrections (section 10.7); every member at its default leaves the picture as it is.",
-      "members": {
-        "biLevel": {
-          "description": "Black and white at this luminance threshold, 0 to 1.",
-          "kind": "number",
-          "optional": true
-        },
-        "brightness": {
-          "default": 0,
-          "description": "-1 to 1.",
-          "kind": "number"
-        },
-        "clearColor": {
-          "description": "The colour made transparent.",
-          "optional": true,
-          "type": "kdm.Color"
-        },
-        "contrast": {
-          "default": 0,
-          "description": "-1 to 1.",
-          "kind": "number"
-        },
-        "duotone": {
-          "description": "Recoloured between a dark and a light colour.",
-          "members": {
-            "dark": {
-              "type": "kdm.Color"
-            },
-            "light": {
-              "type": "kdm.Color"
-            }
-          },
-          "optional": true
-        },
-        "grayscale": {
-          "default": false,
-          "description": "Grey scale.",
-          "kind": "boolean"
-        },
-        "opacity": {
-          "default": 1,
-          "description": "The picture's opacity.",
-          "kind": "number",
-          "unit": "ratio"
-        },
-        "saturation": {
-          "description": "0 to 4; 1 keeps the colours.",
-          "kind": "number",
-          "optional": true
-        },
-        "sharpen": {
-          "default": 0,
-          "description": "Soften (negative) or sharpen, -1 to 1.",
-          "kind": "number"
-        }
-      }
-    },
     "office.Reflection": {
       "members": {
         "align": {
@@ -4119,7 +3795,47 @@
         }
       }
     },
-    "office.RunProps": {
+    "office.Run": {
+      "description": "A run: its text, its kind (left out for text) and its properties as its own members.",
+      "members": {
+        "text": {
+          "default": "",
+          "description": "The text; always written.",
+          "kind": "string"
+        }
+      },
+      "tag": "kind",
+      "type": "office.Run.Marks",
+      "variants": {
+        "*": {},
+        "break": {
+          "description": "A line break; `text` is empty."
+        },
+        "field": {
+          "members": {
+            "field": {
+              "description": "The field's type in words (`slideNumber`, `dateTime`); `text` is its last value.",
+              "kind": "string"
+            },
+            "format": {
+              "description": "A `dateTime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date.",
+              "kind": "string",
+              "optional": true
+            }
+          }
+        },
+        "math": {
+          "members": {
+            "math": {
+              "description": "The equation; `text` is its linear form.",
+              "type": "office.Math"
+            }
+          }
+        },
+        "text": {}
+      }
+    },
+    "office.Run.Marks": {
       "description": "Run properties (section 10.8), each inherited when left out: at most one of `color` and `fill`.",
       "members": {
         "baseline": {
@@ -4216,7 +3932,7 @@
         "stroke": {
           "description": "The glyphs' outline.",
           "optional": true,
-          "type": "office.Line"
+          "type": "office.Stroke"
         },
         "themeFont": {
           "description": "The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`.",
@@ -4427,6 +4143,290 @@
           "kind": "number",
           "optional": true,
           "unit": "pt"
+        }
+      }
+    },
+    "office.Stroke": {
+      "description": "A stroke (section 10.3): at most one of `none`, `color` and `fill`, and the pen. Every member is optional; one left out is inherited.",
+      "members": {
+        "cap": {
+          "optional": true,
+          "values": [
+            "flat",
+            "round",
+            "square"
+          ]
+        },
+        "compound": {
+          "optional": true,
+          "values": [
+            "single",
+            "double",
+            "thickThin",
+            "thinThick",
+            "triple"
+          ]
+        },
+        "dash": {
+          "description": "The dash pattern.",
+          "optional": true,
+          "type": "office.Stroke.Dash"
+        },
+        "head": {
+          "description": "The line end at the start.",
+          "optional": true,
+          "type": "office.Stroke.End"
+        },
+        "join": {
+          "optional": true,
+          "values": [
+            "round",
+            "bevel",
+            "miter"
+          ]
+        },
+        "miterLimit": {
+          "kind": "number",
+          "optional": true
+        },
+        "penAlign": {
+          "description": "Where the pen sits on the outline: centred on it or inside it.",
+          "optional": true,
+          "values": [
+            "center",
+            "inside"
+          ]
+        },
+        "tail": {
+          "description": "The line end at the end.",
+          "optional": true,
+          "type": "office.Stroke.End"
+        },
+        "width": {
+          "description": "The stroke width.",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        }
+      },
+      "variants": {
+        "*": {},
+        "color": {
+          "members": {
+            "color": {
+              "description": "One colour.",
+              "type": "kdm.Color"
+            }
+          }
+        },
+        "fill": {
+          "members": {
+            "fill": {
+              "description": "A paint other than one colour.",
+              "type": "office.Stroke.Fill"
+            }
+          }
+        },
+        "none": {
+          "members": {
+            "none": {
+              "const": true,
+              "description": "No stroke."
+            }
+          }
+        }
+      }
+    },
+    "office.Stroke.Dash": {
+      "description": "A preset dash, or custom `{dash, space}` segments in multiples of the line width.",
+      "oneOf": [
+        {
+          "values": [
+            "solid",
+            "dot",
+            "dash",
+            "longDash",
+            "dashDot",
+            "longDashDot",
+            "longDashDotDot",
+            "shortDash",
+            "shortDot",
+            "shortDashDot",
+            "shortDashDotDot"
+          ]
+        },
+        {
+          "items": {
+            "members": {
+              "dash": {
+                "description": "The dash's length.",
+                "kind": "number"
+              },
+              "space": {
+                "description": "The space after it.",
+                "kind": "number"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "office.Stroke.End": {
+      "members": {
+        "kind": {
+          "values": [
+            "none",
+            "triangle",
+            "stealth",
+            "diamond",
+            "oval",
+            "arrow"
+          ]
+        },
+        "length": {
+          "default": "medium",
+          "description": "The end's length, relative to the line.",
+          "values": [
+            "small",
+            "medium",
+            "large"
+          ]
+        },
+        "width": {
+          "default": "medium",
+          "description": "The end's width, relative to the line.",
+          "values": [
+            "small",
+            "medium",
+            "large"
+          ]
+        }
+      }
+    },
+    "office.Stroke.Fill": {
+      "description": "A stroke's paint other than none or one colour.",
+      "variants": {
+        "background": {
+          "members": {
+            "background": {
+              "const": true,
+              "description": "The slide's or page's background."
+            }
+          }
+        },
+        "gradient": {
+          "members": {
+            "gradient": {
+              "type": "office.Gradient"
+            }
+          }
+        },
+        "group": {
+          "members": {
+            "group": {
+              "const": true,
+              "description": "The group's fill."
+            }
+          }
+        },
+        "pattern": {
+          "members": {
+            "pattern": {
+              "type": "office.Fill.Pattern"
+            }
+          }
+        },
+        "picture": {
+          "members": {
+            "picture": {
+              "type": "office.Picture"
+            }
+          }
+        }
+      }
+    },
+    "office.Stroke.Pen": {
+      "description": "A line without `width`: a chart series' pen, whose width is the series' `lineWidth`.",
+      "members": {
+        "cap": {
+          "optional": true,
+          "values": [
+            "flat",
+            "round",
+            "square"
+          ]
+        },
+        "compound": {
+          "optional": true,
+          "values": [
+            "single",
+            "double",
+            "thickThin",
+            "thinThick",
+            "triple"
+          ]
+        },
+        "dash": {
+          "description": "The dash pattern.",
+          "optional": true,
+          "type": "office.Stroke.Dash"
+        },
+        "head": {
+          "description": "The line end at the start.",
+          "optional": true,
+          "type": "office.Stroke.End"
+        },
+        "join": {
+          "optional": true,
+          "values": [
+            "round",
+            "bevel",
+            "miter"
+          ]
+        },
+        "miterLimit": {
+          "kind": "number",
+          "optional": true
+        },
+        "penAlign": {
+          "description": "Where the pen sits on the outline: centred on it or inside it.",
+          "optional": true,
+          "values": [
+            "center",
+            "inside"
+          ]
+        },
+        "tail": {
+          "description": "The line end at the end.",
+          "optional": true,
+          "type": "office.Stroke.End"
+        }
+      },
+      "variants": {
+        "*": {},
+        "color": {
+          "members": {
+            "color": {
+              "description": "One colour.",
+              "type": "kdm.Color"
+            }
+          }
+        },
+        "fill": {
+          "members": {
+            "fill": {
+              "description": "A paint other than one colour.",
+              "type": "office.Stroke.Fill"
+            }
+          }
+        },
+        "none": {
+          "members": {
+            "none": {
+              "const": true,
+              "description": "No stroke."
+            }
+          }
         }
       }
     },
@@ -4657,7 +4657,7 @@
         "marks": {
           "description": "The level's run properties.",
           "optional": true,
-          "type": "office.RunProps"
+          "type": "office.Run.Marks"
         },
         "paragraph": {
           "optional": true,
@@ -4911,7 +4911,7 @@
         },
         "strokes": {
           "items": {
-            "type": "office.Line"
+            "type": "office.Stroke"
           },
           "optional": true
         }

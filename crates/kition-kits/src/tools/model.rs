@@ -96,7 +96,7 @@ fn id_form(ty: &Value) -> Option<String> {
 /// How many of an enum's values a type listing shows before it counts them.
 const LISTED_VALUES: usize = 8;
 
-/// The types as one line each (`describe: true`, and a tool description when `limit` is given):
+/// The types as one line each (`describe: "types"`, and a tool description when `limit` is given):
 /// `Slide { shapes: list of Shape, notes: text (set a string, or text.* ops), layout: ref to Layout, … }`.
 /// Fields a batch cannot `set` say so (read-only ones, OM8), and a text says how it is written. Where
 /// the kit names objects by tool ids (OM9), each type says how its ids read: `(ids frame:<number>)`,
@@ -359,7 +359,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
     let (_, fields) = described.map(names).unwrap_or_default();
     let listing = described.map(|described| type_listing(described, Some(DESCRIPTION_TYPES))).unwrap_or_default();
     let types = if listing.is_empty() {
-        "Call it with `describe: true` first to learn the document's object types and fields.".to_owned()
+        "Call it with `describe: \"types\"` first to learn the document's object types and fields.".to_owned()
     } else {
         format!("Types: {listing}")
     };
@@ -377,7 +377,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
                 "follow": { "type": "string", "description": "A field path from the first object (the root by default): field names, and list or tree positions, joined with dots. Reads the objects it ends at." },
                 "fields": string_list("Only these fields of each object. Defaults to all.", &fields),
                 "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("At most this many objects. Defaults to {DEFAULT_LIMIT}.") },
-                "describe": { "type": ["boolean", "string"], "description": "true: also answer the kit's object types and their fields, one line each; a type name or a comma-separated list: those types in full; \"*\": every type in full and their JSON Schema." },
+                "describe": { "type": "string", "description": "\"types\": also answer the kit's object types and their fields, one line each; a type name or a comma-separated list: those types in full (an object type, or a shared value type such as `office.Fill`); \"*\": every type in full and their JSON Schema." },
                 "basis": basis_property(),
                 "draft": draft_property()
             },
@@ -695,12 +695,13 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
     if total > limit {
         output["truncated"] = Value::Bool(true);
     }
-    // `describe: true`: the types and their fields, one line each; `describe: "Paragraph,Run"`:
+    // `describe: "types"`: the types and their fields, one line each; `describe: "Paragraph,Run"`:
     // those types in full; `describe: "*"`: the whole description and its JSON Schema, which the
     // `kit://<document>/describe` resource serves. (The whole description is too large for an
     // agent to read: 117K characters for Word.)
     match input.get("describe") {
-        Some(Value::Bool(true)) => {
+        None | Some(Value::Null) => {}
+        Some(Value::String(wanted)) if wanted.trim() == "types" => {
             let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
             output["types"] = json!(type_listing(&described, None));
             output["describe_more"] = json!("pass describe: \"<Type>[,<Type>]\" for those types in full");
@@ -740,9 +741,10 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
                 return Err(KitToolError::new(
                     ErrorCode::NOT_FOUND,
                     format!(
-                        "`describe`: {} has no object type or shared value `{unknown}`; its types are {} (pass `describe: true` to list them with their fields), and its shared values are named as the commands' parameters reference them (`Fill`, `Color`, `Run`, `office.TextBody`)",
+                        "`describe`: {} has no object type or value type `{unknown}`; its types are {} (pass `describe: \"types\"` to list them with their fields), and the value types its commands' parameters hold are {} (by the whole name or its last part: `Fill`, `Run`)",
                         kit.name,
-                        known.join(", ")
+                        known.join(", "),
+                        super::shared::value_type_names().join(", ")
                     ),
                 ));
             }
@@ -754,7 +756,11 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
                 output["describe"] = json!({ "root": described["root"], "types": picked });
             }
         }
-        _ => {}
+        Some(other) => {
+            return Err(KitToolError::invalid(format!(
+                "`describe` is {other}: \"types\" (the object types and their fields, one line each), a type name or a comma-separated list of them, or \"*\" (every type in full)"
+            )));
+        }
     }
     if let Target::Live { draft, .. } = &target {
         output["live"] = Value::Bool(true);
@@ -1128,7 +1134,7 @@ mod tests {
         crate::definitions::fixture_kits();
         let generic = query_spec(slide(), None);
         assert_eq!(generic.name, "slide_query");
-        assert!(generic.description.contains("describe: true"), "{}", generic.description);
+        assert!(generic.description.contains("describe: \"types\""), "{}", generic.description);
         assert!(generic.input_schema["properties"]["fields"]["items"].get("enum").is_none());
         let known = query_spec(slide(), Some(&described()));
         assert_eq!(known.input_schema["properties"]["fields"]["items"]["enum"], json!(["layout", "name", "notes", "slides", "title"]));
@@ -1253,7 +1259,7 @@ mod tests {
         assert!(layout.contains("Read-only when `name` is `kept`"), "{layout}");
     }
 
-    /// `describe: true` marks the same, tersely, and lists every type however many there are.
+    /// `describe: "types"` marks the same, tersely, and lists every type however many there are.
     #[test]
     fn the_type_listing_marks_how_fields_are_written() {
         crate::definitions::fixture_kits();

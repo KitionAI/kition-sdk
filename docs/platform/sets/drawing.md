@@ -430,7 +430,7 @@ description) is in [Office stored types](../office-types.md). Each type's
 definition in `KitModel` M31's description language is in
 `schemas/shared-types.json` ([shared types](../shared-types.md)), which a
 kit's schema names with `type`; a part of a type (`office.Chart.Series`,
-`office.Line.End`) is named there too.
+`office.Stroke.End`) is named there too.
 
 These types follow `KitModel` M28 and M29, with these departures, which
 keep the shape this set gives `drawing.describe`. Every word they hold is a
@@ -494,12 +494,12 @@ shared value, and an editor or an agent never reads it.
 | --- | --- |
 | `kdm.Color` | `{"auto": true}`, `byLayer`, `byBlock` (a described colour is left out instead); every transform |
 | `office.Fill` | `pattern`, `picture`, `group` and `background` fills; a gradient's focus, scaling, tile rectangle and rotation |
-| `office.Line` | fill, dash (preset or custom), cap, join, compound, head and tail ends, pen alignment, miter limit |
+| `office.Stroke` | fill, dash (preset or custom), cap, join, compound, head and tail ends, pen alignment, miter limit |
 | `office.Effects` | inner shadow, soft edge, reflection, bevel, kept 3-D settings; a shadow's scale, skew and alignment |
 | `office.Theme` | colour scheme (12 slots), font scheme (major and minor, per script), format scheme; the colour map; shape style references |
-| `office.Geom` | custom paths' shading and the kept `a:custGeom` |
+| `office.Geometry` | custom paths' shading and the kept `a:custGeom` |
 | `office.Picture` | crop `{left, top, right, bottom}` as fractions, brightness, contrast, saturation, grayscale, duotone, bi-level, tile or stretch mode |
-| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, horizontal centring, kept 3-D text and list styles; a shrink's scale; paragraph indents, spacing, bullets, tabs, level, direction; run font families and theme fonts by script, underline colour, strikethrough, baseline, capitals, spacing, kerning, non-solid paint, stroke, highlight, hyperlink, language, effects; fields, breaks and equations |
+| `office.TextBody`, `office.Paragraph`, `office.Run.Marks`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, horizontal centring, kept 3-D text and list styles; a shrink's scale; paragraph indents, spacing, bullets, tabs, level, direction; run font families and theme fonts by script, underline colour, strikethrough, baseline, capitals, spacing, kerning, non-solid paint, stroke, highlight, hyperlink, language, effects; fields, breaks and equations |
 | `office.Chart` | data as workbook references; X values and sizes; series fills, pens, markers, labels, data points, explosion, more trendlines and error bars; full axes; title, legend, chart and plot area formats; label formats; chart style, palette, gaps, 3-D view, data table, up and down bars; the kept chart part |
 
 ### 10.1 Color (`kdm.Color`)
@@ -623,7 +623,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 {"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
 ```
 
-### 10.3 Line (`office.Line`)
+### 10.3 Line (`office.Stroke`)
 
 A line is written as `KitDrawing` writes a stroke (DR7), with the pen's other members added.
 Every member is optional. A member left out is inherited (from the theme style, the placeholder,
@@ -782,7 +782,7 @@ it does not name (DrawingML's `w`, `rot`) is refused.
 {"x":0.5,"y":0.0,"width":10.0,"height":20.0,"rotation":30.0,"flipH":true,"flipV":true}
 ```
 
-#### 10.6.2 Geometry (`office.Geom`)
+#### 10.6.2 Geometry (`office.Geometry`)
 
 Written as `KitDrawing` writes geometry (DR6): a preset or custom paths, told apart by their
 member.
@@ -910,7 +910,7 @@ convert at that boundary.
 A Run has `text` (always written), `kind` (left out for text; `break`, a line break with empty
 `text`; `field` with `field`, its type in words such as `slideNumber` or `dateTime`, and its last value as
 `text`; `math` with `math`, an `office.Math`, and its linear form as `text`) and its properties as
-its own members (`office.RunProps`), each inherited when left out. A `dateTime` field's `format`
+its own members (`office.Run.Marks`), each inherited when left out. A `dateTime` field's `format`
 is a Unicode date pattern (`"MMMM d, yyyy"`, `"M/d/yyyy h:mm a"`); left out, the short date of
 the run's `language`. DrawingML names the slide number `slidenum` and its date fields `datetime1`
 to `datetime13`, whose patterns depend on the language: `drawingml::field_from_ooxml` reads a code
@@ -986,7 +986,7 @@ type, `unit` for a number and `values` for a word (`"fontSize": {"expand": "afte
 | `spacing`, `kerningFrom` | number, points | |
 | `color`, `highlight` | `kdm.Color` | yes |
 | `fill` | `office.Fill` | |
-| `stroke` | `office.Line` | |
+| `stroke` | `office.Stroke` | |
 | `link` | `office.Hyperlink` (`expand: none`) | yes |
 | `language` | string | yes |
 | `effects` | `office.Effects` | |

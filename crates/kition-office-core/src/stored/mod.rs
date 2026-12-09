@@ -59,7 +59,7 @@ pub use props::{DocProps, PropValue};
 pub use text::{
     ALIGN_LAST_WORDS, ALIGN_WORDS, Action, Align, AlignLast, Autofit, Bullet, Caps, Expand, FontAlign, GAP_FORMS, Hyperlink, JUSTIFY_BY_WORDS,
     JustifyBy, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run, RunKind, RunMark, RunProps, SPACING_FORMS, Spacing,
-    Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign, Warp, run_mark,
+    Strikethrough, TabAlign, TabStop, TextBody, TextDirection, Underline, VerticalAlign, Warp, read_gap, read_line_spacing, run_mark,
 };
 pub use theme::{ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, Theme};
 

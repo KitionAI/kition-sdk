@@ -552,6 +552,17 @@ impl<'de> Deserialize<'de> for Spacing {
 }
 
 /// Reads a line spacing: a [`Spacing`] that is not `{"auto": true}`.
+/// Reads a line spacing (`lineSpacing`) as stored: for the drawing description's paragraph.
+pub fn read_line_spacing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Spacing>, D::Error> {
+    line_spacing(d)
+}
+
+/// Reads a space before or after a paragraph (`spaceBefore`, `spaceAfter`) as stored: for the
+/// drawing description's paragraph, which takes the same forms.
+pub fn read_gap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Spacing>, D::Error> {
+    gap(d)
+}
+
 fn line_spacing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Spacing>, D::Error> {
     use serde::de::Error as _;
     let v = Value::deserialize(d)?;
@@ -1595,7 +1606,7 @@ pub const RUN_MARKS: &[RunMark] = &[
     mark("kerningFrom", MarkValue::Number("pt"), false),
     mark("color", MarkValue::Type("kdm.Color"), true),
     mark("fill", MarkValue::Type("office.Fill"), false),
-    mark("stroke", MarkValue::Type("office.Line"), false),
+    mark("stroke", MarkValue::Type("office.Stroke"), false),
     mark("highlight", MarkValue::Type("kdm.Color"), true),
     RunMark { name: "link", value: MarkValue::Type("office.Hyperlink"), expand: Expand::None, shared: true },
     mark("language", MarkValue::Text, true),
@@ -1669,8 +1680,24 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                 };
                 runs.push(Run::with(&r.text, props));
             }
+            if p.level > 8 {
+                return Err(ConvertError(format!("a paragraph's level is 0 to 8, not {}", p.level)));
+            }
             paragraphs.push(Paragraph {
-                props: ParaProps { align: p.align, align_last: p.align_last, justify_by: p.justify_by, ..Default::default() },
+                props: ParaProps {
+                    align: p.align,
+                    align_last: p.align_last,
+                    justify_by: p.justify_by,
+                    margin_left: p.indent_left,
+                    margin_right: p.indent_right,
+                    indent: p.indent_first_line,
+                    line_spacing: p.line_spacing,
+                    space_before: p.space_before,
+                    space_after: p.space_after,
+                    bullet: p.bullet.clone(),
+                    ..Default::default()
+                },
+                level: p.level,
                 runs,
                 ..Default::default()
             });
@@ -1693,8 +1720,8 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 
 /// The stored text body, described: a frame member not set takes DrawingML's default (top,
 /// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
-/// alignment is described as `top`; a paragraph gives its `align`, `alignLast` and `justifyBy`
-/// as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
+/// alignment is described as `top`; a paragraph gives its `align`, `alignLast`, `justifyBy`,
+/// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
 /// italic, underline, and its colour when its paint is one colour that is not
 /// the automatic one. The other members are left out.
 impl TryFrom<&TextBody> for crate::model::TextBody {
@@ -1719,7 +1746,20 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     color,
                 });
             }
-            paragraphs.push(model::Paragraph { align: p.props.align, align_last: p.props.align_last, justify_by: p.props.justify_by, runs });
+            paragraphs.push(model::Paragraph {
+                align: p.props.align,
+                align_last: p.props.align_last,
+                justify_by: p.props.justify_by,
+                indent_left: p.props.margin_left,
+                indent_right: p.props.margin_right,
+                indent_first_line: p.props.indent,
+                line_spacing: p.props.line_spacing,
+                space_before: p.props.space_before,
+                space_after: p.props.space_after,
+                bullet: p.props.bullet.clone(),
+                level: p.level,
+                runs,
+            });
         }
         Ok(model::TextBody {
             paragraphs,

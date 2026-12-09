@@ -511,7 +511,7 @@ async fn receipts_a_call_that_asks_for_neither_reads_no_diagnostics_and_answers_
     let receipts = fixture("live-receipts.json");
     let editor = receipts_editor("lvrcoff", json!({ "changes": receipts["changes"] }));
     let answer = editor
-        .call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false, "changes": false, "check": false }))
+        .call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false, "changes": "none", "check": false }))
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(answer.get("changes").is_none() && answer.get("diagnostics").is_none(), "{answer}");

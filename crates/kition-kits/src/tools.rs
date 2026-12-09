@@ -354,7 +354,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     let inspect = tool_name(kit, Action::Inspect);
     let mut run_changes = receipts::input_properties()[0].1.clone();
     run_changes["description"] = json!(
-        "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. Montage, storyboard and Motion text edits return compact receipts by default."
+        "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50, a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given."
     );
     let part_schema = part_schema(kit);
     let ready = tool_name(kit, Action::DraftReady);
@@ -1959,7 +1959,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             }
             if action == Action::Run
                 && compact_design_run(kit, input)
-                && !matches!(&input["changes"], Value::Bool(true) | Value::String(_))
+                && !matches!(&input["changes"], Value::String(word) if word != "none")
                 && let Some(document) = out.output.get_mut("document").and_then(Value::as_object_mut)
             {
                 document.remove("details");
@@ -3341,9 +3341,25 @@ fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collec
         return;
     }
     let declared = |name: &str| kit.agent.values.iter().find(|(named, _)| *named == name).map(|(_, variants)| *variants);
-    answer.output["types"] = Value::Object(shared::compact(&names, &declared));
-    answer.output["typesMore"] = json!(format!("whole schema: {} {{describe: \"<type>\"}}", tool_name(kit, Action::Query)));
+    let mut types = shared::compact(&names, &declared);
+    let query = tool_name(kit, Action::Query);
+    let mut more = format!("whole schema: {query} {{describe: \"<type>\"}}");
+    // A text object's paragraph and run come one level deeper while the answer stays within its
+    // budget; past it they are named, for one command's answer or `describe` to give.
+    let deep: Vec<&str> = shared::DEEP.iter().map(|(name, _)| *name).filter(|name| types.contains_key(*name) && !names.contains(*name)).collect();
+    let size = answer.output.to_string().len() + Value::Object(types.clone()).to_string().len();
+    if !deep.is_empty() && size > SEARCH_BUDGET {
+        for name in &deep {
+            types.remove(*name);
+        }
+        more = format!("{more}; the members of {} are listed when one command is the query", deep.join(" and "));
+    }
+    answer.output["types"] = Value::Object(types);
+    answer.output["typesMore"] = json!(more);
 }
+
+/// The most characters a search of `<prefix>_commands` answers with the types it names.
+const SEARCH_BUDGET: usize = 6_000;
 
 /// Points a search for exporting or creating files at `<prefix>_export` and `<prefix>_create`:
 /// those are tools, not commands, and commands that name files are not available to the agent.
@@ -4529,7 +4545,7 @@ mod tests {
             "the types the lines name, not those nested in them: {types:?}"
         );
         assert!(types.values().all(|entry| entry["is"].is_string() && entry.get("anyOf").is_none()), "{types:?}");
-        assert!(!types.contains_key("office.RunProps"), "a type a line does not name is not listed: {types:?}");
+        assert!(!types.contains_key("office.Run.Marks"), "a type a line does not name is not listed: {types:?}");
         assert!(brief.output["typesMore"].as_str().is_some_and(|more| more.contains("slide_query")), "{}", brief.output);
 
         let mut full = listed_commands_with("drawing.insert", found, true);
@@ -4538,6 +4554,18 @@ mod tests {
         assert_eq!(full.output["commands"].as_array().map(Vec::len), Some(1), "the command alone");
         assert!(size <= 12_000, "drawing.insert in full answers {size} characters");
         assert_eq!(full.output["commands"][0]["params"]["properties"]["fill"]["$ref"], "#/types/office.Fill");
+        let types = full.output["types"].as_object().cloned().unwrap_or_default();
+        assert!(
+            types.contains_key("office.Paragraph") && types.contains_key("office.Run"),
+            "one command's answer lists the paragraph and run one level deeper: {:?}",
+            types.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            brief.output["typesMore"].as_str().is_some_and(|more| more.contains("office.Paragraph"))
+                || brief.output["types"].get("office.Paragraph").is_some(),
+            "{}",
+            brief.output
+        );
     }
 
     /// A command the kit declares a person's (`agent.editorOnly`) is never listed to an agent, and

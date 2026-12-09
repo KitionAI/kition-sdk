@@ -150,10 +150,14 @@ async fn queries_and_batches_the_headless_kit() {
     assert_eq!(tags["objects"], json!([{ "id": tag, "type": "Tag", "fields": { "name": "draft" } }]));
     // A described name that is a shared value, not an object type, answers that value's type.
     let run = call(kits, "example_query", json!({ "path": path, "describe": "Run,Fill" })).await.unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(run["values"]["Run"]["type"], "office.Paragraph.Run", "{run}");
+    assert_eq!(run["values"]["Run"]["type"], "office.Run", "{run}");
     assert_eq!(run["values"]["Fill"]["schema"]["examples"], json!([{ "color": { "rgb": "#FFFFFF" } }]), "{run}");
     let nothing = call(kits, "example_query", json!({ "path": path, "describe": "Frobnicator" })).await.err().unwrap_or_default();
     assert_eq!(nothing["error"]["code"], "not-found", "{nothing}");
+    let said = nothing["error"]["message"].as_str().unwrap_or_default();
+    assert!(said.contains("Tag") && said.contains("office.Stroke") && said.contains("office.Fill"), "the object types and the value types: {said}");
+    let word = call(kits, "example_query", json!({ "path": path, "describe": true })).await.err().unwrap_or_default();
+    assert_eq!(word["error"]["code"], "invalid-params", "`describe` takes words, not a boolean: {word}");
     let first = call(kits, "example_query", json!({ "path": path, "follow": "tags.0" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(first["objects"][0]["id"], tag);
 
@@ -252,7 +256,7 @@ async fn describe_and_batch_tell_the_fields_a_batch_cannot_set() {
     assert_eq!(tag["parent"]["x-kdm-ref"], "Tag", "{tag}");
     assert_eq!(full["schema"]["$defs"]["Note"]["properties"]["text"]["x-kdm-ops"], json!(["text.insert", "text.delete", "text.set"]));
     assert_eq!(full["schema"]["$defs"]["Kept"]["readOnly"], true);
-    let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
+    let listing = call(kits, "example_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
     for marked in
         ["text: text (set a string, or text.* ops)", "handle: string, read-only", "parent: ref to Tag", "color: enum red|green", "Kept (read-only)"]
@@ -335,7 +339,7 @@ async fn the_tools_give_a_document_one_id_space() {
     let path = "Ids.example";
 
     // `describe` says which kind of id each type uses.
-    let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
+    let listing = call(kits, "example_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
     for marked in
         ["Frame (ids frame:<number>)", "Cell (ids <Frame id>/cell:<number>)", "Pin (ids <number>)", "Tag (object ids)", "Note (root) (object ids)"]
@@ -632,7 +636,7 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(example, None)]);
     let calls = editor(&kits, "art/Live.example", false);
 
-    let read = call(&kits, "example_query", json!({ "path": "art/Live.example", "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
+    let read = call(&kits, "example_query", json!({ "path": "art/Live.example", "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!((read["live"].clone(), read["objects"][0]["fields"]["text"].clone()), (json!(true), json!("live text")));
     assert_eq!(kits.described("kit.example").map(|described| described["root"].clone()), Some(json!("Note")));
 

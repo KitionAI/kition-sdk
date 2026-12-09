@@ -4,9 +4,11 @@
 //!
 //! - `changes`: the change set of the whole call (KDM `Replica::changes_since`, through the Kit
 //!   Process Protocol's `model.version` before the first step and `model.changes` after the last),
-//!   objects named by the ids the tools use (tool ids where the kit declares them); at most
-//!   [`DEFAULT_CAP`] objects across its lists unless the call asks `changes: "all"`, with
-//!   `truncated` counting what was left out; `changes: false` leaves it out.
+//!   objects named by the ids the tools use (tool ids where the kit declares them); by default
+//!   (`changes: "summary"`) at most [`DEFAULT_CAP`] objects across its lists, with `truncated`
+//!   counting what was left out, and a created object by its id, type, place and the values that
+//!   name it ([`summarized`]) alone; `changes: "all"` lists every object with every value, and
+//!   `changes: "none"` leaves it out.
 //! - `revision`: the document's revision after the call (`journal.rs`), set by the caller from
 //!   the change set this records ([`Recorded`]), whatever the call asked to be answered.
 //! - `changesUnavailable`: why there is no change set (`changes` is then `null`): a kit without an
@@ -36,21 +38,27 @@ const LISTS: [&str; 4] = ["created", "changed", "moved", "deleted"];
 /// What a call asks of its receipt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wanted {
-    /// `changes`: `None` for `false`, else the most objects listed (`None` inside for `"all"`).
+    /// `changes`: `None` for `"none"`, else the most objects listed (`None` inside for `"all"`,
+    /// which also lists every value of a created object).
     pub changes: Option<Option<usize>>,
     /// `check`: run the kit's check before and after.
     pub check: bool,
 }
 
-/// `changes` (`true`, absent: capped; `false`; `"all"`) and `check` (a boolean, `true` when absent).
+/// The words `changes` takes: what the answer's change set holds.
+pub const CHANGES_WORDS: [&str; 3] = ["summary", "all", "none"];
+
+/// `changes` (`"summary"`, the default: capped and compact; `"all"`; `"none"`) and `check` (a
+/// boolean, `true` when absent).
 pub fn wanted(input: &Value) -> Result<Wanted, KitToolError> {
     let changes = match input.get("changes") {
-        None | Some(Value::Null) | Some(Value::Bool(true)) => Some(Some(DEFAULT_CAP)),
-        Some(Value::Bool(false)) => None,
-        Some(Value::String(all)) if all == "all" => Some(None),
+        None | Some(Value::Null) => Some(Some(DEFAULT_CAP)),
+        Some(Value::String(word)) if word == "summary" => Some(Some(DEFAULT_CAP)),
+        Some(Value::String(word)) if word == "all" => Some(None),
+        Some(Value::String(word)) if word == "none" => None,
         Some(other) => {
             return Err(KitToolError::invalid(format!(
-                "`changes` is {other}: true (the default: what the call changed, at most {DEFAULT_CAP} objects), \"all\" (every object), or false (leave it out)"
+                "`changes` is {other}: one of the words \"summary\" (the default: the objects the call changed, at most {DEFAULT_CAP}, each created one by its id, type, kind and name), \"all\" (every object with every value) or \"none\" (leave `changes` out)"
             )));
         }
     };
@@ -335,9 +343,42 @@ async fn shown(kits: &KitManager, source: Source<'_>, changes: &Value, cap: Opti
         None => changes.clone(),
     };
     let mut set = capped(set, cap);
-    IdForm::of(source.described(kits).await.as_ref()).changes(&mut set);
+    let described = source.described(kits).await;
+    if cap.is_some() {
+        summarized(&mut set, described.as_ref());
+    }
+    IdForm::of(described.as_ref()).changes(&mut set);
     unrecorded(&mut set);
     set
+}
+
+/// The fields that name an object to a person, as kit-env reads labels: a created object's values
+/// in a summary (a receipt's `changes` and `others`) keep these, when strings or numbers and not
+/// another object's id, and its `position` fields.
+pub(crate) const NAMING_FIELDS: [&str; 6] = ["name", "title", "label", "text", "caption", "kind"];
+
+/// A summary's created objects (`changes: "summary"`, the default, in a receipt's `changes` and in
+/// `others`): each by its id, type, place (`at`) and the values that name it and say where it is
+/// ([`NAMING_FIELDS`], `position` fields), not every field's value, which `changes: "all"` answers.
+pub(crate) fn summarized(set: &mut Value, described: Option<&Value>) {
+    for created in set.get_mut("created").and_then(Value::as_array_mut).into_iter().flatten() {
+        let ty = created["type"].as_str().unwrap_or_default().to_owned();
+        let Some(created) = created.as_object_mut() else { continue };
+        created.remove("fields");
+        let def = described.map(|described| &described["types"][ty.as_str()]["fields"]);
+        if let Some(values) = created.get_mut("values").and_then(Value::as_object_mut) {
+            values.retain(|field, value| {
+                let position = def.is_some_and(|fields| fields[field.as_str()]["position"] == true);
+                // A naming field that holds another object (a shape's `text` body) names nothing.
+                let holds = def.is_some_and(|fields| matches!(fields[field.as_str()]["kind"].as_str(), Some("ref" | "list" | "tree" | "map")));
+                let naming = NAMING_FIELDS.contains(&field.as_str()) && (value.is_string() || value.is_number()) && !holds;
+                position || naming
+            });
+            if values.is_empty() {
+                created.remove("values");
+            }
+        }
+    }
 }
 
 /// A change set as answers show it: without what only the journal keeps (a deleted object's
@@ -805,7 +846,7 @@ pub fn input_properties() -> [(&'static str, Value); 2] {
     [
         (
             "changes",
-            json!({ "type": ["boolean", "string"], "enum": [true, false, "all"], "description": format!("What the answer's `changes` lists: true (the default) the objects the call created, changed, moved and deleted, at most {DEFAULT_CAP} with `truncated` counting the rest; \"all\" every one; false leaves `changes` out.") }),
+            json!({ "type": "string", "enum": CHANGES_WORDS, "description": format!("What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most {DEFAULT_CAP} with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.") }),
         ),
         (
             "check",
@@ -1000,12 +1041,37 @@ mod tests {
         assert_eq!(delta(&[part(1, 7)], &[part(1, 8)]), json!({ "new": [part(1, 8)], "resolved": [part(1, 7)] }));
     }
 
+    /// A summary names a created object by its id, type, place and naming values; every value is
+    /// `changes: "all"`'s.
+    #[test]
+    fn a_summary_names_created_objects_without_their_values() {
+        let mut set = json!({ "created": [
+            { "id": "shape:a", "type": "Shape", "fields": ["frame", "kind", "name", "style"], "values": { "frame": { "x": 1 }, "kind": "shape", "name": "Box", "style": {} }, "at": { "parent": "slide:1", "field": "shapes", "index": 0 } },
+            { "id": "tag:1", "type": "Tag", "fields": ["color"], "values": { "color": "red" } }
+        ], "changed": [{ "id": "x", "type": "T", "fields": ["name"], "edits": [] }], "moved": [], "deleted": [] });
+        summarized(&mut set, None);
+        assert_eq!(
+            set["created"],
+            json!([
+                { "id": "shape:a", "type": "Shape", "values": { "kind": "shape", "name": "Box" }, "at": { "parent": "slide:1", "field": "shapes", "index": 0 } },
+                { "id": "tag:1", "type": "Tag" }
+            ])
+        );
+        assert_eq!(set["changed"][0]["fields"], json!(["name"]), "a change keeps the fields it changed");
+    }
+
     #[test]
     fn a_call_asks_for_its_receipt_with_changes_and_check() {
         assert_eq!(wanted(&json!({})).ok(), Some(Wanted { changes: Some(Some(DEFAULT_CAP)), check: true }));
         assert_eq!(wanted(&json!({ "changes": "all", "check": false })).ok(), Some(Wanted { changes: Some(None), check: false }));
-        assert_eq!(wanted(&json!({ "changes": false })).ok().map(|wanted| wanted.changes), Some(None));
+        assert_eq!(wanted(&json!({ "changes": "none" })).ok().map(|wanted| wanted.changes), Some(None));
+        assert_eq!(wanted(&json!({ "changes": "summary" })).ok().map(|wanted| wanted.changes), Some(Some(Some(DEFAULT_CAP))));
         assert!(wanted(&json!({ "changes": "some" })).is_err());
+        // One way to say it: words, not a boolean or a boolean's spelling.
+        for refused in [json!(false), json!(true), json!("false"), json!("true")] {
+            let error = wanted(&json!({ "changes": refused })).err().map(|error| error.message).unwrap_or_default();
+            assert!(error.contains("\"none\"") && error.contains("\"summary\""), "{refused}: {error}");
+        }
         assert!(wanted(&json!({ "check": "yes" })).is_err());
     }
 }

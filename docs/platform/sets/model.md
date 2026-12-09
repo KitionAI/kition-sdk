@@ -197,14 +197,14 @@ A kit on the KDM ships `model/schema.json`:
 
   ```json
   "xfrm":   { "kind": "json", "type": "office.Frame" },
-  "look":   { "kind": "map",  "entries": { "fill": { "type": "office.Fill" }, "line": { "type": "office.Line" } } },
+  "look":   { "kind": "map",  "entries": { "fill": { "type": "office.Fill" }, "line": { "type": "office.Stroke" } } },
   "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0 }, "top": { "unit": "pt", "minimum": 0 } } }
   ```
 
   `type` names a shared type: `kdm.AssetRef` (M30), `kdm.Color` and
   `kdm.Tick` (M29), `kdm.CommentAnchor` (M23), `kdm.Link`
   ([`KitLinks`](links.md) LR-S1), or a type of a set the
-  kit declares (`office.Fill`, `office.Line`, ... from
+  kit declares (`office.Fill`, `office.Stroke`, ... from
   [`KitDrawing`](drawing.md)), or a part of one, its name and one or more
   upper camel case segments (`office.Chart.Series`). `members` (since 1.1, for numeric limits)
   lists an object's members; a member also takes `type`, `unit` (`pt`,

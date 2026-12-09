@@ -103,7 +103,7 @@ impl Oracle {
     /// is still unseen, the objects the last read's fields name.
     fn find(&self, steps: &[TraceStep], observation: &Observation) -> Option<Value> {
         let queries: Vec<&TraceStep> = steps.iter().filter(|step| step.tool.ends_with("_query")).collect();
-        let Some(last) = queries.last() else { return Some(json!({ "describe": true })) };
+        let Some(last) = queries.last() else { return Some(json!({ "describe": "types" })) };
         let seen: String = steps.iter().map(|step| step.result.to_string()).collect();
         if self.named().into_iter().all(|id| seen.contains(&Value::String(observation.id_map.get(&id).cloned().unwrap_or(id)).to_string())) {
             return None;

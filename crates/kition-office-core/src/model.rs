@@ -518,7 +518,7 @@ pub struct Stroke {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub join: Option<crate::stored::LineJoin>,
     /// The arrowhead at the start and at the end (`{kind, width?, length?}`, the stored
-    /// `office.Line.End`).
+    /// `office.Stroke.End`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<crate::stored::LineEnd>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -597,10 +597,13 @@ impl TextBody {
     }
 }
 
-/// A paragraph (DR8): its alignment as stored (`align`, and for a justified paragraph its last
-/// line `alignLast` and its means `justifyBy`, the stored types themselves) and its runs.
+/// A paragraph (DR8), in the stored words and types: its alignment (`align`, and for a justified
+/// paragraph its last line `alignLast` and its means `justifyBy`), its indents (`indentLeft`,
+/// `indentRight`, `indentFirstLine`, points), its spacing (`lineSpacing`, `spaceBefore`,
+/// `spaceAfter`: [`Spacing`]), its bullet or numbering (`bullet`) and list `level` (0 to 8), and its
+/// runs. A member this description does not name is refused, not ignored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Paragraph {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
@@ -608,8 +611,54 @@ pub struct Paragraph {
     pub align_last: Option<AlignLast>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub justify_by: Option<JustifyBy>,
+    /// Points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_left: Option<f64>,
+    /// Points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_right: Option<f64>,
+    /// The first line's indent from the left indent, points (negative: hanging).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_first_line: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "crate::stored::read_line_spacing")]
+    pub line_spacing: Option<Spacing>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "crate::stored::read_gap")]
+    pub space_before: Option<Spacing>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "crate::stored::read_gap")]
+    pub space_after: Option<Spacing>,
+    /// A bullet character, an automatic number, or `{"kind": "none"}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet: Option<Bullet>,
+    /// The list level, 0 to 8.
+    #[serde(skip_serializing_if = "is_zero_level")]
+    pub level: u8,
     pub runs: Vec<Run>,
 }
+
+fn is_zero_level(level: &u8) -> bool {
+    *level == 0
+}
+
+/// The members a paragraph of the drawing description takes ([`Paragraph`]), in the order a
+/// listing names them.
+pub const PARAGRAPH_MEMBERS: [&str; 12] = [
+    "runs",
+    "align",
+    "alignLast",
+    "justifyBy",
+    "indentLeft",
+    "indentRight",
+    "indentFirstLine",
+    "lineSpacing",
+    "spaceBefore",
+    "spaceAfter",
+    "bullet",
+    "level",
+];
+
+/// The members a run of the drawing description takes ([`Run`]), in the order a listing names
+/// them.
+pub const RUN_MEMBERS: [&str; 7] = ["text", "fontFamily", "fontSize", "bold", "italic", "underline", "color"];
 
 /// A run (DR8). A member this description does not name is refused, not ignored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -635,7 +684,7 @@ pub struct Run {
 
 /// A paragraph's alignment, its last line and its means: the stored types, so a description
 /// writes back as it was read.
-pub use crate::stored::{Align, AlignLast, JustifyBy};
+pub use crate::stored::{Align, AlignLast, Bullet, JustifyBy, Spacing};
 
 /// Where text sits up and down in its box (DR8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -808,6 +857,38 @@ pub fn describe_many(objects: &[DrawingObject]) -> serde_json::Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The member lists name exactly what a paragraph and a run take.
+    #[test]
+    fn the_member_lists_are_the_members() {
+        let paragraph = Paragraph {
+            align: Some(Align::Left),
+            align_last: Some(AlignLast::Center),
+            justify_by: Some(JustifyBy::Character),
+            indent_left: Some(1.0),
+            indent_right: Some(1.0),
+            indent_first_line: Some(1.0),
+            line_spacing: Some(Spacing::Lines { value: 1.0 }),
+            space_before: Some(Spacing::Auto),
+            space_after: Some(Spacing::Auto),
+            bullet: Some(Bullet::None),
+            level: 1,
+            runs: vec![Run {
+                text: "a".into(),
+                font_family: Some("Inter".into()),
+                font_size: Some(9.0),
+                bold: Some(true),
+                italic: Some(true),
+                underline: Some(crate::stored::Underline::Single),
+                color: Some(Color::theme(SchemeSlot::Accent1)),
+            }],
+        };
+        let value = serde_json::to_value(&paragraph).unwrap();
+        let keys =
+            |value: &serde_json::Value| value.as_object().map(|o| o.keys().cloned().collect::<std::collections::BTreeSet<_>>()).unwrap_or_default();
+        assert_eq!(keys(&value), PARAGRAPH_MEMBERS.iter().map(|k| k.to_string()).collect());
+        assert_eq!(keys(&value["runs"][0]), RUN_MEMBERS.iter().map(|k| k.to_string()).collect());
+    }
 
     #[test]
     fn plain_words_and_other_inset_shapes_read() {

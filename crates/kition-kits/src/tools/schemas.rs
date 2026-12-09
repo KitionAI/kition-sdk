@@ -144,7 +144,7 @@ fn changes_schema() -> Value {
     let id = json!({ "type": ["string", "integer"], "description": "A tool id; a whole number for a kit whose tool ids are numbers (as its commands take them)." });
     json!({
         "type": ["object", "null"],
-        "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+        "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: \"none\"`.",
         "properties": {
             "created": {
                 "type": "array",
@@ -153,11 +153,11 @@ fn changes_schema() -> Value {
                     "properties": {
                         "id": id.clone(),
                         "type": { "type": "string" },
-                        "fields": { "type": "array", "items": { "type": "string" }, "description": "The fields holding a value." },
-                        "values": { "type": "object", "description": "Each of them but list and tree fields, by name." },
+                        "fields": { "type": "array", "items": { "type": "string" }, "description": "With `changes: \"all\"`: the fields holding a value." },
+                        "values": { "type": "object", "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none." },
                         "at": position_schema()
                     },
-                    "required": ["id", "type", "fields"]
+                    "required": ["id", "type"]
                 }
             },
             "changed": {

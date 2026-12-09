@@ -195,10 +195,10 @@ fn fills(put: &mut impl FnMut(&str, Value)) {
 }
 
 fn line_members() -> Map<String, Value> {
-    let end = || optional(typed("office.Line.End"));
+    let end = || optional(typed("office.Stroke.End"));
     let members = json!({
         "width": described(optional(unit("pt")), "The stroke width."),
-        "dash": described(optional(typed("office.Line.Dash")), "The dash pattern."),
+        "dash": described(optional(typed("office.Stroke.Dash")), "The dash pattern."),
         "cap": optional(words(&["flat", "round", "square"])),
         "join": optional(words(&["round", "bevel", "miter"])),
         "compound": optional(words(&["single", "double", "thickThin", "thinThick", "triple"])),
@@ -214,14 +214,14 @@ fn line_variants() -> Value {
     json!({
         "none": { "members": { "none": described(json!({ "const": true }), "No stroke.") } },
         "color": { "members": { "color": described(typed("kdm.Color"), "One colour.") } },
-        "fill": { "members": { "fill": described(typed("office.Line.Fill"), "A paint other than one colour.") } },
+        "fill": { "members": { "fill": described(typed("office.Stroke.Fill"), "A paint other than one colour.") } },
         "*": {}
     })
 }
 
 fn lines(put: &mut impl FnMut(&str, Value)) {
     put(
-        "office.Line",
+        "office.Stroke",
         json!({
             "description": "A stroke (section 10.3): at most one of `none`, `color` and `fill`, and the pen. Every member is optional; one left out is inherited.",
             "members": line_members(),
@@ -231,7 +231,7 @@ fn lines(put: &mut impl FnMut(&str, Value)) {
     let mut pen = line_members();
     pen.remove("width");
     put(
-        "office.Line.Pen",
+        "office.Stroke.Pen",
         json!({
             "description": "A line without `width`: a chart series' pen, whose width is the series' `lineWidth`.",
             "members": pen,
@@ -239,11 +239,11 @@ fn lines(put: &mut impl FnMut(&str, Value)) {
         }),
     );
     put(
-        "office.Line.Fill",
+        "office.Stroke.Fill",
         json!({ "description": "A stroke's paint other than none or one colour.", "variants": fill_variants(&["none", "color"]) }),
     );
     put(
-        "office.Line.Dash",
+        "office.Stroke.Dash",
         json!({
             "description": "A preset dash, or custom `{dash, space}` segments in multiples of the line width.",
             "oneOf": [
@@ -254,7 +254,7 @@ fn lines(put: &mut impl FnMut(&str, Value)) {
     );
     let size = || defaulting(words(&names!(LineEndSize)), json!("medium"));
     put(
-        "office.Line.End",
+        "office.Stroke.End",
         object(json!({
             "kind": words(&["none", "triangle", "stealth", "diamond", "oval", "arrow"]),
             "width": described(size(), "The end's width, relative to the line."),
@@ -378,7 +378,7 @@ fn theme(put: &mut impl FnMut(&str, Value)) {
             object(json!({
                 "name": defaulting(string(), json!("")),
                 "fills": optional(array_of(typed("office.Fill"))),
-                "strokes": optional(array_of(typed("office.Line"))),
+                "strokes": optional(array_of(typed("office.Stroke"))),
                 "effects": optional(array_of(typed("office.Effects"))),
                 "backgroundFills": described(optional(array_of(typed("office.Fill"))), "The background fills (style index 1001 to 1003)."),
             })),
@@ -444,7 +444,7 @@ fn frame_and_geometry(put: &mut impl FnMut(&str, Value)) {
         ),
     );
     put(
-        "office.Geom",
+        "office.Geometry",
         json!({
             "description": "A shape's outline: a preset or custom paths, told apart by their member (section 10.6.2).",
             "variants": {
@@ -453,14 +453,14 @@ fn frame_and_geometry(put: &mut impl FnMut(&str, Value)) {
                     "adjust": described(defaulting(json!({ "members": { "*": number() } }), json!({})), "Guide values by guide name, in the guide's own units (DrawingML `a:gd` `val`)."),
                 })),
                 "paths": object(json!({
-                    "paths": array_of(typed("office.Geom.Path")),
+                    "paths": array_of(typed("office.Geometry.Path")),
                     "source": text_member("The file's `a:custGeom`, written back while `paths` are what it evaluates to."),
                 }))
             }
         }),
     );
     put(
-        "office.Geom.Path",
+        "office.Geometry.Path",
         object(json!({
             "width": described(defaulting(number(), json!(0)), "The width of the path's coordinate space."),
             "height": described(defaulting(number(), json!(0)), "The height of the path's coordinate space."),
@@ -475,7 +475,7 @@ fn frame_and_geometry(put: &mut impl FnMut(&str, Value)) {
 fn pictures(put: &mut impl FnMut(&str, Value)) {
     put("office.Crop", sides("The fractions of the picture cut off each side, by name; a negative value pads."));
     put(
-        "office.PictureAdjust",
+        "office.Picture.Adjust",
         described(
             object(json!({
                 "brightness": described(defaulting(number(), json!(0)), "-1 to 1."),
@@ -498,7 +498,7 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
                 "media": described(string(), "The picture, by the kit's media id."),
                 "crop": defaulting(typed("office.Crop"), json!({})),
                 "mode": described(optional(typed("office.Picture.Mode")), "Stretched or tiled; left out: stretched over the whole box."),
-                "adjust": optional(typed("office.PictureAdjust")),
+                "adjust": optional(typed("office.Picture.Adjust")),
                 "rotateWithShape": flag(true, "The picture turns with the shape."),
                 "ext": text_member("The fill's extensions as read, written back unchanged."),
                 "extRels": described(optional(array_of(typed("office.Picture.KeptRel"))), "The relationships the kept extensions name."),
@@ -557,7 +557,7 @@ fn run_props_members() -> Value {
         "caps": optional(words(&["none", "small", "all"])),
         "spacing": described(optional(unit("pt")), "Space between characters."),
         "kerningFrom": described(optional(unit("pt")), "Kerning from this font size up."),
-        "stroke": described(optional(typed("office.Line")), "The glyphs' outline."),
+        "stroke": described(optional(typed("office.Stroke")), "The glyphs' outline."),
         "highlight": optional(typed("kdm.Color")),
         "link": optional(typed("office.Hyperlink")),
         "language": text_member("The language, a BCP 47 tag."),
@@ -576,7 +576,7 @@ fn paint_variants() -> Value {
 
 fn text(put: &mut impl FnMut(&str, Value)) {
     put(
-        "office.RunProps",
+        "office.Run.Marks",
         json!({
             "description": "Run properties (section 10.8), each inherited when left out: at most one of `color` and `fill`.",
             "members": run_props_members(),
@@ -648,16 +648,16 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             "type": "office.Paragraph.Props",
             "members": {
                 "level": described(defaulting(whole(0, 255), json!(0)), "The outline level."),
-                "runs": described(defaulting(array_of(typed("office.Paragraph.Run")), json!([])), "The runs; always written."),
-                "endMarks": described(optional(typed("office.RunProps")), "The run properties of the end mark."),
+                "runs": described(defaulting(array_of(typed("office.Run")), json!([])), "The runs; always written."),
+                "endMarks": described(optional(typed("office.Run.Marks")), "The run properties of the end mark."),
             }
         }),
     );
     put(
-        "office.Paragraph.Run",
+        "office.Run",
         json!({
             "description": "A run: its text, its kind (left out for text) and its properties as its own members.",
-            "type": "office.RunProps",
+            "type": "office.Run.Marks",
             "tag": "kind",
             "members": { "text": described(defaulting(string(), json!("")), "The text; always written.") },
             "variants": {
@@ -769,7 +769,7 @@ fn text(put: &mut impl FnMut(&str, Value)) {
         "office.TextBody.Level",
         object(json!({
             "paragraph": optional(typed("office.Paragraph.Props")),
-            "marks": described(optional(typed("office.RunProps")), "The level's run properties."),
+            "marks": described(optional(typed("office.Run.Marks")), "The level's run properties."),
         })),
     );
 }
@@ -778,7 +778,7 @@ const CHART_KINDS: [&str; 9] = ["column", "bar", "line", "lineMarkers", "area", 
 
 fn charts(put: &mut impl FnMut(&str, Value)) {
     let label_positions = names!(LabelPos);
-    let stroke = || optional(typed("office.Line"));
+    let stroke = || optional(typed("office.Stroke"));
     let fill = || optional(typed("office.Fill"));
     let chart_text = || optional(typed("office.Chart.Text"));
     let grouping = || words(&crate::chart::Grouping::ALL.map(|g| g.name()));
@@ -854,7 +854,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
         "office.Chart.Text",
         json!({
             "description": "A chart text's run properties, its rotation and the way its lines run.",
-            "type": "office.RunProps",
+            "type": "office.Run.Marks",
             "members": { "rotation": optional(unit("deg")), "textDirection": described(optional(words(&names!(super::text::TextDirection))), "The way lines run; left out: horizontal.") }
         }),
     );
@@ -974,7 +974,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
         "kind": described(optional(typed("office.Chart.Kind")), "Its own type in a combination."),
         "grouping": described(optional(grouping()), "Its own type's grouping, with `kind` only; left out: clustered."),
         "lineWidth": described(optional(unit("pt")), "Its line's or outline's width."),
-        "stroke": described(optional(typed("office.Line.Pen")), "The rest of its pen."),
+        "stroke": described(optional(typed("office.Stroke.Pen")), "The rest of its pen."),
         "smooth": flag(false, "The line is smoothed."),
         "trendline": optional(typed("office.Chart.Trendline")),
         "moreTrendlines": optional(array_of(typed("office.Chart.Trendline"))),

@@ -25,7 +25,7 @@ fn shared() -> SharedTypes {
             }
         },
         "office.Fill.Pattern": { "members": { "preset": { "kind": "string" }, "sizes": { "tuple": [{ "kind": "integer" }, { "kind": "integer" }], "optional": true } } },
-        "office.Line": {
+        "office.Stroke": {
             "tag": "kind",
             "members": { "width": { "unit": "pt", "optional": true } },
             "variants": { "*": {}, "solid": {}, "dash": { "members": { "pattern": { "items": { "kind": "number", "nullable": true } } } } }
@@ -152,11 +152,11 @@ fn variants_alternatives_and_tuples() {
     assert_eq!(check("office.Fill", json!({ "none": false })), ["none: is false, not true"]);
     assert_eq!(check("office.Fill", json!({ "pattern": { "preset": "x", "sizes": [1] } })), ["pattern.sizes: has 1 items, not 2"]);
     assert_eq!(check("office.Fill", json!({ "pattern": {} })), ["pattern: needs `preset`"]);
-    assert!(check("office.Line", json!({ "width": 1 })).is_empty());
-    assert!(check("office.Line", json!({ "kind": "dash", "pattern": [1, null, 2] })).is_empty());
-    assert_eq!(check("office.Line", json!({ "kind": "wavy" })), ["kind: is `wavy`, not one of `dash`, `solid`"]);
-    assert_eq!(check("office.Line", json!({ "kind": "solid", "pattern": [1] })), ["pattern: is not a member here (members: `kind`, `width`)"]);
-    assert_eq!(check("office.Line", json!({ "kind": "dash", "pattern": ["1"] })), ["pattern[0]: expects a number, not a string"]);
+    assert!(check("office.Stroke", json!({ "width": 1 })).is_empty());
+    assert!(check("office.Stroke", json!({ "kind": "dash", "pattern": [1, null, 2] })).is_empty());
+    assert_eq!(check("office.Stroke", json!({ "kind": "wavy" })), ["kind: is `wavy`, not one of `dash`, `solid`"]);
+    assert_eq!(check("office.Stroke", json!({ "kind": "solid", "pattern": [1] })), ["pattern: is not a member here (members: `kind`, `width`)"]);
+    assert_eq!(check("office.Stroke", json!({ "kind": "dash", "pattern": ["1"] })), ["pattern[0]: expects a number, not a string"]);
     assert!(check("office.Chart", json!({ "name": "East" })).is_empty());
     assert!(check("office.Chart", json!({ "name": { "ref": "A1" } })).is_empty());
     assert_eq!(check("office.Chart", json!({ "name": 3 })), ["name: expects one of: string, object; not a number"]);

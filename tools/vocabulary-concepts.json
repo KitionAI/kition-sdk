@@ -202,7 +202,7 @@
     {
       "concept": "geometry",
       "name": "geometry",
-      "value": "office.Geom",
+      "value": "office.Geometry",
       "banned": [
         "geom"
       ]
@@ -216,7 +216,7 @@
     {
       "concept": "stroke (a shape's outline)",
       "name": "stroke",
-      "value": "office.Line",
+      "value": "office.Stroke",
       "banned": [
         "line",
         "outline"

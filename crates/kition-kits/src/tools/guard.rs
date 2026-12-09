@@ -4514,9 +4514,8 @@ async fn with_positions_now(kits: &KitManager, view: Reader<'_>, found: &mut [Co
 /// [`Told`]); `by` names the authors. A shift of many objects is stated once (`footprint`), read
 /// with the lists `source` holds now, and integer tool ids are numbers ([`receipts::IdForm`]).
 ///
-/// A created object is told by its id, type, where it was put (`at`), its fields' names, and the
-/// values of its naming fields ([`NAMING_FIELDS`]) and `position` fields: its other values only
-/// for a call that asks for every change (`changes: "all"`, `full`).
+/// A created object is told as a receipt's summary tells it ([`receipts::summarized`]): its other
+/// values only for a call that asks for every change (`changes: "all"`, `full`).
 pub(crate) async fn merged(
     kits: &KitManager,
     source: Option<receipts::Source<'_>>,
@@ -4527,7 +4526,7 @@ pub(crate) async fn merged(
 ) -> Value {
     let mut set = merged_set(others);
     if !full {
-        named_values_only(&mut set, described);
+        receipts::summarized(&mut set, described);
     }
     if let Some(source) = source {
         set = receipts::compacted(kits, source, &set).await;
@@ -4536,30 +4535,6 @@ pub(crate) async fn merged(
     receipts::IdForm::of(described).changes(&mut set);
     receipts::unrecorded(&mut set);
     set
-}
-
-/// The fields that name an object to a person, as kit-env reads labels: a created object's values
-/// in `others` keep these (when strings) and its `position` fields.
-const NAMING_FIELDS: [&str; 6] = ["name", "title", "label", "text", "caption", "kind"];
-
-/// `set`'s created objects with only the values that name them and say where they are.
-fn named_values_only(set: &mut Value, described: Option<&Value>) {
-    for created in set.get_mut("created").and_then(Value::as_array_mut).into_iter().flatten() {
-        let ty = created["type"].as_str().unwrap_or_default().to_owned();
-        let Some(values) = created.get_mut("values").and_then(Value::as_object_mut) else { continue };
-        let def = described.map(|described| &described["types"][ty.as_str()]["fields"]);
-        values.retain(|field, value| {
-            let position = def.is_some_and(|fields| fields[field.as_str()]["position"] == true);
-            let naming = NAMING_FIELDS.contains(&field.as_str()) && (value.is_string() || value.is_number());
-            position || naming
-        });
-        // Its fields by name, not every path into what it holds.
-        if let Some(fields) = created.get("fields").and_then(Value::as_array) {
-            let named: BTreeSet<String> =
-                fields.iter().filter_map(Value::as_str).map(|field| field.split('.').next().unwrap_or(field).to_owned()).collect();
-            created["fields"] = json!(named);
-        }
-    }
 }
 
 /// [`merged`]'s change set, object by object and whole.
