@@ -392,8 +392,22 @@ pub(crate) fn moved_whole(set: &mut Value) {
     let ids = |list: &str, set: &Value| -> Vec<String> {
         set[list].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect()
     };
+    // The same object only when it keeps its type and stays in the same list (its holder and
+    // field): an id given to an object of another type, or one taken to another list, stays a
+    // deletion and a creation, as the guard and the receipts read them.
+    let entry = |list: &str, id: &str, set: &Value| -> Option<(Value, Value, Value)> {
+        let item = set[list].as_array()?.iter().find(|item| item["id"] == id)?;
+        Some((item["type"].clone(), item["at"]["parent"].clone(), item["at"]["field"].clone()))
+    };
     let created = ids("created", set);
-    let again: Vec<String> = ids("deleted", set).into_iter().filter(|id| created.contains(id)).collect();
+    let again: Vec<String> = ids("deleted", set)
+        .into_iter()
+        .filter(|id| created.contains(id))
+        .filter(|id| {
+            let (was, now) = (entry("deleted", id, set), entry("created", id, set));
+            matches!((was, now), (Some(was), Some(now)) if was == now && !was.1.is_null())
+        })
+        .collect();
     for id in again {
         let take = |set: &mut Value, list: &str| -> Option<Value> {
             let items = set.get_mut(list)?.as_array_mut()?;
@@ -1126,6 +1140,13 @@ mod tests {
         let kept = other.clone();
         moved_whole(&mut other);
         assert_eq!(other, kept, "different ids stay a deletion and a creation");
+        let at = |field: &str| json!({ "parent": "root", "field": field, "index": 0 });
+        for (was, now) in [(("Item", at("items")), ("Other", at("items"))), (("Item", at("items")), ("Item", at("other")))] {
+            let mut set = json!({ "created": [{ "id": "A", "type": now.0, "at": now.1 }], "changed": [], "moved": [], "deleted": [{ "id": "A", "type": was.0, "at": was.1 }] });
+            let kept = set.clone();
+            moved_whole(&mut set);
+            assert_eq!(set, kept, "another type, or another list: a deletion and a creation");
+        }
     }
 
     #[test]
