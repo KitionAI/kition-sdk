@@ -84,8 +84,10 @@ pub struct Format {
     pub glow: Option<Option<crate::model::Glow>>,
 }
 
-/// One operation.
+/// One operation. A chart change is the largest; an operation is parsed once per command, so its
+/// size does not matter.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum DrawingOp {
     Insert(Box<DrawingObject>),
     Delete(Vec<String>),
