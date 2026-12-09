@@ -889,6 +889,16 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     // The type of each `create` operation: its result is the new object's id, in that type's form.
     let created: Vec<Option<String>> =
         ops.iter().map(|op| op["type"].as_str().filter(|_| op.get("op").and_then(Value::as_str) == Some("create")).map(str::to_owned)).collect();
+    // The operations whose target is a whole number: when it names no object, it may be the
+    // number the inspect tool lists per slide or page (`id`), which is no id here.
+    let numbered: Vec<Option<String>> = ops
+        .iter()
+        .map(|op| match &op["target"] {
+            Value::Number(number) if number.is_u64() => Some(number.to_string()),
+            Value::String(text) if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
     let (mut ops, mut loads) = (ops, loads);
     ops.iter_mut().for_each(|op| as_text(op, &["target", "item", "node", "parent"]));
     loads.iter_mut().for_each(|load| as_text(load, &["target"]));
@@ -908,7 +918,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         _ => None,
     };
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
-        Some(index) => error.context(&format!("op {index}: ")),
+        Some(index) => numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error).context(&format!("op {index}: ")),
         None => error,
     });
     let mut answer = match answer {
@@ -1004,6 +1014,21 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         Target::Headless(_) => format!("Ran {ran} operations on `{path}` ({}).", if answer["saved"] == true { "saved" } else { "not saved" }),
     } + &super::receipts::summary(&answer);
     Ok(KitToolOutput::new(summary, answer))
+}
+
+/// A `not-found` for an operation whose target is a whole number (`number`) that names no object:
+/// it may be the number the inspect tool lists as an object's `id` on a slide or page, which
+/// repeats across them and is no id at the tool interface of the object model (KHP A47). The
+/// message says that the `toolId` the inspect tool lists beside it is the id to pass.
+fn numbered_target_hint(kit: &KitDefinition, number: Option<String>, mut error: KitToolError) -> KitToolError {
+    let Some(number) = number.filter(|_| error.code == ErrorCode::NOT_FOUND) else { return error };
+    let inspect = tool_name(kit, Action::Inspect);
+    error.message = format!(
+        "{} If `{number}` is the `id` {inspect} lists for an object on a slide or page: that number repeats across slides and pages, so it names no object here; pass the object's `toolId`, which {inspect} lists beside it (for example `shape:…`), as `target`, or edit it with {} by that number and the run's `target` part.",
+        error.message.trim_end(),
+        tool_name(kit, Action::Run)
+    );
+    error
 }
 
 /// A batch with a command among other operations that cannot be taken back if it fails part way:

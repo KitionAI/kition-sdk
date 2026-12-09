@@ -166,6 +166,20 @@ async fn queries_and_batches_the_headless_kit() {
     assert_eq!(missing["error"]["code"], "not-found", "{missing}");
     assert_eq!(missing["error"]["index"], 1);
     assert_eq!(std::fs::read_to_string(f.workspace.path().join(path)).unwrap_or_default(), "hello, world", "nothing of a failed batch is kept");
+    // A whole number that names no object may be the per-slide number inspect lists as `id`: the
+    // refusal names the `toolId` beside it as the id to pass (KHP A47).
+    for number in [json!(287), json!("287")] {
+        let numbered =
+            call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": number, "field": "name", "value": "y" }] }))
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("an op on a number that names nothing fails"));
+        assert_eq!((numbered["error"]["code"].clone(), numbered["error"]["index"].clone()), (json!("not-found"), json!(0)), "{numbered}");
+        let message = numbered["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("`toolId`") && message.contains("example_inspect") && message.contains("`287`"), "{message}");
+    }
+    let named = missing["error"]["message"].as_str().unwrap_or_default();
+    assert!(!named.contains("toolId"), "a target that is no number gets no such hint: {named}");
     let bad = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "paint" }] })).await.err().unwrap_or_default();
     assert_eq!(bad["error"]["code"], "invalid-op", "{bad}");
     let command = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "command", "id": "text.append", "params": { "text": "!" } }] }))
