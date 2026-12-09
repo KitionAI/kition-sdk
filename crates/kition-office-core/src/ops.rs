@@ -71,6 +71,37 @@ pub enum FrameChange {
     Set(Vec<(String, Xfrm)>),
     /// Move, turn, or mirror every named object by the same amounts.
     By { ids: Vec<String>, dx: f64, dy: f64, rotate_by: f64, flip_h: bool, flip_v: bool },
+    /// `drawing.transform`'s `frame` in part: set the members of one object's frame it gives
+    /// (`{width, height}` resizes it in place); the others keep their values.
+    Members(String, FrameMembers),
+}
+
+/// The members of a frame a `drawing.transform` gives: each given one set, each left out kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameMembers {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub rotation: Option<f64>,
+    pub flip_h: Option<bool>,
+    pub flip_v: Option<bool>,
+}
+
+impl FrameMembers {
+    /// `frame` with these members set, checked.
+    pub fn applied(&self, frame: &Xfrm) -> Result<Xfrm> {
+        let mut f = *frame;
+        f.x = self.x.unwrap_or(f.x);
+        f.y = self.y.unwrap_or(f.y);
+        f.width = self.width.unwrap_or(f.width);
+        f.height = self.height.unwrap_or(f.height);
+        f.rotation = self.rotation.map_or(f.rotation, |r| r.rem_euclid(360.0));
+        f.flip_h = self.flip_h.unwrap_or(f.flip_h);
+        f.flip_v = self.flip_v.unwrap_or(f.flip_v);
+        check_frame(&f)?;
+        Ok(f)
+    }
 }
 
 /// Formatting changes; `None` leaves a property as it is.
@@ -87,6 +118,8 @@ pub struct Format {
     pub reflection: Option<Option<crate::stored::Reflection>>,
     /// How the frame is kept, as `drawing.insert` takes it (DR5).
     pub placement: Option<Placement>,
+    /// A picture's alternative text (`picture.description`; `Some(None)`: none).
+    pub description: Option<Option<String>>,
 }
 
 /// One operation. A chart change is the largest; an operation is parsed once per command, so its
@@ -134,6 +167,7 @@ impl DrawingOp {
             DrawingOp::Delete(ids) | DrawingOp::Format { ids, .. } => ids.clone(),
             DrawingOp::Transform(FrameChange::Set(frames)) => frames.iter().map(|(id, _)| id.clone()).collect(),
             DrawingOp::Transform(FrameChange::By { ids, .. }) => ids.clone(),
+            DrawingOp::Transform(FrameChange::Members(id, _)) => vec![id.clone()],
             DrawingOp::Text { id, .. } | DrawingOp::Chart { id, .. } | DrawingOp::Reconnect { id, .. } => vec![id.clone()],
         }
     }
@@ -226,6 +260,12 @@ impl DrawingOp {
                 o.frame = moved(&o.frame, *dx, *dy, *rotate_by, *flip_h, *flip_v)?;
                 Ok(())
             }
+            DrawingOp::Transform(FrameChange::Members(id, members)) => {
+                if *id == o.id {
+                    o.frame = members.applied(&o.frame)?;
+                }
+                Ok(())
+            }
             DrawingOp::Format { format, .. } => {
                 if let Some(fill) = &format.fill {
                     o.fill = Some(fill.clone());
@@ -238,6 +278,11 @@ impl DrawingOp {
                 }
                 if let Some(placement) = &format.placement {
                     o.placement = placement.clone();
+                }
+                if let Some(description) = &format.description {
+                    let picture =
+                        o.picture.as_mut().ok_or_else(|| DrawingError::unsupported("picture", format!("object {} is not a picture", o.id)))?;
+                    picture.description.clone_from(description);
                 }
                 if format.shadow.is_some() || format.glow.is_some() || format.soft_edge.is_some() || format.reflection.is_some() {
                     let mut e = o.effects.take().unwrap_or_default();
@@ -370,11 +415,51 @@ fn frame(v: &Value) -> Result<Xfrm> {
     Ok(f)
 }
 
+/// The members of a frame given in part (`{width, height}`), each checked; one it does not name
+/// is refused.
+fn frame_members(v: &Value) -> Result<FrameMembers> {
+    let members = v
+        .as_object()
+        .ok_or_else(|| DrawingError::invalid(format!("`frame` is {v}: {{x?, y?, width?, height?, rotation?, flipH?, flipV?}} in points")))?;
+    if let Some(other) = members.keys().find(|key| !["x", "y", "width", "height", "rotation", "flipH", "flipV"].contains(&key.as_str())) {
+        return Err(DrawingError::invalid(format!("`frame` has no `{other}`: it is {{x?, y?, width?, height?, rotation?, flipH?, flipV?}}")));
+    }
+    if members.is_empty() {
+        return Err(DrawingError::invalid("`frame` gives at least one of x, y, width, height, rotation, flipH, flipV"));
+    }
+    let flag = |key: &str| -> Result<Option<bool>> {
+        match members.get(key) {
+            None => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(*b)),
+            Some(v) => Err(DrawingError::invalid(format!("`frame.{key}` is {v}: true or false"))),
+        }
+    };
+    let at = |key: &str| -> Result<Option<f64>> {
+        number(v, key).map_err(|_| DrawingError::invalid(format!("`frame.{key}` is {}: {}", members[key], member_words(key).unwrap_or_default())))
+    };
+    Ok(FrameMembers {
+        x: at("x")?,
+        y: at("y")?,
+        width: at("width")?,
+        height: at("height")?,
+        rotation: at("rotation")?,
+        flip_h: flag("flipH")?,
+        flip_v: flag("flipV")?,
+    })
+}
+
 fn transform(p: &Value) -> Result<DrawingOp> {
     let ids = ids(p)?;
     if let Some(f) = p.get("frame") {
         if ids.len() != 1 {
             return Err(DrawingError::invalid("`frame` sets one object's frame; use dx/dy for several"));
+        }
+        // A whole frame (`x`, `y`, `width` and `height`) replaces the frame, as `drawing.describe`
+        // reads it; a frame in part sets the members given and keeps the others (`{width, height}`
+        // resizes in place).
+        if !["x", "y", "width", "height"].iter().all(|key| f.get(*key).is_some()) {
+            let members = frame_members(f)?;
+            return Ok(DrawingOp::Transform(FrameChange::Members(ids.into_iter().next().unwrap_or_default(), members)));
         }
         let f = frame(f)?;
         return Ok(DrawingOp::Transform(FrameChange::Set(ids.into_iter().map(|id| (id, f)).collect())));
@@ -410,6 +495,27 @@ fn format(p: &Value) -> Result<Format> {
         None => None,
         Some(pl) => Some(serde_json::from_value::<Placement>(pl.clone()).map_err(|e| DrawingError::invalid(format!("placement: {e}")))?),
     };
+    // A picture's alternative text, in the member `drawing.describe` reads it from; its image is
+    // another picture's insert.
+    let description = match p.get("picture") {
+        None => None,
+        Some(Value::Object(picture)) => {
+            if let Some(other) = picture.keys().find(|key| *key != "description") {
+                return Err(DrawingError::invalid(format!(
+                    "`picture.{other}` is not changed here: `drawing.format` changes a picture's `description`; another image is a new picture's `drawing.insert`"
+                )));
+            }
+            match picture.get("description") {
+                Some(Value::Null) => Some(None),
+                Some(Value::String(text)) if text.chars().count() <= 10_000 => Some(Some(text.clone())),
+                Some(other) => {
+                    return Err(DrawingError::invalid(format!("`picture.description` is {other}: a text (at most 10,000 characters) or null")));
+                }
+                None => return Err(DrawingError::invalid("`picture` gives `description`")),
+            }
+        }
+        Some(other) => return Err(DrawingError::invalid(format!("`picture` is {other}: {{description}}"))),
+    };
     if fill.is_none()
         && stroke.is_none()
         && geometry.is_none()
@@ -418,10 +524,11 @@ fn format(p: &Value) -> Result<Format> {
         && soft_edge.is_none()
         && reflection.is_none()
         && placement.is_none()
+        && description.is_none()
     {
-        return Err(DrawingError::invalid("give `fill`, `stroke`, `geometry`, `effects` or `placement`"));
+        return Err(DrawingError::invalid("give `fill`, `stroke`, `geometry`, `effects`, `placement` or `picture`"));
     }
-    Ok(Format { fill, stroke, geometry, shadow, glow, soft_edge, reflection, placement })
+    Ok(Format { fill, stroke, geometry, shadow, glow, soft_edge, reflection, placement, description })
 }
 
 /// `effects` as `drawing.describe` gives them, `{shadow?, glow?}`, as the shadow and glow of a
@@ -1015,6 +1122,24 @@ mod tests {
         assert!(change.apply(&mut chart).is_err(), "axis 1 of a column chart is the category axis");
     }
 
+    /// A picture's alternative text is changed by `drawing.format`, in the member describe reads;
+    /// its image is not, and an object that is no picture refuses it.
+    #[test]
+    fn a_pictures_description_is_formatted() {
+        let mut o = DrawingObject {
+            id: "p".into(),
+            kind: ObjectKind::Picture,
+            picture: Some(model::PictureSpec { media: Some("media:7".into()), description: Some("Logo".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        DrawingOp::parse("drawing.format", &json!({ "ids": ["p"], "picture": { "description": "Company logo" } })).unwrap().apply(&mut o).unwrap();
+        assert_eq!(o.picture.as_ref().and_then(|p| p.description.as_deref()), Some("Company logo"));
+        assert!(DrawingOp::parse("drawing.format", &json!({ "ids": ["p"], "picture": { "path": "b.png" } })).is_err());
+        let mut shape = DrawingObject { id: "s".into(), ..Default::default() };
+        let op = DrawingOp::parse("drawing.format", &json!({ "ids": ["s"], "picture": { "description": "x" } })).unwrap();
+        assert_eq!(op.apply(&mut shape).unwrap_err().code, "unsupported");
+    }
+
     /// A paragraph is written in full through `drawing.text`, in the stored words: indents,
     /// spacing, a bullet or a number and its level; what it does not name, or a value out of
     /// range, is refused, never dropped.
@@ -1093,6 +1218,18 @@ mod tests {
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1"], "dx": "far" })).is_err());
         let far = DrawingOp::parse("drawing.transform", &json!({ "ids": ["7"], "dx": MAX_LENGTH })).unwrap();
         assert_eq!(far.apply(&mut o).unwrap_err().code, "invalid");
+        // A frame in part sets what it gives and keeps the rest: resized in place.
+        let resized = DrawingOp::parse("drawing.transform", &json!({ "id": "7", "frame": { "width": 30, "height": 40 } })).unwrap();
+        resized.apply(&mut o).unwrap();
+        assert_eq!(o.frame, Xfrm::new(1.0, 2.0, 30.0, 40.0));
+        for bad in
+            [json!({ "frame": {} }), json!({ "frame": { "width": "wide" } }), json!({ "frame": { "depth": 3 } }), json!({ "frame": { "width": -1 } })]
+        {
+            let mut given = bad.clone();
+            given["id"] = json!("7");
+            let refused = DrawingOp::parse("drawing.transform", &given).and_then(|op| op.apply(&mut o));
+            assert!(refused.is_err(), "{bad}");
+        }
     }
 
     #[test]
