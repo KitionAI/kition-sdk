@@ -4,7 +4,9 @@
 // where a catalogue declares them, read outputs), and checks them against the unified vocabulary encoded
 // in `tools/vocabulary-concepts.json`: one name per concept, banned aliases, units per kit, plain-word
 // enum values, `kind` tags. It lists every finding by rule (S1-S4, C1-C4, X1; W1, W3 and W6 where the lock
-// has no rule for a vocabulary rule yet) and kit, and can write a draft `schemas/vocabulary.lock.json`.
+// has no rule for a vocabulary rule yet; S5-S7, the stored forms the office storage inventory of 2026-12-09
+// found: tuples whose order is a convention, abbreviated member names, one concept stored two ways) and kit,
+// and can write a draft `schemas/vocabulary.lock.json`.
 // It exits 0 whatever it finds unless `--check` is given.
 //
 //   node tools/vocabulary.mjs [--root <workspace>] [--kits a,b] [--json] [--findings <file>]
@@ -43,9 +45,46 @@ export const DEFAULT_KNOWN = path.join(here, 'vocabulary-known.json')
 export const KITS = Object.freeze(JSON.parse(fs.readFileSync(path.join(SDK, 'published-kits.json'), 'utf8')))
 
 const KEY = /^[a-z][a-zA-Z0-9]*$/
-const RULES = ['S1', 'S2', 'S3', 'S4', 'C1', 'C2', 'C3', 'C4', 'X1', 'W1', 'W3', 'W6']
+const RULES = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C1', 'C2', 'C3', 'C4', 'X1', 'W1', 'W3', 'W6']
 /** Rules of the vocabulary that the lock's S/C/X rules do not name yet; findings say so. */
-const LOCK_GAPS = { W1: 'banned alias in storage', W3: 'parameter key not lower camelCase', W6: 'tag other than kind in storage' }
+const LOCK_GAPS = {
+  W1: 'banned alias in storage', W3: 'parameter key not lower camelCase', W6: 'tag other than kind in storage',
+  S5: 'stored tuple whose order is a convention', S6: 'abbreviated stored member name', S7: 'one concept stored two ways',
+}
+
+// S5: the tuples a stored value may be. A point (`[x, y]`, an ink point `[x, y, pressure]`) and a
+// colour's own components (`cmyk`, `lab`, `rgbFloat`) have one order everyone knows; any other tuple
+// (four sides, a range, a pair of colours) names its members.
+const POINT_OWNERS = /^(?:points?|at|center|centre|origin|wrapPolygon|polygon|path|vertices)$/
+const COMPONENT_OWNERS = new Set(['cmyk', 'lab', 'rgbFloat'])
+// S6: fragments of a member name that abbreviate a word (a file format's spelling), each with the word.
+export const ABBREVIATIONS = {
+  col: 'column', cols: 'columns', chr: 'character', pos: 'position', idx: 'index', rel: 'relationship', cs: 'complexScript',
+  pct: 'percent', num: 'number', fmt: 'format', val: 'value', txt: 'text', rtl: 'rightToLeft', bidi: 'rightToLeft', lang: 'language',
+  kern: 'kerningFrom', attr: 'attribute', sz: 'size', clr: 'color', dist: 'distance', ins: 'inserted', del: 'deleted', rev: 'revision',
+  para: 'paragraph', ph: 'placeholder', descr: 'description', func: 'function', cond: 'conditional', hlink: 'hyperlink', jc: 'align',
+  vert: 'vertical', horz: 'horizontal', ea: 'eastAsian', instr: 'code', segs: 'segments', obj: 'object',
+}
+// S7: one concept, several stored names (office storage inventory, section 6); the first is the one kept.
+export const ONE_CONCEPT = [
+  ['rightToLeft', 'rtl', 'bidi'],
+  ['headerRow', 'firstRow'],
+  ['totalRow', 'totalsRow', 'lastRow'],
+  ['bandedColumns', 'bandedCols'],
+  ['firstColumn', 'firstCol'],
+  ['lastColumn', 'lastCol'],
+  ['altText', 'descr', 'alt'],
+  ['baseline', 'verticalPosition'],
+  ['themeFont', 'fontTheme'],
+  ['indentLeft', 'marginLeft'],
+  ['indentFirstLine', 'indentFirst'],
+  ['wrapDistance', 'dist'],
+  ['columnSpan', 'gridSpan', 'span'],
+  ['strokeWidth', 'borderWidth'],
+]
+// S7: a member beside another of the same stem says the same thing a second way (`underline` and
+// `underlineStyle`, `spaceBefore` and `spaceBeforeLines`, `width` and `widthShare`).
+const SECOND_WAY = /^(.+?)(Style|Kept|Lines|Auto|Share|Rule|Set|Pct|Percent|Raw)$/
 
 // ---------------------------------------------------------------------------------------------------
 // Units
@@ -746,6 +785,19 @@ export function analyze(model, concepts) {
           add({ ...e, rule: storageSide ? 'S3' : 'C1', check: 'unitInName', current: e.name, target: e.name.slice(0, -suffix[1].length), severity: 'review', note: 'the unit is in the name; the vocabulary names the concept and declares the unit' })
         }
       }
+      if (storageSide && e.tuple != null) {
+        const owner = e.owner ?? ''
+        const point = POINT_OWNERS.test(owner) && [2, 3].includes(e.tuple) && e.inner.every((k) => k === 'number' || k === 'integer')
+        if (!point && !COMPONENT_OWNERS.has(owner)) {
+          add({ ...e, rule: 'S5', check: 'tuple', current: `[${e.inner.map((k) => k ?? '?').join(', ')}]`, target: 'an object with named members', severity: 'violation', note: 'a tuple whose order is a convention: only a point and a colour\'s components are tuples' })
+        }
+      }
+      if (storageSide && e.name && !['variant', 'item'].includes(e.where)) {
+        const short = camelTokens(e.name).filter((t) => Object.hasOwn(ABBREVIATIONS, t))
+        if (short.length) add({ ...e, rule: 'S6', check: 'abbreviation', current: e.name, target: short.map((t) => `${t} -> ${ABBREVIATIONS[t]}`).join(', '), severity: 'review', note: 'a member name in a file format\'s abbreviation, not the word' })
+        const second = SECOND_WAY.exec(e.name)
+        if (second && e.siblings.includes(second[1])) add({ ...e, rule: 'S7', check: 'secondMember', current: e.name, target: second[1], severity: 'review', note: `\`${e.name}\` beside \`${second[1]}\`: one concept stored in two members` })
+      }
       if (storageSide && e.tickString) add({ ...e, rule: 'S3', check: 'time', current: 'ticks as a decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'section 3.2 and decision 3: one spelling, a JSON integer' })
       if (storageSide && e.twoSpellings) add({ ...e, rule: 'S3', check: 'time', current: 'integer or decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'two spellings of one value; decision 3 keeps only the integer' })
       if (e.defaultNull && storageSide) add({ ...e, rule: 'S3', check: 'null', current: 'default null', target: 'leave the value out', severity: 'violation' })
@@ -904,6 +956,15 @@ export function analyze(model, concepts) {
           for (const w of writeNames) { const we = writes.get(w)[0]; add({ ...we, rule: 'X1', check: 'readWrite', current: w, target: concept, severity: 'review', note }) }
         } else add({ ...e, rule: 'X1', check: 'readWrite', current: readName, target: concept, severity: 'review', note })
       }
+    }
+  }
+
+  // S7 across the storage: a concept's other names while its kept name is stored somewhere.
+  const stored = model.parts.filter((p) => p.side === 'storage' || p.side === 'shared').flatMap((p) => p.entries).filter((e) => e.name && !['variant', 'item'].includes(e.where))
+  const seen = new Set(stored.map((e) => e.name))
+  for (const [kept, ...others] of ONE_CONCEPT) {
+    for (const e of stored.filter((x) => others.includes(x.name))) {
+      add({ ...e, rule: 'S7', check: 'twoNames', current: e.name, target: kept, severity: seen.has(kept) ? 'violation' : 'review', note: seen.has(kept) ? `the same concept is stored as \`${kept}\` elsewhere` : 'a name the office storage inventory unifies' })
     }
   }
 

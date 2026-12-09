@@ -185,6 +185,13 @@ function workspace() {
           lineColor: { kind: 'json', tuple: [{ kind: 'integer' }, { kind: 'integer' }, { kind: 'integer' }] },
           textColor: { kind: 'string' },
           glowColor: { type: 'GlowColor' },
+          crop: { kind: 'json', tuple: [{ kind: 'number' }, { kind: 'number' }, { kind: 'number' }, { kind: 'number' }] },
+          points: { kind: 'json', items: { tuple: [{ kind: 'number' }, { kind: 'number' }] } },
+          underline: { kind: 'boolean' },
+          underlineStyle: { values: ['double', 'wavy'] },
+          firstCol: { kind: 'boolean' },
+          headerRow: { kind: 'boolean' },
+          firstRow: { kind: 'boolean' },
         },
       },
     },
@@ -221,6 +228,15 @@ describe('analyze', () => {
     expect(has('S4', 'abbreviation', 'ctr')).toBe(true)
     expect(has('S3', 'ratio', 'percent')).toBe(true)
     expect(findings.find((f) => f.rule === 'S2' && f.check === 'copy')).toMatchObject({ current: 'Color', target: 'kdm.Color', severity: 'violation' })
+  })
+
+  it('finds the stored forms one way per thing removes: positional tuples, abbreviations, one concept stored two ways', () => {
+    expect(findings.find((f) => f.rule === 'S5' && f.path.endsWith('.crop'))).toMatchObject({ current: '[number, number, number, number]', severity: 'violation' })
+    expect(findings.some((f) => f.rule === 'S5' && f.path.includes('.points'))).toBe(false)
+    expect(findings.find((f) => f.rule === 'S6' && f.current === 'firstCol')).toMatchObject({ target: 'col -> column', severity: 'review' })
+    expect(findings.find((f) => f.rule === 'S7' && f.current === 'underlineStyle')).toMatchObject({ check: 'secondMember', target: 'underline' })
+    expect(findings.find((f) => f.rule === 'S7' && f.current === 'firstRow')).toMatchObject({ check: 'twoNames', target: 'headerRow', severity: 'violation' })
+    expect(findings.some((f) => f.rule === 'S7' && f.current === 'headerRow')).toBe(false)
   })
 
   it('points every colour that is not the shared colour type at kdm.Color', () => {
