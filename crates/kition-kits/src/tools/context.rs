@@ -234,6 +234,30 @@ impl Acts {
         Self { targets, id_type, index, index_reversed, index_numbers, reads, places, independent, parts, targets_name_part, known, properties }
     }
 
+    /// The paths a step gives in the parameters the command's schema marks as files
+    /// (`x-khp-file`, KHP A29, on the parameter, its items or a `oneOf` branch): each parameter's
+    /// name, the path, and the extensions the parameter accepts (empty: any).
+    pub(crate) fn files(&self, params: &Map<String, Value>) -> Vec<(String, String, Vec<String>)> {
+        fn file_of(node: &Value) -> Option<&Value> {
+            node.get("x-khp-file")
+                .or_else(|| node.get("items").and_then(file_of))
+                .or_else(|| node.get("oneOf").and_then(Value::as_array).and_then(|branches| branches.iter().find_map(file_of)))
+        }
+        let mut found = Vec::new();
+        for (name, schema) in &self.properties {
+            let (Some(file), Some(given)) = (file_of(schema), params.get(name)) else { continue };
+            let accept: Vec<String> =
+                file["accept"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|extension| extension.to_ascii_lowercase()).collect();
+            let paths: Vec<&str> = match given {
+                Value::String(path) => vec![path.as_str()],
+                Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            found.extend(paths.into_iter().map(|path| (name.clone(), path.to_owned(), accept.clone())));
+        }
+        found
+    }
+
     pub(crate) fn named_values(&self, params: &Value) -> Vec<(String, String, Option<Vec<String>>)> {
         fn walk(schema: &Value, value: &Value, out: &mut Vec<(String, String, Option<Vec<String>>)>) {
             if !fits_type(schema, value) {
@@ -591,6 +615,28 @@ pub(crate) fn run_part(input: &Value, parts: Option<&[&str]>) -> Result<Option<V
 /// Whether any step gives `on`, or a numeric string a declaration may make an integer.
 pub(crate) fn any_on(steps: &[Value]) -> bool {
     steps.iter().any(|step| step.get("on").is_some() || has_digits(step.get("params")))
+}
+
+/// Whether any step's parameters hold a string that may be a file path (one with a `/` or `\\`,
+/// one that starts with `.` or `~`, or a name with an extension): only then are the commands'
+/// declarations read to check the paths their file parameters are given ([`Acts::files`]).
+pub(crate) fn any_path(steps: &[Value]) -> bool {
+    fn path_like(value: &Value) -> bool {
+        match value {
+            Value::String(text) => {
+                text.contains(['/', '\\'])
+                    || text.starts_with(['.', '~'])
+                    || (!text.contains(char::is_whitespace)
+                        && text.rsplit_once('.').is_some_and(|(stem, extension)| {
+                            !stem.is_empty() && (1..=5).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric())
+                        }))
+            }
+            Value::Array(items) => items.iter().any(path_like),
+            Value::Object(fields) => fields.values().any(path_like),
+            _ => false,
+        }
+    }
+    steps.iter().any(|step| step.get("params").is_some_and(path_like))
 }
 
 /// Whether a step's parameters hold a numeric string at their top level or in a list there: an

@@ -2724,6 +2724,29 @@ fn refuse_export_command(kit: &KitDefinition, steps: &[Value]) -> Result<(), Kit
     Ok(())
 }
 
+/// A run step of the kit's export command whose `path` the workspace refuses (KHP A29): the path
+/// is `not-allowed` before the command is refused for the run, so a path out of the workspace
+/// is answered as such whichever command names it.
+fn refuse_export_path(kits: &KitManager, kit: &KitDefinition, steps: &[Value]) -> Result<(), KitToolError> {
+    let Some(export) = kit.agent.export.as_ref() else { return Ok(()) };
+    for (index, step) in steps.iter().enumerate().filter(|(_, step)| step["command"] == export.command) {
+        if let Some(path) = step["params"]["path"].as_str()
+            && let Err(KitError::NotAllowed(why)) = kits.resolve(path)
+        {
+            return Err(KitToolError::new(
+                ErrorCode::NotAllowed,
+                format!(
+                    "step {index} (`{}`): `path` is `{path}`: {why}. Nothing was run; write files with {} and a `to` inside the workspace.",
+                    export.command,
+                    tool_name(kit, Action::Export)
+                ),
+            )
+            .at(Some(index)));
+        }
+    }
+    Ok(())
+}
+
 /// The agent's steps with every `edit.undo` and `edit.redo` in the agent's undo scope
 /// (`{"scope":"agent"}`, engine contract 2 E14a, KitModel 1.1 M12a), so an agent's undo or
 /// revert takes back only its own steps and never the person's. A scope the step names stays.
@@ -2782,6 +2805,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         .and_then(Value::as_array)
         .filter(|steps| !steps.is_empty())
         .ok_or_else(|| KitToolError::invalid("`steps` must be a non-empty array"))?;
+    refuse_export_path(kits, kit, steps)?;
     refuse_export_command(kit, steps)?;
     let steps = &in_agent_scope(steps);
     let target = context::run_part(input, kit.agent.parts)?;
@@ -2845,9 +2869,13 @@ async fn run_on_headless_draft(
 ) -> KitToolResult {
     let mut view = kits.document(Caller::Agent, kit.id, id).await?;
     let saved = context::save(kits, kit.id, id).await?;
-    let acts =
-        if context::any_on(steps) { context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?) } else { Default::default() };
+    let acts = if context::any_on(steps) || context::any_path(steps) {
+        context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?)
+    } else {
+        Default::default()
+    };
     let planned = context::plan(steps, target, &acts, saved.hooks(), kit.agent.parts)?;
+    refuse_files(kits, &acts, &planned)?;
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, wanted).await;
     let mut done = Vec::new();
     let mut failure = None;
@@ -2878,7 +2906,7 @@ async fn run_on_headless_draft(
                 if !matches!(error.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::Unavailable) {
                     error.code = ErrorCode::COMMAND_FAILED;
                 }
-                failure = Some(error.context(&format!("step {index} (`{}`) failed: ", step.command)).at(Some(index)));
+                failure = Some(step_failed(index, &step.command, error));
                 break;
             }
         }
@@ -3653,6 +3681,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         .and_then(Value::as_array)
         .filter(|steps| !steps.is_empty())
         .ok_or_else(|| KitToolError::invalid("`steps` must be a non-empty array"))?;
+    refuse_export_path(kits, kit, steps)?;
     refuse_export_command(kit, steps)?;
     let steps = &in_agent_scope(steps);
     let save = input.get("save").and_then(Value::as_bool) != Some(false);
@@ -3663,6 +3692,19 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         // An editor that runs each step in an editor state of the agent's own takes the run's
         // call context, planned as headless (C3b); another refuses it, never ignores it.
         refuse_names_in_editor(steps, &path, short(kit))?;
+        if context::any_path(steps) {
+            let given: Vec<context::Planned> = steps
+                .iter()
+                .map(|step| context::Planned {
+                    command: step["command"].as_str().unwrap_or_default().to_owned(),
+                    params: step["params"].as_object().cloned().unwrap_or_default(),
+                    set: None,
+                    go: None,
+                    name: None,
+                })
+                .collect();
+            refuse_files(kits, &live_acts(kits, &document).await?, &given)?;
+        }
         let steps = if document.can("context") {
             &live_steps(kits, kit, &document, steps, target.as_ref()).await?
         } else {
@@ -3725,12 +3767,13 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     let was_dirty = view.dirty;
     // The kit's selection and current part before the call, put back after it.
     let saved = context::save(kits, view.kit_id, &view.document_id).await?;
-    let acts = if context::any_on(steps) {
+    let acts = if context::any_on(steps) || context::any_path(steps) {
         context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?)
     } else {
         Default::default()
     };
     let planned = context::plan(steps, target.as_ref(), &acts, saved.hooks(), kit.agent.parts)?;
+    refuse_files(kits, &acts, &planned)?;
     // What the receipt compares against: the version and the diagnostics before the first step.
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await;
     let mut done = Vec::new();
@@ -3761,7 +3804,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 if !matches!(failure.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::Unavailable) {
                     failure.code = ErrorCode::COMMAND_FAILED;
                 }
-                let failure = failure.context(&format!("step {index} (`{}`) failed: ", step.command)).at(Some(index));
+                let failure = step_failed(index, &step.command, failure);
                 return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
             }
         }
@@ -3828,6 +3871,41 @@ fn closed_run(path: &str, completed: Vec<Value>, planned: usize, draft: bool) ->
         output["notRun"] = json!(remaining);
     }
     KitToolOutput::new(format!("Closed `{path}`; {remaining} remaining commands were not run."), output)
+}
+
+/// Refuses a run whose step gives a file parameter (`x-khp-file`, KHP A29) a path that leaves the
+/// workspace (`..`, an absolute path elsewhere, a symbolic link out), has a hidden segment, or has
+/// an extension the parameter does not accept: `not-allowed` at the step, before anything runs,
+/// the same whether the file exists or not.
+fn refuse_files(
+    kits: &KitManager,
+    acts: &std::collections::HashMap<String, context::Acts>,
+    planned: &[context::Planned],
+) -> Result<(), KitToolError> {
+    for (index, step) in planned.iter().enumerate() {
+        let Some(declared) = acts.get(&step.command) else { continue };
+        for (name, path, accept) in declared.files(&step.params) {
+            let refused = |why: String| {
+                KitToolError::new(ErrorCode::NotAllowed, format!("step {index} (`{}`): `{name}` is `{path}`: {why}. Nothing was run.", step.command))
+                    .at(Some(index))
+            };
+            match kits.resolve(&path) {
+                Ok(_) => {}
+                Err(KitError::NotAllowed(why)) => {
+                    return Err(refused(format!(
+                        "{why}; give a path inside the workspace, relative to it, not through `..`, a symbolic link or a hidden folder"
+                    )));
+                }
+                Err(error) => return Err(KitToolError::invalid(format!("step {index} (`{}`): `{name}`: {error}", step.command)).at(Some(index))),
+            }
+            let extension = path.rsplit('/').next().and_then(|file| file.rsplit_once('.')).map(|(_, extension)| extension.to_ascii_lowercase());
+            if !accept.is_empty() && !extension.as_ref().is_some_and(|extension| accept.contains(extension)) {
+                let taken: Vec<String> = accept.iter().map(|extension| format!(".{extension}")).collect();
+                return Err(refused(format!("it takes {} files", taken.join(", "))));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A run that names its steps (`as`) on a document open in its editor: the editor runs every step
@@ -4083,6 +4161,29 @@ fn lean_params(params: &Value) -> Value {
     schema
 }
 
+/// A kit's refusal of step `index` (`command`) as one statement: `step 2 (`x`) failed: …`, or
+/// for a refusal of its parameters `step 2 (`x`) has invalid parameters: …` without the prefixes
+/// each layer adds (the protocol's `invalid command parameters: `, the engine's `invalid parameters
+/// for `x`: `), ending in a full stop so what the run did next reads as its own sentence.
+fn step_failed(index: usize, command: &str, mut failure: KitToolError) -> KitToolError {
+    let own = format!("invalid parameters for `{command}`: ");
+    let mut message = failure.message.trim();
+    let mut parameters = false;
+    for prefix in ["invalid command parameters: ", own.as_str(), "invalid: "] {
+        if let Some(rest) = message.strip_prefix(prefix) {
+            message = rest.trim_start();
+            parameters = true;
+        }
+    }
+    let stop = if message.ends_with(['.', '!', '?']) { "" } else { "." };
+    failure.message = if parameters {
+        format!("step {index} (`{command}`) has invalid parameters: {message}{stop}")
+    } else {
+        format!("step {index} (`{command}`) failed: {message}{stop}")
+    };
+    failure.at(Some(index))
+}
+
 /// The document's version before a named step (`as`) runs, for the objects it creates when its
 /// result names none ([`named_created`]); `None` for a step without a name.
 async fn named_version(kits: &KitManager, kit_id: &str, document_id: &str, step: &context::Planned) -> Option<String> {
@@ -4198,6 +4299,74 @@ fn lean_completed(answer: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step's parameter error is one statement that keeps the step, the command, the parameter,
+    /// the value and what it takes, without the prefix each layer adds.
+    #[test]
+    fn a_steps_parameter_error_is_said_once() {
+        let failed = |message: &str| step_failed(1, "text.set", KitToolError::new(ErrorCode::COMMAND_FAILED, message));
+        let doubled = failed(
+            "invalid command parameters: invalid parameters for `text.set`: `id` is \"shape:nope\": a shape id is a number, as slide.inspect lists it",
+        );
+        assert_eq!(
+            doubled.message,
+            "step 1 (`text.set`) has invalid parameters: `id` is \"shape:nope\": a shape id is a number, as slide.inspect lists it."
+        );
+        assert_eq!((doubled.code, doubled.index), (ErrorCode::COMMAND_FAILED, Some(1)));
+        let bare = failed("invalid command parameters: invalid parameters for `text.set`: invalid: give `text`");
+        assert_eq!(bare.message, "step 1 (`text.set`) has invalid parameters: give `text`.");
+        assert_eq!(failed("nothing to undo.").message, "step 1 (`text.set`) failed: nothing to undo.");
+    }
+
+    /// A path a step gives a file parameter (`x-khp-file`) is checked before anything runs
+    /// (KHP A29): out of the workspace, through `..`, through a symbolic link out or with a hidden
+    /// segment, and with an extension the parameter does not take, it is `not-allowed` at the step,
+    /// whether the file exists or not.
+    #[test]
+    fn a_file_parameter_outside_the_workspace_is_not_allowed() {
+        let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let workspace = root.path().join("work");
+        let outside = root.path().join("outside");
+        for dir in [workspace.join("pics"), workspace.join(".hidden"), outside.clone()] {
+            std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::write(outside.join("o.png"), b"x").unwrap_or_else(|error| panic!("{error}"));
+        std::os::unix::fs::symlink(&outside, workspace.join("link")).unwrap_or_else(|error| panic!("{error}"));
+        let workspace = std::fs::canonicalize(&workspace).unwrap_or_else(|error| panic!("{error}"));
+        let kits = KitManager::new(Some(workspace.clone()), Vec::new());
+        let acts = std::collections::HashMap::from([(
+            "image.insert".to_owned(),
+            context::Acts::of(
+                &json!({ "properties": { "path": { "type": "string", "x-khp-file": { "access": "read", "accept": ["png", "jpg"] } }, "id": { "type": "string" } } }),
+            ),
+        )]);
+        let step = |path: &str| context::Planned {
+            command: "image.insert".into(),
+            params: Map::from_iter([("path".to_owned(), json!(path)), ("id".to_owned(), json!("../not-a-file"))]),
+            set: None,
+            go: None,
+            name: None,
+        };
+        let fine = step("text.append");
+        let checked = |path: &str| refuse_files(&kits, &acts, &[context::Planned { command: "other".into(), ..fine.clone() }, step(path)]);
+        for allowed in ["pics/a.png", "pics/new.PNG", workspace.join("pics/b.jpg").to_str().unwrap_or_default()] {
+            assert!(checked(allowed).is_ok(), "{allowed}");
+        }
+        let outside_file = outside.join("o.png");
+        for refused in [
+            "../outside/o.png",
+            "../outside/missing.png",
+            outside_file.to_str().unwrap_or_default(),
+            "link/o.png",
+            "link/missing.png",
+            ".hidden/a.png",
+            "pics/a.gif",
+        ] {
+            let error = checked(refused).err().unwrap_or_else(|| panic!("{refused} is refused"));
+            assert_eq!((error.code, error.index), (ErrorCode::NotAllowed, Some(1)), "{refused}: {}", error.message);
+            assert!(error.message.contains("step 1 (`image.insert`): `path`"), "{}", error.message);
+        }
+    }
 
     fn kit(id: &str) -> &'static KitDefinition {
         crate::definitions::fixture_kit(id)
@@ -4343,6 +4512,11 @@ mod tests {
         };
         assert!(error.message.contains("motion_export"), "{}", error.message);
         assert!(refuse_export_command(motion, &[json!({ "command": "layer.newText" })]).is_ok());
+        let kits = KitManager::new(Some(std::env::temp_dir()), Vec::new());
+        let outside = [json!({ "command": "text.append" }), json!({ "command": "file.export", "params": { "path": "../outside.mp4" } })];
+        let refused = refuse_export_path(&kits, motion, &outside).err().unwrap_or_else(|| panic!("a path out of the workspace is refused"));
+        assert_eq!((refused.code, refused.index), (ErrorCode::NotAllowed, Some(1)), "{}", refused.message);
+        assert!(refuse_export_path(&kits, motion, &steps).is_ok(), "no path: refused as the export command");
     }
 
     #[test]
