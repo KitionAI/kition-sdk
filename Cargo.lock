@@ -1053,6 +1053,7 @@ dependencies = [
  "kition-kdm",
  "kition-kit-host",
  "kition-kit-process-protocol",
+ "kition-office-core",
  "rand",
  "serde",
  "serde_json",

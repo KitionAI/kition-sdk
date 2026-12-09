@@ -1,0 +1,566 @@
+//! The shared values a command's parameters hold (a colour, a fill, a stroke, a frame, geometry,
+//! effects, the text of a shape, a chart), typed for the agent from their one definition: the
+//! shared types of `kition_office_core::stored` and the KDM (`kdm.Color`), as
+//! `schemas/shared-types.json` publishes them (KitModel M31, KitDrawing section 10). A kit whose
+//! command schema leaves such a parameter untyped (`fill: {}`, a `text` with only a description,
+//! chart members `{}`) has it answered by `<prefix>_commands` as a reference to the type
+//! (`{"$ref": "#/types/office.Fill"}`), and the answer lists each type it references once, under
+//! `types`: in full as JSON Schema with `detail`, else its description and one canonical example.
+//! A parameter is typed by its name as the KitDrawing set names its members (`fill`, `stroke`,
+//! `frame`, `geometry`, `effects`, `text`, `chart`, `color`, ...), or by `x-khp-type` where a kit
+//! names the type itself; a parameter the kit types already is left as it is.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+use serde_json::{Map, Value, json};
+
+/// Where an answer's references point: its `types` member.
+const AT: &str = "#/types/";
+
+/// Every shared type's definition, in the description language, by name.
+static DEFINITIONS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+    let document = kition_kdm::conformance::shared_types_document(kition_office_core::stored::shared_type_definitions());
+    serde_json::from_str::<Value>(&document).ok().and_then(|document| document["types"].as_object().cloned()).unwrap_or_default()
+});
+
+/// One canonical example of each type a command parameter is typed as: the one way to write it.
+const EXAMPLES: &[(&str, &str)] = &[
+    ("kdm.Color", r##"{"rgb": "#1E3A8A"}"##),
+    ("office.Fill", r##"{"color": {"rgb": "#FFFFFF"}}"##),
+    ("office.Line", r##"{"color": {"rgb": "#E2DED5"}, "width": 1}"##),
+    ("office.Xfrm", r#"{"x": 48, "y": 150, "width": 276, "height": 120}"#),
+    ("office.Geom", r#"{"preset": "roundRect"}"#),
+    ("office.Effects", r##"{"shadow": {"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}}"##),
+    ("office.Shadow", r##"{"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}"##),
+    ("office.Glow", r##"{"color": {"rgb": "#FFD700"}, "size": 8}"##),
+    (
+        "office.TextBody",
+        r##"{"verticalAlign": "center", "insets": [12, 12, 12, 12], "paragraphs": [{"align": "left", "runs": [{"text": "ARR", "fontSize": 15, "bold": true, "color": {"rgb": "#6B6B6B"}}]}]}"##,
+    ),
+    ("office.Paragraph", r##"{"align": "center", "runs": [{"text": "Hello", "color": {"rgb": "#1E3A8A"}}]}"##),
+    ("office.Paragraph.Run", r##"{"text": "Hello", "fontSize": 18, "bold": true, "color": {"rgb": "#1E3A8A"}}"##),
+    ("office.TextBody.Autofit", r#"{"kind": "shrink"}"#),
+    (
+        "office.Chart",
+        r#"{"kind": "column", "title": "Sales", "categories": ["Q1", "Q2"], "series": [{"name": "East", "values": [10, 30], "color": {"theme": "accent1"}}], "legend": "bottom"}"#,
+    ),
+    ("office.Chart.Series", r##"{"name": "East", "values": [10, 30], "color": {"rgb": "#1E3A8A"}}"##),
+];
+
+/// The type a parameter of this name holds, as the KitDrawing set and the shared types name
+/// their members.
+fn named_type(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "fill" | "markerFill" => "office.Fill",
+        "stroke" | "markerStroke" => "office.Line",
+        "color" | "fg" | "bg" | "underlineColor" => "kdm.Color",
+        "frame" => "office.Xfrm",
+        "geometry" => "office.Geom",
+        "effects" => "office.Effects",
+        "shadow" | "innerShadow" => "office.Shadow",
+        "glow" => "office.Glow",
+        "text" => "office.TextBody",
+        "paragraphs" => "office.Paragraph",
+        "runs" => "office.Paragraph.Run",
+        "autofit" => "office.TextBody.Autofit",
+        "chart" => "office.Chart",
+        "gradient" => "office.Gradient",
+        "pattern" => "office.Fill.Pattern",
+        "series" => "office.Chart.Series",
+        _ => return None,
+    })
+}
+
+/// A definition's own members: its `members`, every variant's, and those of the type it extends.
+fn members_of(name: &str) -> Map<String, Value> {
+    fn add(def: &Value, out: &mut Map<String, Value>, depth: usize) {
+        if depth > 8 {
+            return;
+        }
+        for (key, member) in def["members"].as_object().into_iter().flatten().filter(|(key, _)| *key != "*") {
+            out.entry(key.clone()).or_insert_with(|| member.clone());
+        }
+        for variant in def["variants"].as_object().into_iter().flatten().map(|(_, variant)| variant) {
+            add(variant, out, depth + 1);
+        }
+        if let Some(parent) = def["type"].as_str().and_then(|name| DEFINITIONS.get(name)) {
+            add(parent, out, depth + 1);
+        }
+    }
+    let mut out = Map::new();
+    if let Some(def) = DEFINITIONS.get(name) {
+        add(def, &mut out, 0);
+    }
+    out
+}
+
+/// A reference to the type `name`.
+fn reference(name: &str) -> Value {
+    json!({ "$ref": format!("{AT}{name}") })
+}
+
+/// A definition of the description language as JSON Schema; other types are referenced.
+pub(crate) fn json_schema(def: &Value) -> Value {
+    let Some(given) = def.as_object() else { return json!({}) };
+    let mut out = Map::new();
+    let extends = given.get("type").and_then(Value::as_str);
+    let structured = given.contains_key("members") || given.contains_key("variants") || given.contains_key("oneOf");
+    if let Some(name) = extends.filter(|_| !structured) {
+        out = reference(name).as_object().cloned().unwrap_or_default();
+    }
+    if let Some(kind @ ("string" | "number" | "integer" | "boolean")) = given.get("kind").and_then(Value::as_str) {
+        out.insert("type".into(), json!(kind));
+    }
+    if let Some(values) = given.get("values") {
+        out.insert("type".into(), json!("string"));
+        out.insert("enum".into(), values.clone());
+    }
+    if let Some(constant) = given.get("const") {
+        out.insert("const".into(), constant.clone());
+    }
+    if given.get("format").and_then(Value::as_str) == Some("rgb") {
+        out.insert("type".into(), json!("string"));
+        out.insert("pattern".into(), json!("^#[0-9A-Fa-f]{6}$"));
+    }
+    if let Some(items) = given.get("items") {
+        out.insert("type".into(), json!("array"));
+        out.insert("items".into(), json_schema(items));
+    }
+    if let Some(tuple) = given.get("tuple").and_then(Value::as_array) {
+        out.insert("type".into(), json!("array"));
+        out.insert("prefixItems".into(), Value::Array(tuple.iter().map(json_schema).collect()));
+        out.insert("minItems".into(), json!(tuple.len()));
+        out.insert("maxItems".into(), json!(tuple.len()));
+    }
+    for key in ["minimum", "maximum", "default"] {
+        if let Some(value) = given.get(key) {
+            out.insert(key.into(), value.clone());
+        }
+    }
+    if let Some(branches) = given.get("oneOf").and_then(Value::as_array) {
+        out.insert("anyOf".into(), Value::Array(branches.iter().map(json_schema).collect()));
+    }
+    let object = |members: Option<&Map<String, Value>>, out: &mut Map<String, Value>, required_too: bool| {
+        out.insert("type".into(), json!("object"));
+        let properties = out.entry("properties").or_insert_with(|| json!({}));
+        let mut required = Vec::new();
+        for (key, member) in members.into_iter().flatten() {
+            if key == "*" {
+                continue;
+            }
+            properties[key] = json_schema(member);
+            if required_too && member.get("optional") != Some(&Value::Bool(true)) && member.get("default").is_none() {
+                required.push(json!(key));
+            }
+        }
+        if let Some(any) = members.and_then(|members| members.get("*")) {
+            out.insert("additionalProperties".into(), json_schema(any));
+        }
+        if !required.is_empty() {
+            out.insert("required".into(), Value::Array(required));
+        }
+    };
+    if let Some(members) = given.get("members").and_then(Value::as_object) {
+        object(Some(members), &mut out, true);
+    }
+    if let Some(variants) = given.get("variants").and_then(Value::as_object) {
+        match given.get("tag").and_then(Value::as_str) {
+            // Told apart by a member's word (`kind`): the words, and every variant's members.
+            Some(tag) => {
+                object(None, &mut out, false);
+                let words: Vec<&String> = variants.keys().filter(|word| *word != "*").collect();
+                out["properties"][tag] = json!({ "type": "string", "enum": words });
+                for variant in variants.values() {
+                    for (key, member) in variant["members"].as_object().into_iter().flatten() {
+                        if out["properties"].get(key).is_none() {
+                            out["properties"][key] = json_schema(member);
+                        }
+                    }
+                }
+            }
+            // Told apart by the one member each has.
+            None => {
+                let branches: Vec<Value> = variants
+                    .iter()
+                    .map(|(word, variant)| {
+                        if word == "*" {
+                            return json!({ "type": "object" });
+                        }
+                        let mut branch = Map::new();
+                        object(variant["members"].as_object(), &mut branch, true);
+                        Value::Object(branch)
+                    })
+                    .collect();
+                out.insert("anyOf".into(), Value::Array(branches));
+                out.entry("type").or_insert_with(|| json!("object"));
+            }
+        }
+    }
+    if let Some(parent) = extends.filter(|_| structured) {
+        let own = Value::Object(std::mem::take(&mut out));
+        out.insert("allOf".into(), json!([reference(parent), own]));
+    }
+    let mut description = given.get("description").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if let Some(unit) = given.get("unit").and_then(Value::as_str) {
+        let unit = match unit {
+            "pt" => "points",
+            "deg" => "degrees",
+            "ratio" => "a fraction",
+            other => other,
+        };
+        description = if description.is_empty() { format!("In {unit}.") } else { format!("{description} In {unit}.") };
+    }
+    if !description.is_empty() {
+        out.insert("description".into(), json!(description));
+    }
+    Value::Object(out)
+}
+
+/// The type `name` as JSON Schema, with its canonical example when it has one.
+pub(crate) fn type_schema(name: &str) -> Option<Value> {
+    let mut schema = json_schema(DEFINITIONS.get(name)?);
+    if let Some(example) = example(name) {
+        schema["examples"] = json!([example]);
+    }
+    Some(schema)
+}
+
+/// The canonical example of `name`.
+pub(crate) fn example(name: &str) -> Option<Value> {
+    EXAMPLES.iter().find(|(named, _)| *named == name).and_then(|(_, text)| serde_json::from_str(text).ok())
+}
+
+/// The type names a schema references (`$ref` into `types`).
+fn referenced(schema: &Value, out: &mut BTreeSet<String>) {
+    match schema {
+        Value::Object(fields) => {
+            if let Some(name) = fields.get("$ref").and_then(Value::as_str).and_then(|text| text.strip_prefix(AT)) {
+                out.insert(name.to_owned());
+            }
+            fields.values().for_each(|value| referenced(value, out));
+        }
+        Value::Array(items) => items.iter().for_each(|item| referenced(item, out)),
+        _ => {}
+    }
+}
+
+/// `names` and every type they reference, each as JSON Schema with its example: an answer's
+/// `types` with `detail`.
+pub(crate) fn closure(names: &BTreeSet<String>) -> Map<String, Value> {
+    let mut done: BTreeMap<String, Value> = BTreeMap::new();
+    let mut next: Vec<String> = names.iter().cloned().collect();
+    while let Some(name) = next.pop() {
+        if done.contains_key(&name) {
+            continue;
+        }
+        let Some(schema) = type_schema(&name) else { continue };
+        let mut more = BTreeSet::new();
+        referenced(&schema, &mut more);
+        next.extend(more.into_iter().filter(|name| !done.contains_key(name)));
+        done.insert(name, schema);
+    }
+    done.into_iter().collect()
+}
+
+/// `names` as a one-line listing: each type's description and example: an answer's `types`
+/// without `detail`.
+pub(crate) fn brief(names: &BTreeSet<String>) -> Map<String, Value> {
+    names
+        .iter()
+        .filter_map(|name| {
+            let def = DEFINITIONS.get(name)?;
+            let mut entry = json!({ "description": def["description"].as_str().unwrap_or_default() });
+            if let Some(example) = example(name) {
+                entry["example"] = example;
+            }
+            // A type that is a word (`office.Chart.Kind`): its words.
+            let words = def.get("values").or_else(|| def["oneOf"].as_array()?.iter().find_map(|branch| branch.get("values")));
+            if let Some(words) = words {
+                entry["words"] = words.clone();
+            }
+            Some((name.clone(), entry))
+        })
+        .collect()
+}
+
+/// Whether a schema says nothing of its value's type: `{}`, or one with only a description.
+fn untyped(schema: &Value) -> bool {
+    schema.as_object().is_some_and(|schema| {
+        !["type", "$ref", "enum", "const", "oneOf", "anyOf", "allOf", "properties", "items"].iter().any(|key| schema.contains_key(*key))
+    })
+}
+
+/// A description without a clause it repeats: `a (left out: none); left out: none` is `a (left
+/// out: none)`.
+pub(crate) fn without_repeats(text: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for clause in text.split("; ") {
+        let bare = clause.trim().trim_matches(|c: char| c == '(' || c == ')' || c == '.').trim();
+        if bare.is_empty() || kept.iter().any(|earlier| earlier.contains(bare)) {
+            continue;
+        }
+        kept.push(clause);
+    }
+    kept.join("; ")
+}
+
+/// A parameter schema with its shared values typed: an untyped parameter of a known type becomes a
+/// reference to it (`text` either a string or the text object), and an object whose members are
+/// untyped takes the type's members for them; descriptions lose the clauses they repeat. Answers
+/// the type names it referenced.
+pub(crate) fn typed(params: &Value) -> (Value, BTreeSet<String>) {
+    let mut schema = params.clone();
+    let mut used = BTreeSet::new();
+    walk(&mut schema);
+    clean_descriptions(&mut schema);
+    referenced(&schema, &mut used);
+    (schema, used)
+}
+
+/// Types each property of an object schema that names a shared value, and looks inside the
+/// others (their members, their items, their branches).
+fn walk(schema: &mut Value) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        for (name, property) in properties.iter_mut() {
+            let ty = property.get("x-khp-type").and_then(Value::as_str).map(str::to_owned).or_else(|| named_type(name).map(str::to_owned));
+            match ty.filter(|ty| DEFINITIONS.contains_key(ty)) {
+                Some(ty) => type_property(property, name, Some(&ty)),
+                None => walk(property),
+            }
+        }
+    }
+    if let Some(items) = schema.get_mut("items") {
+        walk(items);
+    }
+    for key in ["anyOf", "oneOf"] {
+        for branch in schema.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten() {
+            walk(branch);
+        }
+    }
+}
+
+/// [`typed`] for one property, of the type `ty` when known.
+fn type_property(property: &mut Value, name: &str, ty: Option<&str>) {
+    let Some(ty) = ty.filter(|ty| DEFINITIONS.contains_key(*ty)) else { return };
+    let description = property.get("description").cloned();
+    if untyped(property) {
+        let typed = if name == "text" {
+            json!({ "anyOf": [{ "type": "string", "description": "Plain text, one paragraph per line." }, reference(ty)] })
+        } else if matches!(ty, "office.Paragraph" | "office.Paragraph.Run" | "office.Chart.Series") {
+            json!({ "type": "array", "items": reference(ty) })
+        } else {
+            reference(ty)
+        };
+        *property = typed;
+        if let Some(description) = description {
+            property["description"] = description;
+        }
+        return;
+    }
+    // A list of the type's values (`paragraphs`, `series`): its items.
+    if let Some(items) = property.get_mut("items") {
+        if untyped(items) {
+            *items = reference(ty);
+        } else {
+            type_members(items, ty);
+        }
+        return;
+    }
+    type_members(property, ty);
+}
+
+/// The untyped members of an object schema typed from the members of `ty`.
+fn type_members(object: &mut Value, ty: &str) {
+    let members = members_of(ty);
+    let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) else { return };
+    for (key, property) in properties.iter_mut() {
+        let Some(member) = members.get(key) else {
+            match named_type(key) {
+                Some(ty) => type_property(property, key, Some(ty)),
+                None => walk(property),
+            }
+            continue;
+        };
+        if untyped(property) {
+            let description = property.get("description").cloned();
+            *property = json_schema(member);
+            if let Some(description) = description {
+                property["description"] = description;
+            }
+        } else {
+            let inner = member["type"].as_str().or_else(|| member["items"]["type"].as_str()).map(str::to_owned);
+            match inner.as_deref().or(named_type(key)) {
+                Some(ty) => type_property(property, key, Some(ty)),
+                None => walk(property),
+            }
+        }
+    }
+}
+
+fn clean_descriptions(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            if let Some(Value::String(text)) = fields.get_mut("description") {
+                *text = without_repeats(text);
+            }
+            fields.values_mut().for_each(clean_descriptions);
+        }
+        Value::Array(items) => items.iter_mut().for_each(clean_descriptions),
+        _ => {}
+    }
+}
+
+/// The described name `name` as a shared value type: the type itself (`office.Fill`), its last
+/// segment (`Fill`, `Run`, `Color`), or a member name the KitDrawing set gives it (`runs`,
+/// `fill`): the type's name and its JSON Schema with what it references. `None` for another name.
+pub(crate) fn describe(name: &str) -> Option<(String, Value)> {
+    let found = if DEFINITIONS.contains_key(name) {
+        Some(name.to_owned())
+    } else if let Some(ty) = named_type(&name.to_ascii_lowercase()) {
+        Some(ty.to_owned())
+    } else {
+        let lower = name.to_ascii_lowercase();
+        let matching: Vec<&String> =
+            DEFINITIONS.keys().filter(|key| key.rsplit('.').next().is_some_and(|last| last.to_ascii_lowercase() == lower)).collect();
+        match matching.as_slice() {
+            [one] => Some((*one).clone()),
+            _ => DEFINITIONS
+                .keys()
+                .find(|key| key.to_ascii_lowercase() == format!("office.{lower}") || key.to_ascii_lowercase() == format!("kdm.{lower}"))
+                .cloned(),
+        }
+    }?;
+    let types = closure(&BTreeSet::from([found.clone()]));
+    Some((found.clone(), json!({ "type": found, "schema": types.get(&found).cloned().unwrap_or_default(), "types": types })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The drawing parameters of a kit's command as its notation leaves them: `{}` and objects with
+    /// untyped members.
+    fn drawing_insert() -> Value {
+        json!({ "type": "object", "properties": {
+            "fill": {}, "stroke": {}, "warp": {},
+            "text": { "description": "string | {paragraphs, verticalAlign?} (the text object drawing.describe reads); the text object drawing.describe reads" },
+            "effects": { "type": "object", "description": "{shadow?, glow?} (as drawing.describe reads them); as drawing.describe reads them", "properties": { "shadow": {}, "glow": {} } },
+            "geometry": { "type": "object", "properties": { "preset": { "type": "string" }, "adjust": {} } },
+            "frame": { "type": "object", "properties": { "x": { "type": "number" } } },
+            "chart": { "type": "object", "description": "{kind?, legend?}; left out: none; left out: none", "properties": {
+                "kind": {}, "legend": {}, "dataLabels": {}, "title": { "type": "string" },
+                "series": { "type": "array", "items": { "type": "object", "properties": { "color": {}, "name": { "type": "string" }, "values": {} } } }
+            } },
+            "kind": { "type": "string", "enum": ["shape", "textBox", "chart"] }
+        } })
+    }
+
+    /// Every untyped parameter a shared type is known for is typed from its one definition, with
+    /// its enum words; what the kit typed stays; the types are listed once, each with an example
+    /// that its own schema accepts.
+    #[test]
+    fn shared_values_are_typed_from_their_one_definition() {
+        let (schema, used) = typed(&drawing_insert());
+        let properties = &schema["properties"];
+        assert_eq!(properties["fill"], json!({ "$ref": "#/types/office.Fill" }));
+        assert_eq!(properties["stroke"], json!({ "$ref": "#/types/office.Line" }));
+        assert_eq!(properties["text"]["anyOf"][1], json!({ "$ref": "#/types/office.TextBody" }));
+        assert_eq!(properties["text"]["description"], "string | {paragraphs, verticalAlign?} (the text object drawing.describe reads)");
+        assert_eq!(properties["effects"]["description"], "{shadow?, glow?} (as drawing.describe reads them)");
+        assert_eq!(properties["chart"]["description"], "{kind?, legend?}; left out: none");
+        assert_eq!(properties["effects"]["properties"]["shadow"]["$ref"], "#/types/office.Shadow");
+        assert!(properties["geometry"]["properties"]["adjust"]["additionalProperties"]["type"] == "number", "{}", properties["geometry"]);
+        assert_eq!(properties["frame"], json!({ "type": "object", "properties": { "x": { "type": "number" } } }), "a typed parameter stays");
+        let chart = &properties["chart"]["properties"];
+        assert_eq!(chart["kind"]["$ref"], "#/types/office.Chart.Kind", "{}", chart["kind"]);
+        assert_eq!(chart["legend"]["enum"], json!(["top", "bottom", "left", "right", "topRight"]));
+        assert_eq!(chart["dataLabels"]["type"], "boolean");
+        assert_eq!(chart["series"]["items"]["properties"]["color"]["$ref"], "#/types/kdm.Color");
+        assert_eq!(properties["warp"], json!({}), "a name of no shared type stays as the kit gives it");
+        for name in ["office.Fill", "office.Line", "office.TextBody", "office.Shadow", "kdm.Color"] {
+            assert!(used.contains(name), "{name}: {used:?}");
+        }
+
+        let types = closure(&used);
+        let text = types["office.TextBody"].to_string();
+        assert!(text.contains("\"verticalAlign\"") && text.contains("\"justified\""), "the vertical alignment words: {text}");
+        assert!(types.contains_key("office.Paragraph.Run") && types.contains_key("office.RunProps"), "{:?}", types.keys().collect::<Vec<_>>());
+        assert_eq!(types["kdm.Color"]["examples"], json!([{ "rgb": "#1E3A8A" }]));
+        assert!(types["office.Chart.Kind"].to_string().contains("\"stackedColumn\""), "the chart kinds: {}", types["office.Chart.Kind"]);
+        // Every example is valid against its type, and a colour string is not.
+        let root = json!({ "types": closure(&EXAMPLES.iter().map(|(name, _)| (*name).to_owned()).collect()) });
+        for (name, _) in EXAMPLES {
+            let mut document = root.clone();
+            document["$ref"] = json!(format!("#/types/{name}"));
+            let validator = jsonschema::validator_for(&document).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let example = example(name).unwrap_or_else(|| panic!("{name}"));
+            assert!(validator.is_valid(&example), "{name}: {example} against {}", root["types"][name]);
+        }
+        let mut color = root.clone();
+        color["$ref"] = json!("#/types/office.Fill");
+        let validator = jsonschema::validator_for(&color).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!validator.is_valid(&json!("#1E3A8A")) && !validator.is_valid(&json!({ "color": "#1E3A8A" })), "one way to write a colour");
+        assert!(brief(&used)["office.Fill"]["example"].is_object());
+        let kinds = brief(&BTreeSet::from(["office.Chart.Kind".to_owned()]));
+        assert!(kinds["office.Chart.Kind"]["words"].to_string().contains("stackedColumn"), "{kinds:?}");
+    }
+
+    /// The untyped schemas (`{}`, or one with only a description) at the parameters a shared type
+    /// is known for, by `command.path`, anywhere in a parameter schema.
+    fn untyped_shared(command: &str, schema: &Value, path: &str, out: &mut Vec<String>) {
+        for (name, property) in schema["properties"].as_object().into_iter().flatten() {
+            let at = format!("{path}{name}");
+            if named_type(name).is_some() && untyped(property) {
+                out.push(format!("{command}.{at}"));
+            }
+            untyped_shared(command, property, &format!("{at}."), out);
+            untyped_shared(command, &property["items"], &format!("{at}[]."), out);
+            for branch in property["anyOf"].as_array().into_iter().flatten() {
+                untyped_shared(command, branch, &format!("{at}|"), out);
+            }
+        }
+    }
+
+    /// Every command of the Slide kit's catalogue (`tests/fixtures/catalogues/slide.json`, its
+    /// parameters as the kit declares them) has every parameter that holds a shared value typed
+    /// once the commands tool lists it: no `fill: {}`, `stroke: {}` or `text` with only a
+    /// description is left.
+    #[test]
+    fn no_shared_value_of_the_slide_catalogue_is_left_untyped() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let commands = catalogue["commands"].as_array().cloned().unwrap_or_default();
+        assert!(commands.len() > 200, "the catalogue: {} commands", commands.len());
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        for command in &commands {
+            let id = command["id"].as_str().unwrap_or_default();
+            untyped_shared(id, &command["params"], "", &mut before);
+            let (typed, used) = typed(&command["params"]);
+            untyped_shared(id, &typed, "", &mut after);
+            for name in &used {
+                assert!(type_schema(name).is_some(), "{id} references `{name}`, which has no definition");
+            }
+        }
+        assert!(before.iter().any(|at| at == "drawing.insert.fill"), "the kit leaves them untyped: {before:?}");
+        assert!(after.is_empty(), "shared values left untyped: {after:?}");
+    }
+
+    #[test]
+    fn a_described_name_of_a_shared_value_answers_its_type() {
+        for (name, ty) in [
+            ("Run", "office.Paragraph.Run"),
+            ("runs", "office.Paragraph.Run"),
+            ("Fill", "office.Fill"),
+            ("Color", "kdm.Color"),
+            ("Stroke", "office.Line"),
+            ("Frame", "office.Xfrm"),
+            ("office.Chart", "office.Chart"),
+        ] {
+            let (found, answer) = describe(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(found, ty, "{name}");
+            assert!(answer["types"].get(ty).is_some(), "{name}");
+        }
+        assert!(describe("Slide").is_none());
+    }
+}

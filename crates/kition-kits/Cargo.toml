@@ -15,6 +15,8 @@ workspace = true
 kition-kdm = { path = "../kition-kdm" }
 kition-kit-host = { path = "../kition-kit-host" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio"] }
+# The shared value types (`stored::shared_type_definitions`), which command parameters are typed as.
+kition-office-core = { path = "../kition-office-core" }
 
 base64 = "0.22"
 hex = "0.4"

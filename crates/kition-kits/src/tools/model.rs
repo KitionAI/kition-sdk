@@ -714,12 +714,33 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
             let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
             let names: Vec<&str> = wanted.split(',').map(str::trim).filter(|n| !n.is_empty()).collect();
             let known: Vec<&String> = ordered_types(&described).into_iter().map(|(name, _)| name).collect();
+            // A name that is no object type but a shared value (`Run`, `Fill`, `Color`, `runs`):
+            // that value's type, as the commands' parameters reference it.
+            let mut values = Map::new();
+            let names: Vec<&str> = names
+                .into_iter()
+                .filter(|name| {
+                    if known.iter().any(|known| known == name) {
+                        return true;
+                    }
+                    match super::shared::describe(name) {
+                        Some((_, value)) => {
+                            values.insert((*name).to_owned(), value);
+                            false
+                        }
+                        None => true,
+                    }
+                })
+                .collect();
+            if !values.is_empty() {
+                output["values"] = Value::Object(values);
+            }
             if let Some(unknown) = names.iter().find(|name| !known.iter().any(|known| known == *name)) {
                 let known: Vec<&str> = known.iter().map(|name| name.as_str()).collect();
                 return Err(KitToolError::new(
                     ErrorCode::NOT_FOUND,
                     format!(
-                        "`describe`: {} has no object type `{unknown}`; its types are {} (pass `describe: true` to list them with their fields)",
+                        "`describe`: {} has no object type or shared value `{unknown}`; its types are {} (pass `describe: true` to list them with their fields), and its shared values are named as the commands' parameters reference them (`Fill`, `Color`, `Run`, `office.TextBody`)",
                         kit.name,
                         known.join(", ")
                     ),
@@ -729,7 +750,9 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
                 .as_object()
                 .map(|types| types.iter().filter(|(name, _)| names.contains(&name.as_str())).map(|(n, t)| (n.clone(), t.clone())).collect())
                 .unwrap_or_default();
-            output["describe"] = json!({ "root": described["root"], "types": picked });
+            if !names.is_empty() {
+                output["describe"] = json!({ "root": described["root"], "types": picked });
+            }
         }
         _ => {}
     }

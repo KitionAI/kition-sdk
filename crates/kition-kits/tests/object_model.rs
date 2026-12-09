@@ -148,6 +148,12 @@ async fn queries_and_batches_the_headless_kit() {
     // Following fields from the root, and reading by id.
     let tags = call(kits, "example_query", json!({ "path": path, "follow": "tags", "fields": ["name"] })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(tags["objects"], json!([{ "id": tag, "type": "Tag", "fields": { "name": "draft" } }]));
+    // A described name that is a shared value, not an object type, answers that value's type.
+    let run = call(kits, "example_query", json!({ "path": path, "describe": "Run,Fill" })).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(run["values"]["Run"]["type"], "office.Paragraph.Run", "{run}");
+    assert_eq!(run["values"]["Fill"]["schema"]["examples"], json!([{ "color": { "rgb": "#FFFFFF" } }]), "{run}");
+    let nothing = call(kits, "example_query", json!({ "path": path, "describe": "Frobnicator" })).await.err().unwrap_or_default();
+    assert_eq!(nothing["error"]["code"], "not-found", "{nothing}");
     let first = call(kits, "example_query", json!({ "path": path, "follow": "tags.0" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(first["objects"][0]["id"], tag);
 

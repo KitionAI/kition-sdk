@@ -30,6 +30,7 @@ mod outside;
 pub mod receipts;
 pub mod schemas;
 mod selector;
+mod shared;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -379,7 +380,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: commands.clone(),
             description: format!(
-                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). Pass an id to {run}.",
+                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type once under `types`, with its one way to write it as an example (in full as JSON Schema with `detail`). Pass an id to {run}.",
                 agent.covers
             ),
             input_schema: json!({
@@ -3238,10 +3239,13 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
                 command
             })
             .collect();
-        return Ok(match page {
+        let (found, used) = with_shared_types(found);
+        let mut answer = match page {
             Some(page) => paged_commands(found, page, detail),
             None => listed_commands_with(&query, found, detail),
-        });
+        };
+        add_types(&mut answer, &used, detail);
+        return Ok(answer);
     }
     let view = kits.open(Caller::Agent, &path).await?;
     let found = kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), Some(&query)).await?;
@@ -3266,15 +3270,57 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
+    let (found, used) = with_shared_types(found);
     if let Some(page) = page {
-        return Ok(paged_commands(found, page, detail));
+        let mut answer = paged_commands(found, page, detail);
+        add_types(&mut answer, &used, detail);
+        return Ok(answer);
     }
     let mut answer = listed_commands_with(&query, found, detail);
+    add_types(&mut answer, &used, detail);
     if let Some(hint) = file_tool_hint(kit, &query) {
         answer.summary = format!("{hint}\n{}", answer.summary);
         answer.output["hint"] = json!(hint);
     }
     Ok(answer)
+}
+
+/// The commands with the shared values of their parameters typed ([`shared::typed`]), and the
+/// types each command's parameters reference, by command id.
+fn with_shared_types(found: Vec<Value>) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+    let mut used = std::collections::HashMap::new();
+    let found = found
+        .into_iter()
+        .map(|mut command| {
+            if command["params"].is_object() {
+                let (params, names) = shared::typed(&command["params"]);
+                command["params"] = params;
+                if !names.is_empty() {
+                    used.insert(command["id"].as_str().unwrap_or_default().to_owned(), names);
+                }
+            }
+            command
+        })
+        .collect();
+    (found, used)
+}
+
+/// The shared value types the listed commands' parameters reference, once for the answer
+/// (`types`): in full as JSON Schema with `detail` (and what they reference), else each one's
+/// description and example. A parameter's `$ref` (`#/types/office.Fill`) points into it.
+fn add_types(answer: &mut KitToolOutput, used: &std::collections::HashMap<String, std::collections::BTreeSet<String>>, detail: bool) {
+    let mut names = std::collections::BTreeSet::new();
+    for command in answer.output["commands"].as_array().into_iter().flatten() {
+        if let Some(listed) = command["id"].as_str().and_then(|id| used.get(id)) {
+            names.extend(listed.iter().cloned());
+        }
+    }
+    if names.is_empty() {
+        return;
+    }
+    // A command in full (its id as the query) refers into the types as `detail` does.
+    let full = detail || answer.output["commands"].as_array().into_iter().flatten().any(|command| command["params"].get("properties").is_some());
+    answer.output["types"] = Value::Object(if full { shared::closure(&names) } else { shared::brief(&names) });
 }
 
 /// Points a search for exporting or creating files at `<prefix>_export` and `<prefix>_create`:
@@ -3440,6 +3486,12 @@ fn signature(schema: &Value) -> String {
 }
 
 fn type_text(property: &Value) -> String {
+    if let Some(name) = property.get("$ref").and_then(Value::as_str).and_then(|text| text.strip_prefix("#/types/")) {
+        return name.to_owned();
+    }
+    if let Some(branches) = property.get("anyOf").and_then(Value::as_array) {
+        return branches.iter().map(type_text).collect::<Vec<_>>().join("|");
+    }
     if let Some(values) = property.get("enum").and_then(Value::as_array) {
         let names: Vec<String> = values.iter().take(10).map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned)).collect();
         return format!("{}{}", names.join("|"), if values.len() > 10 { "|…" } else { "" });

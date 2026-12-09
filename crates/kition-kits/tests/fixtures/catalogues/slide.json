@@ -1,0 +1,9334 @@
+{
+ "description": "The Slide kit 0.2.0 command catalogue (id and parameter schema of each command), as slide_commands listed it with detail before the shared values were typed: the parameters as the kit declares them.",
+ "commands": [
+  {
+   "id": "accessibility.check",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → [{slide, shape, issue}]",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "actionButton.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "kind": {
+      "enum": [
+       "back",
+       "forward",
+       "beginning",
+       "end",
+       "home",
+       "information",
+       "return",
+       "movie",
+       "document",
+       "sound",
+       "help",
+       "custom"
+      ],
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "animation.add",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "class": {
+      "description": "animation class",
+      "enum": [
+       "entrance",
+       "emphasis",
+       "exit",
+       "path",
+       "media"
+      ],
+      "type": "string"
+     },
+     "closed": {
+      "type": "boolean"
+     },
+     "delay": {
+      "description": "milliseconds",
+      "maximum": 600000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "duration": {
+      "description": "milliseconds",
+      "maximum": 600000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "effect": {
+      "description": "an effect id from animation.list",
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "option": {
+      "description": "an effect option from animation.list",
+      "type": "string"
+     },
+     "points": {
+      "description": "customPath: where the path goes, in points from the shape's place",
+      "items": {
+       "description": "[dx, dy]",
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "smooth": {
+      "type": "boolean"
+     },
+     "spokes": {
+      "description": "wheel, wheelOut",
+      "enum": [
+       1,
+       2,
+       3,
+       4,
+       8
+      ],
+      "type": "integer"
+     },
+     "start": {
+      "enum": [
+       "onClick",
+       "withPrevious",
+       "afterPrevious"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "animation.clear",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "the slide (from 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "animation.get",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "slide": {
+      "description": "the slide (from 0)",
+      "type": "integer"
+     }
+    },
+    "returns": "[animation]",
+    "type": "object"
+   }
+  },
+  {
+   "id": "animation.list",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "[{id, label, class, options, spokes? (wheel, wheelOut)}]",
+    "type": "object"
+   }
+  },
+  {
+   "id": "animation.move",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "to": {
+      "description": "the animation position (from 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "animation.options",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "option": {
+      "description": "an effect option from animation.list",
+      "type": "string"
+     },
+     "spokes": {
+      "description": "wheel, wheelOut",
+      "enum": [
+       1,
+       2,
+       3,
+       4,
+       8
+      ],
+      "type": "integer"
+     },
+     "textBuild": {
+      "enum": [
+       "asOne",
+       "byParagraph",
+       "byWord",
+       "byLetter"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "animation.painter",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "sticky": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "animation.painterApply",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "animation.remove",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "description": "in one of several forms of the parameters",
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0); in one of several forms of the parameters",
+      "type": "integer"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1; in one of several forms of the parameters",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "animation.set",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "class": {
+      "description": "animation class",
+      "enum": [
+       "entrance",
+       "emphasis",
+       "exit",
+       "path",
+       "media"
+      ],
+      "type": "string"
+     },
+     "closed": {
+      "description": "customPath: back to the start",
+      "type": "boolean"
+     },
+     "delay": {
+      "description": "milliseconds",
+      "maximum": 600000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "duration": {
+      "description": "milliseconds",
+      "maximum": 600000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "effect": {
+      "description": "an effect id from animation.list: fade, fly, zoom, wipe, appear, spin, pulse, …",
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "option": {
+      "description": "an effect option from animation.list",
+      "type": "string"
+     },
+     "points": {
+      "description": "customPath: where the path goes, in points from the shape's place",
+      "items": {
+       "description": "[dx, dy]",
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "smooth": {
+      "description": "customPath: a curve through the points",
+      "type": "boolean"
+     },
+     "spokes": {
+      "description": "wheel, wheelOut",
+      "enum": [
+       1,
+       2,
+       3,
+       4,
+       8
+      ],
+      "type": "integer"
+     },
+     "start": {
+      "enum": [
+       "onClick",
+       "withPrevious",
+       "afterPrevious"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "animation.timing",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "delay": {
+      "description": "milliseconds",
+      "maximum": 600000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "duration": {
+      "description": "milliseconds",
+      "maximum": 600000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0); else selected shapes",
+      "type": "integer"
+     },
+     "repeat": {
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "rewind": {
+      "type": "boolean"
+     },
+     "start": {
+      "enum": [
+       "onClick",
+       "withPrevious",
+       "afterPrevious"
+      ],
+      "type": "string"
+     },
+     "trigger": {
+      "description": "start on a click on this shape; null for the slide's click order",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "arrange.align",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "horizontal": {
+      "enum": [
+       "left",
+       "center",
+       "right"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "to": {
+      "description": "default: slide for one object",
+      "enum": [
+       "slide",
+       "selection"
+      ],
+      "type": "string"
+     },
+     "vertical": {
+      "description": "one or both",
+      "enum": [
+       "top",
+       "center",
+       "bottom"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.bringForward",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.bringToFront",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.distribute",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "direction": {
+      "enum": [
+       "horizontal",
+       "vertical"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "to": {
+      "enum": [
+       "slide",
+       "selection"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.flipHorizontal",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.flipVertical",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.group",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.nudge",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "dx": {
+      "type": "number"
+     },
+     "dy": {
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.regroup",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.reorder",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "index": {
+      "description": "position in the stack, 0 is the back",
+      "type": "integer"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.rotateLeft",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.rotateRight",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.sendBackward",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.sendToBack",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "arrange.ungroup",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "artText.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "style": {
+      "description": "the art text gallery style, from 0",
+      "type": "integer"
+     },
+     "text": {}
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "audio.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "description": "the audio as base64, instead of path",
+      "type": "string"
+     },
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "name": {
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "path": {
+      "description": "base64; one of several alternative parameters",
+      "type": "string",
+      "x-khp-file": {
+       "accept": [
+        "wav",
+        "mp3",
+        "m4a",
+        "m4b",
+        "aac",
+        "flac",
+        "ogg",
+        "aiff",
+        "aif",
+        "mka",
+        "weba",
+        "wma"
+       ],
+       "access": "read"
+      }
+     }
+    },
+    "returns": "{id, contentType, duration: ms, pixelWidth, pixelHeight, playable, warning}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "chart.data",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "categories": {
+      "items": {},
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "series": {
+      "description": "[{name, values, color?, kind?, totals?}]",
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "color": {},
+        "kind": {},
+        "name": {
+         "type": "string"
+        },
+        "totals": {},
+        "values": {}
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "chart.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "categories": {
+      "items": {},
+      "type": "array"
+     },
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "kind": {
+      "enum": [
+       "column",
+       "stackedColumn",
+       "percentColumn",
+       "bar",
+       "stackedBar",
+       "percentBar",
+       "line",
+       "lineMarkers",
+       "stackedLine",
+       "area",
+       "stackedArea",
+       "pie",
+       "doughnut",
+       "scatter",
+       "bubble",
+       "radar",
+       "filledRadar",
+       "waterfall",
+       "funnel",
+       "histogram",
+       "pareto",
+       "treemap",
+       "sunburst",
+       "boxWhisker",
+       "stock",
+       "surface",
+       "combo"
+      ],
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "series": {
+      "description": "[{name, values, color?, kind? (combo: column|line|area…), totals? (waterfall: indexes of total points)}]; combo: column|line|area…; waterfall: indexes of total points",
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "color": {},
+        "kind": {},
+        "name": {
+         "type": "string"
+        },
+        "totals": {},
+        "values": {}
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "title": {
+      "description": "text|null (default with series: one series' name, else none); default with series: one series' name, else none"
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "chart.options",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "colors": {
+      "description": "one per series, or per point when coloured by point",
+      "items": {
+       "description": "a colour such as #rrggbb",
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "dataLabels": {
+      "type": "boolean"
+     },
+     "gapWidth": {
+      "description": "0 to 500; %",
+      "type": "integer"
+     },
+     "gridlines": {
+      "type": "boolean"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "legend": {
+      "description": "legend position, null for none",
+      "oneOf": [
+       {
+        "enum": [
+         "top",
+         "bottom",
+         "left",
+         "right",
+         "topRight"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "overlap": {
+      "description": "-100 to 100; %",
+      "type": "integer"
+     },
+     "palette": {
+      "description": "a palette name",
+      "type": "string"
+     },
+     "title": {
+      "description": "chart title, null for none",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "chart.type",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "kind": {
+      "description": "the chart kind: column, bar, line, pie, doughnut, area, scatter, …",
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "command.list",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "filter": {
+      "description": "a substring of the ids and labels",
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "[{id, label, params, enabled}]",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.add",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "anchor": {
+      "additionalProperties": true,
+      "description": "Where the thread goes. Without it: the first selected shape on the current slide, else the current slide; the point defaults to 10, 10.",
+      "properties": {
+       "ids": {
+        "description": "The shape the thread is on: its number, number string or tool id (shape:<slideId>/<n> or shape:<identity>, as slide_inspect lists it).",
+        "items": {
+         "oneOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "string"
+          }
+         ]
+        },
+        "type": "array",
+        "x-khp-role": "object",
+        "x-khp-types": [
+         "Shape"
+        ]
+       },
+       "label": {
+        "description": "A short name of the place; not kept.",
+        "type": "string"
+       },
+       "page": {
+        "description": "The slide, its index from 0 as a string (\"0\" is the first slide).",
+        "type": "string"
+       },
+       "point": {
+        "additionalProperties": false,
+        "description": "The point the thread marks, in points from the slide's top left.",
+        "properties": {
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "x",
+         "y"
+        ],
+        "type": "object"
+       },
+       "quote": {
+        "description": "The anchored text; not kept.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "author": {
+      "description": "Who writes: the person's principal (the host's identity). A person who may only comment always writes as themselves.",
+      "type": "string"
+     },
+     "body": {
+      "description": "The comment's text.",
+      "type": "string"
+     },
+     "created": {
+      "description": "When it was written, ISO 8601; without it now.",
+      "type": "string"
+     },
+     "name": {
+      "description": "The writer's display name; without it the principal is shown.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "body"
+    ],
+    "returns": "{id, comment}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.anchor",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "description": "a point on the slide, in points from its top",
+      "type": "number"
+     }
+    },
+    "returns": "{ids, range?, quote?, page: slide index from 0 as a string} | null (the selected text or shapes as a comment anchor, else the point, else the current slide; makes the replica if there is none; null outside the slides)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.delete",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "all": {
+      "description": "Every thread of the presentation, in one edit (not for a person who may only comment).",
+      "type": "boolean"
+     },
+     "comment": {
+      "description": "One comment of the thread to delete: its first comment or a reply.",
+      "type": "string",
+      "x-khp-types": [
+       "Comment",
+       "CommentThread"
+      ]
+     },
+     "id": {
+      "description": "The comment thread, by the id comment.list answers; without `comment` the whole thread goes.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.edit",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "author": {
+      "description": "Who writes: the person's principal (the host's identity). A person who may only comment always writes as themselves.",
+      "type": "string"
+     },
+     "body": {
+      "description": "The comment's new text.",
+      "type": "string"
+     },
+     "comment": {
+      "description": "The comment to change: the thread's first comment or a reply, by the id comment.list answers.",
+      "type": "string",
+      "x-khp-types": [
+       "Comment",
+       "CommentThread"
+      ]
+     },
+     "id": {
+      "description": "The comment thread the comment is in, by the id comment.list answers.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     },
+     "name": {
+      "description": "The writer's display name; without it the principal is shown.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "body",
+     "comment",
+     "id"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.goto",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "The comment thread to show, by the id comment.list answers.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "returns": "{id, page}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.list",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "author": {
+      "description": "Only the threads this principal wrote in.",
+      "type": "string"
+     },
+     "resolved": {
+      "description": "Only the threads in this state.",
+      "type": "boolean"
+     }
+    },
+    "returns": "[{id, anchor: {ids?, page, point, label, frame?}, resolved, comments: [{id, author, name, body, created}]}]",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.move",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "anchor": {
+      "additionalProperties": true,
+      "description": "The thread's new place. Without `page` it stays on its slide; without `ids` it is on the slide; without `point` it keeps its point.",
+      "properties": {
+       "ids": {
+        "description": "The shape the thread is on: its number, number string or tool id (shape:<slideId>/<n> or shape:<identity>, as slide_inspect lists it).",
+        "items": {
+         "oneOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "string"
+          }
+         ]
+        },
+        "type": "array",
+        "x-khp-role": "object",
+        "x-khp-types": [
+         "Shape"
+        ]
+       },
+       "label": {
+        "description": "A short name of the place; not kept.",
+        "type": "string"
+       },
+       "page": {
+        "description": "The slide, its index from 0 as a string (\"0\" is the first slide).",
+        "type": "string"
+       },
+       "point": {
+        "additionalProperties": false,
+        "description": "The point the thread marks, in points from the slide's top left.",
+        "properties": {
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "x",
+         "y"
+        ],
+        "type": "object"
+       },
+       "quote": {
+        "description": "The anchored text; not kept.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "id": {
+      "description": "The comment thread to move, by the id comment.list answers.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     }
+    },
+    "required": [
+     "anchor",
+     "id"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.next",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "The thread to go on from; without it, the current slide.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     }
+    },
+    "returns": "{id, page} | null",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.place",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "anchors": {
+      "description": "[{ids, range?}]",
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "ids": {
+         "items": {
+          "description": "an id",
+          "oneOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "string"
+           }
+          ]
+         },
+         "type": "array"
+        },
+        "range": {}
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "returns": "[{found, slide: index | null, frame: {x, y, width, height} | null, point: {x, y} | null}] (found: the first id still exists; slide and frame where its marker goes now, in slide points; nothing is found before the document has a replica, and placing never makes one)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.previous",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "The thread to go on from; without it, the current slide.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     }
+    },
+    "returns": "{id, page} | null",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.reply",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "author": {
+      "description": "Who writes: the person's principal (the host's identity). A person who may only comment always writes as themselves.",
+      "type": "string"
+     },
+     "body": {
+      "description": "The reply's text.",
+      "type": "string"
+     },
+     "created": {
+      "description": "When it was written, ISO 8601; without it now.",
+      "type": "string"
+     },
+     "id": {
+      "description": "The comment thread to reply in, by the id comment.list answers.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     },
+     "name": {
+      "description": "The writer's display name; without it the principal is shown.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "body",
+     "id"
+    ],
+    "returns": "{comment}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "comment.resolve",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "The comment thread to resolve or reopen, by the id comment.list answers.",
+      "type": "string",
+      "x-khp-types": [
+       "CommentThread"
+      ]
+     },
+     "resolved": {
+      "default": true,
+      "description": "false opens the thread again.",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.arrange",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "order": {
+      "enum": [
+       "front",
+       "back",
+       "forward",
+       "backward"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.chart",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "categories": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "dataLabelPosition": {
+      "enum": [
+       "bestFit",
+       "top",
+       "bottom",
+       "left",
+       "right",
+       "center",
+       "insideEnd",
+       "outsideEnd",
+       "insideBase"
+      ],
+      "type": "string"
+     },
+     "dataLabels": {
+      "type": "boolean"
+     },
+     "gridlines": {
+      "type": "boolean"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "description": "one chart, instead of id",
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "kind": {
+      "description": "the chart kind: column, bar, line, pie, …",
+      "type": "string"
+     },
+     "legend": {
+      "description": "legend position, null for none",
+      "oneOf": [
+       {
+        "enum": [
+         "top",
+         "bottom",
+         "left",
+         "right",
+         "topRight"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "series": {
+      "description": "[{name, values, color?}]",
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "color": {},
+        "name": {
+         "type": "string"
+        },
+        "values": {}
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "seriesFormat": {
+      "description": "[{index, color?, lineWidth?, marker?, smooth?, trendline?, errorBars?}]",
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "color": {},
+        "errorBars": {},
+        "index": {
+         "description": "a position counted from 0 (the first is 0)",
+         "type": "integer"
+        },
+        "lineWidth": {},
+        "marker": {},
+        "smooth": {},
+        "trendline": {}
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "title": {
+      "description": "chart title, null for none",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "xAxis": {
+      "additionalProperties": true,
+      "description": "{min?, max?, major?, numberFormat?, hidden?}",
+      "properties": {
+       "hidden": {
+        "type": "boolean"
+       },
+       "major": {},
+       "max": {},
+       "min": {},
+       "numberFormat": {}
+      },
+      "type": "object"
+     },
+     "xTitle": {
+      "description": "x axis title",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "yAxis": {
+      "additionalProperties": true,
+      "description": "{min?, max?, major?, numberFormat?, hidden?}",
+      "properties": {
+       "hidden": {
+        "type": "boolean"
+       },
+       "major": {},
+       "max": {},
+       "min": {},
+       "numberFormat": {}
+      },
+      "type": "object"
+     },
+     "yTitle": {
+      "description": "y axis title",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "drawing.connect",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "effects": {
+      "additionalProperties": true,
+      "description": "{shadow?, glow?}",
+      "properties": {
+       "glow": {},
+       "shadow": {}
+      },
+      "type": "object"
+     },
+     "from": {
+      "description": "a shape id (number, number string or KitDrawing id)",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "fromSite": {
+      "description": "the connection site of the object to glue this end to, from 0, in the order its geometry lists them (shape.sites lists each site's point): a rectangle's are 0 top, 1 left, 2 bottom, 3 right. Left out: the nearest pair of sites",
+      "type": "integer"
+     },
+     "geometry": {
+      "additionalProperties": true,
+      "properties": {
+       "preset": {
+        "enum": [
+         "straightConnector1",
+         "bentConnector3",
+         "curvedConnector3"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "stroke": {},
+     "to": {
+      "description": "a shape id (number, number string or KitDrawing id)",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "toSite": {
+      "description": "the connection site of the object to glue this end to, from 0, in the order its geometry lists them (shape.sites lists each site's point): a rectangle's are 0 top, 1 left, 2 bottom, 3 right. Left out: the nearest pair of sites",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.delete",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; one object instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "drawing.describe",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; one shape instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.erase",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "description": "[[x, y], …] | x"
+     },
+     "radius": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.format",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "effects": {
+      "additionalProperties": true,
+      "description": "{shadow?, glow?}",
+      "properties": {
+       "glow": {},
+       "shadow": {}
+      },
+      "type": "object"
+     },
+     "fill": {},
+     "geometry": {},
+     "id": {
+      "description": "an id; one object instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "stroke": {}
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "drawing.group",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.ink",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "strokes": {
+      "description": "[{tool?: pen|pencil|highlighter, color?, width?, points: [[x, y, pressure?], …]}]",
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "color": {},
+        "points": {
+         "description": "[[x, y, pressure?], …]",
+         "type": "array"
+        },
+        "tool": {
+         "enum": [
+          "pen",
+          "pencil",
+          "highlighter"
+         ],
+         "type": "string"
+        },
+        "width": {
+         "type": "number"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "chart": {
+      "additionalProperties": true,
+      "description": "{kind?, title? (left out: none), categories?, series?: [{name, values, color?}], legend? (left out: none), dataLabels?, gridlines?, xTitle?, yTitle?}; left out: none; left out: none",
+      "properties": {
+       "categories": {},
+       "dataLabels": {},
+       "gridlines": {},
+       "kind": {},
+       "legend": {},
+       "series": {
+        "description": "[{name, values, color?}]",
+        "items": {
+         "additionalProperties": true,
+         "properties": {
+          "color": {},
+          "name": {
+           "type": "string"
+          },
+          "values": {}
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "title": {
+        "type": "string"
+       },
+       "xTitle": {},
+       "yTitle": {}
+      },
+      "type": "object"
+     },
+     "effects": {
+      "additionalProperties": true,
+      "description": "{shadow?, glow?} (as drawing.describe reads them); as drawing.describe reads them",
+      "properties": {
+       "glow": {},
+       "shadow": {}
+      },
+      "type": "object"
+     },
+     "fill": {},
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "flipH": {
+        "type": "boolean"
+       },
+       "flipV": {
+        "type": "boolean"
+       },
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "rotation": {
+        "description": "degrees",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "geometry": {
+      "additionalProperties": true,
+      "description": "{preset, adjust?}",
+      "properties": {
+       "adjust": {},
+       "preset": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "kind": {
+      "enum": [
+       "shape",
+       "textBox",
+       "chart"
+      ],
+      "type": "string"
+     },
+     "placement": {
+      "additionalProperties": true,
+      "description": "{kind: slide}",
+      "properties": {
+       "kind": {
+        "description": "slide"
+       }
+      },
+      "type": "object"
+     },
+     "stroke": {},
+     "text": {
+      "description": "string | {paragraphs, verticalAlign?, insets?, wrap?, autofit?} (the text object drawing.describe reads); the text object drawing.describe reads"
+     },
+     "warp": {}
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "drawing.reconnect",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "end": {
+      "enum": [
+       "start",
+       "end"
+      ],
+      "type": "string"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "point": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "site": {
+      "type": "integer"
+     },
+     "to": {
+      "type": "integer",
+      "x-khp-types": [
+       "Shape"
+      ]
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "drawing.text",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "text": {
+      "description": "string | {paragraphs?, verticalAlign?, insets?, wrap?, autofit?, warp?} (as drawing.describe reads it; without paragraphs it lays the text out and keeps the paragraphs); as drawing.describe reads it; without paragraphs it lays the text out and keeps the paragraphs"
+     },
+     "warp": {
+      "description": "a text warp preset, or null for none",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "drawing.transform",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "dx": {
+      "type": "number"
+     },
+     "dy": {
+      "type": "number"
+     },
+     "flipH": {
+      "type": "boolean"
+     },
+     "flipV": {
+      "type": "boolean"
+     },
+     "frame": {},
+     "id": {
+      "description": "an id; one object instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "rotateBy": {
+      "description": "degrees",
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "drawing.ungroup",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.copy",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "scope": {
+      "description": "slides: act on the selected slides",
+      "enum": [
+       "slides"
+      ],
+      "type": "string"
+     }
+    },
+    "returns": "{text}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.cut",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; one shape instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "scope": {
+      "description": "slides: act on the selected slides",
+      "enum": [
+       "slides"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.delete",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; one shape instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "scope": {
+      "description": "slides: delete the selected slides",
+      "enum": [
+       "slides"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.deselectAll",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.duplicate",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.paste",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "scope": {
+      "description": "slides: paste as slides",
+      "enum": [
+       "slides"
+      ],
+      "type": "string"
+     },
+     "text": {
+      "description": "plain text to paste instead of the clipboard",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.pasteText",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "text": {}
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.redo",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "scope": {
+      "enum": [
+       "person",
+       "agent"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.select",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "add": {
+      "type": "boolean"
+     },
+     "id": {
+      "description": "an id; one shape instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "type": "integer"
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "toggle": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.selectAll",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "edit.undo",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "scope": {
+      "enum": [
+       "person",
+       "agent"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "field.insertDateTime",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "format": {
+      "description": "a Unicode date pattern of y, M, d, E, H, h, m, s and a, text in single quotes (\"MMMM d, yyyy\", \"M/d/yyyy h:mm a\"); left out, the language's short date",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "field.insertSlideNumber",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.close",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.export",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "dpi": {
+      "default": 200,
+      "description": "The resolution of the PDF's pictures, in dots per inch. Formats: pdf.",
+      "maximum": 600,
+      "minimum": 36,
+      "type": "number"
+     },
+     "format": {
+      "description": "The file's format: pdf (the slides, notes pages or handouts), png or jpg (one picture per slide), or txt (the slides' text as an outline).",
+      "enum": [
+       "pdf",
+       "png",
+       "jpg",
+       "txt"
+      ],
+      "type": "string"
+     },
+     "frame": {
+      "default": true,
+      "description": "A thin frame around each slide on notes pages and handouts. Formats: pdf.",
+      "type": "boolean"
+     },
+     "includeHidden": {
+      "default": false,
+      "description": "Hidden slides too: without it a PDF of every slide leaves them out. Formats: pdf.",
+      "type": "boolean"
+     },
+     "layout": {
+      "default": "slides",
+      "description": "The PDF's pages: the slides, notes pages, or handouts. Formats: pdf.",
+      "enum": [
+       "slides",
+       "notes",
+       "handouts"
+      ],
+      "type": "string"
+     },
+     "pages": {
+      "description": "The slides, counted from 1: numbers and ranges separated by commas, such as \"1-3,5\". Without it a PDF holds every slide and a picture is the current slide. Formats: pdf, png, jpg.",
+      "type": "string"
+     },
+     "path": {
+      "description": "Where to write the file. Without it the file is answered as base64 `data` (several pictures as outputs).",
+      "type": "string",
+      "x-khp-file": {
+       "accept": [
+        "pdf",
+        "png",
+        "jpg",
+        "txt"
+       ],
+       "access": "create"
+      }
+     },
+     "perPage": {
+      "default": 6,
+      "description": "Slides per handout page (layout handouts). Formats: pdf.",
+      "enum": [
+       1,
+       2,
+       3,
+       4,
+       6,
+       9
+      ],
+      "type": "integer"
+     },
+     "quality": {
+      "default": 92,
+      "description": "The JPEG quality, 1 to 100. Formats: jpg.",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "scale": {
+      "default": 2,
+      "description": "Pixels per point. Formats: png, jpg.",
+      "maximum": 16,
+      "minimum": 0.01,
+      "type": "number"
+     },
+     "textLayer": {
+      "default": true,
+      "description": "Keep the slides' text selectable and searchable. Formats: pdf.",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "format"
+    ],
+    "returns": "{data, extension, bytes} | {outputs} | {path, bytes} | {files}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.inspect",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → slides with titles, layouts, shape counts; selection; size; properties; theme",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.new",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "blank": {
+      "type": "boolean"
+     },
+     "slideSize": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "theme": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.openBytes",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "description": "the file as base64",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.print",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "copies": {
+      "default": 1,
+      "description": "How many times the pages are printed.",
+      "maximum": 999,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "layout": {
+      "default": "slides",
+      "description": "The PDF's pages: the slides, notes pages, or handouts.",
+      "enum": [
+       "slides",
+       "notes",
+       "handouts"
+      ],
+      "type": "string"
+     },
+     "pages": {
+      "description": "The slides, counted from 1: numbers and ranges separated by commas, such as \"1-3,5\". Without it every slide but the hidden ones.",
+      "type": "string"
+     },
+     "perPage": {
+      "default": 6,
+      "description": "Slides per handout page (layout handouts).",
+      "enum": [
+       1,
+       2,
+       3,
+       4,
+       6,
+       9
+      ],
+      "type": "integer"
+     }
+    },
+    "returns": "{data, extension, bytes}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.properties",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "set": {
+      "additionalProperties": false,
+      "description": "The metadata to change; without it the call only reads.",
+      "properties": {
+       "author": {
+        "description": "Its author.",
+        "type": "string"
+       },
+       "category": {
+        "description": "Its category.",
+        "type": "string"
+       },
+       "company": {
+        "description": "Its company.",
+        "type": "string"
+       },
+       "description": {
+        "description": "Its description (a comment on the file, not a comment thread).",
+        "type": "string"
+       },
+       "keywords": {
+        "description": "Its keywords.",
+        "type": "string"
+       },
+       "subject": {
+        "description": "Its subject.",
+        "type": "string"
+       },
+       "title": {
+        "description": "The presentation's title.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "returns": "{facts: [{label, value}], metadata}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.recovery.discard",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "uid": {
+      "description": "one entry, as file.recovery.list answers it; without uid, every entry",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.recovery.list",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → [{uid, path, title, saved}]",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.recovery.open",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → {opened: [document index]}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.recovery.save",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → {written}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.render",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "click": {
+      "description": "as the slide show shows it after n clicks",
+      "type": "integer"
+     },
+     "edit": {
+      "type": "boolean"
+     },
+     "maxSize": {
+      "description": "the longest side in pixels, 16 to 8192; a larger render is brought down to it",
+      "type": "integer"
+     },
+     "scale": {
+      "type": "number"
+     },
+     "slide": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "target": {
+      "additionalProperties": false,
+      "description": "the slide to draw: `slide` counted from 1, or `slideId` as slide_inspect lists it",
+      "properties": {
+       "slide": {
+        "description": "the slide, counted from 1",
+        "type": "integer"
+       },
+       "slideId": {
+        "description": "the slide's id",
+        "type": "integer",
+        "x-khp-role": "object",
+        "x-khp-types": [
+         "Slide"
+        ]
+       }
+      },
+      "type": "object"
+     }
+    },
+    "returns": "{png: base64, pixelWidth, pixelHeight, slide, slideId, scale, clicks}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.revert",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "file.saveBytes",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "format": {
+      "enum": [
+       "kslide",
+       "pptx"
+      ],
+      "type": "string"
+     }
+    },
+    "returns": "{data: base64}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "font.embed",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "description": "the font file as base64, instead of path",
+      "type": "string"
+     },
+     "family": {
+      "description": "the name to embed every face of the file under (left out: the font's own family name the deck uses, else the one in the deck's language, else the English one); left out: the font's own family name the deck uses, else the one in the deck's language, else the English one"
+     },
+     "name": {
+      "type": "string"
+     },
+     "path": {
+      "description": "base64; one of several alternative parameters",
+      "type": "string",
+      "x-khp-file": {
+       "accept": [
+        "ttf",
+        "otf",
+        "ttc",
+        "otc"
+       ],
+       "access": "read"
+      }
+     }
+    },
+    "returns": "{families: [str]}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.align",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "align": {
+      "enum": [
+       "auto",
+       "left",
+       "center",
+       "right",
+       "justify"
+      ],
+      "type": "string"
+     },
+     "alignLast": {
+      "description": "a justified paragraph's last line",
+      "enum": [
+       "left",
+       "center",
+       "right",
+       "justify"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "justifyBy": {
+      "enum": [
+       "space",
+       "character",
+       "kashida"
+      ],
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.alignCenter",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.alignLeft",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.alignRight",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.autofit",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "kind": {
+      "enum": [
+       "none",
+       "shrink",
+       "resize"
+      ],
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.bold",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.bullets",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "bulletColor": {},
+     "bulletSize": {
+      "description": "0.25 to 4; a fraction of the text's font size",
+      "type": "number"
+     },
+     "char": {
+      "description": "the bullet character: •, ○, ■, □, ◆, ➢, ✓, –",
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.caps",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "caps": {
+      "enum": [
+       "none",
+       "small",
+       "all"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.case",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "mode": {
+      "enum": [
+       "sentence",
+       "lower",
+       "upper",
+       "title",
+       "toggle"
+      ],
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.clear",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.color",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {
+      "description": "{rgb: #RRGGBB} | {theme: accent1..6|text1|background1…}"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "mods": {
+      "description": "[[name, amount]] (a colour object); a colour object",
+      "items": {
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.columns",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "maximum": 16,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "spacing": {
+      "description": "points",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.decreaseFontSize",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.direction",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "direction": {
+      "enum": [
+       "horizontal",
+       "vertical",
+       "vertical270",
+       "stacked",
+       "eastAsianVertical",
+       "mongolianVertical"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.fontName",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "fontFamily": {
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.fontSize",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "fontSize": {
+      "description": "points",
+      "maximum": 4000,
+      "minimum": 1,
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.highlight",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {
+      "description": "absent = none"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.increaseFontSize",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.indent",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.insets",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "bottom": {
+      "description": "points",
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "left": {
+      "type": "number"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "right": {
+      "type": "number"
+     },
+     "top": {
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.italic",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.justify",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.lineSpacing",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "lineSpacing": {
+      "description": "line spacing: a number of lines, {points} exactly or {atLeast} at least, as format.state reads it",
+      "oneOf": [
+       {
+        "description": "lines: 1 single, 1.5, 2, …",
+        "type": "number"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "points": {
+          "type": "number",
+          "unit": "pt"
+         }
+        },
+        "required": [
+         "points"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "atLeast": {
+          "type": "number",
+          "unit": "pt"
+         }
+        },
+        "required": [
+         "atLeast"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.numbering",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "scheme": {
+      "description": "arabicPeriod|arabicParenRight|upperRomanPeriod|lowerRomanPeriod|upperLetterPeriod|lowerLetterParenRight|lowerLetterPeriod|… (a numbering style word); a numbering style word"
+     },
+     "start": {
+      "maximum": 32767,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.outdent",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.painter",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; the shape whose look is picked up; else the text being edited or the selected shape",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "sticky": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.painterApply",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.paragraph",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "align": {
+      "enum": [
+       "auto",
+       "left",
+       "center",
+       "right",
+       "justify"
+      ],
+      "type": "string"
+     },
+     "alignLast": {
+      "enum": [
+       "left",
+       "center",
+       "right",
+       "justify"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "indentFirst": {
+      "description": "points; negative = hanging",
+      "type": "number"
+     },
+     "indentLeft": {
+      "description": "points",
+      "type": "number"
+     },
+     "justifyBy": {
+      "enum": [
+       "space",
+       "character",
+       "kashida"
+      ],
+      "type": "string"
+     },
+     "lineSpacing": {
+      "description": "line spacing: a number of lines, {points} exactly or {atLeast} at least, as format.state reads it",
+      "oneOf": [
+       {
+        "description": "lines: 1 single, 1.5, 2, …",
+        "type": "number"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "points": {
+          "type": "number",
+          "unit": "pt"
+         }
+        },
+        "required": [
+         "points"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "atLeast": {
+          "type": "number",
+          "unit": "pt"
+         }
+        },
+        "required": [
+         "atLeast"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "spaceAfter": {
+      "description": "points",
+      "type": "number"
+     },
+     "spaceBefore": {
+      "description": "points",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.rtl",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.spacing",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "spacing": {
+      "description": "points",
+      "maximum": 400,
+      "minimum": -100,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.state",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → {fontFamily, fontSize, bold, italic, underline, strikethrough, superscript, subscript, align, lineSpacing, painter, effective} (the values set at the selection, null when inherited, which format.* take back; effective: the values in effect, read only, with bullets and numbering)",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.strikethrough",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "double": {
+      "type": "boolean"
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.subscript",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.superscript",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.textOutline",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {},
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "width": {
+      "description": "points",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.textShadow",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.transform",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "preset": {
+      "description": "a text warp preset: textArchUp, textArchDown, textCircle, textWave1, textInflate, textDeflate, …",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.underline",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "style": {
+      "enum": [
+       "single",
+       "double",
+       "thick",
+       "dotted",
+       "dottedThick",
+       "dashed",
+       "dashedThick",
+       "longDashed",
+       "dotDash",
+       "dotDotDash",
+       "wavy",
+       "wavyThick",
+       "wavyDouble",
+       "words"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.verticalAlign",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "verticalAlign": {
+      "enum": [
+       "top",
+       "center",
+       "bottom"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "format.wrap",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "image.adjust",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "brightness": {
+      "description": "-1 to 1",
+      "maximum": 1,
+      "minimum": -1,
+      "type": "number"
+     },
+     "contrast": {
+      "description": "-1 to 1",
+      "maximum": 1,
+      "minimum": -1,
+      "type": "number"
+     },
+     "grayscale": {
+      "type": "boolean"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "opacity": {
+      "description": "0 to 1; 1 = opaque",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "reset": {
+      "type": "boolean"
+     },
+     "saturation": {
+      "description": "0.0 to 4.0",
+      "maximum": 4,
+      "minimum": 0,
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "image.change",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "description": "the picture as base64, instead of path",
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "path": {
+      "description": "base64; one of several alternative parameters",
+      "type": "string",
+      "x-khp-file": {
+       "accept": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp",
+        "tif",
+        "tiff",
+        "svg",
+        "emf",
+        "wmf"
+       ],
+       "access": "read"
+      }
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "image.crop",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "bottom": {
+      "description": "fraction 0..1 cropped from the bottom",
+      "maximum": 0.95,
+      "minimum": -10,
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "left": {
+      "maximum": 0.95,
+      "minimum": -10,
+      "type": "number"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "right": {
+      "maximum": 0.95,
+      "minimum": -10,
+      "type": "number"
+     },
+     "top": {
+      "maximum": 0.95,
+      "minimum": -10,
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "image.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "description": "the picture as base64, instead of path",
+      "type": "string"
+     },
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "name": {
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "path": {
+      "description": "base64; one of several alternative parameters",
+      "type": "string",
+      "x-khp-file": {
+       "accept": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp",
+        "tif",
+        "tiff",
+        "svg",
+        "emf",
+        "wmf"
+       ],
+       "access": "read"
+      }
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "image.reset",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "ink.eraser",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "ink.highlighter",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {
+      "additionalProperties": true,
+      "description": "{rgb: #RRGGBB}",
+      "properties": {
+       "rgb": {
+        "description": "#RRGGBB"
+       }
+      },
+      "type": "object"
+     },
+     "width": {
+      "description": "points",
+      "maximum": 72,
+      "minimum": 0.25,
+      "type": "number"
+     }
+    },
+    "returns": "{tool, color, width}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "ink.pen",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {
+      "additionalProperties": true,
+      "description": "{rgb: #RRGGBB}",
+      "properties": {
+       "rgb": {
+        "description": "#RRGGBB"
+       }
+      },
+      "type": "object"
+     },
+     "width": {
+      "description": "points",
+      "maximum": 72,
+      "minimum": 0.25,
+      "type": "number"
+     }
+    },
+    "returns": "{tool, color, width}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "ink.pencil",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {
+      "additionalProperties": true,
+      "description": "{rgb: #RRGGBB}",
+      "properties": {
+       "rgb": {
+        "description": "#RRGGBB"
+       }
+      },
+      "type": "object"
+     },
+     "width": {
+      "description": "points",
+      "maximum": 72,
+      "minimum": 0.25,
+      "type": "number"
+     }
+    },
+    "returns": "{tool, color, width}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "ink.select",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "ink.state",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "link.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "slide": {
+      "description": "the slide's id, as file.inspect and slide.inspect list it (not its place); also the decimal string a link's click.slide reads, since the shared link type keeps the id as text and a link read from a shape is taken back unchanged",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "text": {
+      "description": "the link text, used when nothing is selected",
+      "type": "string"
+     },
+     "tooltip": {
+      "description": "the tooltip shown on hover",
+      "type": "string"
+     },
+     "url": {
+      "description": "one of several alternative parameters",
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "master.deleteLayout",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "layout": {
+      "description": "the layout; else the layout open in slide master view, or the current master's first",
+      "oneOf": [
+       {
+        "description": "a layout's id, as file.inspect lists it",
+        "type": "integer"
+       },
+       {
+        "description": "a layout's id as receipts write it (layout:<identity>), or a layout type: title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption, titleAndVerticalText or verticalTitleAndText",
+        "type": "string"
+       }
+      ],
+      "x-khp-name": "props.kind",
+      "x-khp-types": [
+       "Layout"
+      ]
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "master.insertLayout",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "master.insertPlaceholder",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "kind": {
+      "description": "placeholder kind",
+      "enum": [
+       "content",
+       "text",
+       "picture",
+       "chart",
+       "table",
+       "media"
+      ],
+      "type": "string"
+     },
+     "layout": {
+      "description": "the layout; else the layout open in slide master view",
+      "oneOf": [
+       {
+        "description": "a layout's id, as file.inspect lists it",
+        "type": "integer"
+       },
+       {
+        "description": "a layout's id as receipts write it (layout:<identity>), or a layout type: title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption, titleAndVerticalText or verticalTitleAndText",
+        "type": "string"
+       }
+      ],
+      "x-khp-name": "props.kind",
+      "x-khp-types": [
+       "Layout"
+      ]
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "master.renameLayout",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "layout": {
+      "description": "the layout; else the layout open in slide master view, or the current master's first",
+      "oneOf": [
+       {
+        "description": "a layout's id, as file.inspect lists it",
+        "type": "integer"
+       },
+       {
+        "description": "a layout's id as receipts write it (layout:<identity>), or a layout type: title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption, titleAndVerticalText or verticalTitleAndText",
+        "type": "string"
+       }
+      ],
+      "x-khp-name": "props.kind",
+      "x-khp-types": [
+       "Layout"
+      ]
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.gifPlay",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "description": "the first is played, instead of id",
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "play": {
+      "description": "default: toggle",
+      "type": "boolean"
+     }
+    },
+    "returns": "{id, playing}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.info",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "{id, name, contentType, bytes, duration: ms, video, pixelWidth, pixelHeight, probe: {container, audio?, video?}, options, status?}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.options",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "acrossSlides": {
+      "type": "boolean"
+     },
+     "autoplay": {
+      "type": "boolean"
+     },
+     "fadeIn": {
+      "description": "milliseconds",
+      "type": "number"
+     },
+     "fadeOut": {
+      "description": "milliseconds",
+      "type": "number"
+     },
+     "fullScreen": {
+      "type": "boolean"
+     },
+     "hide": {
+      "description": "hide while not playing",
+      "type": "boolean"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "loop": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "rewind": {
+      "description": "rewind after playing",
+      "type": "boolean"
+     },
+     "trimEnd": {
+      "description": "milliseconds",
+      "type": "number"
+     },
+     "trimStart": {
+      "description": "milliseconds",
+      "type": "number"
+     },
+     "volume": {
+      "description": "0 to 1",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "media.pause",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.play",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "start": {
+      "description": "milliseconds",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.posterFrame",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "time": {
+      "description": "milliseconds; default: the current position",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.seek",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "time": {
+      "description": "milliseconds",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.stop",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "media.toggle",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "presence.locate",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "[{id, area: {x, y, width, height}}] (the shapes of the current slide among ids, where each is drawn, in slide points; read only)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "presence.selection",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "{slide: object | null, objects: [object]} (the current slide's and the selected shapes' KDM object ids; none before the document has a replica)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "section.add",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "description": "the slide the section starts at (from 0)",
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "section.move",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "to": {
+      "description": "the section position (from 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "section.remove",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "slides": {
+      "description": "also delete its slides",
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "section.removeAll",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "section.rename",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.adjust",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "value": {
+      "description": "the adjustment value in file units",
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.altText",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "decorative": {
+      "type": "boolean"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "text": {}
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.change",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "preset": {
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.connect",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "description": "a shape id (number, number string or KitDrawing id)",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "fromSite": {
+      "description": "connection site index (shape.sites)",
+      "type": "integer"
+     },
+     "id": {
+      "description": "an existing line to glue; else a new connector",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "preset": {
+      "enum": [
+       "straightConnector1",
+       "bentConnector3",
+       "curvedConnector3"
+      ],
+      "type": "string"
+     },
+     "to": {
+      "description": "a shape id (number, number string or KitDrawing id)",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "toSite": {
+      "description": "connection site index (shape.sites); default: the closest pair",
+      "type": "integer"
+     }
+    },
+    "returns": "{id}",
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.delete",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; one shape instead of ids",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "ids": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.effects",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "bevel": {
+      "description": "none|circle|…"
+     },
+     "glow": {
+      "description": "glow size in points or custom glow; null or none removes it",
+      "oneOf": [
+       {
+        "maximum": 150,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "color": {},
+         "size": {
+          "maximum": 150,
+          "minimum": 0,
+          "type": "number"
+         }
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       },
+       {
+        "enum": [
+         "none"
+        ],
+        "type": "string"
+       }
+      ]
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "reflection": {
+      "enum": [
+       "none",
+       "tight",
+       "half",
+       "full"
+      ],
+      "type": "string"
+     },
+     "reset": {
+      "description": "remove every effect",
+      "type": "boolean"
+     },
+     "shadow": {
+      "description": "shadow preset or custom shadow",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "angle": {
+          "type": "number"
+         },
+         "blur": {
+          "maximum": 200,
+          "minimum": 0,
+          "type": "number"
+         },
+         "color": {},
+         "distance": {
+          "maximum": 200,
+          "minimum": 0,
+          "type": "number"
+         },
+         "inner": {
+          "type": "boolean"
+         }
+        },
+        "type": "object"
+       }
+      ]
+     },
+     "softEdges": {
+      "description": "soft edge radius in points; zero removes it",
+      "maximum": 100,
+      "minimum": 0,
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.fill",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "background": {
+      "default": true,
+      "description": "the slide's background; one of several alternative parameters",
+      "type": "boolean"
+     },
+     "color": {
+      "description": "one of several alternative parameters"
+     },
+     "gradient": {
+      "additionalProperties": true,
+      "description": "{stops: [{pos: 0..1, color}], angle?: deg, path?: circle|rectangle|shape, focus?, rotateWithShape?}; one of several alternative parameters",
+      "properties": {
+       "angle": {
+        "description": "degrees",
+        "type": "number"
+       },
+       "focus": {},
+       "path": {
+        "enum": [
+         "circle",
+         "rectangle",
+         "shape"
+        ],
+        "type": "string"
+       },
+       "rotateWithShape": {},
+       "stops": {
+        "description": "[{pos: 0..1, color}]",
+        "items": {
+         "additionalProperties": true,
+         "properties": {
+          "color": {},
+          "pos": {
+           "description": "0 to 1",
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
+     "group": {
+      "default": true,
+      "description": "the group's fill; one of several alternative parameters",
+      "type": "boolean"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "none": {
+      "default": true,
+      "description": "one of several alternative parameters",
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "opacity": {
+      "description": "0 to 1; 1 = opaque; one of several alternative parameters",
+      "type": "number"
+     },
+     "pattern": {
+      "additionalProperties": true,
+      "description": "{preset, fg, bg}; one of several alternative parameters",
+      "properties": {
+       "bg": {},
+       "fg": {},
+       "preset": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "picture": {
+      "description": "base64; one of several alternative parameters"
+     },
+     "reset": {
+      "default": true,
+      "description": "one of several alternative parameters",
+      "type": "boolean"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.flip",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "axis": {
+      "enum": [
+       "horizontal",
+       "vertical"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.freeform",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "closed": {
+      "description": "filled shape",
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "points": {
+      "description": "[[x, y], …] in slide points",
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "smooth": {
+      "description": "curve through the points",
+      "type": "boolean"
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "adjust": {
+      "additionalProperties": true,
+      "description": "the preset's adjust values by guide name, in the guide's units, as a shape's geometry.adjust reads them: {\"adj\": 16667} for a preset with one, {\"adj1\": 25000, \"adj2\": 50000} for more",
+      "type": "object"
+     },
+     "frame": {
+      "additionalProperties": true,
+      "description": "rotation clockwise",
+      "properties": {
+       "flipH": {
+        "type": "boolean"
+       },
+       "flipV": {
+        "type": "boolean"
+       },
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "rotation": {
+        "description": "degrees",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "preset": {
+      "description": "a preset name: rect, roundRect, ellipse, triangle, rightArrow, star5, …; see shape.presets",
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.inspect",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "{shape}: the shape as stored, with `frame` where it is drawn (`frameInherited`: a placeholder taking it from its layout)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.line",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "cap": {
+      "enum": [
+       "flat",
+       "round",
+       "square"
+      ],
+      "type": "string"
+     },
+     "color": {},
+     "dash": {
+      "enum": [
+       "solid",
+       "dot",
+       "dash",
+       "longDash",
+       "dashDot",
+       "longDashDot",
+       "longDashDotDot",
+       "shortDash",
+       "shortDot",
+       "shortDashDot",
+       "shortDashDotDot"
+      ],
+      "type": "string"
+     },
+     "head": {
+      "enum": [
+       "none",
+       "triangle",
+       "stealth",
+       "diamond",
+       "oval",
+       "arrow"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "join": {
+      "enum": [
+       "round",
+       "bevel",
+       "miter"
+      ],
+      "type": "string"
+     },
+     "none": {
+      "description": "remove the outline",
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "reset": {
+      "description": "back to the theme outline",
+      "type": "boolean"
+     },
+     "tail": {
+      "enum": [
+       "none",
+       "triangle",
+       "stealth",
+       "diamond",
+       "oval",
+       "arrow"
+      ],
+      "type": "string"
+     },
+     "width": {
+      "description": "points",
+      "maximum": 1584,
+      "minimum": 0,
+      "type": "number"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.lock",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "locked": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.merge",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "description": "shapes in selection order; the first one's formatting is kept",
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "operation": {
+      "enum": [
+       "union",
+       "combine",
+       "fragment",
+       "intersect",
+       "subtract"
+      ],
+      "type": "string"
+     }
+    },
+    "returns": "{ids}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.move",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "dx": {
+      "type": "number"
+     },
+     "dy": {
+      "description": "points; relative; one of several alternative parameters",
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "toSlide": {
+      "description": "destination slide id; shape identities are retained",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       }
+      ],
+      "x-khp-types": [
+       "Slide"
+      ]
+     },
+     "x": {
+      "description": "one of several alternative parameters",
+      "type": "number"
+     },
+     "y": {
+      "description": "points; absolute",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.presets",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → [{name, label, category}]",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.quickStyle",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "index": {
+      "description": "0 to 41; theme style row×accent",
+      "type": "integer"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.rename",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.resize",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "height": {
+      "description": "points",
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "lockAspect": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "width": {
+      "description": "points",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.rotate",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "by": {
+      "description": "degrees; relative",
+      "type": "number"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "rotation": {
+      "description": "degrees; absolute, clockwise",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.setDefault",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; the shape whose look new shapes take; else the selected shape",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "shape.setFrame",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "frame": {
+      "additionalProperties": true,
+      "description": "the members given",
+      "properties": {
+       "flipH": {
+        "type": "boolean"
+       },
+       "flipV": {
+        "type": "boolean"
+       },
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "rotation": {
+        "description": "degrees",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.sites",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "[[x, y]] connection sites in slide points",
+    "type": "object"
+   }
+  },
+  {
+   "id": "shape.visible",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "hidden": {
+      "description": "left out: toggles",
+      "type": "boolean"
+     },
+     "ids": {
+      "items": {
+       "description": "an id",
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "show.customShow",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "delete": {
+      "default": true,
+      "description": "in one of several forms of the parameters",
+      "type": "boolean"
+     },
+     "name": {
+      "description": "in one of several forms of the parameters",
+      "type": "string"
+     },
+     "slides": {
+      "description": "in one of several forms of the parameters",
+      "items": {
+       "description": "a position counted from 0 (the first is 0)",
+       "type": "integer"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "show.fromCurrent",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "show.fromStart",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "show.setup",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "enum": [
+       "speaker",
+       "browsed",
+       "kiosk"
+      ],
+      "type": "string"
+     },
+     "loopUntilEsc": {
+      "type": "boolean"
+     },
+     "range": {
+      "description": "[first, last] slide numbers from 1, or null for every slide",
+      "oneOf": [
+       {
+        "items": {
+         "minimum": 1,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "useTimings": {
+      "type": "boolean"
+     },
+     "withoutAnimation": {
+      "type": "boolean"
+     },
+     "withoutNarration": {
+      "type": "boolean"
+     }
+    },
+    "returns": "the show settings as stored",
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.background",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "all": {
+      "description": "Apply to All: the masters and layouts take it, so new slides do too",
+      "type": "boolean"
+     },
+     "color": {},
+     "gradient": {
+      "additionalProperties": true,
+      "description": "{stops: [{pos: 0..1, color}], angle?: deg, path?: circle|rectangle|shape, focus?}",
+      "properties": {
+       "angle": {
+        "description": "degrees",
+        "type": "number"
+       },
+       "focus": {},
+       "path": {
+        "enum": [
+         "circle",
+         "rectangle",
+         "shape"
+        ],
+        "type": "string"
+       },
+       "stops": {
+        "description": "[{pos: 0..1, color}]",
+        "items": {
+         "additionalProperties": true,
+         "properties": {
+          "color": {},
+          "pos": {
+           "description": "0 to 1",
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "none": {
+      "default": true,
+      "type": "boolean"
+     },
+     "pattern": {
+      "additionalProperties": true,
+      "description": "{preset, fg, bg}",
+      "properties": {
+       "bg": {},
+       "fg": {},
+       "preset": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "picture": {
+      "description": "base64"
+     },
+     "reset": {},
+     "style": {
+      "description": "1 to 12",
+      "maximum": 12,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.delete",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "description": "[slide id]",
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Slide"
+      ]
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "slide.duplicate",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.first",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.fromOutline",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "text": {}
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.go",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "an id; in one of several forms of the parameters",
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Slide"
+      ]
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0); in one of several forms of the parameters",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.headerFooter",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "all": {
+      "description": "default true",
+      "type": "boolean"
+     },
+     "date": {
+      "type": "boolean"
+     },
+     "dateText": {
+      "description": "fixed date text",
+      "type": "string"
+     },
+     "footer": {
+      "type": "boolean"
+     },
+     "footerText": {
+      "type": "string"
+     },
+     "hideOnTitle": {
+      "type": "boolean"
+     },
+     "slideNumber": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.hide",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "hidden": {
+      "type": "boolean"
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.hideBackgroundGraphics",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "hide": {
+      "description": "else it toggles",
+      "type": "boolean"
+     },
+     "index": {
+      "description": "slide (from 0; else the current one); from 0; else the current one"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.inspect",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "select": {
+      "description": "false: a person's read leaves the current slide; an agent's read always does",
+      "type": "boolean"
+     }
+    },
+    "returns": "the slide's shapes with ids, kinds, boxes, text, fills, animations, transition, notes",
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.last",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.layout",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "layout": {
+      "description": "the layout: its name, type, identity or id",
+      "oneOf": [
+       {
+        "description": "a layout's id, as file.inspect lists it; it holds only while the file is open",
+        "type": "integer"
+       },
+       {
+        "description": "\"name:<name>\", a layout's name as file.inspect lists it (one layout of the deck, else of the current master, must have it); a layout type, the master's first layout of that type: title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption, titleAndVerticalText or verticalTitleAndText; or layout:<identity> (file.inspect's `ref`, as receipts write it). Names, types and identities still hold after the file is saved and opened again",
+        "type": "string"
+       }
+      ],
+      "x-khp-name": "props.kind",
+      "x-khp-types": [
+       "Layout"
+      ]
+     },
+     "page": {
+      "additionalProperties": false,
+      "description": "Complete editable page on a blank layout. See the component recipes in the Slide guide.",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "attribution": {
+        "type": "string"
+       },
+       "body": {
+        "description": "The page's supporting sentence (the text in the body placeholder's role).",
+        "type": "string"
+       },
+       "brand": {
+        "type": "string"
+       },
+       "component": {
+        "enum": [
+         "hero",
+         "section",
+         "cards",
+         "flow",
+         "comparison",
+         "table",
+         "kpi",
+         "quote",
+         "closing"
+        ],
+        "type": "string"
+       },
+       "eyebrow": {
+        "type": "string"
+       },
+       "items": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "label": {
+           "type": "string"
+          },
+          "text": {
+           "description": "The text under the item's title.",
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "title"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "items": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       "title": {
+        "type": "string"
+       },
+       "value": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "component",
+       "title"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.move",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "ids": {
+      "description": "[slide id] (several slides at once, kept in deck order); several slides at once, kept in deck order",
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Slide"
+      ]
+     },
+     "to": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.new",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "body": {
+      "description": "the text of the layout's first other placeholder, the body role",
+      "type": "string"
+     },
+     "layout": {
+      "description": "the layout: its name, type, identity or id",
+      "oneOf": [
+       {
+        "description": "a layout's id, as file.inspect lists it; it holds only while the file is open",
+        "type": "integer"
+       },
+       {
+        "description": "\"name:<name>\", a layout's name as file.inspect lists it (one layout of the deck, else of the current master, must have it); a layout type, the master's first layout of that type: title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption, titleAndVerticalText or verticalTitleAndText; or layout:<identity> (file.inspect's `ref`, as receipts write it). Names, types and identities still hold after the file is saved and opened again",
+        "type": "string"
+       }
+      ],
+      "x-khp-name": "props.kind",
+      "x-khp-types": [
+       "Layout"
+      ]
+     },
+     "page": {
+      "additionalProperties": false,
+      "description": "Complete editable page on a blank layout. See the component recipes in the Slide guide.",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "attribution": {
+        "type": "string"
+       },
+       "body": {
+        "description": "The page's supporting sentence (the text in the body placeholder's role).",
+        "type": "string"
+       },
+       "brand": {
+        "type": "string"
+       },
+       "component": {
+        "enum": [
+         "hero",
+         "section",
+         "cards",
+         "flow",
+         "comparison",
+         "table",
+         "kpi",
+         "quote",
+         "closing"
+        ],
+        "type": "string"
+       },
+       "eyebrow": {
+        "type": "string"
+       },
+       "items": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "label": {
+           "type": "string"
+          },
+          "text": {
+           "description": "The text under the item's title.",
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "title"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "items": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       "title": {
+        "type": "string"
+       },
+       "value": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "component",
+       "title"
+      ],
+      "type": "object"
+     },
+     "title": {
+      "description": "the title placeholder's text",
+      "type": "string"
+     }
+    },
+    "returns": "{index, id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.next",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.notes",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "text": {}
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.previous",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.rename",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.reset",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.selectSlides",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "add": {
+      "type": "boolean"
+     },
+     "ids": {
+      "description": "[slide id]",
+      "items": {
+       "oneOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "array",
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Slide"
+      ]
+     },
+     "indices": {
+      "items": {
+       "description": "a position counted from 0 (the first is 0)",
+       "type": "integer"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "slide.size",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "height": {
+      "description": "points; width and height instead of preset",
+      "maximum": 4032,
+      "minimum": 72,
+      "type": "number"
+     },
+     "preset": {
+      "enum": [
+       "widescreen",
+       "standard",
+       "onScreenShow",
+       "letter",
+       "ledger",
+       "a3",
+       "a4",
+       "b4",
+       "b5",
+       "slides35mm",
+       "overhead",
+       "banner",
+       "square",
+       "portrait"
+      ],
+      "type": "string"
+     },
+     "scale": {
+      "enum": [
+       "maximize",
+       "ensureFit",
+       "none"
+      ],
+      "type": "string"
+     },
+     "width": {
+      "description": "points",
+      "maximum": 4032,
+      "minimum": 72,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "smartGraphic.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "kind": {
+      "enum": [
+       "list",
+       "process",
+       "cycle",
+       "hierarchy",
+       "pyramid",
+       "matrix"
+      ],
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "{id} (a group: format it, or its shapes, as a whole)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "spelling.check",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → [{slide, shape, word}] (words not in the built-in list)",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "symbol.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "description": "the character(s) to insert",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.border",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {},
+     "edges": {
+      "enum": [
+       "all",
+       "outside",
+       "inside",
+       "top",
+       "bottom",
+       "left",
+       "right",
+       "insideHorizontal",
+       "insideVertical",
+       "diagonalDown",
+       "diagonalUp"
+      ],
+      "type": "string"
+     },
+     "from": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "none": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "to": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "width": {
+      "description": "points; 0.25–24",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.cellFill",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "cells": {
+      "description": "default: selected cells or all",
+      "items": {
+       "description": "[r, c]",
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "color": {
+      "description": "one of several alternative parameters"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "none": {
+      "description": "one of several alternative parameters"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.cellFormat",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "border": {
+      "description": "none | edges of table.border"
+     },
+     "color": {},
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "insets": {
+      "additionalProperties": true,
+      "description": "the text's distance from the cell's edges; left out: 7.2 left and right, 3.6 top and bottom",
+      "properties": {
+       "bottom": {
+        "description": "points",
+        "type": "number"
+       },
+       "left": {
+        "description": "points",
+        "type": "number"
+       },
+       "right": {
+        "description": "points",
+        "type": "number"
+       },
+       "top": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "verticalAlign": {
+      "enum": [
+       "top",
+       "center",
+       "bottom"
+      ],
+      "type": "string"
+     },
+     "width": {
+      "description": "points",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.clearCells",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "cells": {
+      "items": {
+       "description": "[r, c]",
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.columnWidth",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "type": "integer"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "width": {
+      "description": "points",
+      "maximum": 4000,
+      "minimum": 4,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.deleteColumn",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "type": "integer"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.deleteRow",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "row": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.distributeColumns",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.distributeRows",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "columns": {
+      "description": "1 to 75 each; left out: the size of `data`, else 2",
+      "maximum": 75,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "data": {
+      "description": "cell text, row by row; a size given must hold it",
+      "items": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "rows": {
+      "maximum": 75,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.insertColumnLeft",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "type": "integer"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "table.insertColumnRight",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "type": "integer"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "table.insertRowAbove",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "row": {
+      "type": "integer"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "table.insertRowBelow",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "row": {
+      "type": "integer"
+     }
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "table.merge",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "to": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.options",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "bandedColumns": {
+      "type": "boolean"
+     },
+     "bandedRows": {
+      "type": "boolean"
+     },
+     "firstColumn": {
+      "type": "boolean"
+     },
+     "headerRow": {
+      "type": "boolean"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "lastColumn": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "totalRow": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.rowHeight",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "height": {
+      "description": "points",
+      "maximum": 4000,
+      "minimum": 4,
+      "type": "number"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "row": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.selectCells",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "to": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.split",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "cell": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.state",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "table.style",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "style": {
+      "description": "a table style: medium2Accent1, light1Accent2, dark1Text1, grid, none, …",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.delete",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "direction": {
+      "enum": [
+       "backward",
+       "forward",
+       "wordBackward",
+       "wordForward",
+       "lineBackward",
+       "lineForward"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.edit",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "all": {
+      "description": "select all of the text",
+      "type": "boolean"
+     },
+     "at": {
+      "description": "[paragraph, char]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "cell": {
+      "description": "[row, col]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "end": {
+      "type": "boolean"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "notes": {
+      "type": "boolean"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.exit",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.get",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "{text, paragraphs}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "text": {}
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.move",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "extend": {
+      "type": "boolean"
+     },
+     "to": {
+      "enum": [
+       "left",
+       "right",
+       "up",
+       "down",
+       "wordLeft",
+       "wordRight",
+       "lineStart",
+       "lineEnd",
+       "paragraphStart",
+       "paragraphEnd",
+       "start",
+       "end"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.select",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "anchor": {
+      "description": "[p, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "caret": {
+      "description": "[p, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.selectAll",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.selectParagraph",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "description": "[p, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.selectWord",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "description": "[p, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "text.set",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "cell": {
+      "description": "[r, c]",
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "id": {
+      "oneOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "x-khp-part": "ids",
+      "x-khp-types": [
+       "Shape"
+      ]
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "text": {}
+    },
+    "type": "object",
+    "x-khp-position": "independent"
+   }
+  },
+  {
+   "id": "textBox.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "returns": "{id}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "theme.colors",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "colors": {
+      "additionalProperties": true,
+      "description": "{accent1: colour object ({rgb: #RRGGBB}, {system, last}, {preset}, {cmyk}…, not {theme}), …} (slots dark1, light1, dark2, light2, accent1…accent6, hyperlink, followedHyperlink); {rgb: #RRGGBB}, {system, last}, {preset}, {cmyk}…, not {theme}; slots dark1, light1, dark2, light2, accent1…accent6, hyperlink, followedHyperlink",
+      "properties": {
+       "accent1": {
+        "description": "colour object"
+       }
+      },
+      "type": "object"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "returns": "{name, colors} (the theme's colour scheme after the change; {} only reads it)",
+    "type": "object"
+   }
+  },
+  {
+   "id": "theme.fonts",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "major": {
+      "description": "in one of several forms of the parameters"
+     },
+     "minor": {
+      "description": "in one of several forms of the parameters"
+     },
+     "name": {
+      "description": "in one of several forms of the parameters",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "theme.list",
+   "params": {
+    "additionalProperties": false,
+    "description": "{} → themes, colour schemes and font schemes",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "theme.set",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "transition.applyAll",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "the slide whose transition is copied (from 0; else the current one); from 0; else the current one"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "transition.list",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     }
+    },
+    "returns": "[{id, label, category, duration, options}]",
+    "type": "object"
+   }
+  },
+  {
+   "id": "transition.options",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "option": {
+      "description": "an effect option the transition offers (transition.list)",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "transition.set",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "duration": {
+      "description": "milliseconds",
+      "maximum": 59000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     },
+     "kind": {
+      "description": "the transition: none, morph, fade, push, wipe, split, reveal, cut, randomBar, shape, uncover, cover, flash, … (transition.list)",
+      "type": "string"
+     },
+     "option": {
+      "description": "an effect option the transition offers (transition.list)",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "transition.timing",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "advanceAfter": {
+      "description": "advance automatically after this many milliseconds; null for never",
+      "oneOf": [
+       {
+        "maximum": 86400000,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "advanceOnClick": {
+      "type": "boolean"
+     },
+     "duration": {
+      "description": "milliseconds",
+      "maximum": 59000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "video.insert",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "description": "the video as base64, instead of path",
+      "type": "string"
+     },
+     "frame": {
+      "additionalProperties": true,
+      "properties": {
+       "height": {
+        "description": "points",
+        "type": "number"
+       },
+       "width": {
+        "description": "points",
+        "type": "number"
+       },
+       "x": {
+        "description": "points",
+        "type": "number"
+       },
+       "y": {
+        "description": "points",
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "name": {
+      "type": "string"
+     },
+     "onSlide": {
+      "description": "the slide the ids are on, from 1",
+      "type": "integer",
+      "x-khp-part": "value"
+     },
+     "path": {
+      "description": "base64; one of several alternative parameters",
+      "type": "string",
+      "x-khp-file": {
+       "accept": [
+        "mp4",
+        "m4v",
+        "mov",
+        "ogv",
+        "mkv",
+        "webm",
+        "wmv",
+        "avi"
+       ],
+       "access": "read"
+      }
+     }
+    },
+    "returns": "{id, contentType, duration: ms, pixelWidth, pixelHeight, playable, warning}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "view.closeMaster",
+   "params": {
+    "additionalProperties": false,
+    "description": "{}",
+    "properties": {},
+    "type": "object"
+   }
+  },
+  {
+   "id": "view.comments",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "value": {
+      "description": "Shown (true) or hidden (false); without it, the other way.",
+      "type": "boolean"
+     }
+    },
+    "returns": "{shown}",
+    "type": "object"
+   }
+  },
+  {
+   "id": "view.slideMaster",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "layout": {
+      "description": "the layout to open, or null for the master itself; left out, the current slide's layout",
+      "oneOf": [
+       {
+        "description": "a layout's id, as file.inspect lists it",
+        "type": "integer"
+       },
+       {
+        "description": "a layout's id as receipts write it (layout:<identity>), or a layout type (titleAndContent, blank, …)",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "x-khp-name": "props.kind",
+      "x-khp-types": [
+       "Layout"
+      ]
+     },
+     "master": {
+      "description": "a position counted from 0 (the first is 0); from 0; the master opened with layout null",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "id": "window.next",
+   "params": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "a position counted from 0 (the first is 0)",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  }
+ ]
+}
