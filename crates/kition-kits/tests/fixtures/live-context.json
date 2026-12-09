@@ -60,10 +60,10 @@
     },
     {
       "name": "unknown-step-member",
-      "input": { "steps": [{ "command": "text.append", "as": 1 }] },
+      "input": { "steps": [{ "command": "text.append", "with": 1 }] },
       "code": "invalid-params",
       "index": 0,
-      "says": "a step has no `as`"
+      "says": "a step has no `with`"
     }
   ]
 }

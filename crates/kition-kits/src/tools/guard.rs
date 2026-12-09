@@ -170,6 +170,9 @@ pub(crate) struct Step {
     /// The target values that may be names (the command declares `x-khp-name`): each
     /// with the field holding names.
     names: Vec<(String, String, Option<Vec<String>>)>,
+    /// The step's own name (`as`): later steps of the run write `"$name"` for the object it
+    /// creates.
+    called: Option<String>,
 }
 
 /// What a write acts on, as the agent was told about it.
@@ -523,7 +526,8 @@ impl Premises {
             let declared = acts.get(command);
             let independent = declared.is_some_and(|acts| acts.independent);
             let mut ids: BTreeMap<String, Need> = BTreeMap::new();
-            for id in step.get("on").and_then(Value::as_array).into_iter().flatten().filter_map(id_text) {
+            // `"$name"`: an object an earlier step of the run creates, which no one else changed.
+            for id in step.get("on").and_then(Value::as_array).into_iter().flatten().filter_map(id_text).filter(|id| !id.starts_with('$')) {
                 add_need(&mut ids, id, Need::of_command(independent));
             }
             premises.params(step.get("params"), declared, &mut ids);
@@ -634,7 +638,8 @@ impl Premises {
             let ask = Ask { step: number, command: command.to_owned(), on: selected, params: asked, part: part.cloned(), time };
             // Target strings that may be names: told apart from ids when the document is read.
             let names = declared.map(|acts| acts.named_values(&params)).unwrap_or_default();
-            premises.steps.push(Step { state, ask, under: None, ids, later_time, names });
+            let called = step.get("as").and_then(Value::as_str).map(str::to_owned);
+            premises.steps.push(Step { state, ask, under: None, ids, later_time, names, called });
             // A place: a place parameter (also beside the declared targets: where a placed clip
             // lands), an index spelling, or the time the command reads, also for a step that
             // names objects by id; the kit's
@@ -762,6 +767,7 @@ impl Premises {
             ids: BTreeMap::new(),
             later_time: None,
             names: vec![],
+            called: None,
         });
     }
 
@@ -2841,9 +2847,12 @@ pub(crate) async fn conflicts(
     let mut found = BTreeMap::new();
     let mut previous = None;
     let mut active: Option<String> = None;
+    // The run's step names (`as`), bound to the object each named step created in the plan.
+    let mut bound = NamedInPlan::default();
+    let mut previous_name: Option<String> = None;
     for (index, step) in premises.steps.iter().enumerate() {
+        let mut step = step.clone();
         let mut one = premises.clone();
-        one.steps = vec![step.clone()];
         one.state = step.state.clone();
         one.places.retain(|place| place.step == index);
         for place in &mut one.places {
@@ -2869,6 +2878,14 @@ pub(crate) async fn conflicts(
         if let Some(token) = token {
             active = Some(token.to_owned());
         }
+        if let Some(plan) = &plan {
+            bound.after(plan, previous_name.take());
+        }
+        if let Err(conflict) = bound.resolve(&mut step) {
+            add_to(&mut found, *conflict);
+            break;
+        }
+        one.steps = vec![step.clone()];
         let planned = token.map(|token| Reader::Plan { source: &view, token }).unwrap_or(view);
         let mut history = entries.to_vec();
         if let Some(plan) = &plan {
@@ -2894,12 +2911,90 @@ pub(crate) async fn conflicts(
             context.insert("time".into(), json!(time));
         }
         previous = Some(json!({"command":step.ask.command,"params":step.ask.params,"context":context}));
+        previous_name.clone_from(&step.called);
         if !found.is_empty() {
             break;
         }
     }
     end_plan(kits, view, active).await;
     Ok(found.into_values().collect())
+}
+
+/// A run's step names (`as`) in a premise plan: each bound to the one top-level object its step
+/// created in the plan (what the plan's `changes` list as created after it and not before).
+#[derive(Default)]
+struct NamedInPlan {
+    names: HashMap<String, Option<Value>>,
+    created: BTreeSet<String>,
+}
+
+impl NamedInPlan {
+    /// Reads the plan after a step ran: what it created, and binds the step's `name`.
+    fn after(&mut self, plan: &Value, name: Option<String>) {
+        let created = plan["changes"]["created"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let ids: BTreeSet<String> = created.iter().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect();
+        let new: Vec<String> = created
+            .iter()
+            .filter(|item| item["at"]["parent"].as_str().is_none_or(|parent| !ids.contains(parent)))
+            .filter_map(|item| item["id"].as_str())
+            .filter(|id| !self.created.contains(*id))
+            .map(str::to_owned)
+            .collect();
+        if let Some(name) = name {
+            let one = match new.as_slice() {
+                [one] => Some(json!(one)),
+                _ => None,
+            };
+            self.names.insert(name, one);
+        }
+        self.created = ids;
+    }
+
+    /// Puts the bound ids into `step`'s parameters and selection; a name that stands for no
+    /// object in the plan is a premise that cannot be established.
+    fn resolve(&self, step: &mut Step) -> Result<(), Box<Conflict>> {
+        if self.names.is_empty() {
+            return Ok(());
+        }
+        let mut unbound = None;
+        let mut replace = |value: &mut Value| {
+            fn walk(value: &mut Value, names: &HashMap<String, Option<Value>>, unbound: &mut Option<String>) {
+                match value {
+                    Value::Array(items) => items.iter_mut().for_each(|item| walk(item, names, unbound)),
+                    Value::Object(fields) => fields.values_mut().for_each(|field| walk(field, names, unbound)),
+                    other => {
+                        if let Some(name) = super::context::reference(other).map(str::to_owned)
+                            && let Some(bound) = names.get(&name)
+                        {
+                            match bound {
+                                Some(id) => *other = id.clone(),
+                                None => {
+                                    unbound.get_or_insert(name);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            walk(value, &self.names, &mut unbound);
+        };
+        replace(&mut step.ask.params);
+        for id in &mut step.ask.on {
+            replace(id);
+        }
+        match unbound {
+            None => Ok(()),
+            Some(name) => {
+                let mut conflict = Conflict::unknown().because(Unavailable::Plan);
+                let detail = format!(
+                    "checking step {} `{}`: the step named `{name}` did not create one object in the premise plan, so `${name}` names none. To retry, split the plan into smaller guarded calls and use the ids returned by earlier calls",
+                    step.ask.step, step.ask.command
+                );
+                conflict.place = Some(json!({"step":step.ask.step,"command":step.ask.command,"unknown":detail}));
+                Err(Box::new(conflict))
+            }
+        }
+    }
 }
 
 async fn conflicts_at(

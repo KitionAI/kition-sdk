@@ -398,7 +398,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: run.clone(),
             description: format!(
-                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at` where it acts (a part, a time). The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
+                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at` where it acts (a part, a time). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
                 receipts::DESCRIBED
             ),
             input_schema: json!({
@@ -415,7 +415,8 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                                 "command": { "type": "string", "description": format!("A command id from {commands}, for example `{}`.", agent.command) },
                                 "params": { "type": "object", "description": "Command parameters." },
                                 "on": { "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") },
-                                "at": { "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part_schema, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false }
+                                "at": { "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part_schema, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false },
+                                "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$", "description": "A name for the object this step creates. A later step of this run writes `\"$<name>\"` where it gives an object id (in `on`, or as any value of `params`); the server puts in the id this step answered (its result's `id`), or the one object it created. A step that answers several ids or none and creates several objects or none cannot be used by name: the step that uses it fails and the run is rolled back. Each name once; a step uses only the names of steps before it." }
                             },
                             "required": ["command"],
                             "additionalProperties": false
@@ -2425,10 +2426,20 @@ async fn guarded(
                 .map(|op| (named(op, "id"), op.get("params")))
                 .collect(),
         };
+        // A step's `"$name"` stands for an id only the run makes: its type is the kit's to check.
+        let named = action == Action::Run && context::names_steps(steps);
         for (index, (command, params)) in calls.iter().enumerate() {
             if let Some(declared) = acts.get(command) {
+                let unnamed = params.filter(|_| named).and_then(|params| params.as_object()).map(|params| {
+                    Value::Object(
+                        params
+                            .iter()
+                            .map(|(key, value)| (key.clone(), if context::reference(value).is_some() { Value::Null } else { value.clone() }))
+                            .collect(),
+                    )
+                });
                 declared
-                    .refuse_unknown(command, *params)
+                    .refuse_unknown(command, unnamed.as_ref().or(*params))
                     .map_err(|error| if action == Action::Run { error.at(Some(index)).context(&format!("step {index}: ")) } else { error })?;
             }
         }
@@ -2795,6 +2806,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         }
     };
     context::refuse_in_editor(input, steps, &path, short(kit))?;
+    refuse_names_in_editor(steps, &path, short(kit))?;
     let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
@@ -2839,14 +2851,25 @@ async fn run_on_headless_draft(
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, wanted).await;
     let mut done = Vec::new();
     let mut failure = None;
+    let mut bound = context::Bound::default();
     for (index, step) in planned.iter().enumerate() {
+        let step = &match bound.resolve(index, step) {
+            Ok(step) => step,
+            Err(error) => {
+                failure = Some(error);
+                break;
+            }
+        };
         if let Err(error) = prepare(kits, &view, step, path).await {
             failure = Some(error.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command)));
             break;
         }
+        let since = named_version(kits, kit.id, id, step).await;
         match kits.execute(Caller::Agent, kit.id, id, &step.command, step.params.clone()).await {
             Ok(executed) => {
-                done.push(step_entry(&step.command, executed.changed, executed.result));
+                let created = named_created(kits, kit.id, id, step, executed.result.as_ref(), since.as_deref()).await;
+                bound.bind(index, step, executed.result.as_ref(), created);
+                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step));
                 let Some(document) = executed.document else { return Ok(closed_run(path, done, planned.len(), true)) };
                 view = document;
             }
@@ -3639,6 +3662,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     if let Some(document) = live(kits, kit, &path).await {
         // An editor that runs each step in an editor state of the agent's own takes the run's
         // call context, planned as headless (C3b); another refuses it, never ignores it.
+        refuse_names_in_editor(steps, &path, short(kit))?;
         let steps = if document.can("context") {
             &live_steps(kits, kit, &document, steps, target.as_ref()).await?
         } else {
@@ -3709,14 +3733,22 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // What the receipt compares against: the version and the diagnostics before the first step.
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await;
     let mut done = Vec::new();
+    let mut bound = context::Bound::default();
     for (index, step) in planned.iter().enumerate() {
+        let step = &match bound.resolve(index, step) {
+            Ok(step) => step,
+            Err(failure) => return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await),
+        };
         if let Err(failure) = prepare(kits, &view, step, &path).await {
             let failure = failure.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command));
             return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
         }
+        let since = named_version(kits, view.kit_id, &view.document_id, step).await;
         match kits.execute(Caller::Agent, view.kit_id, &view.document_id, &step.command, step.params.clone()).await {
             Ok(executed) => {
-                done.push(step_entry(&step.command, executed.changed, executed.result));
+                let created = named_created(kits, view.kit_id, &view.document_id, step, executed.result.as_ref(), since.as_deref()).await;
+                bound.bind(index, step, executed.result.as_ref(), created);
+                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step));
                 let Some(document) = executed.document else { return Ok(closed_run(&path, done, planned.len(), false)) };
                 view = document;
             }
@@ -3795,6 +3827,22 @@ fn closed_run(path: &str, completed: Vec<Value>, planned: usize, draft: bool) ->
         output["notRun"] = json!(remaining);
     }
     KitToolOutput::new(format!("Closed `{path}`; {remaining} remaining commands were not run."), output)
+}
+
+/// A run that names its steps (`as`) on a document open in its editor: the editor runs every step
+/// in one request, so the server cannot put an earlier step's id into a later one. Refused, never
+/// run with `$name` left in.
+fn refuse_names_in_editor(steps: &[Value], path: &str, editor: &str) -> Result<(), KitToolError> {
+    context::step_names(steps)?;
+    if !context::names_steps(steps) {
+        return Ok(());
+    }
+    Err(KitToolError::new(
+        ErrorCode::Unsupported,
+        format!(
+            "a step's `as` (and `$name` in a later step) cannot be honoured while `{path}` is open in its {editor} editor: the editor runs all steps at once. Nothing was run. Run the steps that create objects first and use the ids their answer gives in the next call."
+        ),
+    ))
 }
 
 /// The steps of a run in an editor that takes a call context (capability `context`, C3b), planned
@@ -4021,6 +4069,49 @@ fn lean_params(params: &Value) -> Value {
         }
     }
     schema
+}
+
+/// The document's version before a named step (`as`) runs, for the objects it creates when its
+/// result names none ([`named_created`]); `None` for a step without a name.
+async fn named_version(kits: &KitManager, kit_id: &str, document_id: &str, step: &context::Planned) -> Option<String> {
+    step.name.as_ref()?;
+    let answer = kits.model(Caller::Agent, kit_id, document_id, "model.version", Map::new()).await.ok()?;
+    answer["version"].as_str().map(str::to_owned)
+}
+
+/// The top-level objects a named step created (`model.changes` since `since`), read only when its
+/// result names no id (`id`, or one of `ids`): `None` otherwise, or when the kit cannot say.
+async fn named_created(
+    kits: &KitManager,
+    kit_id: &str,
+    document_id: &str,
+    step: &context::Planned,
+    result: Option<&Value>,
+    since: Option<&str>,
+) -> Option<Vec<Value>> {
+    step.name.as_ref()?;
+    if result.is_some_and(|result| result.get("id").is_some_and(|id| !id.is_null()) || result["ids"].as_array().is_some_and(|ids| ids.len() == 1)) {
+        return None;
+    }
+    let params = Map::from_iter([("since".to_owned(), json!(since?))]);
+    let answer = kits.model(Caller::Agent, kit_id, document_id, "model.changes", params).await.ok()?;
+    let created = answer["changes"]["created"].as_array()?;
+    let ids: std::collections::BTreeSet<&str> = created.iter().filter_map(|item| item["id"].as_str()).collect();
+    Some(
+        created
+            .iter()
+            .filter(|item| item["at"]["parent"].as_str().is_none_or(|parent| !ids.contains(parent)))
+            .filter_map(|item| item.get("id").cloned())
+            .collect(),
+    )
+}
+
+/// A step's entry with the name it was given (`as`), when it has one.
+fn named_entry(mut entry: Value, step: &context::Planned) -> Value {
+    if let Some(name) = &step.name {
+        entry["as"] = json!(name);
+    }
+    entry
 }
 
 /// One step of a `<prefix>_run` answer: its command, `changed: false` only when it changed nothing,

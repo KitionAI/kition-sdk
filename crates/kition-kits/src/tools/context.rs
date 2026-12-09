@@ -14,6 +14,17 @@
 //! sets them (`context.set`); after the last step, and after a failed run is rolled back, it puts
 //! the saved state back (`context.restore`). A kit without these requests still has its part
 //! addressed through its `slide.go` or `page.go`, which it is then left on.
+//!
+//! A step may also carry `as: "<name>"`, and a later step of the same run then writes `"$<name>"`
+//! wherever it gives an object id: in `on`, or as any value of its `params` (a JSON string that is
+//! exactly `$<name>`, at any depth). The server puts in the id the named step answered: its
+//! result's `id`, else the single id of its result's `ids`, else the one object it created (its
+//! receipt's top-level `created`). A named step that answers several ids or none and creates
+//! several objects or none leaves the name unbound: a later step that uses it is refused
+//! (`invalid-params`) and the run is rolled back. A name is letters, digits, `_` and `-`, starting
+//! with a letter or `_`, and is given once; a `$<name>` that no earlier step defines is
+//! `invalid-params` before anything runs ([`step_names`]). Strings that look like references are
+//! only read as such in a run where some step has `as`.
 
 use std::collections::HashMap;
 
@@ -23,7 +34,7 @@ use super::{ErrorCode, KitToolError};
 use crate::manager::{Caller, CommandView, KitManager};
 
 /// The keys a step takes.
-const STEP_KEYS: [&str; 4] = ["command", "params", "on", "at"];
+const STEP_KEYS: [&str; 5] = ["command", "params", "on", "at", "as"];
 
 /// The kit's editor state as `context.get` answered it before a call.
 #[derive(Clone, Debug, PartialEq)]
@@ -505,6 +516,8 @@ pub(crate) struct Planned {
     pub(crate) set: Option<Map<String, Value>>,
     /// The part to go to through the kit's `slide.go` or `page.go` (a kit without hooks).
     pub(crate) go: Option<Value>,
+    /// The step's `as`: the name later steps use (`"$name"`) for the object it creates.
+    pub(crate) name: Option<String>,
 }
 
 /// The part members a kit that declares none takes: a slide or page counted from 1, or its id.
@@ -610,11 +623,201 @@ pub(crate) fn plan(
     hooks: bool,
     parts: Option<&[&str]>,
 ) -> Result<Vec<Planned>, KitToolError> {
+    let names = step_names(steps)?;
     steps
         .iter()
+        .zip(names)
         .enumerate()
-        .map(|(index, step)| plan_step(step, target, acts, hooks, parts).map_err(|error| error.at(Some(index)).context(&format!("step {index}: "))))
+        .map(|(index, (step, name))| {
+            plan_step(step, target, acts, hooks, parts)
+                .map(|planned| Planned { name, ..planned })
+                .map_err(|error| error.at(Some(index)).context(&format!("step {index}: ")))
+        })
         .collect()
+}
+
+/// Whether `text` is a step name: ASCII letters, digits, `_` and `-`, starting with a letter or `_`.
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|next| next.is_ascii_alphanumeric() || next == '_' || next == '-')
+        && text.len() <= 64
+}
+
+/// The step name a value refers to: a string that is exactly `$<name>`.
+pub(crate) fn reference(value: &Value) -> Option<&str> {
+    value.as_str()?.strip_prefix('$').filter(|name| is_name(name))
+}
+
+/// Whether some step of the run names itself (`as`): only then are `"$name"` strings references.
+pub(crate) fn names_steps(steps: &[Value]) -> bool {
+    steps.iter().any(|step| step.get("as").is_some())
+}
+
+/// Every `$name` reference in `value`, at any depth.
+fn references_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| references_in(item, out)),
+        Value::Object(fields) => fields.values().for_each(|field| references_in(field, out)),
+        other => out.extend(reference(other)),
+    }
+}
+
+/// The step names a run defines so far, for an error: `` `a` (step 0), `b` (step 2) ``.
+fn defined_so_far(defined: &[(String, usize)]) -> String {
+    if defined.is_empty() {
+        return "no step before it has a name (`as`)".to_owned();
+    }
+    let listed: Vec<String> = defined.iter().map(|(name, index)| format!("`{name}` (step {index})")).collect();
+    format!("the names defined before it are {}", listed.join(", "))
+}
+
+/// Each step's name (`as`), checked before anything runs: a name is a string of letters, digits,
+/// `_` and `-` (starting with a letter or `_`) that no other step has, and every `$name` a step
+/// uses (in `on` or in its `params`) is the name of a step before it. Any other is `invalid-params`
+/// at the step's index, with the names defined so far. In a run where no step has `as`, strings
+/// are plain values.
+pub(crate) fn step_names(steps: &[Value]) -> Result<Vec<Option<String>>, KitToolError> {
+    if !names_steps(steps) {
+        return Ok(vec![None; steps.len()]);
+    }
+    let mut defined: Vec<(String, usize)> = Vec::new();
+    let mut names = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let mut used = Vec::new();
+        for key in ["on", "params"] {
+            if let Some(value) = step.get(key) {
+                references_in(value, &mut used);
+            }
+        }
+        for name in used {
+            if defined.iter().any(|(known, _)| known == name) {
+                continue;
+            }
+            let later = steps.iter().enumerate().skip(index).find(|(_, later)| later.get("as").and_then(Value::as_str) == Some(name));
+            let why = match later {
+                Some((at, _)) if at == index => format!("`${name}` is this step's own name: a step can use only the names of the steps before it"),
+                Some((at, _)) => {
+                    format!("`${name}` is the name of step {at}, which runs later: a step can use only the names of the steps before it")
+                }
+                None => format!("no step before it is named `{name}`"),
+            };
+            return Err(KitToolError::invalid(format!(
+                "step {index}: {why}; {}. Give the step that creates the object `as: \"{name}\"` and put it first, or use an id the inspect tool lists",
+                defined_so_far(&defined)
+            ))
+            .at(Some(index)));
+        }
+        let name = match step.get("as") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(name)) if is_name(name) => {
+                if let Some((_, first)) = defined.iter().find(|(known, _)| known == name) {
+                    return Err(KitToolError::invalid(format!(
+                        "step {index}: `as` is `{name}`, the name step {first} already has: give each step its own name; {}",
+                        defined_so_far(&defined)
+                    ))
+                    .at(Some(index)));
+                }
+                defined.push((name.clone(), index));
+                Some(name.clone())
+            }
+            Some(other) => {
+                return Err(KitToolError::invalid(format!(
+                    "step {index}: `as` is {other}: a name of letters, digits, `_` and `-` that starts with a letter or `_` (for example \"card\"), which later steps write as `\"$card\"` where they give an object id"
+                ))
+                .at(Some(index)));
+            }
+        };
+        names.push(name);
+    }
+    Ok(names)
+}
+
+/// What each name of a run stands for once its step ran: the id, or why it stands for none.
+#[derive(Debug, Default)]
+pub(crate) struct Bound {
+    names: HashMap<String, Result<Value, String>>,
+}
+
+impl Bound {
+    /// The id a named step stands for, from its `result` (its `id`, else the one id of its `ids`),
+    /// else the one object of `created` (the top-level objects the step created, read only when
+    /// the result names none); else why it stands for none.
+    pub(crate) fn bind(&mut self, index: usize, step: &Planned, result: Option<&Value>, created: Option<Vec<Value>>) {
+        let Some(name) = &step.name else { return };
+        let id = |value: &Value| (value.is_string() || value.is_u64() || value.is_i64()).then(|| value.clone());
+        let answered = result.and_then(|result| result.get("id")).and_then(id).or_else(|| {
+            match result.and_then(|result| result.get("ids")).and_then(Value::as_array).map(Vec::as_slice) {
+                Some([one]) => id(one),
+                _ => None,
+            }
+        });
+        let bound = match (answered, created) {
+            (Some(id), _) => Ok(id),
+            (None, Some(created)) if created.len() == 1 => Ok(created[0].clone()),
+            (None, Some(created)) if created.len() > 1 => {
+                let listed: Vec<String> =
+                    created.iter().take(8).map(|id| format!("`{}`", id.as_str().map_or_else(|| id.to_string(), str::to_owned))).collect();
+                Err(format!(
+                    "step {index} (`{}`), named `{name}`, created {} objects ({}) and its result names no single `id`: a name stands for one object. Name a step that creates one object, or run this step alone and use the ids its answer lists",
+                    step.command,
+                    created.len(),
+                    listed.join(", ")
+                ))
+            }
+            _ => Err(format!(
+                "step {index} (`{}`), named `{name}`, created no object and its result has no `id`: `as` names the object a step creates. Name the step that creates it, or use an id the inspect tool lists",
+                step.command
+            )),
+        };
+        self.names.insert(name.clone(), bound);
+    }
+
+    /// `step` with every `$name` in its parameters and its context (`on`) replaced by the id the
+    /// name stands for; `invalid-params` at `index` for a name whose step created no single object.
+    pub(crate) fn resolve(&self, index: usize, step: &Planned) -> Result<Planned, KitToolError> {
+        if self.names.is_empty() {
+            return Ok(step.clone());
+        }
+        let mut resolved = step.clone();
+        let mut failed = None;
+        let mut params = Value::Object(std::mem::take(&mut resolved.params));
+        self.replace(&mut params, &mut failed);
+        resolved.params = match params {
+            Value::Object(params) => params,
+            _ => Map::new(),
+        };
+        if let Some(set) = &mut resolved.set {
+            let mut value = Value::Object(std::mem::take(set));
+            self.replace(&mut value, &mut failed);
+            if let Value::Object(value) = value {
+                *set = value;
+            }
+        }
+        match failed {
+            Some(why) => {
+                Err(KitToolError::invalid(format!("step {index} (`{}`) uses a name that stands for no object: {why}", step.command)).at(Some(index)))
+            }
+            None => Ok(resolved),
+        }
+    }
+
+    fn replace(&self, value: &mut Value, failed: &mut Option<String>) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(|item| self.replace(item, failed)),
+            Value::Object(fields) => fields.values_mut().for_each(|field| self.replace(field, failed)),
+            other => {
+                if let Some(bound) = reference(other).and_then(|name| self.names.get(name)) {
+                    match bound {
+                        Ok(id) => *other = id.clone(),
+                        Err(why) => {
+                            failed.get_or_insert_with(|| why.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn plan_step(
@@ -625,10 +828,10 @@ fn plan_step(
     parts: Option<&[&str]>,
 ) -> Result<Planned, KitToolError> {
     let Some(fields) = step.as_object() else {
-        return Err(KitToolError::invalid("a step is an object `{command, params?, on?, at?}`"));
+        return Err(KitToolError::invalid("a step is an object `{command, params?, on?, at?, as?}`"));
     };
     if let Some(other) = fields.keys().find(|key| !STEP_KEYS.contains(&key.as_str())) {
-        return Err(KitToolError::invalid(format!("a step has no `{other}`: it is `{{command, params?, on?, at?}}`")));
+        return Err(KitToolError::invalid(format!("a step has no `{other}`: it is `{{command, params?, on?, at?, as?}}`")));
     }
     let command = fields.get("command").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
     if command.is_empty() {
@@ -740,7 +943,7 @@ fn plan_step(
             go = Some(part);
         }
     }
-    Ok(Planned { command, params, set: (!set.is_empty()).then_some(set), go })
+    Ok(Planned { command, params, set: (!set.is_empty()).then_some(set), go, name: None })
 }
 
 /// Sets what `step` acts in and on before it runs: `context.set` with the step's members, else
@@ -855,6 +1058,78 @@ mod tests {
         ] {
             assert_eq!(refused(bad.clone(), true).code, ErrorCode::InvalidParams, "{bad}");
         }
+    }
+
+    /// A step named with `as` is used by a later step of the same run as `"$name"`, in `on` and in
+    /// any value of its parameters; the name stands for the id the step answered (its `id`, the
+    /// one id of its `ids`, else the one object it created). An unknown name, a name given twice,
+    /// a name used before its step, and a malformed name are `invalid-params` at the step, with
+    /// the names defined so far; a name whose step created several objects or none refuses the
+    /// step that uses it.
+    #[test]
+    fn a_step_uses_the_object_an_earlier_step_of_the_run_created_by_its_name() {
+        let steps = [
+            json!({ "command": "text.append", "as": "card", "params": { "text": "x" } }),
+            json!({ "command": "shape.upper", "on": ["$card"] }),
+            json!({ "command": "shape.text", "params": { "id": "$card", "text": "$card is plain text here?", "nested": [{ "to": "$card" }] } }),
+        ];
+        let planned = plan(&steps, None, &acts(), true, None).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(planned.iter().map(|step| step.name.clone()).collect::<Vec<_>>(), [Some("card".to_owned()), None, None]);
+        assert_eq!(planned[1].params["ids"], json!(["$card"]), "`on` is written into the targets before the run");
+        let mut bound = Bound::default();
+        assert_eq!(bound.resolve(1, &planned[1]).map(|step| step.params).ok(), Some(planned[1].params.clone()), "nothing is bound yet");
+        bound.bind(0, &planned[0], Some(&json!({ "id": "shape:7" })), None);
+        let resolved = bound.resolve(1, &planned[1]).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(resolved.params["ids"], json!(["shape:7"]));
+        let resolved = bound.resolve(2, &planned[2]).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(resolved.params["id"], "shape:7");
+        assert_eq!(resolved.params["text"], "$card is plain text here?", "only a string that is exactly `$name` is a reference");
+        assert_eq!(resolved.params["nested"], json!([{ "to": "shape:7" }]));
+
+        // The id comes from `ids` with one id, else from the one object the step created.
+        let named = Planned { name: Some("n".to_owned()), ..planned[0].clone() };
+        let uses = Planned { params: Map::from_iter([("id".to_owned(), json!("$n"))]), ..planned[2].clone() };
+        let bound_to = |result: Value, created: Option<Vec<Value>>| {
+            let mut bound = Bound::default();
+            bound.bind(0, &named, Some(&result), created);
+            bound.resolve(1, &uses)
+        };
+        assert_eq!(bound_to(json!({ "ids": [12] }), None).map(|step| step.params["id"].clone()).ok(), Some(json!(12)));
+        assert_eq!(bound_to(json!({}), Some(vec![json!("shape:9")])).map(|step| step.params["id"].clone()).ok(), Some(json!("shape:9")));
+        let several = bound_to(json!({}), Some(vec![json!("a"), json!("b")])).err().unwrap_or_else(|| panic!("several objects bind no name"));
+        assert_eq!((several.code, several.index), (ErrorCode::InvalidParams, Some(1)));
+        assert!(several.message.contains("created 2 objects (`a`, `b`)") && several.message.contains("one object"), "{}", several.message);
+        let none = bound_to(json!({ "ids": [1, 2] }), Some(Vec::new())).err().unwrap_or_else(|| panic!("no object binds no name"));
+        assert!(none.message.contains("created no object"), "{}", none.message);
+
+        let refused = |steps: &[Value]| plan(steps, None, &acts(), true, None).err().unwrap_or_else(|| panic!("refused: {steps:?}"));
+        let unknown = refused(&[steps[0].clone(), json!({ "command": "shape.upper", "on": ["$cart"] })]);
+        assert_eq!((unknown.code, unknown.index), (ErrorCode::InvalidParams, Some(1)));
+        assert!(unknown.message.contains("no step before it is named `cart`") && unknown.message.contains("`card` (step 0)"), "{}", unknown.message);
+        let early = refused(&[json!({ "command": "shape.text", "params": { "id": "$card" } }), steps[0].clone()]);
+        assert_eq!(early.index, Some(0));
+        assert!(early.message.contains("step 1, which runs later") && early.message.contains("no step before it has a name"), "{}", early.message);
+        let own = refused(&[json!({ "command": "shape.text", "as": "me", "params": { "id": "$me" } })]);
+        assert!(own.message.contains("this step's own name"), "{}", own.message);
+        let twice = refused(&[steps[0].clone(), steps[0].clone()]);
+        assert_eq!((twice.code, twice.index), (ErrorCode::InvalidParams, Some(1)));
+        assert!(twice.message.contains("the name step 0 already has"), "{}", twice.message);
+        for bad in [json!(1), json!(""), json!("2nd"), json!("a b"), json!("$a")] {
+            let malformed = refused(&[json!({ "command": "text.append", "as": bad })]);
+            assert_eq!(malformed.code, ErrorCode::InvalidParams, "{bad}");
+        }
+        // Without a named step, strings are plain values.
+        let plain = plan(
+            &[
+                json!({ "command": "text.append", "params": { "text": "$5 and $card" } }),
+                json!({ "command": "text.append", "params": { "text": "$card" } }),
+            ],
+            None,
+            &acts(),
+            true,
+            None,
+        );
+        assert!(plain.is_ok_and(|planned| planned[1].params["text"] == "$card"));
     }
 
     /// The rule for `on`: it fills the command's declared `targets` when there is one
