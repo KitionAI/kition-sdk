@@ -1461,25 +1461,38 @@ impl KitManager {
     }
 
     /// Closes the running headless kits' documents of the workspace file `path`, dropping their
-    /// unsaved changes: the file changed under them.
+    /// unsaved changes: the file changed under them. The kit process started for that file alone
+    /// ends too once it holds no document, rather than wait for its idle timeout: a caller that
+    /// opens many files (kit-env's work copies) would otherwise hold a process for each.
     pub async fn close_file(&self, path: &str) {
         let key = self.document_key(&serde_json::json!({ "path": path }));
-        self.in_document(key, self.close_file_inner(path)).await;
+        self.in_document(key.clone(), self.close_file_inner(path, key.as_deref())).await;
     }
 
-    async fn close_file_inner(&self, path: &str) {
+    async fn close_file_inner(&self, path: &str, key: Option<&str>) {
         let running: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
         for kit in running {
             let Ok(list) = kit.call::<methods::DocumentList>(Caller::User, &Empty {}).await else {
                 continue;
             };
+            let mut open = 0;
             for document in list.documents {
                 if kit.path_of(&document.document_id).as_deref() == Some(path) {
                     let params = DocumentCloseParams { document_id: document.document_id.clone(), discard_changes: Some(true) };
                     if kit.call::<methods::DocumentClose>(Caller::User, &params).await.is_ok() {
                         kit.files.closed(&kit.wire_id(&document.document_id));
+                        continue;
                     }
                 }
+                open += 1;
+            }
+            if open == 0 && key.is_some() && kit.path.as_deref() == key {
+                let mut running = self.inner.running.lock().await;
+                if running.get(&kit.slot).is_some_and(|held| Arc::ptr_eq(held, &kit)) {
+                    running.remove(&kit.slot);
+                }
+                drop(running);
+                kit.stop().await;
             }
         }
     }
