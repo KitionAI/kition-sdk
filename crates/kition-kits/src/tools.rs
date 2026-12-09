@@ -3720,7 +3720,8 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         checked_render_params(kit, command, request, target_part(kit, request), render_view(kits, &view, command)).await?;
     }
     // Whether the document held unsaved edits before the call: a failed run puts it back as it
-    // was (KHP A53), by reopening the file when it had none, else by undoing the run's steps.
+    // was (KHP A53) by undoing the run's steps; one that had none and is not clean after that is
+    // reopened from its file.
     let was_dirty = view.dirty;
     // The kit's selection and current part before the call, put back after it.
     let saved = context::save(kits, view.kit_id, &view.document_id).await?;
@@ -4005,24 +4006,35 @@ async fn rolled_back(
     }
 }
 
-/// Puts the headless document of a failed run back as it was before the call: a document that
-/// had no unsaved edits is closed without saving and opened again from its file; one that had is
-/// taken back by undoing each step that changed it, in the agent's undo scope. Answers the
-/// document as it now is.
+/// Puts the headless document of a failed run back as it was before the call by undoing each
+/// step that changed it, in the agent's undo scope, so the undo history of earlier calls stays
+/// (KHP A53: the session's document is as it was). A document that had no unsaved edits and is
+/// not clean after the undo (or cannot be undone) is closed without saving and opened again from
+/// its file, which loses its undo history but never its file. Answers the document as it now is.
 async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was_dirty: bool, done: &[Value]) -> Result<DocumentView, String> {
     let now = kits.document(Caller::Agent, view.kit_id, &view.document_id).await.map_err(|error| error.to_string())?;
     let changed = done.iter().filter(|step| step.get("changed") != Some(&Value::Bool(false))).count();
-    if !was_dirty {
-        if !now.dirty && changed == 0 {
-            return Ok(now);
-        }
-        kits.close(view.kit_id, &view.document_id, true).await.map_err(|error| error.to_string())?;
-        return kits.open(Caller::Agent, path).await.map_err(|error| error.to_string());
+    if !was_dirty && !now.dirty && changed == 0 {
+        return Ok(now);
     }
+    let undone = undo_steps(kits, view, now, done, changed).await;
+    if was_dirty {
+        return undone;
+    }
+    match undone {
+        Ok(now) if !now.dirty => Ok(now),
+        _ => {
+            kits.close(view.kit_id, &view.document_id, true).await.map_err(|error| error.to_string())?;
+            kits.open(Caller::Agent, path).await.map_err(|error| error.to_string())
+        }
+    }
+}
+
+/// Undoes the `changed` steps of `done` that changed the document, in the agent's undo scope.
+async fn undo_steps(kits: &KitManager, view: &DocumentView, mut now: DocumentView, done: &[Value], changed: usize) -> Result<DocumentView, String> {
     if done.iter().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo"))) {
         return Err("the steps undid or redid edits themselves".into());
     }
-    let mut now = now;
     for _ in 0..changed {
         let mut params = Map::new();
         params.insert("scope".into(), Value::String("agent".into()));

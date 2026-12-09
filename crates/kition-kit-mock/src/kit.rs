@@ -352,6 +352,10 @@ struct Document {
     text: String,
     history: Vec<String>,
     dirty: bool,
+    /// The text the file holds as last read or written: an undo back to it leaves the document
+    /// clean, as a kit that compares with its saved state does. `None` for a document no file
+    /// holds yet.
+    saved: Option<String>,
     read_only: bool,
     /// The document's object model, made on the first `model.*` request from its text.
     model: Option<Replica>,
@@ -1122,6 +1126,7 @@ impl Kit {
                     text,
                     history: Vec::new(),
                     dirty: false,
+                    saved: None,
                     read_only: false,
                     model: Some(replica),
                     current: 0,
@@ -1414,6 +1419,7 @@ impl Kit {
             version,
             conflict: false,
             dirty: created,
+            saved: (!created).then(|| text.clone()),
             text,
             history: Vec::new(),
             read_only: params.read_only == Some(true),
@@ -1493,6 +1499,7 @@ impl Kit {
             document.name = name.clone();
             document.version = Some(version.clone());
             document.dirty = document.text != text;
+            document.saved = Some(text.clone());
             Ok(document.state())
         })?;
         let written = DocumentWritten { name, version };
@@ -1541,6 +1548,7 @@ impl Kit {
                 if let Some(replica) = document.model.as_mut() {
                     deck::reread(replica, &text).map_err(RpcError::internal)?;
                 }
+                document.saved = Some(text.clone());
                 document.text = text;
                 document.version = Some(version);
                 document.dirty = false;
@@ -1556,6 +1564,7 @@ impl Kit {
             } else {
                 None
             };
+            document.saved = Some(text.clone());
             document.text = text;
             if *STATE_IN_FILE {
                 document.current = current;
@@ -1783,7 +1792,8 @@ impl Kit {
             if system {
                 document.history.clear();
             }
-            document.dirty = true;
+            // An undo back to the text the file holds leaves the document clean.
+            document.dirty = params.command != "edit.undo" || document.saved.as_deref() != Some(document.text.as_str());
             Ok(document.state())
         })?;
         self.broadcast::<methods::DocumentDidChangeState>(&state, step);
@@ -2239,6 +2249,7 @@ impl Kit {
                                 text: source.text.clone(),
                                 history: Vec::new(),
                                 dirty: true,
+                                saved: None,
                                 read_only: false,
                                 model: Some(model),
                                 current: source.current,

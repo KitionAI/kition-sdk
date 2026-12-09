@@ -208,6 +208,31 @@ async fn atomic_a_failing_run_keeps_the_unsaved_edits_of_earlier_runs_and_drops_
     f.shutdown().await;
 }
 
+/// A failed run on a saved document takes back only its own steps: the undo history of the calls
+/// before it stays, so the agent can still undo an earlier, saved edit (KHP A53: the session's
+/// document is as it was).
+#[tokio::test]
+async fn atomic_a_failing_run_on_a_saved_document_keeps_the_undo_history_of_earlier_calls() {
+    let Some(f) = Fixture::new("history", "", &[("a.history", "hello")]) else { return };
+    let path = "a.history";
+    f.ok("history_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    let before = f.ok("history_inspect", json!({ "path": path })).await;
+    assert_eq!((before["dirty"].clone(), before["canUndo"].clone()), (json!(false), json!(true)), "{before}");
+    let modified = f.modified(path);
+
+    let failed = f.refused("history_run", json!({ "path": path, "steps": [append(" two"), failing_step()] })).await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "{failed}");
+    assert_eq!(failed["document"]["dirty"], false, "{failed}");
+    assert_eq!(failed["document"]["canUndo"], true, "the earlier call's edit can still be undone: {failed}");
+    assert_eq!((f.read(path), f.modified(path)), ("hello one".to_owned(), modified), "the file was not written");
+    let after = f.ok("history_inspect", json!({ "path": path })).await;
+    assert_eq!(after, before, "the document is as it was before the call, its undo history too");
+
+    let undone = f.ok("history_run", json!({ "path": path, "steps": [{ "command": "edit.undo" }] })).await;
+    assert_eq!(f.read(path), "hello", "the earlier call's edit was undone and saved: {undone}");
+    f.shutdown().await;
+}
+
 // ---- A46, A54: the run's target ----
 
 /// Two slides: `s1`, `s2` on the first, `s1`, `s2`, `s3` on the second.
