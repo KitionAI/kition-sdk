@@ -3386,6 +3386,16 @@ fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std
     let found = found
         .into_iter()
         .map(|mut command| {
+            // A parameter the kit keeps for a person is not listed to an agent.
+            let withheld = command["id"].as_str().map(|id| editor_only_params(kit, id)).unwrap_or_default();
+            for (param, _) in &withheld {
+                if let Some(properties) = command["params"].get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.remove(*param);
+                }
+                if let Some(required) = command["params"].get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|name| name != *param);
+                }
+            }
             if command["params"].is_object() {
                 let (mut params, names) = shared::typed(&command["params"]);
                 if !plain_text {
@@ -3434,7 +3444,8 @@ fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collec
     // budget; past it they are named, for one command's answer or `describe` to give.
     let deep: Vec<&str> = shared::DEEP.iter().map(|(name, _)| *name).filter(|name| types.contains_key(*name) && !names.contains(*name)).collect();
     let size = answer.output.to_string().len() + Value::Object(types.clone()).to_string().len();
-    if !deep.is_empty() && size > SEARCH_BUDGET {
+    let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
+    if !deep.is_empty() && !one && size > SEARCH_BUDGET {
         for name in &deep {
             types.remove(*name);
         }
@@ -4160,6 +4171,19 @@ pub(crate) fn editor_only(kit: &KitDefinition, command: &str) -> Option<&'static
     kit.agent.editor_only.iter().find(|(id, _)| *id == command).map(|(_, instead)| *instead)
 }
 
+/// The parameters of `command` the kit keeps for a person (`agent.editorOnly` keys
+/// `<command>#<parameter>`), each with what an agent uses instead.
+pub(crate) fn editor_only_params<'a>(kit: &'a KitDefinition, command: &str) -> Vec<(&'a str, &'a str)> {
+    kit.agent
+        .editor_only
+        .iter()
+        .filter_map(|(key, instead)| {
+            let (owner, param) = key.split_once('#')?;
+            (owner == command).then_some((param, *instead))
+        })
+        .collect()
+}
+
 /// Refuses a run step or a batch `command` operation that names a command the kit keeps for a
 /// person (`agent.editorOnly`): `unknown-command` at the step, saying what an agent uses
 /// instead, before anything runs. The kit and Kition's tools still run the command themselves.
@@ -4177,7 +4201,21 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
             .collect(),
         _ => return Ok(()),
     };
+    let params: Vec<Option<&Value>> = match action {
+        Action::Run => input["steps"].as_array().into_iter().flatten().map(|step| step.get("params")).collect(),
+        _ => input["ops"].as_array().into_iter().flatten().map(|op| op.get("params")).collect(),
+    };
     for (index, command) in named.iter().enumerate() {
+        // A parameter the kit keeps for a person: refused, naming what an agent gives instead.
+        for (param, instead) in editor_only_params(kit, command) {
+            if params.get(index).copied().flatten().and_then(|params| params.get(param)).is_some() {
+                let what = if action == Action::Run { "step" } else { "op" };
+                return Err(KitToolError::invalid(format!(
+                    "{what} {index}: `{param}` of `{command}` is the editor's, not an agent's parameter: use {instead}. Nothing was run."
+                ))
+                .at(Some(index)));
+            }
+        }
         if let Some(instead) = editor_only(kit, command) {
             let what = if action == Action::Run { "step" } else { "op" };
             return Err(KitToolError::new(
@@ -4702,6 +4740,20 @@ mod tests {
         assert_eq!(refuse_editor_only(slide, Action::Batch, &batch).err().map(|error| error.index), Some(Some(1)));
         assert!(refuse_editor_only(slide, Action::Inspect, &json!({})).is_ok());
         assert!(refuse_editor_only(slide, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
+        // A parameter the kit keeps for a person (`<command>#<parameter>`) is not listed, and a step
+        // that gives it is refused saying what to use.
+        let mut parametered = manifest.clone();
+        parametered["agent"]["editorOnly"]["drawing.insert#index"] = json!("`at`");
+        let parametered = KitDefinition::from_manifest(&parametered).unwrap_or_else(|error| panic!("{error}"));
+        let commands = vec![
+            json!({ "id": "drawing.insert", "params": { "type": "object", "properties": { "index": { "type": "integer" }, "kind": { "type": "string" } }, "required": ["index"] } }),
+        ];
+        let (listed, _) = with_shared_types(commands, parametered);
+        assert!(listed[0]["params"]["properties"].get("index").is_none() && listed[0]["params"]["required"] == json!([]), "{}", listed[0]);
+        let refused = refuse_editor_only(parametered, Action::Run, &json!({ "steps": [{ "command": "drawing.insert", "params": { "index": 2 } }] }))
+            .err()
+            .unwrap_or_else(|| panic!("refused"));
+        assert!(refused.message.contains("`index` of `drawing.insert`") && refused.message.contains("use `at`"), "{}", refused.message);
         // The inspect tool's edit hint names the kit's own example, never a person's command.
         assert_eq!(edit_example(slide), Some(slide.agent.command).filter(|command| editor_only(slide, command).is_none()));
         let mut withheld = manifest.clone();
