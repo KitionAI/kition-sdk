@@ -118,10 +118,12 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let (format, to) = target(input, export)?;
     let params = params(export, &format, input.get("options"))?;
     let step = json!([{ "command": export.command, "params": params }]);
-    let (bytes, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
+    // The document a headless export reads, for a picture format's pages ([`headless`]).
+    let mut headless_document = None;
+    let (exported, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
-        let executed = kits.execute(Caller::Agent, kit.id, &id, export.command, params).await?;
-        (decode(export, executed.result.as_ref())?, false, true)
+        headless_document = Some(id.clone());
+        (headless(kits, kit.id, &id, export, params.clone()).await?, false, true)
     } else if draft && !kits.headless_drafts() && (live(kits, kit, &path).await.is_some() || explicit) {
         let document = draft_editor(kits, kit, &path).await?;
         let answer = kits
@@ -129,7 +131,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             .call(&document, "run", json!({ "steps": step, "save": false, "draft": true }))
             .await
             .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
-        (decode(export, first_result(&answer))?, true, true)
+        (Exported::One(decode(export, first_result(&answer))?), true, true)
     } else if let Some(document) = live(kits, kit, &path).await {
         // A saved movie can be encoded by the native kit. Preserve the composition selected in the
         // editor, including when the file contains several. Drafts and unsaved edits stay live.
@@ -150,33 +152,183 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             None
         };
         if let Some((view, comp)) = native {
-            let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, on_comp(params, comp)).await?;
-            (decode(export, executed.result.as_ref())?, false, false)
+            let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, on_comp(params.clone(), comp)).await?;
+            (Exported::One(decode(export, executed.result.as_ref())?), false, false)
         } else {
             let answer = kits
                 .bridge()
                 .call(&document, "run", json!({ "steps": step, "save": false }))
                 .await
                 .map_err(|error| KitToolError::from(error).context(&format!("in the open {} editor: ", short(kit))))?;
-            (decode(export, first_result(&answer))?, true, false)
+            (Exported::One(decode(export, first_result(&answer))?), true, false)
         }
     } else {
         let view = kits.open(Caller::Agent, &path).await?;
-        let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, params).await?;
-        (decode(export, executed.result.as_ref())?, false, false)
+        headless_document = Some(view.document_id.clone());
+        (headless(kits, view.kit_id, &view.document_id, export, params.clone()).await?, false, false)
     };
-    let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
-    kits.write_file(&written, &bytes, FileWrite::New)?;
     let what = if from_draft { format!("your draft of `{path}`") } else { format!("`{path}`") };
+    let pages = match exported {
+        Exported::One(bytes) => {
+            let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
+            kits.write_file(&written, &bytes, FileWrite::New)?;
+            let mut summary = format!("Exported {what} as {} to `{written}` ({} bytes).", format.to_ascii_uppercase(), bytes.len());
+            let mut answer = json!({
+                "files": [{ "path": written, "version": drafts::sha256(&bytes), "created": true }],
+                "format": format,
+                "bytes": bytes.len(),
+                "live": live_editor,
+                "draft": from_draft,
+            });
+            // A picture holds one page: say which, when the document has more and none was asked for.
+            if let Some(id) = headless_document.as_deref().filter(|_| one_picture(&format) && params.get("pages").is_none())
+                && let Some(note) = one_page_of_several(kits, kit.id, id, &format, &written).await
+            {
+                summary.push(' ');
+                summary.push_str(&note);
+                answer["note"] = json!(note);
+            }
+            return Ok(KitToolOutput::new(summary, answer));
+        }
+        Exported::Pages(pages) => pages,
+    };
+    let mut files = Vec::new();
+    let mut total = 0;
+    for (page, bytes) in &pages {
+        let written = free_name(&numbered(&to, *page), |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
+        kits.write_file(&written, bytes, FileWrite::New)?;
+        total += bytes.len();
+        files.push(json!({ "path": written, "version": drafts::sha256(bytes), "created": true, "page": page }));
+    }
+    let names: Vec<String> = files.iter().filter_map(|file| file["path"].as_str().map(|path| format!("`{path}`"))).collect();
     Ok(KitToolOutput::new(
-        format!("Exported {what} as {} to `{written}` ({} bytes).", format.to_ascii_uppercase(), bytes.len()),
-        json!({
-            "files": [{ "path": written, "version": drafts::sha256(&bytes), "created": true }],
-            "format": format,
-            "bytes": bytes.len(),
-            "live": live_editor,
-            "draft": from_draft,
+        format!("Exported {what} as {} pictures, one file per page: {} ({total} bytes).", format.to_ascii_uppercase(), names.join(", ")),
+        json!({ "files": files, "format": format, "bytes": total, "live": live_editor, "draft": from_draft }),
+    ))
+}
+
+/// What a headless export answered: one file, or one picture per page.
+enum Exported {
+    One(Vec<u8>),
+    /// The page numbers (from 1) and their pictures.
+    Pages(Vec<(u64, Vec<u8>)>),
+}
+
+/// The formats whose file holds one picture: a document of several pages exports one of them.
+fn one_picture(format: &str) -> bool {
+    matches!(format, "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "svg")
+}
+
+/// Exports headless: the kit's answer of one file (`data`), or, when it answers several pictures as
+/// outputs (`outputs`, which a host takes through the editor's binding, not the Kit Process
+/// Protocol), each page of `pages` exported on its own.
+async fn headless(
+    kits: &KitManager,
+    kit_id: &str,
+    document_id: &str,
+    export: &KitExport,
+    params: Map<String, Value>,
+) -> Result<Exported, KitToolError> {
+    let executed = kits.execute(Caller::Agent, kit_id, document_id, export.command, params.clone()).await?;
+    let answer = executed.result.as_ref();
+    let outputs = answer.and_then(|answer| answer.get("outputs")).and_then(Value::as_array);
+    let Some(outputs) = outputs.filter(|_| answer.and_then(|answer| answer.get(export.data)).is_none()) else {
+        return decode(export, answer).map(Exported::One);
+    };
+    let pages = page_numbers(params.get("pages"), outputs).ok_or_else(|| {
+        KitToolError::new(
+            ErrorCode::Failed,
+            format!(
+                "`{}` answered {} pictures, and the pages they show could not be told from `options.pages` ({}): give `pages` as page numbers and ranges counted from 1 (\"1-3,5\"), or export them one at a time",
+                export.command,
+                outputs.len(),
+                params.get("pages").map_or_else(|| "not given".to_owned(), Value::to_string)
+            ),
+        )
+    })?;
+    let mut pictures = Vec::with_capacity(pages.len());
+    for page in pages {
+        let mut one = params.clone();
+        one.insert("pages".into(), json!(page.to_string()));
+        let executed = kits.execute(Caller::Agent, kit_id, document_id, export.command, one).await?;
+        let bytes = decode(export, executed.result.as_ref()).map_err(|error| error.context(&format!("page {page}: ")))?;
+        pictures.push((page, bytes));
+    }
+    Ok(Exported::Pages(pictures))
+}
+
+/// The pages of `pages` (`"1-3,5"`, a number, or a list of them), counted from 1, when they are as
+/// many as the kit's `outputs`; else the number each output's suggested name ends in
+/// (`Deck 2.png`).
+fn page_numbers(pages: Option<&Value>, outputs: &[Value]) -> Option<Vec<u64>> {
+    fn ranges(text: &str, out: &mut Vec<u64>) -> Option<()> {
+        for part in text.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+            match part.split_once('-') {
+                Some((from, to)) => {
+                    let (from, to) = (from.trim().parse::<u64>().ok()?, to.trim().parse::<u64>().ok()?);
+                    if from == 0 || to < from || to - from > 10_000 {
+                        return None;
+                    }
+                    out.extend(from..=to);
+                }
+                None => out.push(part.parse::<u64>().ok().filter(|page| *page > 0)?),
+            }
+        }
+        Some(())
+    }
+    let mut asked = Vec::new();
+    let parsed = match pages {
+        Some(Value::String(text)) => ranges(text, &mut asked),
+        Some(Value::Number(number)) => number.as_u64().filter(|page| *page > 0).map(|page| asked.push(page)),
+        Some(Value::Array(items)) => items.iter().try_for_each(|item| match item {
+            Value::String(text) => ranges(text, &mut asked),
+            other => other.as_u64().filter(|page| *page > 0).map(|page| asked.push(page)),
         }),
+        _ => None,
+    };
+    if parsed.is_some() && asked.len() == outputs.len() {
+        return Some(asked);
+    }
+    outputs
+        .iter()
+        .map(|output| {
+            let name = output["suggestedName"].as_str()?;
+            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            stem[stem.len() - digits..].parse::<u64>().ok().filter(|page| *page > 0)
+        })
+        .collect()
+}
+
+/// `to` for page `page`: `out.png` as `out-2.png`.
+fn numbered(to: &str, page: u64) -> String {
+    let (folder, name) = to.rsplit_once('/').map_or(("", to), |(folder, name)| (folder, name));
+    let named = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => format!("{stem}-{page}.{extension}"),
+        _ => format!("{name}-{page}"),
+    };
+    if folder.is_empty() { named } else { format!("{folder}/{named}") }
+}
+
+/// For a one-picture export of a document of several pages (its `slides` or `pages`) made without
+/// `pages`: which page the file shows (the kit's current part, when it says) and how to write the
+/// others. `None` for a document of one page.
+async fn one_page_of_several(kits: &KitManager, kit_id: &str, document_id: &str, format: &str, written: &str) -> Option<String> {
+    let view = kits.document(Caller::Agent, kit_id, document_id).await.ok()?;
+    let (noun, count) = ["slides", "pages"].into_iter().find_map(|noun| Some((noun, view.details.get(noun)?.as_array()?.len())))?;
+    if count < 2 {
+        return None;
+    }
+    let one = noun.trim_end_matches('s');
+    let state = kits.context(Caller::Agent, kit_id, document_id, "context.get", Map::new()).await.ok().flatten();
+    let shown = state
+        .as_ref()
+        .and_then(|answer| answer["state"]["part"].get(one))
+        .and_then(Value::as_u64)
+        .map_or_else(|| format!("the kit's current {one}"), |number| format!("{one} {number}"));
+    Some(format!(
+        "A .{format} file holds one picture: `{written}` shows {shown} of {count} {noun}. To write every {one}, export again with `options: {{\"pages\": \"1-{count}\"}}` (one file each, `{}`, ...), or as pdf for one file of all.",
+        numbered(written, 1)
     ))
 }
 
@@ -263,6 +415,25 @@ mod tests {
         let error = decode(&scene, Some(&answer)).err().map(|error| error.message);
         assert!(error.is_some_and(|message| message.contains("no `base64`")), "each kit names its own field");
         assert!(decode(&DESIGN, None).is_err());
+    }
+
+    /// A kit that answers several pictures as `outputs` (which only the editor's binding can take)
+    /// is asked for each page on its own: the pages come from `options.pages`, else from the
+    /// numbers the outputs' suggested names end in; each file is named from `to` with its page.
+    #[test]
+    fn several_pictures_are_one_file_per_page_named_from_to() {
+        let outputs = |names: &[&str]| names.iter().map(|name| json!({ "id": "o", "suggestedName": name })).collect::<Vec<_>>();
+        let two = outputs(&["Deck 1.png", "Deck 3.png"]);
+        assert_eq!(page_numbers(Some(&json!("1, 3")), &two), Some(vec![1, 3]));
+        assert_eq!(page_numbers(Some(&json!([2, "4"])), &two), Some(vec![2, 4]));
+        assert_eq!(page_numbers(Some(&json!("1-2")), &outputs(&["a.png", "b.png"])), Some(vec![1, 2]));
+        assert_eq!(page_numbers(None, &two), Some(vec![1, 3]), "the kit's names say the pages");
+        assert_eq!(page_numbers(Some(&json!("1-5")), &two), Some(vec![1, 3]), "pages that do not match the outputs are not trusted");
+        assert_eq!(page_numbers(None, &outputs(&["first.png", "second.png"])), None);
+        assert_eq!(numbered("out.png", 2), "out-2.png");
+        assert_eq!(numbered("exports/Deck v1.jpg", 10), "exports/Deck v1-10.jpg");
+        assert_eq!(numbered("exports/plain", 1), "exports/plain-1");
+        assert!(one_picture("png") && one_picture("jpg") && !one_picture("pdf"));
     }
 
     #[test]
