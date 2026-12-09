@@ -367,7 +367,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
         name: tool_name(kit, Action::Query),
         description: format!(
             "Read a {noun}'s objects in {name} from its object model: by id (`objects`, `root` for the document itself), or by following fields from the root (`follow`, for example `slides` or `slides.0.shapes`). Answers each object's id, type, and fields (all, or those in `fields`). Use the ids with {}. Low level: to find what to edit, the inspect tool with a `target` is usually enough. {types}",
-            tool_name(kit, Action::Batch)
+            if kit.agent.batch { tool_name(kit, Action::Batch) } else { format!("{}'s commands", tool_name(kit, Action::Run)) }
         ),
         input_schema: json!({
             "type": "object",

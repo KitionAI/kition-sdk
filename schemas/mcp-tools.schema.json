@@ -49,6 +49,10 @@
               "minimum": 1,
               "type": "integer"
             },
+            "part": {
+              "description": "The part by its id (`slide:257`), for a kit that names parts by id; it then gives no `page` or `slide`.",
+              "type": "string"
+            },
             "path": {
               "type": "string"
             },
@@ -1569,6 +1573,10 @@
                 "description": "How many frames a timeline's contact sheet of `range` shows.",
                 "minimum": 1,
                 "type": "integer"
+              },
+              "id": {
+                "description": "A part by its id as the inspect tool lists it (`slide:257`), for a kit that names parts by id (`agent.partIds`).",
+                "type": "string"
               },
               "objectId": {
                 "description": "An object's id as the kit gives it: an integer where its objects are numbered.",

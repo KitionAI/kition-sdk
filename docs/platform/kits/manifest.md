@@ -271,6 +271,30 @@ Requirements:
   preview draws is the render command's own (below): a part noun is a view
   member only if the render command's `target` declares it too.
 
+  `agent.partIds: true` names a part by its id alone, as the kit's inspect
+  lists it, `<type>:<identity>` (`slide:257`, `page:p12`, `sheet:2`): a run's
+  `target`, a step's `at.part` and an inspect's `target` are `{"id": "slide:257"}`,
+  passed to `context.set` as the step's `part` unchanged, and `slide`, `page`,
+  `sheet`, `slideId` and `pageId` are `invalid-params` for an agent, saying the
+  one form. A kit that declares it declares no `agent.parts`; its diagnostics
+  name the part in `target.part` (the id), not `page` or `slide`, and the
+  paragraphs `<prefix>_inspect` lists carry each one's `id` from the kit's
+  `file.inspect` blocks.
+
+  `agent.on` says what a run step's `on` names: `"ids"` (the default) whole
+  objects, or `"ranges"` ranges inside them as the kit declares them (a
+  document's `{para, start, end}`), which the host selects through
+  `context.set`'s `on` for a command that acts on the selection; a command
+  with an `id`/`ids` parameter then takes its objects there, and `on` naming
+  whole objects for it is `invalid-params`.
+
+  `agent.batch: true` offers `<prefix>_batch` beside `<prefix>_query` to an
+  agent (with `agent.objectModel`), and only then do the host's instructions
+  and the query tool's description name it. Default false: an agent writes
+  through the kit's commands (`<prefix>_run`), which keep what a raw
+  object-model write may lose (a text `set` through the model drops its
+  formatting).
+
   The render command's contract, for `<prefix>_inspect` with `preview: true`
   and `<prefix>_run` with `preview: true` (after the steps). A preview is a
   function of the document and the view the call gives, never of the

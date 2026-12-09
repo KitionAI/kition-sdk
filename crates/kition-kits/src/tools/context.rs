@@ -611,6 +611,14 @@ fn either(names: &[&str]) -> String {
 /// number or a string), which goes to the kit unchanged; a kit that declares none takes `slide`,
 /// `page`, `slideId` or `pageId`, a slide or page counted from 1 or a part's id. `at` names it in
 /// messages.
+/// Whether `id` is a typed id, `<type>:<identity>` (`slide:257`): a lower camel case type, a
+/// colon, and a non-empty identity.
+pub(crate) fn is_typed_id(id: &str) -> bool {
+    id.split_once(':').is_some_and(|(ty, identity)| {
+        ty.starts_with(|c: char| c.is_ascii_lowercase()) && ty.chars().all(|c| c.is_ascii_alphanumeric()) && !identity.trim().is_empty()
+    })
+}
+
 pub(crate) fn check_part(part: &Value, at: &str, parts: Option<&[&str]>) -> Result<(), KitToolError> {
     let accepted: &[&str] = parts.unwrap_or(&DEFAULT_PARTS);
     let Some(fields) = part.as_object().filter(|fields| !fields.is_empty()) else {
@@ -624,11 +632,24 @@ pub(crate) fn check_part(part: &Value, at: &str, parts: Option<&[&str]>) -> Resu
             ),
         }));
     };
+    let by_id = parts == Some(crate::definitions::PART_ID);
     for (key, value) in fields {
+        if by_id && key != "id" {
+            return Err(KitToolError::invalid(format!(
+                "`{at}` has `{key}`: this kit names a part by its id alone, `{{\"id\": \"slide:257\"}}` as the inspect tool lists it, never by its place"
+            )));
+        }
         if !accepted.contains(&key.as_str()) {
             return Err(KitToolError::invalid(format!("`{at}` has `{key}`, which names no part of this kit: a part is {}", either(accepted))));
         }
         match key.as_str() {
+            "id" if by_id => {
+                if !value.as_str().is_some_and(is_typed_id) {
+                    return Err(KitToolError::invalid(format!(
+                        "`{at}.id` is {value}: a part's id as the inspect tool lists it, `<type>:<identity>` (`slide:257`, `page:p12`, `sheet:2`)"
+                    )));
+                }
+            }
             // A declared noun carries the part's id as the kit lists it, even `slide` or `page`.
             _ if parts.is_some() => {
                 if !(value.is_u64() || value.as_str().is_some_and(|id| !id.trim().is_empty())) {
@@ -704,6 +725,34 @@ fn has_digits(params: Option<&Value>) -> bool {
 /// The commands' [`Acts`], by id.
 pub(crate) fn acts_by_id(commands: &[CommandView]) -> HashMap<String, Acts> {
     commands.iter().map(|command| (command.id.clone(), Acts::of(&command.params))).collect()
+}
+
+/// [`plan`] for `kit`: its part nouns, and for a kit whose `on` names ranges (`agent.on:
+/// "ranges"`) a step that names whole objects in `on` for a command with an id parameter refused,
+/// saying to give the ids in that parameter.
+pub(crate) fn plan_for(
+    kit: &crate::manager::KitDefinition,
+    steps: &[Value],
+    target: Option<&Value>,
+    acts: &HashMap<String, Acts>,
+    hooks: bool,
+) -> Result<Vec<Planned>, KitToolError> {
+    if kit.agent.on_ranges {
+        for (index, step) in steps.iter().enumerate() {
+            let command = step["command"].as_str().unwrap_or_default();
+            let Some(on) = step.get("on").and_then(Value::as_array) else { continue };
+            if let (Some(id), Some(Some((name, many)))) =
+                (on.iter().find(|item| !item.is_object()), acts.get(command).map(|declared| &declared.targets))
+            {
+                let parameter = if *many { format!("`params.{name}`: [{id}]") } else { format!("`params.{name}`: {id}") };
+                return Err(KitToolError::invalid(format!(
+                    "step {index}: `on` names a range inside an object here (as the kit declares it), not a whole object: `{command}` takes {id} in {parameter}"
+                ))
+                .at(Some(index)));
+            }
+        }
+    }
+    plan(steps, target, acts, hooks, kit.agent.parts)
 }
 
 /// Plans `steps` (KHP A53: every step is checked before any runs): each step's command and
@@ -968,8 +1017,15 @@ fn plan_step(
     if let Some(on) = fields.get("on") {
         let ids = on
             .as_array()
-            .filter(|ids| !ids.is_empty() && ids.iter().all(|id| id.is_string() || id.is_u64() || id.is_i64()))
+            .filter(|ids| !ids.is_empty() && ids.iter().all(|id| id.is_string() || id.is_u64() || id.is_i64() || id.is_object()))
             .ok_or_else(|| KitToolError::invalid(format!("`on` is {on}: a non-empty list of the ids the inspect tool lists")))?;
+        // A range inside an object (`{para, start, end}`, as the kit declares it) is selected for a
+        // command that acts on the selection; it never fills an id parameter.
+        if let (Some(range), Some(Some((name, _)))) = (ids.iter().find(|id| id.is_object()), acts.get(&command).map(|declared| &declared.targets)) {
+            return Err(KitToolError::invalid(format!(
+                "`on` is {range}, a range inside an object, and `{command}` names whole objects in `params.{name}`: give their ids there"
+            )));
+        }
         // A command the kit does not list is the kit's to refuse (unknown command) when it runs.
         if let Some(declared) = acts.get(&command) {
             // `on` takes ids: a value the command reads as a place in a list is refused, so that
@@ -1337,6 +1393,35 @@ mod tests {
         assert!(plan(&[json!({ "command": "prop.set", "on": [7] })], None, &acts, true, None).is_ok());
         assert!(plan(&[json!({ "command": "prop.set", "params": { "layer": "#3" } })], None, &acts, true, None).is_ok());
         assert!(acts["shape.text"].index_of(&json!("#3")).is_none(), "no spelling declared: an id");
+    }
+
+    /// A kit that names parts by id (`agent.partIds`) takes `{id: "slide:257"}` alone: a place
+    /// (`{slide: 3}`), a bare number or an id without its type is refused, saying the one form.
+    #[test]
+    fn a_kit_that_names_parts_by_id_takes_the_id_alone() {
+        let by_id = Some(crate::definitions::PART_ID);
+        assert!(check_part(&json!({ "id": "slide:257" }), "target", by_id).is_ok());
+        for refused in [json!({ "slide": 3 }), json!({ "slideId": 257 }), json!({ "id": 257 }), json!({ "id": "257" }), json!({ "id": "slide:" })] {
+            let error = check_part(&refused, "target", by_id).err().unwrap_or_else(|| panic!("{refused} refused"));
+            assert!(error.message.contains("slide:257"), "{refused}: {}", error.message);
+        }
+        let planned = plan(&[json!({ "command": "text.append", "at": { "part": { "id": "page:p12" } } })], None, &acts(), true, by_id)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(planned[0].set.as_ref().and_then(|set| set.get("part")), Some(&json!({ "id": "page:p12" })));
+        assert!(is_typed_id("sheet:2") && !is_typed_id("Sheet:2") && !is_typed_id("2"));
+    }
+
+    /// A range inside an object (`{para, start, end}`) in `on` is selected for a command that acts
+    /// on the selection, and never fills an id parameter.
+    #[test]
+    fn on_takes_a_range_for_a_command_on_the_selection_only() {
+        let range = json!({ "para": "para:12", "start": 0, "end": 5 });
+        let planned = plan(&[json!({ "command": "format.mark", "on": [range.clone()] })], None, &acts(), true, None)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(planned[0].set.as_ref().and_then(|set| set.get("on")), Some(&json!([range.clone()])));
+        let refused =
+            plan(&[json!({ "command": "shape.text", "on": [range] })], None, &acts(), true, None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(refused.message.contains("params.id"), "{}", refused.message);
     }
 
     #[test]

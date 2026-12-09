@@ -31,6 +31,7 @@ static GENERIC: KitDefinition = KitDefinition {
         prefix: "<prefix>",
         drafts: true,
         object_model: true,
+        batch: true,
         noun: "document",
         formats: "<formats>",
         reports: "the document",
@@ -40,6 +41,7 @@ static GENERIC: KitDefinition = KitDefinition {
         use_for: None,
         render: None,
         parts: None,
+        on_ranges: false,
         export: None,
         values: &[],
         editor_only: &[],
@@ -105,6 +107,7 @@ fn diagnostic_schema() -> Value {
                 "properties": {
                     "objectId": { "type": ["string", "integer"], "description": "The object's id as the kit gives it: an integer where its objects are numbered." },
                     "path": { "type": "string" },
+                    "part": { "type": "string", "description": "The part by its id (`slide:257`), for a kit that names parts by id; it then gives no `page` or `slide`." },
                     "page": { "type": "integer", "minimum": 1 },
                     "slide": { "type": "integer", "minimum": 1 },
                     "sheet": { "type": "string" },

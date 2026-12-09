@@ -89,13 +89,16 @@ fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
         }
     }
     let starts = kit_starts(&served, tools::unified());
+    // `<kit>_batch` is named only where a kit offers it (`agent.batch`): an agent edits through commands.
+    let batching: Vec<String> = served.iter().filter(|kit| kit.agent.batch).map(|kit| format!("`{}_batch`", kit.agent.prefix)).collect();
+    let batch = if batching.is_empty() { String::new() } else { format!(", and {} edits them in one model/batch", batching.join(", ")) };
     let guides = if starts.is_empty() {
         ""
     } else {
         " How to start with a kit that ships a guide is below, under the kit's name; read it before you plan, and its full guide is the resource `khp://kits/<id>/agent/guide.md`."
     };
     format!(
-        "Kition kits edit workspace files that are not text: {edits}.{later} Inspect existing files with `<kit>_inspect`. For a new file, call `<kit>_create` and pass the `revision` it answers as `basis` to `<kit>_run`.{guides} Look up unfamiliar commands with `<kit>_commands`. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root) and `<kit>_batch` (edit them in one model/batch), and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again.{drafts} A file open in Kition is edited live in its editor.{starts}"
+        "Kition kits edit workspace files that are not text: {edits}.{later} Inspect existing files with `<kit>_inspect`. For a new file, call `<kit>_create` and pass the `revision` it answers as `basis` to `<kit>_run`.{guides} Look up unfamiliar commands with `<kit>_commands`. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root){batch}, and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again.{drafts} A file open in Kition is edited live in its editor.{starts}"
     )
 }
 

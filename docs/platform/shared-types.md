@@ -120,11 +120,11 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `chartArea` | [`office.Chart.Area`](#officechartarea) |  |  |  |
 | `colorScheme` | [`office.Theme.ColorScheme`](#officethemecolorscheme) |  |  | The colours a theme override gives the chart. |
 | `dataTable` | [`office.Chart.DataTable`](#officechartdatatable) |  |  |  |
-| `dropLines` | [`office.Stroke`](#officeline) |  |  |  |
+| `dropLines` | [`office.Stroke`](#officestroke) |  |  |  |
 | `firstSliceAngle` | number | degrees | `0` | Where a pie starts. |
 | `gapWidth` | number | fraction |  | The gap between bars, a fraction of a bar's width. |
 | `grouping` | one of `clustered`, `stacked`, `percentStacked` |  | `"clustered"` | How a column, bar, line or area chart's series stand: side by side, stacked, or stacked to 100%. |
-| `highLowLines` | [`office.Stroke`](#officeline) |  |  |  |
+| `highLowLines` | [`office.Stroke`](#officestroke) |  |  |  |
 | `holeSize` | number | fraction |  | A doughnut's hole. |
 | `kept` | [`office.Chart.Kept`](#officechartkept) |  |  | The chart part as read; an editor or an agent never reads it. |
 | `kind` | [`office.Chart.Kind`](#officechartkind) |  | `"column"` | The chart's type; always written. |
@@ -141,7 +141,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `scatterStyle` | one of `marker`, `lineMarker`, `line`, `smooth`, `smoothMarker`, `none` |  |  | A scatter chart's lines and markers. |
 | `secondPieSize` | number | fraction |  |  |
 | `series` | array of [`office.Chart.Series`](#officechartseries) |  | `[]` | The series, in order; always written. |
-| `seriesLines` | [`office.Stroke`](#officeline) |  |  |  |
+| `seriesLines` | [`office.Stroke`](#officestroke) |  |  |  |
 | `source` | [`office.Chart.CellRef`](#officechartcellref) |  |  | The range a chart made from cells came from. |
 | `splitPosition` | number |  |  | Where it splits them. |
 | `splitType` | one of `auto`, `custom`, `percent`, `position`, `value` |  |  | How a pie of a pie splits its points. |
@@ -161,7 +161,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `effects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `layout` | [`office.Chart.Layout`](#officechartlayout) |  |  |  |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 
 ## office.Chart.Axis
 
@@ -179,17 +179,17 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `labelSkip` | integer (≥ 0, ≤ 4294967295) |  |  |  |
 | `logBase` | number |  |  |  |
 | `major` | number |  |  |  |
-| `majorGridlines` | [`office.Stroke`](#officeline) |  |  |  |
+| `majorGridlines` | [`office.Stroke`](#officestroke) |  |  |  |
 | `majorTick` | one of `none`, `in`, `out`, `cross` |  |  |  |
 | `max` | number |  |  |  |
 | `min` | number |  |  |  |
 | `minor` | number |  |  |  |
-| `minorGridlines` | [`office.Stroke`](#officeline) |  |  |  |
+| `minorGridlines` | [`office.Stroke`](#officestroke) |  |  |  |
 | `minorTick` | one of `none`, `in`, `out`, `cross` |  |  |  |
 | `numberFormat` | string |  |  |  |
 | `position` | one of `bottom`, `left`, `right`, `top` |  | `"bottom"` |  |
 | `reversed` | boolean |  | `false` | The axis runs from its maximum. |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `title` | string |  |  |  |
 | `titleFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
@@ -226,8 +226,8 @@ A point with its own look.
 | `markerEffects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `markerFill` | [`office.Fill`](#officefill) |  |  |  |
 | `markerSize` | number | points |  |  |
-| `markerStroke` | [`office.Stroke`](#officeline) |  |  |  |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `markerStroke` | [`office.Stroke`](#officestroke) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 
 ## office.Chart.DataTable
 
@@ -236,7 +236,7 @@ A point with its own look.
 | `border` | boolean |  | `false` | An outer border. |
 | `horizontal` | boolean |  | `false` | Horizontal borders. |
 | `keys` | boolean |  | `false` | Legend keys. |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `vertical` | boolean |  | `false` | Vertical borders. |
 
@@ -248,7 +248,7 @@ A point with its own look.
 | `fill` | [`office.Fill`](#officefill) |  |  |  |
 | `layout` | [`office.Chart.Layout`](#officechartlayout) |  |  |  |
 | `overlay` | boolean |  | `false` | The element overlays the plot area. |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 
 ## office.Chart.ErrorBars
@@ -260,7 +260,7 @@ A point with its own look.
 | `minus` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | Custom amounts below. |
 | `noEndCap` | boolean |  | `false` | The bars have no end caps. |
 | `plus` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | Custom amounts above. |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `value` | number |  |  | The amount: a value, a ratio of each value for `percentage` (0.05 is 5%), or a number of standard deviations. |
 
 ## office.Chart.Kept
@@ -291,7 +291,7 @@ Value: one of `column`, `bar`, `line`, `lineMarkers`, `area`, `pie`, `doughnut`,
 | `points` | array of [`office.Chart.PointLabels`](#officechartpointlabels) |  |  | Labels of single points. |
 | `separator` | string |  |  |  |
 | `series` | boolean |  | `false` | The labels show the series name. |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 
 ## office.Chart.Layout
@@ -343,7 +343,7 @@ A series: its data, its paint (at most one of `color` and `fill`) and its look.
 | `markerEffects` | [`office.Effects`](#officeeffects) |  |  |  |
 | `markerFill` | [`office.Fill`](#officefill) |  |  |  |
 | `markerSize` | number | points |  |  |
-| `markerStroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `markerStroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `moreErrorBars` | array of [`office.Chart.ErrorBars`](#officecharterrorbars) |  |  |  |
 | `moreTrendlines` | array of [`office.Chart.Trendline`](#officecharttrendline) |  |  |  |
 | `moreXErrorBars` | array of [`office.Chart.ErrorBars`](#officecharterrorbars) |  |  |  |
@@ -353,7 +353,7 @@ A series: its data, its paint (at most one of `color` and `fill`) and its look.
 | `secondary` | boolean |  | `false` | On the secondary value axis. |
 | `sizes` | [`office.Chart.Numbers`](#officechartnumbers) |  |  | A bubble series' sizes. |
 | `smooth` | boolean |  | `false` | The line is smoothed. |
-| `stroke` | [`office.Stroke.Pen`](#officelinepen) |  |  | The rest of its pen. |
+| `stroke` | [`office.Stroke.Pen`](#officestrokepen) |  |  | The rest of its pen. |
 | `totals` | array of integer (≥ 0) |  |  | A waterfall's total points. |
 | `trendline` | [`office.Chart.Trendline`](#officecharttrendline) |  |  |  |
 | `values` | [`office.Chart.Numbers`](#officechartnumbers) |  | `[]` | One value per category; always written. |
@@ -370,7 +370,7 @@ Told apart by the one member it holds:
 
 A chart text's run properties, its rotation and the way its lines run.
 
-Also has every member of [`office.Run.Marks`](#officerunprops).
+Also has every member of [`office.Run.Marks`](#officerunmarks).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -388,17 +388,17 @@ Also has every member of [`office.Run.Marks`](#officerunprops).
 | `name` | string |  |  |  |
 | `order` | integer (≥ 0, ≤ 4294967295) |  |  |  |
 | `period` | integer (≥ 0, ≤ 4294967295) |  |  |  |
-| `stroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  |  |
 
 ## office.Chart.UpDownBars
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `down` | [`office.Fill`](#officefill) |  |  |  |
-| `downStroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `downStroke` | [`office.Stroke`](#officestroke) |  |  |  |
 | `gapWidth` | number | fraction |  |  |
 | `up` | [`office.Fill`](#officefill) |  |  |  |
-| `upStroke` | [`office.Stroke`](#officeline) |  |  |  |
+| `upStroke` | [`office.Stroke`](#officestroke) |  |  |  |
 
 ## office.Chart.View3D
 
@@ -532,7 +532,7 @@ Value: object that is one of `paths`, `preset`.
 
 Told apart by the one member it holds:
 
-- `paths`: `paths`: array of [`office.Geometry.Path`](#officegeompath); `source`: string (optional)
+- `paths`: `paths`: array of [`office.Geometry.Path`](#officegeometrypath); `source`: string (optional)
 - `preset`: `adjust`: object of number (optional); `preset`: string
 
 ## office.Geometry.Path
@@ -601,79 +601,6 @@ One ink stroke (section 7).
 | `tool` | one of `pen`, `pencil`, `highlighter` |  | `"pen"` |  |
 | `width` | number | points | `0` |  |
 
-## office.Stroke
-
-A stroke (section 10.3): at most one of `none`, `color` and `fill`, and the pen. Every member is optional; one left out is inherited.
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `cap` | one of `flat`, `round`, `square` |  |  |  |
-| `compound` | one of `single`, `double`, `thickThin`, `thinThick`, `triple` |  |  |  |
-| `dash` | [`office.Stroke.Dash`](#officelinedash) |  |  | The dash pattern. |
-| `head` | [`office.Stroke.End`](#officelineend) |  |  | The line end at the start. |
-| `join` | one of `round`, `bevel`, `miter` |  |  |  |
-| `miterLimit` | number |  |  |  |
-| `penAlign` | one of `center`, `inside` |  |  | Where the pen sits on the outline: centred on it or inside it. |
-| `tail` | [`office.Stroke.End`](#officelineend) |  |  | The line end at the end. |
-| `width` | number | points |  | The stroke width. |
-
-Told apart by the one member it holds:
-
-- none of them: no further members
-- `color`: `color`: [`kdm.Color`](#kdmcolor)
-- `fill`: `fill`: [`office.Stroke.Fill`](#officelinefill)
-- `none`: `none`: `true`
-
-## office.Stroke.Dash
-
-A preset dash, or custom `{dash, space}` segments in multiples of the line width.
-
-Value: one of `solid`, `dot`, `dash`, `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`, `shortDot`, `shortDashDot`, `shortDashDotDot`, or array of object: `dash`, `space`.
-
-## office.Stroke.End
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `kind` | one of `none`, `triangle`, `stealth`, `diamond`, `oval`, `arrow` |  | required |  |
-| `length` | one of `small`, `medium`, `large` |  | `"medium"` | The end's length, relative to the line. |
-| `width` | one of `small`, `medium`, `large` |  | `"medium"` | The end's width, relative to the line. |
-
-## office.Stroke.Fill
-
-A stroke's paint other than none or one colour.
-
-Value: object that is one of `background`, `gradient`, `group`, `pattern`, `picture`.
-
-Told apart by the one member it holds:
-
-- `background`: `background`: `true`
-- `gradient`: `gradient`: [`office.Gradient`](#officegradient)
-- `group`: `group`: `true`
-- `pattern`: `pattern`: [`office.Fill.Pattern`](#officefillpattern)
-- `picture`: `picture`: [`office.Picture`](#officepicture)
-
-## office.Stroke.Pen
-
-A line without `width`: a chart series' pen, whose width is the series' `lineWidth`.
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `cap` | one of `flat`, `round`, `square` |  |  |  |
-| `compound` | one of `single`, `double`, `thickThin`, `thinThick`, `triple` |  |  |  |
-| `dash` | [`office.Stroke.Dash`](#officelinedash) |  |  | The dash pattern. |
-| `head` | [`office.Stroke.End`](#officelineend) |  |  | The line end at the start. |
-| `join` | one of `round`, `bevel`, `miter` |  |  |  |
-| `miterLimit` | number |  |  |  |
-| `penAlign` | one of `center`, `inside` |  |  | Where the pen sits on the outline: centred on it or inside it. |
-| `tail` | [`office.Stroke.End`](#officelineend) |  |  | The line end at the end. |
-
-Told apart by the one member it holds:
-
-- none of them: no further members
-- `color`: `color`: [`kdm.Color`](#kdmcolor)
-- `fill`: `fill`: [`office.Stroke.Fill`](#officelinefill)
-- `none`: `none`: `true`
-
 ## office.Math
 
 An equation (section 9): its nodes, tagged by `kind`.
@@ -716,9 +643,9 @@ Also has every member of [`office.Paragraph.Props`](#officeparagraphprops).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `endMarks` | [`office.Run.Marks`](#officerunprops) |  |  | The run properties of the end mark. |
+| `endMarks` | [`office.Run.Marks`](#officerunmarks) |  |  | The run properties of the end mark. |
 | `level` | integer (≥ 0, ≤ 255) |  | `0` | The outline level. |
-| `runs` | array of [`office.Run`](#officeparagraphrun) |  | `[]` | The runs; always written. |
+| `runs` | array of [`office.Run`](#officerun) |  | `[]` | The runs; always written. |
 
 ## office.Paragraph.Bullet
 
@@ -758,24 +685,6 @@ Paragraph properties, each inherited when left out.
 | `spaceBefore` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines, `{points}` or `{auto}`; not `{atLeast}`. |
 | `tabs` | array of [`office.Paragraph.Tab`](#officeparagraphtab) |  |  | Tab stops; `[]` clears inherited ones. |
 
-## office.Run
-
-A run: its text, its kind (left out for text) and its properties as its own members.
-
-Also has every member of [`office.Run.Marks`](#officerunprops).
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `text` | string |  | `""` | The text; always written. |
-
-Told apart by `kind`:
-
-- none of them: no further members
-- `break`: no further members
-- `field`: `field`: string; `format`: string (optional)
-- `math`: `math`: [`office.Math`](#officemath)
-- `text`: no further members
-
 ## office.Paragraph.Spacing
 
 A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, for line spacing only a least size `{atLeast}`, or for space before or after only the application's automatic space `{auto: true}`.
@@ -803,6 +712,22 @@ A picture fill (section 10.7).
 | `mode` | [`office.Picture.Mode`](#officepicturemode) |  |  | Stretched or tiled; left out: stretched over the whole box. |
 | `rotateWithShape` | boolean |  | `true` | The picture turns with the shape. |
 
+## office.Picture.Adjust
+
+A picture's corrections (section 10.7); every member at its default leaves the picture as it is.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `biLevel` | number |  |  | Black and white at this luminance threshold, 0 to 1. |
+| `brightness` | number |  | `0` | -1 to 1. |
+| `clearColor` | [`kdm.Color`](#kdmcolor) |  |  | The colour made transparent. |
+| `contrast` | number |  | `0` | -1 to 1. |
+| `duotone` | object: `dark`, `light` |  |  | Recoloured between a dark and a light colour. |
+| `grayscale` | boolean |  | `false` | Grey scale. |
+| `opacity` | number | fraction | `1` | The picture's opacity. |
+| `saturation` | number |  |  | 0 to 4; 1 keeps the colours. |
+| `sharpen` | number |  | `0` | Soften (negative) or sharpen, -1 to 1. |
+
 ## office.Picture.KeptRel
 
 A relationship that kept XML names.
@@ -823,22 +748,6 @@ Told apart by `kind`:
 - `stretch`: `fillRect`: object: `bottom`, `left`, `right`, `top` (optional)
 - `tile`: `align`: one of `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` (optional); `flip`: one of `none`, `horizontal`, `vertical`, `both` (optional); `offsetX`: number (optional); `offsetY`: number (optional); `scaleX`: number (optional); `scaleY`: number (optional)
 
-## office.Picture.Adjust
-
-A picture's corrections (section 10.7); every member at its default leaves the picture as it is.
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `biLevel` | number |  |  | Black and white at this luminance threshold, 0 to 1. |
-| `brightness` | number |  | `0` | -1 to 1. |
-| `clearColor` | [`kdm.Color`](#kdmcolor) |  |  | The colour made transparent. |
-| `contrast` | number |  | `0` | -1 to 1. |
-| `duotone` | object: `dark`, `light` |  |  | Recoloured between a dark and a light colour. |
-| `grayscale` | boolean |  | `false` | Grey scale. |
-| `opacity` | number | fraction | `1` | The picture's opacity. |
-| `saturation` | number |  |  | 0 to 4; 1 keeps the colours. |
-| `sharpen` | number |  | `0` | Soften (negative) or sharpen, -1 to 1. |
-
 ## office.Reflection
 
 | Member | Value | Unit | Default | Meaning |
@@ -857,6 +766,24 @@ A picture's corrections (section 10.7); every member at its default leaves the p
 | `skewY` | number | degrees | `0` | Vertical skew. |
 | `startOpacity` | number | fraction | `1` | The opacity where the fade starts. |
 | `startPosition` | number | fraction | `0` | Where the fade starts, a fraction of the height. |
+
+## office.Run
+
+A run: its text, its kind (left out for text) and its properties as its own members.
+
+Also has every member of [`office.Run.Marks`](#officerunmarks).
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `text` | string |  | `""` | The text; always written. |
+
+Told apart by `kind`:
+
+- none of them: no further members
+- `break`: no further members
+- `field`: `field`: string; `format`: string (optional)
+- `math`: `math`: [`office.Math`](#officemath)
+- `text`: no further members
 
 ## office.Run.Marks
 
@@ -881,7 +808,7 @@ Run properties (section 10.8), each inherited when left out: at most one of `col
 | `proofing` | boolean |  |  | Spelling and grammar are checked; `false`: not proofed. |
 | `spacing` | number | points |  | Space between characters. |
 | `strikethrough` | one of `none`, `single`, `double` |  |  |  |
-| `stroke` | [`office.Stroke`](#officeline) |  |  | The glyphs' outline. |
+| `stroke` | [`office.Stroke`](#officestroke) |  |  | The glyphs' outline. |
 | `themeFont` | one of `major`, `minor` |  |  | The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`. |
 | `themeFontComplexScript` | one of `major`, `minor` |  |  | The theme font for complex script text; not with `fontFamilyComplexScript`. |
 | `themeFontEastAsian` | one of `major`, `minor` |  |  | The theme font for East Asian text; not with `fontFamilyEastAsian`. |
@@ -945,6 +872,79 @@ Four sides by name (insets, margins, padding), in points; a side left out is inh
 | `right` | number | points |  |  |
 | `top` | number | points |  |  |
 
+## office.Stroke
+
+A stroke (section 10.3): at most one of `none`, `color` and `fill`, and the pen. Every member is optional; one left out is inherited.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `cap` | one of `flat`, `round`, `square` |  |  |  |
+| `compound` | one of `single`, `double`, `thickThin`, `thinThick`, `triple` |  |  |  |
+| `dash` | [`office.Stroke.Dash`](#officestrokedash) |  |  | The dash pattern. |
+| `head` | [`office.Stroke.End`](#officestrokeend) |  |  | The line end at the start. |
+| `join` | one of `round`, `bevel`, `miter` |  |  |  |
+| `miterLimit` | number |  |  |  |
+| `penAlign` | one of `center`, `inside` |  |  | Where the pen sits on the outline: centred on it or inside it. |
+| `tail` | [`office.Stroke.End`](#officestrokeend) |  |  | The line end at the end. |
+| `width` | number | points |  | The stroke width. |
+
+Told apart by the one member it holds:
+
+- none of them: no further members
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
+- `fill`: `fill`: [`office.Stroke.Fill`](#officestrokefill)
+- `none`: `none`: `true`
+
+## office.Stroke.Dash
+
+A preset dash, or custom `{dash, space}` segments in multiples of the line width.
+
+Value: one of `solid`, `dot`, `dash`, `longDash`, `dashDot`, `longDashDot`, `longDashDotDot`, `shortDash`, `shortDot`, `shortDashDot`, `shortDashDotDot`, or array of object: `dash`, `space`.
+
+## office.Stroke.End
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | one of `none`, `triangle`, `stealth`, `diamond`, `oval`, `arrow` |  | required |  |
+| `length` | one of `small`, `medium`, `large` |  | `"medium"` | The end's length, relative to the line. |
+| `width` | one of `small`, `medium`, `large` |  | `"medium"` | The end's width, relative to the line. |
+
+## office.Stroke.Fill
+
+A stroke's paint other than none or one colour.
+
+Value: object that is one of `background`, `gradient`, `group`, `pattern`, `picture`.
+
+Told apart by the one member it holds:
+
+- `background`: `background`: `true`
+- `gradient`: `gradient`: [`office.Gradient`](#officegradient)
+- `group`: `group`: `true`
+- `pattern`: `pattern`: [`office.Fill.Pattern`](#officefillpattern)
+- `picture`: `picture`: [`office.Picture`](#officepicture)
+
+## office.Stroke.Pen
+
+A line without `width`: a chart series' pen, whose width is the series' `lineWidth`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `cap` | one of `flat`, `round`, `square` |  |  |  |
+| `compound` | one of `single`, `double`, `thickThin`, `thinThick`, `triple` |  |  |  |
+| `dash` | [`office.Stroke.Dash`](#officestrokedash) |  |  | The dash pattern. |
+| `head` | [`office.Stroke.End`](#officestrokeend) |  |  | The line end at the start. |
+| `join` | one of `round`, `bevel`, `miter` |  |  |  |
+| `miterLimit` | number |  |  |  |
+| `penAlign` | one of `center`, `inside` |  |  | Where the pen sits on the outline: centred on it or inside it. |
+| `tail` | [`office.Stroke.End`](#officestrokeend) |  |  | The line end at the end. |
+
+Told apart by the one member it holds:
+
+- none of them: no further members
+- `color`: `color`: [`kdm.Color`](#kdmcolor)
+- `fill`: `fill`: [`office.Stroke.Fill`](#officestrokefill)
+- `none`: `none`: `true`
+
 ## office.Table
 
 A table as a drawing object (`kind: "table"`): its cells, sizes, style and options.
@@ -1002,7 +1002,7 @@ Told apart by `kind`:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `marks` | [`office.Run.Marks`](#officerunprops) |  |  | The level's run properties. |
+| `marks` | [`office.Run.Marks`](#officerunmarks) |  |  | The level's run properties. |
 | `paragraph` | [`office.Paragraph.Props`](#officeparagraphprops) |  |  |  |
 
 ## office.TextBody.ListStyle
@@ -1078,4 +1078,4 @@ The style matrix: subtle, moderate and intense entries, painted in the slot `pla
 | `effects` | array of [`office.Effects`](#officeeffects) |  |  |  |
 | `fills` | array of [`office.Fill`](#officefill) |  |  |  |
 | `name` | string |  | `""` |  |
-| `strokes` | array of [`office.Stroke`](#officeline) |  |  |  |
+| `strokes` | array of [`office.Stroke`](#officestroke) |  |  |  |

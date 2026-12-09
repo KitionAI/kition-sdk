@@ -43,6 +43,7 @@ static MOCK: KitDefinition = KitDefinition {
         prefix: "mock",
         drafts: true,
         object_model: true,
+        batch: true,
         noun: "mock document",
         formats: ".mocktext",
         reports: "its text",
@@ -52,6 +53,9 @@ static MOCK: KitDefinition = KitDefinition {
         use_for: None,
         render: None,
         parts: None,
+        on_ranges: false,
+        values: &[],
+        editor_only: &[],
         export: None,
     },
 };

@@ -76,9 +76,13 @@ pub struct KitAgent {
     pub prefix: &'static str,
     /// `agent.drafts`: the kit keeps an agent's drafts, so it offers the draft tools (KHP A35).
     pub drafts: bool,
-    /// `agent.objectModel`: the kit has an object model, so it offers `<prefix>_query` and
-    /// `<prefix>_batch` (KHP A16, A35).
+    /// `agent.objectModel`: the kit has an object model, so it offers `<prefix>_query` (KHP A16,
+    /// A35).
     pub object_model: bool,
+    /// `agent.batch`: the kit offers `<prefix>_batch` to an agent beside `<prefix>_query`; it has an
+    /// object model too. Default false: an agent writes through the kit's commands
+    /// (`<prefix>_run`), which keep what a raw object-model write may lose.
+    pub batch: bool,
     /// What one file is, for example `layered image` (`agent.describe.noun`).
     pub noun: &'static str,
     /// The file types as people know them, for example `PSD, PSB, or .kphoto`
@@ -106,6 +110,10 @@ pub struct KitAgent {
     /// unchanged to the kit's `context.set`. `None` when the kit declares none: a part is then
     /// `slide`, `page`, `slideId` or `pageId`.
     pub parts: Option<&'static [&'static str]>,
+    /// `agent.on: "ranges"`: a run step's `on` names ranges inside objects as the kit declares them
+    /// (a document's `{para, start, end}`), for a command that acts on the selection; whole objects
+    /// are named in the command's own `id`/`ids`, never in `on`. Default false (`"ids"`).
+    pub on_ranges: bool,
     /// How `<prefix>_export` writes the document to a new file (KHP A41, `agent.export`); `None`
     /// when the agent cannot export through the kit.
     pub export: Option<KitExport>,
@@ -162,6 +170,10 @@ fn extension_list(value: &Value) -> Vec<String> {
         .map(|items| items.iter().filter_map(Value::as_str).map(|e| e.trim_start_matches('.').to_ascii_lowercase()).collect())
         .unwrap_or_default()
 }
+
+/// The one part member of a kit that names its parts by id alone (`agent.partIds`): `{"id":
+/// "slide:257"}`.
+pub const PART_ID: &[&str] = &["id"];
 
 /// The model-facing files of a kit (KHP K17), at their paths beside its `kit.json`.
 pub const GUIDE_FILE: &str = "agent/guide.md";
@@ -287,6 +299,23 @@ impl KitDefinition {
             }
             Some(_) => return Err(format!("{id}: `agent.parts` is a list of the kit's part nouns")),
         };
+        // `agent.partIds`: a part is named by its id alone (`{"id": "slide:257"}`), never by a place.
+        let parts = match agent.get("partIds") {
+            None | Some(Value::Null) | Some(Value::Bool(false)) => parts,
+            Some(Value::Bool(true)) if parts.is_none() => Some(PART_ID),
+            Some(Value::Bool(true)) => {
+                return Err(format!("{id}: `agent.partIds` names a part by its id alone, so the kit declares no part nouns (`agent.parts`)"));
+            }
+            Some(_) => return Err(format!("{id}: `agent.partIds` is true or false")),
+        };
+        // `agent.on`: what a run step's `on` names, whole objects (`ids`, the default) or ranges
+        // inside them (`ranges`).
+        let on_ranges = match agent.get("on").and_then(Value::as_str) {
+            None if agent.get("on").is_none_or(Value::is_null) => false,
+            Some("ids") => false,
+            Some("ranges") => true,
+            _ => return Err(format!("{id}: `agent.on` is \"ids\" or \"ranges\"")),
+        };
         let export = match agent.get("export") {
             Some(export) => {
                 let command = text(export, "command").ok_or_else(|| format!("{id}: `agent.export` has no `command`"))?;
@@ -358,7 +387,10 @@ impl KitDefinition {
             agent: KitAgent {
                 prefix: leak(prefix),
                 drafts: agent.get("drafts").and_then(Value::as_bool).unwrap_or(false),
+                on_ranges,
                 object_model: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false),
+                batch: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false)
+                    && agent.get("batch").and_then(Value::as_bool).unwrap_or(false),
                 noun: leak(noun),
                 formats: leak(formats),
                 reports: leak(reports),
@@ -1022,5 +1054,28 @@ mod tests {
         assert_eq!(listed(&["kdesign"]), ".kdesign");
         assert_eq!(listed(&["kslide", "pptx"]), ".kslide and .pptx");
         assert_eq!(listed(&["psd", "psb", "kphoto"]), ".psd, .psb, or .kphoto");
+    }
+
+    /// `agent.batch` (default false, only with an object model), `agent.partIds` (a part by its
+    /// id alone, never beside part nouns) and `agent.on` (`ids` or `ranges`).
+    #[test]
+    fn the_agent_switches_for_batch_parts_and_on_are_read() {
+        let manifest = |agent: Value| {
+            let prefix = agent["prefix"].as_str().unwrap_or_default().to_owned();
+            json!({ "id": format!("kit.{prefix}"), "name": "Kition Switch", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": [prefix] }], "agent": agent })
+        };
+        let plain =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "switcha", "objectModel": true }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!plain.agent.batch && plain.agent.parts.is_none() && !plain.agent.on_ranges);
+        let all = KitDefinition::from_manifest(&manifest(
+            json!({ "prefix": "switchb", "objectModel": true, "batch": true, "partIds": true, "on": "ranges" }),
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert!(all.agent.batch && all.agent.parts == Some(PART_ID) && all.agent.on_ranges);
+        let no_model =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchc", "batch": true }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!no_model.agent.batch, "a batch needs an object model");
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchd", "partIds": true, "parts": ["sheet"] }))).is_err());
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switche", "on": "objects" }))).is_err());
     }
 }

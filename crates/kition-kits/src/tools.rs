@@ -292,6 +292,11 @@ pub(crate) fn draft_property() -> Value {
 /// (`agent.parts`), each a part's id as the inspect tool lists it, or else a slide or page.
 fn part_schema(kit: &KitDefinition) -> Value {
     let properties = match kit.agent.parts {
+        Some(crate::definitions::PART_ID) => json!({ "id": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*:.+$",
+            "description": "A part by its id as the inspect tool lists it (`slide:257`, `page:p12`, `sheet:2`): it names the same part after parts are added, deleted or moved."
+        } }),
         Some(nouns) => Value::Object(
             nouns
                 .iter()
@@ -310,10 +315,21 @@ fn part_schema(kit: &KitDefinition) -> Value {
     json!({ "type": "object", "properties": properties, "additionalProperties": false, "minProperties": 1, "maxProperties": 1 })
 }
 
+/// A run step's `on`: the objects it acts on by their ids, or, for a kit whose `on` names ranges
+/// (`agent.on: "ranges"`), ranges inside objects selected for a command that acts on the
+/// selection.
+fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str) -> Value {
+    if kit.agent.on_ranges {
+        return json!({ "type": "array", "minItems": 1, "items": { "type": "object" }, "description": format!("Ranges inside objects the step acts on, as {} declares them (for example {{\"para\": \"para:12\", \"start\": 0, \"end\": 5}}): selected for a command that acts on the selection (`reads` lists `selection` in {commands} with `detail`), and the selection is put back afterwards. Whole objects are named in the command's own `id` or `ids`, never in `on`.", kit.name) });
+    }
+    json!({ "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") })
+}
+
 /// A run's `target` ([`part_schema`]), described.
 fn run_target_schema(kit: &KitDefinition) -> Value {
     let mut schema = part_schema(kit);
     schema["description"] = json!(match kit.agent.parts {
+        Some(crate::definitions::PART_ID) => "The part the steps act on, by its id as the inspect tool lists it: {\"id\": \"slide:257\"}. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call.".to_owned(),
         Some(nouns) => format!(
             "The part the steps act on: {}, by the id the inspect tool lists. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call.",
             nouns.iter().map(|noun| format!("{{\"{noun}\": id}}")).collect::<Vec<_>>().join(" or ")
@@ -370,7 +386,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                 "properties": {
                     "path": path_property(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview image of what you look at. Defaults to false: pass true when you need to see it (layout, overlaps, colours)." },
-                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
+                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } }, "id": { "type": "string", "description": "A part by its id as the inspect tool lists it (`slide:257`), for a kit that names parts by id (`agent.partIds`)." } } },
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "Preview pixels per document unit, up to 2 (default 1). A kit that cannot draw that scale fails the preview with `unsupported`, saying the scale it draws at most." },
                     "maxSize": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "The most preview pixels on the longer side (default 1024 for kits without their own render command)." },
                     "basis": basis_property(),
@@ -419,7 +435,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                             "properties": {
                                 "command": { "type": "string", "description": format!("A command id from {commands}, for example `{}`.", agent.command) },
                                 "params": { "type": "object", "description": "Command parameters." },
-                                "on": { "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") },
+                                "on": on_schema(kit, &inspect, &commands),
                                 "at": { "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part_schema, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false },
                                 "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$", "description": "A name for the object this step creates. A later step of this run writes `\"$<name>\"` where it gives an object id (in `on`, or as any value of `params`); the server puts in the id this step answered (its result's `id`), or the one object it created. A step that answers several ids or none and creates several objects or none cannot be used by name: the step that uses it fails and the run is rolled back. Each name once; a step uses only the names of steps before it." }
                             },
@@ -550,13 +566,15 @@ fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
     let creates = on.iter().any(|kit| !kit.creates.is_empty());
     let drafts = on.iter().any(|kit| kit.agent.drafts);
     let models = on.iter().any(|kit| kit.agent.object_model);
+    let batches = on.iter().any(|kit| kit.agent.batch);
     unified_specs(on)
         .into_iter()
         .filter(|spec| match parse_unified(&spec.name) {
             Some(Action::Export) => exports,
             Some(Action::Create) => creates,
             Some(Action::DraftReady | Action::DraftReopen) => drafts,
-            Some(Action::Query | Action::Batch) => models,
+            Some(Action::Query) => models,
+            Some(Action::Batch) => batches,
             _ => true,
         })
         .collect()
@@ -609,15 +627,16 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
 
 /// Whether `kit` offers the tool `name` once installed (KHP A35, A41): `<prefix>_export` only
 /// when it exports for the agent, `<prefix>_create` only when it creates files, the draft tools
-/// only when its manifest declares drafts (`agent.drafts`), and `<prefix>_query` and
-/// `<prefix>_batch` only when it has an object model (`agent.objectModel`); every other tool
-/// always.
+/// only when its manifest declares drafts (`agent.drafts`), `<prefix>_query` only when it has an
+/// object model (`agent.objectModel`), and `<prefix>_batch` only when it also offers it
+/// (`agent.batch`, default false); every other tool always.
 fn offers(kit: &KitDefinition, name: &str) -> bool {
     let is = |action: Action| name == tool_name(kit, action);
     (kit.agent.export.is_some() || !is(Action::Export))
         && (!kit.creates.is_empty() || !is(Action::Create))
         && (kit.agent.drafts || !(is(Action::DraftReady) || is(Action::DraftReopen)))
-        && (kit.agent.object_model || !(is(Action::Query) || is(Action::Batch)))
+        && (kit.agent.object_model || !is(Action::Query))
+        && (kit.agent.batch || !is(Action::Batch))
 }
 
 /// The tools `kit` offers the agent once installed, by name (`<prefix>_inspect`, ...), as its
@@ -770,6 +789,13 @@ fn check_target_part(input: &Value, parts: Option<&[&str]>) -> Result<(), KitToo
     let Some(target) = input.get("target") else {
         return Ok(());
     };
+    if parts == Some(crate::definitions::PART_ID)
+        && let Some(place) = ["slide", "page", "slideId", "pageId", "sheet"].into_iter().find(|key| target.get(*key).is_some())
+    {
+        return Err(KitToolError::invalid(format!(
+            "`target` has `{place}`: this kit names a part by its id alone, `{{\"id\": \"slide:257\"}}` as the inspect tool lists it, never by its place"
+        )));
+    }
     if let Some(nouns) = parts {
         let named = declared_part(target, nouns);
         return named.map_or(Ok(()), |named| context::check_part(&named, "target", parts));
@@ -840,6 +866,11 @@ fn part_by_id(input: &Value) -> Option<u64> {
 /// parts are added, deleted or moved.
 fn come_back(input: &Value, objects: &Value) -> String {
     let key = if input.get("target").and_then(|t| t.get("page").or_else(|| t.get("pageId"))).is_some() { "page" } else { "slide" };
+    if let Some(id) = objects.get("id").and_then(Value::as_str).filter(|id| context::is_typed_id(id)) {
+        return format!(
+            "to come back to it later, pass `target: {{\"id\": \"{id}\"}}` to the run tool: it names this {key} even after {key}s are added, deleted or moved."
+        );
+    }
     match objects.get("id").and_then(Value::as_u64) {
         Some(id) => format!(
             "to come back to it later, pass `target: {{\"{key}Id\": {id}}}` to the run tool: it names this {key} even after {key}s are added, deleted or moved, where `{{\"{key}\": n}}` names whatever {key} is n-th by then."
@@ -1409,7 +1440,15 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         .iter()
         .skip(from)
         .take(to.saturating_sub(from))
-        .map(|b| json!({ "index": b["index"], "kind": b["kind"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) }))
+        .map(|b| {
+            let mut paragraph =
+                json!({ "index": b["index"], "kind": b["kind"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) });
+            // Its id where the kit gives one: what a command names it by.
+            if !b["id"].is_null() {
+                paragraph["id"] = b["id"].clone();
+            }
+            paragraph
+        })
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
     if to < blocks.len() {
@@ -2460,7 +2499,7 @@ async fn guarded(
             }
         }
         if action == Action::Run {
-            context::plan(steps, input.get("target"), acts, true, kit.agent.parts)?;
+            context::plan_for(kit, steps, input.get("target"), acts, true)?;
         }
         Ok(valid)
     };
@@ -2893,7 +2932,7 @@ async fn run_on_headless_draft(
     } else {
         Default::default()
     };
-    let planned = context::plan(steps, target, &acts, saved.hooks(), kit.agent.parts)?;
+    let planned = context::plan_for(kit, steps, target, &acts, saved.hooks())?;
     refuse_files(kits, &acts, &planned)?;
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, wanted).await;
     let mut done = Vec::new();
@@ -3159,11 +3198,12 @@ async fn inspect_part(
         answer["edit"] = json!(format!(
             "Edit these objects by their `id` with {} and a command (find commands with {}{}); commands keep formatting. \
                  {back} \
-                 Commands count slides and pages from 0: this part ({part}, counted from 1) is `index` {}. The query and batch tools take these ids too.",
+                 Commands count slides and pages from 0: this part ({part}, counted from 1) is `index` {}. The {} these ids too.",
             tool_name(kit, Action::Run),
             tool_name(kit, Action::Commands),
             edit_example(kit).map(|command| format!(", for example `{command}`")).unwrap_or_default(),
-            part - 1
+            part - 1,
+            if kit.agent.batch { "query and batch tools take" } else { "query tool takes" }
         ));
     }
     if let Some(shows) = shows {
@@ -3951,7 +3991,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     } else {
         Default::default()
     };
-    let planned = context::plan(steps, target.as_ref(), &acts, saved.hooks(), kit.agent.parts)?;
+    let planned = context::plan_for(kit, steps, target.as_ref(), &acts, saved.hooks())?;
     refuse_files(kits, &acts, &planned)?;
     // What the receipt compares against: the version and the diagnostics before the first step.
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await;
@@ -4156,7 +4196,7 @@ async fn live_steps(
     target: Option<&Value>,
 ) -> Result<Vec<Value>, KitToolError> {
     let acts = if context::any_on(steps) { live_acts(kits, document).await? } else { Default::default() };
-    let planned = context::plan(steps, target, &acts, true, kit.agent.parts)?;
+    let planned = context::plan_for(kit, steps, target, &acts, true)?;
     Ok(planned
         .into_iter()
         .map(|step| {
@@ -4971,7 +5011,10 @@ mod tests {
         manifest["id"] = json!("kit.plain");
         manifest["agent"]["prefix"] = json!("plain");
         manifest["agent"]["drafts"] = json!(false);
+        // It offers `<prefix>_batch` too, which a kit declares (`agent.batch`, default false).
+        manifest["agent"]["batch"] = json!(true);
         let no_drafts = KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
+        assert!(no_drafts.agent.batch && !design.agent.batch && !html.agent.batch);
         assert!(!no_drafts.agent.drafts && no_drafts.agent.object_model && design.agent.drafts && design.agent.object_model);
         assert!(film.agent.drafts && html.agent.drafts && !html.agent.object_model);
         for (kit, action, offered) in [
@@ -4982,7 +5025,7 @@ mod tests {
             (design, Action::DraftReady, true),
             (design, Action::DraftReopen, true),
             (design, Action::Query, true),
-            (design, Action::Batch, true),
+            (design, Action::Batch, false),
             (film, Action::DraftReady, true),
             (film, Action::DraftReopen, true),
             (html, Action::DraftReady, true),

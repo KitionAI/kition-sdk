@@ -131,8 +131,14 @@ pub struct Target {
     /// path from the root (`slides.2.shapes.4`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The part it is on by the part's id (`slide:257`, `page:p12`, `sheet:2`), as a kit that
+    /// names its parts by id (`agent.partIds`) gives it; such a kit gives no `page` or `slide`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    /// The page, counted from 1, for a kit that names parts by their place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
+    /// The slide, counted from 1, for a kit that names parts by their place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slide: Option<u32>,
     /// The sheet's name.
