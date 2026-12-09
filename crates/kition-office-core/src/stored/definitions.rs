@@ -594,10 +594,10 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             },
             "variants": {
                 "url": object(json!({ "url": string() })),
-                "slide": object(json!({ "slide": described(string(), "The slide, by the kit's object id.") })),
-                "page": object(json!({ "page": described(string(), "A page of this document, by the kit's object id.") })),
+                "slide": object(json!({ "slide": described(string(), "The slide, by its part id, `slide:<id>`.") })),
+                "page": object(json!({ "page": described(string(), "A page of this document, by its part id, `page:<id>`.") })),
                 "place": object(json!({
-                    "sheet": described(string(), "A sheet of this workbook, by the kit's object id."),
+                    "sheet": described(string(), "A sheet of this workbook, by its part id, `sheet:<id>`."),
                     "range": text_member("Cells of that sheet (`A1`, `B2:C5`); left out: the sheet itself."),
                 })),
                 "nextSlide": {},

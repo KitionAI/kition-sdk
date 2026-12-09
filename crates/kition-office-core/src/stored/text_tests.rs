@@ -247,14 +247,14 @@ fn t12_runs() {
         fill: Some(Fill::None),
         stroke: Some(Line::solid(black(), 0.5)),
         highlight: Some(Color::rgb(Rgb(0xFF, 0xFF, 0))),
-        link: Some(Hyperlink { action: Action::Slide { slide: "s-3".into() }, tooltip: String::new(), highlight_click: true }),
+        link: Some(Hyperlink { action: Action::Slide { slide: "slide:3".into() }, tooltip: String::new(), highlight_click: true }),
         lang: Some("zh-CN".into()),
         effects: Some(Effects { glow: Some(Glow { color: Color::theme(SchemeSlot::Accent1).with_alpha(0.6), size: 5.0 }), ..Default::default() }),
         no_proof: Some(true),
     };
     same(
         &all,
-        r##"{"fontFamily":"Inter","fontFamilyEastAsian":"Noto Sans SC","fontFamilyComplexScript":"Noto Naskh Arabic","fontFamilySymbol":"Wingdings","fontSize":12.5,"bold":true,"italic":false,"underline":"wavy","underlineColor":{"theme":"accent2"},"strikethrough":"double","baseline":0.3,"caps":"small","spacing":1.5,"kerningFrom":12.0,"fill":{"none":true},"stroke":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"s-3","highlightClick":true},"language":"zh-CN","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"proofing":false}"##,
+        r##"{"fontFamily":"Inter","fontFamilyEastAsian":"Noto Sans SC","fontFamilyComplexScript":"Noto Naskh Arabic","fontFamilySymbol":"Wingdings","fontSize":12.5,"bold":true,"italic":false,"underline":"wavy","underlineColor":{"theme":"accent2"},"strikethrough":"double","baseline":0.3,"caps":"small","spacing":1.5,"kerningFrom":12.0,"fill":{"none":true},"stroke":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"slide:3","highlightClick":true},"language":"zh-CN","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"proofing":false}"##,
     );
     // An underline is one word: `none` overrides an inherited one.
     same(&RunProps { underline: Some(Underline::None), ..Default::default() }, r#"{"underline":"none"}"#);
@@ -820,17 +820,21 @@ fn date_fields_read_back_as_written() {
 #[test]
 fn text_members_are_stored_in_full_words() {
     same(
-        &Hyperlink { action: Action::Page { page: "p-2".into() }, tooltip: String::new(), highlight_click: false },
-        r#"{"kind":"page","page":"p-2"}"#,
+        &Hyperlink { action: Action::Page { page: "page:2".into() }, tooltip: String::new(), highlight_click: false },
+        r#"{"kind":"page","page":"page:2"}"#,
     );
     same(
-        &Hyperlink { action: Action::Place { sheet: "s-1".into(), range: Some("B2:C5".into()) }, tooltip: String::new(), highlight_click: false },
-        r#"{"kind":"place","sheet":"s-1","range":"B2:C5"}"#,
+        &Hyperlink { action: Action::Place { sheet: "sheet:1".into(), range: Some("B2:C5".into()) }, tooltip: String::new(), highlight_click: false },
+        r#"{"kind":"place","sheet":"sheet:1","range":"B2:C5"}"#,
     );
     same(
-        &Hyperlink { action: Action::Place { sheet: "s-1".into(), range: None }, tooltip: String::new(), highlight_click: false },
-        r#"{"kind":"place","sheet":"s-1"}"#,
+        &Hyperlink { action: Action::Place { sheet: "sheet:1".into(), range: None }, tooltip: String::new(), highlight_click: false },
+        r#"{"kind":"place","sheet":"sheet:1"}"#,
     );
+    // A link names a slide, a page or a sheet by its part id, one form: a bare number is refused.
+    for bare in [r#"{"kind":"slide","slide":"3"}"#, r#"{"kind":"page","page":"2"}"#, r#"{"kind":"place","sheet":"1"}"#] {
+        assert!(serde_json::from_str::<Hyperlink>(bare).is_err(), "{bare}");
+    }
     same(&ParaProps { space_before: Some(Spacing::Auto), ..Default::default() }, r#"{"spaceBefore":{"auto":true}}"#);
     same(&TextBody { vertical_align: Some(VerticalAlign::Justified), ..Default::default() }, r#"{"paragraphs":[],"verticalAlign":"justify"}"#);
     same(&TextBody { direction: Some(TextDirection::StackedRtl), ..Default::default() }, r#"{"paragraphs":[],"textDirection":"stackedRightToLeft"}"#);

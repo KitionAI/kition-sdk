@@ -647,6 +647,16 @@ pub struct Paragraph {
     /// A bullet character, an automatic number, or `{"kind": "none"}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bullet: Option<Bullet>,
+    /// The bullet's colour; left out: the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "lenient::option")]
+    pub bullet_color: Option<Color>,
+    /// The bullet's size as a fraction of the text's; left out: the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet_size: Option<f64>,
+    /// The paragraph runs right to left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_to_left: Option<bool>,
     /// The list level, 0 to 8.
     #[serde(skip_serializing_if = "is_zero_level")]
     pub level: u8,
@@ -659,7 +669,7 @@ fn is_zero_level(level: &u8) -> bool {
 
 /// The members a paragraph of the drawing description takes ([`Paragraph`]), in the order a
 /// listing names them.
-pub const PARAGRAPH_MEMBERS: [&str; 12] = [
+pub const PARAGRAPH_MEMBERS: [&str; 15] = [
     "runs",
     "align",
     "alignLast",
@@ -671,13 +681,30 @@ pub const PARAGRAPH_MEMBERS: [&str; 12] = [
     "spaceBefore",
     "spaceAfter",
     "bullet",
+    "bulletColor",
+    "bulletSize",
+    "rightToLeft",
     "level",
 ];
 
 /// The members a run of the drawing description takes ([`Run`]), in the order a listing names
 /// them.
-pub const RUN_MEMBERS: [&str; 12] =
-    ["text", "fontFamily", "fontSize", "bold", "italic", "underline", "color", "strikethrough", "baseline", "highlight", "caps", "spacing"];
+pub const RUN_MEMBERS: [&str; 14] = [
+    "text",
+    "fontFamily",
+    "fontSize",
+    "bold",
+    "italic",
+    "underline",
+    "color",
+    "strikethrough",
+    "baseline",
+    "highlight",
+    "caps",
+    "spacing",
+    "stroke",
+    "effects",
+];
 
 /// A run (DR8). A member this description does not name is refused, not ignored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -715,6 +742,12 @@ pub struct Run {
     /// Extra space between characters, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f64>,
+    /// The glyphs' outline, a stroke as stored (`office.Stroke`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<crate::stored::Line>,
+    /// The glyphs' effects (a shadow, a glow), as stored (`office.Effects`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<crate::stored::Effects>,
 }
 
 /// A paragraph's alignment, its last line and its means: the stored types, so a description
@@ -907,6 +940,9 @@ mod tests {
             space_before: Some(Spacing::Auto),
             space_after: Some(Spacing::Auto),
             bullet: Some(Bullet::None),
+            bullet_color: Some(Color::theme(SchemeSlot::Accent3)),
+            bullet_size: Some(0.8),
+            right_to_left: Some(false),
             level: 1,
             runs: vec![Run {
                 text: "a".into(),
@@ -921,6 +957,8 @@ mod tests {
                 highlight: Some(Color::theme(SchemeSlot::Accent2)),
                 caps: Some(crate::stored::Caps::Small),
                 spacing: Some(1.5),
+                stroke: Some(crate::stored::Line { width: Some(0.5), ..Default::default() }),
+                effects: Some(crate::stored::Effects { soft_edge: Some(1.0), ..Default::default() }),
             }],
         };
         let value = serde_json::to_value(&paragraph).unwrap();

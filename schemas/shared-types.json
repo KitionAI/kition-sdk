@@ -2690,7 +2690,7 @@
         "page": {
           "members": {
             "page": {
-              "description": "A page of this document, by the kit's object id.",
+              "description": "A page of this document, by its part id, `page:<id>`.",
               "kind": "string"
             }
           }
@@ -2703,7 +2703,7 @@
               "optional": true
             },
             "sheet": {
-              "description": "A sheet of this workbook, by the kit's object id.",
+              "description": "A sheet of this workbook, by its part id, `sheet:<id>`.",
               "kind": "string"
             }
           }
@@ -2720,7 +2720,7 @@
         "slide": {
           "members": {
             "slide": {
-              "description": "The slide, by the kit's object id.",
+              "description": "The slide, by its part id, `slide:<id>`.",
               "kind": "string"
             }
           }

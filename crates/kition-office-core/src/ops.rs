@@ -659,6 +659,9 @@ fn fill(v: &Value) -> Result<Fill> {
 /// the colour object it stands for.
 fn run_colours(paras: &Value, at: &str) -> Result<()> {
     for (i, para) in paras.as_array().into_iter().flatten().enumerate() {
+        if let Some(Value::String(s)) = para.get("bulletColor") {
+            return Err(DrawingError::invalid(format!("{at}[{i}].bulletColor: {}", model::string_colour(s))));
+        }
         for (j, run) in para.get("runs").and_then(Value::as_array).into_iter().flatten().enumerate() {
             for key in ["color", "highlight"] {
                 if let Some(Value::String(s)) = run.get(key) {
@@ -737,7 +740,8 @@ fn geometry(v: &Value) -> Result<Geometry> {
 /// What `text` is, for the error when it is not: the text object, the one form every kit takes.
 const TEXT_FORMS: &str = "`text` is the text object `drawing.describe` gives: \
      {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, italic?, underline?, color?, strikethrough?, baseline?, highlight?, caps?, \
-     spacing?}], align?, indentLeft?, indentRight?, indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, level?}], \
+     spacing?, stroke?, effects?}], align?, indentLeft?, indentRight?, indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, \
+     bulletColor?, bulletSize?, rightToLeft?, level?}], \
      verticalAlign?, insets?, wrap?, autofit?, warp?, textDirection?, columns?, columnSpacing?} \
      (without `paragraphs` it lays the text out and keeps the paragraphs)";
 
@@ -756,6 +760,11 @@ fn member_words(key: &str) -> Option<String> {
         "indentLeft" | "indentRight" | "indentFirstLine" => "a number of points (indentFirstLine below 0 hangs)".into(),
         "lineSpacing" => crate::stored::SPACING_FORMS.into(),
         "spaceBefore" | "spaceAfter" => crate::stored::GAP_FORMS.into(),
+        "bulletColor" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}".into(),
+        "bulletSize" => "a fraction of the text's size, 0.25 to 4".into(),
+        "rightToLeft" => "true or false".into(),
+        "stroke" => "a stroke as stored, {\"color\"?, \"width\"?, …} (office.Stroke)".into(),
+        "effects" => "effects as stored, {\"shadow\"?, \"glow\"?, …} (office.Effects)".into(),
         "bullet" => "{\"kind\": \"none\"}, {\"kind\": \"character\", \"character\": \"•\"} or {\"kind\": \"numbered\", \"scheme\": \"arabicPeriod\", \"startAt\"?: n}".into(),
         "level" => "a whole number, 0 to 8".into(),
         "runs" => "a list of runs, [{\"text\": \"...\"}]".into(),
@@ -948,6 +957,12 @@ fn check_text(body: &TextBody) -> Result<()> {
         if p.level > 8 {
             return Err(DrawingError::invalid("a paragraph's `level` is 0 to 8"));
         }
+        if p.bullet_size.is_some_and(|size| !size.is_finite() || !(0.25..=4.0).contains(&size)) {
+            return Err(DrawingError::invalid("a paragraph's `bulletSize` is 0.25 to 4 times the text's"));
+        }
+        if p.bullet_color.as_ref().is_some_and(|c| !model::colour_is_valid(c)) {
+            return Err(DrawingError::invalid("bullet colour"));
+        }
     }
     if body.columns.is_some_and(|columns| !(1..=16).contains(&columns))
         || body.column_spacing.is_some_and(|gap| !gap.is_finite() || !(0.0..=1584.0).contains(&gap))
@@ -993,12 +1008,16 @@ fn insert(p: &Value) -> Result<DrawingObject> {
     }
     match (kind, p.get("picture")) {
         (ObjectKind::Picture, Some(given)) => {
-            let picture: model::PictureSpec =
-                serde_json::from_value(given.clone()).map_err(|e| DrawingError::invalid(format!("`picture` is {{path, description?}}: {e}")))?;
-            let path = picture.path.as_deref().map(str::trim).unwrap_or_default();
-            if path.is_empty() || picture.media.is_some() {
+            let picture: model::PictureSpec = serde_json::from_value(given.clone()).map_err(|e| {
+                DrawingError::invalid(format!("`picture` is {{path, description?}} or, as `drawing.describe` gives it, {{media, description?}}: {e}"))
+            })?;
+            // As described (`media`, a picture already in the document) or from a new image file
+            // (`path`, in the workspace): one of them.
+            let path = picture.path.as_deref().map(str::trim).filter(|path| !path.is_empty());
+            let media = picture.media.as_deref().map(str::trim).filter(|media| !media.is_empty());
+            if path.is_some() == media.is_some() {
                 return Err(DrawingError::invalid(
-                    "a picture is inserted from an image file: `picture: {path}`, the file's path in the workspace (a described picture's `media` is not taken)",
+                    "a picture is inserted as `drawing.describe` gives it, `picture: {media}` (a picture already in the document), or from an image file, `picture: {path}` (its path in the workspace): one of them",
                 ));
             }
             o.picture = Some(picture);
@@ -1176,7 +1195,7 @@ mod tests {
     }
 
     /// A picture is a drawing object: inserted from a workspace file (`picture: {path}`),
-    /// described by its media id; a picture without a path, or given as a described one, is refused.
+    /// described by its media id and inserted again as described; one with both or neither is refused.
     #[test]
     fn a_picture_is_inserted_from_a_file_and_described_by_its_media() {
         let op = DrawingOp::parse(
@@ -1192,9 +1211,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(serde_json::to_value(&described).unwrap()["picture"], json!({ "media": "media:7", "description": "Logo" }));
+        // What describe gives inserts as it reads: a copy of the picture already in the document.
+        let again =
+            DrawingOp::parse("drawing.insert", &json!({ "kind": "picture", "picture": serde_json::to_value(&described).unwrap()["picture"] }))
+                .unwrap();
+        let DrawingOp::Insert(copy) = again else { panic!("an insert") };
+        assert_eq!(copy.picture.as_ref().and_then(|p| p.media.as_deref()), Some("media:7"));
         for bad in [
             json!({ "kind": "picture" }),
-            json!({ "kind": "picture", "picture": { "media": "media:7" } }),
+            json!({ "kind": "picture", "picture": { "media": "media:7", "path": "a.png" } }),
             json!({ "kind": "picture", "picture": { "path": "a.png", "data": "AAA" } }),
             json!({ "picture": { "path": "a.png" } }),
         ] {

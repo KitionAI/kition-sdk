@@ -971,6 +971,28 @@ pub enum Caps {
     All,
 }
 
+/// A part's id as a hyperlink names it: `<kind>:<identity>`, the id the tools name the part by.
+fn part_id<'de, D: serde::Deserializer<'de>>(d: D, kind: &str) -> Result<String, D::Error> {
+    use serde::de::Error as _;
+    let id = String::deserialize(d)?;
+    match id.strip_prefix(kind).and_then(|rest| rest.strip_prefix(':')) {
+        Some(identity) if !identity.is_empty() => Ok(id),
+        _ => Err(D::Error::custom(format!("a link to a {kind} names it by its id, `{kind}:<id>` (`{kind}:257`), not `{id}`"))),
+    }
+}
+
+fn slide_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    part_id(d, "slide")
+}
+
+fn page_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    part_id(d, "page")
+}
+
+fn sheet_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    part_id(d, "sheet")
+}
+
 /// What a hyperlink does when clicked (DrawingML `a:hlinkClick`). Tagged by `kind`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -979,17 +1001,20 @@ pub enum Action {
     Url {
         url: String,
     },
-    /// Goes to a slide, by the kit's object id.
+    /// Goes to a slide, by its part id (`slide:257`).
     Slide {
+        #[serde(deserialize_with = "slide_id")]
         slide: String,
     },
-    /// Goes to a page of this document, by the kit's object id.
+    /// Goes to a page of this document, by its part id (`page:p12`).
     Page {
+        #[serde(deserialize_with = "page_id")]
         page: String,
     },
-    /// Goes to a place in this workbook: a sheet, by the kit's object id, and cells of it (`A1`,
+    /// Goes to a place in this workbook: a sheet, by its part id (`sheet:2`), and cells of it (`A1`,
     /// `B2:C5`; left out: the sheet itself).
     Place {
+        #[serde(deserialize_with = "sheet_id")]
         sheet: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         range: Option<String>,
@@ -1681,6 +1706,8 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     highlight: r.highlight.as_ref().map(super::convert::stored_colour).transpose()?,
                     caps: r.caps,
                     spacing: r.spacing,
+                    stroke: r.stroke.clone(),
+                    effects: r.effects.clone(),
                     ..Default::default()
                 };
                 runs.push(Run::with(&r.text, props));
@@ -1700,6 +1727,9 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     space_before: p.space_before,
                     space_after: p.space_after,
                     bullet: p.bullet.clone(),
+                    bullet_color: p.bullet_color.as_ref().map(super::convert::stored_colour).transpose()?,
+                    bullet_size: p.bullet_size,
+                    rtl: p.right_to_left,
                     ..Default::default()
                 },
                 level: p.level,
@@ -1758,6 +1788,8 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     highlight: r.props.highlight.as_ref().map(super::convert::described_colour).transpose()?,
                     caps: r.props.caps,
                     spacing: r.props.spacing,
+                    stroke: r.props.stroke.clone(),
+                    effects: r.props.effects.clone(),
                 });
             }
             paragraphs.push(model::Paragraph {
@@ -1771,6 +1803,9 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                 space_before: p.props.space_before,
                 space_after: p.props.space_after,
                 bullet: p.props.bullet.clone(),
+                bullet_color: p.props.bullet_color.as_ref().map(super::convert::described_colour).transpose()?,
+                bullet_size: p.props.bullet_size,
+                right_to_left: p.props.rtl,
                 level: p.level,
                 runs,
             });
