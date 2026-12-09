@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.1
+
+- Released again as 0.2.1: the tag sdk-v0.2.0 could not be created on GitHub. No change from 0.2.0.
+
+## 0.2.0
+
 - Every package is version 0.2.0 (`sdk.json`, `kition`, `@kition/sdk`, `@kition/dsh-kits`, the
   library packages and the Claude Code plugin): the vocabulary unification is an incompatible
   change. `@kition/sdk` and `@kition/kit-editor` take `@kition/tessera` in `^0.2.0`, and the next

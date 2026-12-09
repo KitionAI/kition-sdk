@@ -1,6 +1,6 @@
 {
   "name": "@kition/dsh-kits",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The Kition kits in DeepSeek Harness: each kit file opens in its own Kition editor in the right sidebar, an agent’s edits appear there live, and agents get the kits’ KHP tools, an editing skill per kit and the person’s draft review.",
   "license": "Apache-2.0",
   "homepage": "https://kition.ai",
@@ -46,7 +46,7 @@
     "README.md"
   ],
   "dependencies": {
-    "@kition/cli": "0.2.0"
+    "@kition/cli": "0.2.1"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.2 <0.3.0-0"

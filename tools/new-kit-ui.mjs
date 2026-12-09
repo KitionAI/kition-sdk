@@ -33,7 +33,7 @@ const files = {
       type: 'module',
       scripts: { engine: 'sh scripts/build-engine.sh', dev: 'vite', build: 'tsc --noEmit && vite build', typecheck: 'tsc --noEmit' },
       dependencies: {
-        '@kition/sdk': '^0.2.0',
+        '@kition/sdk': '^0.2.1',
         '@kition/tessera': '^0.2.0',
         react: '^19.2.5',
         'react-dom': '^19.2.5',

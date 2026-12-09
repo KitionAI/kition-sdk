@@ -305,7 +305,7 @@ npm scope, so what is rehearsed is what ships. It is started by hand. Its inputs
 # A rehearsal
 gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kitionstage -f tessera=@kitionstage/tessera@0.1.0-stage.2
 # The real release
-gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.2.0 \
+gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.2.1 \
   -f tessera=@kition/tessera@0.2.0 -f kition_commit=<KitionAI/kition commit>
 ```
 
