@@ -114,8 +114,8 @@ with the KDM's own (`kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`, `kdm.Link`
 authority: the tests check every exact JSON example of the stored types against its definition
 (`stored::definition_tests`), and every value a type refuses against its definition where the
 language can state the rule. The refusals it cannot state are listed in
-`rules_the_definitions_do_not_state`: `underlineStyle` without `"underline": true` (two cases), a
-text body's `insets` object with no side set, a space before a paragraph as `{atLeast}`, and a
+`rules_the_definitions_do_not_state`: a font family beside a theme font of the same script, a
+font family written as a theme font's code (`+mj-lt`), a text body's `insets` object with no side set, a space before a paragraph as `{atLeast}`, and a
 `hue` transform of exactly 360.
 
 ### 1.4 What stays the kit's own

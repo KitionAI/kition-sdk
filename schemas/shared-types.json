@@ -2674,6 +2674,27 @@
         "lastSlide": {},
         "lastViewed": {},
         "nextSlide": {},
+        "page": {
+          "members": {
+            "page": {
+              "description": "A page of this document, by the kit's object id.",
+              "kind": "string"
+            }
+          }
+        },
+        "place": {
+          "members": {
+            "range": {
+              "description": "Cells of that sheet (`A1`, `B2:C5`); left out: the sheet itself.",
+              "kind": "string",
+              "optional": true
+            },
+            "sheet": {
+              "description": "A sheet of this workbook, by the kit's object id.",
+              "kind": "string"
+            }
+          }
+        },
         "playMedia": {},
         "previousSlide": {},
         "program": {
@@ -3455,7 +3476,7 @@
     "office.Paragraph": {
       "description": "A paragraph: its properties as its own members, its level, runs and end mark (section 10.8).",
       "members": {
-        "endProps": {
+        "endMarks": {
           "description": "The run properties of the end mark.",
           "optional": true,
           "type": "office.RunProps"
@@ -3598,6 +3619,17 @@
           "optional": true,
           "unit": "ratio"
         },
+        "characterAlign": {
+          "description": "How characters of different sizes line up on a line.",
+          "optional": true,
+          "values": [
+            "auto",
+            "top",
+            "center",
+            "baseline",
+            "bottom"
+          ]
+        },
         "defaultTab": {
           "description": "The distance between default stops.",
           "kind": "number",
@@ -3608,23 +3640,24 @@
           "kind": "boolean",
           "optional": true
         },
-        "fontAlign": {
-          "description": "How characters of different sizes line up.",
-          "optional": true,
-          "values": [
-            "auto",
-            "top",
-            "center",
-            "baseline",
-            "bottom"
-          ]
-        },
-        "hangingPunct": {
+        "hangingPunctuation": {
           "kind": "boolean",
           "optional": true
         },
-        "indent": {
-          "description": "The first line's indent from the left margin (negative: hanging).",
+        "indentFirstLine": {
+          "description": "The first line's indent from `indentLeft` (negative: hanging).",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "indentLeft": {
+          "description": "The paragraph's indent from the left.",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "indentRight": {
+          "description": "The paragraph's indent from the right.",
           "kind": "number",
           "optional": true,
           "unit": "pt"
@@ -3643,31 +3676,22 @@
           "optional": true
         },
         "lineSpacing": {
+          "description": "Lines, `{points}` or `{atLeast}`; not `{auto}`.",
           "optional": true,
           "type": "office.Paragraph.Spacing"
         },
-        "marginLeft": {
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        },
-        "marginRight": {
-          "kind": "number",
-          "optional": true,
-          "unit": "pt"
-        },
-        "rtl": {
-          "description": "Right to left.",
+        "rightToLeft": {
+          "description": "The paragraph runs right to left.",
           "kind": "boolean",
           "optional": true
         },
         "spaceAfter": {
-          "description": "Lines or `{points}`; not `{atLeast}`.",
+          "description": "Lines, `{points}` or `{auto}`; not `{atLeast}`.",
           "optional": true,
           "type": "office.Paragraph.Spacing"
         },
         "spaceBefore": {
-          "description": "Lines or `{points}`; not `{atLeast}`.",
+          "description": "Lines, `{points}` or `{auto}`; not `{atLeast}`.",
           "optional": true,
           "type": "office.Paragraph.Spacing"
         },
@@ -3699,11 +3723,11 @@
         "field": {
           "members": {
             "field": {
-              "description": "The field's type (`slidenum`, `datetime`); `text` is its last value.",
+              "description": "The field's type in words (`slideNumber`, `dateTime`); `text` is its last value.",
               "kind": "string"
             },
             "format": {
-              "description": "A `datetime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date.",
+              "description": "A `dateTime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date.",
               "kind": "string",
               "optional": true
             }
@@ -3721,7 +3745,7 @@
       }
     },
     "office.Paragraph.Spacing": {
-      "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, or for line spacing only a least size `{atLeast}`.",
+      "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, for line spacing only a least size `{atLeast}`, or for space before or after only the application's automatic space `{auto: true}`.",
       "oneOf": [
         {
           "description": "Lines (1 is single).",
@@ -3736,6 +3760,14 @@
                   "description": "At least this many points.",
                   "kind": "number",
                   "unit": "pt"
+                }
+              }
+            },
+            "auto": {
+              "members": {
+                "auto": {
+                  "const": true,
+                  "description": "The application's automatic space."
                 }
               }
             },
@@ -4076,11 +4108,6 @@
     "office.RunProps": {
       "description": "Run properties (section 10.8), each inherited when left out: at most one of `color` and `fill`.",
       "members": {
-        "altLang": {
-          "description": "The input language the file keeps.",
-          "kind": "string",
-          "optional": true
-        },
         "baseline": {
           "description": "Raised or lowered by this fraction of the font size (0.3 superscript, -0.25 subscript).",
           "kind": "number",
@@ -4099,17 +4126,13 @@
             "all"
           ]
         },
-        "dirty": {
-          "kind": "boolean",
-          "optional": true
-        },
         "effects": {
           "description": "The glyphs' effects; `{}` clears inherited ones.",
           "optional": true,
           "type": "office.Effects"
         },
         "fontFamily": {
-          "description": "The Latin font family; a theme font is `+mj-lt`, `+mn-lt`.",
+          "description": "The Latin font family; a theme font is `themeFont`.",
           "kind": "string",
           "optional": true
         },
@@ -4142,13 +4165,13 @@
           "kind": "boolean",
           "optional": true
         },
-        "kern": {
-          "description": "Kerning from this size up.",
+        "kerningFrom": {
+          "description": "Kerning from this font size up.",
           "kind": "number",
           "optional": true,
           "unit": "pt"
         },
-        "lang": {
+        "language": {
           "description": "The language, a BCP 47 tag.",
           "kind": "string",
           "optional": true
@@ -4157,11 +4180,8 @@
           "optional": true,
           "type": "office.Hyperlink"
         },
-        "noProof": {
-          "kind": "boolean",
-          "optional": true
-        },
-        "smtClean": {
+        "proofing": {
+          "description": "Spelling and grammar are checked; `false`: not proofed.",
           "kind": "boolean",
           "optional": true
         },
@@ -4184,19 +4204,36 @@
           "optional": true,
           "type": "office.Line"
         },
-        "underline": {
-          "description": "Underlined (`false` overrides an inherited underline).",
-          "kind": "boolean",
-          "optional": true
-        },
-        "underlineColor": {
-          "optional": true,
-          "type": "kdm.Color"
-        },
-        "underlineStyle": {
-          "description": "A line other than a single one; only with `\"underline\": true`.",
+        "themeFont": {
+          "description": "The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`.",
           "optional": true,
           "values": [
+            "major",
+            "minor"
+          ]
+        },
+        "themeFontComplexScript": {
+          "description": "The theme font for complex script text; not with `fontFamilyComplexScript`.",
+          "optional": true,
+          "values": [
+            "major",
+            "minor"
+          ]
+        },
+        "themeFontEastAsian": {
+          "description": "The theme font for East Asian text; not with `fontFamilyEastAsian`.",
+          "optional": true,
+          "values": [
+            "major",
+            "minor"
+          ]
+        },
+        "underline": {
+          "description": "The underline (`none` overrides an inherited one; `words`: words only, not the spaces).",
+          "optional": true,
+          "values": [
+            "none",
+            "single",
             "words",
             "double",
             "thick",
@@ -4214,6 +4251,10 @@
             "wavyThick",
             "wavyDouble"
           ]
+        },
+        "underlineColor": {
+          "optional": true,
+          "type": "kdm.Color"
         }
       },
       "variants": {
@@ -4482,22 +4523,6 @@
           "minimum": 0,
           "optional": true
         },
-        "compatLineSpacing": {
-          "kind": "boolean",
-          "optional": true
-        },
-        "direction": {
-          "optional": true,
-          "values": [
-            "horizontal",
-            "vertical",
-            "vertical270",
-            "stacked",
-            "stackedRtl",
-            "eastAsianVertical",
-            "mongolianVertical"
-          ]
-        },
         "horizontalCenter": {
           "description": "The text block is centred left to right in the box.",
           "kind": "boolean",
@@ -4529,15 +4554,29 @@
           "kind": "string",
           "optional": true
         },
+        "rightToLeftColumns": {
+          "description": "The columns run right to left.",
+          "kind": "boolean",
+          "optional": true
+        },
         "rotation": {
           "description": "Turns the text in its box.",
           "kind": "number",
           "optional": true,
           "unit": "deg"
         },
-        "rtlColumns": {
-          "kind": "boolean",
-          "optional": true
+        "textDirection": {
+          "description": "The way lines run.",
+          "optional": true,
+          "values": [
+            "horizontal",
+            "vertical",
+            "vertical270",
+            "stacked",
+            "stackedRightToLeft",
+            "eastAsianVertical",
+            "mongolianVertical"
+          ]
         },
         "upright": {
           "kind": "boolean",
@@ -4550,7 +4589,7 @@
             "top",
             "center",
             "bottom",
-            "justified",
+            "justify",
             "distributed"
           ]
         },
@@ -4601,13 +4640,14 @@
     },
     "office.TextBody.Level": {
       "members": {
-        "para": {
-          "optional": true,
-          "type": "office.Paragraph.Props"
-        },
-        "run": {
+        "marks": {
+          "description": "The level's run properties.",
           "optional": true,
           "type": "office.RunProps"
+        },
+        "paragraph": {
+          "optional": true,
+          "type": "office.Paragraph.Props"
         }
       }
     },

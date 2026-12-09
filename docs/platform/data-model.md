@@ -369,7 +369,7 @@ deleted object until the kit removes it with `list_remove`.
 
 *Ids inside values.* An object id may sit in any value that is not text: a
 ref, a list, a map's values and keys, a json value at any depth
-(`look.kind.fill.media`, a paragraph's `endProps`), a json object's keys.
+(`look.kind.fill.media`, a paragraph's `endMarks`), a json object's keys.
 In fields of those kinds, never in a `string` or `text` field, a string is
 an id when the whole string is the id of an object of the read, and a key
 when the whole key is one or each of its `:`-separated segments that is one

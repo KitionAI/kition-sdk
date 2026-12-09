@@ -368,11 +368,14 @@ pub fn numbering_style_from_ooxml(code: &str) -> Option<&'static str> {
 /// element and its `val`, `("spcPct", 125_000)` for 1.25 lines (1/100,000 of a line) and
 /// `("spcPts", 1_800)` for exactly 18 points (1/100 point). DrawingML has no least size, so
 /// `{"atLeast": n}` is written as exactly n points; a kit that writes a format with a least size
-/// (WordprocessingML's `w:lineRule="atLeast"`) keeps it there.
+/// (WordprocessingML's `w:lineRule="atLeast"`) keeps it there. DrawingML has no automatic space
+/// before or after a paragraph either, so `{"auto": true}` is written as no space (`spcPts` 0); a
+/// kit that writes a format with one (WordprocessingML's `w:beforeAutospacing`) keeps it there.
 pub fn spacing_ooxml(spacing: Spacing) -> (&'static str, i64) {
     match spacing {
         Spacing::Lines { value } => ("spcPct", quant::fraction_units(value)),
         Spacing::Points { value } | Spacing::AtLeast { value } => ("spcPts", quant::text_points_units(value)),
+        Spacing::Auto => ("spcPts", 0),
     }
 }
 
@@ -466,11 +469,16 @@ pub fn date_formats(lang: Option<&str>) -> &'static [&'static str; 13] {
     }
 }
 
-/// Whether `field` is one of DrawingML's date field codes (`datetime1`…`datetime13`), which are
-/// stored as `datetime` with a `format`.
+/// Whether `field` is one of DrawingML's field codes the stored form names in words: a date field
+/// (`datetime`, `datetime1`…`datetime13`), stored as `dateTime` with a `format`, or the slide
+/// number (`slidenum`), stored as `slideNumber`.
 pub fn is_date_field_code(field: &str) -> bool {
-    date_field_number(field).is_some()
+    field == "datetime" || field == "slidenum" || date_field_number(field).is_some()
 }
+
+/// The stored words of DrawingML's field types and their codes; a type not listed is kept as the
+/// file names it.
+const FIELD_WORDS: [(&str, &str); 1] = [("slideNumber", "slidenum")];
 
 fn date_field_number(field: &str) -> Option<usize> {
     let n: usize = field.strip_prefix("datetime")?.parse().ok()?;
@@ -478,13 +486,20 @@ fn date_field_number(field: &str) -> Option<usize> {
 }
 
 /// The stored `field` and `format` of a DrawingML field `type`, by the run's language: a date
-/// field `datetimeN` is `datetime` with the language's pattern for N (left out for `datetime1`,
-/// the short date); any other type is kept as it is, without a format.
+/// field `datetimeN` (and `datetime`) is `dateTime` with the language's pattern for N (left out
+/// for `datetime1`, the short date); `slidenum` is `slideNumber`; any other type is kept as it is,
+/// without a format.
 pub fn field_from_ooxml(field_type: &str, lang: Option<&str>) -> (String, Option<String>) {
+    if field_type == "datetime" {
+        return ("dateTime".into(), None);
+    }
     match date_field_number(field_type) {
-        Some(1) => ("datetime".into(), None),
-        Some(n) => ("datetime".into(), Some(date_formats(lang)[n - 1].into())),
-        None => (field_type.into(), None),
+        Some(1) => ("dateTime".into(), None),
+        Some(n) => ("dateTime".into(), Some(date_formats(lang)[n - 1].into())),
+        None => match FIELD_WORDS.iter().find(|(_, code)| *code == field_type) {
+            Some((word, _)) => ((*word).into(), None),
+            None => (field_type.into(), None),
+        },
     }
 }
 
@@ -495,8 +510,8 @@ pub fn field_from_ooxml(field_type: &str, lang: Option<&str>) -> (String, Option
 /// then seconds, then a 12-hour clock, the weekday, the month's name and the year), so the field still updates in the file but its
 /// pattern may change: DrawingML stores no pattern of its own. Other fields are written as they are.
 pub fn field_ooxml(field: &str, format: Option<&str>, lang: Option<&str>) -> String {
-    if field != "datetime" {
-        return field.into();
+    if field != "dateTime" {
+        return FIELD_WORDS.iter().find(|(word, _)| *word == field).map_or(field, |(_, code)| code).into();
     }
     let Some(format) = format else { return "datetime1".into() };
     let table = date_formats(lang);
@@ -774,27 +789,29 @@ mod tests {
             for n in 1..=13 {
                 let code = format!("datetime{n}");
                 let (field, format) = field_from_ooxml(&code, lang);
-                assert_eq!(field, "datetime");
+                assert_eq!(field, "dateTime");
                 assert_eq!(format.is_none(), n == 1, "{code}");
                 assert_eq!(field_ooxml(&field, format.as_deref(), lang), code, "{code} in {lang:?}");
             }
         }
-        assert_eq!(field_from_ooxml("datetime4", Some("en-US")), ("datetime".into(), Some("MMMM d, yyyy".into())));
-        assert_eq!(field_from_ooxml("datetime3", Some("zh-CN")), ("datetime".into(), Some("yyyy年M月d日".into())));
+        assert_eq!(field_from_ooxml("datetime4", Some("en-US")), ("dateTime".into(), Some("MMMM d, yyyy".into())));
+        assert_eq!(field_from_ooxml("datetime3", Some("zh-CN")), ("dateTime".into(), Some("yyyy年M月d日".into())));
         assert_eq!(field_from_ooxml("datetime4", Some("de-DE")), field_from_ooxml("datetime4", Some("en-US")));
-        assert_eq!(field_ooxml("datetime", None, Some("zh-CN")), "datetime1");
+        assert_eq!(field_ooxml("dateTime", None, Some("zh-CN")), "datetime1");
         // The same pattern in another language's table is that table's code.
-        assert_eq!(field_ooxml("datetime", Some("yyyy年M月d日"), Some("zh-TW")), "datetime3");
+        assert_eq!(field_ooxml("dateTime", Some("yyyy年M月d日"), Some("zh-TW")), "datetime3");
         // Not in the table: the nearest code (a date with a 24-hour time is the date and time,
         // a date with the month's name in Chinese the short date).
-        assert_eq!(field_ooxml("datetime", Some("MMMM d, yyyy"), Some("zh-CN")), "datetime1");
-        assert_eq!(field_ooxml("datetime", Some("yyyy-MM-dd HH:mm"), Some("en-US")), "datetime8");
-        assert_eq!(field_ooxml("datetime", Some("HH:mm:ss"), Some("en-US")), "datetime11");
-        assert_eq!(field_ooxml("datetime", Some("EEE d MMM"), None), "datetime2");
-        for other in ["slidenum", "datetime", "datetime14", "datetime0", "datetimeFigureOut"] {
+        assert_eq!(field_ooxml("dateTime", Some("MMMM d, yyyy"), Some("zh-CN")), "datetime1");
+        assert_eq!(field_ooxml("dateTime", Some("yyyy-MM-dd HH:mm"), Some("en-US")), "datetime8");
+        assert_eq!(field_ooxml("dateTime", Some("HH:mm:ss"), Some("en-US")), "datetime11");
+        assert_eq!(field_ooxml("dateTime", Some("EEE d MMM"), None), "datetime2");
+        for other in ["datetime14", "datetime0", "datetimeFigureOut"] {
             assert_eq!(field_from_ooxml(other, Some("en-US")), (other.into(), None), "{other}");
         }
-        assert_eq!(field_ooxml("slidenum", None, None), "slidenum");
+        assert_eq!(field_from_ooxml("slidenum", None), ("slideNumber".into(), None));
+        assert_eq!(field_from_ooxml("datetime", None), ("dateTime".into(), None));
+        assert_eq!(field_ooxml("slideNumber", None, None), "slidenum");
     }
 
     #[test]

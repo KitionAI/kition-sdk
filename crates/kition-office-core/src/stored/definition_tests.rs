@@ -243,10 +243,11 @@ fn values_the_types_refuse_fail_their_definitions() {
         refused::<Chart>(bad);
     }
     for bad in [
-        r#"{"underline":true,"underlineStyle":"single"}"#,
-        r#"{"underline":true,"underlineStyle":"none"}"#,
-        r#"{"underline":true,"underlineStyle":"dbl"}"#,
-        r#"{"underline":"double"}"#,
+        r#"{"underline":true}"#,
+        r#"{"underline":false}"#,
+        r#"{"underline":"dbl"}"#,
+        r#"{"underline":"wavy double"}"#,
+        r#"{"themeFont":"+mj-lt"}"#,
         r##"{"color":{"rgb":"#000000"},"fill":{"none":true}}"##,
         r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
         r#"{"strikethrough":true}"#,
@@ -292,8 +293,8 @@ fn values_the_types_refuse_fail_their_definitions() {
 fn rules_the_definitions_do_not_state() {
     for (bad, rule) in [
         (r##"{"rgb":"#000000","mods":[{"kind":"hue","amount":360.0}]}"##, "`hue` excludes 360: limits are inclusive"),
-        (r#"{"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
-        (r#"{"underline":false,"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
+        (r#"{"fontFamily":"Arial","themeFont":"major"}"#, "a font family or a theme font, not both"),
+        (r#"{"fontFamily":"+mj-lt"}"#, "a theme font is `themeFont`, never a font family's code"),
         (r#"{"paragraphs":[],"insets":{}}"#, "insets with no side set are left out"),
         (r#"{"paragraphs":[{"spaceBefore":{"atLeast":6},"runs":[]}]}"#, "a space before a paragraph is not `{atLeast}`"),
     ] {

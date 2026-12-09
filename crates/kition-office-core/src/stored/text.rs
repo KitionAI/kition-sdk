@@ -25,7 +25,7 @@ use kition_kdm::color::Color;
 // The body
 
 /// Where the text sits up and down in its box: at the top, the center or the bottom, or its lines
-/// spread over the box's height (`justified`, `distributed`).
+/// spread over the box's height (`justify`, `distributed`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum VerticalAlign {
@@ -33,6 +33,7 @@ pub enum VerticalAlign {
     Top,
     Center,
     Bottom,
+    #[serde(rename = "justify")]
     Justified,
     Distributed,
 }
@@ -47,7 +48,7 @@ impl VerticalAlign {
             VerticalAlign::Top => "top",
             VerticalAlign::Center => "center",
             VerticalAlign::Bottom => "bottom",
-            VerticalAlign::Justified => "justified",
+            VerticalAlign::Justified => "justify",
             VerticalAlign::Distributed => "distributed",
         }
     }
@@ -82,6 +83,7 @@ pub enum TextDirection {
     /// Letters stacked top to bottom.
     Stacked,
     /// Stacked, right to left.
+    #[serde(rename = "stackedRightToLeft")]
     StackedRtl,
     /// East Asian vertical: CJK upright, Latin turned.
     EastAsianVertical,
@@ -107,7 +109,7 @@ impl TextDirection {
             TextDirection::Vertical => "vertical",
             TextDirection::Vertical270 => "vertical270",
             TextDirection::Stacked => "stacked",
-            TextDirection::StackedRtl => "stackedRtl",
+            TextDirection::StackedRtl => "stackedRightToLeft",
             TextDirection::EastAsianVertical => "eastAsianVertical",
             TextDirection::MongolianVertical => "mongolianVertical",
         }
@@ -139,8 +141,9 @@ impl TextDirection {
 /// Written as `KitDrawing` writes `text`: `paragraphs`, `verticalAlign`, `insets` (`office.Sides`,
 /// `{left?, top?, right?, bottom?}` with the sides that are set), `wrap`, `autofit`
 /// (`{"kind": "none" | "shrink" | "resize"}`, a shrink with its `fontScale` and
-/// `lineSpacingReduction`) and `warp`, then the other members. A member it does not name is
-/// refused.
+/// `lineSpacingReduction`) and `warp`, then the other members (`textDirection`,
+/// `rightToLeftColumns`). A member it does not name is refused. A file format's own settings (a
+/// DrawingML body's `compatLnSpc`) are not members: a kit's codec keeps them for itself.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "BodyRepr", into = "BodyRepr")]
 pub struct TextBody {
@@ -164,8 +167,6 @@ pub struct TextBody {
     pub columns: Option<u32>,
     pub column_spacing: Option<f64>,
     pub rtl_columns: Option<bool>,
-    /// The file's compatible line spacing (`compatLnSpc`).
-    pub compat_line_spacing: Option<bool>,
     /// The body's own paragraph and run defaults by level (`a:lstStyle`).
     pub list_style: ListStyle,
     /// 3-D text kept as read: the scene (`a:scene3d`) and the extrusion (`a:sp3d` or
@@ -190,7 +191,7 @@ struct BodyRepr {
     warp: Option<Warp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     horizontal_center: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "textDirection", skip_serializing_if = "Option::is_none")]
     direction: Option<TextDirection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     rotation: Option<f64>,
@@ -200,10 +201,8 @@ struct BodyRepr {
     columns: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     column_spacing: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "rightToLeftColumns", skip_serializing_if = "Option::is_none")]
     rtl_columns: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    compat_line_spacing: Option<bool>,
     #[serde(skip_serializing_if = "ListStyle::is_empty")]
     list_style: ListStyle,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -229,7 +228,6 @@ impl From<TextBody> for BodyRepr {
             columns: b.columns,
             column_spacing: b.column_spacing,
             rtl_columns: b.rtl_columns,
-            compat_line_spacing: b.compat_line_spacing,
             list_style: b.list_style,
             raw_scene3d: b.raw_scene3d,
             raw_text3d: b.raw_text3d,
@@ -259,7 +257,6 @@ impl TryFrom<BodyRepr> for TextBody {
             columns: r.columns,
             column_spacing: r.column_spacing,
             rtl_columns: r.rtl_columns,
-            compat_line_spacing: r.compat_line_spacing,
             list_style: r.list_style,
             raw_scene3d: r.raw_scene3d,
             raw_text3d: r.raw_text3d,
@@ -311,7 +308,6 @@ impl TextBody {
         self.columns = self.columns.or(parent.columns);
         self.column_spacing = self.column_spacing.or(parent.column_spacing);
         self.rtl_columns = self.rtl_columns.or(parent.rtl_columns);
-        self.compat_line_spacing = self.compat_line_spacing.or(parent.compat_line_spacing);
         self.list_style.inherit(&parent.list_style);
         if self.raw_scene3d.is_none() {
             self.raw_scene3d.clone_from(&parent.raw_scene3d);
@@ -505,14 +501,16 @@ impl FontAlign {
 }
 
 /// Line spacing, or space before or after a paragraph: a multiple of the line, written as the
-/// number itself (`1.25`; 1 is single), an exact size, written `{"points": n}`, or, for line
-/// spacing only, a least size, written `{"atLeast": n}` (the line is n points high, or higher when
-/// its text needs it).
+/// number itself (`1.25`; 1 is single), an exact size, written `{"points": n}`, for line spacing
+/// only a least size, written `{"atLeast": n}` (the line is n points high, or higher when its text
+/// needs it), or, for space before or after only, the application's automatic space, written
+/// `{"auto": true}`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spacing {
     Lines { value: f64 },
     Points { value: f64 },
     AtLeast { value: f64 },
+    Auto,
 }
 
 /// The forms a line spacing is written in, for error messages.
@@ -520,7 +518,7 @@ pub const SPACING_FORMS: &str =
     "a line spacing is a number of lines (1.25; 1 is single), {\"points\": n} (exactly n pt) or {\"atLeast\": n} (at least n pt)";
 
 /// The forms a space before or after a paragraph is written in, for error messages.
-pub const GAP_FORMS: &str = "a space before or after a paragraph is a number of lines (0.5) or {\"points\": n} (exactly n pt)";
+pub const GAP_FORMS: &str = "a space before or after a paragraph is a number of lines (0.5), {\"points\": n} (exactly n pt) or {\"auto\": true} (the application's automatic space)";
 
 impl Serialize for Spacing {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -528,6 +526,7 @@ impl Serialize for Spacing {
             Spacing::Lines { value } => s.serialize_f64(*value),
             Spacing::Points { value } => serde_json::json!({ "points": value }).serialize(s),
             Spacing::AtLeast { value } => serde_json::json!({ "atLeast": value }).serialize(s),
+            Spacing::Auto => serde_json::json!({ "auto": true }).serialize(s),
         }
     }
 }
@@ -546,12 +545,27 @@ impl<'de> Deserialize<'de> for Spacing {
             Value::Object(members) if members.len() == 1 && members.contains_key("atLeast") => {
                 Ok(Spacing::AtLeast { value: finite(members["atLeast"].as_f64())? })
             }
+            Value::Object(members) if members.len() == 1 && members.get("auto") == Some(&Value::Bool(true)) => Ok(Spacing::Auto),
             _ => Err(wrong()),
         }
     }
 }
 
+/// Reads a line spacing: a [`Spacing`] that is not `{"auto": true}`.
+fn line_spacing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Spacing>, D::Error> {
+    use serde::de::Error as _;
+    let v = Value::deserialize(d)?;
+    if v.is_null() {
+        return Ok(None);
+    }
+    match serde_json::from_value::<Spacing>(v.clone()) {
+        Ok(Spacing::Auto) | Err(_) => Err(D::Error::custom(format!("{SPACING_FORMS}, not {v}"))),
+        Ok(spacing) => Ok(Some(spacing)),
+    }
+}
+
 /// Reads a space before or after a paragraph: a [`Spacing`] that is not `{"atLeast": n}`.
+/// (A line spacing that is `{"auto": true}` is refused where it is read: [`line_spacing`].)
 fn gap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Spacing>, D::Error> {
     use serde::de::Error as _;
     let v = Value::deserialize(d)?;
@@ -627,7 +641,7 @@ pub struct TabStop {
 
 /// A paragraph's properties (`a:pPr`). Every member is optional: one left out is inherited.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct ParaProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
@@ -637,15 +651,16 @@ pub struct ParaProps {
     /// How a justified paragraph's lines are spread; left out: `space`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub justify_by: Option<JustifyBy>,
-    /// The left and right margins, points.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The paragraph's left and right indents, points, written `indentLeft` and `indentRight`.
+    #[serde(rename = "indentLeft", skip_serializing_if = "Option::is_none")]
     pub margin_left: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "indentRight", skip_serializing_if = "Option::is_none")]
     pub margin_right: Option<f64>,
-    /// The first line's indent from the left margin, points (negative: hanging).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The first line's indent from the left indent, points (negative: hanging), written
+    /// `indentFirstLine`.
+    #[serde(rename = "indentFirstLine", skip_serializing_if = "Option::is_none")]
     pub indent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "line_spacing")]
     pub line_spacing: Option<Spacing>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "gap")]
     pub space_before: Option<Spacing>,
@@ -668,11 +683,11 @@ pub struct ParaProps {
     /// The distance between default tab stops, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_tab: Option<f64>,
-    /// Right to left.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Right to left, written `rightToLeft`.
+    #[serde(rename = "rightToLeft", skip_serializing_if = "Option::is_none")]
     pub rtl: Option<bool>,
-    /// How characters of different sizes line up.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// How characters of different sizes line up, written `characterAlign`.
+    #[serde(rename = "characterAlign", skip_serializing_if = "Option::is_none")]
     pub font_align: Option<FontAlign>,
     /// East Asian line breaking rules apply.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -680,8 +695,8 @@ pub struct ParaProps {
     /// A Latin word may break across lines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latin_line_break: Option<bool>,
-    /// Punctuation may hang past the line's end.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Punctuation may hang past the line's end, written `hangingPunctuation`.
+    #[serde(rename = "hangingPunctuation", skip_serializing_if = "Option::is_none")]
     pub hanging_punct: Option<bool>,
 }
 
@@ -723,8 +738,8 @@ impl ParaProps {
 }
 
 /// A paragraph: its properties (written as its own members, as `KitDrawing` writes `align`), its
-/// outline level, its runs, and the properties of its end mark (what an empty paragraph's caret
-/// types with).
+/// outline level, its runs, and the run properties of its end mark (`endMarks`, what an empty
+/// paragraph's caret types with).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Paragraph {
@@ -735,7 +750,7 @@ pub struct Paragraph {
     pub level: u8,
     #[serde(default)]
     pub runs: Vec<Run>,
-    #[serde(default, skip_serializing_if = "RunProps::is_empty")]
+    #[serde(rename = "endMarks", default, skip_serializing_if = "RunProps::is_empty")]
     pub end_props: RunProps,
 }
 
@@ -765,9 +780,10 @@ impl Paragraph {
 // ---------------------------------------------------------------------------------------------
 // Runs
 
-/// An underline. Written as `underline` (`true` or `false`, as `KitDrawing` describes it) and,
-/// for a line other than a single one, `underlineStyle`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// An underline, written as one word in `underline` (`none`, `single`, `double`, `words`,
+/// `wavyDouble`…, [`Underline::WORDS`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(into = "&'static str", try_from = "String")]
 pub enum Underline {
     /// Not underlined (overrides an inherited underline).
     None,
@@ -813,8 +829,7 @@ impl Underline {
         Underline::WavyDouble,
     ];
 
-    /// Its name, as stored (`none`, `single`, `double`, `wavyDouble`…); `underlineStyle` writes it
-    /// for a line other than `none` and `single`.
+    /// Its name, as stored (`none`, `single`, `double`, `wavyDouble`…).
     pub fn name(self) -> &'static str {
         match self {
             Underline::None => "none",
@@ -871,8 +886,10 @@ impl Underline {
         Underline::ALL.into_iter().find(|u| u.ooxml() == name)
     }
 
-    /// The words `underlineStyle` takes.
-    pub const STYLES: [&'static str; 16] = [
+    /// The words `underline` takes.
+    pub const WORDS: [&'static str; 18] = [
+        "none",
+        "single",
         "words",
         "double",
         "thick",
@@ -890,6 +907,19 @@ impl Underline {
         "wavyThick",
         "wavyDouble",
     ];
+}
+
+impl From<Underline> for &'static str {
+    fn from(u: Underline) -> &'static str {
+        u.name()
+    }
+}
+
+impl TryFrom<String> for Underline {
+    type Error = String;
+    fn try_from(name: String) -> Result<Underline, String> {
+        Underline::parse(&name).ok_or_else(|| format!("`underline` is one of {}, not `{name}`", Underline::WORDS.join(", ")))
+    }
 }
 
 /// A line through the text.
@@ -938,9 +968,20 @@ pub enum Action {
     Url {
         url: String,
     },
-    /// Goes to a slide or page, by the kit's object id.
+    /// Goes to a slide, by the kit's object id.
     Slide {
         slide: String,
+    },
+    /// Goes to a page of this document, by the kit's object id.
+    Page {
+        page: String,
+    },
+    /// Goes to a place in this workbook: a sheet, by the kit's object id, and cells of it (`A1`,
+    /// `B2:C5`; left out: the sheet itself).
+    Place {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<String>,
     },
     NextSlide,
     PreviousSlide,
@@ -983,11 +1024,17 @@ impl Hyperlink {
 /// A run's properties (`a:rPr`). Every member is optional: one left out is inherited.
 ///
 /// The text's paint is written `color` when it is one colour and `fill` otherwise (a gradient, a
-/// picture, a pattern, none); an underline is `underline` and `underlineStyle` ([`Underline`]).
+/// picture, a pattern, none); an underline is one word in `underline` ([`Underline`]). A theme
+/// font is `themeFont` (`major` or `minor`; `themeFontEastAsian`, `themeFontComplexScript` for the
+/// other scripts), never a font family: in memory it is the font family `+mj-lt`, `+mn-ea`…, as
+/// the Office codecs read and write it, and the stored form converts. The language is `language`,
+/// kerning `kerningFrom` and proofing `proofing` (`false`: not proofed). A file's proofing state
+/// (`dirty`, `smtClean`) and input language (`altLang`) are not run properties: a kit's codec keeps
+/// them for itself.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RunPropsRepr", into = "RunPropsRepr")]
 pub struct RunProps {
-    /// The Latin font family, or a theme font (`+mj-lt`, `+mn-lt`).
+    /// The Latin font family, or a theme font (`+mj-lt`, `+mn-lt`, stored as `themeFont`).
     pub font_family: Option<String>,
     /// The East Asian, complex script and symbol font families.
     pub font_family_east_asian: Option<String>,
@@ -1013,21 +1060,16 @@ pub struct RunProps {
     pub stroke: Option<Line>,
     pub highlight: Option<Color>,
     pub link: Option<Hyperlink>,
-    /// A BCP 47 language tag (`en-US`).
+    /// A BCP 47 language tag (`en-US`), stored as `language`.
     pub lang: Option<String>,
-    /// The language of the input method the text was typed with, as the file keeps it.
-    pub alt_lang: Option<String>,
     /// The glyphs' effects; an empty set (`{}`) clears inherited ones.
     pub effects: Option<Effects>,
-    /// Not proofed.
+    /// Not proofed; stored as `proofing` (`false` when not proofed).
     pub no_proof: Option<bool>,
-    /// The file's proofing state: changed since last checked (`dirty`), smart tags checked.
-    pub dirty: Option<bool>,
-    pub smt_clean: Option<bool>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     font_family: Option<String>,
@@ -1035,6 +1077,12 @@ struct RunPropsRepr {
     font_family_east_asian: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     font_family_complex_script: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme_font: Option<FontCollectionWord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme_font_east_asian: Option<FontCollectionWord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme_font_complex_script: Option<FontCollectionWord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     font_family_symbol: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1044,9 +1092,7 @@ struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     italic: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    underline: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    underline_style: Option<String>,
+    underline: Option<Underline>,
     #[serde(skip_serializing_if = "Option::is_none")]
     underline_color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1058,7 +1104,7 @@ struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     spacing: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    kern: Option<f64>,
+    kerning_from: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1070,55 +1116,80 @@ struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<Hyperlink>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    lang: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    alt_lang: Option<String>,
+    language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     effects: Option<Effects>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    no_proof: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    dirty: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    smt_clean: Option<bool>,
+    proofing: Option<bool>,
+}
+
+/// A theme font as stored: the heading (`major`) or the body (`minor`) font of the theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum FontCollectionWord {
+    Major,
+    Minor,
+}
+
+/// A font family as stored: a theme font (`+mj-lt`, `+mn-ea`: the code's script part is
+/// `script`) as `themeFont…`, any other as `fontFamily…`.
+fn split_theme_font(family: Option<String>, script: &str) -> (Option<String>, Option<FontCollectionWord>) {
+    let theme = |prefix: &str| family.as_deref().and_then(|f| f.strip_prefix(prefix)).filter(|rest| *rest == script).is_some();
+    if theme("+mj-") {
+        (None, Some(FontCollectionWord::Major))
+    } else if theme("+mn-") {
+        (None, Some(FontCollectionWord::Minor))
+    } else {
+        (family, None)
+    }
+}
+
+/// [`split_theme_font`] read back: a font family or a theme font, not both, and a font family is
+/// never a theme font's code.
+fn join_theme_font(family: Option<String>, theme: Option<FontCollectionWord>, script: &str, member: &str) -> Result<Option<String>, String> {
+    match (family, theme) {
+        (Some(_), Some(_)) => Err(format!("give `{member}` for a font family or `themeFont…` for a theme font, not both")),
+        (Some(f), None) if f.starts_with("+mj-") || f.starts_with("+mn-") => {
+            Err(format!("a theme font is `themeFont…`: `major` or `minor`, not the font family `{f}`"))
+        }
+        (family, None) => Ok(family),
+        (None, Some(FontCollectionWord::Major)) => Ok(Some(format!("+mj-{script}"))),
+        (None, Some(FontCollectionWord::Minor)) => Ok(Some(format!("+mn-{script}"))),
+    }
 }
 
 impl From<RunProps> for RunPropsRepr {
     fn from(p: RunProps) -> RunPropsRepr {
-        let (underline, underline_style) = match p.underline {
-            None => (None, None),
-            Some(Underline::None) => (Some(false), None),
-            Some(Underline::Single) => (Some(true), None),
-            Some(u) => (Some(true), Some(u.name().to_string())),
-        };
         let (color, fill) = split_paint(p.fill);
+        let (font_family, theme_font) = split_theme_font(p.font_family, "lt");
+        let (font_family_east_asian, theme_font_east_asian) = split_theme_font(p.font_family_east_asian, "ea");
+        let (font_family_complex_script, theme_font_complex_script) = split_theme_font(p.font_family_complex_script, "cs");
         RunPropsRepr {
-            font_family: p.font_family,
-            font_family_east_asian: p.font_family_east_asian,
-            font_family_complex_script: p.font_family_complex_script,
+            font_family,
+            font_family_east_asian,
+            font_family_complex_script,
+            theme_font,
+            theme_font_east_asian,
+            theme_font_complex_script,
             font_family_symbol: p.font_family_symbol,
             font_size: p.font_size,
             bold: p.bold,
             italic: p.italic,
-            underline,
-            underline_style,
+            underline: p.underline,
             underline_color: p.underline_color,
             strikethrough: p.strikethrough,
             baseline: p.baseline,
             caps: p.caps,
             spacing: p.spacing,
-            kern: p.kern,
+            kerning_from: p.kern,
             color,
             fill,
             stroke: p.stroke,
             highlight: p.highlight,
             link: p.link,
-            lang: p.lang,
-            alt_lang: p.alt_lang,
+            language: p.lang,
             effects: p.effects,
-            no_proof: p.no_proof,
-            dirty: p.dirty,
-            smt_clean: p.smt_clean,
+            proofing: p.no_proof.map(|no| !no),
         }
     }
 }
@@ -1126,41 +1197,28 @@ impl From<RunProps> for RunPropsRepr {
 impl TryFrom<RunPropsRepr> for RunProps {
     type Error = String;
     fn try_from(r: RunPropsRepr) -> Result<RunProps, String> {
-        let underline = match (r.underline, r.underline_style.as_deref()) {
-            (None, None) => None,
-            (Some(false), None) => Some(Underline::None),
-            (Some(true), None) => Some(Underline::Single),
-            (Some(true), Some(style)) => match Underline::parse(style).filter(|u| !matches!(u, Underline::None | Underline::Single)) {
-                Some(u) => Some(u),
-                None => return Err(format!("`underlineStyle` is one of {}", Underline::STYLES.join(", "))),
-            },
-            (_, Some(_)) => return Err("`underlineStyle` goes with `\"underline\": true`".into()),
-        };
         Ok(RunProps {
-            font_family: r.font_family,
-            font_family_east_asian: r.font_family_east_asian,
-            font_family_complex_script: r.font_family_complex_script,
+            font_family: join_theme_font(r.font_family, r.theme_font, "lt", "fontFamily")?,
+            font_family_east_asian: join_theme_font(r.font_family_east_asian, r.theme_font_east_asian, "ea", "fontFamilyEastAsian")?,
+            font_family_complex_script: join_theme_font(r.font_family_complex_script, r.theme_font_complex_script, "cs", "fontFamilyComplexScript")?,
             font_family_symbol: r.font_family_symbol,
             font_size: r.font_size,
             bold: r.bold,
             italic: r.italic,
-            underline,
+            underline: r.underline,
             underline_color: r.underline_color,
             strikethrough: r.strikethrough,
             baseline: r.baseline,
             caps: r.caps,
             spacing: r.spacing,
-            kern: r.kern,
+            kern: r.kerning_from,
             fill: join_paint(r.color, r.fill)?,
             stroke: r.stroke,
             highlight: r.highlight,
             link: r.link,
-            lang: r.lang,
-            alt_lang: r.alt_lang,
+            lang: r.language,
             effects: r.effects,
-            no_proof: r.no_proof,
-            dirty: r.dirty,
-            smt_clean: r.smt_clean,
+            no_proof: r.proofing.map(|proofing| !proofing),
         })
     }
 }
@@ -1170,8 +1228,7 @@ impl RunProps {
         *self == RunProps::default()
     }
 
-    /// Fills the members not set from `parent`. Effects inherit as one set; the proofing state
-    /// (`dirty`, `smtClean`) is the run's own and does not inherit.
+    /// Fills the members not set from `parent`. Effects inherit as one set.
     pub fn inherit(&mut self, parent: &RunProps) {
         macro_rules! take {
             ($($f:ident),*) => { $( if self.$f.is_none() { self.$f.clone_from(&parent.$f); } )* };
@@ -1196,7 +1253,6 @@ impl RunProps {
             highlight,
             link,
             lang,
-            alt_lang,
             effects,
             no_proof
         );
@@ -1239,11 +1295,11 @@ pub enum RunKind {
     Text,
     /// A line break inside the paragraph (`a:br`); its `text` is empty.
     Break,
-    /// A field (`a:fld`) of a type (`slidenum`, `datetime`…); its `text` is its last value. A
-    /// `datetime` field's `format` is a Unicode date pattern (`"MMMM d, yyyy"`); left out, the
-    /// short date of the run's language. DrawingML's `datetime1`…`datetime13` are not field types
-    /// here: [`crate::drawingml::field_from_ooxml`] and [`crate::drawingml::field_ooxml`] convert
-    /// at that boundary.
+    /// A field (`a:fld`) of a type in words (`slideNumber`, `dateTime`…); its `text` is its last
+    /// value. A `dateTime` field's `format` is a Unicode date pattern (`"MMMM d, yyyy"`); left out,
+    /// the short date of the run's language. DrawingML's codes (`slidenum`, `datetime1`…
+    /// `datetime13`) are not field types here: [`crate::drawingml::field_from_ooxml`] and
+    /// [`crate::drawingml::field_ooxml`] convert at that boundary.
     Field { field: String, format: Option<String> },
     /// An inline equation; its `text` is the equation's linear form.
     Math(Box<Math>),
@@ -1306,12 +1362,12 @@ impl TryFrom<RunRepr> for Run {
             (RunKindWord::Field, Some(field), format, None) => {
                 if crate::drawingml::is_date_field_code(&field) {
                     return Err(format!(
-                        "a run's `field` `{field}` is a file format's code: a date field is {{\"field\": \"datetime\", \"format\": \"<Unicode date pattern, such as MMMM d, yyyy>\"}} (`format` left out: the language's short date)"
+                        "a run's `field` `{field}` is a file format's code: the slide number is {{\"field\": \"slideNumber\"}} and a date field {{\"field\": \"dateTime\", \"format\": \"<Unicode date pattern, such as MMMM d, yyyy>\"}} (`format` left out: the language's short date)"
                     ));
                 }
                 match &format {
-                    Some(_) if field != "datetime" => {
-                        return Err(format!("a run's `format` goes with `\"field\": \"datetime\"`, not `{field}`"));
+                    Some(_) if field != "dateTime" => {
+                        return Err(format!("a run's `format` goes with `\"field\": \"dateTime\"`, not `{field}`"));
                     }
                     Some(pattern) if pattern.trim().is_empty() => {
                         return Err("a date field's `format` is a Unicode date pattern (`M/d/yyyy`, `MMMM d, yyyy`), not empty; leave it out for the language's short date".into());
@@ -1356,13 +1412,14 @@ impl Run {
 // ---------------------------------------------------------------------------------------------
 // List styles
 
-/// One level's paragraph and run defaults.
+/// One level's paragraph and run defaults, written `paragraph` and `marks` (the word for run
+/// properties, as a kit's text marks are).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct LevelStyle {
-    #[serde(skip_serializing_if = "ParaProps::is_empty")]
+    #[serde(rename = "paragraph", skip_serializing_if = "ParaProps::is_empty")]
     pub para: ParaProps,
-    #[serde(skip_serializing_if = "RunProps::is_empty")]
+    #[serde(rename = "marks", skip_serializing_if = "RunProps::is_empty")]
     pub run: RunProps,
 }
 
@@ -1522,29 +1579,28 @@ pub const RUN_MARKS: &[RunMark] = &[
     mark("fontFamily", MarkValue::Text, true),
     mark("fontFamilyEastAsian", MarkValue::Text, true),
     mark("fontFamilyComplexScript", MarkValue::Text, true),
+    mark("themeFont", MarkValue::Words(&["major", "minor"]), true),
+    mark("themeFontEastAsian", MarkValue::Words(&["major", "minor"]), true),
+    mark("themeFontComplexScript", MarkValue::Words(&["major", "minor"]), true),
     mark("fontFamilySymbol", MarkValue::Text, false),
     mark("fontSize", MarkValue::Number("pt"), true),
     mark("bold", MarkValue::Bool, true),
     mark("italic", MarkValue::Bool, true),
-    mark("underline", MarkValue::Bool, true),
-    mark("underlineStyle", MarkValue::Words(&Underline::STYLES), true),
+    mark("underline", MarkValue::Words(&Underline::WORDS), true),
     mark("underlineColor", MarkValue::Type("kdm.Color"), false),
     mark("strikethrough", MarkValue::Words(&["none", "single", "double"]), true),
     mark("baseline", MarkValue::Number("ratio"), true),
     mark("caps", MarkValue::Words(&["none", "small", "all"]), false),
     mark("spacing", MarkValue::Number("pt"), false),
-    mark("kern", MarkValue::Number("pt"), false),
+    mark("kerningFrom", MarkValue::Number("pt"), false),
     mark("color", MarkValue::Type("kdm.Color"), true),
     mark("fill", MarkValue::Type("office.Fill"), false),
     mark("stroke", MarkValue::Type("office.Line"), false),
     mark("highlight", MarkValue::Type("kdm.Color"), true),
     RunMark { name: "link", value: MarkValue::Type("office.Hyperlink"), expand: Expand::None, shared: true },
-    mark("lang", MarkValue::Text, true),
-    mark("altLang", MarkValue::Text, false),
+    mark("language", MarkValue::Text, true),
     mark("effects", MarkValue::Type("office.Effects"), false),
-    mark("noProof", MarkValue::Bool, false),
-    mark("dirty", MarkValue::Bool, false),
-    mark("smtClean", MarkValue::Bool, false),
+    mark("proofing", MarkValue::Bool, false),
 ];
 
 /// The run mark named `name`.
@@ -1607,7 +1663,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     font_size: r.font_size,
                     bold: r.bold,
                     italic: r.italic,
-                    underline: r.underline.map(|u| if u { Underline::Single } else { Underline::None }),
+                    underline: r.underline,
                     fill: r.color.as_ref().map(|c| super::convert::stored_colour(c).map(Fill::Solid)).transpose()?,
                     ..Default::default()
                 };
@@ -1639,7 +1695,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 /// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
 /// alignment is described as `top`; a paragraph gives its `align`, `alignLast` and `justifyBy`
 /// as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
-/// italic, whether it is underlined, and its colour when its paint is one colour that is not
+/// italic, underline, and its colour when its paint is one colour that is not
 /// the automatic one. The other members are left out.
 impl TryFrom<&TextBody> for crate::model::TextBody {
     type Error = ConvertError;
@@ -1659,7 +1715,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     font_size: r.props.font_size,
                     bold: r.props.bold,
                     italic: r.props.italic,
-                    underline: r.props.underline.map(|u| u != Underline::None),
+                    underline: r.props.underline,
                     color,
                 });
             }

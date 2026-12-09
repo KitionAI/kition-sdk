@@ -157,8 +157,8 @@ the same in the description and in the file.
 `kition-office-core` also holds what these objects do: preset outlines, the `drawing.*` commands,
 handles and gestures, chart reading and writing. Each kit keeps its own body text and table types
 (doc's paragraphs and character properties, sheet's cell formats); the run marks the three share
-(`fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `strikethrough`, `baseline`, `color`,
-`highlight`, `link`, `lang`) have one name and one value in all three ([`KitDrawing`](sets/drawing.md) 10.8.1).
+(`fontFamily`, `themeFont`, `fontSize`, `bold`, `italic`, `underline`, `strikethrough`, `baseline`, `color`,
+`highlight`, `link`, `language`) have one name and one value in all three ([`KitDrawing`](sets/drawing.md) 10.8.1).
 
 ### 6.3 One colour for every kit
 

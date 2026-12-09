@@ -89,7 +89,7 @@ pub(super) fn two_paragraphs() -> TextBody {
                 props: ParaProps { align: Some(Align::Center), ..Default::default() },
                 level: 1,
                 runs: vec![
-                    Run { text: "3".into(), kind: RunKind::Field { field: "slidenum".into(), format: None }, props: RunProps::default() },
+                    Run { text: "3".into(), kind: RunKind::Field { field: "slideNumber".into(), format: None }, props: RunProps::default() },
                     Run::line_break(),
                     Run::with(
                         "Q3",
@@ -115,7 +115,7 @@ pub(super) fn two_paragraphs() -> TextBody {
     }
 }
 
-pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"character","character":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
+pub(super) const TWO_PARAGRAPHS: &str = r##"{"paragraphs":[{"align":"left","indentLeft":18.0,"indentFirstLine":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"character","character":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":"double","fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endMarks":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slideNumber"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"language":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"textDirection":"eastAsianVertical","columns":2,"columnSpacing":9.0}"##;
 
 #[test]
 fn t12_text_bodies() {
@@ -161,13 +161,12 @@ fn t12_text_bodies() {
             columns: Some(2),
             column_spacing: Some(9.0),
             rtl_columns: Some(false),
-            compat_line_spacing: Some(true),
             list_style,
             raw_scene3d: Some("<a:scene3d/>".into()),
             raw_text3d: Some("<a:flatTx/>".into()),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"wrap":false,"autofit":{"kind":"resize"},"horizontalCenter":true,"direction":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rtlColumns":false,"compatLineSpacing":true,"listStyle":{"levels":{"1":{"para":{"align":"left","bullet":{"kind":"numbered","scheme":"arabicPeriod","startAt":3}},"run":{"fontSize":28.0}},"3":{"run":{"bold":true}}},"defaultLevel":{"run":{"lang":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
+        r#"{"paragraphs":[],"wrap":false,"autofit":{"kind":"resize"},"horizontalCenter":true,"textDirection":"vertical270","rotation":90.0,"upright":true,"columns":2,"columnSpacing":9.0,"rightToLeftColumns":false,"listStyle":{"levels":{"1":{"paragraph":{"align":"left","bullet":{"kind":"numbered","scheme":"arabicPeriod","startAt":3}},"marks":{"fontSize":28.0}},"3":{"marks":{"bold":true}}},"defaultLevel":{"marks":{"language":"en-US"}}},"rawScene3d":"<a:scene3d/>","rawText3d":"<a:flatTx/>"}"#,
     );
     for d in [
         TextDirection::Horizontal,
@@ -213,7 +212,7 @@ fn t12_paragraphs() {
             },
             ..Default::default()
         },
-        r#"{"align":"justify","alignLast":"center","justifyBy":"kashida","marginLeft":36.0,"marginRight":0.0,"indent":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"position":72.0},{"position":144.0,"align":"decimal"}],"defaultTab":36.0,"rtl":true,"fontAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunct":true,"runs":[]}"#,
+        r#"{"align":"justify","alignLast":"center","justifyBy":"kashida","indentLeft":36.0,"indentRight":0.0,"indentFirstLine":-18.0,"lineSpacing":1.0,"spaceBefore":{"points":12.0},"spaceAfter":0.5,"bullet":{"kind":"picture","media":"4"},"bulletFontFamily":"Wingdings","bulletColor":{"theme":"accent1"},"bulletSize":0.8,"tabs":[{"position":72.0},{"position":144.0,"align":"decimal"}],"defaultTab":36.0,"rightToLeft":true,"characterAlign":"baseline","eastAsianLineBreak":false,"latinLineBreak":true,"hangingPunctuation":true,"runs":[]}"#,
     );
     same(&Bullet::None, r#"{"kind":"none"}"#);
     same(&Bullet::AutoNum { scheme: "upperRomanPeriod".into(), start_at: 1 }, r#"{"kind":"numbered","scheme":"upperRomanPeriod"}"#);
@@ -250,19 +249,26 @@ fn t12_runs() {
         highlight: Some(Color::rgb(Rgb(0xFF, 0xFF, 0))),
         link: Some(Hyperlink { action: Action::Slide { slide: "s-3".into() }, tooltip: String::new(), highlight_click: true }),
         lang: Some("zh-CN".into()),
-        alt_lang: Some("en-US".into()),
         effects: Some(Effects { glow: Some(Glow { color: Color::theme(SchemeSlot::Accent1).with_alpha(0.6), size: 5.0 }), ..Default::default() }),
         no_proof: Some(true),
-        dirty: Some(false),
-        smt_clean: Some(false),
     };
     same(
         &all,
-        r##"{"fontFamily":"Inter","fontFamilyEastAsian":"Noto Sans SC","fontFamilyComplexScript":"Noto Naskh Arabic","fontFamilySymbol":"Wingdings","fontSize":12.5,"bold":true,"italic":false,"underline":true,"underlineStyle":"wavy","underlineColor":{"theme":"accent2"},"strikethrough":"double","baseline":0.3,"caps":"small","spacing":1.5,"kern":12.0,"fill":{"none":true},"stroke":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"s-3","highlightClick":true},"lang":"zh-CN","altLang":"en-US","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"noProof":true,"dirty":false,"smtClean":false}"##,
+        r##"{"fontFamily":"Inter","fontFamilyEastAsian":"Noto Sans SC","fontFamilyComplexScript":"Noto Naskh Arabic","fontFamilySymbol":"Wingdings","fontSize":12.5,"bold":true,"italic":false,"underline":"wavy","underlineColor":{"theme":"accent2"},"strikethrough":"double","baseline":0.3,"caps":"small","spacing":1.5,"kerningFrom":12.0,"fill":{"none":true},"stroke":{"color":{"rgb":"#000000"},"width":0.5},"highlight":{"rgb":"#FFFF00"},"link":{"kind":"slide","slide":"s-3","highlightClick":true},"language":"zh-CN","effects":{"glow":{"color":{"theme":"accent1","alpha":0.6},"size":5.0}},"proofing":false}"##,
     );
-    // An underline: `false` overrides an inherited one; a single line is `true` alone.
-    same(&RunProps { underline: Some(Underline::None), ..Default::default() }, r#"{"underline":false}"#);
-    same(&RunProps { underline: Some(Underline::Single), ..Default::default() }, r#"{"underline":true}"#);
+    // An underline is one word: `none` overrides an inherited one.
+    same(&RunProps { underline: Some(Underline::None), ..Default::default() }, r#"{"underline":"none"}"#);
+    same(&RunProps { underline: Some(Underline::Single), ..Default::default() }, r#"{"underline":"single"}"#);
+    // A theme font is `themeFont…`, by script; in memory it is the Office codecs' font family code.
+    same(
+        &RunProps {
+            font_family: Some("+mj-lt".into()),
+            font_family_east_asian: Some("+mn-ea".into()),
+            font_family_complex_script: Some("+mj-cs".into()),
+            ..Default::default()
+        },
+        r#"{"themeFont":"major","themeFontEastAsian":"minor","themeFontComplexScript":"major"}"#,
+    );
     same(&RunProps { effects: Some(Effects::default()), ..Default::default() }, r#"{"effects":{}}"#);
     for u in Underline::ALL {
         assert_eq!(Underline::parse(u.name()), Some(u));
@@ -289,8 +295,17 @@ fn t12_malformed_text_is_refused() {
         r#"{"underline":false,"underlineStyle":"double"}"#,
         r#"{"underline":true,"underlineStyle":"single"}"#,
         r#"{"underline":true,"underlineStyle":"none"}"#,
-        r#"{"underline":"double"}"#,
+        r#"{"underline":true}"#,
         r#"{"underline":true,"underlineStyle":"dbl"}"#,
+        r#"{"underline":"dbl"}"#,
+        r#"{"lang":"en-US"}"#,
+        r#"{"altLang":"en-US"}"#,
+        r#"{"kern":12}"#,
+        r#"{"noProof":true}"#,
+        r#"{"dirty":true}"#,
+        r#"{"smtClean":false}"#,
+        r#"{"fontFamily":"+mj-lt"}"#,
+        r#"{"fontFamily":"Inter","themeFont":"major"}"#,
         r#"{"strikethrough":"sngStrike"}"#,
         r##"{"color":{"rgb":"#000000"},"fill":{"none":true}}"##,
         r##"{"fill":{"color":{"rgb":"#000000"}}}"##,
@@ -357,9 +372,9 @@ fn t12_frames_paragraphs_and_runs_inherit() {
     assert_eq!(own.raw_scene3d.as_deref(), Some("<a:scene3d/>"));
     assert_eq!(own.paragraphs, vec![Paragraph::plain("x")], "paragraphs are not inherited");
     assert!(own.frame().paragraphs.is_empty());
-    let mut run = RunProps { bold: Some(true), dirty: Some(true), ..Default::default() };
-    run.inherit(&RunProps { bold: Some(false), font_size: Some(18.0), smt_clean: Some(true), ..Default::default() });
-    assert_eq!(run, RunProps { bold: Some(true), font_size: Some(18.0), dirty: Some(true), ..Default::default() });
+    let mut run = RunProps { bold: Some(true), ..Default::default() };
+    run.inherit(&RunProps { bold: Some(false), font_size: Some(18.0), ..Default::default() });
+    assert_eq!(run, RunProps { bold: Some(true), font_size: Some(18.0), ..Default::default() });
     let mut para = ParaProps { indent: Some(0.0), ..Default::default() };
     para.inherit(&ParaProps { indent: Some(-18.0), margin_left: Some(18.0), ..Default::default() });
     assert_eq!((para.indent, para.margin_left), (Some(0.0), Some(18.0)));
@@ -369,11 +384,14 @@ fn t12_frames_paragraphs_and_runs_inherit() {
 fn t12_run_marks_are_the_run_properties() {
     // Every member a run's properties write is a mark of the same name, and every mark is one.
     let all: RunProps = serde_json::from_str(
-        r##"{"fontFamily":"a","fontFamilyEastAsian":"a","fontFamilyComplexScript":"a","fontFamilySymbol":"a","fontSize":1,"bold":true,"italic":true,"underline":true,"underlineStyle":"double","underlineColor":{"theme":"text1"},"strikethrough":"single","baseline":0.3,"caps":"all","spacing":1,"kern":1,"fill":{"none":true},"stroke":{"none":true},"highlight":{"theme":"text1"},"link":{"kind":"url","url":"u"},"lang":"en","altLang":"en","effects":{},"noProof":true,"dirty":true,"smtClean":true}"##,
+        r##"{"fontFamily":"a","fontFamilyEastAsian":"a","fontFamilyComplexScript":"a","fontFamilySymbol":"a","fontSize":1,"bold":true,"italic":true,"underline":"double","underlineColor":{"theme":"text1"},"strikethrough":"single","baseline":0.3,"caps":"all","spacing":1,"kerningFrom":1,"fill":{"none":true},"stroke":{"none":true},"highlight":{"theme":"text1"},"link":{"kind":"url","url":"u"},"language":"en","effects":{},"proofing":false}"##,
     )
     .unwrap();
     let mut written: BTreeSet<String> = all.to_marks().into_keys().collect();
     written.insert("color".into());
+    // A theme font is the other form of the three font families.
+    let themed: RunProps = serde_json::from_str(r#"{"themeFont":"major","themeFontEastAsian":"minor","themeFontComplexScript":"major"}"#).unwrap();
+    written.extend(themed.to_marks().into_keys());
     let marks: BTreeSet<String> = RUN_MARKS.iter().map(|m| m.name.to_string()).collect();
     assert_eq!(written, marks);
     assert_eq!(RUN_MARKS.len(), marks.len(), "one entry per mark");
@@ -386,17 +404,19 @@ fn t12_run_marks_are_the_run_properties() {
             "fontFamily",
             "fontFamilyEastAsian",
             "fontFamilyComplexScript",
+            "themeFont",
+            "themeFontEastAsian",
+            "themeFontComplexScript",
             "fontSize",
             "bold",
             "italic",
             "underline",
-            "underlineStyle",
             "strikethrough",
             "baseline",
             "color",
             "highlight",
             "link",
-            "lang"
+            "language"
         ]
     );
     assert_eq!(run_mark("color").unwrap().definition(), serde_json::json!({ "expand": "after", "type": "kdm.Color" }));
@@ -417,7 +437,7 @@ fn t12_run_marks_are_the_run_properties() {
     let marks = props.to_marks();
     assert_eq!(
         serde_json::to_value(&marks).unwrap(),
-        serde_json::json!({ "bold": true, "color": { "theme": "accent1" }, "link": { "kind": "url", "url": "https://kition.ai" }, "fontSize": 18.0, "underline": true, "underlineStyle": "double" })
+        serde_json::json!({ "bold": true, "color": { "theme": "accent1" }, "link": { "kind": "url", "url": "https://kition.ai" }, "fontSize": 18.0, "underline": "double" })
     );
     let mut with_own = marks.clone();
     with_own.insert("seg".into(), serde_json::json!(1));
@@ -444,7 +464,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
                         text: " up".into(),
                         font_family: Some("Inter".into()),
                         italic: Some(false),
-                        underline: Some(true),
+                        underline: Some(Underline::Single),
                         color: Some(accent),
                         ..Default::default()
                     },
@@ -452,7 +472,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
             },
             model::Paragraph {
                 align: Some(model::Align::Auto),
-                runs: vec![model::Run { text: "x".into(), underline: Some(false), ..Default::default() }],
+                runs: vec![model::Run { text: "x".into(), underline: Some(Underline::None), ..Default::default() }],
                 ..Default::default()
             },
             model::Paragraph { align: None, runs: vec![model::Run { text: "y".into(), ..Default::default() }], ..Default::default() },
@@ -491,7 +511,7 @@ fn t12_model_text_converts_both_ways() {
                 font_size: Some(18.0),
                 bold: Some(true),
                 italic: Some(true),
-                underline: Some(true),
+                underline: Some(Underline::Single),
                 color: Some(model::Color::theme(SchemeSlot::Accent2)),
             }],
         }],
@@ -516,7 +536,7 @@ fn t12_model_text_converts_both_ways() {
     assert_eq!(described.autofit, model::Autofit::Shrink { font_scale: 0.9, line_spacing_reduction: 0.1 });
     assert_eq!(described.text(), "Revenue up 12%\n3\u{b}Q3");
     let up = &described.paragraphs[0].runs[1];
-    assert_eq!((up.underline, up.italic, up.color.as_ref()), (Some(true), Some(true), None), "a gradient paint has no described colour");
+    assert_eq!((up.underline, up.italic, up.color.as_ref()), (Some(Underline::Double), Some(true), None), "a gradient paint has no described colour");
     assert_eq!(described.paragraphs[0].runs[0].color, Some(model::Color::theme(SchemeSlot::Accent1)));
     let auto = TextBody {
         paragraphs: vec![Paragraph {
@@ -536,7 +556,7 @@ fn t12_model_text_converts_both_ways() {
     let p = &described.paragraphs[0];
     assert_eq!((p.align, p.align_last, p.justify_by), (Some(Align::Justify), Some(AlignLast::Justify), Some(JustifyBy::Character)), "as stored");
     assert_eq!(described.vertical_align, model::VerticalAlign::Top);
-    assert_eq!((described.paragraphs[0].runs[0].color.as_ref(), described.paragraphs[0].runs[0].underline), (None, Some(false)));
+    assert_eq!((described.paragraphs[0].runs[0].color.as_ref(), described.paragraphs[0].runs[0].underline), (None, Some(Underline::None)));
     // A theme slot no theme has is no colour: the description refuses it where it is read.
     assert!(serde_json::from_value::<model::Run>(serde_json::json!({ "text": "", "color": { "theme": "accent9" } })).is_err());
 }
@@ -548,8 +568,8 @@ fn t12_run_mark_definitions_describe_numbers_and_words() {
     assert_eq!(run_mark("fontSize").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "pt" }));
     assert_eq!(run_mark("baseline").unwrap().definition(), serde_json::json!({ "expand": "after", "unit": "ratio" }));
     assert_eq!(run_mark("strikethrough").unwrap().definition(), serde_json::json!({ "expand": "after", "values": ["none", "single", "double"] }));
-    let styles: Vec<&str> = Underline::STYLES.to_vec();
-    assert_eq!(run_mark("underlineStyle").unwrap().definition(), serde_json::json!({ "expand": "after", "values": styles }));
+    let words: Vec<&str> = Underline::WORDS.to_vec();
+    assert_eq!(run_mark("underline").unwrap().definition(), serde_json::json!({ "expand": "after", "values": words }));
     for mark in RUN_MARKS {
         let def = mark.definition();
         match mark.value {
@@ -597,9 +617,9 @@ fn spacing_is_a_number_of_lines_points_or_at_least() {
     }
 }
 
-/// A paragraph's line spacing takes all three forms; its space before and after take lines or
-/// points, and `{"atLeast": n}` there is refused with the forms it takes. Each reads back as
-/// written.
+/// A paragraph's line spacing takes lines, points or a least size; its space before and after
+/// take lines, points or the automatic space, and `{"atLeast": n}` there is refused with the forms
+/// it takes. Each reads back as written.
 #[test]
 fn paragraph_spacing_reads_back_as_written() {
     let props = ParaProps {
@@ -615,7 +635,9 @@ fn paragraph_spacing_reads_back_as_written() {
     for member in ["spaceBefore", "spaceAfter"] {
         let error = serde_json::from_str::<ParaProps>(&format!(r#"{{"{member}":{{"atLeast":6}}}}"#)).unwrap_err().to_string();
         assert!(
-            error.contains(r#"a space before or after a paragraph is a number of lines (0.5) or {"points": n} (exactly n pt), not {"atLeast":6}"#),
+            error.contains(
+                r#"a space before or after a paragraph is a number of lines (0.5), {"points": n} (exactly n pt) or {"auto": true} (the application's automatic space), not {"atLeast":6}"#
+            ),
             "{error}"
         );
     }
@@ -730,7 +752,7 @@ fn paragraph_alignment_reads_back_as_written() {
     assert!(error.contains("a paragraph's `alignLast` is one of left, center, right, justify, not `auto`"), "{error}");
 }
 
-/// A date field (vocabulary 7.1-65, 7.1-67) is `"field": "datetime"` with a Unicode date pattern
+/// A date field (vocabulary 7.1-65, 7.1-67) is `"field": "dateTime"` with a Unicode date pattern
 /// in `format`, left out for the language's short date; each reads back as written. A file
 /// format's code as the field type, a `format` on another field, an empty pattern and a `format`
 /// outside a field are refused, saying how to write it.
@@ -738,24 +760,64 @@ fn paragraph_alignment_reads_back_as_written() {
 fn date_fields_read_back_as_written() {
     let field = |format: Option<&str>| Run {
         text: "March 3, 2025".into(),
-        kind: RunKind::Field { field: "datetime".into(), format: format.map(str::to_owned) },
+        kind: RunKind::Field { field: "dateTime".into(), format: format.map(str::to_owned) },
         props: RunProps { lang: Some("en-US".into()), ..Default::default() },
     };
-    same(&field(None), r#"{"text":"March 3, 2025","kind":"field","field":"datetime","lang":"en-US"}"#);
-    same(&field(Some("MMMM d, yyyy")), r#"{"text":"March 3, 2025","kind":"field","field":"datetime","format":"MMMM d, yyyy","lang":"en-US"}"#);
+    same(&field(None), r#"{"text":"March 3, 2025","kind":"field","field":"dateTime","language":"en-US"}"#);
+    same(&field(Some("MMMM d, yyyy")), r#"{"text":"March 3, 2025","kind":"field","field":"dateTime","format":"MMMM d, yyyy","language":"en-US"}"#);
     let written = serde_json::to_value(field(Some("yyyy年M月d日"))).unwrap();
     let read: Run = serde_json::from_value(written.clone()).unwrap();
     assert_eq!(serde_json::to_value(&read).unwrap(), written);
     for (bad, says) in [
-        (r#"{"text":"x","kind":"field","field":"datetime4"}"#, r#"a date field is {"field": "datetime", "format": "#),
+        (r#"{"text":"x","kind":"field","field":"datetime4"}"#, r#"a date field {"field": "dateTime", "format": "#),
+        (r#"{"text":"x","kind":"field","field":"datetime"}"#, r#"a date field {"field": "dateTime", "format": "#),
+        (r#"{"text":"x","kind":"field","field":"slidenum"}"#, r#"the slide number is {"field": "slideNumber"}"#),
         (
-            r#"{"text":"x","kind":"field","field":"slidenum","format":"M/d/yyyy"}"#,
-            r#"a run's `format` goes with `"field": "datetime"`, not `slidenum`"#,
+            r#"{"text":"x","kind":"field","field":"slideNumber","format":"M/d/yyyy"}"#,
+            r#"a run's `format` goes with `"field": "dateTime"`, not `slideNumber`"#,
         ),
-        (r#"{"text":"x","kind":"field","field":"datetime","format":" "}"#, "a date field's `format` is a Unicode date pattern"),
+        (r#"{"text":"x","kind":"field","field":"dateTime","format":" "}"#, "a date field's `format` is a Unicode date pattern"),
         (r#"{"text":"x","format":"M/d/yyyy"}"#, "go with `\"kind\": \"field\"`"),
     ] {
         let error = serde_json::from_str::<Run>(bad).unwrap_err().to_string();
         assert!(error.contains(says), "{bad}: {error}");
+    }
+}
+
+/// One way per thing (2026-12-09): a text body, a paragraph and a run are stored in full words,
+/// a hyperlink to a page or a place in a workbook is one of `office.Hyperlink`'s kinds, and the
+/// file formats' names they were once written in are refused.
+#[test]
+fn text_members_are_stored_in_full_words() {
+    same(
+        &Hyperlink { action: Action::Page { page: "p-2".into() }, tooltip: String::new(), highlight_click: false },
+        r#"{"kind":"page","page":"p-2"}"#,
+    );
+    same(
+        &Hyperlink { action: Action::Place { sheet: "s-1".into(), range: Some("B2:C5".into()) }, tooltip: String::new(), highlight_click: false },
+        r#"{"kind":"place","sheet":"s-1","range":"B2:C5"}"#,
+    );
+    same(
+        &Hyperlink { action: Action::Place { sheet: "s-1".into(), range: None }, tooltip: String::new(), highlight_click: false },
+        r#"{"kind":"place","sheet":"s-1"}"#,
+    );
+    same(&ParaProps { space_before: Some(Spacing::Auto), ..Default::default() }, r#"{"spaceBefore":{"auto":true}}"#);
+    same(&TextBody { vertical_align: Some(VerticalAlign::Justified), ..Default::default() }, r#"{"paragraphs":[],"verticalAlign":"justify"}"#);
+    same(&TextBody { direction: Some(TextDirection::StackedRtl), ..Default::default() }, r#"{"paragraphs":[],"textDirection":"stackedRightToLeft"}"#);
+    for bad in [
+        r#"{"paragraphs":[],"verticalAlign":"justified"}"#,
+        r#"{"paragraphs":[],"direction":"vertical"}"#,
+        r#"{"paragraphs":[],"textDirection":"stackedRtl"}"#,
+        r#"{"paragraphs":[],"rtlColumns":true}"#,
+        r#"{"paragraphs":[],"compatLineSpacing":true}"#,
+        r#"{"paragraphs":[{"lineSpacing":{"auto":true},"runs":[]}]}"#,
+        r#"{"paragraphs":[],"listStyle":{"levels":{"1":{"para":{"align":"left"}}}}}"#,
+        r#"{"paragraphs":[],"listStyle":{"defaultLevel":{"run":{"bold":true}}}}"#,
+    ] {
+        assert!(serde_json::from_str::<TextBody>(bad).is_err(), "{bad}");
+    }
+    // A paragraph's properties under their old names are refused.
+    for old in [r#"{"marginLeft":18}"#, r#"{"indent":-18}"#, r#"{"rtl":true}"#, r#"{"fontAlign":"top"}"#, r#"{"hangingPunct":true}"#] {
+        assert!(serde_json::from_str::<ParaProps>(old).is_err(), "{old}");
     }
 }

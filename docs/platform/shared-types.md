@@ -598,6 +598,8 @@ Told apart by `kind`:
 - `lastSlide`: no further members
 - `lastViewed`: no further members
 - `nextSlide`: no further members
+- `page`: `page`: string
+- `place`: `range`: string (optional); `sheet`: string
 - `playMedia`: no further members
 - `previousSlide`: no further members
 - `program`: `path`: string
@@ -730,7 +732,7 @@ Also has every member of [`office.Paragraph.Props`](#officeparagraphprops).
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `endProps` | [`office.RunProps`](#officerunprops) |  |  | The run properties of the end mark. |
+| `endMarks` | [`office.RunProps`](#officerunprops) |  |  | The run properties of the end mark. |
 | `level` | integer (≥ 0, ≤ 255) |  | `0` | The outline level. |
 | `runs` | array of [`office.Paragraph.Run`](#officeparagraphrun) |  | `[]` | The runs; always written. |
 
@@ -757,19 +759,19 @@ Paragraph properties, each inherited when left out.
 | `bulletColor` | [`kdm.Color`](#kdmcolor) |  |  | Left out: the text's. |
 | `bulletFontFamily` | string |  |  | Left out: the text's. |
 | `bulletSize` | number | fraction |  | A fraction of the text's font size; left out: the text's. |
+| `characterAlign` | one of `auto`, `top`, `center`, `baseline`, `bottom` |  |  | How characters of different sizes line up on a line. |
 | `defaultTab` | number | points |  | The distance between default stops. |
 | `eastAsianLineBreak` | boolean |  |  |  |
-| `fontAlign` | one of `auto`, `top`, `center`, `baseline`, `bottom` |  |  | How characters of different sizes line up. |
-| `hangingPunct` | boolean |  |  |  |
-| `indent` | number | points |  | The first line's indent from the left margin (negative: hanging). |
+| `hangingPunctuation` | boolean |  |  |  |
+| `indentFirstLine` | number | points |  | The first line's indent from `indentLeft` (negative: hanging). |
+| `indentLeft` | number | points |  | The paragraph's indent from the left. |
+| `indentRight` | number | points |  | The paragraph's indent from the right. |
 | `justifyBy` | one of `space`, `character`, `kashida` |  |  | How a justified paragraph's lines are spread; left out: `space`. |
 | `latinLineBreak` | boolean |  |  |  |
-| `lineSpacing` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  |  |
-| `marginLeft` | number | points |  |  |
-| `marginRight` | number | points |  |  |
-| `rtl` | boolean |  |  | Right to left. |
-| `spaceAfter` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines or `{points}`; not `{atLeast}`. |
-| `spaceBefore` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines or `{points}`; not `{atLeast}`. |
+| `lineSpacing` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines, `{points}` or `{atLeast}`; not `{auto}`. |
+| `rightToLeft` | boolean |  |  | The paragraph runs right to left. |
+| `spaceAfter` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines, `{points}` or `{auto}`; not `{atLeast}`. |
+| `spaceBefore` | [`office.Paragraph.Spacing`](#officeparagraphspacing) |  |  | Lines, `{points}` or `{auto}`; not `{atLeast}`. |
 | `tabs` | array of [`office.Paragraph.Tab`](#officeparagraphtab) |  |  | Tab stops; `[]` clears inherited ones. |
 
 ## office.Paragraph.Run
@@ -792,9 +794,9 @@ Told apart by `kind`:
 
 ## office.Paragraph.Spacing
 
-A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, or for line spacing only a least size `{atLeast}`.
+A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, for line spacing only a least size `{atLeast}`, or for space before or after only the application's automatic space `{auto: true}`.
 
-Value: number, or object that is one of `atLeast`, `points`.
+Value: number, or object that is one of `atLeast`, `auto`, `points`.
 
 ## office.Paragraph.Tab
 
@@ -878,30 +880,29 @@ Run properties (section 10.8), each inherited when left out: at most one of `col
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `altLang` | string |  |  | The input language the file keeps. |
 | `baseline` | number | fraction |  | Raised or lowered by this fraction of the font size (0.3 superscript, -0.25 subscript). |
 | `bold` | boolean |  |  |  |
 | `caps` | one of `none`, `small`, `all` |  |  |  |
-| `dirty` | boolean |  |  |  |
 | `effects` | [`office.Effects`](#officeeffects) |  |  | The glyphs' effects; `{}` clears inherited ones. |
-| `fontFamily` | string |  |  | The Latin font family; a theme font is `+mj-lt`, `+mn-lt`. |
+| `fontFamily` | string |  |  | The Latin font family; a theme font is `themeFont`. |
 | `fontFamilyComplexScript` | string |  |  | The complex script font family. |
 | `fontFamilyEastAsian` | string |  |  | The East Asian font family. |
 | `fontFamilySymbol` | string |  |  | The symbol font family. |
 | `fontSize` | number | points |  | The font size, on the 1/100 point grid. |
 | `highlight` | [`kdm.Color`](#kdmcolor) |  |  |  |
 | `italic` | boolean |  |  |  |
-| `kern` | number | points |  | Kerning from this size up. |
-| `lang` | string |  |  | The language, a BCP 47 tag. |
+| `kerningFrom` | number | points |  | Kerning from this font size up. |
+| `language` | string |  |  | The language, a BCP 47 tag. |
 | `link` | [`office.Hyperlink`](#officehyperlink) |  |  |  |
-| `noProof` | boolean |  |  |  |
-| `smtClean` | boolean |  |  |  |
+| `proofing` | boolean |  |  | Spelling and grammar are checked; `false`: not proofed. |
 | `spacing` | number | points |  | Space between characters. |
 | `strikethrough` | one of `none`, `single`, `double` |  |  |  |
 | `stroke` | [`office.Line`](#officeline) |  |  | The glyphs' outline. |
-| `underline` | boolean |  |  | Underlined (`false` overrides an inherited underline). |
+| `themeFont` | one of `major`, `minor` |  |  | The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`. |
+| `themeFontComplexScript` | one of `major`, `minor` |  |  | The theme font for complex script text; not with `fontFamilyComplexScript`. |
+| `themeFontEastAsian` | one of `major`, `minor` |  |  | The theme font for East Asian text; not with `fontFamilyEastAsian`. |
+| `underline` | one of `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash` and 6 more |  |  | The underline (`none` overrides an inherited one; `words`: words only, not the spaces). |
 | `underlineColor` | [`kdm.Color`](#kdmcolor) |  |  |  |
-| `underlineStyle` | one of `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash` and 4 more |  |  | A line other than a single one; only with `"underline": true`. |
 
 Told apart by the one member it holds:
 
@@ -987,18 +988,17 @@ The text of a shape or a text box (section 10.8). Every frame member is optional
 | `autofit` | [`office.TextBody.Autofit`](#officetextbodyautofit) |  |  | How the text and its box fit each other. |
 | `columnSpacing` | number | points |  |  |
 | `columns` | integer (≥ 0, ≤ 4294967295) |  |  |  |
-| `compatLineSpacing` | boolean |  |  |  |
-| `direction` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eastAsianVertical`, `mongolianVertical` |  |  |  |
 | `horizontalCenter` | boolean |  |  | The text block is centred left to right in the box. |
 | `insets` | [`office.Sides`](#officesides) |  |  | The margins inside the box; a side left out is inherited. |
 | `listStyle` | [`office.TextBody.ListStyle`](#officetextbodyliststyle) |  |  |  |
 | `paragraphs` | array of [`office.Paragraph`](#officeparagraph) |  | `[]` | The paragraphs; always written. |
 | `rawScene3d` | string |  |  | 3-D text as read (`a:scene3d`), written back unchanged. |
 | `rawText3d` | string |  |  | 3-D text as read (`a:sp3d` or `a:flatTx`), written back unchanged. |
+| `rightToLeftColumns` | boolean |  |  | The columns run right to left. |
 | `rotation` | number | degrees |  | Turns the text in its box. |
-| `rtlColumns` | boolean |  |  |  |
+| `textDirection` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRightToLeft`, `eastAsianVertical`, `mongolianVertical` |  |  | The way lines run. |
 | `upright` | boolean |  |  |  |
-| `verticalAlign` | one of `top`, `center`, `bottom`, `justified`, `distributed` |  |  | Where the text sits up and down in its box. |
+| `verticalAlign` | one of `top`, `center`, `bottom`, `justify`, `distributed` |  |  | Where the text sits up and down in its box. |
 | `warp` | [`office.TextBody.Warp`](#officetextbodywarp) |  |  | A preset text warp. |
 | `wrap` | boolean |  |  | Lines wrap at the box's width. |
 
@@ -1018,8 +1018,8 @@ Told apart by `kind`:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `para` | [`office.Paragraph.Props`](#officeparagraphprops) |  |  |  |
-| `run` | [`office.RunProps`](#officerunprops) |  |  |  |
+| `marks` | [`office.RunProps`](#officerunprops) |  |  | The level's run properties. |
+| `paragraph` | [`office.Paragraph.Props`](#officeparagraphprops) |  |  |  |
 
 ## office.TextBody.ListStyle
 

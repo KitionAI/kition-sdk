@@ -625,8 +625,9 @@ pub struct Run {
     pub bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub italic: Option<bool>,
+    /// The underline, one word (`single`, `double`, `none`…; [`crate::stored::Underline`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub underline: Option<bool>,
+    pub underline: Option<crate::stored::Underline>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default, deserialize_with = "lenient::option")]
     pub color: Option<Color>,

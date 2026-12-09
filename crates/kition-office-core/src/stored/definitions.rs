@@ -538,32 +538,31 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
 }
 
 fn run_props_members() -> Value {
-    let underline_styles: Vec<&str> = Underline::STYLES.to_vec();
+    let theme_font = |description: &str| described(optional(words(&["major", "minor"])), description);
     json!({
-        "fontFamily": text_member("The Latin font family; a theme font is `+mj-lt`, `+mn-lt`."),
+        "fontFamily": text_member("The Latin font family; a theme font is `themeFont`."),
         "fontFamilyEastAsian": text_member("The East Asian font family."),
         "fontFamilyComplexScript": text_member("The complex script font family."),
+        "themeFont": theme_font("The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`."),
+        "themeFontEastAsian": theme_font("The theme font for East Asian text; not with `fontFamilyEastAsian`."),
+        "themeFontComplexScript": theme_font("The theme font for complex script text; not with `fontFamilyComplexScript`."),
         "fontFamilySymbol": text_member("The symbol font family."),
         "fontSize": described(optional(unit("pt")), "The font size, on the 1/100 point grid."),
         "bold": optional(boolean()),
         "italic": optional(boolean()),
-        "underline": described(optional(boolean()), "Underlined (`false` overrides an inherited underline)."),
-        "underlineStyle": described(optional(words(&underline_styles)), "A line other than a single one; only with `\"underline\": true`."),
+        "underline": described(optional(words(&Underline::WORDS)), "The underline (`none` overrides an inherited one; `words`: words only, not the spaces)."),
         "underlineColor": optional(typed("kdm.Color")),
         "strikethrough": optional(words(&["none", "single", "double"])),
         "baseline": described(optional(unit("ratio")), "Raised or lowered by this fraction of the font size (0.3 superscript, -0.25 subscript)."),
         "caps": optional(words(&["none", "small", "all"])),
         "spacing": described(optional(unit("pt")), "Space between characters."),
-        "kern": described(optional(unit("pt")), "Kerning from this size up."),
+        "kerningFrom": described(optional(unit("pt")), "Kerning from this font size up."),
         "stroke": described(optional(typed("office.Line")), "The glyphs' outline."),
         "highlight": optional(typed("kdm.Color")),
         "link": optional(typed("office.Hyperlink")),
-        "lang": text_member("The language, a BCP 47 tag."),
-        "altLang": text_member("The input language the file keeps."),
+        "language": text_member("The language, a BCP 47 tag."),
         "effects": described(optional(typed("office.Effects")), "The glyphs' effects; `{}` clears inherited ones."),
-        "noProof": optional(boolean()),
-        "dirty": optional(boolean()),
-        "smtClean": optional(boolean()),
+        "proofing": described(optional(boolean()), "Spelling and grammar are checked; `false`: not proofed."),
     })
 }
 
@@ -596,6 +595,11 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             "variants": {
                 "url": object(json!({ "url": string() })),
                 "slide": object(json!({ "slide": described(string(), "The slide, by the kit's object id.") })),
+                "page": object(json!({ "page": described(string(), "A page of this document, by the kit's object id.") })),
+                "place": object(json!({
+                    "sheet": described(string(), "A sheet of this workbook, by the kit's object id."),
+                    "range": text_member("Cells of that sheet (`A1`, `B2:C5`); left out: the sheet itself."),
+                })),
                 "nextSlide": {},
                 "previousSlide": {},
                 "firstSlide": {},
@@ -616,23 +620,23 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                 "align": described(optional(words(&names!(Align))), "`auto` follows the paragraph's direction."),
                 "alignLast": described(optional(words(&names!(AlignLast))), "A justified paragraph's last line; left out: as the direction starts."),
                 "justifyBy": described(optional(words(&names!(JustifyBy))), "How a justified paragraph's lines are spread; left out: `space`."),
-                "marginLeft": optional(unit("pt")),
-                "marginRight": optional(unit("pt")),
-                "indent": described(optional(unit("pt")), "The first line's indent from the left margin (negative: hanging)."),
-                "lineSpacing": spacing(),
-                "spaceBefore": described(spacing(), "Lines or `{points}`; not `{atLeast}`."),
-                "spaceAfter": described(spacing(), "Lines or `{points}`; not `{atLeast}`."),
+                "indentLeft": described(optional(unit("pt")), "The paragraph's indent from the left."),
+                "indentRight": described(optional(unit("pt")), "The paragraph's indent from the right."),
+                "indentFirstLine": described(optional(unit("pt")), "The first line's indent from `indentLeft` (negative: hanging)."),
+                "lineSpacing": described(spacing(), "Lines, `{points}` or `{atLeast}`; not `{auto}`."),
+                "spaceBefore": described(spacing(), "Lines, `{points}` or `{auto}`; not `{atLeast}`."),
+                "spaceAfter": described(spacing(), "Lines, `{points}` or `{auto}`; not `{atLeast}`."),
                 "bullet": optional(typed("office.Paragraph.Bullet")),
                 "bulletFontFamily": text_member("Left out: the text's."),
                 "bulletColor": described(optional(typed("kdm.Color")), "Left out: the text's."),
                 "bulletSize": described(optional(unit("ratio")), "A fraction of the text's font size; left out: the text's."),
                 "tabs": described(optional(array_of(typed("office.Paragraph.Tab"))), "Tab stops; `[]` clears inherited ones."),
                 "defaultTab": described(optional(unit("pt")), "The distance between default stops."),
-                "rtl": described(optional(boolean()), "Right to left."),
-                "fontAlign": described(optional(words(&names!(FontAlign))), "How characters of different sizes line up."),
+                "rightToLeft": described(optional(boolean()), "The paragraph runs right to left."),
+                "characterAlign": described(optional(words(&names!(FontAlign))), "How characters of different sizes line up on a line."),
                 "eastAsianLineBreak": optional(boolean()),
                 "latinLineBreak": optional(boolean()),
-                "hangingPunct": optional(boolean()),
+                "hangingPunctuation": optional(boolean()),
             })),
             "Paragraph properties, each inherited when left out.",
         ),
@@ -645,7 +649,7 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             "members": {
                 "level": described(defaulting(whole(0, 255), json!(0)), "The outline level."),
                 "runs": described(defaulting(array_of(typed("office.Paragraph.Run")), json!([])), "The runs; always written."),
-                "endProps": described(optional(typed("office.RunProps")), "The run properties of the end mark."),
+                "endMarks": described(optional(typed("office.RunProps")), "The run properties of the end mark."),
             }
         }),
     );
@@ -661,8 +665,8 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                 "text": {},
                 "break": described(json!({}), "A line break; `text` is empty."),
                 "field": object(json!({
-                    "field": described(string(), "The field's type (`slidenum`, `datetime`); `text` is its last value."),
-                    "format": text_member("A `datetime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date."),
+                    "field": described(string(), "The field's type in words (`slideNumber`, `dateTime`); `text` is its last value."),
+                    "format": text_member("A `dateTime` field's Unicode date pattern (`MMMM d, yyyy`); left out: the run language's short date."),
                 })),
                 "math": object(json!({ "math": described(typed("office.Math"), "The equation; `text` is its linear form.") }))
             }
@@ -671,14 +675,15 @@ fn text(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Paragraph.Spacing",
         json!({
-            "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, or for line spacing only a least size `{atLeast}`.",
+            "description": "A multiple of the line, the number itself (1.25; 1 is single), an exact size `{points}`, for line spacing only a least size `{atLeast}`, or for space before or after only the application's automatic space `{auto: true}`.",
             "oneOf": [
                 described(number(), "Lines (1 is single)."),
                 {
                     "description": "A size in points: exactly (`points`) or at least (`atLeast`, line spacing only: higher when the line's text needs it).",
                     "variants": {
                         "points": object(json!({ "points": described(unit("pt"), "Exactly this many points.") })),
-                        "atLeast": object(json!({ "atLeast": described(unit("pt"), "At least this many points.") }))
+                        "atLeast": object(json!({ "atLeast": described(unit("pt"), "At least this many points.") })),
+                        "auto": object(json!({ "auto": described(json!({ "const": true }), "The application's automatic space.") }))
                     }
                 }
             ]
@@ -715,13 +720,12 @@ fn text(put: &mut impl FnMut(&str, Value)) {
                 "autofit": described(optional(typed("office.TextBody.Autofit")), "How the text and its box fit each other."),
                 "warp": described(optional(typed("office.TextBody.Warp")), "A preset text warp."),
                 "horizontalCenter": described(optional(boolean()), "The text block is centred left to right in the box."),
-                "direction": optional(words(&names!(TextDirection))),
+                "textDirection": described(optional(words(&names!(TextDirection))), "The way lines run."),
                 "rotation": described(optional(unit("deg")), "Turns the text in its box."),
                 "upright": optional(boolean()),
                 "columns": optional(count()),
                 "columnSpacing": optional(unit("pt")),
-                "rtlColumns": optional(boolean()),
-                "compatLineSpacing": optional(boolean()),
+                "rightToLeftColumns": described(optional(boolean()), "The columns run right to left."),
                 "listStyle": optional(typed("office.TextBody.ListStyle")),
                 "rawScene3d": text_member("3-D text as read (`a:scene3d`), written back unchanged."),
                 "rawText3d": text_member("3-D text as read (`a:sp3d` or `a:flatTx`), written back unchanged."),
@@ -764,8 +768,8 @@ fn text(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.TextBody.Level",
         object(json!({
-            "para": optional(typed("office.Paragraph.Props")),
-            "run": optional(typed("office.RunProps")),
+            "paragraph": optional(typed("office.Paragraph.Props")),
+            "marks": described(optional(typed("office.RunProps")), "The level's run properties."),
         })),
     );
 }

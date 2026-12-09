@@ -105,7 +105,8 @@ version that standardizes it.
   style and not set on the object is described with `"inherited": true`
   beside its resolved value.
 - **DR8** `text` lists paragraphs of runs with their properties
-  (`fontFamily`, `fontSize` in points, `bold`, `italic`, `underline`,
+  (`fontFamily`, `fontSize` in points, `bold`, `italic`, `underline` (one
+  word: `none`, `single`, `double`, `words`, `wavy`…, as stored, 10.8),
   `color`) and the body's `verticalAlign` (`top`, `center`, `bottom`),
   `insets` (`office.Sides`: `{left, top, right, bottom}`, points), `wrap`, and `autofit`, a value
   told apart by `kind`: `{ "kind": "none" }`, `{ "kind": "resize" }` (the box
@@ -454,8 +455,7 @@ defines and keep their names; colour transforms are full words (`luminanceMultip
   written when empty, and a chart's `kind`, `categories`, `series`,
   `dataLabels` and `gridlines` and a series' `name` and `values` are written
   when empty or `false`, as `drawing.describe` writes them.
-- A run's underline is `underline` (`true` or `false`, DR8) and, for a line
-  other than a single one, `underlineStyle`. A text body's `insets` are an
+- A run's underline is one word in `underline` (DR8). A text body's `insets` are an
   object of the sides set (`{"left": 7.2}`, `office.Sides`), stored, taken and
   described alike; four sides are never an array.
 - A series' inline numbers (`values`, `xValues`, `sizes`, custom error
@@ -486,7 +486,7 @@ shared value, and an editor or an agent never reads it.
 | `office.Theme` | colour scheme (12 slots), font scheme (major and minor, per script), format scheme; the colour map; shape style references |
 | `office.Geom` | custom paths' shading and the kept `a:custGeom` |
 | `office.Picture` | crop `{left, top, right, bottom}` as fractions, brightness, contrast, saturation, grayscale, duotone, bi-level, tile or stretch mode |
-| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, horizontal centring, kept 3-D text and list styles; a shrink's scale; paragraph margins, indent, spacing, bullets, tabs, level, direction; run font families by script, underline style and colour, strikethrough, baseline, capitals, spacing, kerning, non-solid paint, stroke, highlight, hyperlink, language, effects; fields, breaks and equations |
+| `office.TextBody`, `office.Paragraph`, `office.RunProps`, `office.Hyperlink` | the frame's direction, rotation, columns, upright text, horizontal centring, kept 3-D text and list styles; a shrink's scale; paragraph indents, spacing, bullets, tabs, level, direction; run font families and theme fonts by script, underline colour, strikethrough, baseline, capitals, spacing, kerning, non-solid paint, stroke, highlight, hyperlink, language, effects; fields, breaks and equations |
 | `office.Chart` | data as workbook references; X values and sizes; series fills, pens, markers, labels, data points, explosion, more trendlines and error bars; full axes; title, legend, chart and plot area formats; label formats; chart style, palette, gaps, 3-D view, data table, up and down bars; the kept chart part |
 
 ### 10.1 Color (`kdm.Color`)
@@ -841,17 +841,16 @@ story in the document's own paragraphs and uses the frame members only.
 | Member | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `paragraphs` | array of Paragraph | | `[]`, always written | The paragraphs. |
-| `verticalAlign` | `top`, `center`, `bottom`, `justified`, `distributed` | | inherited | Where the text sits up and down. |
+| `verticalAlign` | `top`, `center`, `bottom`, `justify`, `distributed` | | inherited | Where the text sits up and down. |
 | `insets` | `office.Sides`: an object of the sides set (`left`, `top`, `right`, `bottom`) | points | inherited | The margins inside the box. |
 | `wrap` | boolean | | inherited | Lines wrap at the box's width. |
 | `autofit` | Autofit (below) | | inherited | How the text and its box fit each other. |
 | `warp` | `{preset, adjust}` | `adjust`: guide values | none | A preset text warp (DR26). |
 | `horizontalCenter` | boolean | | inherited | The text block is centred left to right. |
-| `direction` | `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eastAsianVertical`, `mongolianVertical` | | inherited | The way lines run. |
+| `textDirection` | `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRightToLeft`, `eastAsianVertical`, `mongolianVertical` | | inherited | The way lines run. |
 | `rotation` | number | degrees | inherited | Turns the text in its box. |
 | `upright` | boolean | | inherited | The text stays upright when the shape turns. |
-| `columns`, `columnSpacing`, `rtlColumns` | integer, number, boolean | `columnSpacing`: points | inherited | Columns of text. |
-| `compatLineSpacing` | boolean | | inherited | The file's compatible line spacing. |
+| `columns`, `columnSpacing`, `rightToLeftColumns` | integer, number, boolean | `columnSpacing`: points | inherited | Columns of text. |
 | `listStyle` | ListStyle | | empty | The body's paragraph and run defaults by level. |
 | `rawScene3d`, `rawText3d` | string | | none | 3-D text as read (`a:scene3d`; `a:sp3d` or `a:flatTx`), each inherited whole and written back unchanged. |
 
@@ -869,7 +868,7 @@ A member of another kind is refused. In DrawingML the kinds are `a:noAutofit`, `
 `Autofit::ooxml` and `Autofit::from_ooxml` convert at that boundary.
 
 A Paragraph (`office.Paragraph`) has its properties as its own members, then `level` (0 to 8,
-default 0), `runs` (always written) and `endProps` (the run properties of its end mark, what an
+default 0), `runs` (always written) and `endMarks` (the run properties of its end mark, what an
 empty paragraph types with). Its properties, each inherited when left out:
 
 | Member | Type | Unit | Meaning |
@@ -877,16 +876,16 @@ empty paragraph types with). Its properties, each inherited when left out:
 | `align` | `auto`, `left`, `center`, `right`, `justify` | | Alignment; `auto` follows the paragraph's direction. DR8 describes it, `alignLast` and `justifyBy` as stored. |
 | `alignLast` | `left`, `center`, `right`, `justify` | | A justified paragraph's last line (CSS `text-align-last`); left out: as the direction starts. |
 | `justifyBy` | `space` (default), `character`, `kashida` | | How a justified paragraph's lines are spread (CSS `text-justify`): wider spaces between words, every character spaced alike, or Arabic letters lengthened. |
-| `marginLeft`, `marginRight`, `indent` | number | points | Margins, and the first line's indent from the left margin (negative: hanging). |
+| `indentLeft`, `indentRight`, `indentFirstLine` | number | points | The paragraph's indents from the left and the right, and the first line's indent from `indentLeft` (negative: hanging). |
 | `lineSpacing` | a number, `{"points": n}` or `{"atLeast": n}` | lines (1.25; 1 is single), points for an exact size, or points for a least size (the line is higher when its text needs it) | Line spacing. |
-| `spaceBefore`, `spaceAfter` | a number, or `{"points": n}` | lines, or points for an exact size | Space before and after the paragraph. |
+| `spaceBefore`, `spaceAfter` | a number, `{"points": n}` or `{"auto": true}` | lines, points for an exact size, or the application's automatic space | Space before and after the paragraph. DrawingML has no automatic space and writes it as none. |
 | `bullet` | tagged by `kind`: `none`, `character` (`character`), `numbered` (`scheme`, a numbering style in plain words such as `arabicPeriod`, `upperRomanPeriod`, `lowerLetterParenRight`, one of `NUMBERING_STYLES`; `startAt`, default 1), `picture` (`media`) | | The bullet. |
 | `bulletFontFamily`, `bulletColor`, `bulletSize` | string, Color, number | `bulletSize`: fraction of the text's font size | Left out: the text's. |
 | `tabs` | array of `{position, align}` (`left` default, `center`, `right`, `decimal`) | `position`: points | Tab stops; `[]` clears inherited ones. |
 | `defaultTab` | number | points | The distance between default stops. |
-| `rtl` | boolean | | Right to left. |
-| `fontAlign` | `auto`, `top`, `center`, `baseline`, `bottom` | | How characters of different sizes line up. |
-| `eastAsianLineBreak`, `latinLineBreak`, `hangingPunct` | boolean | | Line breaking rules. |
+| `rightToLeft` | boolean | | The paragraph runs right to left. |
+| `characterAlign` | `auto`, `top`, `center`, `baseline`, `bottom` | | How characters of different sizes line up on a line. |
+| `eastAsianLineBreak`, `latinLineBreak`, `hangingPunctuation` | boolean | | Line breaking rules. |
 
 `align`, `alignLast` and `justifyBy` are one setting: a paragraph that leaves `align` out inherits all
 three, and one that sets `align` inherits neither of the others. DrawingML has one word for them,
@@ -896,51 +895,57 @@ paragraph and `l` otherwise; `drawingml::paragraph_align_ooxml` and `paragraph_a
 convert at that boundary.
 
 A Run has `text` (always written), `kind` (left out for text; `break`, a line break with empty
-`text`; `field` with `field`, its type such as `slidenum` or `datetime`, and its last value as
+`text`; `field` with `field`, its type in words such as `slideNumber` or `dateTime`, and its last value as
 `text`; `math` with `math`, an `office.Math`, and its linear form as `text`) and its properties as
-its own members (`office.RunProps`), each inherited when left out. A `datetime` field's `format`
+its own members (`office.RunProps`), each inherited when left out. A `dateTime` field's `format`
 is a Unicode date pattern (`"MMMM d, yyyy"`, `"M/d/yyyy h:mm a"`); left out, the short date of
-the run's `lang`. DrawingML names its date fields `datetime1` to `datetime13`, whose patterns
-depend on the language: `drawingml::field_from_ooxml` reads a code by the run's `lang` (Chinese
+the run's `language`. DrawingML names the slide number `slidenum` and its date fields `datetime1`
+to `datetime13`, whose patterns depend on the language: `drawingml::field_from_ooxml` reads a code
+by the run's `language` (Chinese
 for `zh`, US English for every other language) and `drawingml::field_ooxml` writes the code whose
 pattern is `format`, or the nearest code when the language has none with that pattern (the field
 still updates in the file, but its pattern may change, since DrawingML stores no pattern of its
-own). A code is not a field type here: `"field": "datetime4"` is refused.
+own). A code is not a field type here: `"field": "datetime4"` and `"field": "slidenum"` are refused.
 
 The run properties:
 
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript`, `fontFamilySymbol` | string | | The Latin, East Asian, complex script and symbol font families; a theme font is `+mj-lt`, `+mn-lt`. |
+| `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript`, `fontFamilySymbol` | string | | The Latin, East Asian, complex script and symbol font families. |
+| `themeFont`, `themeFontEastAsian`, `themeFontComplexScript` | `major`, `minor` | | The theme's heading or body font for Latin, East Asian and complex script text, in place of the font family of that script (not both). DrawingML writes them `+mj-lt`, `+mn-ea`…, and a kit holds them in memory as those codes in the font family; the stored form never does. |
 | `fontSize` | number | points (on the 1/100 point grid) | The font size. |
 | `bold`, `italic` | boolean | | |
-| `underline` | boolean | | Underlined (`false` overrides an inherited underline). |
-| `underlineStyle` | `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash`, `dotDotDashThick`, `wavy`, `wavyThick`, `wavyDouble` | | A line other than a single one. Only with `"underline": true`. |
+| `underline` | `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash`, `dotDotDashThick`, `wavy`, `wavyThick`, `wavyDouble` | | The underline, one word (`none` overrides an inherited one; `words`: the words, not the spaces). |
 | `underlineColor` | Color | | |
 | `strikethrough` | `none`, `single`, `double` | | |
 | `baseline` | number | fraction of the font size | 0.3 superscript, -0.25 subscript. |
 | `caps` | `none`, `small`, `all` | | |
-| `spacing`, `kern` | number | points | Space between characters; kerning from this size up. |
+| `spacing`, `kerningFrom` | number | points | Space between characters; kerning from this font size up. |
 | `color` | Color | | The glyphs in one colour. |
 | `fill` | Fill | | The glyphs painted otherwise (a gradient, a picture, a pattern, none); never one colour. At most one of `color` and `fill`. |
 | `stroke` | Line | | The glyphs' outline (DR28). |
 | `highlight` | Color | | |
 | `link` | Hyperlink | | |
-| `lang`, `altLang` | BCP 47 tag | | The language, and the input language the file keeps. |
+| `language` | BCP 47 tag | | The language. |
 | `effects` | Effects | | The glyphs' effects; `{}` clears inherited ones. |
-| `noProof`, `dirty`, `smtClean` | boolean | | Proofing: not proofed; the file's proofing state (not inherited). |
+| `proofing` | boolean | | Spelling and grammar are checked; `false`: not proofed. |
+
+A file's proofing state and input language (DrawingML's `dirty`, `smtClean`, `altLang`) and a
+body's `compatLnSpc` are not stored members: a kit's codec keeps them for itself, if at all.
 
 A Hyperlink (`office.Hyperlink`) is its action, tagged by `kind`, with `tooltip` (left out when
 empty) and `highlightClick` (default `false`): `url` (`url`), `slide` (`slide`, the kit's object
-id), `nextSlide`, `previousSlide`, `firstSlide`, `lastSlide`, `endShow`, `lastViewed`,
+id), `page` (`page`, a page of this document by the kit's object id), `place` (`sheet`, a sheet of
+this workbook by the kit's object id, and `range`, cells of it such as `B2:C5`, left out for the
+sheet itself), `nextSlide`, `previousSlide`, `firstSlide`, `lastSlide`, `endShow`, `lastViewed`,
 `customShow` (`name`), `program` (`path`), `playMedia`.
 
 A ListStyle has `levels`, an object of the levels set by their number `"1"` to `"9"`, each
-`{para, run}` (paragraph and run properties, each left out when empty), and `defaultLevel`
+`{paragraph, marks}` (paragraph and run properties, each left out when empty), and `defaultLevel`
 (`a:defPPr`).
 
 ```json
-{"paragraphs":[{"align":"left","marginLeft":18.0,"indent":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"character","character":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":true,"underlineStyle":"double","fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endProps":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slidenum"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"lang":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"direction":"eastAsianVertical","columns":2,"columnSpacing":9.0}
+{"paragraphs":[{"align":"left","indentLeft":18.0,"indentFirstLine":-18.0,"lineSpacing":1.2,"spaceAfter":{"points":6.0},"bullet":{"kind":"character","character":"•"},"runs":[{"text":"Revenue ","fontSize":18.0,"bold":true,"color":{"theme":"accent1"}},{"text":"up 12%","fontSize":18.0,"italic":true,"underline":"double","fill":{"gradient":{"stops":[{"position":0.0,"color":{"rgb":"#FFFFFF"}},{"position":1.0,"color":{"theme":"accent1"}}],"angle":90.0}}}],"endMarks":{"fontSize":18.0}},{"align":"center","level":1,"runs":[{"text":"3","kind":"field","field":"slideNumber"},{"text":"","kind":"break"},{"text":"Q3","link":{"kind":"url","url":"https://kition.ai","tooltip":"Kition"},"language":"en-US"}]}],"verticalAlign":"center","insets":{"left":7.2,"right":7.2},"wrap":true,"autofit":{"kind":"shrink","fontScale":0.9,"lineSpacingReduction":0.1},"warp":{"preset":"textArchUp","adjust":{"adj":10800000.0}},"textDirection":"eastAsianVertical","columns":2,"columnSpacing":9.0}
 ```
 
 #### 10.8.1 Run marks
@@ -956,23 +961,23 @@ type, `unit` for a number and `values` for a word (`"fontSize": {"expand": "afte
 | Mark | Value | Shared |
 | --- | --- | --- |
 | `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript` | string | yes |
+| `themeFont`, `themeFontEastAsian`, `themeFontComplexScript` | `major`, `minor` | yes |
 | `fontFamilySymbol` | string | |
 | `fontSize` | number, points | yes |
-| `bold`, `italic`, `underline` | boolean | yes |
-| `underlineStyle` | word (above) | yes |
+| `bold`, `italic` | boolean | yes |
+| `underline` | word (above) | yes |
 | `underlineColor` | `kdm.Color` | |
 | `strikethrough` | `none`, `single`, `double` | yes |
 | `baseline` | number, fraction | yes |
 | `caps` | `none`, `small`, `all` | |
-| `spacing`, `kern` | number, points | |
+| `spacing`, `kerningFrom` | number, points | |
 | `color`, `highlight` | `kdm.Color` | yes |
 | `fill` | `office.Fill` | |
 | `stroke` | `office.Line` | |
 | `link` | `office.Hyperlink` (`expand: none`) | yes |
-| `lang` | string | yes |
-| `altLang` | string | |
+| `language` | string | yes |
 | `effects` | `office.Effects` | |
-| `noProof`, `dirty`, `smtClean` | boolean | |
+| `proofing` | boolean | |
 
 ### 10.9 Chart (`office.Chart`)
 

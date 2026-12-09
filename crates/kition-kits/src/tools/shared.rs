@@ -712,7 +712,7 @@ mod tests {
 
         let types = closure(&used);
         let text = types["office.TextBody"].to_string();
-        assert!(text.contains("\"verticalAlign\"") && text.contains("\"justified\""), "the vertical alignment words: {text}");
+        assert!(text.contains("\"verticalAlign\"") && text.contains("\"justify\""), "the vertical alignment words: {text}");
         assert!(types.contains_key("office.Paragraph.Run") && types.contains_key("office.RunProps"), "{:?}", types.keys().collect::<Vec<_>>());
         assert_eq!(types["kdm.Color"]["examples"], json!([{ "rgb": "#1E3A8A" }]));
         assert!(types["office.Chart.Kind"].to_string().contains("\"stackedColumn\""), "the chart kinds: {}", types["office.Chart.Kind"]);
