@@ -335,12 +335,15 @@ pub fn output_schema(action: Action) -> Value {
                             "title": { "type": "string" },
                             "description": { "type": ["string", "null"] },
                             "enabled": { "type": "boolean" },
-                            "mutates": { "type": "boolean" }
+                            "mutates": { "type": "boolean" },
+                            "closest": { "type": "boolean", "description": "It does not match the query: one of the nearest commands (KHP A49)." }
                         },
                         "required": ["id"]
                     }
                 },
-                "total": { "type": "integer", "description": "How many matched; at most 40 are listed." }
+                "total": { "type": "integer", "description": "How many matched; at most 40 are listed." },
+                "closest": { "type": "boolean", "description": "No command matches the query: the commands listed are the nearest, marked `closest` (KHP A49)." },
+                "types": { "type": "object", "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once." }
             }),
             &[],
         ),

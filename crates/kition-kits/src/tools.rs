@@ -3597,10 +3597,19 @@ fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitTool
     let wanted = query.trim();
     let shown = |command: Value| if detail || command["id"] == wanted { detailed_command(command) } else { brief_command(command) };
     if found.first().is_some_and(|command| command["closest"] == true) {
-        let listed: Vec<Value> = found.into_iter().take(MAX_COMMANDS).map(shown).collect();
+        // Marked as not matching (KHP A49): the answer and each command it lists.
+        let listed: Vec<Value> = found
+            .into_iter()
+            .take(MAX_COMMANDS)
+            .map(|command| {
+                let mut row = shown(command);
+                row["closest"] = Value::Bool(true);
+                row
+            })
+            .collect();
         return KitToolOutput::new(
             format!("No command matches `{query}`; these are the closest by spelling. Try other words, for example what the command does."),
-            json!({ "commands": listed, "total": 0 }),
+            json!({ "commands": listed, "total": 0, "closest": true }),
         );
     }
     let total = found.len();
@@ -4578,6 +4587,9 @@ mod tests {
         let answer = listed_commands("mp4", closest);
         assert!(answer.summary.starts_with("No command matches `mp4`"), "{}", answer.summary);
         assert_eq!(answer.output["total"], 0);
+        assert_eq!(answer.output["closest"], true, "the nearest commands are marked as not matching (KHP A49)");
+        assert_eq!(answer.output["commands"][0]["closest"], true);
+        assert!(listed_commands("render", vec![json!({ "id": "renderQueue.add", "title": "Add", "params": {} })]).output.get("closest").is_none());
         let motion = kit("kit.motion");
         let sheet = kit("kit.sheet");
         assert!(file_tool_hint(motion, "render mp4").is_some_and(|hint| hint.contains("motion_export")));
