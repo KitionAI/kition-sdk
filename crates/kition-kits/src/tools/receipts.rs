@@ -900,7 +900,26 @@ pub fn capped_by(mut changes: Value, cap: Option<usize>, rank: &dyn Fn(&str, &Va
 /// The diagnostics `now` has that `was` had not (`new`) and those it no longer has (`resolved`),
 /// matched by `code` and `target`, each as many times as it occurs.
 pub fn delta(was: &[Value], now: &[Value]) -> Value {
-    let key = |diagnostic: &Value| (diagnostic["code"].to_string(), diagnostic.get("target").cloned().unwrap_or(Value::Null).to_string());
+    // A diagnostic is the same one while its code and what it is about are: the object (its
+    // `objectId`, else its `path`), else the target without the members that count a part by its
+    // place (`slide`, `page`), which a slide added before it moves; never its message, which may
+    // name that place.
+    let key = |diagnostic: &Value| {
+        let target = diagnostic.get("target").cloned().unwrap_or(Value::Null);
+        let about = match target.get("objectId").or_else(|| target.get("path")).filter(|id| !id.is_null()) {
+            Some(id) => id.to_string(),
+            None => {
+                let mut stable = target.clone();
+                if let Some(members) = stable.as_object_mut() {
+                    for numbered in ["slide", "page", "index"] {
+                        members.remove(numbered);
+                    }
+                }
+                stable.to_string()
+            }
+        };
+        (diagnostic["code"].to_string(), about)
+    };
     let only = |these: &[Value], those: &[Value]| -> Vec<Value> {
         let mut unmatched: Vec<(String, String)> = those.iter().map(key).collect();
         these
@@ -972,6 +991,13 @@ mod tests {
         let found = delta(&[todo.clone(), on("a")], &[reworded, on("b")]);
         assert_eq!(found, json!({ "new": [on("b")], "resolved": [on("a")] }));
         assert_eq!(delta(&[], &[]), json!({ "new": [], "resolved": [] }));
+        // A slide added before the object moves it to slide 2, and the message names the slide:
+        // the same diagnostic, neither new nor resolved.
+        let placed = |slide: u64| json!({ "code": "slide.text-overlap", "severity": "warning", "message": format!("runs into another on slide {slide}"), "target": { "objectId": "shape:a", "path": "shape:a", "slide": slide } });
+        assert_eq!(delta(&[placed(1)], &[placed(2)]), json!({ "new": [], "resolved": [] }));
+        let part = |slide: u64, id: u64| json!({ "code": "slide.empty", "target": { "slide": slide, "slideId": id } });
+        assert_eq!(delta(&[part(1, 7)], &[part(2, 7)]), json!({ "new": [], "resolved": [] }), "a part by its id");
+        assert_eq!(delta(&[part(1, 7)], &[part(1, 8)]), json!({ "new": [part(1, 8)], "resolved": [part(1, 7)] }));
     }
 
     #[test]
