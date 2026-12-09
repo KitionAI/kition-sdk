@@ -195,18 +195,23 @@ impl TryFrom<&model::Effects> for Effects {
         Ok(Effects {
             shadow: e.shadow.as_ref().map(Shadow::try_from).transpose()?,
             glow: e.glow.as_ref().map(Glow::try_from).transpose()?,
+            soft_edge: e.soft_edge,
+            reflection: e.reflection.clone(),
             ..Default::default()
         })
     }
 }
 
-/// The stored effects, described: the outer shadow and the glow; the others are left out.
+/// The stored effects, described: the outer shadow, the glow, soft edges and the reflection; the
+/// others are left out.
 impl TryFrom<&Effects> for model::Effects {
     type Error = ConvertError;
     fn try_from(e: &Effects) -> Result<model::Effects, ConvertError> {
         Ok(model::Effects {
             shadow: e.shadow.as_ref().map(model::Shadow::try_from).transpose()?,
             glow: e.glow.as_ref().map(model::Glow::try_from).transpose()?,
+            soft_edge: e.soft_edge,
+            reflection: e.reflection.clone(),
         })
     }
 }

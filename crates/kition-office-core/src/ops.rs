@@ -82,6 +82,11 @@ pub struct Format {
     /// The shadow and glow to set (`Some(None)`: none); a member left out stays (DR24).
     pub shadow: Option<Option<crate::model::Shadow>>,
     pub glow: Option<Option<crate::model::Glow>>,
+    /// Soft edges and the reflection to set (`Some(None)`: none).
+    pub soft_edge: Option<Option<f64>>,
+    pub reflection: Option<Option<crate::stored::Reflection>>,
+    /// How the frame is kept, as `drawing.insert` takes it (DR5).
+    pub placement: Option<Placement>,
 }
 
 /// One operation. A chart change is the largest; an operation is parsed once per command, so its
@@ -231,13 +236,22 @@ impl DrawingOp {
                 if let Some(g) = &format.geometry {
                     o.geometry = g.clone();
                 }
-                if format.shadow.is_some() || format.glow.is_some() {
+                if let Some(placement) = &format.placement {
+                    o.placement = placement.clone();
+                }
+                if format.shadow.is_some() || format.glow.is_some() || format.soft_edge.is_some() || format.reflection.is_some() {
                     let mut e = o.effects.take().unwrap_or_default();
                     if let Some(sh) = &format.shadow {
                         e.shadow.clone_from(sh);
                     }
                     if let Some(gl) = &format.glow {
                         e.glow.clone_from(gl);
+                    }
+                    if let Some(soft) = format.soft_edge {
+                        e.soft_edge = soft;
+                    }
+                    if let Some(r) = &format.reflection {
+                        e.reflection.clone_from(r);
                     }
                     o.effects = (!e.is_empty()).then_some(e);
                 }
@@ -388,14 +402,26 @@ fn format(p: &Value) -> Result<Format> {
         None => None,
         Some(v) => Some(geometry(v)?),
     };
-    let Format { shadow, glow, .. } = match p.get("effects") {
+    let Format { shadow, glow, soft_edge, reflection, .. } = match p.get("effects") {
         Some(e) => effects(e)?,
         None => Format::default(),
     };
-    if fill.is_none() && stroke.is_none() && geometry.is_none() && shadow.is_none() && glow.is_none() {
-        return Err(DrawingError::invalid("give `fill`, `stroke`, `geometry`, or `effects`"));
+    let placement = match p.get("placement") {
+        None => None,
+        Some(pl) => Some(serde_json::from_value::<Placement>(pl.clone()).map_err(|e| DrawingError::invalid(format!("placement: {e}")))?),
+    };
+    if fill.is_none()
+        && stroke.is_none()
+        && geometry.is_none()
+        && shadow.is_none()
+        && glow.is_none()
+        && soft_edge.is_none()
+        && reflection.is_none()
+        && placement.is_none()
+    {
+        return Err(DrawingError::invalid("give `fill`, `stroke`, `geometry`, `effects` or `placement`"));
     }
-    Ok(Format { fill, stroke, geometry, shadow, glow })
+    Ok(Format { fill, stroke, geometry, shadow, glow, soft_edge, reflection, placement })
 }
 
 /// `effects` as `drawing.describe` gives them, `{shadow?, glow?}`, as the shadow and glow of a
@@ -433,7 +459,62 @@ fn effects(e: &Value) -> Result<Format> {
             }
         });
     }
-    Ok(Format { shadow, glow, ..Format::default() })
+    let soft_edge = match e.get("softEdge") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => Some(Some(v.as_f64().filter(|size| (0.0..=1584.0).contains(size)).ok_or_else(|| {
+            DrawingError::invalid(format!("`effects.softEdge` is {v}: the points the shape fades out over inside its outline, 0 to 1584"))
+        })?)),
+    };
+    let reflection = match e.get("reflection") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => Some(Some(reflection(v)?)),
+    };
+    if let Some(other) = e.keys().find(|key| !["shadow", "glow", "softEdge", "reflection"].contains(&key.as_str())) {
+        return Err(DrawingError::invalid(format!("`effects` has no `{other}`: it is {{shadow?, glow?, softEdge?, reflection?}}")));
+    }
+    Ok(Format { shadow, glow, soft_edge, reflection, ..Format::default() })
+}
+
+/// The members a reflection takes, as `office.Reflection` stores them.
+const REFLECTION_MEMBERS: [&str; 14] = [
+    "blur",
+    "startOpacity",
+    "startPosition",
+    "endOpacity",
+    "endPosition",
+    "distance",
+    "scaleX",
+    "scaleY",
+    "angle",
+    "fadeAngle",
+    "skewX",
+    "skewY",
+    "align",
+    "rotateWithShape",
+];
+
+/// A reflection in the stored members; one it does not name, or a value out of range, is refused.
+fn reflection(v: &Value) -> Result<crate::stored::Reflection> {
+    let members = v.as_object().ok_or_else(|| {
+        DrawingError::invalid(format!("`effects.reflection` is {v}: an object, {{blur?, startOpacity?, endOpacity?, endPosition?, distance?, …}}"))
+    })?;
+    if let Some(other) = members.keys().find(|key| !REFLECTION_MEMBERS.contains(&key.as_str())) {
+        return Err(DrawingError::invalid(format!("`effects.reflection` has no `{other}`: it takes {}", REFLECTION_MEMBERS.join(", "))));
+    }
+    let r: crate::stored::Reflection = serde_json::from_value(v.clone()).map_err(|e| DrawingError::invalid(format!("`effects.reflection`: {e}")))?;
+    let ratio = |x: f64| (0.0..=1.0).contains(&x);
+    if !ratio(r.start_alpha)
+        || !ratio(r.end_alpha)
+        || !ratio(r.start_pos)
+        || !ratio(r.end_pos)
+        || !(0.0..=1584.0).contains(&r.blur)
+        || !(0.0..=1584.0).contains(&r.distance)
+    {
+        return Err(DrawingError::invalid("a reflection's opacities and positions are 0 to 1, its blur and distance 0 to 1584 pt"));
+    }
+    Ok(r)
 }
 
 /// The forms of a fill a command takes.
@@ -472,8 +553,10 @@ fn fill(v: &Value) -> Result<Fill> {
 fn run_colours(paras: &Value, at: &str) -> Result<()> {
     for (i, para) in paras.as_array().into_iter().flatten().enumerate() {
         for (j, run) in para.get("runs").and_then(Value::as_array).into_iter().flatten().enumerate() {
-            if let Some(Value::String(s)) = run.get("color") {
-                return Err(DrawingError::invalid(format!("{at}[{i}].runs[{j}].color: {}", model::string_colour(s))));
+            for key in ["color", "highlight"] {
+                if let Some(Value::String(s)) = run.get(key) {
+                    return Err(DrawingError::invalid(format!("{at}[{i}].runs[{j}].{key}: {}", model::string_colour(s))));
+                }
             }
         }
     }
@@ -546,8 +629,9 @@ fn geometry(v: &Value) -> Result<Geometry> {
 
 /// What `text` is, for the error when it is not: the text object, the one form every kit takes.
 const TEXT_FORMS: &str = "`text` is the text object `drawing.describe` gives: \
-     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, italic?, underline?, color?}], align?, indentLeft?, indentRight?, \
-     indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, level?}], verticalAlign?, insets?, wrap?, autofit?, warp?} \
+     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, italic?, underline?, color?, strikethrough?, baseline?, highlight?, caps?, \
+     spacing?}], align?, indentLeft?, indentRight?, indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, level?}], \
+     verticalAlign?, insets?, wrap?, autofit?, warp?, textDirection?, columns?, columnSpacing?} \
      (without `paragraphs` it lays the text out and keeps the paragraphs)";
 
 /// What a member agents write most takes, in words, for an error that names the member.
@@ -572,6 +656,14 @@ fn member_words(key: &str) -> Option<String> {
         "insets" => "four sides by name, {\"left\", \"top\", \"right\", \"bottom\"} in points".into(),
         "verticalAlign" => "one of top, center, bottom".into(),
         "autofit" => "{\"kind\": \"none\"}, {\"kind\": \"resize\"} or {\"kind\": \"shrink\", \"fontScale\"?, \"lineSpacingReduction\"?}".into(),
+        "strikethrough" => "one of none, single, double".into(),
+        "baseline" => "a fraction of the size, -1 to 1 (0.3 superscript, -0.25 subscript)".into(),
+        "highlight" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}".into(),
+        "caps" => "one of none, small, all".into(),
+        "spacing" => "a number of points between characters".into(),
+        "textDirection" => "one of horizontal, vertical, vertical270, stacked, stackedRightToLeft, eastAsianVertical, mongolianVertical".into(),
+        "columns" => "a whole number of columns, 1 to 16".into(),
+        "columnSpacing" => "a number of points between columns".into(),
         "x" | "y" | "width" | "height" => "a number of points".into(),
         "rotation" => "a number of degrees".into(),
         _ => return None,
@@ -597,10 +689,10 @@ fn member_error<T: serde::de::DeserializeOwned>(at: &str, given: &Value) -> Opti
 }
 
 /// The members of a text object (DR8).
-const TEXT_MEMBERS: [&str; 6] = ["paragraphs", "verticalAlign", "insets", "wrap", "autofit", "warp"];
+const TEXT_MEMBERS: [&str; 9] = ["paragraphs", "verticalAlign", "insets", "wrap", "autofit", "warp", "textDirection", "columns", "columnSpacing"];
 
 /// The members of a text object that lay the text out.
-const LAYOUT_MEMBERS: [&str; 4] = ["verticalAlign", "insets", "wrap", "autofit"];
+const LAYOUT_MEMBERS: [&str; 7] = ["verticalAlign", "insets", "wrap", "autofit", "textDirection", "columns", "columnSpacing"];
 
 /// Where paragraphs (`at`, e.g. `paragraphs` or `text.paragraphs`) fail to read: the first run or
 /// paragraph serde refuses, with serde's reason, so the agent sees which field is wrong.
@@ -750,7 +842,18 @@ fn check_text(body: &TextBody) -> Result<()> {
             return Err(DrawingError::invalid("a paragraph's `level` is 0 to 8"));
         }
     }
+    if body.columns.is_some_and(|columns| !(1..=16).contains(&columns))
+        || body.column_spacing.is_some_and(|gap| !gap.is_finite() || !(0.0..=1584.0).contains(&gap))
+    {
+        return Err(DrawingError::invalid("`columns` is 1 to 16 and `columnSpacing` 0 to 1584 pt"));
+    }
     for r in body.paragraphs.iter().flat_map(|p| &p.runs) {
+        if r.baseline.is_some_and(|b| !b.is_finite() || !(-1.0..=1.0).contains(&b)) || r.spacing.is_some_and(|x| !x.is_finite() || x.abs() > 1584.0) {
+            return Err(DrawingError::invalid("a run's `baseline` is -1 to 1 and its `spacing` within ±1584 pt"));
+        }
+        if r.highlight.as_ref().is_some_and(|c| !model::colour_is_valid(c)) {
+            return Err(DrawingError::invalid("run highlight"));
+        }
         if r.font_size.is_some_and(|s| !(1.0..=4000.0).contains(&s)) {
             return Err(DrawingError::invalid("`fontSize` is 1 to 4000 pt"));
         }
@@ -838,8 +941,8 @@ fn insert(p: &Value) -> Result<DrawingObject> {
         o.stroke = Some(stroke(v)?);
     }
     if let Some(e) = p.get("effects") {
-        let Format { shadow, glow, .. } = effects(e)?;
-        let e = model::Effects { shadow: shadow.flatten(), glow: glow.flatten() };
+        let Format { shadow, glow, soft_edge, reflection, .. } = effects(e)?;
+        let e = model::Effects { shadow: shadow.flatten(), glow: glow.flatten(), soft_edge: soft_edge.flatten(), reflection: reflection.flatten() };
         o.effects = (!e.is_empty()).then_some(e);
     }
     no_paragraphs("drawing.insert", p)?;

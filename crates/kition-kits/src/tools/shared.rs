@@ -51,6 +51,7 @@ const EXAMPLES: &[(&str, &str)] = &[
         r##"{"cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "fills": [{"cell": {"row": 1, "column": 1}, "fill": {"color": {"rgb": "#DDF1E6"}}}]}"##,
     ),
     ("office.Chart.Series", r##"{"name": "East", "values": [10, 30], "color": {"rgb": "#1E3A8A"}}"##),
+    ("office.Reflection", r#"{"blur": 2, "endPosition": 0.5, "distance": 2}"#),
 ];
 
 /// The type a parameter of this name holds, as the KitDrawing set and the shared types name
@@ -65,6 +66,7 @@ fn named_type(name: &str) -> Option<&'static str> {
         "effects" => "office.Effects",
         "shadow" | "innerShadow" => "office.Shadow",
         "glow" => "office.Glow",
+        "reflection" => "office.Reflection",
         "text" => "office.TextBody",
         "paragraphs" => "office.Paragraph",
         "runs" => "office.Run",
@@ -82,7 +84,8 @@ fn named_type(name: &str) -> Option<&'static str> {
 /// The names of the value types a command's parameters are typed as (the canonical examples' and
 /// the parameter names' types), sorted: what a refusal of an unknown type name lists.
 pub(crate) fn value_type_names() -> Vec<&'static str> {
-    const PARAMETERS: [&str; 18] = [
+    const PARAMETERS: [&str; 19] = [
+        "reflection",
         "fill",
         "stroke",
         "color",
@@ -804,7 +807,7 @@ mod tests {
         for member in kition_office_core::model::RUN_MEMBERS {
             assert!(run.contains(&format!("{member}?:")) || run.contains(&format!("{member}:")), "{member}: {run}");
         }
-        assert!(!paragraph.contains("tabs") && !run.contains("strike"), "only what drawing.* takes: {paragraph} {run}");
+        assert!(!paragraph.contains("tabs") && !run.contains("kerningFrom"), "only what drawing.* takes: {paragraph} {run}");
         let kinds = compact(&BTreeSet::from(["office.Chart.Kind".to_owned()]), &none);
         assert!(kinds["office.Chart.Kind"]["is"].as_str().is_some_and(|line| line.contains("doughnut")), "{kinds:?}");
     }
@@ -830,6 +833,7 @@ mod tests {
             "office.Effects" => format(json!({ "effects": "{}" })),
             "office.Shadow" => format(json!({ "effects": { "shadow": "{}" } })),
             "office.Glow" => format(json!({ "effects": { "glow": "{}" } })),
+            "office.Reflection" => format(json!({ "effects": { "reflection": "{}" } })),
             "office.Frame" => ("drawing.transform", json!({ "ids": ["a"], "frame": "{}" })),
             "office.TextBody" => text(json!("{}")),
             "office.Paragraph" => text(json!({ "paragraphs": ["{}"] })),
@@ -851,6 +855,36 @@ mod tests {
             Value::Object(members) => Value::Object(members.iter().map(|(key, item)| (key.clone(), filled(item, example))).collect()),
             other => other.clone(),
         }
+    }
+
+    /// Every member of the drawing text and effects a kit's own `format.*` commands set is written
+    /// through `drawing.*` in its stored form, and described back as written.
+    #[test]
+    fn the_drawing_text_and_effects_members_are_taken_as_stored() {
+        let text = json!({ "id": "a", "text": {
+            "textDirection": "vertical", "columns": 2, "columnSpacing": 12.0,
+            "paragraphs": [{ "bullet": { "kind": "numbered", "scheme": "arabicPeriod" }, "runs": [{ "text": "x",
+                "strikethrough": "double", "baseline": 0.3, "highlight": { "rgb": "#FFFF00" }, "caps": "small", "spacing": 1.5 }] }]
+        } });
+        let op = kition_office_core::ops::DrawingOp::parse("drawing.text", &text).unwrap_or_else(|error| panic!("{}", error.message));
+        let kition_office_core::ops::DrawingOp::Text { body, .. } = op else { panic!("a text change") };
+        let described = serde_json::to_value(&body).unwrap_or_default();
+        for (at, want) in [
+            ("/textDirection", json!("vertical")),
+            ("/columns", json!(2)),
+            ("/paragraphs/0/runs/0/strikethrough", json!("double")),
+            ("/paragraphs/0/runs/0/baseline", json!(0.3)),
+            ("/paragraphs/0/runs/0/caps", json!("small")),
+            ("/paragraphs/0/bullet/kind", json!("numbered")),
+        ] {
+            assert_eq!(described.pointer(at), Some(&want), "{at} in {described}");
+        }
+        let effects = json!({ "ids": ["a"], "effects": { "softEdge": 4.0, "reflection": { "blur": 2.0, "endPosition": 0.5 } } });
+        assert!(kition_office_core::ops::DrawingOp::parse("drawing.format", &effects).is_ok());
+        let placed = json!({ "ids": ["a"], "placement": { "kind": "float" } });
+        assert!(kition_office_core::ops::DrawingOp::parse("drawing.format", &placed).is_ok(), "an object's placement changes");
+        let refused = json!({ "ids": ["a"], "effects": { "reflection": { "size": 2 } } });
+        assert!(kition_office_core::ops::DrawingOp::parse("drawing.format", &refused).is_err(), "a member a reflection does not take");
     }
 
     /// Every canonical example the commands tool shows under `types` is taken, as written, by the

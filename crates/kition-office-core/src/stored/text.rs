@@ -1676,6 +1676,11 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     italic: r.italic,
                     underline: r.underline,
                     fill: r.color.as_ref().map(|c| super::convert::stored_colour(c).map(Fill::Solid)).transpose()?,
+                    strikethrough: r.strikethrough,
+                    baseline: r.baseline,
+                    highlight: r.highlight.as_ref().map(super::convert::stored_colour).transpose()?,
+                    caps: r.caps,
+                    spacing: r.spacing,
                     ..Default::default()
                 };
                 runs.push(Run::with(&r.text, props));
@@ -1713,6 +1718,9 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
             wrap: Some(b.wrap),
             autofit: Some(b.autofit),
             warp: b.warp.clone(),
+            direction: b.text_direction,
+            columns: b.columns,
+            column_spacing: b.column_spacing,
             ..Default::default()
         })
     }
@@ -1722,8 +1730,9 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 /// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
 /// alignment is described as `top`; a paragraph gives its `align`, `alignLast`, `justifyBy`,
 /// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
-/// italic, underline, and its colour when its paint is one colour that is not
-/// the automatic one. The other members are left out.
+/// italic, underline, its colour when its paint is one colour that is not the automatic one,
+/// strikethrough, baseline, highlight, capitals and character spacing; the body its text direction
+/// and columns. The other members are left out.
 impl TryFrom<&TextBody> for crate::model::TextBody {
     type Error = ConvertError;
     fn try_from(b: &TextBody) -> Result<crate::model::TextBody, ConvertError> {
@@ -1744,6 +1753,11 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     italic: r.props.italic,
                     underline: r.props.underline,
                     color,
+                    strikethrough: r.props.strikethrough,
+                    baseline: r.props.baseline,
+                    highlight: r.props.highlight.as_ref().map(super::convert::described_colour).transpose()?,
+                    caps: r.props.caps,
+                    spacing: r.props.spacing,
                 });
             }
             paragraphs.push(model::Paragraph {
@@ -1772,6 +1786,9 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
             wrap: b.wrap.unwrap_or(true),
             autofit: b.autofit.unwrap_or_default(),
             warp: b.warp.clone(),
+            text_direction: b.direction.filter(|direction| *direction != TextDirection::Horizontal),
+            columns: b.columns.filter(|columns| *columns > 1),
+            column_spacing: b.column_spacing,
         })
     }
 }

@@ -67,11 +67,17 @@ pub struct Effects {
     pub shadow: Option<Shadow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glow: Option<Glow>,
+    /// Soft edges: the shape fades out over this many points inside its outline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soft_edge: Option<f64>,
+    /// A reflection below the shape, in the stored members (`office.Reflection`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<crate::stored::Reflection>,
 }
 
 impl Effects {
     pub fn is_empty(&self) -> bool {
-        self.shadow.is_none() && self.glow.is_none()
+        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none() && self.reflection.is_none()
     }
 }
 
@@ -545,6 +551,15 @@ pub struct TextBody {
     /// Art text's preset text warp (DR26); `None` for unbent text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warp: Option<Warp>,
+    /// Which way the text runs (`vertical`, `stacked`…, the stored words); `None`: horizontal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_direction: Option<crate::stored::TextDirection>,
+    /// The number of text columns, 1 to 16; `None`: one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+    /// The space between text columns, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column_spacing: Option<f64>,
 }
 
 fn insets<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f64; 4], D::Error> {
@@ -576,6 +591,9 @@ impl Default for TextBody {
             wrap: true,
             autofit: Autofit::None,
             warp: None,
+            text_direction: None,
+            columns: None,
+            column_spacing: None,
         }
     }
 }
@@ -658,7 +676,8 @@ pub const PARAGRAPH_MEMBERS: [&str; 12] = [
 
 /// The members a run of the drawing description takes ([`Run`]), in the order a listing names
 /// them.
-pub const RUN_MEMBERS: [&str; 7] = ["text", "fontFamily", "fontSize", "bold", "italic", "underline", "color"];
+pub const RUN_MEMBERS: [&str; 12] =
+    ["text", "fontFamily", "fontSize", "bold", "italic", "underline", "color", "strikethrough", "baseline", "highlight", "caps", "spacing"];
 
 /// A run (DR8). A member this description does not name is refused, not ignored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -680,6 +699,22 @@ pub struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default, deserialize_with = "lenient::option")]
     pub color: Option<Color>,
+    /// `none`, `single` or `double`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strikethrough: Option<crate::stored::Strikethrough>,
+    /// The baseline's shift as a fraction of the size (0.3: superscript, -0.25: subscript).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<f64>,
+    /// The highlight behind the characters, a colour object.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "lenient::option")]
+    pub highlight: Option<Color>,
+    /// `none`, `small` or `all` capitals.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caps: Option<crate::stored::Caps>,
+    /// Extra space between characters, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
 }
 
 /// A paragraph's alignment, its last line and its means: the stored types, so a description
@@ -881,6 +916,11 @@ mod tests {
                 italic: Some(true),
                 underline: Some(crate::stored::Underline::Single),
                 color: Some(Color::theme(SchemeSlot::Accent1)),
+                strikethrough: Some(crate::stored::Strikethrough::Double),
+                baseline: Some(0.3),
+                highlight: Some(Color::theme(SchemeSlot::Accent2)),
+                caps: Some(crate::stored::Caps::Small),
+                spacing: Some(1.5),
             }],
         };
         let value = serde_json::to_value(&paragraph).unwrap();

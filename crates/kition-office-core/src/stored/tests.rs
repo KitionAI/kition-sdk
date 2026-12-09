@@ -595,6 +595,12 @@ fn described_values_read_as_stored_values_unchanged() {
         model::Effects {
             shadow: Some(model::Shadow { color: accent.clone(), blur: 4.0, distance: 3.0, angle: 45.0 }),
             glow: Some(model::Glow { color: Color::rgb(Rgb(0xFF, 0xC0, 0)), size: 5.0 }),
+            ..Default::default()
+        },
+        model::Effects {
+            soft_edge: Some(4.0),
+            reflection: Some(crate::stored::Reflection { blur: 2.0, end_pos: 0.5, ..Default::default() }),
+            ..Default::default()
         },
     ] {
         described_reads_as_stored::<_, Effects>(&e);
@@ -711,6 +717,7 @@ fn every_colour_base_round_trips_through_a_drawing() {
         effects: Some(model::Effects {
             shadow: Some(model::Shadow { color: colours[1].clone(), blur: 4.0, distance: 3.0, angle: 45.0 }),
             glow: Some(model::Glow { color: colours[4].clone(), size: 5.0 }),
+            ..Default::default()
         }),
         text: Some(model::TextBody {
             paragraphs: vec![model::Paragraph {
@@ -828,6 +835,7 @@ fn model_effects_convert_both_ways() {
     let described = model::Effects {
         shadow: Some(model::Shadow { color: Color::rgb(Rgb(0, 0, 0)), blur: 4.0, distance: 3.0, angle: 45.0 }),
         glow: Some(model::Glow { color: Color::theme(SchemeSlot::Accent1), size: 5.0 }),
+        ..Default::default()
     };
     let stored = Effects::try_from(&described).unwrap();
     assert_eq!(
@@ -840,7 +848,8 @@ fn model_effects_convert_both_ways() {
     );
     assert_eq!(model::Effects::try_from(&stored).unwrap(), described);
     let inner = Effects { inner_shadow: Some(Shadow::new(Color::rgb(Rgb(0, 0, 0)))), soft_edge: Some(2.0), ..Default::default() };
-    assert!(model::Effects::try_from(&inner).unwrap().is_empty());
+    // An inner shadow is not described; soft edges are (`effects.softEdge`).
+    assert_eq!(model::Effects::try_from(&inner).unwrap(), model::Effects { soft_edge: Some(2.0), ..Default::default() });
 }
 
 #[test]

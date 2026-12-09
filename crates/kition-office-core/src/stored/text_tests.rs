@@ -483,6 +483,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
         wrap: false,
         autofit: model::Autofit::Shrink { font_scale: 0.75, line_spacing_reduction: 0.2 },
         warp: Some(Warp { preset: "textWave1".into(), adjust: BTreeMap::from([("adj1".to_string(), 12500.0)]) }),
+        ..Default::default()
     };
     described_reads_as_stored(&full);
     // A paragraph in full: indents, spacing, a bullet or a number, and its level.
@@ -539,6 +540,7 @@ fn t12_model_text_converts_both_ways() {
                 italic: Some(true),
                 underline: Some(Underline::Single),
                 color: Some(model::Color::theme(SchemeSlot::Accent2)),
+                ..Default::default()
             }],
             ..Default::default()
         }],
@@ -547,6 +549,7 @@ fn t12_model_text_converts_both_ways() {
         wrap: false,
         autofit: model::Autofit::Resize,
         warp: None,
+        ..Default::default()
     };
     let stored = TextBody::try_from(&described).unwrap();
     assert_eq!(stored.paragraphs[0].runs[0].props.fill, Some(Fill::Solid(Color::theme(SchemeSlot::Accent2))));
