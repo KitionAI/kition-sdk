@@ -294,7 +294,6 @@ fn rules_the_definitions_do_not_state() {
         (r##"{"rgb":"#000000","mods":[["hue",360.0]]}"##, "`hue` excludes 360: limits are inclusive"),
         (r#"{"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
         (r#"{"underline":false,"underlineStyle":"double"}"#, "`underlineStyle` goes with `\"underline\": true`"),
-        (r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#, "insets with every side set are an array"),
         (r#"{"paragraphs":[],"insets":{}}"#, "insets with no side set are left out"),
         (r#"{"paragraphs":[{"spaceBefore":{"atLeast":6},"runs":[]}]}"#, "a space before a paragraph is not `{atLeast}`"),
     ] {

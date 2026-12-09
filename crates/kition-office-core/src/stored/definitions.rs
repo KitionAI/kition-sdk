@@ -713,10 +713,7 @@ fn text(put: &mut impl FnMut(&str, Value)) {
             "members": {
                 "paragraphs": described(defaulting(array_of(typed("office.Paragraph")), json!([])), "The paragraphs; always written."),
                 "verticalAlign": described(optional(words(&names!(VerticalAlign))), "Where the text sits up and down in its box."),
-                "insets": described(optional(json!({ "oneOf": [
-                    { "tuple": [unit("pt"), unit("pt"), unit("pt"), unit("pt")] },
-                    object(json!({ "left": optional(unit("pt")), "top": optional(unit("pt")), "right": optional(unit("pt")), "bottom": optional(unit("pt")) }))
-                ] })), "The margins inside the box: `[l, t, r, b]`, or an object of the sides set."),
+                "insets": described(optional(typed("office.Sides")), "The margins inside the box; a side left out is inherited."),
                 "wrap": described(optional(boolean()), "Lines wrap at the box's width."),
                 "autofit": described(optional(typed("office.TextBody.Autofit")), "How the text and its box fit each other."),
                 "warp": described(optional(typed("office.TextBody.Warp")), "A preset text warp."),
@@ -1108,6 +1105,18 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
 }
 
 fn other(put: &mut impl FnMut(&str, Value)) {
+    put(
+        "office.Sides",
+        described(
+            object(json!({
+                "left": optional(unit("pt")),
+                "top": optional(unit("pt")),
+                "right": optional(unit("pt")),
+                "bottom": optional(unit("pt")),
+            })),
+            "Four sides by name (insets, margins, padding), in points; a side left out is inherited.",
+        ),
+    );
     // A table as a drawing object (`crate::table::TableSpec`): what `drawing.describe` answers and
     // `drawing.insert {kind: "table"}` takes.
     put(

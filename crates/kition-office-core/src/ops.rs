@@ -867,8 +867,11 @@ mod tests {
             text: Some(TextBody { warp: Some(model::Warp { preset: "textArchUp".into(), ..Default::default() }), ..TextBody::plain("Kept") }),
             ..Default::default()
         };
-        let op = DrawingOp::parse("drawing.text", &json!({ "id": 1, "text": { "verticalAlign": "center", "insets": [0, 0, 0, 0], "wrap": false } }))
-            .unwrap();
+        let op = DrawingOp::parse(
+            "drawing.text",
+            &json!({ "id": 1, "text": { "verticalAlign": "center", "insets": { "left": 0, "top": 0, "right": 0, "bottom": 0 }, "wrap": false } }),
+        )
+        .unwrap();
         op.apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.vertical_align, t.insets, t.wrap), ("Kept", model::VerticalAlign::Center, [0.0; 4], false));

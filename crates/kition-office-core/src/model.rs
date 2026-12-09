@@ -471,9 +471,9 @@ pub struct TextBody {
     pub paragraphs: Vec<Paragraph>,
     /// Where the text sits up and down in its box.
     pub vertical_align: VerticalAlign,
-    /// Left, top, right, bottom, points. Read also as one number for all four, or as
-    /// `{left, top, right, bottom}` (any missing side 0).
-    #[serde(deserialize_with = "insets")]
+    /// Left, top, right, bottom, points; written and read as `{left, top, right, bottom}`
+    /// (`office.Sides`), a side left out 0.
+    #[serde(deserialize_with = "insets", serialize_with = "insets_out")]
     pub insets: [f64; 4],
     pub wrap: bool,
     pub autofit: Autofit,
@@ -483,30 +483,14 @@ pub struct TextBody {
 }
 
 fn insets<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f64; 4], D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Insets {
-        Four([f64; 4]),
-        All(f64),
-        Sides {
-            #[serde(default)]
-            left: f64,
-            #[serde(default)]
-            top: f64,
-            #[serde(default)]
-            right: f64,
-            #[serde(default)]
-            bottom: f64,
-        },
+    match crate::sides::Sides::deserialize(d) {
+        Ok(sides) => Ok(sides.to_array().map(|side| side.unwrap_or(0.0))),
+        Err(_) => Err(serde::de::Error::custom("insets are {left, top, right, bottom} in points (each optional, 0 when left out)")),
     }
-    match Insets::deserialize(d) {
-        Ok(Insets::Four(four)) => Ok(four),
-        Ok(Insets::All(all)) => Ok([all; 4]),
-        Ok(Insets::Sides { left, top, right, bottom }) => Ok([left, top, right, bottom]),
-        Err(_) => {
-            Err(serde::de::Error::custom("insets are [left, top, right, bottom] in points, one number for all four, or {left, top, right, bottom}"))
-        }
-    }
+}
+
+fn insets_out<S: Serializer>(insets: &[f64; 4], s: S) -> Result<S::Ok, S::Error> {
+    crate::sides::Sides::from_array(insets.map(Some)).serialize(s)
 }
 
 /// A preset text warp (`a:prstTxWarp`, DR26): its name and adjust values by guide name.
@@ -763,8 +747,11 @@ mod tests {
     fn plain_words_and_other_inset_shapes_read() {
         let body: TextBody = serde_json::from_value(json!({"verticalAlign": "bottom", "insets": {"left": 10, "right": 10}})).unwrap();
         assert_eq!((body.vertical_align, body.insets), (VerticalAlign::Bottom, [10.0, 0.0, 10.0, 0.0]));
-        let body: TextBody = serde_json::from_value(json!({"verticalAlign": "center", "insets": 4})).unwrap();
-        assert_eq!((body.vertical_align, body.insets), (VerticalAlign::Center, [4.0; 4]));
+        // Four sides have one form, by name: no number for all four, no array.
+        for other in [json!(4), json!([4, 4, 4, 4])] {
+            assert!(serde_json::from_value::<TextBody>(json!({"verticalAlign": "center", "insets": other})).is_err(), "{other}");
+        }
+        assert_eq!(serde_json::to_value(&body).unwrap()["insets"], json!({"left": 10.0, "top": 0.0, "right": 10.0, "bottom": 0.0}));
         let p: Paragraph = serde_json::from_value(json!({"align": "left", "runs": []})).unwrap();
         assert_eq!(p.align, Some(Align::Left));
         assert_eq!(serde_json::to_value(Align::Left).unwrap(), json!("left"), "written in full");
@@ -799,7 +786,7 @@ mod tests {
           "geometry": { "preset": "ellipse", "adjust": {} },
           "fill": { "color": { "rgb": "#5645D4" } },
           "stroke": { "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] }, "width": 1.0 },
-          "text": { "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18.0, "bold": true }] }], "verticalAlign": "center", "insets": [7.2, 3.6, 7.2, 3.6] }
+          "text": { "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18.0, "bold": true }] }], "verticalAlign": "center", "insets": { "left": 7.2, "top": 3.6, "right": 7.2, "bottom": 3.6 } }
         });
         let o: DrawingObject = serde_json::from_value(v).unwrap();
         assert_eq!(o.fill, Some(Fill::Solid(Color::rgb(Rgb(0x56, 0x45, 0xD4)))));

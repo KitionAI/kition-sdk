@@ -4397,6 +4397,31 @@
         }
       }
     },
+    "office.Sides": {
+      "description": "Four sides by name (insets, margins, padding), in points; a side left out is inherited.",
+      "members": {
+        "bottom": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "left": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "right": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "top": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        }
+      }
+    },
     "office.Table": {
       "description": "A table as a drawing object (`kind: \"table\"`): its cells, sizes, style and options.",
       "members": {
@@ -4526,54 +4551,9 @@
           "optional": true
         },
         "insets": {
-          "description": "The margins inside the box: `[l, t, r, b]`, or an object of the sides set.",
-          "oneOf": [
-            {
-              "tuple": [
-                {
-                  "kind": "number",
-                  "unit": "pt"
-                },
-                {
-                  "kind": "number",
-                  "unit": "pt"
-                },
-                {
-                  "kind": "number",
-                  "unit": "pt"
-                },
-                {
-                  "kind": "number",
-                  "unit": "pt"
-                }
-              ]
-            },
-            {
-              "members": {
-                "bottom": {
-                  "kind": "number",
-                  "optional": true,
-                  "unit": "pt"
-                },
-                "left": {
-                  "kind": "number",
-                  "optional": true,
-                  "unit": "pt"
-                },
-                "right": {
-                  "kind": "number",
-                  "optional": true,
-                  "unit": "pt"
-                },
-                "top": {
-                  "kind": "number",
-                  "optional": true,
-                  "unit": "pt"
-                }
-              }
-            }
-          ],
-          "optional": true
+          "description": "The margins inside the box; a side left out is inherited.",
+          "optional": true,
+          "type": "office.Sides"
         },
         "listStyle": {
           "optional": true,

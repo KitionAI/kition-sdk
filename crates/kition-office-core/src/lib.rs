@@ -40,6 +40,7 @@ pub mod math;
 pub mod model;
 pub mod ops;
 pub mod preset;
+pub mod sides;
 pub mod smartart;
 pub mod stored;
 pub mod stroke;

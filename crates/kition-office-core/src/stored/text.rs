@@ -136,8 +136,8 @@ impl TextDirection {
 /// optional: one left out is inherited (from the placeholder, the master, the kit's default) and
 /// is described with its resolved value.
 ///
-/// Written as `KitDrawing` writes `text`: `paragraphs`, `verticalAlign`, `insets` (`[left, top, right,
-/// bottom]`, or `{"left": …}` with only the sides that are set), `wrap`, `autofit`
+/// Written as `KitDrawing` writes `text`: `paragraphs`, `verticalAlign`, `insets` (`office.Sides`,
+/// `{left?, top?, right?, bottom?}` with the sides that are set), `wrap`, `autofit`
 /// (`{"kind": "none" | "shrink" | "resize"}`, a shrink with its `fontScale` and
 /// `lineSpacingReduction`) and `warp`, then the other members. A member it does not name is
 /// refused.
@@ -174,27 +174,6 @@ pub struct TextBody {
     pub raw_text3d: Option<String>,
 }
 
-/// The insets as written: all four as an array, some as an object of those set.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-enum InsetsRepr {
-    Four([f64; 4]),
-    Sides(Sides),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Sides {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    left: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    top: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    right: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    bottom: Option<f64>,
-}
-
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct BodyRepr {
@@ -202,7 +181,7 @@ struct BodyRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     vertical_align: Option<VerticalAlign>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    insets: Option<InsetsRepr>,
+    insets: Option<crate::sides::Sides>,
     #[serde(skip_serializing_if = "Option::is_none")]
     wrap: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,11 +214,7 @@ struct BodyRepr {
 
 impl From<TextBody> for BodyRepr {
     fn from(b: TextBody) -> BodyRepr {
-        let insets = match b.insets {
-            [None, None, None, None] => None,
-            [Some(l), Some(t), Some(r), Some(bo)] => Some(InsetsRepr::Four([l, t, r, bo])),
-            [left, top, right, bottom] => Some(InsetsRepr::Sides(Sides { left, top, right, bottom })),
-        };
+        let insets = Some(crate::sides::Sides::from_array(b.insets)).filter(|sides| !sides.is_empty());
         BodyRepr {
             paragraphs: b.paragraphs,
             vertical_align: b.vertical_align,
@@ -267,14 +242,8 @@ impl TryFrom<BodyRepr> for TextBody {
     fn try_from(r: BodyRepr) -> Result<TextBody, String> {
         let insets = match r.insets {
             None => [None; 4],
-            Some(InsetsRepr::Four([l, t, rr, b])) => [Some(l), Some(t), Some(rr), Some(b)],
-            Some(InsetsRepr::Sides(s)) => {
-                let sides = [s.left, s.top, s.right, s.bottom];
-                if sides.iter().all(Option::is_some) || sides.iter().all(Option::is_none) {
-                    return Err("`insets` with every side set is an array [left, top, right, bottom]; with none it is left out".into());
-                }
-                sides
-            }
+            Some(sides) if sides.is_empty() => return Err("`insets` with no side set is left out".into()),
+            Some(sides) => sides.to_array(),
         };
         Ok(TextBody {
             paragraphs: r.paragraphs,

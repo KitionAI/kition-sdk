@@ -53,7 +53,7 @@ version that standardizes it.
   "text": {
     "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18, "bold": true }] }],
     "verticalAlign": "center",
-    "insets": [7.2, 3.6, 7.2, 3.6]
+    "insets": { "left": 7.2, "top": 3.6, "right": 7.2, "bottom": 3.6 }
   }
 }
 ```
@@ -107,7 +107,7 @@ version that standardizes it.
 - **DR8** `text` lists paragraphs of runs with their properties
   (`fontFamily`, `fontSize` in points, `bold`, `italic`, `underline`,
   `color`) and the body's `verticalAlign` (`top`, `center`, `bottom`),
-  `insets` (left, top, right, bottom, points), `wrap`, and `autofit`, a value
+  `insets` (`office.Sides`: `{left, top, right, bottom}`, points), `wrap`, and `autofit`, a value
   told apart by `kind`: `{ "kind": "none" }`, `{ "kind": "resize" }` (the box
   takes the text's size), or `{ "kind": "shrink", "fontScale"?,
   "lineSpacingReduction"? }` (the text shrinks to the box; the font size scale,
@@ -452,9 +452,9 @@ Pattern presets and numbering styles are plain words too (`darkDownwardDiagonal`
   `dataLabels` and `gridlines` and a series' `name` and `values` are written
   when empty or `false`, as `drawing.describe` writes them.
 - A run's underline is `underline` (`true` or `false`, DR8) and, for a line
-  other than a single one, `underlineStyle`. A text body's `insets` with only
-  some sides set are an object of those sides (`{"left": 7.2}`), the form
-  `drawing.text` also takes; all four are the array.
+  other than a single one, `underlineStyle`. A text body's `insets` are an
+  object of the sides set (`{"left": 7.2}`, `office.Sides`), stored, taken and
+  described alike; four sides are never an array.
 - A series' inline numbers (`values`, `xValues`, `sizes`, custom error
   amounts) hold `null` for a missing point (DR15): the one place a stored
   value holds `null`.
@@ -836,7 +836,7 @@ story in the document's own paragraphs and uses the frame members only.
 | --- | --- | --- | --- | --- |
 | `paragraphs` | array of Paragraph | | `[]`, always written | The paragraphs. |
 | `verticalAlign` | `top`, `center`, `bottom`, `justified`, `distributed` | | inherited | Where the text sits up and down. |
-| `insets` | `[l, t, r, b]`, or an object of the sides set (`left`, `top`, `right`, `bottom`) | points | inherited | The margins inside the box. |
+| `insets` | `office.Sides`: an object of the sides set (`left`, `top`, `right`, `bottom`) | points | inherited | The margins inside the box. |
 | `wrap` | boolean | | inherited | Lines wrap at the box's width. |
 | `autofit` | Autofit (below) | | inherited | How the text and its box fit each other. |
 | `warp` | `{preset, adjust}` | `adjust`: guide values | none | A preset text warp (DR26). |

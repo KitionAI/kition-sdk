@@ -36,11 +36,12 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("office.Glow", r##"{"color": {"rgb": "#FFD700"}, "size": 8}"##),
     (
         "office.TextBody",
-        r##"{"verticalAlign": "center", "insets": [12, 12, 12, 12], "paragraphs": [{"align": "left", "runs": [{"text": "ARR", "fontSize": 15, "bold": true, "color": {"rgb": "#6B6B6B"}}]}]}"##,
+        r##"{"verticalAlign": "center", "insets": {"left": 12, "top": 12, "right": 12, "bottom": 12}, "paragraphs": [{"align": "left", "runs": [{"text": "ARR", "fontSize": 15, "bold": true, "color": {"rgb": "#6B6B6B"}}]}]}"##,
     ),
     ("office.Paragraph", r##"{"align": "center", "runs": [{"text": "Hello", "color": {"rgb": "#1E3A8A"}}]}"##),
     ("office.Paragraph.Run", r##"{"text": "Hello", "fontSize": 18, "bold": true, "color": {"rgb": "#1E3A8A"}}"##),
     ("office.TextBody.Autofit", r#"{"kind": "shrink"}"#),
+    ("office.Sides", r#"{"left": 7.2, "top": 3.6, "right": 7.2, "bottom": 3.6}"#),
     (
         "office.Chart",
         r#"{"kind": "column", "title": "Sales", "categories": ["Q1", "Q2"], "series": [{"name": "East", "values": [10, 30], "color": {"theme": "accent1"}}], "legend": "bottom"}"#,
@@ -68,6 +69,7 @@ fn named_type(name: &str) -> Option<&'static str> {
         "paragraphs" => "office.Paragraph",
         "runs" => "office.Paragraph.Run",
         "autofit" => "office.TextBody.Autofit",
+        "insets" | "margins" | "padding" => "office.Sides",
         "chart" => "office.Chart",
         "table" => "office.Table",
         "gradient" => "office.Gradient",

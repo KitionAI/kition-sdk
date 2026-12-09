@@ -113,10 +113,10 @@ with the KDM's own (`kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`, `kdm.Link`
 --shared-types` renders as the [shared types page](shared-types.md). The types' serde stays the
 authority: the tests check every exact JSON example of the stored types against its definition
 (`stored::definition_tests`), and every value a type refuses against its definition where the
-language can state the rule. Five refusals it cannot state are listed in
+language can state the rule. The refusals it cannot state are listed in
 `rules_the_definitions_do_not_state`: `underlineStyle` without `"underline": true` (two cases), a
-text body's `insets` object with all four sides or with none, and a `hue` transform of exactly
-360.
+text body's `insets` object with no side set, a space before a paragraph as `{atLeast}`, and a
+`hue` transform of exactly 360.
 
 ### 1.4 What stays the kit's own
 

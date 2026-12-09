@@ -930,6 +930,35 @@ A shape's references into its theme (section 10.5.3).
 | `color` | [`kdm.Color`](#kdmcolor) |  | required | The colour the entry is painted in (its slot `placeholder`). |
 | `idx` | integer (≥ 0, ≤ 4294967295) |  | required | The style matrix entry: 0 for none, 1 to 3, or 1001 to 1003 for background fills. |
 
+## office.Sides
+
+Four sides by name (insets, margins, padding), in points; a side left out is inherited.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `bottom` | number | points |  |  |
+| `left` | number | points |  |  |
+| `right` | number | points |  |  |
+| `top` | number | points |  |  |
+
+## office.Table
+
+A table as a drawing object (`kind: "table"`): its cells, sizes, style and options.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `bandedColumns` | boolean |  | `false` | Columns alternate in shade. |
+| `bandedRows` | boolean |  | `true` | Rows alternate in shade. |
+| `cells` | array of array of string |  | required | The cells' texts, one list per row; every row has as many. |
+| `fills` | array of object: `cell`, `fill` |  |  | Cells' own fills. |
+| `firstColumn` | boolean |  | `false` | The first column is emphasized. |
+| `headerRow` | boolean |  | `true` | The first row is styled as a header. |
+| `heights` | array of number |  |  | One height per row; left out on insert: the frame's height shared out. |
+| `lastColumn` | boolean |  | `false` | The last column is emphasized. |
+| `style` | string |  |  | The table style's name; left out: the kit's default. |
+| `totalRow` | boolean |  | `false` | The last row is styled as a total. |
+| `widths` | array of number |  |  | One width per column; left out on insert: the frame's width shared out. |
+
 ## office.TextBody
 
 The text of a shape or a text box (section 10.8). Every frame member is optional: one left out is inherited.
@@ -942,7 +971,7 @@ The text of a shape or a text box (section 10.8). Every frame member is optional
 | `compatLineSpacing` | boolean |  |  |  |
 | `direction` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRtl`, `eastAsianVertical`, `mongolianVertical` |  |  |  |
 | `horizontalCenter` | boolean |  |  | The text block is centred left to right in the box. |
-| `insets` | [number, number, number, number], or object: `bottom`, `left`, `right`, `top` |  |  | The margins inside the box: `[l, t, r, b]`, or an object of the sides set. |
+| `insets` | [`office.Sides`](#officesides) |  |  | The margins inside the box; a side left out is inherited. |
 | `listStyle` | [`office.TextBody.ListStyle`](#officetextbodyliststyle) |  |  |  |
 | `paragraphs` | array of [`office.Paragraph`](#officeparagraph) |  | `[]` | The paragraphs; always written. |
 | `rawScene3d` | string |  |  | 3-D text as read (`a:scene3d`), written back unchanged. |

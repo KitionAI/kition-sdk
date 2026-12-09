@@ -412,6 +412,7 @@ pub const SHARED_TYPES: &[&str] = &[
     "office.RunProps",
     "office.Shadow",
     "office.ShapeStyle",
+    "office.Sides",
     "office.Table",
     "office.TextBody",
     "office.Theme",

@@ -133,7 +133,7 @@ fn t12_text_bodies() {
             autofit: Some(Autofit::SHRINK),
             ..Default::default()
         },
-        r#"{"paragraphs":[],"verticalAlign":"top","insets":[7.2,3.6,7.2,3.6],"wrap":true,"autofit":{"kind":"shrink"}}"#,
+        r#"{"paragraphs":[],"verticalAlign":"top","insets":{"left":7.2,"top":3.6,"right":7.2,"bottom":3.6},"wrap":true,"autofit":{"kind":"shrink"}}"#,
     );
     let mut list_style = ListStyle::default();
     list_style.set(
@@ -315,7 +315,7 @@ fn t12_malformed_text_is_refused() {
         r#"{"paragraphs":[],"autofit":{"kind":"shrink","fontScale":1.5}}"#,
         r#"{"paragraphs":[],"autofit":{"kind":"shrink","lineSpacingReduction":-0.1}}"#,
         r#"{"paragraphs":[],"autofit":{"kind":"shrink","lineReduction":0.1}}"#,
-        r#"{"paragraphs":[],"insets":{"left":1,"top":2,"right":3,"bottom":4}}"#,
+        r#"{"paragraphs":[],"insets":[1,2,3,4]}"#,
         r#"{"paragraphs":[],"insets":{}}"#,
         r#"{"paragraphs":[],"insets":{"inside":2}}"#,
         r#"{"paragraphs":[],"verticalAlign":"ctr"}"#,
@@ -471,7 +471,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
         "text": {
             "paragraphs": [{ "align": "center", "runs": [{ "text": "Q3", "fontSize": 18, "bold": true }] }],
             "verticalAlign": "center",
-            "insets": [7.2, 3.6, 7.2, 3.6]
+            "insets": { "left": 7.2, "top": 3.6, "right": 7.2, "bottom": 3.6 }
         }
     }))
     .unwrap();
