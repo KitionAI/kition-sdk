@@ -129,7 +129,26 @@ fn cache_of(src: &Element) -> Option<&Element> {
 }
 
 fn color_of(sppr: Option<&Element>) -> Option<Color> {
-    let fill = sppr?.child("solidFill").or_else(|| sppr?.path("ln/solidFill"))?;
+    fill_color(sppr?.child("solidFill").or_else(|| sppr?.path("ln/solidFill"))?)
+}
+
+/// The colour of a series drawn as a line: its line's (`a:ln/a:solidFill`), else its fill's.
+fn line_color_of(sppr: Option<&Element>) -> Option<Color> {
+    fill_color(sppr?.path("ln/solidFill").or_else(|| sppr?.child("solidFill"))?)
+}
+
+/// Whether the series of chart-type element `t` are drawn as lines: a line chart's, a scatter
+/// chart's and a radar chart's that is not filled. Their colour is the line's.
+fn draws_line(t: &Element) -> bool {
+    match t.local() {
+        "lineChart" | "line3DChart" | "scatterChart" => true,
+        "radarChart" => t.val("radarStyle") != Some("filled"),
+        _ => false,
+    }
+}
+
+/// The colour of an `a:solidFill`.
+fn fill_color(fill: &Element) -> Option<Color> {
     if let Some(c) = fill.child("srgbClr") {
         return Rgb::parse(c.attr("val")?).map(Color::rgb);
     }
@@ -238,6 +257,7 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
         // A plot of another type or grouping than the first's is the series' own.
         let separate = ti > 0 && (own != kind || own_grouping != spec.grouping);
         let secondary = ti > 0 && !primary.is_empty() && axes_of(t) != primary;
+        let line = draws_line(t);
         for ser in t.elements().filter(|e| e.local() == "ser").take(MAX_SERIES) {
             let scatter = matches!(own, ChartKind::Scatter);
             let cat = ser.child(if scatter { "xVal" } else { "cat" }).and_then(cache_of);
@@ -258,7 +278,12 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
             spec.series.push(SeriesSpec {
                 name: name.unwrap_or_else(|| format!("Series {}", spec.series.len() + 1)),
                 values,
-                color: color_of(ser.child("spPr")),
+                // A series drawn as a line: its line's colour, else its markers' (a hidden line).
+                color: if line {
+                    line_color_of(ser.child("spPr")).or_else(|| color_of(ser.path("marker/spPr")))
+                } else {
+                    color_of(ser.child("spPr"))
+                },
                 kind: separate.then_some(own.clone()),
                 grouping: (separate && !own_grouping.is_clustered()).then_some(own_grouping),
                 line_width: ser
@@ -565,6 +590,39 @@ fn with_line_width(mut sppr: Element, width: Option<f64>) -> Element {
     sppr
 }
 
+fn solid_fill(c: &Color) -> Element {
+    Element::new("a:solidFill").with_child(color_el(c))
+}
+
+/// `sppr` with its line (`a:ln`) painted `color`, its width and the rest of the pen kept. A
+/// series drawn as a line has its colour there: a shape fill is not what a line is drawn with.
+fn with_line_color(mut sppr: Element, color: &Color) -> Element {
+    let mut ln = sppr.child("ln").cloned().unwrap_or_else(|| Element::new("a:ln"));
+    for fill in ["noFill", "solidFill", "gradFill", "pattFill"] {
+        ln.remove_children(fill);
+    }
+    // A line's fill comes first, before its dash, join and ends.
+    ln.children.insert(0, Node::Element(solid_fill(color)));
+    sppr.put(ln, &["xfrm", "custGeom", "prstGeom", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
+    sppr
+}
+
+/// `marker` with its fill and outline `color`, so the points match the line; a marker that is
+/// not drawn (`none`) is left as it is.
+fn colored_marker(mut marker: Element, color: &Color) -> Element {
+    if marker.path("symbol").and_then(|m| m.attr("val")) == Some("none") {
+        return marker;
+    }
+    let mut sppr = marker.child("spPr").cloned().unwrap_or_else(|| Element::new("c:spPr"));
+    for fill in ["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"] {
+        sppr.remove_children(fill);
+    }
+    sppr.children.insert(0, Node::Element(solid_fill(color)));
+    let sppr = with_line_color(sppr, color);
+    marker.put(sppr, &["symbol", "size"]);
+    marker
+}
+
 /// A series' first trendline, as the description has it (`None` for none, or a type it does
 /// not know).
 fn trendline_of(ser: &Element) -> Option<Trendline> {
@@ -682,8 +740,11 @@ fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Op
     let scatter = *kind == ChartKind::Scatter;
     let mut e = Element::new("c:ser").with_child(val("c:idx", &i.to_string())).with_child(val("c:order", &i.to_string()));
     e = e.with_child(Element::new("c:tx").with_child(Element::new("c:v").with_text(&s.name)));
+    // A series drawn as a line has its colour on the line (and its markers), the others as fill.
+    let line = has_markers(kind);
     let sppr = match (&s.color, kept.and_then(|k| k.child("spPr"))) {
-        (Some(c), _) => Some(Element::new("c:spPr").with_child(Element::new("a:solidFill").with_child(color_el(c)))),
+        (Some(c), _) if line => Some(with_line_color(Element::new("c:spPr"), c)),
+        (Some(c), _) => Some(Element::new("c:spPr").with_child(solid_fill(c))),
         (None, Some(k)) => Some(k.clone()),
         (None, None) => None,
     };
@@ -695,15 +756,20 @@ fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Op
     if let Some(sppr) = sppr {
         e = e.with_child(sppr);
     }
-    if has_markers(kind) {
-        match (&s.marker, kept.and_then(|k| k.child("marker"))) {
-            (Some(m), _) => e = e.with_child(marker_el(m)),
+    if line {
+        let marker = match (&s.marker, kept.and_then(|k| k.child("marker"))) {
+            (Some(m), _) => Some(marker_el(m)),
             // A line chart without markers says so on each series.
-            (None, _) if *kind == ChartKind::Line => e = e.with_child(marker_el("none")),
-            (None, Some(k)) if *kind != ChartKind::LineMarkers || k.path("symbol").and_then(|m| m.attr("val")) != Some("none") => {
-                e = e.with_child(k.clone())
-            }
-            _ => {}
+            (None, _) if *kind == ChartKind::Line => Some(marker_el("none")),
+            (None, Some(k)) if *kind != ChartKind::LineMarkers || k.path("symbol").and_then(|m| m.attr("val")) != Some("none") => Some(k.clone()),
+            // Automatic markers in the series' colour: the marker's look without a symbol.
+            _ => s.color.as_ref().map(|_| Element::new("c:marker")),
+        };
+        if let Some(marker) = marker {
+            e = e.with_child(match &s.color {
+                Some(c) => colored_marker(marker, c),
+                None => marker,
+            });
         }
     }
     for p in &s.points {
@@ -1173,6 +1239,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
             if let Node::Element(t) = n
                 && TYPES.contains(&t.local())
             {
+                let line = draws_line(t);
                 for ser in t.elements_mut().filter(|e| e.local() == "ser") {
                     let i = rank.get(k).copied().unwrap_or(k);
                     k += 1;
@@ -1184,9 +1251,18 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                         sppr.remove_children("solidFill");
                         sppr.remove_children("gradFill");
                         sppr.remove_children("pattFill");
-                        sppr.remove_children("noFill");
-                        sppr.children.insert(0, Node::Element(Element::new("a:solidFill").with_child(color_el(c))));
-                        ser.put(sppr, &["idx", "order", "tx"]);
+                        if line {
+                            // A line's colour is its line's and its markers', not a shape fill; a
+                            // hidden line (markers only) stays hidden.
+                            let sppr = if sppr.path("ln/noFill").is_some() { sppr } else { with_line_color(sppr, c) };
+                            ser.put(sppr, &["idx", "order", "tx"]);
+                            let marker = ser.child("marker").cloned().unwrap_or_else(|| Element::new("c:marker"));
+                            ser.put(colored_marker(marker, c), &BEFORE_MARKER);
+                        } else {
+                            sppr.remove_children("noFill");
+                            sppr.children.insert(0, Node::Element(solid_fill(c)));
+                            ser.put(sppr, &["idx", "order", "tx"]);
+                        }
                     }
                 }
             }
@@ -1221,6 +1297,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
             {
                 let own = kind_of(t);
                 let markers = has_markers(&own);
+                let line = draws_line(t);
                 // On a line chart without markers, a series' default is none.
                 let bare = own == ChartKind::Line;
                 for ser in t.elements_mut().filter(|e| e.local() == "ser") {
@@ -1244,6 +1321,11 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                                 None => {
                                     ser.remove_children("marker");
                                 }
+                            }
+                            // A marker drawn anew takes the series' colour, as its line has.
+                            if line && let Some(c) = &s.color {
+                                let marker = ser.child("marker").cloned().unwrap_or_else(|| Element::new("c:marker"));
+                                ser.put(colored_marker(marker, c), &BEFORE_MARKER);
                             }
                         }
                         if s.smooth != b.smooth && markers {
@@ -1806,5 +1888,87 @@ mod tests {
         let one = patch(&patched, &flat).unwrap();
         assert_eq!(one.matches("<c:valAx>").count(), 1, "{one}");
         assert!(!read(&one).unwrap().series[1].secondary);
+    }
+
+    /// The series of a part, in order.
+    fn sers(part: &str) -> Vec<Element> {
+        let doc = xml::parse(part).unwrap();
+        let mut out = Vec::new();
+        doc.root.descendants("ser", &mut out);
+        out.into_iter().cloned().collect()
+    }
+
+    fn rgb_at<'a>(e: &'a Element, path: &str) -> Option<&'a str> {
+        e.path(path).and_then(|c| c.attr("val"))
+    }
+
+    #[test]
+    fn a_line_series_colour_is_its_line_and_its_markers_and_reads_back() {
+        let teal = Color::rgb(Rgb(0x00, 0x7B, 0x72));
+        let mut spec = ChartSpec::sample(ChartKind::Line);
+        spec.series[1].color = Some(teal.clone());
+        spec.series[1].line_width = Some(4.0);
+        spec.series[1].marker = Some("circle".into());
+        let part = write(&spec);
+        // The line holds its width and its colour; no shape fill carries the colour.
+        assert!(part.contains(r#"<c:spPr><a:ln w="50800"><a:solidFill><a:srgbClr val="007B72"/></a:solidFill></a:ln></c:spPr>"#), "{part}");
+        let ser = &sers(&part)[1];
+        assert!(ser.path("spPr/solidFill").is_none(), "{part}");
+        // The markers are the line's colour, filled and outlined.
+        assert_eq!(rgb_at(ser, "marker/symbol"), Some("circle"));
+        assert_eq!((rgb_at(ser, "marker/spPr/solidFill/srgbClr"), rgb_at(ser, "marker/spPr/ln/solidFill/srgbClr")), (Some("007B72"), Some("007B72")));
+        // Read back: the same colour and width, and the whole description.
+        let back = read(&part).unwrap();
+        assert_eq!((back.series[1].color.clone(), back.series[1].line_width), (Some(teal.clone()), Some(4.0)));
+        assert_eq!(back, spec);
+
+        // A colour given to a line chart's series by a patch goes to the line as well.
+        let plain = write(&ChartSpec::sample(ChartKind::Line));
+        let mut coloured = read(&plain).unwrap();
+        coloured.series[0].color = Some(teal.clone());
+        let patched = patch(&plain, &coloured).unwrap();
+        let ser = &sers(&patched)[0];
+        assert_eq!(rgb_at(ser, "spPr/ln/solidFill/srgbClr"), Some("007B72"), "{patched}");
+        assert!(ser.path("spPr/solidFill").is_none(), "{patched}");
+        assert_eq!(read(&patched).unwrap(), coloured);
+        // A marker given later takes the colour too.
+        let mut marked = coloured.clone();
+        marked.series[0].marker = Some("square".into());
+        let remarked = patch(&patched, &marked).unwrap();
+        assert_eq!(rgb_at(&sers(&remarked)[0], "marker/spPr/solidFill/srgbClr"), Some("007B72"), "{remarked}");
+        assert_eq!(read(&remarked).unwrap(), marked);
+
+        // A line series of a combination chart has its colour on its line.
+        let mut combo = ChartSpec::sample(ChartKind::Column);
+        combo.series[1].kind = Some(ChartKind::Line);
+        combo.series[1].color = Some(teal.clone());
+        let part = write(&combo);
+        let ser = &sers(&part)[1];
+        assert_eq!(rgb_at(ser, "spPr/ln/solidFill/srgbClr"), Some("007B72"), "{part}");
+        assert!(ser.path("spPr/solidFill").is_none(), "{part}");
+        assert_eq!(read(&part).unwrap().series[1].color, Some(teal));
+    }
+
+    #[test]
+    fn a_line_colour_from_another_producer_reads_as_the_series_colour() {
+        let part = write(&ChartSpec::sample(ChartKind::Line)).replacen(
+            "<c:v>Series 1</c:v></c:tx>",
+            r#"<c:v>Series 1</c:v></c:tx><c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:schemeClr val="accent2"/></a:solidFill><a:round/></a:ln></c:spPr>"#,
+            1,
+        );
+        assert!(part.contains("accent2"), "{part}");
+        let back = read(&part).unwrap();
+        assert_eq!((back.series[0].color.clone(), back.series[0].line_width), (Some(Color::theme(SchemeSlot::Accent2)), Some(2.25)));
+    }
+
+    #[test]
+    fn a_column_series_colour_stays_its_fill() {
+        let mut spec = ChartSpec::sample(ChartKind::Column);
+        spec.series[0].color = Some(Color::rgb(Rgb(0x00, 0x7B, 0x72)));
+        let part = write(&spec);
+        assert!(part.contains(r#"<c:spPr><a:solidFill><a:srgbClr val="007B72"/></a:solidFill></c:spPr>"#), "{part}");
+        let ser = &sers(&part)[0];
+        assert!(ser.path("spPr/ln").is_none() && ser.child("marker").is_none(), "{part}");
+        assert_eq!(read(&part).unwrap(), spec);
     }
 }

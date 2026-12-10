@@ -140,6 +140,8 @@ pub struct SeriesSpec {
     pub name: String,
     /// One value per category (`null`: a gap).
     pub values: Vec<Option<f64>>,
+    /// The colour of what it draws: a series drawn as a line (a line, scatter or radar series,
+    /// or a line series of a combination) its line's and its markers', the others their fill's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
     /// Its own type in a combination chart.
