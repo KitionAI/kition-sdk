@@ -253,8 +253,8 @@ impl EndDrag {
     pub fn release(&self) -> Value {
         let end = if self.end == 0 { "start" } else { "end" };
         match &self.snap {
-            Some(e) => serde_json::json!({ "id": self.id, "end": end, "to": e.id, "site": e.site }),
-            None => serde_json::json!({ "id": self.id, "end": end, "point": [self.at.x, self.at.y] }),
+            Some(e) => serde_json::json!({ "ids": [self.id], "end": end, "to": e.id, "site": e.site }),
+            None => serde_json::json!({ "ids": [self.id], "end": end, "point": [self.at.x, self.at.y] }),
         }
     }
 }
@@ -387,28 +387,34 @@ mod tests {
         let (f, snap) = drag.drag(Point::new(352.0, 203.0), 8.0);
         assert_eq!(snap, Some(End { id: "b".into(), site: top.0 }));
         assert_eq!(line_ends(&f), (Point::new(100.0, 25.0), top.1));
-        assert_eq!(drag.release(), json!({ "id": "c", "end": "end", "to": "b", "site": top.0 }));
+        assert_eq!(drag.release(), json!({ "ids": ["c"], "end": "end", "to": "b", "site": top.0 }));
         // Far from any site: free, where the pointer is.
         let (f, snap) = drag.drag(Point::new(500.0, 500.0), 8.0);
         assert_eq!((snap, line_ends(&f).1), (None, Point::new(500.0, 500.0)));
-        assert_eq!(drag.release(), json!({ "id": "c", "end": "end", "point": [500.0, 500.0] }));
+        assert_eq!(drag.release(), json!({ "ids": ["c"], "end": "end", "point": [500.0, 500.0] }));
         // The release applied: glued, then freed and moved.
         let mut o = c.clone();
-        crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "id": "c", "end": "start", "to": "a", "site": 1 }))
+        crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "ids": ["c"], "end": "start", "to": "a", "site": 1 }))
             .unwrap()
             .apply(&mut o)
             .unwrap();
         assert_eq!(o.connection.as_ref().unwrap().start, Some(End { id: "a".into(), site: 1 }));
-        crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "id": "c", "end": "start", "point": [10, 10] })).unwrap().apply(&mut o).unwrap();
+        crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "ids": ["c"], "end": "start", "point": [10, 10] }))
+            .unwrap()
+            .apply(&mut o)
+            .unwrap();
         assert_eq!((o.connection.clone(), line_ends(&o.frame).0), (None, Point::new(10.0, 10.0)));
         // Not a connector, gluing to itself, or an end without a site: refused.
         let mut r = a.clone();
         assert!(
-            crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "id": "a", "end": "end", "point": [1, 1] })).unwrap().apply(&mut r).is_err()
+            crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "ids": ["a"], "end": "end", "point": [1, 1] }))
+                .unwrap()
+                .apply(&mut r)
+                .is_err()
         );
-        assert!(crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "id": "c", "end": "end", "to": "c", "site": 0 })).is_err());
-        assert!(crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "id": "c", "end": "end", "to": "a" })).is_err());
-        assert!(crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "id": "c", "end": "middle" })).is_err());
+        assert!(crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "ids": ["c"], "end": "end", "to": "c", "site": 0 })).is_err());
+        assert!(crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "ids": ["c"], "end": "end", "to": "a" })).is_err());
+        assert!(crate::ops::DrawingOp::parse("drawing.reconnect", &json!({ "ids": ["c"], "end": "middle" })).is_err());
     }
 
     #[test]

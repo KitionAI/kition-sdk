@@ -914,7 +914,7 @@ mod tests {
             }
             ("drawing.format", params)
         };
-        let text = |body: Value| ("drawing.text", json!({ "id": "a", "text": body }));
+        let text = |body: Value| ("drawing.text", json!({ "ids": ["a"], "text": body }));
         let chart = |chart: Value| ("drawing.insert", json!({ "kind": "chart", "frame": frame, "chart": chart }));
         Some(match name {
             "kdm.Color" => format(json!({ "fill": { "color": "{}" } })),
@@ -952,7 +952,7 @@ mod tests {
     /// through `drawing.*` in its stored form, and described back as written.
     #[test]
     fn the_drawing_text_and_effects_members_are_taken_as_stored() {
-        let text = json!({ "id": "a", "text": {
+        let text = json!({ "ids": ["a"], "text": {
             "textDirection": "vertical", "columns": 2, "columnSpacing": 12.0,
             "paragraphs": [{ "bullet": { "kind": "numbered", "scheme": "arabicPeriod" }, "runs": [{ "text": "x",
                 "strikethrough": "double", "baseline": 0.3, "highlight": { "rgb": "#FFFF00" }, "caps": "small", "spacing": 1.5 }] }]

@@ -926,7 +926,7 @@ impl ChartChange {
     /// numberFormat?}, axes?: [{id, min?, max?, major?, numberFormat?, hidden?, title?,
     /// majorGridlines?}], seriesFormat?}`, the members of the description.
     pub fn parse(p: &Value) -> Result<ChartChange, DrawingError> {
-        if let Some(key) = p.as_object().and_then(|object| object.keys().find(|k| *k != "id" && !CHART_MEMBERS.contains(&k.as_str()))) {
+        if let Some(key) = p.as_object().and_then(|object| object.keys().find(|k| *k != "ids" && !CHART_MEMBERS.contains(&k.as_str()))) {
             return Err(DrawingError::invalid(match MOVED.iter().find(|(old, _)| old == key) {
                 Some((_, now)) => format!("a chart has no `{key}`: it is {now}"),
                 None => format!("a chart has no `{key}`: it takes {}", CHART_MEMBERS.join(", ")),

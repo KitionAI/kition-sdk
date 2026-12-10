@@ -143,16 +143,18 @@ changes nothing.
 | `drawing.delete` | `{ ids }` | `{ deleted: number }` |
 | `drawing.transform` | `{ ids, frame? \| dx?, dy?, rotateBy?, flipH?, flipV? }` | `{ frames: Frame[] }` |
 | `drawing.format` | `{ ids, fill?, stroke?, geometry? }` | `{}` |
-| `drawing.text` | `{ id, text? \| paragraphs?, warp? }` | `{}` |
+| `drawing.text` | `{ ids, text? \| paragraphs?, warp? }`: the same text on each | `{}` |
 | `drawing.arrange` (1.4) | `{ ids, order }`: `front`, `back`, `forward`, or `backward` | `{}` |
 | `drawing.group` (1.4) | `{ ids }`: two or more objects on one slide, page, or sheet | `{ id }` |
 | `drawing.ungroup` (1.4) | `{ ids }`: groups | `{ ids }`: their members |
 | `drawing.connect` (1.4) | `{ from, to, fromSite?, toSite?, geometry? }`: a connector preset (`straightConnector1`, `bentConnector3`, `curvedConnector3`) | `{ id }` |
-| `drawing.reconnect` (1.4) | `{ id, end: start \| end, to?, site?, point? }`: one end of connector `id` glued to site `site` of `to`, or left free (at `point` when given) | `{}` |
+| `drawing.reconnect` (1.4) | `{ ids, end: start \| end, to?, site?, point? }`: `ids` names one connector; one end of it glued to site `site` of `to`, or left free (at `point` when given) | `{}` |
 
 - **DR9** A command MUST NOT depend on the person's selection when it is
   given `ids` (PT-P4). `drawing.describe` without `ids` describes the
   selection so an agent can read what the person points at.
+  Every command that acts on existing objects names them in `ids`, a list,
+  never `id`; a kit MUST refuse `id` and name the `ids` form.
 - **DR10** Describing several objects (a selection) MUST report a property
   whose values differ as `{ "mixed": true }`, never one object's value.
 - **DR11** A property the kit cannot set on the object (a preset it does not
@@ -293,7 +295,7 @@ shorter layer. A member the description does not name is refused.
   chart's categories are its X values.
 - **DR16** `drawing.insert` with `kind: "chart"` takes `chart`, a
   `ChartSpec` (members left out take a sample chart's values).
-  `drawing.chart` takes `{ id, kind?, grouping?, title?, legend?, labels?,
+  `drawing.chart` takes `{ ids, kind?, grouping?, title?, legend?, labels?,
   axes?, categories?, series?, seriesFormat? }` and changes those members in
   one transaction; `null` removes a title or the legend. A kit
   whose chart data are its own cells (a spreadsheet) MUST refuse

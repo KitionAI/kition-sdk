@@ -138,7 +138,8 @@ pub enum DrawingOp {
     /// insets, wrap, and autofit; without `paragraphs` they stay too. `warp` sets the body's text
     /// warp (`Some(None)` removes it, DR27).
     Text {
-        id: String,
+        /// The objects whose text changes, each the same way.
+        ids: Vec<String>,
         body: TextBody,
         layout: bool,
         paragraphs: bool,
@@ -154,7 +155,8 @@ pub enum DrawingOp {
     },
     /// `drawing.chart` (`KitDrawing` 1.1, DR16).
     Chart {
-        id: String,
+        /// The charts the change applies to, each the same way.
+        ids: Vec<String>,
         change: crate::chart::ChartChange,
     },
 }
@@ -168,7 +170,8 @@ impl DrawingOp {
             DrawingOp::Transform(FrameChange::Set(frames)) => frames.iter().map(|(id, _)| id.clone()).collect(),
             DrawingOp::Transform(FrameChange::By { ids, .. }) => ids.clone(),
             DrawingOp::Transform(FrameChange::Members(id, _)) => vec![id.clone()],
-            DrawingOp::Text { id, .. } | DrawingOp::Chart { id, .. } | DrawingOp::Reconnect { id, .. } => vec![id.clone()],
+            DrawingOp::Text { ids, .. } | DrawingOp::Chart { ids, .. } => ids.clone(),
+            DrawingOp::Reconnect { id, .. } => vec![id.clone()],
         }
     }
 
@@ -180,11 +183,7 @@ impl DrawingOp {
             "drawing.transform" => transform(p),
             "drawing.format" => Ok(DrawingOp::Format { ids: ids(p)?, format: format(p)? }),
             "drawing.text" => {
-                let id: &str = &match p.get("id") {
-                    Some(Value::String(s)) if !s.is_empty() => s.clone(),
-                    Some(Value::Number(n)) => n.to_string(),
-                    _ => return Err(DrawingError::invalid("missing `id`")),
-                };
+                let ids = ids(p)?;
                 no_paragraphs("drawing.text", p)?;
                 let warp = warp(p)?;
                 let paragraphs = text_has_paragraphs(p);
@@ -195,14 +194,12 @@ impl DrawingOp {
                     (false, false) if warp.is_some() => TextBody::default(),
                     (false, false) => return Err(DrawingError::invalid("give `text` or `warp`")),
                 };
-                Ok(DrawingOp::Text { id: id.into(), body, layout, paragraphs, warp })
+                Ok(DrawingOp::Text { ids, body, layout, paragraphs, warp })
             }
             "drawing.reconnect" => {
-                let id: &str = &match p.get("id") {
-                    Some(Value::String(s)) if !s.is_empty() => s.clone(),
-                    Some(Value::Number(n)) => n.to_string(),
-                    _ => return Err(DrawingError::invalid("missing `id`")),
-                };
+                let [id] = <[String; 1]>::try_from(ids(p)?)
+                    .map_err(|_| DrawingError::invalid("`drawing.reconnect` changes one connector: `ids` names one"))?;
+                let id: &str = &id;
                 let end = match p.get("end").and_then(Value::as_str) {
                     Some("start") => 0,
                     Some("end") => 1,
@@ -236,11 +233,7 @@ impl DrawingOp {
                 };
                 Ok(DrawingOp::Reconnect { id: id.into(), end, to, point })
             }
-            "drawing.chart" => {
-                let id = ids(p)?;
-                let [id] = <[String; 1]>::try_from(id).map_err(|_| DrawingError::invalid("`drawing.chart` changes one chart"))?;
-                Ok(DrawingOp::Chart { id, change: crate::chart::ChartChange::parse(p)? })
-            }
+            "drawing.chart" => Ok(DrawingOp::Chart { ids: ids(p)?, change: crate::chart::ChartChange::parse(p)? }),
             other => Err(DrawingError::invalid(format!("`{other}` is not a drawing operation"))),
         }
     }
@@ -379,10 +372,14 @@ fn merge_stroke(old: Option<Stroke>, new: &Stroke) -> Stroke {
 }
 
 fn ids(p: &Value) -> Result<Vec<String>> {
+    // One way: the objects a `drawing.*` command acts on are a list, `ids`, even for one.
     let list = match (p.get("ids"), p.get("id")) {
-        (Some(Value::Array(a)), _) => a.iter().map(id_text).collect::<Option<Vec<_>>>().ok_or_else(|| DrawingError::invalid("`ids` holds ids"))?,
-        (None, Some(id)) => vec![id_text(id).ok_or_else(|| DrawingError::invalid("`id` is an id"))?],
-        _ => return Err(DrawingError::invalid("missing `ids`")),
+        (Some(Value::Array(a)), None) => a.iter().map(id_text).collect::<Option<Vec<_>>>().ok_or_else(|| DrawingError::invalid("`ids` holds ids"))?,
+        (_, Some(id)) => {
+            return Err(DrawingError::invalid(format!("a `drawing.*` command names its objects in `ids`, a list, not `id`: `ids: [{id}]`")));
+        }
+        (Some(other), None) => return Err(DrawingError::invalid(format!("`ids` is {other}: a list of ids, `[\"<id>\"]`"))),
+        (None, None) => return Err(DrawingError::invalid("missing `ids`: the objects it acts on, a list of ids")),
     };
     if list.is_empty() || list.len() > MAX_IDS {
         return Err(DrawingError::invalid(format!("name 1 to {MAX_IDS} objects")));
@@ -1185,7 +1182,7 @@ mod tests {
             "bullet": { "kind": "numbered", "scheme": "arabicPeriod", "startAt": 3 }, "level": 1,
             "runs": [{ "text": "Third" }]
         });
-        let op = DrawingOp::parse("drawing.text", &json!({ "id": "a", "text": { "paragraphs": [paragraph.clone()] } }))
+        let op = DrawingOp::parse("drawing.text", &json!({ "ids": ["a"], "text": { "paragraphs": [paragraph.clone()] } }))
             .unwrap_or_else(|error| panic!("{}", error.message));
         let DrawingOp::Text { body, .. } = op else { panic!("a text change") };
         let p = &body.paragraphs[0];
@@ -1204,7 +1201,7 @@ mod tests {
             (json!({ "runs": [], "indentLeft": 5000 }), "an indent out of range"),
             (json!({ "runs": [], "bullet": { "kind": "numbered", "scheme": "roman" } }), "an unknown numbering style"),
         ] {
-            let error = DrawingOp::parse("drawing.text", &json!({ "id": "a", "text": { "paragraphs": [refused] } })).err();
+            let error = DrawingOp::parse("drawing.text", &json!({ "ids": ["a"], "text": { "paragraphs": [refused] } })).err();
             assert_eq!(error.map(|error| error.code), Some("invalid"), "{why}");
         }
     }
@@ -1250,7 +1247,7 @@ mod tests {
             .apply(&mut o)
             .unwrap();
         assert_eq!((o.frame.x, o.frame.y, o.frame.rotation, o.frame.flip_h), (5.0, -2.0, 90.0, true));
-        let set = DrawingOp::parse("drawing.transform", &json!({ "id": "7", "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } })).unwrap();
+        let set = DrawingOp::parse("drawing.transform", &json!({ "ids": ["7"], "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } })).unwrap();
         set.apply(&mut o).unwrap();
         assert_eq!(o.frame, Xfrm::new(1.0, 2.0, 3.0, 4.0));
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1", "2"], "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } })).is_err());
@@ -1259,7 +1256,7 @@ mod tests {
         let far = DrawingOp::parse("drawing.transform", &json!({ "ids": ["7"], "dx": MAX_LENGTH })).unwrap();
         assert_eq!(far.apply(&mut o).unwrap_err().code, "invalid");
         // A frame in part sets what it gives and keeps the rest: resized in place.
-        let resized = DrawingOp::parse("drawing.transform", &json!({ "id": "7", "frame": { "width": 30, "height": 40 } })).unwrap();
+        let resized = DrawingOp::parse("drawing.transform", &json!({ "ids": ["7"], "frame": { "width": 30, "height": 40 } })).unwrap();
         resized.apply(&mut o).unwrap();
         assert_eq!(o.frame, Xfrm::new(1.0, 2.0, 30.0, 40.0));
         for bad in
@@ -1279,57 +1276,58 @@ mod tests {
             stroke: Some(Stroke { width: Some(2.0), color: Some(Color::theme(crate::model::SchemeSlot::Accent1)), ..Default::default() }),
             ..Default::default()
         };
-        DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "color": { "rgb": "#000000" } } })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "stroke": { "color": { "rgb": "#000000" } } })).unwrap().apply(&mut o).unwrap();
         let s = o.stroke.clone().unwrap();
         assert_eq!((s.width, s.color), (Some(2.0), Some(Color::rgb(Rgb(0, 0, 0)))));
-        DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "none": true }, "fill": { "none": true } }))
+        DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "stroke": { "none": true }, "fill": { "none": true } }))
             .unwrap()
             .apply(&mut o)
             .unwrap();
         assert!(o.stroke.unwrap().none);
         assert_eq!(o.fill, Some(Fill::None));
-        assert!(DrawingOp::parse("drawing.format", &json!({ "id": "1" })).is_err());
+        assert!(DrawingOp::parse("drawing.format", &json!({ "ids": ["1"] })).is_err());
         // Effects: a member given changes, one left out stays, null removes.
         let mut o = DrawingObject { id: "1".into(), ..Default::default() };
         DrawingOp::parse(
             "drawing.format",
-            &json!({ "id": "1", "effects": { "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 } }, "glow": { "color": { "rgb": "#5645D4" }, "size": 6 } } }),
+            &json!({ "ids": ["1"], "effects": { "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 } }, "glow": { "color": { "rgb": "#5645D4" }, "size": 6 } } }),
         )
         .unwrap()
         .apply(&mut o)
         .unwrap();
         let e = o.effects.clone().unwrap();
         assert_eq!((e.shadow.as_ref().map(|s| (s.blur, s.distance, s.angle)), e.glow.as_ref().map(|g| g.size)), (Some((4.0, 3.0, 45.0)), Some(6.0)));
-        DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": { "shadow": null } })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "effects": { "shadow": null } })).unwrap().apply(&mut o).unwrap();
         assert!(o.effects.as_ref().is_some_and(|e| e.shadow.is_none() && e.glow.is_some()));
-        DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": { "glow": null } })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "effects": { "glow": null } })).unwrap().apply(&mut o).unwrap();
         assert_eq!(o.effects, None);
         assert!(
-            DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": { "shadow": { "color": { "rgb": "#000000" }, "blur": 900 } } }))
+            DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "effects": { "shadow": { "color": { "rgb": "#000000" }, "blur": 900 } } }))
                 .is_err()
         );
-        assert!(DrawingOp::parse("drawing.format", &json!({ "id": "1", "stroke": { "dash": "wavy" } })).is_err());
+        assert!(DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "stroke": { "dash": "wavy" } })).is_err());
     }
 
     #[test]
     fn text_from_plain_text_or_paragraphs() {
-        let op = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "a\nb" })).unwrap();
+        let op = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": "a\nb" })).unwrap();
         let DrawingOp::Text { body, .. } = &op else { panic!() };
         assert_eq!(body.paragraphs.len(), 2);
         let op = DrawingOp::parse(
             "drawing.text",
-            &json!({ "id": "1", "text": { "paragraphs": [{ "align": "right", "runs": [{ "text": "x", "fontSize": 30 }] }] } }),
+            &json!({ "ids": ["1"], "text": { "paragraphs": [{ "align": "right", "runs": [{ "text": "x", "fontSize": 30 }] }] } }),
         )
         .unwrap();
         let DrawingOp::Text { body, .. } = &op else { panic!() };
         assert_eq!(body.paragraphs[0].runs[0].font_size, Some(30.0));
         assert!(
-            DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "x", "fontSize": 0 }] }] } }))
+            DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "x", "fontSize": 0 }] }] } }))
                 .is_err()
         );
         // The old member names are refused, not ignored.
         assert!(
-            DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "x", "size": 30 }] }] } })).is_err()
+            DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "x", "size": 30 }] }] } }))
+                .is_err()
         );
         assert!(DrawingOp::parse("drawing.text", &json!({ "text": "x" })).is_err());
     }
@@ -1337,18 +1335,18 @@ mod tests {
     #[test]
     fn warps_are_set_kept_and_removed() {
         let mut o = DrawingObject { id: "1".into(), text: Some(TextBody::plain("Art text")), ..Default::default() };
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "warp": "textArchUp" })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "warp": "textArchUp" })).unwrap().apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.warp.unwrap().preset.as_str()), ("Art text", "textArchUp"));
         // New text keeps the warp.
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "Kition" })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": "Kition" })).unwrap().apply(&mut o).unwrap();
         assert_eq!(o.text.as_ref().unwrap().warp.as_ref().unwrap().preset, "textArchUp");
-        let op = json!({ "id": "1", "warp": { "preset": "textWave1", "adjust": { "adj1": 12500 } } });
+        let op = json!({ "ids": ["1"], "warp": { "preset": "textWave1", "adjust": { "adj1": 12500 } } });
         DrawingOp::parse("drawing.text", &op).unwrap().apply(&mut o).unwrap();
         assert_eq!(o.text.as_ref().unwrap().warp.as_ref().unwrap().adjust["adj1"], 12500.0);
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "warp": null })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "warp": null })).unwrap().apply(&mut o).unwrap();
         assert_eq!((o.text.as_ref().unwrap().warp.clone(), o.text.as_ref().unwrap().text()), (None, "Kition".into()));
-        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "warp": "textSpiral" })).unwrap_err();
+        let e = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "warp": "textSpiral" })).unwrap_err();
         assert_eq!(e.property.as_deref(), Some("warp"));
         let ins = DrawingOp::parse("drawing.insert", &json!({ "kind": "textBox", "text": "Hi", "warp": "textInflate" })).unwrap();
         assert!(matches!(ins, DrawingOp::Insert(o) if o.text.as_ref().unwrap().warp.as_ref().unwrap().preset == "textInflate"));
@@ -1368,23 +1366,23 @@ mod tests {
         };
         let op = DrawingOp::parse(
             "drawing.text",
-            &json!({ "id": 1, "text": { "verticalAlign": "center", "insets": { "left": 0, "top": 0, "right": 0, "bottom": 0 }, "wrap": false } }),
+            &json!({ "ids": [1], "text": { "verticalAlign": "center", "insets": { "left": 0, "top": 0, "right": 0, "bottom": 0 }, "wrap": false } }),
         )
         .unwrap();
         op.apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.vertical_align, t.insets, t.wrap), ("Kept", model::VerticalAlign::Center, [0.0; 4], false));
         assert_eq!(t.warp.unwrap().preset, "textArchUp", "the warp stays too");
-        let none = DrawingOp::parse("drawing.text", &json!({ "id": "1" })).unwrap_err();
+        let none = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"] })).unwrap_err();
         assert_eq!(none.message, "give `text` or `warp`");
         // `body` is not a parameter: it is refused with the forms `text` takes, not read.
-        let body = DrawingOp::parse("drawing.text", &json!({ "id": "1", "body": { "verticalAlign": "center" } })).unwrap_err();
+        let body = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "body": { "verticalAlign": "center" } })).unwrap_err();
         assert_eq!(body.message, "give `text` or `warp`");
-        let warped = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "warp": "textWave1" } })).unwrap();
+        let warped = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": { "warp": "textWave1" } })).unwrap();
         warped.apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.vertical_align, t.warp.unwrap().preset.as_str()), ("Kept", model::VerticalAlign::Center, "textWave1"));
-        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "verticalAlign": "middle" } })).unwrap_err();
+        let e = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": { "verticalAlign": "middle" } })).unwrap_err();
         assert!(e.message.starts_with("`text.verticalAlign` is \"middle\": ") && e.message.contains("one of top, center, bottom"), "{}", e.message);
     }
 
@@ -1401,7 +1399,7 @@ mod tests {
         let mut o = DrawingObject { id: "1".into(), text: Some(TextBody::plain("old")), ..Default::default() };
         DrawingOp::parse(
             "drawing.text",
-            &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "new" }] }], "verticalAlign": "center" } }),
+            &json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "new" }] }], "verticalAlign": "center" } }),
         )
         .unwrap()
         .apply(&mut o)
@@ -1427,20 +1425,21 @@ mod tests {
         );
         let e = DrawingOp::parse(
             "drawing.text",
-            &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] } }),
+            &json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b", "fontSize": "big" }] }] } }),
         )
         .unwrap_err();
         assert!(e.message.starts_with("`text.paragraphs[1].runs[0].fontSize` is \"big\": a number of points"), "{}", e.message);
         // A boolean underline names the member, what was given and the words it takes.
-        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a", "underline": true }] }] } }))
-            .unwrap_err();
+        let e =
+            DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "a", "underline": true }] }] } }))
+                .unwrap_err();
         assert!(
             e.message.starts_with("`text.paragraphs[0].runs[0].underline` is true: one of the words ") && e.message.contains("double"),
             "{}",
             e.message
         );
         // An array of insets names the member and the one form, and offers no plain text.
-        let e = DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": { "insets": [1, 2, 3, 4], "paragraphs": [] } })).unwrap_err();
+        let e = DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": { "insets": [1, 2, 3, 4], "paragraphs": [] } })).unwrap_err();
         assert!(e.message.starts_with("`text.insets` is [1,2,3,4]: four sides by name") && !e.message.contains("string"), "{}", e.message);
         let e =
             DrawingOp::parse("drawing.transform", &json!({ "ids": ["a"], "frame": { "x": "left", "y": 0, "width": 1, "height": 1 } })).unwrap_err();
@@ -1462,7 +1461,7 @@ mod tests {
     /// `drawing.text` takes the text only as `text` too, with the same refusal as `drawing.insert`.
     #[test]
     fn drawing_text_takes_paragraphs_only_in_text() {
-        let given = json!({ "id": "1", "paragraphs": [{ "runs": [{ "text": "a" }] }] });
+        let given = json!({ "ids": ["1"], "paragraphs": [{ "runs": [{ "text": "a" }] }] });
         let e = DrawingOp::parse("drawing.text", &given).unwrap_err();
         assert_eq!(e.code, "invalid");
         let insert = DrawingOp::parse("drawing.insert", &json!({ "paragraphs": given["paragraphs"] })).unwrap_err();
@@ -1489,15 +1488,15 @@ mod tests {
             ),
             (
                 "drawing.format",
-                json!({ "id": "1", "fill": { "gradient": { "stops": [{ "position": 0, "color": "#000000" }, { "position": 1, "color": { "rgb": "#FFFFFF" } }] } } }),
+                json!({ "ids": ["1"], "fill": { "gradient": { "stops": [{ "position": 0, "color": "#000000" }, { "position": 1, "color": { "rgb": "#FFFFFF" } }] } } }),
                 "fill colour: a colour is an object, not the string `\"#000000\"`",
             ),
-            ("drawing.format", json!({ "id": "1", "stroke": { "color": "#000000" } }), "stroke color: a colour is an object"),
-            ("drawing.format", json!({ "id": "1", "effects": { "shadow": { "color": "#000000" } } }), "a shadow's colour: a colour is an object"),
+            ("drawing.format", json!({ "ids": ["1"], "stroke": { "color": "#000000" } }), "stroke color: a colour is an object"),
+            ("drawing.format", json!({ "ids": ["1"], "effects": { "shadow": { "color": "#000000" } } }), "a shadow's colour: a colour is an object"),
             ("drawing.insert", json!({ "effects": { "glow": { "color": "#000000" } } }), "a glow's colour: a colour is an object"),
             (
                 "drawing.text",
-                json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": "#FFFFFF" }] }] } }),
+                json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": "#FFFFFF" }] }] } }),
                 "text.paragraphs[0].runs[0].color: a colour is an object, not the string `\"#FFFFFF\"`: write {\"rgb\": \"#FFFFFF\"}",
             ),
         ];
@@ -1520,7 +1519,7 @@ mod tests {
     fn insert_takes_the_effects_describe_gives() {
         let mut o = DrawingObject { id: "1".into(), ..Default::default() };
         let effects = json!({ "shadow": { "color": { "rgb": "#000000", "alpha": 0.4 }, "blur": 6, "distance": 2, "angle": 90 }, "glow": { "color": { "rgb": "#5645D4" }, "size": 6 } });
-        DrawingOp::parse("drawing.format", &json!({ "id": "1", "effects": effects })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.format", &json!({ "ids": ["1"], "effects": effects })).unwrap().apply(&mut o).unwrap();
         let described = serde_json::to_value(&o).unwrap();
         let DrawingOp::Insert(again) = DrawingOp::parse("drawing.insert", &json!({ "effects": described["effects"] })).unwrap() else { panic!() };
         assert_eq!(again.effects, o.effects);
@@ -1538,10 +1537,10 @@ mod tests {
             text: Some(TextBody { insets: [0.0; 4], vertical_align: model::VerticalAlign::Bottom, ..TextBody::plain("old") }),
             ..Default::default()
         };
-        DrawingOp::parse("drawing.text", &json!({ "id": "1", "text": "new" })).unwrap().apply(&mut o).unwrap();
+        DrawingOp::parse("drawing.text", &json!({ "ids": ["1"], "text": "new" })).unwrap().apply(&mut o).unwrap();
         let t = o.text.clone().unwrap();
         assert_eq!((t.text().as_str(), t.insets, t.vertical_align), ("new", [0.0; 4], model::VerticalAlign::Bottom));
-        let laid_out = json!({ "id": "1", "text": { "paragraphs": [{ "runs": [{ "text": "x" }] }], "verticalAlign": "center" } });
+        let laid_out = json!({ "ids": ["1"], "text": { "paragraphs": [{ "runs": [{ "text": "x" }] }], "verticalAlign": "center" } });
         DrawingOp::parse("drawing.text", &laid_out).unwrap().apply(&mut o).unwrap();
         assert_eq!(o.text.unwrap().vertical_align, model::VerticalAlign::Center);
     }
@@ -1563,7 +1562,7 @@ mod tests {
         assert_eq!((c.kind.clone(), c.title.as_deref(), c.series.len()), (crate::chart::ChartKind::Pie, Some("Share"), 1));
         let DrawingOp::Insert(plain) = DrawingOp::parse("drawing.insert", &json!({ "kind": "chart" })).unwrap() else { panic!() };
         assert_eq!(plain.chart.unwrap().series.len(), 2);
-        let op = DrawingOp::parse("drawing.chart", &json!({ "id": "c1", "categories": ["A"], "legend": null })).unwrap();
+        let op = DrawingOp::parse("drawing.chart", &json!({ "ids": ["c1"], "categories": ["A"], "legend": null })).unwrap();
         assert_eq!(op.ids(), ["c1"]);
         let mut o = DrawingObject { id: "c1".into(), kind: ObjectKind::Chart, chart: Some(c), ..Default::default() };
         op.apply(&mut o).unwrap();
@@ -1571,7 +1570,8 @@ mod tests {
         assert_eq!((c.categories.len(), c.series[0].values.len(), c.legend), (1, 1, None));
         let mut shape = DrawingObject { id: "s".into(), ..Default::default() };
         assert_eq!(op.apply(&mut shape).unwrap_err().code, "unsupported");
-        assert!(DrawingOp::parse("drawing.chart", &json!({ "ids": ["a", "b"], "title": "x" })).is_err());
+        assert_eq!(DrawingOp::parse("drawing.chart", &json!({ "ids": ["a", "b"], "title": "x" })).unwrap().ids(), ["a", "b"]);
+        assert!(DrawingOp::parse("drawing.chart", &json!({ "id": "a", "title": "x" })).is_err());
         assert!(DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": { "kind": "funnel" } })).is_err());
     }
 }
