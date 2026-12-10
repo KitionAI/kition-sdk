@@ -3439,6 +3439,21 @@ fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std
                 if !plain_text {
                     shared::without_plain_text(&mut params);
                 }
+                // A parameter that holds only with one object says so beside its type.
+                let id = command["id"].as_str().unwrap_or_default();
+                for (_, param, limit) in kition_office_core::ops::PARAMETER_LIMITS.iter().filter(|(command, _, _)| *command == id) {
+                    if let Some(property) =
+                        params.get_mut("properties").and_then(|properties| properties.get_mut(*param)).and_then(Value::as_object_mut)
+                    {
+                        property.insert("x-khp-limit".into(), json!(limit));
+                        let description = match property.get("description").and_then(Value::as_str) {
+                            Some(description) if !description.contains(limit) => format!("{description} ({limit})"),
+                            Some(description) => description.to_owned(),
+                            None => (*limit).to_owned(),
+                        };
+                        property.insert("description".into(), json!(description));
+                    }
+                }
                 command["params"] = params;
                 if !names.is_empty() {
                     used.insert(command["id"].as_str().unwrap_or_default().to_owned(), names);
@@ -3753,6 +3768,11 @@ fn signature_noting(schema: &Value, seen: &mut std::collections::HashSet<(String
         .into_iter()
         .map(|(name, property)| {
             let mut field = format!("{name}{}: {}", if required.contains(&name.as_str()) { "" } else { "?" }, type_text(property));
+            // A limit of the shared drawing set (`with exactly one id`) is said beside the type.
+            if let Some(limit) = property.get("x-khp-limit").and_then(Value::as_str) {
+                field.push_str(&format!(" ({limit})"));
+                return field;
+            }
             // A member list or a named type says its shape itself: a note restating it is left out.
             let shaped = property.get("properties").is_some() || property.get("$ref").is_some();
             if let Some(note) = property.get("description").and_then(Value::as_str).filter(|note| note.chars().count() <= 48 && !shaped)
@@ -4874,6 +4894,27 @@ mod tests {
         add_types(&mut answer, slide, &used);
         let spacing = answer.output["types"]["office.Paragraph.Spacing"]["is"].as_str().unwrap_or_default().to_owned();
         assert!(spacing.contains("points") && spacing.contains("atLeast") && spacing.contains("Lines"), "{spacing}");
+    }
+
+    /// A parameter of the shared drawing set that holds only with one object says so where an
+    /// agent reads it: in the one-line form beside its type, and in the full form's description.
+    #[test]
+    fn a_frame_for_one_object_says_so_beside_its_type() {
+        crate::definitions::fixture_kits();
+        let (found, _) = slide_catalogue();
+        let transform = found.iter().find(|command| command["id"] == "drawing.transform").cloned().unwrap_or_default();
+        let others = found
+            .iter()
+            .filter(|command| ["drawing.transform", "drawing.format"].contains(&command["id"].as_str().unwrap_or_default()))
+            .cloned()
+            .collect();
+        let brief = listed_commands_with("drawing", others, false);
+        let row = brief.output["commands"].as_array().into_iter().flatten().find(|row| row["id"] == "drawing.transform").cloned().unwrap_or_default();
+        let line = row["params"].as_str().unwrap_or_default();
+        assert!(line.contains("frame?: office.Frame (with exactly one id)"), "{line}");
+        let full = listed_commands_with("drawing.transform", vec![transform], true);
+        let description = full.output["commands"][0]["params"]["properties"]["frame"]["description"].as_str().unwrap_or_default();
+        assert!(description.contains("with exactly one id"), "{description}");
     }
 
     /// The answer for one command states each type it names in a full line: no member, word or

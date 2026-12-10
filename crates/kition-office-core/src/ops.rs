@@ -445,11 +445,19 @@ fn frame_members(v: &Value) -> Result<FrameMembers> {
     })
 }
 
+/// The parameters of the shared drawing commands that hold only with a given count or a given
+/// object, as a parameter's one-line form says them beside its type: (command, parameter, limit).
+pub const PARAMETER_LIMITS: [(&str, &str, &str); 2] =
+    [("drawing.transform", "frame", "with exactly one id"), ("drawing.reconnect", "ids", "exactly one connector")];
+
 fn transform(p: &Value) -> Result<DrawingOp> {
     let ids = ids(p)?;
     if let Some(f) = p.get("frame") {
         if ids.len() != 1 {
-            return Err(DrawingError::invalid("`frame` sets one object's frame; use dx/dy for several"));
+            return Err(DrawingError::invalid(format!(
+                "`frame` sets one object's frame, with exactly one id, and `ids` names {}: give one id per `drawing.transform`, or move several by `dx`/`dy`",
+                ids.len()
+            )));
         }
         // A whole frame (`x`, `y`, `width` and `height`) replaces the frame, as `drawing.describe`
         // reads it; a frame in part sets the members given and keeps the others (`{width, height}`
@@ -1251,6 +1259,9 @@ mod tests {
         set.apply(&mut o).unwrap();
         assert_eq!(o.frame, Xfrm::new(1.0, 2.0, 3.0, 4.0));
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1", "2"], "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } })).is_err());
+        let several = DrawingOp::parse("drawing.transform", &json!({ "ids": ["1", "2", "3"], "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } }));
+        let message = several.err().map(|error| error.message).unwrap_or_default();
+        assert!(message.contains("exactly one id") && message.contains("names 3") && message.contains("`dx`/`dy`"), "{message}");
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": [] })).is_err());
         assert!(DrawingOp::parse("drawing.transform", &json!({ "ids": ["1"], "dx": "far" })).is_err());
         let far = DrawingOp::parse("drawing.transform", &json!({ "ids": ["7"], "dx": MAX_LENGTH })).unwrap();
