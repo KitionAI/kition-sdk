@@ -25,8 +25,9 @@ fn keys() -> Vec<PublicKey> {
     ]
 }
 
-fn one(seats: u32) -> Licence {
+fn one(connections: u32) -> Licence {
     Licence {
+        connections: Some(connections),
         customer: Customer { email: "it@example.com".into(), org: "Example & Co".into() },
         env: Env::Prod,
         expires_at: NOW + 365 * DAY,
@@ -35,7 +36,6 @@ fn one(seats: u32) -> Licence {
         kid: "prod-1".into(),
         lid: "lic_one_1".into(),
         product: Product::One,
-        seats: Some(seats),
         starts_at: NOW - DAY,
         v: 1,
     }
@@ -84,8 +84,8 @@ fn console_vectors_verify_and_re_encode_byte_for_byte() {
         PublicKey { kid: "prod-1", env: Env::Prod, key: SigningKey::from_bytes(&seed(33)).verifying_key().to_bytes() },
     ];
     let vectors = [
-        "KITION1.eyJjdXN0b21lciI6eyJlbWFpbCI6Iml0QGV4YW1wbGUuY29tIiwib3JnIjoiRXhhbXBsZSAmIENvIn0sImVudiI6InRlc3QiLCJleHBpcmVzX2F0IjoxODMxNTM2MDAwLCJncmFjZV9kYXlzIjoxNCwiaXNzdWVkX2F0IjoxNzk5OTEzNjAwLCJraWQiOiJ0ZXN0LTEiLCJsaWQiOiJsaWNfb25lXzEiLCJwcm9kdWN0Ijoib25lIiwic2VhdHMiOjMzLCJzdGFydHNfYXQiOjE3OTk5MTM2MDAsInYiOjF9.z8Lxl5GFsANZl9bOh0ar4Q47WfOdLqnGRDNBRnocJJLb5uiQAUCiN8QaXzfjn2hFsFnh2_KSp7xjrnA80PyrAg",
-        "KITION1.eyJjdXN0b21lciI6eyJlbWFpbCI6Im9wc0DkvovjgYguanAiLCJvcmciOiJLaXRpb24gXCLmtYvor5VcIlxuPEx0ZD5cXFx1MDAwMSJ9LCJlbnYiOiJwcm9kIiwiZXhwaXJlc19hdCI6MTgzMTUzNjAwMCwiZ3JhY2VfZGF5cyI6MTQsImlzc3VlZF9hdCI6MTgwMDAwMDAwMCwia2lkIjoicHJvZC0xIiwibGlkIjoibGljX29uZV9CLTIiLCJwcm9kdWN0Ijoib25lIiwic2VhdHMiOjI1MCwic3RhcnRzX2F0IjoxODAwMDAwMDAwLCJ2IjoxfQ.YV9as7RRdcQ_IJWfHlw5hsJyDlSZ_8GxYLh2_ExWFJbDAExcRQlYrTw08SQr4oXsUtpAkay4zEY_iDD5sTSkAQ",
+        "KITION1.eyJjb25uZWN0aW9ucyI6MzMsImN1c3RvbWVyIjp7ImVtYWlsIjoiaXRAZXhhbXBsZS5jb20iLCJvcmciOiJFeGFtcGxlICYgQ28ifSwiZW52IjoidGVzdCIsImV4cGlyZXNfYXQiOjE4MzE1MzYwMDAsImdyYWNlX2RheXMiOjE0LCJpc3N1ZWRfYXQiOjE3OTk5MTM2MDAsImtpZCI6InRlc3QtMSIsImxpZCI6ImxpY19vbmVfMSIsInByb2R1Y3QiOiJvbmUiLCJzdGFydHNfYXQiOjE3OTk5MTM2MDAsInYiOjF9.kur2ltRTfShyIEGbKyQbM80ibAIdGJPsgzpSQ0amGOI-aIhwkgkOS6IYCZwkJiHOBtwIrF--rWAdr_P_qBz-BQ",
+        "KITION1.eyJjb25uZWN0aW9ucyI6MjUwLCJjdXN0b21lciI6eyJlbWFpbCI6Im9wc0DkvovjgYguanAiLCJvcmciOiJLaXRpb24gXCLmtYvor5VcIlxuPEx0ZD5cXFx1MDAwMSJ9LCJlbnYiOiJwcm9kIiwiZXhwaXJlc19hdCI6MTgzMTUzNjAwMCwiZ3JhY2VfZGF5cyI6MTQsImlzc3VlZF9hdCI6MTgwMDAwMDAwMCwia2lkIjoicHJvZC0xIiwibGlkIjoibGljX29uZV9CLTIiLCJwcm9kdWN0Ijoib25lIiwic3RhcnRzX2F0IjoxODAwMDAwMDAwLCJ2IjoxfQ.zHaiW8r1I4Fgk6_ceHiQ3xVOlBt_jh1AbBoomq9gTHAEtLkss3ZSejZlRlTQCl4__KwhKn5jCYGJgnLeeDe2CQ",
     ];
     for token in vectors {
         let licence = verify(token, &keys, Product::One).unwrap();
@@ -106,70 +106,70 @@ fn the_payload_is_canonical_json() {
     let json = String::from_utf8(encode_payload(&one(33))).unwrap();
     assert_eq!(
         json,
-        r#"{"customer":{"email":"it@example.com","org":"Example & Co"},"env":"prod","expires_at":1831536000,"grace_days":14,"issued_at":1799913600,"kid":"prod-1","lid":"lic_one_1","product":"one","seats":33,"starts_at":1799913600,"v":1}"#
+        r#"{"connections":33,"customer":{"email":"it@example.com","org":"Example & Co"},"env":"prod","expires_at":1831536000,"grace_days":14,"issued_at":1799913600,"kid":"prod-1","lid":"lic_one_1","product":"one","starts_at":1799913600,"v":1}"#
     );
 }
 
 #[test]
 fn the_signature_covers_the_exact_bytes_whatever_their_key_order() {
     // Console writes canonical JSON, but the verifier never re-serializes: any order it signed verifies.
-    let payload = br#"{"v":1,"lid":"lic_x","kid":"prod-1","product":"one","customer":{"org":"X","email":"a@x.io"},"seats":10,"issued_at":1,"starts_at":1,"expires_at":2000000000,"env":"prod"}"#;
+    let payload = br#"{"v":1,"connections":11,"lid":"lic_x","kid":"prod-1","product":"one","customer":{"org":"X","email":"a@x.io"},"issued_at":1,"starts_at":1,"expires_at":2000000000,"env":"prod"}"#;
     let licence = check(&sign_bytes(payload, &PROD_SEED), Product::One).unwrap();
     assert_eq!(licence.grace_days, 14, "grace_days defaults to 14");
-    assert_eq!(licence.seats, Some(10));
+    assert_eq!(licence.connections, Some(11));
 }
 
 #[test]
 fn tampering_breaks_the_signature() {
-    let token = sign(&one(10), &PROD_SEED);
-    let mut more = one(10);
-    more.seats = Some(1_000);
+    let token = sign(&one(11), &PROD_SEED);
+    let mut more = one(11);
+    more.connections = Some(1_000);
     let (_, signature) = token.rsplit_once('.').unwrap();
     let forged = format!("KITION1.{}.{signature}", URL_SAFE_NO_PAD.encode(encode_payload(&more)));
     assert_eq!(check(&forged, Product::One), Err(Error::Signature));
-    assert_eq!(check(&sign(&one(10), &OTHER_SEED), Product::One), Err(Error::Signature), "signed by a key not the kid's");
+    assert_eq!(check(&sign(&one(11), &OTHER_SEED), Product::One), Err(Error::Signature), "signed by a key not the kid's");
 }
 
 #[test]
 fn malformed_tokens() {
-    let token = sign(&one(10), &PROD_SEED);
+    let token = sign(&one(11), &PROD_SEED);
     let without_prefix = token.strip_prefix("KITION1.").unwrap();
     for bad in ["", "KITION1.", "KITION1..", "not-a-licence", without_prefix, &format!("{token}.x"), &format!("KITION1.!!!.{}", "a")] {
         assert_eq!(check(bad, Product::One), Err(Error::Malformed), "{bad:?}");
     }
-    let features = br#"{"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"features":["sso"],"issued_at":1,"kid":"prod-1","lid":"l","product":"one","seats":10,"starts_at":1,"v":1}"#;
+    let features = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"features":["sso"],"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
     assert_eq!(check(&sign_bytes(features, &PROD_SEED), Product::One), Err(Error::Malformed), "no features field");
-    let mut no_seats = one(10);
-    no_seats.seats = None;
-    assert_eq!(check(&sign(&no_seats, &PROD_SEED), Product::One), Err(Error::Malformed));
-    let tier = br#"{"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"one","seats":10,"starts_at":1,"tier":"business","v":1}"#;
+    let mut no_connections = one(11);
+    no_connections.connections = None;
+    assert_eq!(check(&sign(&no_connections, &PROD_SEED), Product::One), Err(Error::Malformed));
+    let tier = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"tier":"business","v":1}"#;
     assert_eq!(check(&sign_bytes(tier, &PROD_SEED), Product::One), Err(Error::Malformed), "no tier field");
-    let mut backwards = one(10);
+    let mut backwards = one(11);
     backwards.starts_at = backwards.expires_at;
     assert_eq!(check(&sign(&backwards, &PROD_SEED), Product::One), Err(Error::Malformed));
 }
 
 #[test]
-fn a_one_licence_covers_more_than_the_free_8() {
-    assert_eq!(check(&sign(&one(8), &PROD_SEED), Product::One), Err(Error::Malformed));
-    assert!(check(&sign(&one(9), &PROD_SEED), Product::One).is_ok());
+fn a_one_licence_covers_more_than_the_free_10() {
+    assert_eq!(check(&sign(&one(10), &PROD_SEED), Product::One), Err(Error::Malformed));
+    assert!(check(&sign(&one(11), &PROD_SEED), Product::One).is_ok());
 }
 
 #[test]
 fn ids_are_short_and_plain() {
     for lid in ["", " lic_1", "lic 1", "lic_1\n", "lic.1", "lïc", &"a".repeat(65)] {
-        let licence = Licence { lid: lid.into(), ..one(10) };
+        let licence = Licence { lid: lid.into(), ..one(11) };
         assert_eq!(check(&sign(&licence, &PROD_SEED), Product::One), Err(Error::Malformed), "lid {lid:?}");
     }
-    let padded = Licence { kid: " prod-1".into(), ..one(10) };
+    let padded = Licence { kid: " prod-1".into(), ..one(11) };
     assert_eq!(check(&sign(&padded, &PROD_SEED), Product::One), Err(Error::Malformed));
-    let fine = Licence { lid: format!("Lic_{}-9", "a".repeat(58)), ..one(10) };
+    let fine = Licence { lid: format!("Lic_{}-9", "a".repeat(58)), ..one(11) };
     assert!(check(&sign(&fine, &PROD_SEED), Product::One).is_ok());
 }
 
 #[test]
 fn an_overlong_token_is_refused_before_decoding() {
-    let token = sign(&Licence { customer: Customer { email: "a@x.io".into(), org: "X".repeat(MAX_TOKEN_LEN) }, ..one(10) }, &PROD_SEED);
+    let token = sign(&Licence { customer: Customer { email: "a@x.io".into(), org: "X".repeat(MAX_TOKEN_LEN) }, ..one(11) }, &PROD_SEED);
     assert!(token.len() > MAX_TOKEN_LEN);
     assert_eq!(check(&token, Product::One), Err(Error::Malformed));
     assert_eq!(decode(&token).unwrap_err(), Error::Malformed);
@@ -183,20 +183,20 @@ fn another_version() {
 
 #[test]
 fn wrong_kid() {
-    let mut licence = one(10);
+    let mut licence = one(11);
     licence.kid = "prod-9".into();
     assert_eq!(check(&sign(&licence, &PROD_SEED), Product::One), Err(Error::UnknownKey));
 }
 
 #[test]
 fn a_test_build_takes_test_licences() {
-    let licence = Licence { env: Env::Test, kid: "test-1".into(), ..one(10) };
+    let licence = Licence { env: Env::Test, kid: "test-1".into(), ..one(11) };
     assert_eq!(*check(&sign(&licence, &TEST_SEED), Product::One).unwrap(), licence);
 }
 
 #[test]
 fn a_test_key_cannot_sign_a_production_licence() {
-    let licence = Licence { kid: "test-1".into(), ..one(10) };
+    let licence = Licence { kid: "test-1".into(), ..one(11) };
     assert_eq!(check(&sign(&licence, &TEST_SEED), Product::One), Err(Error::KeyEnv));
 }
 
@@ -205,7 +205,7 @@ fn a_licence_for_another_product_is_malformed() {
     // Kition One is the only licensed product: any other `product` is not a licence.
     for product in ["server", "kits"] {
         let payload = format!(
-            r#"{{"customer":{{"email":"a@x.io","org":"X"}},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"{product}","seats":10,"starts_at":1,"v":1}}"#
+            r#"{{"connections":11,"customer":{{"email":"a@x.io","org":"X"}},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"{product}","starts_at":1,"v":1}}"#
         );
         assert_eq!(check(&sign_bytes(payload.as_bytes(), &PROD_SEED), Product::One), Err(Error::Malformed), "{product}");
     }
@@ -213,29 +213,29 @@ fn a_licence_for_another_product_is_malformed() {
 
 #[test]
 fn an_expired_licence_still_verifies_so_grace_can_be_computed() {
-    let licence = verified(&dated(one(10), NOW - 400 * DAY, NOW - 100 * DAY));
-    assert_eq!(status(Product::One, &[licence], NOW, 3).state(), State::Expired);
+    let licence = verified(&dated(one(11), NOW - 400 * DAY, NOW - 100 * DAY));
+    assert_eq!(status(Product::One, &[licence], NOW).state(), State::Expired);
 }
 
 #[test]
 fn grace_boundaries() {
     let licence = [verified(&dated(one(20), NOW - 365 * DAY, NOW))];
-    let at = |t: u64| status(Product::One, &licence, t, 5);
+    let at = |t: u64| status(Product::One, &licence, t);
     assert_eq!(at(NOW - 1).term, Term::Expiring { days: 1 });
     assert_eq!(at(NOW).term, Term::Grace { days_left: 14 });
     assert_eq!(at(NOW + 13 * DAY).term, Term::Grace { days_left: 1 });
     assert_eq!(at(NOW + 14 * DAY - 1).term, Term::Grace { days_left: 1 });
     assert_eq!(at(NOW + 14 * DAY).term, Term::Expired);
-    assert_eq!(at(NOW + 14 * DAY - 1).collab_limit(), None);
-    assert_eq!(at(NOW + 14 * DAY).collab_limit(), Some(8));
+    assert_eq!(at(NOW + 14 * DAY - 1).limit, 20);
+    assert_eq!(at(NOW + 14 * DAY).limit, 10);
     let short = [verified(&Licence { grace_days: 0, ..dated(one(20), NOW - 365 * DAY, NOW) })];
-    assert_eq!(status(Product::One, &short, NOW, 5).term, Term::Expired);
+    assert_eq!(status(Product::One, &short, NOW).term, Term::Expired);
 }
 
 #[test]
 fn reminders() {
     let one = [verified(&dated(one(20), NOW - 365 * DAY, NOW))];
-    let one_at = |days: u64| status(Product::One, &one, NOW - days * DAY, 5);
+    let one_at = |days: u64| status(Product::One, &one, NOW - days * DAY);
     assert_eq!(one_at(61).term, Term::Licensed);
     assert_eq!(one_at(61).reminder_stage(), None);
     assert_eq!((one_at(60).term, one_at(60).reminder_stage()), (Term::Expiring { days: 60 }, Some(60)));
@@ -248,20 +248,20 @@ fn reminders() {
 
 #[test]
 fn a_renewal_starting_at_the_old_expiry_never_drops_to_free() {
-    // The year ends at NOW; the renewal (more seats) starts there and is installed early.
+    // The year ends at NOW; the renewal (more connections) starts there and is installed early.
     let old = verified(&dated(one(20), NOW - 365 * DAY, NOW));
     let renewal = verified(&Licence { lid: "lic_one_2".into(), ..dated(one(30), NOW, NOW + 365 * DAY) });
     let both = [old, renewal];
-    let at = |t: u64| status(Product::One, &both, t, 25);
-    // Before the old one ends: the old seats, and no reminder (the term runs on through the renewal).
-    assert_eq!((at(NOW - 10 * DAY).term, at(NOW - 10 * DAY).limit), (Term::Licensed, Some(20)));
-    assert_eq!(at(NOW - 10 * DAY).state(), State::OverSeats { used: 25, limit: 20 });
+    let at = |t: u64| status(Product::One, &both, t);
+    // Before the old one ends: the old connections, and no reminder (the term runs on through the renewal).
+    assert_eq!((at(NOW - 10 * DAY).term, at(NOW - 10 * DAY).limit), (Term::Licensed, 20));
+    assert_eq!(at(NOW - 10 * DAY).state(), State::Licensed);
     // From the old expiry on: the renewal, never grace or free.
     for t in [NOW - 1, NOW, NOW + 1, NOW + 20 * DAY] {
         assert!(at(t).is_licensed(), "{t}");
-        assert_eq!(at(t).collab_limit(), None, "{t}");
+        assert_eq!(at(t).limit, if t < NOW { 20 } else { 30 }, "{t}");
     }
-    assert_eq!((at(NOW).term, at(NOW).limit), (Term::Licensed, Some(30)));
+    assert_eq!((at(NOW).term, at(NOW).limit), (Term::Licensed, 30));
     assert_eq!(at(NOW + 305 * DAY).term, Term::Expiring { days: 60 });
 }
 
@@ -271,12 +271,12 @@ fn an_overlapping_renewal_takes_over_when_it_starts() {
     let renewal = verified(&Licence { lid: "lic_one_2".into(), ..dated(one(50), NOW - DAY, NOW + 365 * DAY) });
     // Order installed does not matter.
     for licences in [[old.clone(), renewal.clone()], [renewal.clone(), old.clone()]] {
-        let now = status(Product::One, &licences, NOW, 40);
-        assert_eq!((now.term, now.limit, now.state()), (Term::Licensed, Some(50), State::Licensed));
+        let now = status(Product::One, &licences, NOW);
+        assert_eq!((now.term, now.limit, now.state()), (Term::Licensed, 50, State::Licensed));
     }
     // Before the renewal starts, the old one applies (and is not expiring: the renewal follows).
-    let before = status(Product::One, &[old, renewal], NOW - 2 * DAY, 10);
-    assert_eq!((before.term, before.limit), (Term::Licensed, Some(20)));
+    let before = status(Product::One, &[old, renewal], NOW - 2 * DAY);
+    assert_eq!((before.term, before.limit), (Term::Licensed, 20));
 }
 
 #[test]
@@ -285,54 +285,53 @@ fn a_gap_between_licences() {
     let old = verified(&dated(one(20), NOW - 365 * DAY, NOW));
     let late = verified(&Licence { lid: "lic_one_2".into(), ..dated(one(20), NOW + 30 * DAY, NOW + 395 * DAY) });
     let both = [old, late];
-    let at = |t: u64| status(Product::One, &both, t, 5);
+    let at = |t: u64| status(Product::One, &both, t);
     assert_eq!(at(NOW - DAY).term, Term::Expiring { days: 1 });
     assert_eq!(at(NOW + DAY).term, Term::Grace { days_left: 13 });
-    assert_eq!((at(NOW + 20 * DAY).term, at(NOW + 20 * DAY).collab_limit()), (Term::Expired, Some(8)));
-    assert_eq!((at(NOW + 30 * DAY).term, at(NOW + 30 * DAY).collab_limit()), (Term::Licensed, None));
+    assert_eq!((at(NOW + 20 * DAY).term, at(NOW + 20 * DAY).limit), (Term::Expired, 10));
+    assert_eq!((at(NOW + 30 * DAY).term, at(NOW + 30 * DAY).limit), (Term::Licensed, 20));
     // A renewal starting within the grace closes the gap: grace runs as licensed and leads into it.
     let old = verified(&dated(one(20), NOW - 365 * DAY, NOW));
     let in_grace = verified(&Licence { lid: "lic_one_3".into(), ..dated(one(20), NOW + 10 * DAY, NOW + 375 * DAY) });
     let closed = [old, in_grace];
-    assert_eq!(status(Product::One, &closed, NOW + 5 * DAY, 5).term, Term::Licensed);
-    assert_eq!(status(Product::One, &closed, NOW - 30 * DAY, 5).reminder_stage(), None);
+    assert_eq!(status(Product::One, &closed, NOW + 5 * DAY).term, Term::Licensed);
+    assert_eq!(status(Product::One, &closed, NOW - 30 * DAY).reminder_stage(), None);
 }
 
 #[test]
-fn status_and_collab_limit_table() {
+fn status_and_limit_table() {
     let one33 = verified(&one(33));
-    let one9 = verified(&one(9));
+    let one11 = verified(&one(11));
     let future = verified(&Licence { starts_at: NOW + DAY, ..one(33) });
     let expired = verified(&dated(one(33), NOW - 400 * DAY, NOW - 15 * DAY));
     let grace = verified(&dated(one(33), NOW - 400 * DAY, NOW - DAY));
 
     let table: Vec<Row<'_>> = vec![
-        (Product::One, &[], 0, State::Free, Some(8), Some(8)),
-        (Product::One, &[], 8, State::Free, Some(8), Some(8)),
-        (Product::One, &[], 9, State::OverSeats { used: 9, limit: 8 }, Some(8), Some(8)),
-        (Product::One, std::slice::from_ref(&one33), 33, State::Licensed, Some(33), None),
-        (Product::One, std::slice::from_ref(&one33), 34, State::OverSeats { used: 34, limit: 33 }, Some(33), None),
-        (Product::One, std::slice::from_ref(&one9), 9, State::Licensed, Some(9), None),
-        (Product::One, std::slice::from_ref(&future), 3, State::Free, Some(8), Some(8)),
-        (Product::One, std::slice::from_ref(&grace), 40, State::Grace { days_left: 13 }, Some(33), None),
-        (Product::One, std::slice::from_ref(&expired), 3, State::Expired, Some(8), Some(8)),
-        (Product::One, std::slice::from_ref(&expired), 9, State::Expired, Some(8), Some(8)),
+        (&[], State::Free, 10),
+        (std::slice::from_ref(&one33), State::Licensed, 33),
+        (std::slice::from_ref(&one11), State::Licensed, 11),
+        (std::slice::from_ref(&future), State::Free, 10),
+        (std::slice::from_ref(&grace), State::Grace { days_left: 13 }, 33),
+        (std::slice::from_ref(&expired), State::Expired, 10),
     ];
-    for (i, (product, licences, used, state, limit, collab)) in table.into_iter().enumerate() {
-        let status = status(product, licences, NOW, used);
+    for (i, (licences, state, limit)) in table.into_iter().enumerate() {
+        let status = status(Product::One, licences, NOW);
         assert_eq!(status.state(), state, "row {i}");
         assert_eq!(status.limit, limit, "row {i}");
-        assert_eq!(status.collab_limit(), collab, "row {i}");
     }
 }
 
-/// (product, licences, used, state, limit, collab_limit)
-type Row<'a> = (Product, &'a [Verified], u32, State, Option<u32>, Option<u32>);
+/// (licences, state, limit)
+type Row<'a> = (&'a [Verified], State, u32);
 
 #[test]
-fn over_seats_ranks_below_grace_and_above_expiring() {
-    let licence = [verified(&dated(one(10), NOW - 365 * DAY, NOW))];
-    assert_eq!(status(Product::One, &licence, NOW - 5 * DAY, 11).state(), State::OverSeats { used: 11, limit: 10 });
-    assert_eq!(status(Product::One, &licence, NOW - 5 * DAY, 11).term, Term::Expiring { days: 5 });
-    assert_eq!(status(Product::One, &licence, NOW + DAY, 11).state(), State::Grace { days_left: 13 });
+fn the_limit_admits_connections_below_it() {
+    let free = status(Product::One, &[], NOW);
+    assert!(free.admits(0) && free.admits(9));
+    assert!(!free.admits(10) && !free.admits(11));
+    let licensed = status(Product::One, &[verified(&one(33))], NOW);
+    assert!(licensed.admits(32) && !licensed.admits(33));
+    // Past grace the free rule applies again.
+    let expired = status(Product::One, &[verified(&dated(one(33), NOW - 400 * DAY, NOW - 15 * DAY))], NOW);
+    assert!(expired.admits(9) && !expired.admits(10));
 }

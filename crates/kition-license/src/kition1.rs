@@ -6,10 +6,11 @@
 //! payload bytes (the decoded JSON, not the base64 text). Verification is offline, against public
 //! keys compiled in by `kid`; the verifier never re-serializes the JSON.
 //!
-//! A licence carries seats and dates only: no feature list, no machine or version binding.
+//! A licence carries concurrent connections and dates only: no feature list, no user count, no
+//! machine or version binding. A connection is one browser tab with a file open in an editor.
 //! [`verify_pinned`] checks who signed it and gives a [`Verified`] licence; [`status`] turns the
-//! verified licences installed (none, one, or a licence and its renewal), the time and the current
-//! usage into what the product shows and enforces, including [`Status::collab_limit`].
+//! verified licences installed (none, one, or a licence and its renewal) and the time into what
+//! the product shows and enforces, including [`Status::limit`] and [`Status::admits`].
 //!
 //! Which licences a build accepts is fixed when it is compiled: production licences only, signed
 //! by [`PROD_KEYS`]. The `test-licences` cargo feature (off by default; never in a release) adds
@@ -19,8 +20,10 @@
 //! use kition_license::kition1::{Product, status, verify_pinned};
 //!
 //! assert!(verify_pinned("not-a-licence", Product::One).is_err());
-//! // No licence: the free rule, at most 8 concurrent co-editors.
-//! assert_eq!(status(Product::One, &[], 1_800_000_000, 3).collab_limit(), Some(8));
+//! // No licence: the free rule, at most 10 concurrent connections.
+//! let free = status(Product::One, &[], 1_800_000_000);
+//! assert_eq!(free.limit, 10);
+//! assert!(free.admits(9) && !free.admits(10));
 //! ```
 
 use alloc::string::String;
@@ -36,8 +39,8 @@ pub const PREFIX: &str = "KITION1.";
 pub const VERSION: u32 = 1;
 /// Grace days after `expires_at` when a payload names none.
 pub const DEFAULT_GRACE_DAYS: u32 = 14;
-/// What runs without a valid licence: 8 users, and 8 concurrent co-editors.
-pub const FREE_LIMIT: u32 = 8;
+/// Concurrent connections without a licence that applies (none, not started, or past grace).
+pub const FREE_LIMIT: u32 = 10;
 /// Days before expiry at which One reminds (each a new, separately dismissible stage).
 pub const ONE_REMINDERS: &[u32] = &[60, 30, 7];
 
@@ -54,7 +57,7 @@ const ACCEPTS_TEST: bool = cfg!(feature = "test-licences");
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Product {
-    /// Kition One, licensed by users (`seats`).
+    /// Kition One, licensed by concurrent connections (`connections`).
     One,
 }
 
@@ -97,6 +100,10 @@ pub struct Customer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Licence {
+    /// Concurrent connections in total, the 10 free included, so more than 10. Required: a
+    /// payload without it is malformed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<u32>,
     pub customer: Customer,
     pub env: Env,
     /// Unix seconds; the term ends here and grace begins.
@@ -111,10 +118,6 @@ pub struct Licence {
     /// The licence id, unique per issued licence (a renewal is a new `lid`).
     pub lid: String,
     pub product: Product,
-    /// Licensed users in total, the 8 free included, so more than 8. Required: a payload without
-    /// it is malformed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seats: Option<u32>,
     /// Unix seconds; before this the licence does not apply yet.
     pub starts_at: u64,
     pub v: u32,
@@ -323,7 +326,7 @@ fn parse(payload: &[u8]) -> Result<Licence, Error> {
     }
     let licence: Licence = serde_json::from_slice(payload).map_err(|_| Error::Malformed)?;
     let products_fields = match licence.product {
-        Product::One => licence.seats.is_some_and(|seats| seats > FREE_LIMIT),
+        Product::One => licence.connections.is_some_and(|connections| connections > FREE_LIMIT),
     };
     let named = is_id(&licence.lid) && is_id(&licence.kid) && !licence.customer.org.trim().is_empty() && !licence.customer.email.trim().is_empty();
     let dated = licence.issued_at <= licence.expires_at && licence.starts_at < licence.expires_at;
@@ -353,24 +356,15 @@ pub enum Term {
     Expired,
 }
 
-/// The one state a product shows, most urgent first: `Expired`, `Grace`, `OverSeats`,
-/// `Expiring`, then `Licensed` or `Free`. [`Status`] keeps the parts.
+/// The one state a product shows, most urgent first: `Expired`, `Grace`, `Expiring`, then
+/// `Licensed` or `Free`. [`Status`] keeps the parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Free,
     Licensed,
-    Expiring {
-        days: u32,
-    },
-    Grace {
-        days_left: u32,
-    },
+    Expiring { days: u32 },
+    Grace { days_left: u32 },
     Expired,
-    /// More active non-guest users than the limit. A reminder only: nothing is blocked for it.
-    OverSeats {
-        used: u32,
-        limit: u32,
-    },
 }
 
 /// What [`status`] works out.
@@ -378,10 +372,9 @@ pub enum State {
 pub struct Status {
     pub product: Product,
     pub term: Term,
-    /// What is in use, as given.
-    pub used: u32,
-    /// The most that may be in use: the licensed users, 8 without a licence that applies.
-    pub limit: Option<u32>,
+    /// Concurrent connections allowed: the applying licence's `connections`, [`FREE_LIMIT`]
+    /// without one.
+    pub limit: u32,
 }
 
 impl Status {
@@ -390,16 +383,10 @@ impl Status {
         match self.term {
             Term::Expired => State::Expired,
             Term::Grace { days_left } => State::Grace { days_left },
-            _ if self.over_seats() => State::OverSeats { used: self.used, limit: self.limit.unwrap_or(u32::MAX) },
             Term::Expiring { days } => State::Expiring { days },
             Term::Licensed => State::Licensed,
             Term::Free => State::Free,
         }
-    }
-
-    /// Whether more is in use than the limit.
-    pub fn over_seats(&self) -> bool {
-        self.limit.is_some_and(|limit| self.used > limit)
     }
 
     /// Whether a licence applies now (licensed, expiring, or in grace).
@@ -407,11 +394,10 @@ impl Status {
         matches!(self.term, Term::Licensed | Term::Expiring { .. } | Term::Grace { .. })
     }
 
-    /// Concurrent co-editors One's built-in sync server admits: `None` (unlimited) while a licence
-    /// applies, `Some(8)` with no licence or past grace. Opening, editing and saving are never
-    /// limited, only joining a co-editing room.
-    pub fn collab_limit(&self) -> Option<u32> {
-        if self.is_licensed() { None } else { Some(FREE_LIMIT) }
+    /// Whether one more connection may open while `open` connections are open: `open < limit`.
+    /// A tab refused here opens its file read-only; reading never takes a connection.
+    pub fn admits(&self, open: u32) -> bool {
+        open < self.limit
     }
 
     /// The reminder stage due (60, 30 or 7), while `Expiring`: a product
@@ -422,22 +408,22 @@ impl Status {
     }
 }
 
-/// The status of `product` at `now` (Unix seconds) with the verified `licences` installed and
-/// `used` in use (active non-guest users). Pure and offline.
+/// The status of `product` at `now` (Unix seconds) with the verified `licences` installed. Pure
+/// and offline.
 ///
 /// Of the licences for `product` (others are ignored), the one that applies is the one started
-/// and not past grace with the latest `expires_at`; its seats are the limit. Its term runs on
+/// and not past grace with the latest `expires_at`; its connections are the limit. Its term runs on
 /// through renewals: a licence that starts by the end of the current one's grace and expires
 /// later continues it, so a renewal installed early (whatever its `starts_at` within that window)
 /// stops the reminders and never drops the customer to the free rule. With none applying, the
 /// status is `Expired` if one ran out, else `Free`.
-pub fn status(product: Product, licences: &[Verified], now: u64, used: u32) -> Status {
+pub fn status(product: Product, licences: &[Verified], now: u64) -> Status {
     let mine = || licences.iter().map(|licence| &licence.0).filter(|licence| licence.product == product);
     let latest = |a: &&Licence, b: &&Licence| (a.expires_at, a.issued_at).cmp(&(b.expires_at, b.issued_at));
     let current = mine().filter(|licence| licence.starts_at <= now && now < licence.grace_ends_at()).max_by(latest);
     let Some(current) = current else {
         let ran_out = mine().any(|licence| licence.grace_ends_at() <= now);
-        return Status { product, term: if ran_out { Term::Expired } else { Term::Free }, used, limit: Some(FREE_LIMIT) };
+        return Status { product, term: if ran_out { Term::Expired } else { Term::Free }, limit: FREE_LIMIT };
     };
     // Follow renewals to the end of the chain (expiries strictly increase, so this ends).
     let mut last = current;
@@ -453,7 +439,8 @@ pub fn status(product: Product, licences: &[Verified], now: u64, used: u32) -> S
     } else {
         Term::Grace { days_left: days_until(now, last.grace_ends_at()) }
     };
-    Status { product, term, used, limit: current.seats }
+    // `parse` refused a licence without `connections`.
+    Status { product, term, limit: current.connections.unwrap_or(FREE_LIMIT) }
 }
 
 /// Whole days from `now` to `end`, rounded up (`now < end`).
@@ -473,7 +460,7 @@ mod tests {
     fn a_build_without_test_licences_refuses_them_with_a_clear_error() {
         let seed = [21; 32];
         let keys = [PublicKey { kid: "test-1", env: Env::Test, key: SigningKey::from_bytes(&seed).verifying_key().to_bytes() }];
-        let payload = br#"{"customer":{"email":"a@x.io","org":"X"},"env":"test","expires_at":2000000000,"issued_at":1,"kid":"test-1","lid":"l","product":"one","seats":10,"starts_at":1,"v":1}"#;
+        let payload = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"test","expires_at":2000000000,"issued_at":1,"kid":"test-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
         let token = assemble(payload, &SigningKey::from_bytes(&seed).sign(payload).to_bytes());
         let error = verify_with(&token, &[&keys], Product::One, false).unwrap_err();
         assert_eq!(error, Error::TestLicence);

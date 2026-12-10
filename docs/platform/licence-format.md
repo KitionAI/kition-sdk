@@ -8,8 +8,10 @@
 | Tests | `crates/kition-license/tests/kition1.rs` |
 | Issuer | Kition Console (signing service; the private keys live only in its secret configuration) |
 
-One format and one verifier. A licence says who it is for, how many users it covers and when it
-runs. It has **no feature list** (every
+One format and one verifier. A licence says who it is for, how many concurrent connections it
+covers and when it runs. It counts connections, not people: a **connection** is one browser tab
+with a file open in an editor, shared or not. Reading a file, AI agents and API calls take no
+connection, and people with accounts who are not editing cost nothing. It has **no feature list** (every
 installation gets every feature), and it is **not bound to a machine or a version**. It is
 checked offline: no activation, no phoning home, no usage reporting.
 
@@ -34,8 +36,8 @@ order that was signed verifies. Surrounding whitespace in a pasted token is igno
 | `lid` | string | Licence id, unique per issued licence; a renewal or change is a new `lid`. Products key their records and dismissed banners on it. 1 to 64 of `[A-Za-z0-9_-]` |
 | `kid` | string | The signing key's id; verified with the compiled-in public key of that id. 1 to 64 of `[A-Za-z0-9_-]` |
 | `product` | `"one"` | The product licensed |
+| `connections` | number | **Required**: concurrent connections in total, the 10 free included (`33` allows 33 editor tabs open at once), so more than 10 |
 | `customer` | `{ org: string, email: string }` | The licensee's organisation and contact; both non-empty |
-| `seats` | number | **Required**: licensed users in total, the 8 free users included (a 33-person team: `33`), so more than 8 |
 | `issued_at` | number | Unix seconds |
 | `starts_at` | number | Unix seconds; before this the licence does not apply yet |
 | `expires_at` | number | Unix seconds; the term ends here and grace begins |
@@ -43,7 +45,7 @@ order that was signed verifies. Surrounding whitespace in a pasted token is igno
 | `env` | `"prod"` \| `"test"` | `test` licences are for development, CI and staging only |
 
 A payload with any other field (a `features` or `tier` field included), a missing required field,
-a `product` other than `"one"`, `seats` of 8 or fewer (no licence is needed for 8), a `lid` or `kid`
+a `product` other than `"one"`, `connections` of 10 or fewer (no licence is needed for 10), a `lid` or `kid`
 outside its character set or length (no surrounding whitespace), empty `org` or `email`,
 `issued_at` after `expires_at`, or `starts_at` not before `expires_at` is `malformed`. A token
 longer than 8 KiB is `malformed` before it is decoded.
@@ -51,7 +53,7 @@ longer than 8 KiB is `malformed` before it is decoded.
 Example payload (canonical):
 
 ```json
-{"customer":{"email":"it@example.com","org":"Example & Co"},"env":"prod","expires_at":1831536000,"grace_days":14,"issued_at":1799913600,"kid":"prod-1","lid":"lic_one_1","product":"one","seats":33,"starts_at":1799913600,"v":1}
+{"connections":33,"customer":{"email":"it@example.com","org":"Example & Co"},"env":"prod","expires_at":1831536000,"grace_days":14,"issued_at":1799913600,"kid":"prod-1","lid":"lic_one_1","product":"one","starts_at":1799913600,"v":1}
 ```
 
 ## 3. Verification
@@ -79,12 +81,11 @@ still verifies, so the product can compute grace.
 
 ## 4. Status
 
-`status(product, licences, now, used)` is pure and offline. `licences` are the verified licences
-installed (none, one, or a licence and its renewals); `used` is what is in use now: active users
-who are not guests (deactivated members do not count).
+`status(product, licences, now)` is pure and offline. `licences` are the verified licences
+installed (none, one, or a licence and its renewals).
 
 **Which licence applies**: of those started (`starts_at ≤ now`) and not past grace, the one with
-the latest `expires_at`; its seats are the limit. **Renewals**: the term runs on through any
+the latest `expires_at`; its connections are the limit. **Renewals**: the term runs on through any
 licence that starts by the end of the applying one's grace and expires later, so a renewal
 installed early (its `starts_at` at the old expiry, or overlapping, or within the grace) stops the
 reminders and never drops a paying customer to the free rule. With none applying, the term is
@@ -101,19 +102,23 @@ Term (time only):
 | `Grace { days_left }` | `expires_at ≤ now < expires_at + grace_days` days; runs as licensed |
 | `Expired` | No licence applies and one is past grace: the free rule again |
 
-Limits:
+Limit:
 
-| | `limit` (users) | `collab_limit()` |
-| --- | --- | --- |
-| Licence applies (Licensed, Expiring, Grace) | `seats` | none (unlimited) |
-| No licence, or past grace | 8 | **8** concurrent co-editors |
+| | `limit` (concurrent connections) |
+| --- | --- |
+| Licence applies (Licensed, Expiring, Grace) | `connections` |
+| No licence, not started, or past grace | **10** |
 
-`state()` gives the one headline state, most urgent first: `Expired`, `Grace`, `OverSeats { used,
-limit }` (when `used > limit`), `Expiring`, then `Licensed` or `Free`. **Over seats is a reminder
-only**: nothing is blocked or made read-only for it, and nothing is reported. The only enforcement
-is `collab_limit()`, applied by Kition One's built-in sync server when a co-editor joins a room:
-the ninth is refused co-editing; opening, editing, saving and exporting still work.
-Deleting a licence does not help: no licence and an expired one are the same state.
+`state()` gives the one headline state, most urgent first: `Expired`, `Grace`, `Expiring`, then
+`Licensed` or `Free`.
+
+**Enforcement.** `admits(open)` is `open < limit`: the product lets one more connection open while
+fewer than `limit` are open. Kition One counts every editor tab connected to it, alone in a file or
+with others, and frees a connection as soon as its tab closes. A tab past the limit opens its file
+**read-only** (it can read and follow, not edit) and says why; nobody is signed out, no account is
+locked, and saving or exporting what is already open is not affected. Nothing is reported: the
+count stays on the server. Deleting a licence does not help: no licence and an expired one are the
+same state.
 
 ## 5. Keys and rotation
 
