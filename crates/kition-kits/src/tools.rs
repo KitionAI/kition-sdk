@@ -3454,21 +3454,62 @@ fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collec
     let declared = |name: &str| kit.agent.values.iter().find(|(named, _)| *named == name).map(|(_, variants)| *variants);
     let mut types = shared::compact(&names, &declared);
     let query = tool_name(kit, Action::Query);
-    let mut more = format!("whole schema: {query} {{describe: \"<type>\"}}");
-    // A text object's paragraph and run come one level deeper while the answer stays within its
-    // budget; past it they are named, for one command's answer or `describe` to give.
-    let deep: Vec<&str> = shared::DEEP.iter().map(|(name, _)| *name).filter(|name| types.contains_key(*name) && !names.contains(*name)).collect();
-    let size = answer.output.to_string().len() + Value::Object(types.clone()).to_string().len();
-    let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
-    if !deep.is_empty() && !one && size > SEARCH_BUDGET {
-        for name in &deep {
-            types.remove(*name);
+    // Every type a listed command or type line names is stated in the answer too: its own line,
+    // added until none is only named.
+    loop {
+        let named: std::collections::BTreeSet<String> =
+            types.values().filter_map(|line| line["is"].as_str()).flat_map(shared::names_in).filter(|name| !types.contains_key(name)).collect();
+        if named.is_empty() {
+            break;
         }
-        more = format!("{more}; the members of {} are listed when one command is the query", deep.join(" and "));
+        types.extend(shared::compact(&named, &declared));
+        if named.iter().all(|name| types.contains_key(name)) {
+            continue;
+        }
+        break;
     }
+    // Within the answer's budget (one command 12,000 characters, a search 6,000): past it, the
+    // largest lines that no command row names go first, each named in `typesMore`.
+    let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
+    let budget = if one { COMMAND_BUDGET } else { SEARCH_BUDGET };
+    // What `typesMore` says: the types named and not stated, with how to ask; else the sentence.
+    // Only what the answer itself names counts: the command rows and the lines it states (a type
+    // named only by a line left out is not named here).
+    let rows = shared::names_in(&answer.output.to_string());
+    let more_of = |types: &Map<String, Value>, _left_out: &[String]| -> String {
+        let named_only: std::collections::BTreeSet<String> = types
+            .values()
+            .filter_map(|line| line["is"].as_str())
+            .flat_map(shared::names_in)
+            .chain(rows.iter().cloned())
+            .filter(|name| !types.contains_key(name))
+            .collect();
+        if named_only.is_empty() {
+            format!("whole schema: {query} {{describe: \"<type>\"}}")
+        } else {
+            format!("unstated: {}; describe each: {query}", named_only.into_iter().collect::<Vec<_>>().join(", "))
+        }
+    };
+    let size = |types: &Map<String, Value>, left_out: &[String]| {
+        answer.output.to_string().len() + Value::Object(types.clone()).to_string().len() + more_of(types, left_out).len() + 32
+    };
+    let mut left_out: Vec<String> = Vec::new();
+    while size(&types, &left_out) > budget {
+        let Some(largest) =
+            types.iter().filter(|(name, _)| !names.contains(*name)).max_by_key(|(_, line)| line.to_string().len()).map(|(name, _)| name.clone())
+        else {
+            break;
+        };
+        types.remove(&largest);
+        left_out.push(largest);
+    }
+    let more = more_of(&types, &left_out);
     answer.output["types"] = Value::Object(types);
     answer.output["typesMore"] = json!(more);
 }
+
+/// The most characters one command's answer of `<prefix>_commands` holds with its types.
+const COMMAND_BUDGET: usize = 12_000;
 
 /// The most characters a search of `<prefix>_commands` answers with the types it names.
 const SEARCH_BUDGET: usize = 6_000;
@@ -4698,12 +4739,15 @@ mod tests {
         let line = brief.output["commands"][0]["params"].as_str().unwrap_or_default();
         assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody|string (plain text only)"), "{line}");
         let types = brief.output["types"].as_object().cloned().unwrap_or_default();
+        let more = brief.output["typesMore"].as_str().unwrap_or_default();
         assert!(
-            types.contains_key("office.Fill") && types.contains_key("office.TextBody") && !types.contains_key("kdm.Color"),
-            "the types the lines name, not those nested in them: {types:?}"
+            types.contains_key("office.Fill")
+                && types.contains_key("office.TextBody")
+                && (types.contains_key("kdm.Color") || more.contains("kdm.Color")),
+            "the types the lines name, and those their lines name, stated or named in `typesMore`: {types:?}"
         );
         assert!(types.values().all(|entry| entry["is"].is_string() && entry.get("anyOf").is_none()), "{types:?}");
-        assert!(!types.contains_key("office.Run.Marks"), "a type a line does not name is not listed: {types:?}");
+        assert!(!types.contains_key("office.Run.Marks"), "a type no line names is not listed: {types:?}");
         assert!(brief.output["typesMore"].as_str().is_some_and(|more| more.contains("slide_query")), "{}", brief.output);
 
         let mut full = listed_commands_with("drawing.insert", found, true);
@@ -4724,6 +4768,38 @@ mod tests {
             "{}",
             brief.output
         );
+    }
+
+    /// Every shared type an answer of `<prefix>_commands` names, in a command row or in a type
+    /// line, is stated in that answer (its line under `types`) or named in `typesMore`, for one
+    /// `drawing.*` command and for a search alike, within the budgets.
+    #[test]
+    fn every_type_an_answer_names_is_stated_or_named_in_types_more() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let (found, used) = slide_catalogue();
+        let mut queries: Vec<String> =
+            found.iter().filter_map(|command| command["id"].as_str()).filter(|id| id.starts_with("drawing.")).map(str::to_owned).collect();
+        queries.extend(["chart", "table", "text"].map(str::to_owned));
+        for query in queries {
+            let mut answer = listed_commands_with(&query, found.clone(), false);
+            add_types(&mut answer, slide, &used);
+            let types = answer.output["types"].as_object().cloned().unwrap_or_default();
+            let more = answer.output["typesMore"].as_str().unwrap_or_default().to_owned();
+            let unstated: Vec<String> = shared::names_in(&answer.output.to_string())
+                .into_iter()
+                .filter(|name| !types.contains_key(name) && !more.contains(name.as_str()))
+                .collect();
+            assert!(unstated.is_empty(), "{query}: named and not stated: {unstated:?}");
+            let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
+            let size = answer.output.to_string().len();
+            assert!(size <= if one { COMMAND_BUDGET } else { SEARCH_BUDGET }, "{query}: {size} characters");
+        }
+        // A line spacing's every form is said where it is named, with what its number counts.
+        let mut answer = listed_commands_with("drawing.text", found.clone(), false);
+        add_types(&mut answer, slide, &used);
+        let spacing = answer.output["types"]["office.Paragraph.Spacing"]["is"].as_str().unwrap_or_default().to_owned();
+        assert!(spacing.contains("points") && spacing.contains("atLeast") && spacing.contains("Lines"), "{spacing}");
     }
 
     /// A command the kit declares a person's (`agent.editorOnly`) is never listed to an agent, and

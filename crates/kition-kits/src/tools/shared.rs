@@ -134,6 +134,20 @@ fn members_of(name: &str) -> Map<String, Value> {
     out
 }
 
+/// Whether `name` is a shared type with a definition.
+pub(crate) fn is_defined(name: &str) -> bool {
+    DEFINITIONS.contains_key(name)
+}
+
+/// The shared type names a line of notation names (`office.Paragraph.Spacing`, `kdm.Color`).
+pub(crate) fn names_in(line: &str) -> BTreeSet<String> {
+    line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
+        .map(|word| word.trim_end_matches('.'))
+        .filter(|word| (word.starts_with("office.") || word.starts_with("kdm.")) && is_defined(word))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// A reference to the type `name`.
 fn reference(name: &str) -> Value {
     json!({ "$ref": format!("{AT}{name}") })
@@ -307,6 +321,9 @@ const SHOWN_MEMBERS: usize = 6;
 /// The most words a compact line shows of one word list.
 const SHOWN_WORDS: usize = 10;
 
+/// A line short enough to write a type's every form in place (`office.Paragraph.Spacing`).
+const SHORT_LINE: usize = 120;
+
 /// The variants of type `name` a commands answer shows: those the kit declares it takes
 /// (`agent.values`), else those its canonical example uses; `None` shows them all.
 fn shown_variants(name: &str, declared: Option<&[&str]>) -> Option<Vec<String>> {
@@ -356,7 +373,12 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         return format!("[{}]", items.join(", "));
     }
     if let Some(branches) = given.get("oneOf").and_then(Value::as_array) {
-        // The first form in full, the others named by their kind: one line stays one line.
+        // Every form in full while the line stays short; else the first in full and the others
+        // named by their kind: one line stays one line.
+        let all: Vec<String> = branches.iter().map(|branch| notation(branch, None, None, more_of)).collect();
+        if all.join(" | ").chars().count() <= SHORT_LINE {
+            return all.join(" | ");
+        }
         let first = branches.first().map(|branch| notation(branch, None, None, more_of)).unwrap_or_default();
         let others: Vec<&str> = branches
             .iter()
@@ -460,8 +482,17 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         (Some(minimum), Some(maximum)) if maximum.as_f64().is_some_and(|maximum| maximum < 1e9) => kind.push_str(&format!(" {minimum}–{maximum}")),
         _ => {}
     }
-    if let Some(unit) = given.get("unit").and_then(Value::as_str).filter(|unit| *unit != "ratio") {
-        kind.push_str(&format!(" ({unit})"));
+    match given.get("unit").and_then(Value::as_str) {
+        // A ratio is a fraction: 0.5 is half, never 50.
+        Some("ratio") => kind.push_str(" (ratio, 1 = 100%)"),
+        Some(unit) => kind.push_str(&format!(" ({unit})")),
+        // A number whose definition says what it counts in (`Lines (1 is single).`).
+        None if kind == "number" => {
+            if let Some(about) = given.get("description").and_then(Value::as_str).filter(|about| about.chars().count() <= 40) {
+                kind.push_str(&format!(" ({})", about.trim_end_matches('.')));
+            }
+        }
+        None => {}
     }
     kind
 }
