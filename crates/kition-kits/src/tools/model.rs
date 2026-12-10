@@ -744,12 +744,25 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
             if !values.is_empty() {
                 output["values"] = Value::Object(values);
             }
-            if let Some(unknown) = names.iter().find(|name| !known.iter().any(|known| known == *name)) {
+            // Each unknown name is named with the nearest existing names; the call fails only when
+            // it asked for nothing that exists.
+            let unknown: Vec<&str> = names.iter().copied().filter(|name| !known.iter().any(|known| known.as_str() == *name)).collect();
+            let answered = output.get("values").is_some() || unknown.len() < names.len();
+            if !unknown.is_empty() && answered {
+                let candidates: Vec<String> = known.iter().map(|name| (*name).clone()).chain(super::shared::defined_names()).collect();
+                output["unknown"] =
+                    Value::Array(unknown.iter().map(|name| json!({ "name": name, "nearest": super::shared::nearest(name, &candidates) })).collect());
+            }
+            let names: Vec<&str> = names.into_iter().filter(|name| !unknown.contains(name)).collect();
+            if let Some(unknown) = unknown.first().filter(|_| !answered) {
                 let known: Vec<&str> = known.iter().map(|name| name.as_str()).collect();
+                let candidates: Vec<String> = known.iter().map(|name| (*name).to_owned()).chain(super::shared::defined_names()).collect();
+                let nearest = super::shared::nearest(unknown, &candidates);
+                let nearest = if nearest.is_empty() { String::new() } else { format!(" (nearest: {})", nearest.join(", ")) };
                 return Err(KitToolError::new(
                     ErrorCode::NOT_FOUND,
                     format!(
-                        "`describe`: {} has no object type or value type `{unknown}`; its types are {} (pass `describe: \"types\"` to list them with their fields), and the value types its commands' parameters hold are {} (by the whole name or its last part: `Fill`, `Run`)",
+                        "`describe`: {} has no object type or value type `{unknown}`{nearest}; its types are {} (pass `describe: \"types\"` to list them with their fields), and the value types its commands' parameters hold are {} (by the whole name or its last part: `Fill`, `Run`)",
                         kit.name,
                         known.join(", "),
                         super::shared::value_type_names().join(", ")

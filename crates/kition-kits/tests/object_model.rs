@@ -267,7 +267,12 @@ async fn describe_and_batch_tell_the_fields_a_batch_cannot_set() {
     {
         assert!(types.contains(marked), "{marked} in {types}");
     }
-    let unknown = call(kits, "example_query", json!({ "path": path, "describe": "Tag,Shape" })).await.err().unwrap_or_default();
+    // A name that exists beside one that does not: the known type is answered, the unknown one is
+    // named; a call that names nothing that exists is refused, listing the types.
+    let partly = call(kits, "example_query", json!({ "path": path, "describe": "Tag,Shape" })).await.unwrap_or_else(|err| panic!("{err}"));
+    assert!(partly["describe"]["types"]["Tag"].is_object(), "{partly}");
+    assert_eq!(partly["unknown"][0]["name"], "Shape", "{partly}");
+    let unknown = call(kits, "example_query", json!({ "path": path, "describe": "Shape" })).await.err().unwrap_or_default();
     assert_eq!(unknown["error"]["code"], "not-found", "{unknown}");
     assert!(unknown["error"]["message"].as_str().unwrap_or_default().contains("its types are Note, Kept, Tag"), "{unknown}");
 

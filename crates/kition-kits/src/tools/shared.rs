@@ -134,6 +134,55 @@ fn members_of(name: &str) -> Map<String, Value> {
     out
 }
 
+/// Every shared type name.
+pub(crate) fn defined_names() -> Vec<String> {
+    DEFINITIONS.keys().cloned().collect()
+}
+
+/// The names in `candidates` nearest `asked` (`office.TextRun` → `office.Run`): those whose last
+/// part the asked last part holds or is held by, else those within a few letters; at most three.
+pub(crate) fn nearest(asked: &str, candidates: &[String]) -> Vec<String> {
+    let last = |name: &str| name.rsplit('.').next().unwrap_or(name).to_ascii_lowercase();
+    let want = last(asked);
+    let distance = |a: &str, b: &str| {
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.chars().enumerate() {
+            let mut previous = row[0];
+            row[0] = i + 1;
+            for (j, cb) in b.iter().enumerate() {
+                let here = row[j + 1];
+                row[j + 1] = (row[j + 1] + 1).min(row[j] + 1).min(previous + usize::from(ca != *cb));
+                previous = here;
+            }
+        }
+        row[b.len()]
+    };
+    let mut scored: Vec<(usize, &String)> = candidates
+        .iter()
+        .filter_map(|name| {
+            let theirs = last(name);
+            if theirs.len() >= 3 && (want.ends_with(&theirs) || want.starts_with(&theirs) || theirs.contains(&want)) {
+                Some((0, name))
+            } else {
+                let d = distance(&want, &theirs);
+                (d <= 3).then_some((d, name))
+            }
+        })
+        .collect();
+    scored.sort_by_key(|(score, name)| (*score, name.len()));
+    let mut out: Vec<String> = Vec::new();
+    for (_, name) in scored {
+        if !out.contains(name) {
+            out.push(name.clone());
+        }
+        if out.len() == 3 {
+            break;
+        }
+    }
+    out
+}
+
 /// Whether `name` is a shared type with a definition.
 pub(crate) fn is_defined(name: &str) -> bool {
     DEFINITIONS.contains_key(name)
@@ -1008,6 +1057,15 @@ mod tests {
         let (_, text) = describe("office.TextBody").unwrap_or_else(|| panic!("text"));
         assert!(text["typesMore"].as_array().is_some_and(|named| named.iter().any(|n| n == "office.Paragraph")), "{text}");
         assert!(!text["schema"].to_string().contains("\"indentLeft\""), "a held type's members are not included");
+    }
+
+    #[test]
+    fn an_unknown_type_name_is_given_its_nearest_names() {
+        let names = defined_names();
+        for (asked, near) in [("office.TextRun", "office.Run"), ("office.TextParagraph", "office.Paragraph"), ("office.Strok", "office.Stroke")] {
+            let found = nearest(asked, &names);
+            assert!(found.iter().any(|name| name == near), "{asked}: {found:?}");
+        }
     }
 
     #[test]
