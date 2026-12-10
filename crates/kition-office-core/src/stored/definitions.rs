@@ -1008,7 +1008,10 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
     put(
         "office.Chart.Axis",
         object(json!({
-            "id": defaulting(count(), json!(0)),
+            "id": described(
+                defaulting(count(), json!(0)),
+                "On a new chart 1 is the category axis, 2 the value axis"
+            ),
             "kind": defaulting(words(&["category", "value", "date", "series"]), json!("category")),
             "position": defaulting(words(&["bottom", "left", "right", "top"]), json!("bottom")),
             "hidden": flag(false, "The axis is hidden."),

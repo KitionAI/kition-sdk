@@ -1016,6 +1016,7 @@
         },
         "id": {
           "default": 0,
+          "description": "On a new chart 1 is the category axis, 2 the value axis",
           "kind": "integer",
           "maximum": 4294967295,
           "minimum": 0

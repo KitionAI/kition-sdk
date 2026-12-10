@@ -662,7 +662,11 @@ impl AxisChange {
             .get("id")
             .and_then(Value::as_u64)
             .and_then(|id| u32::try_from(id).ok())
-            .ok_or_else(|| DrawingError::invalid("an axis is named by its `id`, as `drawing.describe` gives it"))?;
+            .ok_or_else(|| {
+                DrawingError::invalid(
+                    "an axis is named by its `id`, as `drawing.describe` gives it: a new chart's are 1, the category axis (a scatter chart's X), and 2, the value axis (or give its `kind` and `position` as described)",
+                )
+            })?;
         let title = match p.get("title") {
             None => None,
             Some(Value::Null) => Some(None),

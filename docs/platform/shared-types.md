@@ -172,7 +172,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `crosses` | one of `autoZero`, `min`, `max` |  |  |  |
 | `crossesAt` | number |  |  |  |
 | `hidden` | boolean |  | `false` | The axis is hidden. |
-| `id` | integer (≥ 0, ≤ 4294967295) |  | `0` |  |
+| `id` | integer (≥ 0, ≤ 4294967295) |  | `0` | On a new chart 1 is the category axis, 2 the value axis |
 | `kind` | one of `category`, `value`, `date`, `series` |  | `"category"` |  |
 | `labelOffset` | number | fraction |  |  |
 | `labelPosition` | one of `nextTo`, `low`, `high`, `none` |  |  |  |

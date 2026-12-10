@@ -487,8 +487,8 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         Some("ratio") => kind.push_str(" (ratio, 1 = 100%)"),
         Some(unit) => kind.push_str(&format!(" ({unit})")),
         // A number whose definition says what it counts in (`Lines (1 is single).`).
-        None if kind == "number" => {
-            if let Some(about) = given.get("description").and_then(Value::as_str).filter(|about| about.chars().count() <= 40) {
+        None if kind.starts_with("number") || kind.starts_with("integer") => {
+            if let Some(about) = given.get("description").and_then(Value::as_str).filter(|about| about.chars().count() <= 60) {
                 kind.push_str(&format!(" ({})", about.trim_end_matches('.')));
             }
         }

@@ -1135,6 +1135,15 @@ mod tests {
             assert_eq!(inserted(first.clone()), first, "{kind}: the description inserts as it was described");
             assert_eq!(inserted(elsewhere), first, "{kind}: by kind and position, whatever ids it had");
         }
+        // An axis without its id or its place: the refusal says a new chart's ids.
+        let refused = DrawingOp::parse(
+            "drawing.insert",
+            &json!({ "kind": "chart", "frame": frame, "chart": { "kind": "column", "axes": [{ "title": "Sales" }] } }),
+        )
+        .err()
+        .map(|error| error.message)
+        .unwrap_or_default();
+        assert!(refused.contains("1, the category axis") && refused.contains("2, the value axis"), "{refused}");
         let mut chart = crate::chart::ChartSpec::sample(crate::chart::ChartKind::Column);
         let change =
             crate::chart::ChartChange::parse(&json!({ "axes": [{ "id": 1, "kind": "value" }] })).unwrap_or_else(|error| panic!("{}", error.message));
