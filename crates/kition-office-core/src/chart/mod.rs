@@ -1089,14 +1089,27 @@ impl ChartChange {
             None => None,
             Some(Value::Array(a)) if !a.is_empty() && a.len() <= MAX_SERIES => {
                 let mut out = Vec::with_capacity(a.len());
-                for s in a {
+                for (i, s) in a.iter().enumerate() {
                     let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
-                    let values = s
-                        .get("values")
-                        .and_then(Value::as_array)
-                        .filter(|v| v.len() <= MAX_POINTS)
-                        .ok_or_else(|| DrawingError::invalid("a series has `values`"))?
-                        .iter()
+                    // A series is given whole, its data with its look: one form, never a look alone.
+                    let values = match s.get("values") {
+                        None => {
+                            return Err(DrawingError::invalid(format!(
+                                "`series[{i}]` has no `values`: a series needs `values` (a number per category, null for a gap); to restyle a series give its name and values again, with its look"
+                            )));
+                        }
+                        Some(Value::Array(v)) if v.len() <= MAX_POINTS => v,
+                        Some(v) => {
+                            let given = match v {
+                                Value::Array(list) => format!("a list of {} values", list.len()),
+                                other => other.to_string(),
+                            };
+                            return Err(DrawingError::invalid(format!(
+                                "`series[{i}].values` is {given}: a list of at most {MAX_POINTS} numbers, one per category (null for a gap)"
+                            )));
+                        }
+                    }
+                    .iter()
                         .map(|v| match v {
                             Value::Null => Ok(None),
                             v => v.as_f64().filter(|n| n.is_finite()).map(Some).ok_or_else(|| DrawingError::invalid("a value is a number or null")),
@@ -1356,6 +1369,20 @@ mod tests {
         assert!(ChartChange::parse(&json!({ "legend": "middle" })).is_err());
         let mut other = ChartSpec { kind: ChartKind::Other("stockChart".into()), ..Default::default() };
         assert_eq!(ChartChange::parse(&json!({ "kind": "pie" })).unwrap().apply(&mut other).unwrap_err().code, "unsupported");
+    }
+
+    /// A series given without `values` (a colour alone, to restyle it) is refused saying the
+    /// member is missing and the one form: its name and values again, with its look.
+    #[test]
+    fn a_series_without_values_is_refused_with_the_one_form() {
+        let error =
+            ChartChange::parse(&json!({ "series": [{ "name": "a", "values": [1] }, { "name": "b", "color": { "rgb": "#FF0000" } }] })).unwrap_err();
+        assert_eq!(error.code, "invalid");
+        for words in ["`series[1]` has no `values`", "a series needs `values` (a number per category", "give its name and values again"] {
+            assert!(error.message.contains(words), "{}", error.message);
+        }
+        let error = ChartChange::parse(&json!({ "series": [{ "name": "a", "values": 3 }] })).unwrap_err();
+        assert!(error.message.contains("`series[0].values` is 3: a list of at most"), "{}", error.message);
     }
 
     #[test]
