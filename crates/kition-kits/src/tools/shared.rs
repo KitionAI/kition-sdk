@@ -54,6 +54,33 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("office.Reflection", r#"{"blur": 2, "endPosition": 0.5, "distance": 2}"#),
 ];
 
+/// The members of a shared type that a command writes in a narrower type than the one the type
+/// stores them in: (type, member, the type it is written in). A chart's `text` is stored as
+/// `office.Chart.Text` (every run mark) and written as `office.Chart.TextMarks`, the four marks
+/// `drawing.insert` and `drawing.chart` take.
+const WRITTEN: [(&str, &str, &str); 1] = [("office.Chart", "text", "office.Chart.TextMarks")];
+
+/// The type member `key` of type `ty` is written in, when narrower than the stored one ([`WRITTEN`]).
+fn written_member(ty: &str, key: &str) -> Option<&'static str> {
+    WRITTEN.iter().find(|(owner, member, _)| *owner == ty && *member == key).map(|(_, _, written)| *written)
+}
+
+/// Definition `def` of type `name` as a command writes it: each member of [`WRITTEN`] in its
+/// narrower type, the member's description kept.
+fn as_written(name: &str, def: &Value) -> Value {
+    let mut def = def.clone();
+    for (_, member, written) in WRITTEN.iter().filter(|(owner, _, _)| *owner == name) {
+        if let Some(slot) = def.get_mut("members").and_then(|members| members.get_mut(*member)) {
+            let description = slot.get("description").cloned();
+            *slot = json!({ "type": written, "optional": true });
+            if let Some(description) = description {
+                slot["description"] = description;
+            }
+        }
+    }
+    def
+}
+
 /// The type a parameter of this name holds, as the KitDrawing set and the shared types name
 /// their members.
 fn named_type(name: &str) -> Option<&'static str> {
@@ -595,7 +622,7 @@ pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Optio
     names
         .iter()
         .filter_map(|name| {
-            let def = DEFINITIONS.get(name)?;
+            let def = &as_written(name, DEFINITIONS.get(name)?);
             let shown = if full {
                 declared(name).map(|declared| declared.iter().map(|variant| (*variant).to_owned()).collect())
             } else {
@@ -707,7 +734,7 @@ fn type_property(property: &mut Value, name: &str, ty: Option<&str>) {
     let Some(ty) = ty.filter(|ty| DEFINITIONS.contains_key(*ty)) else { return };
     let description = property.get("description").cloned();
     if untyped(property) {
-        let typed = if name == "text" {
+        let typed = if name == "text" && ty == "office.TextBody" {
             json!({ "anyOf": [reference(ty), { "type": "string", "description": "plain text only" }] })
         } else if matches!(ty, "office.Paragraph" | "office.Run" | "office.Chart.Series") {
             json!({ "type": "array", "items": reference(ty) })
@@ -750,6 +777,11 @@ fn type_members(object: &mut Value, ty: &str) {
     let members = members_of(ty);
     let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) else { return };
     for (key, property) in properties.iter_mut() {
+        // A member written in a narrower type than the one it is stored in.
+        if let Some(written) = written_member(ty, key) {
+            type_property(property, key, Some(written));
+            continue;
+        }
         let Some(member) = members.get(key) else {
             match named_type(key) {
                 Some(ty) => type_property(property, key, Some(ty)),

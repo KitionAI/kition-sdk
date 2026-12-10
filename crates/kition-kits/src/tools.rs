@@ -3595,7 +3595,8 @@ const SEARCH_KEEPS: [&str; 2] = ["office.Fill", "office.TextBody"];
 
 /// The types one command's answer always states in full when it names them: those agents write
 /// most, and whose hidden members were written wrong (a boolean `wrap` written as a word).
-const COMMAND_KEEPS: [&str; 7] = ["office.TextBody", "office.Paragraph", "office.Run", "office.Stroke", "office.Fill", "office.Frame", "kdm.Color"];
+const COMMAND_KEEPS: [&str; 8] =
+    ["office.TextBody", "office.Paragraph", "office.Run", "office.Stroke", "office.Fill", "office.Frame", "kdm.Color", "office.Chart.TextMarks"];
 
 /// The most characters one command's answer of `<prefix>_commands` holds with its types.
 const COMMAND_BUDGET: usize = 12_000;
@@ -4894,6 +4895,58 @@ mod tests {
         add_types(&mut answer, slide, &used);
         let spacing = answer.output["types"]["office.Paragraph.Spacing"]["is"].as_str().unwrap_or_default().to_owned();
         assert!(spacing.contains("points") && spacing.contains("atLeast") && spacing.contains("Lines"), "{spacing}");
+    }
+
+    /// A chart's `text` is listed for writing as `office.Chart.TextMarks`, the four marks the
+    /// operation takes, in `drawing.insert`'s `chart` and in `drawing.chart` alike, never as the
+    /// stored `office.Chart.Text` (every run mark).
+    #[test]
+    fn a_charts_text_is_listed_with_the_four_marks_the_operation_takes() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let mut commands: Vec<Value> = catalogue["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|command| command["id"] == "drawing.insert" || command["id"] == "drawing.chart")
+            .cloned()
+            .collect();
+        assert_eq!(commands.len(), 2);
+        // As Slide declares them: the chart's members, its `text` among them, and `drawing.chart`'s
+        // `text`, each named `office.Chart.TextMarks` by `x-khp-type`.
+        for command in &mut commands {
+            command["enabled"] = json!(true);
+            command["mutates"] = json!(true);
+            command["closest"] = json!(false);
+            if command["id"] == "drawing.insert" {
+                command["params"]["properties"]["chart"] = json!({ "type": "object", "properties": { "kind": { "type": "string" }, "title": { "type": "string" }, "text": { "description": "all of its text", "x-khp-type": "office.Chart.TextMarks" } } });
+            } else {
+                command["params"]["properties"]["text"] = json!({ "description": "all of its text", "x-khp-type": "office.Chart.TextMarks" });
+            }
+        }
+        let (found, used) = with_shared_types(commands, slide);
+        let operation: std::collections::BTreeSet<&str> = kition_office_core::chart::CHART_TEXT_MEMBERS.into_iter().collect();
+        for (id, at) in [("drawing.insert", "/params/properties/chart/properties/text"), ("drawing.chart", "/params/properties/text")] {
+            let command = found.iter().find(|command| command["id"] == id).cloned().unwrap_or_default();
+            let mut answer = listed_commands_with(id, found.clone(), true);
+            add_types(&mut answer, slide, &used);
+            // The member typed in place, or the chart typed whole and its line naming the type.
+            let in_place = command.pointer(at).and_then(|text| text.get("$ref")) == Some(&json!("#/types/office.Chart.TextMarks"));
+            let chart_line = answer.output["types"]["office.Chart"]["is"].as_str().unwrap_or_default().to_owned();
+            assert!(in_place || chart_line.contains("text?: office.Chart.TextMarks"), "{id}: {command} {chart_line}");
+            let line = answer.output["types"]["office.Chart.TextMarks"]["is"].as_str().unwrap_or_default().to_owned();
+            let listed: std::collections::BTreeSet<&str> =
+                line.trim_matches(|c| c == '{' || c == '}').split(", ").filter_map(|member| member.split('?').next()).collect();
+            assert_eq!(listed, operation, "{id}: {line}");
+        }
+        // A chart listed whole (`drawing.insert`'s `chart` as `office.Chart`) names the same type.
+        let mut whole = std::collections::BTreeSet::new();
+        whole.insert("office.Chart".to_owned());
+        let lines = shared::compact(&whole, &|_| None, true);
+        let chart = lines["office.Chart"]["is"].as_str().unwrap_or_default();
+        assert!(chart.contains("text?: office.Chart.TextMarks"), "{chart}");
     }
 
     /// A parameter of the shared drawing set that holds only with one object says so where an
