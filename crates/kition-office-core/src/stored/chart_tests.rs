@@ -506,7 +506,12 @@ fn full_spec() -> ChartSpec {
             title: Some("Y".into()),
             ..Default::default()
         },
-        text_size: Some(12.0),
+        text: crate::chart::ChartTextSpec {
+            font_size: Some(12.0),
+            color: Some(model::Color::theme(SchemeSlot::Text1)),
+            font_family: Some("Inter".into()),
+            bold: Some(true),
+        },
     }
 }
 

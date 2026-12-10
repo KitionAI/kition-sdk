@@ -367,8 +367,8 @@ impl AxisSpec {
 /// data labels (`{value?, position?, numberFormat?}`), `axes` the category (or a scatter chart's
 /// X) axis and the value axis as the stored chart's `axes` hold them (`{id, kind, position,
 /// hidden?, min?, max?, major?, numberFormat?, majorGridlines?, title?}`), written for every
-/// chart that has axes, and `text` the size of its text (`{fontSize}`, points). A member the
-/// description does not name is refused.
+/// chart that has axes, and `text` its text's size, colour, font and weight (`{fontSize?, color?,
+/// fontFamily?, bold?}`). A member the description does not name is refused.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ChartSpecRepr", into = "ChartSpecRepr")]
 pub struct ChartSpec {
@@ -385,10 +385,47 @@ pub struct ChartSpec {
     pub x_axis: AxisSpec,
     /// The value axis.
     pub y_axis: AxisSpec,
-    /// The size of the chart's text in points, [`TEXT_SIZES`], written `text: {fontSize}` as the
-    /// stored chart's `text` holds it: its axis labels, legend and data labels, the title larger;
-    /// `None`: the kit's own size for a new chart.
-    pub text_size: Option<f64>,
+    /// The chart's text (its axis labels, legend and data labels, the title larger): its size,
+    /// colour, font and weight, as the stored chart's `text` holds them; a member left out: the
+    /// kit's own for a new chart.
+    pub text: ChartTextSpec,
+}
+
+/// A chart's text, written `text: {fontSize?, color?, fontFamily?, bold?}`: the run marks a
+/// chart's text takes, in the members other text takes them in (`office.Run`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChartTextSpec {
+    /// Points, [`TEXT_SIZES`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    /// The Latin font family.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+}
+
+/// The members a chart's `text` takes.
+pub const CHART_TEXT_MEMBERS: [&str; 4] = ["fontSize", "color", "fontFamily", "bold"];
+
+impl ChartTextSpec {
+    pub fn is_default(&self) -> bool {
+        *self == ChartTextSpec::default()
+    }
+
+    /// Checks the size's range and the font's name; the size goes on the 1/100 point grid.
+    fn checked(mut self) -> Result<ChartTextSpec, String> {
+        self.font_size = self.font_size.map(|size| text_size(size, "text.fontSize")).transpose()?;
+        if let Some(family) = &self.font_family
+            && (family.trim().is_empty() || family.chars().count() > 100)
+        {
+            return Err("`text.fontFamily` is a font's name, 1 to 100 characters".into());
+        }
+        Ok(self)
+    }
 }
 
 /// The sizes a chart's `text.fontSize` and a table's `textSize` take, in points.
@@ -462,15 +499,8 @@ struct ChartSpecRepr {
     labels: LabelsSpec,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     axes: Vec<AxisRepr>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<TextRepr>,
-}
-
-/// A described chart's `text`: the size of its text, as the stored chart's `text` holds it.
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct TextRepr {
-    font_size: f64,
+    #[serde(skip_serializing_if = "ChartTextSpec::is_default")]
+    text: ChartTextSpec,
 }
 
 /// The two main axes' kinds and sides for a chart of `kind`: (X, Y).
@@ -517,7 +547,7 @@ impl From<ChartSpec> for ChartSpecRepr {
             legend: c.legend,
             labels: c.labels,
             axes,
-            text: c.text_size.map(|font_size| TextRepr { font_size }),
+            text: c.text,
         }
     }
 }
@@ -566,7 +596,7 @@ impl TryFrom<ChartSpecRepr> for ChartSpec {
             labels: r.labels,
             x_axis: x.map(|i| spec(&r.axes[i], 1)).unwrap_or_default(),
             y_axis: y.map(|i| spec(&r.axes[i], 2)).unwrap_or_default(),
-            text_size: r.text.map(|text| text_size(text.font_size, "text.fontSize")).transpose()?,
+            text: r.text.checked()?,
         })
     }
 }
@@ -928,8 +958,59 @@ pub struct ChartChange {
     pub label_number_format: Option<Option<String>>,
     /// Series' looks by position, their data left as they are.
     pub series_format: Option<Vec<(usize, SeriesFormat)>>,
-    /// `text.fontSize` (`text: null`: the kit's own size).
-    pub text_size: Option<Option<f64>>,
+    /// `text`: each member given set (`null`: the kit's own), the others kept; `text: null`: the
+    /// kit's own for every member.
+    pub text: Option<Option<TextChange>>,
+}
+
+/// A change of a chart's `text`: each member given is set, `null` the kit's own; the others kept.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextChange {
+    pub font_size: Option<Option<f64>>,
+    pub color: Option<Option<Color>>,
+    pub font_family: Option<Option<String>>,
+    pub bold: Option<Option<bool>>,
+}
+
+impl TextChange {
+    fn parse(given: &Value) -> Result<TextChange, DrawingError> {
+        let Some(members) = given.as_object() else {
+            return Err(DrawingError::invalid("a chart's `text` is {fontSize?, color?, fontFamily?, bold?}, or null for the kit's own"));
+        };
+        if let Some(other) = members.keys().find(|key| !CHART_TEXT_MEMBERS.contains(&key.as_str())) {
+            return Err(DrawingError::invalid(format!(
+                "a chart's `text` has no `{other}`: it takes {}, for all of its axes', legend's and labels' text",
+                CHART_TEXT_MEMBERS.join(", ")
+            )));
+        }
+        let given: serde_json::Map<String, Value> =
+            members.iter().filter(|(_, value)| !value.is_null()).map(|(key, value)| (key.clone(), value.clone())).collect();
+        let set: ChartTextSpec =
+            serde_json::from_value(Value::Object(given)).map_err(|error| DrawingError::invalid(format!("a chart's `text`: {error}")))?;
+        let set = set.checked().map_err(DrawingError::invalid)?;
+        let member = |key: &str| members.get(key).map(Value::is_null);
+        Ok(TextChange {
+            font_size: member("fontSize").map(|null| if null { None } else { set.font_size }),
+            color: member("color").map(|null| if null { None } else { set.color.clone() }),
+            font_family: member("fontFamily").map(|null| if null { None } else { set.font_family.clone() }),
+            bold: member("bold").map(|null| if null { None } else { set.bold }),
+        })
+    }
+
+    fn apply(&self, text: &mut ChartTextSpec) {
+        if let Some(size) = self.font_size {
+            text.font_size = size;
+        }
+        if let Some(color) = &self.color {
+            text.color.clone_from(color);
+        }
+        if let Some(family) = &self.font_family {
+            text.font_family.clone_from(family);
+        }
+        if let Some(bold) = self.bold {
+            text.bold = bold;
+        }
+    }
 }
 
 /// The parameters of `drawing.chart` other than the object's `id`, and where each member that
@@ -954,7 +1035,7 @@ impl ChartChange {
     /// From `drawing.chart` parameters: `{id, kind?, grouping?, title?: text | null, legend?: pos |
     /// null, categories?, series?: [{name, values, color?}], labels?: {value?, position?,
     /// numberFormat?}, axes?: [{id, min?, max?, major?, numberFormat?, hidden?, title?,
-    /// majorGridlines?}], seriesFormat?, text?: {fontSize}}`, the members of the description.
+    /// majorGridlines?}], seriesFormat?, text?: {fontSize?, color?, fontFamily?, bold?}}`, the members of the description.
     pub fn parse(p: &Value) -> Result<ChartChange, DrawingError> {
         if let Some(key) = p.as_object().and_then(|object| object.keys().find(|k| *k != "ids" && !CHART_MEMBERS.contains(&k.as_str()))) {
             return Err(DrawingError::invalid(match MOVED.iter().find(|(old, _)| old == key) {
@@ -1088,18 +1169,10 @@ impl ChartChange {
                 Some(_) => return Err(DrawingError::invalid("`labels.numberFormat` is a format code (`#,##0`, at most 255 characters) or null")),
             },
             series_format,
-            text_size: match p.get("text") {
+            text: match p.get("text") {
                 None => None,
                 Some(Value::Null) => Some(None),
-                Some(Value::Object(text)) if text.len() == 1 && text.contains_key("fontSize") => Some(Some(
-                    text["fontSize"]
-                        .as_f64()
-                        .ok_or_else(|| DrawingError::invalid("`text.fontSize` is a size in points"))
-                        .and_then(|size| text_size(size, "text.fontSize").map_err(DrawingError::invalid))?,
-                )),
-                Some(_) => {
-                    return Err(DrawingError::invalid("a chart's `text` is {fontSize}, the size of its text in points, or null for the kit's own"));
-                }
+                Some(given) => Some(Some(TextChange::parse(given)?)),
             },
             kind,
             grouping,
@@ -1141,8 +1214,10 @@ impl ChartChange {
         if let Some(b) = self.label_value {
             c.labels.value = b;
         }
-        if let Some(size) = self.text_size {
-            c.text_size = size;
+        match &self.text {
+            None => {}
+            Some(None) => c.text = ChartTextSpec::default(),
+            Some(Some(change)) => change.apply(&mut c.text),
         }
         if let Some(cats) = &self.categories {
             c.categories.clone_from(cats);

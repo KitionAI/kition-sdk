@@ -928,7 +928,7 @@
           "optional": true
         },
         "text": {
-          "description": "Every text's defaults; a described chart gives its `fontSize`.",
+          "description": "Every text's defaults; a described chart gives them as `office.Chart.TextMarks`.",
           "optional": true,
           "type": "office.Chart.Text"
         },
@@ -1743,6 +1743,30 @@
         }
       },
       "type": "office.Run.Marks"
+    },
+    "office.Chart.TextMarks": {
+      "description": "A described chart's `text`: the run marks all of its text takes (axes, legend, data labels; the title larger), stored as `office.Chart.Text`.",
+      "members": {
+        "bold": {
+          "kind": "boolean",
+          "optional": true
+        },
+        "color": {
+          "optional": true,
+          "type": "kdm.Color"
+        },
+        "fontFamily": {
+          "description": "The Latin font family.",
+          "kind": "string",
+          "optional": true
+        },
+        "fontSize": {
+          "description": "1 to 400; left out: the kit's own for a new chart.",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        }
+      }
     },
     "office.Chart.Trendline": {
       "members": {

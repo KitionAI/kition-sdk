@@ -1573,35 +1573,67 @@ mod tests {
         assert!(DrawingOp::parse("drawing.text", &wrong).is_err(), "a slide is named by its part id");
     }
 
-    /// A chart's and a table's text size is one stated member, a chart's `text.fontSize` (as the
-    /// stored chart holds it) and a table's `textSize` (points): taken on insert, changed by
-    /// `drawing.chart`, described back and written to the chart part.
+    /// A chart's text takes the run marks other text takes, where a chart holds them: `text:
+    /// {fontSize?, color?, fontFamily?, bold?}`, as the stored chart's `text` holds them; taken on
+    /// insert, changed member by member by `drawing.chart`, described back and written to the
+    /// chart part's text properties. A table's text size is its `textSize` (points).
     #[test]
-    fn a_chart_and_a_table_take_their_text_size() {
-        let DrawingOp::Insert(chart) =
-            DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": { "text": { "fontSize": 14 } } })).unwrap()
-        else {
+    fn a_chart_and_a_table_take_their_text() {
+        let text = json!({ "fontSize": 14, "color": { "theme": "text1" }, "fontFamily": "Inter", "bold": true });
+        let DrawingOp::Insert(chart) = DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": { "text": text } })).unwrap() else {
             panic!()
         };
         let spec = chart.chart.unwrap();
-        assert_eq!(spec.text_size, Some(14.0));
-        assert_eq!(serde_json::to_value(&spec).unwrap()["text"], json!({ "fontSize": 14.0 }), "described as written");
+        let theme_text = Color::theme(crate::model::SchemeSlot::Text1);
+        assert_eq!(
+            spec.text,
+            crate::chart::ChartTextSpec {
+                font_size: Some(14.0),
+                color: Some(theme_text.clone()),
+                font_family: Some("Inter".into()),
+                bold: Some(true)
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&spec).unwrap()["text"],
+            json!({ "fontSize": 14.0, "color": { "theme": "text1" }, "fontFamily": "Inter", "bold": true }),
+            "described as written"
+        );
         let stored = crate::stored::Chart::try_from(&spec).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(stored.text.props.font_size, Some(14.0), "the stored chart's text size");
-        assert_eq!(crate::chart::ChartSpec::try_from(&stored).map(|back| back.text_size).ok(), Some(Some(14.0)));
+        assert_eq!((stored.text.props.font_size, stored.text.props.bold), (Some(14.0), Some(true)), "the stored chart's text");
+        assert_eq!(crate::chart::ChartSpec::try_from(&stored).map(|back| back.text).ok(), Some(spec.text.clone()), "described back");
         let part = crate::chart::codec::write(&spec);
-        assert!(part.contains(r#"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400"/>"#), "{part}");
-        assert_eq!(crate::chart::codec::read(&part).map(|read| read.text_size).ok(), Some(Some(14.0)));
-        let mut bigger = spec.clone();
-        crate::chart::ChartChange::parse(&json!({ "text": { "fontSize": 18 } })).unwrap().apply(&mut bigger).unwrap();
-        let patched = crate::chart::codec::patch(&part, &bigger).unwrap_or_else(|error| panic!("{error:?}"));
-        assert_eq!(crate::chart::codec::read(&patched).map(|read| read.text_size).ok(), Some(Some(18.0)));
-        crate::chart::ChartChange::parse(&json!({ "text": null })).unwrap().apply(&mut bigger).unwrap();
-        assert_eq!(bigger.text_size, None, "null: the kit's own size");
-        assert_eq!(crate::chart::codec::read(&crate::chart::codec::patch(&patched, &bigger).unwrap()).map(|read| read.text_size).ok(), Some(None));
-        for wrong in [json!({ "fontSize": 0 }), json!({ "fontSize": 500 }), json!({ "fontSize": "14pt" }), json!({ "bold": true }), json!(14)] {
+        assert!(
+            part.contains(r#"<a:defRPr sz="1400" b="1"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="Inter"/></a:defRPr>"#),
+            "{part}"
+        );
+        assert_eq!(crate::chart::codec::read(&part).map(|read| read.text).ok(), Some(spec.text.clone()), "read from the part");
+        // `drawing.chart` changes the members it is given and keeps the others; a member's null
+        // is the kit's own.
+        let mut changed = spec.clone();
+        crate::chart::ChartChange::parse(&json!({ "text": { "fontSize": 18, "color": { "rgb": "#1E3A8A" }, "fontFamily": null } }))
+            .unwrap()
+            .apply(&mut changed)
+            .unwrap();
+        assert_eq!((changed.text.font_size, changed.text.font_family.as_deref(), changed.text.bold), (Some(18.0), None, Some(true)));
+        let patched = crate::chart::codec::patch(&part, &changed).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(crate::chart::codec::read(&patched).map(|read| read.text).ok(), Some(changed.text.clone()), "patched in the part");
+        crate::chart::ChartChange::parse(&json!({ "text": null })).unwrap().apply(&mut changed).unwrap();
+        assert!(changed.text.is_default(), "null: the kit's own text");
+        let cleared = crate::chart::codec::patch(&patched, &changed).unwrap();
+        assert!(crate::chart::codec::read(&cleared).is_ok_and(|read| read.text.is_default()), "{cleared}");
+        for wrong in [
+            json!({ "fontSize": 0 }),
+            json!({ "fontSize": 500 }),
+            json!({ "fontSize": "14pt" }),
+            json!({ "italic": true }),
+            json!({ "color": "#1E3A8A" }),
+            json!(14),
+        ] {
             assert!(DrawingOp::parse("drawing.chart", &json!({ "ids": ["c"], "text": wrong })).is_err(), "{wrong}");
         }
+        let error = DrawingOp::parse("drawing.chart", &json!({ "ids": ["c"], "text": { "italic": true } })).err().map(|error| error.message);
+        assert!(error.as_deref().is_some_and(|message| message.contains("fontSize, color, fontFamily, bold")), "{error:?}");
 
         let DrawingOp::Insert(table) =
             DrawingOp::parse("drawing.insert", &json!({ "kind": "table", "table": { "cells": [["A"]], "textSize": 16 } })).unwrap()

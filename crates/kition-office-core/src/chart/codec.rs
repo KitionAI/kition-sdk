@@ -8,7 +8,9 @@
 //!   show, and an embedded workbook is the kit's to update.
 //! - [`write`]: a new chart part from a spec (an inserted chart).
 
-use super::{AxisSpec, ChartKind, ChartSpec, ErrorBars, Grouping, LegendPos, MAX_POINTS, MAX_SERIES, PointSpec, SeriesSpec, Trendline};
+use super::{
+    AxisSpec, ChartKind, ChartSpec, ChartTextSpec, ErrorBars, Grouping, LegendPos, MAX_POINTS, MAX_SERIES, PointSpec, SeriesSpec, Trendline,
+};
 use kition_kdm::color::Rgb;
 
 use crate::model::{Color, ColorBase, SchemeSlot};
@@ -324,38 +326,77 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
         .and_then(|e| e.attr("formatCode"))
         .filter(|code| !code.is_empty())
         .map(str::to_string);
-    spec.text_size = text_size_of(space);
+    spec.text = text_of(space);
     Ok(spec)
 }
 
-/// The chart's text size in points: `c:chartSpace/c:txPr`'s first paragraph's `a:defRPr sz`.
-fn text_size_of(space: &Element) -> Option<f64> {
-    space.path("txPr/p/pPr/defRPr").and_then(|d| d.attr("sz")).and_then(|sz| sz.parse::<f64>().ok()).map(|sz| sz / 100.0)
-}
-
-/// `c:chartSpace`'s text properties set to `size` (points), or the size taken out (`None`).
-fn set_text_size(space: &mut Element, size: Option<f64>) {
-    let hundredths = size.map(|size| format!("{}", (size * 100.0).round() as i64));
-    if let Some(defaults) = space.path_mut("txPr/p/pPr/defRPr") {
-        match &hundredths {
-            Some(sz) => defaults.set_attr("sz", sz),
-            None => defaults.attrs.retain(|(name, _)| name != "sz"),
-        }
-        return;
+/// The chart's text as `c:chartSpace/c:txPr`'s first paragraph's `a:defRPr` gives it: `sz`,
+/// `b`, its one colour and its Latin typeface.
+fn text_of(space: &Element) -> ChartTextSpec {
+    let Some(defaults) = space.path("txPr/p/pPr/defRPr") else { return ChartTextSpec::default() };
+    ChartTextSpec {
+        font_size: defaults.attr("sz").and_then(|sz| sz.parse::<f64>().ok()).map(|sz| sz / 100.0),
+        color: defaults.child("solidFill").and_then(|_| color_of(Some(defaults))),
+        font_family: defaults.child("latin").and_then(|latin| latin.attr("typeface")).filter(|face| !face.is_empty()).map(str::to_string),
+        bold: defaults.attr("b").map(|b| b == "1" || b == "true"),
     }
-    let Some(sz) = hundredths else { return };
-    space.remove_children("txPr");
-    space.put(
-        text_properties(&sz),
-        &["date1904", "lang", "roundedCorners", "AlternateContent", "style", "clrMapOvr", "pivotSource", "protection", "chart", "spPr"],
-    );
 }
 
-/// `c:txPr` giving every text of the chart size `sz` (hundredths of a point).
-fn text_properties(sz: &str) -> Element {
+/// `c:chartSpace`'s text properties set to `text`: its `a:defRPr`'s size, weight, colour and
+/// Latin typeface written or taken out; the rest of the text properties kept.
+fn set_text(space: &mut Element, text: &ChartTextSpec) {
+    if space.path("txPr/p/pPr/defRPr").is_none() {
+        if text.is_default() {
+            return;
+        }
+        space.remove_children("txPr");
+        space.put(
+            text_properties(),
+            &["date1904", "lang", "roundedCorners", "AlternateContent", "style", "clrMapOvr", "pivotSource", "protection", "chart", "spPr"],
+        );
+    }
+    let Some(defaults) = space.path_mut("txPr/p/pPr/defRPr") else { return };
+    defaults.attrs.retain(|(name, _)| name != "sz" && name != "b");
+    if let Some(size) = text.font_size {
+        defaults.set_attr("sz", &format!("{}", (size * 100.0).round() as i64));
+    }
+    if let Some(bold) = text.bold {
+        defaults.set_attr("b", if bold { "1" } else { "0" });
+    }
+    defaults.remove_children("solidFill");
+    defaults.remove_children("latin");
+    if let Some(color) = &text.color {
+        // The fill comes after the outline (`a:ln`) and before the effects and fonts.
+        defaults.put(Element::new("a:solidFill").with_child(color_el(color)), &["ln"]);
+    }
+    if let Some(family) = &text.font_family {
+        defaults.put(
+            Element::new("a:latin").with_attr("typeface", family),
+            &[
+                "ln",
+                "noFill",
+                "solidFill",
+                "gradFill",
+                "blipFill",
+                "pattFill",
+                "grpFill",
+                "effectLst",
+                "effectDag",
+                "highlight",
+                "uLnTx",
+                "uLn",
+                "uFillTx",
+                "uFill",
+            ],
+        );
+    }
+}
+
+/// An empty `c:txPr` for a chart's text: one paragraph whose `a:defRPr` [`set_text`] fills.
+fn text_properties() -> Element {
     Element::new("c:txPr").with_child(Element::new("a:bodyPr")).with_child(Element::new("a:lstStyle")).with_child(
         Element::new("a:p")
-            .with_child(Element::new("a:pPr").with_child(Element::new("a:defRPr").with_attr("sz", sz)))
+            .with_child(Element::new("a:pPr").with_child(Element::new("a:defRPr")))
             .with_child(Element::new("a:endParaRPr").with_attr("lang", "en-US")),
     )
 }
@@ -913,7 +954,7 @@ pub fn write(spec: &ChartSpec) -> String {
         .with_child(val("c:roundedCorners", "0"))
         .with_child(chart);
     let mut space = space;
-    set_text_size(&mut space, spec.text_size);
+    set_text(&mut space, &spec.text);
     xml::write(&xml::Document { prolog: vec![Node::Raw(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#.into())], root: space })
 }
 
@@ -1336,8 +1377,8 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
     if data_changed {
         detach(&mut doc.root);
     }
-    if spec.text_size != before.text_size {
-        set_text_size(&mut doc.root, spec.text_size);
+    if spec.text != before.text {
+        set_text(&mut doc.root, &spec.text);
     }
     Ok(xml::write(&doc))
 }

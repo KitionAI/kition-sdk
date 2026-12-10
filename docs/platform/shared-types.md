@@ -146,7 +146,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `splitPosition` | number |  |  | Where it splits them. |
 | `splitType` | one of `auto`, `custom`, `percent`, `position`, `value` |  |  | How a pie of a pie splits its points. |
 | `style` | integer (≥ 0, ≤ 4294967295) |  |  | The chart style, 1 to 48: the file format's own catalogue of styles, kept as its number. |
-| `text` | [`office.Chart.Text`](#officecharttext) |  |  | Every text's defaults; a described chart gives its `fontSize`. |
+| `text` | [`office.Chart.Text`](#officecharttext) |  |  | Every text's defaults; a described chart gives them as `office.Chart.TextMarks`. |
 | `threeD` | boolean |  | `false` | Drawn in 3-D. |
 | `title` | string |  |  | The title's text. |
 | `titleFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
@@ -376,6 +376,17 @@ Also has every member of [`office.Run.Marks`](#officerunmarks).
 | --- | --- | --- | --- | --- |
 | `rotation` | number | degrees |  |  |
 | `textDirection` | one of `horizontal`, `vertical`, `vertical270`, `stacked`, `stackedRightToLeft`, `eastAsianVertical`, `mongolianVertical` |  |  | The way lines run; left out: horizontal. |
+
+## office.Chart.TextMarks
+
+A described chart's `text`: the run marks all of its text takes (axes, legend, data labels; the title larger), stored as `office.Chart.Text`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `bold` | boolean |  |  |  |
+| `color` | [`kdm.Color`](#kdmcolor) |  |  |  |
+| `fontFamily` | string |  |  | The Latin font family. |
+| `fontSize` | number | points |  | 1 to 400; left out: the kit's own for a new chart. |
 
 ## office.Chart.Trendline
 

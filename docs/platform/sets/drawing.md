@@ -297,10 +297,11 @@ shorter layer. A member the description does not name is refused.
   `ChartSpec` (members left out take a sample chart's values).
   `drawing.chart` takes `{ ids, kind?, grouping?, title?, legend?, labels?,
   axes?, categories?, series?, seriesFormat?, text? }` and changes those members in
-  one transaction; `null` removes a title or the legend. `text: { fontSize }`
-  sizes all of the chart's text in points (`null`: the kit's own size, which
-  MUST read at the document's scale); a table's `textSize` does the same for
-  its cells. A kit
+  one transaction; `null` removes a title or the legend. `text`
+  (`office.Chart.TextMarks`: `fontSize`, `color`, `fontFamily`, `bold`) is all of
+  the chart's text; `drawing.chart` sets the members given and keeps the others,
+  a member's `null` or `text: null` gives the kit's own, whose size MUST read at
+  the document's scale. A table's `textSize` sizes its cells' text. A kit
   whose chart data are its own cells (a spreadsheet) MUST refuse
   `categories` and `series` with `unsupported` and edit the cells instead.
 - **DR16a** A chart with axes describes its two main axes in `axes`, the

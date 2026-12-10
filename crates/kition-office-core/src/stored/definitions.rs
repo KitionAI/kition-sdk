@@ -814,7 +814,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
                 "threeD": flag(false, "Drawn in 3-D."),
                 "view3D": optional(typed("office.Chart.View3D")),
                 "categoryFormat": text_member("The number format of numeric categories."),
-                "text": described(chart_text(), "Every text's defaults; a described chart gives its `fontSize`."),
+                "text": described(chart_text(), "Every text's defaults; a described chart gives them as `office.Chart.TextMarks`."),
                 "chartArea": optional(typed("office.Chart.Area")),
                 "plotArea": optional(typed("office.Chart.Area")),
                 "roundedCorners": flag(false, "The chart area has rounded corners."),
@@ -857,6 +857,18 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
             "type": "office.Run.Marks",
             "members": { "rotation": optional(unit("deg")), "textDirection": described(optional(words(&names!(super::text::TextDirection))), "The way lines run; left out: horizontal.") }
         }),
+    );
+    put(
+        "office.Chart.TextMarks",
+        described(
+            object(json!({
+                "fontSize": described(optional(unit("pt")), "1 to 400; left out: the kit's own for a new chart."),
+                "color": optional(typed("kdm.Color")),
+                "fontFamily": text_member("The Latin font family."),
+                "bold": optional(boolean()),
+            })),
+            "A described chart's `text`: the run marks all of its text takes (axes, legend, data labels; the title larger), stored as `office.Chart.Text`.",
+        ),
     );
     put(
         "office.Chart.Layout",
