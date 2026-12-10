@@ -44,6 +44,11 @@ fn kit(name: &str) -> &'static KitDefinition {
         "agent": { "prefix": name, "tools": "document" },
         "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
     });
+    let mut manifest = manifest;
+    // A kit named `pid…` names its slides by id alone (`agent.partIds`).
+    if name.starts_with("pid") {
+        manifest["agent"]["partIds"] = json!("slide");
+    }
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -4417,4 +4422,46 @@ async fn overhead_of_the_journal_and_the_guard_on_the_mock() {
     }
     eprintln!("journal and guard on the mock (median of 20 runs): {}", report.join("; "));
     f.shutdown().await;
+}
+
+/// A kit that names its slides by id alone (`agent.partIds`): a step on a slide named by its id,
+/// by the run's `target` or the step's `at.part`, is refused `deleted` when others deleted that
+/// slide and `changed` when they changed its own fields (its layout), and nothing runs.
+#[tokio::test]
+async fn a_part_named_by_id_is_refused_when_others_deleted_or_changed_it() {
+    for (change, reason) in [("delete", "deleted"), ("layout", "changed")] {
+        for by in ["target", "at"] {
+            let name = format!("pid{}{by}", &change[..3]);
+            let Some(f) = Fixture::new(&name, NESTED_ENV, &deck_of(3)) else { return };
+            let basis = f.revision(ME).await;
+            let edited: Vec<String> = f
+                .read()
+                .lines()
+                .filter(|line| change != "delete" || !line.starts_with("12@"))
+                .map(
+                    |line| {
+                        if change == "layout" && line.starts_with("12@Plain") { line.replacen("12@Plain", "12@Title", 1) } else { line.to_owned() }
+                    },
+                )
+                .collect();
+            f.write_outside(&(edited.join("\n") + "\n"));
+            let saved = f.read();
+            let step = json!({ "command": "shape.text", "params": { "text": "x" } });
+            let input = if by == "target" {
+                json!({ "basis": basis, "target": { "id": "slide:12" }, "steps": [step] })
+            } else {
+                let mut step = step;
+                step["at"] = json!({ "part": { "id": "slide:12" } });
+                json!({ "basis": basis, "steps": [step] })
+            };
+            let refused = f.refused(ME, "run", input).await;
+            assert_eq!(refused["error"]["code"], "conflict", "{change}/{by}: {refused}");
+            assert!(
+                refused["conflicts"].as_array().is_some_and(|conflicts| conflicts.iter().any(|c| c["id"] == "slide:12" && c["reason"] == reason)),
+                "{change}/{by}: {reason} on slide:12: {refused}"
+            );
+            assert_eq!(f.read(), saved, "{change}/{by}: nothing ran");
+            f.shutdown().await;
+        }
+    }
 }

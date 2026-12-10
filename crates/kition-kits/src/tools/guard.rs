@@ -1312,6 +1312,16 @@ impl Described {
     /// parent), and that prefix; else, for a kit's declared noun whose parts' tool ids have no
     /// such prefix (a sheet listed by its id `3`), the type named as the noun (`Sheet`) with its
     /// tool id as it is (prefix empty).
+    /// The tool id of the part a call names by `noun` and `part`: for a kit that names its parts by
+    /// id alone (`agent.partIds`, the noun `id`), the part is its tool id already (`slide:272`);
+    /// otherwise the tool id of the part type the noun names, with that value.
+    fn part_id(&self, noun: &str, part: &str) -> Option<String> {
+        if noun == "id" {
+            return crate::tools::context::is_typed_id(part).then(|| part.to_owned());
+        }
+        self.part_type(noun).map(|(_, prefix)| format!("{prefix}{part}"))
+    }
+
     fn part_type(&self, noun: &str) -> Option<(String, String)> {
         let prefix = format!("{noun}:");
         let types = self.0.as_ref()?["types"].as_object()?;
@@ -4304,8 +4314,7 @@ async fn conflicts_at(
         }
     }
     for (noun, part) in &premises.named {
-        let Some((_, prefix)) = described.part_type(noun) else { continue };
-        let id = format!("{prefix}{part}");
+        let Some(id) = described.part_id(noun, part) else { continue };
         if others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, "deleted", &id)).is_some()) {
             add_to(&mut found, Conflict::of(Some(id), "deleted", None));
         }
@@ -4403,7 +4412,7 @@ async fn conflicts_at(
             continue;
         }
         let id = match &step.part {
-            PartRef::Named(noun, part) => described.part_type(noun).map(|(_, prefix)| format!("{prefix}{part}")),
+            PartRef::Named(noun, part) => described.part_id(noun, part),
             PartRef::Numbered(noun, number) => numbered_ids.get(&(noun.clone(), *number)).cloned(),
         };
         let Some(id) = id else { continue };

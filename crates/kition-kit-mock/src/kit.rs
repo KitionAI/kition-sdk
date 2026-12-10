@@ -2435,7 +2435,15 @@ fn deck_context(document: &mut Document, method: &str, params: &Value) -> Handle
                         return Err(RpcError::invalid_params(format!("slide {slide} is not a slide of this deck (it has {count}, counted from 1)")));
                     }
                     (None, Some(id)) => deck::slide_index(replica, id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id {id}")))?,
-                    (None, None) => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide` or `slideId`"))),
+                    // A kit that names parts by id alone (`agent.partIds`): `{"id": "slide:<number>"}`.
+                    (None, None) => {
+                        match part.get("id").and_then(Value::as_str).and_then(|id| id.strip_prefix("slide:")).and_then(|id| id.parse::<u64>().ok()) {
+                            Some(id) => {
+                                deck::slide_index(replica, id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id slide:{id}")))?
+                            }
+                            None => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide`, `slideId` or `id`"))),
+                        }
+                    }
                 };
             }
             let mut selection = None;
