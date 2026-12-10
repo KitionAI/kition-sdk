@@ -717,8 +717,19 @@ pub(crate) fn describe(name: &str) -> Option<(String, Value)> {
                 .cloned(),
         }
     }?;
-    let types = closure(&BTreeSet::from([found.clone()]));
-    Some((found.clone(), json!({ "type": found, "schema": types.get(&found).cloned().unwrap_or_default(), "types": types })))
+    // The type alone: its own members, with their types, words and descriptions, and its example;
+    // a member that holds another shared type names it (`$ref`), and those types are named once,
+    // for `describe` to answer in turn, not included.
+    let schema = type_schema(&found)?;
+    let mut named = BTreeSet::new();
+    referenced(&schema, &mut named);
+    named.remove(&found);
+    let mut answer = json!({ "type": found, "schema": schema });
+    if !named.is_empty() {
+        answer["typesMore"] = json!(named);
+        answer["typesMoreHow"] = json!("each named type is `describe: \"<type>\"` in turn (several: `describe: \"office.Fill,kdm.Color\"`)");
+    }
+    Some((found, answer))
 }
 
 #[cfg(test)]
@@ -953,6 +964,21 @@ mod tests {
         assert!(schema["properties"]["text"]["description"].is_string(), "the kit's description stays");
     }
 
+    /// Describing a type answers that type alone, its members naming the types they hold, within
+    /// 8,000 characters for the largest types a kit's agents ask for.
+    #[test]
+    fn a_described_type_answers_itself_within_a_budget() {
+        for name in ["office.TextBody", "office.Chart", "office.Run", "office.Paragraph"] {
+            let (_, answer) = describe(name).unwrap_or_else(|| panic!("{name}"));
+            let size = answer.to_string().len();
+            assert!(size <= 8_000, "{name}: {size} characters");
+            assert!(answer["schema"]["examples"].is_array() || example(name).is_none(), "{name}: its example");
+        }
+        let (_, text) = describe("office.TextBody").unwrap_or_else(|| panic!("text"));
+        assert!(text["typesMore"].as_array().is_some_and(|named| named.iter().any(|n| n == "office.Paragraph")), "{text}");
+        assert!(!text["schema"].to_string().contains("\"indentLeft\""), "a held type's members are not included");
+    }
+
     #[test]
     fn a_described_name_of_a_shared_value_answers_its_type() {
         for (name, ty) in [
@@ -966,7 +992,7 @@ mod tests {
         ] {
             let (found, answer) = describe(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(found, ty, "{name}");
-            assert!(answer["types"].get(ty).is_some(), "{name}");
+            assert!(answer["schema"].is_object() && answer.get("types").is_none(), "{name}: the type alone, not every type it reaches");
         }
         assert!(describe("Slide").is_none());
         let (table, _) = describe("Table").unwrap_or_else(|| panic!("a table is a shared value"));

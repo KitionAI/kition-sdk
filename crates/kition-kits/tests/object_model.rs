@@ -112,7 +112,7 @@ async fn queries_and_batches_the_headless_kit() {
     let kits = &f.kits;
     let path = "art/Note.example";
 
-    let read = call(kits, "example_query", json!({ "path": path, "describe": "*" })).await.unwrap_or_else(|err| panic!("{err}"));
+    let read = call(kits, "example_query", json!({ "path": path, "objects": ["root"], "describe": "*" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(read["objects"][0]["type"], "Note", "{read}");
     assert_eq!(read["objects"][0]["fields"]["text"], "hello");
     assert_eq!(read["describe"]["root"], "Note");
@@ -152,6 +152,10 @@ async fn queries_and_batches_the_headless_kit() {
     let run = call(kits, "example_query", json!({ "path": path, "describe": "Run,Fill" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(run["values"]["Run"]["type"], "office.Run", "{run}");
     assert_eq!(run["values"]["Fill"]["schema"]["examples"], json!([{ "color": { "rgb": "#FFFFFF" } }]), "{run}");
+    // Describing answers the types asked for and reads no object.
+    assert!(run.get("objects").is_none(), "no root dump with `describe`: {run}");
+    let listed = call(kits, "example_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
+    assert!(listed.get("objects").is_none() && listed["types"].is_string(), "{listed}");
     let nothing = call(kits, "example_query", json!({ "path": path, "describe": "Frobnicator" })).await.err().unwrap_or_default();
     assert_eq!(nothing["error"]["code"], "not-found", "{nothing}");
     let said = nothing["error"]["message"].as_str().unwrap_or_default();
@@ -636,7 +640,9 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(example, None)]);
     let calls = editor(&kits, "art/Live.example", false);
 
-    let read = call(&kits, "example_query", json!({ "path": "art/Live.example", "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
+    let read = call(&kits, "example_query", json!({ "path": "art/Live.example", "objects": ["root"], "describe": "types" }))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!((read["live"].clone(), read["objects"][0]["fields"]["text"].clone()), (json!(true), json!("live text")));
     assert_eq!(kits.described("kit.example").map(|described| described["root"].clone()), Some(json!("Note")));
 

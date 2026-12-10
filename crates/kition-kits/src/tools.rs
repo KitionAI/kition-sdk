@@ -5128,6 +5128,20 @@ mod tests {
         }
     }
 
+    /// A kit that does not offer `<prefix>_batch` (`agent.batch` off) is never told about it: no
+    /// served tool description names it.
+    #[test]
+    fn a_kit_without_batch_names_it_in_no_tool() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        assert!(!slide.agent.batch);
+        let batch = tool_name(slide, Action::Batch);
+        for spec in specs_of(slide).iter().filter(|spec| offers(slide, &spec.name)) {
+            let said = format!("{} {}", spec.description, spec.input_schema);
+            assert!(!said.contains(&batch), "{} names {batch}", spec.name);
+        }
+    }
+
     #[test]
     fn a_long_step_result_is_cut_to_fit_and_says_so() {
         let families: Vec<Value> = (0..2000).map(|i| json!({ "family": format!("Font {i}"), "styles": ["Regular", "Bold"] })).collect();

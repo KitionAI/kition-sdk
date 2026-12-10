@@ -2163,7 +2163,7 @@
             "type": "string"
           },
           "describe": {
-            "description": "\"types\": also answer the kit's object types and their fields, one line each; a type name or a comma-separated list: those types in full (an object type, or a shared value type such as `office.Fill`); \"*\": every type in full and their JSON Schema.",
+            "description": "\"types\": the kit's object types and their fields, one line each; a type name or a comma-separated list: those types alone (an object type, or a shared value type such as `office.Fill`, whose members name the types they hold, listed in `typesMore`); \"*\": every type in full and their JSON Schema. With `describe` alone no object is read; give `objects` or `follow` to read some too.",
             "type": "string"
           },
           "draft": {

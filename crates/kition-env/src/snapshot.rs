@@ -115,7 +115,7 @@ fn named_ids(kind: &str, value: &Value) -> Vec<String> {
 
 /// The snapshot of the workspace's file `path` as the session's kit reads it.
 pub(crate) async fn read(session: &Session, path: &str) -> Result<Snapshot, EnvError> {
-    let first = session.call("query", path, json!({ "describe": "*" })).await.map_err(|failure| failed(path, &failure))?;
+    let first = session.call("query", path, json!({ "objects": ["root"], "describe": "*" })).await.map_err(|failure| failed(path, &failure))?;
     let mut described =
         first.get("describe").cloned().ok_or_else(|| error(format!("{} describes no object types for `{path}`", session.kit.definition.name)))?;
     let mut commands = Vec::new();

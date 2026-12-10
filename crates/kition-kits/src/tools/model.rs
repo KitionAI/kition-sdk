@@ -377,7 +377,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
                 "follow": { "type": "string", "description": "A field path from the first object (the root by default): field names, and list or tree positions, joined with dots. Reads the objects it ends at." },
                 "fields": string_list("Only these fields of each object. Defaults to all.", &fields),
                 "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("At most this many objects. Defaults to {DEFAULT_LIMIT}.") },
-                "describe": { "type": "string", "description": "\"types\": also answer the kit's object types and their fields, one line each; a type name or a comma-separated list: those types in full (an object type, or a shared value type such as `office.Fill`); \"*\": every type in full and their JSON Schema." },
+                "describe": { "type": "string", "description": "\"types\": the kit's object types and their fields, one line each; a type name or a comma-separated list: those types alone (an object type, or a shared value type such as `office.Fill`, whose members name the types they hold, listed in `typesMore`); \"*\": every type in full and their JSON Schema. With `describe` alone no object is read; give `objects` or `follow` to read some too." },
                 "basis": basis_property(),
                 "draft": draft_property()
             },
@@ -682,18 +682,26 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
         let start = objects.swap_remove(0);
         objects = follow(kits, &target, start, path_of_fields).await.map_err(|error| unsupported(kit, error))?;
     }
-    let total = objects.len();
-    let entries: Vec<Value> = objects.iter().take(limit).map(|id| json!({ "target": id, "fields": fields })).collect();
-    let tool_ids = kits.described(kit.id).is_some_and(|described| declares_tool_ids(&described));
-    let mut loaded = load(kits, &target, entries).await.map_err(|error| object_hint(kit, tool_ids, unsupported(kit, error)))?;
-    let described = match kits.described(kit.id) {
-        Some(described) => Some(described),
-        None => target.describe(kits, kit).await.ok(),
-    };
-    super::receipts::IdForm::of(described.as_ref()).loaded(&mut loaded);
-    let mut output = json!({ "objects": loaded, "total": total });
-    if total > limit {
-        output["truncated"] = Value::Bool(true);
+    // A call that only describes types (`describe`, no `objects` or `follow`) reads no object.
+    let describe_only = input.get("describe").is_some_and(|describe| !describe.is_null())
+        && input.get("objects").is_none_or(Value::is_null)
+        && input.get("follow").is_none_or(Value::is_null);
+    let mut output = json!({});
+    let mut total = 0;
+    if !describe_only {
+        total = objects.len();
+        let entries: Vec<Value> = objects.iter().take(limit).map(|id| json!({ "target": id, "fields": fields })).collect();
+        let tool_ids = kits.described(kit.id).is_some_and(|described| declares_tool_ids(&described));
+        let mut loaded = load(kits, &target, entries).await.map_err(|error| object_hint(kit, tool_ids, unsupported(kit, error)))?;
+        let described = match kits.described(kit.id) {
+            Some(described) => Some(described),
+            None => target.describe(kits, kit).await.ok(),
+        };
+        super::receipts::IdForm::of(described.as_ref()).loaded(&mut loaded);
+        output = json!({ "objects": loaded, "total": total });
+        if total > limit {
+            output["truncated"] = Value::Bool(true);
+        }
     }
     // `describe: "types"`: the types and their fields, one line each; `describe: "Paragraph,Run"`:
     // those types in full; `describe: "*"`: the whole description and its JSON Schema, which the
@@ -772,7 +780,9 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
         output["draft"] = Value::Bool(true);
     }
     let shown = loaded_count(&output);
-    let summary = if total > shown {
+    let summary = if describe_only {
+        format!("Described the types of {} `{path}`.", target.label())
+    } else if total > shown {
         format!("Read {shown} of {total} objects of {} `{path}`; raise `limit` or narrow `follow` for the rest.", target.label())
     } else {
         format!("Read {shown} objects of {} `{path}`.", target.label())
