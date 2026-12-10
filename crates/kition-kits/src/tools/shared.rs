@@ -10,7 +10,7 @@
 //! `frame`, `geometry`, `effects`, `text`, `chart`, `color`, ...), or by `x-khp-type` where a kit
 //! names the type itself; a parameter the kit types already is left as it is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
@@ -349,8 +349,9 @@ fn referenced(schema: &Value, out: &mut BTreeSet<String>) {
 
 /// `names` and every type they reference, each as JSON Schema with its example: what
 /// `<prefix>_query {describe: "<type>"}` answers for a type, never a commands answer.
+#[cfg(test)]
 pub(crate) fn closure(names: &BTreeSet<String>) -> Map<String, Value> {
-    let mut done: BTreeMap<String, Value> = BTreeMap::new();
+    let mut done: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
     let mut next: Vec<String> = names.iter().cloned().collect();
     while let Some(name) = next.pop() {
         if done.contains_key(&name) {
