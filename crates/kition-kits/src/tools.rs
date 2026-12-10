@@ -328,6 +328,29 @@ fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str) -> Value {
     json!({ "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") })
 }
 
+/// `<prefix>_inspect`'s `target`: for a kit that names its parts by id alone (`agent.partIds`)
+/// only `id`, with the kit's pattern, as its run's `target`; for every other kit the members a
+/// view may give.
+fn inspect_target_schema(kit: &KitDefinition) -> Value {
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
+        return json!({ "type": "object", "additionalProperties": false, "description": format!("The part to read, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}. Omit target for an overview."), "properties": { "id": {
+            "type": "string",
+            "pattern": format!("^{ty}:.+$"),
+            "description": format!("A {ty} by its id (`{ty}:<id>`).")
+        } } });
+    }
+    json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } }, "id": { "type": "string", "description": "A part by its id as the inspect tool lists it (`slide:257`), for a kit that names parts by id (`agent.partIds`)." } } })
+}
+
+/// A run step's `at`: `part` as the kit names its parts, and `time` only for a kit that does not
+/// name its parts by id alone (a timeline's kit).
+fn at_schema(kit: &KitDefinition, part: Value) -> Value {
+    if crate::definitions::part_id_type(kit.agent.parts).is_some() {
+        return json!({ "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`).", "properties": { "part": part }, "additionalProperties": false });
+    }
+    json!({ "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false })
+}
+
 /// A run's `target` ([`part_schema`]), described.
 fn run_target_schema(kit: &KitDefinition) -> Value {
     let mut schema = part_schema(kit);
@@ -394,7 +417,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                 "properties": {
                     "path": path_property(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview image of what you look at. Defaults to false: pass true when you need to see it (layout, overlaps, colours)." },
-                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } }, "id": { "type": "string", "description": "A part by its id as the inspect tool lists it (`slide:257`), for a kit that names parts by id (`agent.partIds`)." } } },
+                    "target": inspect_target_schema(kit),
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "Preview pixels per document unit, up to 2 (default 1). A kit that cannot draw that scale fails the preview with `unsupported`, saying the scale it draws at most." },
                     "maxSize": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "The most preview pixels on the longer side (default 1024 for kits without their own render command)." },
                     "basis": basis_property(),
@@ -444,7 +467,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                                 "command": { "type": "string", "description": format!("A command id from {commands}, for example `{}`.", agent.command) },
                                 "params": { "type": "object", "description": "Command parameters." },
                                 "on": on_schema(kit, &inspect, &commands),
-                                "at": { "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part_schema, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false },
+                                "at": at_schema(kit, part_schema.clone()),
                                 "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$", "description": "A name for the object this step creates. A later step of this run writes `\"$<name>\"` where it gives an object id (in `on`, or as any value of `params`); the server puts in the id this step answered (its result's `id`), or the one object it created. A step that answers several ids or none and creates several objects or none cannot be used by name: the step that uses it fails and the run is rolled back. Each name once; a step uses only the names of steps before it." }
                             },
                             "required": ["command"],
@@ -5216,6 +5239,27 @@ mod tests {
             let said = format!("{} {}", spec.description, spec.input_schema);
             assert!(!said.contains(&batch), "{} names {batch}", spec.name);
         }
+    }
+
+    /// A kit that names its parts by id alone is offered only that in every tool's schema: the
+    /// inspect `target`, the run `target` and a step's `at` take `id` with the kit's pattern.
+    #[test]
+    fn a_kit_that_names_parts_by_id_is_offered_only_the_id() {
+        let manifest = json!({ "id": "kit.pidschema", "name": "Kition PidSchema", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["pidschema"] }], "agent": { "prefix": "pidschema", "partIds": "slide" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let specs = specs_of(kit);
+        let inspect = specs.iter().find(|spec| spec.name == "pidschema_inspect").unwrap_or_else(|| panic!("inspect"));
+        let properties = inspect.input_schema["properties"]["target"]["properties"].as_object().cloned().unwrap_or_default();
+        assert_eq!(properties.keys().collect::<Vec<_>>(), ["id"], "{properties:?}");
+        assert_eq!(properties["id"]["pattern"], "^slide:.+$");
+        let run = specs.iter().find(|spec| spec.name == "pidschema_run").unwrap_or_else(|| panic!("run"));
+        assert_eq!(
+            run.input_schema["properties"]["target"]["properties"].as_object().map(|p| p.keys().cloned().collect::<Vec<_>>()),
+            Some(vec!["id".to_owned()])
+        );
+        let at = &run.input_schema["properties"]["steps"]["items"]["properties"]["at"]["properties"];
+        assert!(at.get("time").is_none() && at["part"]["properties"]["id"].is_object(), "{at}");
     }
 
     #[test]
