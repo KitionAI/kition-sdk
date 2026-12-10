@@ -288,6 +288,49 @@ fn t12_runs() {
     assert_eq!(quant::text_points_units(18.0), 1800);
 }
 
+/// A script's text set in another script's theme font (`<a:cs typeface="+mn-ea"/>`,
+/// `<a:latin typeface="+mj-ea"/>`, as real decks write them) is that theme font by its script's
+/// word, and reads back as the same code: what a kit stores of a file's run is a run it reads.
+#[test]
+fn t12_another_scripts_theme_font_is_stored_by_its_word() {
+    same(
+        &RunProps {
+            font_family: Some("+mj-ea".into()),
+            font_family_east_asian: Some("+mn-lt".into()),
+            font_family_complex_script: Some("+mn-ea".into()),
+            ..Default::default()
+        },
+        r#"{"themeFont":"majorEastAsian","themeFontEastAsian":"minorLatin","themeFontComplexScript":"minorEastAsian"}"#,
+    );
+    same(
+        &RunProps { font_family: Some("+mn-cs".into()), font_family_complex_script: Some("+mj-lt".into()), ..Default::default() },
+        r#"{"themeFont":"minorComplexScript","themeFontComplexScript":"majorLatin"}"#,
+    );
+    // Every code of every script, in every member, reads back as itself.
+    for code in ["+mj-lt", "+mn-lt", "+mj-ea", "+mn-ea", "+mj-cs", "+mn-cs"] {
+        for props in [
+            RunProps { font_family: Some(code.into()), ..Default::default() },
+            RunProps { font_family_east_asian: Some(code.into()), ..Default::default() },
+            RunProps { font_family_complex_script: Some(code.into()), ..Default::default() },
+        ] {
+            let json = serde_json::to_string(&props).unwrap();
+            assert!(!json.contains('+'), "{json}");
+            assert_eq!(serde_json::from_str::<RunProps>(&json).unwrap(), props, "{json}");
+        }
+    }
+    // The member's own script is `major` or `minor` only: one word for one theme font.
+    for bad in [
+        r#"{"themeFont":"minorLatin"}"#,
+        r#"{"themeFontEastAsian":"majorEastAsian"}"#,
+        r#"{"themeFontComplexScript":"minorComplexScript"}"#,
+        r#"{"fontFamilyComplexScript":"+mn-ea"}"#,
+    ] {
+        assert!(serde_json::from_str::<RunProps>(bad).is_err(), "{bad}");
+    }
+    let refused = serde_json::from_str::<RunProps>(r#"{"themeFontEastAsian":"minorEastAsian"}"#).unwrap_err().to_string();
+    assert!(refused.contains("`themeFontEastAsian` is `minor`, not `minorEastAsian`"), "{refused}");
+}
+
 #[test]
 fn t12_malformed_text_is_refused() {
     for bad in [

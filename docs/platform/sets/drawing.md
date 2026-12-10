@@ -931,7 +931,7 @@ The run properties:
 | Member | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript`, `fontFamilySymbol` | string | | The Latin, East Asian, complex script and symbol font families. |
-| `themeFont`, `themeFontEastAsian`, `themeFontComplexScript` | `major`, `minor` | | The theme's heading or body font for Latin, East Asian and complex script text, in place of the font family of that script (not both). DrawingML writes them `+mj-lt`, `+mn-ea`…, and a kit holds them in memory as those codes in the font family; the stored form never does. |
+| `themeFont`, `themeFontEastAsian`, `themeFontComplexScript` | `major`, `minor`; or another script's: `majorLatin`, `minorLatin`, `majorEastAsian`, `minorEastAsian`, `majorComplexScript`, `minorComplexScript` | | The theme's heading or body font for Latin, East Asian and complex script text, in place of the font family of that script (not both). Text of one script may be set in another script's theme font (`themeFontComplexScript: minorEastAsian`, DrawingML's `<a:cs typeface="+mn-ea"/>`); a member's own script is only `major` or `minor` (`themeFontEastAsian` is never `minorEastAsian`). DrawingML writes them `+mj-lt`, `+mn-ea`…, and a kit holds them in memory as those codes in the font family; the stored form never does. |
 | `fontSize` | number | points (on the 1/100 point grid) | The font size. |
 | `bold`, `italic` | boolean | | |
 | `underline` | `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash`, `dotDotDashThick`, `wavy`, `wavyThick`, `wavyDouble` | | The underline, one word (`none` overrides an inherited one; `words`: the words, not the spaces). |
@@ -980,7 +980,7 @@ type, `unit` for a number and `values` for a word (`"fontSize": {"expand": "afte
 | Mark | Value | Shared |
 | --- | --- | --- |
 | `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript` | string | yes |
-| `themeFont`, `themeFontEastAsian`, `themeFontComplexScript` | `major`, `minor` | yes |
+| `themeFont`, `themeFontEastAsian`, `themeFontComplexScript` | `major`, `minor`, or another script's (`minorEastAsian`…) | yes |
 | `fontFamilySymbol` | string | |
 | `fontSize` | number, points | yes |
 | `bold`, `italic` | boolean | yes |

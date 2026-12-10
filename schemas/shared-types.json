@@ -4255,27 +4255,39 @@
           "type": "office.Stroke"
         },
         "themeFont": {
-          "description": "The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`.",
+          "description": "The theme's heading (`major`) or body (`minor`) font, for Latin text, or another script's (`minorEastAsian`: the theme's East Asian body font); not with `fontFamily`.",
           "optional": true,
           "values": [
             "major",
-            "minor"
+            "minor",
+            "majorEastAsian",
+            "minorEastAsian",
+            "majorComplexScript",
+            "minorComplexScript"
           ]
         },
         "themeFontComplexScript": {
-          "description": "The theme font for complex script text; not with `fontFamilyComplexScript`.",
+          "description": "The theme font for complex script text (`major`, `minor`, or another script's, `minorEastAsian`…); not with `fontFamilyComplexScript`.",
           "optional": true,
           "values": [
             "major",
-            "minor"
+            "minor",
+            "majorLatin",
+            "minorLatin",
+            "majorEastAsian",
+            "minorEastAsian"
           ]
         },
         "themeFontEastAsian": {
-          "description": "The theme font for East Asian text; not with `fontFamilyEastAsian`.",
+          "description": "The theme font for East Asian text (`major`, `minor`, or another script's, `minorLatin`…); not with `fontFamilyEastAsian`.",
           "optional": true,
           "values": [
             "major",
-            "minor"
+            "minor",
+            "majorLatin",
+            "minorLatin",
+            "majorComplexScript",
+            "minorComplexScript"
           ]
         },
         "underline": {

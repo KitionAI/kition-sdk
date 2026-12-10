@@ -882,9 +882,9 @@ Run properties (section 10.8), each inherited when left out: at most one of `col
 | `spacing` | number | points |  | Space between characters. |
 | `strikethrough` | one of `none`, `single`, `double` |  |  |  |
 | `stroke` | [`office.Stroke`](#officestroke) |  |  | The glyphs' outline. |
-| `themeFont` | one of `major`, `minor` |  |  | The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`. |
-| `themeFontComplexScript` | one of `major`, `minor` |  |  | The theme font for complex script text; not with `fontFamilyComplexScript`. |
-| `themeFontEastAsian` | one of `major`, `minor` |  |  | The theme font for East Asian text; not with `fontFamilyEastAsian`. |
+| `themeFont` | one of `major`, `minor`, `majorEastAsian`, `minorEastAsian`, `majorComplexScript`, `minorComplexScript` |  |  | The theme's heading (`major`) or body (`minor`) font, for Latin text, or another script's (`minorEastAsian`: the theme's East Asian body font); not with `fontFamily`. |
+| `themeFontComplexScript` | one of `major`, `minor`, `majorLatin`, `minorLatin`, `majorEastAsian`, `minorEastAsian` |  |  | The theme font for complex script text (`major`, `minor`, or another script's, `minorEastAsian`…); not with `fontFamilyComplexScript`. |
+| `themeFontEastAsian` | one of `major`, `minor`, `majorLatin`, `minorLatin`, `majorComplexScript`, `minorComplexScript` |  |  | The theme font for East Asian text (`major`, `minor`, or another script's, `minorLatin`…); not with `fontFamilyEastAsian`. |
 | `underline` | one of `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash` and 6 more |  |  | The underline (`none` overrides an inherited one; `words`: words only, not the spaces). |
 | `underlineColor` | [`kdm.Color`](#kdmcolor) |  |  |  |
 

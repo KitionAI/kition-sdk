@@ -18,7 +18,10 @@ use super::effects::RectAlign;
 use super::fill::GradientPath;
 use super::line::{DashPreset, LineEndSize, PenAlign};
 use super::picture::TileFlip;
-use super::text::{Align, AlignLast, Autofit, FontAlign, JustifyBy, TextDirection, Underline, VerticalAlign};
+use super::text::{
+    Align, AlignLast, Autofit, FontAlign, JustifyBy, THEME_FONT_COMPLEX_SCRIPT_WORDS, THEME_FONT_EAST_ASIAN_WORDS, THEME_FONT_WORDS, TextDirection,
+    Underline, VerticalAlign,
+};
 
 /// Every `office.*` shared type and part, by name.
 pub fn shared_type_definitions() -> Map<String, Value> {
@@ -538,14 +541,14 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
 }
 
 fn run_props_members() -> Value {
-    let theme_font = |description: &str| described(optional(words(&["major", "minor"])), description);
+    let theme_font = |values: &[&str], description: &str| described(optional(words(values)), description);
     json!({
         "fontFamily": text_member("The Latin font family; a theme font is `themeFont`."),
         "fontFamilyEastAsian": text_member("The East Asian font family."),
         "fontFamilyComplexScript": text_member("The complex script font family."),
-        "themeFont": theme_font("The theme's heading (`major`) or body (`minor`) font, for Latin text; not with `fontFamily`."),
-        "themeFontEastAsian": theme_font("The theme font for East Asian text; not with `fontFamilyEastAsian`."),
-        "themeFontComplexScript": theme_font("The theme font for complex script text; not with `fontFamilyComplexScript`."),
+        "themeFont": theme_font(&THEME_FONT_WORDS, "The theme's heading (`major`) or body (`minor`) font, for Latin text, or another script's (`minorEastAsian`: the theme's East Asian body font); not with `fontFamily`."),
+        "themeFontEastAsian": theme_font(&THEME_FONT_EAST_ASIAN_WORDS, "The theme font for East Asian text (`major`, `minor`, or another script's, `minorLatin`…); not with `fontFamilyEastAsian`."),
+        "themeFontComplexScript": theme_font(&THEME_FONT_COMPLEX_SCRIPT_WORDS, "The theme font for complex script text (`major`, `minor`, or another script's, `minorEastAsian`…); not with `fontFamilyComplexScript`."),
         "fontFamilySymbol": text_member("The symbol font family."),
         "fontSize": described(optional(unit("pt")), "The font size, on the 1/100 point grid."),
         "bold": optional(boolean()),

@@ -1062,7 +1062,8 @@ impl Hyperlink {
 /// The text's paint is written `color` when it is one colour and `fill` otherwise (a gradient, a
 /// picture, a pattern, none); an underline is one word in `underline` ([`Underline`]). A theme
 /// font is `themeFont` (`major` or `minor`; `themeFontEastAsian`, `themeFontComplexScript` for the
-/// other scripts), never a font family: in memory it is the font family `+mj-lt`, `+mn-ea`…, as
+/// other scripts; `minorEastAsian`… for another script's theme font), never a font family: in
+/// memory it is the font family `+mj-lt`, `+mn-ea`…, as
 /// the Office codecs read and write it, and the stored form converts. The language is `language`,
 /// kerning `kerningFrom` and proofing `proofing` (`false`: not proofed). A file's proofing state
 /// (`dirty`, `smtClean`) and input language (`altLang`) are not run properties: a kit's codec keeps
@@ -1114,11 +1115,11 @@ struct RunPropsRepr {
     #[serde(skip_serializing_if = "Option::is_none")]
     font_family_complex_script: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    theme_font: Option<FontCollectionWord>,
+    theme_font: Option<ThemeFontWord>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    theme_font_east_asian: Option<FontCollectionWord>,
+    theme_font_east_asian: Option<ThemeFontWord>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    theme_font_complex_script: Option<FontCollectionWord>,
+    theme_font_complex_script: Option<ThemeFontWord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     font_family_symbol: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1159,38 +1160,96 @@ struct RunPropsRepr {
     proofing: Option<bool>,
 }
 
-/// A theme font as stored: the heading (`major`) or the body (`minor`) font of the theme.
+/// A theme font as stored: the theme's heading (`major`) or body (`minor`) font for the member's
+/// own script, or, for text of one script set in another script's theme font, that script's
+/// (`minorEastAsian` in `themeFontComplexScript`: DrawingML's `<a:cs typeface="+mn-ea"/>`). The
+/// member's own script is only ever `major` or `minor` (`themeFontEastAsian` is never
+/// `minorEastAsian`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum FontCollectionWord {
+enum ThemeFontWord {
     Major,
     Minor,
+    MajorLatin,
+    MinorLatin,
+    MajorEastAsian,
+    MinorEastAsian,
+    MajorComplexScript,
+    MinorComplexScript,
 }
 
-/// A font family as stored: a theme font (`+mj-lt`, `+mn-ea`: the code's script part is
-/// `script`) as `themeFont…`, any other as `fontFamily…`.
-fn split_theme_font(family: Option<String>, script: &str) -> (Option<String>, Option<FontCollectionWord>) {
-    let theme = |prefix: &str| family.as_deref().and_then(|f| f.strip_prefix(prefix)).filter(|rest| *rest == script).is_some();
-    if theme("+mj-") {
-        (None, Some(FontCollectionWord::Major))
-    } else if theme("+mn-") {
-        (None, Some(FontCollectionWord::Minor))
-    } else {
-        (family, None)
+/// The words of `themeFont` (Latin text), `themeFontEastAsian` and `themeFontComplexScript`:
+/// `major`, `minor`, and the other two scripts' theme fonts.
+pub const THEME_FONT_WORDS: [&str; 6] = ["major", "minor", "majorEastAsian", "minorEastAsian", "majorComplexScript", "minorComplexScript"];
+pub const THEME_FONT_EAST_ASIAN_WORDS: [&str; 6] = ["major", "minor", "majorLatin", "minorLatin", "majorComplexScript", "minorComplexScript"];
+pub const THEME_FONT_COMPLEX_SCRIPT_WORDS: [&str; 6] = ["major", "minor", "majorLatin", "minorLatin", "majorEastAsian", "minorEastAsian"];
+
+impl ThemeFontWord {
+    /// The word of the theme font code `+mj-ea`, `+mn-lt`… (DrawingML's script part: `lt`, `ea`,
+    /// `cs`) in the member for `own`'s script; `None` for a family that is no theme font code.
+    fn of_code(family: &str, own: &str) -> Option<ThemeFontWord> {
+        let (major, script) = match family.strip_prefix("+mj-") {
+            Some(script) => (true, script),
+            None => (false, family.strip_prefix("+mn-")?),
+        };
+        Some(match (major, script) {
+            (true, s) if s == own => ThemeFontWord::Major,
+            (false, s) if s == own => ThemeFontWord::Minor,
+            (true, "lt") => ThemeFontWord::MajorLatin,
+            (false, "lt") => ThemeFontWord::MinorLatin,
+            (true, "ea") => ThemeFontWord::MajorEastAsian,
+            (false, "ea") => ThemeFontWord::MinorEastAsian,
+            (true, "cs") => ThemeFontWord::MajorComplexScript,
+            (false, "cs") => ThemeFontWord::MinorComplexScript,
+            _ => return None,
+        })
+    }
+
+    /// [`Self::of_code`] read back; refused when it names the member's own script by script.
+    fn code(self, own: &str, member: &str) -> Result<String, String> {
+        let (collection, script) = match self {
+            ThemeFontWord::Major => ("mj", own),
+            ThemeFontWord::Minor => ("mn", own),
+            ThemeFontWord::MajorLatin => ("mj", "lt"),
+            ThemeFontWord::MinorLatin => ("mn", "lt"),
+            ThemeFontWord::MajorEastAsian => ("mj", "ea"),
+            ThemeFontWord::MinorEastAsian => ("mn", "ea"),
+            ThemeFontWord::MajorComplexScript => ("mj", "cs"),
+            ThemeFontWord::MinorComplexScript => ("mn", "cs"),
+        };
+        if !matches!(self, ThemeFontWord::Major | ThemeFontWord::Minor) && script == own {
+            let plain = if collection == "mj" { "major" } else { "minor" };
+            let named = match script {
+                "lt" => "Latin",
+                "ea" => "EastAsian",
+                _ => "ComplexScript",
+            };
+            return Err(format!("`{member}` is `{plain}`, not `{plain}{named}`: a script's word names another script's theme font"));
+        }
+        Ok(format!("+{collection}-{script}"))
+    }
+}
+
+/// A font family as stored: a theme font (`+mj-lt`, `+mn-ea`, `own` the member's script part) as
+/// `themeFont…`, any other as `fontFamily…`.
+fn split_theme_font(family: Option<String>, own: &str) -> (Option<String>, Option<ThemeFontWord>) {
+    match family.as_deref().and_then(|f| ThemeFontWord::of_code(f, own)) {
+        Some(word) => (None, Some(word)),
+        None => (family, None),
     }
 }
 
 /// [`split_theme_font`] read back: a font family or a theme font, not both, and a font family is
 /// never a theme font's code.
-fn join_theme_font(family: Option<String>, theme: Option<FontCollectionWord>, script: &str, member: &str) -> Result<Option<String>, String> {
+fn join_theme_font(family: Option<String>, theme: Option<ThemeFontWord>, own: &str, member: &str) -> Result<Option<String>, String> {
+    let theme_member = format!("themeFont{}", member.trim_start_matches("fontFamily"));
     match (family, theme) {
-        (Some(_), Some(_)) => Err(format!("give `{member}` for a font family or `themeFont…` for a theme font, not both")),
+        (Some(_), Some(_)) => Err(format!("give `{member}` for a font family or `{theme_member}` for a theme font, not both")),
         (Some(f), None) if f.starts_with("+mj-") || f.starts_with("+mn-") => {
-            Err(format!("a theme font is `themeFont…`: `major` or `minor`, not the font family `{f}`"))
+            Err(format!("a theme font is `{theme_member}` (`major`, `minor`, or another script's as `minorEastAsian`…), not the font family `{f}`"))
         }
         (family, None) => Ok(family),
-        (None, Some(FontCollectionWord::Major)) => Ok(Some(format!("+mj-{script}"))),
-        (None, Some(FontCollectionWord::Minor)) => Ok(Some(format!("+mn-{script}"))),
+        (None, Some(word)) => word.code(own, &theme_member).map(Some),
     }
 }
 
@@ -1615,9 +1674,9 @@ pub const RUN_MARKS: &[RunMark] = &[
     mark("fontFamily", MarkValue::Text, true),
     mark("fontFamilyEastAsian", MarkValue::Text, true),
     mark("fontFamilyComplexScript", MarkValue::Text, true),
-    mark("themeFont", MarkValue::Words(&["major", "minor"]), true),
-    mark("themeFontEastAsian", MarkValue::Words(&["major", "minor"]), true),
-    mark("themeFontComplexScript", MarkValue::Words(&["major", "minor"]), true),
+    mark("themeFont", MarkValue::Words(&THEME_FONT_WORDS), true),
+    mark("themeFontEastAsian", MarkValue::Words(&THEME_FONT_EAST_ASIAN_WORDS), true),
+    mark("themeFontComplexScript", MarkValue::Words(&THEME_FONT_COMPLEX_SCRIPT_WORDS), true),
     mark("fontFamilySymbol", MarkValue::Text, false),
     mark("fontSize", MarkValue::Number("pt"), true),
     mark("bold", MarkValue::Bool, true),
