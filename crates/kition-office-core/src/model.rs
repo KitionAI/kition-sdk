@@ -689,7 +689,7 @@ pub const PARAGRAPH_MEMBERS: [&str; 15] = [
 
 /// The members a run of the drawing description takes ([`Run`]), in the order a listing names
 /// them.
-pub const RUN_MEMBERS: [&str; 14] = [
+pub const RUN_MEMBERS: [&str; 15] = [
     "text",
     "fontFamily",
     "fontSize",
@@ -704,6 +704,7 @@ pub const RUN_MEMBERS: [&str; 14] = [
     "spacing",
     "stroke",
     "effects",
+    "link",
 ];
 
 /// A run (DR8). A member this description does not name is refused, not ignored.
@@ -748,6 +749,10 @@ pub struct Run {
     /// The glyphs' effects (a shadow, a glow), as stored (`office.Effects`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<crate::stored::Effects>,
+    /// The run's hyperlink, as stored (`office.Hyperlink`): some words of a text linked to a web
+    /// address, a slide, a page or a place, without a caret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<crate::stored::Hyperlink>,
 }
 
 /// A paragraph's alignment, its last line and its means: the stored types, so a description
@@ -959,6 +964,7 @@ mod tests {
                 spacing: Some(1.5),
                 stroke: Some(crate::stored::Line { width: Some(0.5), ..Default::default() }),
                 effects: Some(crate::stored::Effects { soft_edge: Some(1.0), ..Default::default() }),
+                link: Some(crate::stored::Hyperlink::url("https://example.com")),
             }],
         };
         let value = serde_json::to_value(&paragraph).unwrap();

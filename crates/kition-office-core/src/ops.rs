@@ -1552,6 +1552,28 @@ mod tests {
     }
 
     #[test]
+    fn some_words_of_a_text_are_linked_by_their_runs_link() {
+        let runs = json!([
+            { "text": "See " },
+            { "text": "the site", "link": { "kind": "url", "url": "https://example.com", "tooltip": "Example" } },
+            { "text": " or ", "link": { "kind": "slide", "slide": "slide:257" } }
+        ]);
+        let op = DrawingOp::parse("drawing.text", &json!({ "ids": ["a"], "text": { "paragraphs": [{ "runs": runs }] } }))
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        let DrawingOp::Text { body, .. } = op else { panic!("a text change") };
+        let link = body.paragraphs[0].runs[1].link.as_ref().map(|link| (&link.action, link.tooltip.as_str()));
+        assert_eq!(link, Some((&crate::stored::Action::Url { url: "https://example.com".into() }, "Example")));
+        assert!(body.paragraphs[0].runs[0].link.is_none(), "only the words linked");
+        let stored = crate::stored::TextBody::try_from(&body).unwrap_or_else(|error| panic!("{error}"));
+        assert!(stored.paragraphs[0].runs[1].props.link.is_some(), "stored on the run");
+        let back = model::TextBody::try_from(&stored).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(back.paragraphs, body.paragraphs, "described as written");
+        assert_eq!(serde_json::to_value(&back.paragraphs[0].runs).unwrap(), runs, "read back in the stored form");
+        let wrong = json!({ "ids": ["a"], "text": { "paragraphs": [{ "runs": [{ "text": "x", "link": { "kind": "slide", "slide": "3" } }] }] } });
+        assert!(DrawingOp::parse("drawing.text", &wrong).is_err(), "a slide is named by its part id");
+    }
+
+    #[test]
     fn charts_insert_from_a_sample_and_change_by_drawing_chart() {
         let DrawingOp::Insert(o) =
             DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": { "kind": "pie", "title": "Share" } })).unwrap()

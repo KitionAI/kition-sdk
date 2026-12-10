@@ -1708,6 +1708,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     spacing: r.spacing,
                     stroke: r.stroke.clone(),
                     effects: r.effects.clone(),
+                    link: r.link.clone(),
                     ..Default::default()
                 };
                 runs.push(Run::with(&r.text, props));
@@ -1761,8 +1762,8 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 /// alignment is described as `top`; a paragraph gives its `align`, `alignLast`, `justifyBy`,
 /// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
 /// italic, underline, its colour when its paint is one colour that is not the automatic one,
-/// strikethrough, baseline, highlight, capitals and character spacing; the body its text direction
-/// and columns. The other members are left out.
+/// strikethrough, baseline, highlight, capitals, character spacing, outline, effects and link; the
+/// body its text direction and columns. The other members are left out.
 impl TryFrom<&TextBody> for crate::model::TextBody {
     type Error = ConvertError;
     fn try_from(b: &TextBody) -> Result<crate::model::TextBody, ConvertError> {
@@ -1790,6 +1791,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     spacing: r.props.spacing,
                     stroke: r.props.stroke.clone(),
                     effects: r.props.effects.clone(),
+                    link: r.props.link.clone(),
                 });
             }
             paragraphs.push(model::Paragraph {
