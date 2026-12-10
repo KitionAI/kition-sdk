@@ -1135,6 +1135,12 @@ mod tests {
             assert_eq!(inserted(first.clone()), first, "{kind}: the description inserts as it was described");
             assert_eq!(inserted(elsewhere), first, "{kind}: by kind and position, whatever ids it had");
         }
+        // Gridlines take a stroke as `office.Stroke` stores it, and read back as written.
+        let styled = inserted(json!({ "kind": "column", "axes": [{ "id": 2, "majorGridlines": { "color": { "rgb": "#D9D9D9" }, "width": 0.75 } }] }));
+        let value_axis = styled["axes"].as_array().and_then(|axes| axes.iter().find(|axis| axis["id"] == 2)).cloned().unwrap_or_default();
+        assert_eq!(value_axis["majorGridlines"]["width"], json!(0.75), "{styled}");
+        assert_eq!(inserted(styled.clone()), styled, "a styled gridline inserts as described");
+        assert!(DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": { "axes": [{ "id": 2, "majorGridlines": true }] } })).is_err());
         // An axis without its id or its place: the refusal says a new chart's ids.
         let refused = DrawingOp::parse(
             "drawing.insert",

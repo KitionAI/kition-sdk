@@ -1127,7 +1127,7 @@ fn stored_axis(a: &AxisSpec, id: u32, kind: AxisKind, position: AxisPos, cross: 
         max: a.max,
         major: a.major,
         number_format: a.number_format.clone(),
-        major_gridlines: a.gridlines.then(Line::default),
+        major_gridlines: a.gridlines.then(|| a.gridline_stroke.clone().unwrap_or_default()),
         title: a.title.clone(),
         cross_axis: cross,
         ..Default::default()
@@ -1145,6 +1145,7 @@ fn described_axis(a: &Axis, default_id: u32) -> AxisSpec {
         hidden: a.hidden,
         title: a.title.clone(),
         gridlines: a.major_gridlines.is_some(),
+        gridline_stroke: a.major_gridlines.clone().filter(|line| *line != Line::default()),
     }
 }
 

@@ -210,6 +210,7 @@ fn axis_of(a: &Element) -> AxisSpec {
             .filter(|f| !f.is_empty() && *f != "General")
             .map(str::to_string),
         hidden: a.val("delete").is_some_and(|v| v == "1" || v == "true"),
+        gridline_stroke: None,
     }
 }
 

@@ -349,6 +349,8 @@ pub struct AxisSpec {
     pub title: Option<String>,
     /// The axis has major gridlines.
     pub gridlines: bool,
+    /// Their stroke when it is not the chart's own (`office.Stroke`); only with `gridlines`.
+    pub gridline_stroke: Option<crate::stored::Line>,
 }
 
 impl AxisSpec {
@@ -475,7 +477,7 @@ impl From<ChartSpec> for ChartSpecRepr {
                     max: axis.max,
                     major: axis.major,
                     number_format: axis.number_format.clone(),
-                    major_gridlines: axis.gridlines.then(crate::stored::Line::default),
+                    major_gridlines: axis.gridlines.then(|| axis.gridline_stroke.clone().unwrap_or_default()),
                     title: axis.title.clone(),
                 });
             }
@@ -518,6 +520,7 @@ impl TryFrom<ChartSpecRepr> for ChartSpec {
             hidden: a.hidden,
             title: a.title.clone(),
             gridlines: a.major_gridlines.is_some(),
+            gridline_stroke: a.major_gridlines.clone().filter(|line| *line != crate::stored::Line::default()),
         };
         // The X axis is the category (or date) axis, or a scatter chart's horizontal value axis.
         let x = r
@@ -577,8 +580,10 @@ pub struct AxisChange {
     pub number_format: Option<Option<String>>,
     pub hidden: Option<bool>,
     pub title: Option<Option<String>>,
-    /// `majorGridlines`: `{}` shows them, `null` hides them.
+    /// `majorGridlines`: a stroke (`{}`: the chart's own) shows them, `null` hides them.
     pub gridlines: Option<bool>,
+    /// The stroke `majorGridlines` gave, when not `{}`.
+    pub gridline_stroke: Option<crate::stored::Line>,
     /// `kind` and `position` as `drawing.describe` writes them: read, so a description is written
     /// back as it was read, and checked against the axis `id` names.
     pub place: (Option<crate::stored::AxisKind>, Option<crate::stored::AxisPos>),
@@ -673,11 +678,23 @@ impl AxisChange {
             Some(Value::String(t)) if t.chars().count() <= 1000 => Some(Some(t.clone())),
             Some(_) => return Err(DrawingError::invalid("an axis's `title` is a text (at most 1000 characters) or null")),
         };
-        let gridlines = match p.get("majorGridlines") {
-            None => None,
-            Some(Value::Null) => Some(false),
-            Some(Value::Object(o)) if o.is_empty() => Some(true),
-            Some(_) => return Err(DrawingError::invalid("`majorGridlines` is {} (shown) or null (hidden)")),
+        // One form: a stroke as `office.Stroke` stores it (`{}` the chart's own), or null for none.
+        let (gridlines, gridline_stroke) = match p.get("majorGridlines") {
+            None => (None, None),
+            Some(Value::Null) => (Some(false), None),
+            Some(v @ Value::Object(_)) => {
+                let line: crate::stored::Line = serde_json::from_value(v.clone()).map_err(|e| {
+                    DrawingError::invalid(format!(
+                        "`majorGridlines` is {v}: a stroke as `office.Stroke` stores it (`{{}}` the chart's own, `{{\"color\": {{\"rgb\": \"#D9D9D9\"}}, \"width\": 0.75}}`), or null for none: {e}"
+                    ))
+                })?;
+                (Some(true), (line != crate::stored::Line::default()).then_some(line))
+            }
+            Some(v) => {
+                return Err(DrawingError::invalid(format!(
+                    "`majorGridlines` is {v}: a stroke as `office.Stroke` stores it (`{{}}` the chart's own), or null for none"
+                )));
+            }
         };
         let word = |key: &str, words: &str| -> Result<Option<Value>, DrawingError> {
             match p.get(key) {
@@ -713,6 +730,7 @@ impl AxisChange {
             id,
             title,
             gridlines,
+            gridline_stroke,
             min: number_or_null(p, "min", |_| true)?,
             max: number_or_null(p, "max", |_| true)?,
             major: number_or_null(p, "major", |n| n > 0.0)?,
@@ -748,6 +766,7 @@ impl AxisChange {
         }
         if let Some(v) = self.gridlines {
             a.gridlines = v;
+            a.gridline_stroke = if v { self.gridline_stroke.clone() } else { None };
         }
         if let (Some(min), Some(max)) = (a.min, a.max)
             && min >= max
