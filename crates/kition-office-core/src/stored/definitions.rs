@@ -858,6 +858,86 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
             "members": { "rotation": optional(unit("deg")), "textDirection": described(optional(words(&names!(super::text::TextDirection))), "The way lines run; left out: horizontal.") }
         }),
     );
+    // The chart as `drawing.describe` gives it and `drawing.insert` and `drawing.chart` take it:
+    // the members a chart is written in, never the stored chart's further members.
+    put(
+        "office.Chart.Described",
+        described(
+            object(json!({
+                "kind": described(defaulting(typed("office.Chart.Kind"), json!("column")), "The chart's type."),
+                "grouping": described(defaulting(grouping(), json!("clustered")), "How a column, bar, line or area chart's series stand."),
+                "title": text_member("The title's text; left out: none."),
+                "categories": described(defaulting(array_of(string()), json!([])), "The categories, in order."),
+                "series": described(defaulting(array_of(typed("office.Chart.Described.Series")), json!([])), "The series, in order."),
+                "legend": described(optional(words(&["top", "bottom", "left", "right", "topRight"])), "Where the legend is; left out: no legend."),
+                "labels": described(optional(typed("office.Chart.Described.Labels")), "The data labels."),
+                "axes": described(optional(array_of(typed("office.Chart.Described.Axis"))), "The category (or X) axis, id 1, and the value axis, id 2."),
+                "text": described(optional(typed("office.Chart.TextMarks")), "All of its text."),
+            })),
+            "A chart as `drawing.describe` gives it and `drawing.insert` (`chart`) and `drawing.chart` take it; stored as `office.Chart`.",
+        ),
+    );
+    put(
+        "office.Chart.Described.Labels",
+        described(
+            object(json!({
+                "value": flag(false, "The labels show the value."),
+                "position": optional(words(&crate::chart::LABEL_POSITIONS)),
+                "numberFormat": text_member("A format code (`#,##0`, `0.0%`); left out: as the values are formatted."),
+            })),
+            "A described chart's data labels.",
+        ),
+    );
+    put(
+        "office.Chart.Described.Series",
+        described(
+            object(json!({
+                "name": described(defaulting(string(), json!("")), "The series' name."),
+                "values": described(defaulting(array_of(json!({ "kind": "number", "nullable": true })), json!([])), "One value per category, `null` a missing point."),
+                "color": optional(typed("kdm.Color")),
+                "kind": described(optional(typed("office.Chart.Kind")), "Its own type in a combination chart."),
+                "grouping": described(optional(grouping()), "With its own `kind`: how it stacks."),
+                "lineWidth": optional(unit("pt")),
+                "marker": optional(words(&crate::chart::MARKERS)),
+                "smooth": flag(false, "A line chart's line is smoothed."),
+                "trendline": optional(object(json!({
+                    "kind": words(&crate::chart::TRENDLINES),
+                    "order": described(optional(count()), "A polynomial's order."),
+                    "period": described(optional(count()), "A moving average's period."),
+                    "forward": optional(number()),
+                    "backward": optional(number()),
+                }))),
+                "errorBars": optional(object(json!({
+                    "kind": words(&crate::chart::ERROR_BAR_WORDS.map(|(word, _)| word)),
+                    "value": optional(number()),
+                }))),
+                "secondary": flag(false, "On the secondary axes."),
+                "points": described(
+                    optional(array_of(object(json!({ "index": index(), "fill": object(json!({ "color": typed("kdm.Color") })) })))),
+                    "Points with a colour of their own, by index from 0.",
+                ),
+            })),
+            "A described chart's series.",
+        ),
+    );
+    put(
+        "office.Chart.Described.Axis",
+        described(
+            object(json!({
+                "id": described(count(), "1 the category (or a scatter chart's X) axis, 2 the value axis"),
+                "kind": optional(words(&["category", "value", "date", "series"])),
+                "position": optional(words(&["bottom", "left", "right", "top"])),
+                "hidden": flag(false, "The axis is hidden."),
+                "min": optional(number()),
+                "max": optional(number()),
+                "major": optional(number()),
+                "numberFormat": optional(string()),
+                "majorGridlines": described(optional(typed("office.Stroke")), "`{}` the chart's own line; left out or null: none."),
+                "title": optional(string()),
+            })),
+            "A described chart's axis, by its `id`.",
+        ),
+    );
     put(
         "office.Chart.TextMarks",
         described(

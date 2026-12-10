@@ -428,6 +428,10 @@ impl ChartTextSpec {
     }
 }
 
+/// The members a described chart's series takes.
+pub const SERIES_MEMBERS: [&str; 12] =
+    ["name", "values", "color", "kind", "grouping", "lineWidth", "marker", "smooth", "trendline", "errorBars", "secondary", "points"];
+
 /// The sizes a chart's `text.fontSize` and a table's `textSize` take, in points.
 pub const TEXT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=400.0;
 
@@ -648,7 +652,8 @@ pub struct AxisChange {
 }
 
 /// The members an axis change takes.
-const AXIS_MEMBERS: [&str; 10] = ["id", "kind", "position", "min", "max", "major", "numberFormat", "hidden", "title", "majorGridlines"];
+/// The members a described chart's axis takes.
+pub const AXIS_MEMBERS: [&str; 10] = ["id", "kind", "position", "min", "max", "major", "numberFormat", "hidden", "title", "majorGridlines"];
 
 /// A new chart's `axes` as `drawing.describe` wrote them for another chart, made this chart's: an
 /// axis named by its `kind` and `position` takes the id of the main axis of that place (1 the
@@ -1015,7 +1020,8 @@ impl TextChange {
 
 /// The parameters of `drawing.chart` other than the object's `id`, and where each member that
 /// once stood beside them is now.
-const CHART_MEMBERS: [&str; 10] = ["kind", "grouping", "title", "legend", "categories", "series", "axes", "labels", "seriesFormat", "text"];
+/// The members a described chart takes (`seriesFormat` with `drawing.chart` only).
+pub const CHART_MEMBERS: [&str; 10] = ["kind", "grouping", "title", "legend", "categories", "series", "axes", "labels", "seriesFormat", "text"];
 const MOVED: [(&str, &str); 7] = [
     ("dataLabels", "`labels.value`"),
     ("dataLabelPosition", "`labels.position`"),

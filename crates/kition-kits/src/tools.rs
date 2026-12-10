@@ -3595,8 +3595,18 @@ const SEARCH_KEEPS: [&str; 2] = ["office.Fill", "office.TextBody"];
 
 /// The types one command's answer always states in full when it names them: those agents write
 /// most, and whose hidden members were written wrong (a boolean `wrap` written as a word).
-const COMMAND_KEEPS: [&str; 8] =
-    ["office.TextBody", "office.Paragraph", "office.Run", "office.Stroke", "office.Fill", "office.Frame", "kdm.Color", "office.Chart.TextMarks"];
+const COMMAND_KEEPS: [&str; 10] = [
+    "office.TextBody",
+    "office.Paragraph",
+    "office.Run",
+    "office.Stroke",
+    "office.Fill",
+    "office.Frame",
+    "kdm.Color",
+    "office.Chart.Described",
+    "office.Chart.Described.Series",
+    "office.Chart.TextMarks",
+];
 
 /// The most characters one command's answer of `<prefix>_commands` holds with its types.
 const COMMAND_BUDGET: usize = 12_000;
@@ -4934,7 +4944,7 @@ mod tests {
             add_types(&mut answer, slide, &used);
             // The member typed in place, or the chart typed whole and its line naming the type.
             let in_place = command.pointer(at).and_then(|text| text.get("$ref")) == Some(&json!("#/types/office.Chart.TextMarks"));
-            let chart_line = answer.output["types"]["office.Chart"]["is"].as_str().unwrap_or_default().to_owned();
+            let chart_line = answer.output["types"]["office.Chart.Described"]["is"].as_str().unwrap_or_default().to_owned();
             assert!(in_place || chart_line.contains("text?: office.Chart.TextMarks"), "{id}: {command} {chart_line}");
             let line = answer.output["types"]["office.Chart.TextMarks"]["is"].as_str().unwrap_or_default().to_owned();
             let listed: std::collections::BTreeSet<&str> =
@@ -4943,10 +4953,110 @@ mod tests {
         }
         // A chart listed whole (`drawing.insert`'s `chart` as `office.Chart`) names the same type.
         let mut whole = std::collections::BTreeSet::new();
-        whole.insert("office.Chart".to_owned());
+        whole.insert("office.Chart.Described".to_owned());
         let lines = shared::compact(&whole, &|_| None, true);
-        let chart = lines["office.Chart"]["is"].as_str().unwrap_or_default();
+        let chart = lines["office.Chart.Described"]["is"].as_str().unwrap_or_default();
         assert!(chart.contains("text?: office.Chart.TextMarks"), "{chart}");
+    }
+
+    /// A chart listed for writing (`drawing.insert`'s `chart`, `drawing.chart`) is the written
+    /// chart, `office.Chart.Described`: every member its lines list is one the operation takes, and
+    /// the stored chart's further members (`titleFormat`, `chartArea`, `view3D`, `kept`) and the
+    /// types they reach are not listed.
+    #[test]
+    fn a_chart_is_listed_for_writing_in_the_members_the_operation_takes() {
+        use kition_office_core::chart::{AXIS_MEMBERS, CHART_MEMBERS, SERIES_MEMBERS};
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let commands: Vec<Value> = catalogue["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|command| command["id"] == "drawing.insert" || command["id"] == "drawing.chart")
+            .map(|command| {
+                let mut command = command.clone();
+                command["enabled"] = json!(true);
+                command["mutates"] = json!(true);
+                command["closest"] = json!(false);
+                // As Slide declares them now: the chart's members by name, untyped.
+                if command["id"] == "drawing.chart" {
+                    command["params"]["properties"]["axes"] = json!({ "type": "array", "description": "the axes by id" });
+                } else {
+                    let members: serde_json::Map<String, Value> =
+                        ["kind", "grouping", "title", "categories", "series", "legend", "labels", "axes", "text"]
+                            .into_iter()
+                            .map(|member| (member.to_owned(), json!({})))
+                            .collect();
+                    command["params"]["properties"]["chart"] = json!({ "type": "object", "properties": members });
+                }
+                command
+            })
+            .collect();
+        let (found, used) = with_shared_types(commands, slide);
+        // The top-level member names of a line of notation (`{a?: T, b: {c: U}}` → a, b).
+        let members = |line: &str| -> std::collections::BTreeSet<String> {
+            let inner = line.trim().strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).unwrap_or_default();
+            let (mut depth, mut start, mut names) = (0i32, 0usize, std::collections::BTreeSet::new());
+            for (at, c) in inner.char_indices().chain(std::iter::once((inner.len(), ','))) {
+                match c {
+                    '{' | '[' | '(' => depth += 1,
+                    '}' | ']' | ')' => depth -= 1,
+                    ',' if depth == 0 => {
+                        let name = inner[start..at].trim().split([':', '?']).next().unwrap_or_default().to_owned();
+                        if !name.is_empty() {
+                            names.insert(name);
+                        }
+                        start = at + 1;
+                    }
+                    _ => {}
+                }
+            }
+            names
+        };
+        let set = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect::<std::collections::BTreeSet<String>>();
+        for id in ["drawing.insert", "drawing.chart"] {
+            let mut answer = listed_commands_with(id, found.clone(), true);
+            add_types(&mut answer, slide, &used);
+            let types = answer.output["types"].as_object().cloned().unwrap_or_default();
+            let line = |name: &str| types.get(name).and_then(|entry| entry["is"].as_str()).map(str::to_owned);
+            for stored in [
+                "office.Chart",
+                "office.Chart.Series",
+                "office.Chart.Axis",
+                "office.Chart.Text",
+                "office.Chart.ElementFormat",
+                "office.Chart.Area",
+                "office.Chart.View3D",
+                "office.Chart.Kept",
+            ] {
+                assert!(!types.contains_key(stored), "{id}: the stored `{stored}` is listed: {:?}", types.keys().collect::<Vec<_>>());
+            }
+            let written: [(&str, Vec<&str>); 3] = [
+                ("office.Chart.Described", CHART_MEMBERS.into_iter().filter(|member| *member != "seriesFormat").collect()),
+                ("office.Chart.Described.Series", SERIES_MEMBERS.to_vec()),
+                ("office.Chart.Described.Axis", AXIS_MEMBERS.to_vec()),
+            ];
+            for (name, taken) in written {
+                // `drawing.chart` lists its members as the kit declares them; a written type it
+                // names is stated whole.
+                let Some(line) = line(name) else {
+                    assert!(id == "drawing.chart", "{id}: `{name}` is not stated: {:?}", types.keys().collect::<Vec<_>>());
+                    continue;
+                };
+                assert_eq!(members(&line), set(&taken), "{id}: `{name}` lists what the operation takes: {line}");
+            }
+        }
+        // What the written chart lists is taken: its example goes through `drawing.insert`, and
+        // describe → insert gives the same chart.
+        let example: Value = shared::example("office.Chart.Described").unwrap_or_default();
+        let op = kition_office_core::ops::DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": example }));
+        let Ok(kition_office_core::ops::DrawingOp::Insert(inserted)) = op else { panic!("the example is taken: {op:?}") };
+        let described = serde_json::to_value(inserted.chart.unwrap_or_default()).unwrap_or_default();
+        assert!(members(&described.to_string().replace('"', "")).iter().all(|member| CHART_MEMBERS.contains(&member.as_str())), "{described}");
+        let again = kition_office_core::ops::DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": described }));
+        assert!(again.is_ok(), "describe → insert: {again:?}");
     }
 
     /// A parameter of the shared drawing set that holds only with one object says so where an

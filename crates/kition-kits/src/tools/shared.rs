@@ -51,6 +51,11 @@ const EXAMPLES: &[(&str, &str)] = &[
         r##"{"cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "fills": [{"cell": {"row": 1, "column": 1}, "fill": {"color": {"rgb": "#DDF1E6"}}}]}"##,
     ),
     ("office.Chart.Series", r##"{"name": "East", "values": [10, 30], "color": {"rgb": "#1E3A8A"}}"##),
+    (
+        "office.Chart.Described",
+        r#"{"kind": "column", "title": "Sales", "categories": ["Q1", "Q2"], "series": [{"name": "East", "values": [10, 30], "color": {"theme": "accent1"}}], "legend": "bottom", "text": {"fontSize": 14}}"#,
+    ),
+    ("office.Chart.Described.Series", r##"{"name": "East", "values": [10, 30], "color": {"rgb": "#1E3A8A"}}"##),
     ("office.Reflection", r#"{"blur": 2, "endPosition": 0.5, "distance": 2}"#),
 ];
 
@@ -99,11 +104,12 @@ fn named_type(name: &str) -> Option<&'static str> {
         "runs" => "office.Run",
         "autofit" => "office.TextBody.Autofit",
         "insets" | "margins" | "padding" => "office.Sides",
-        "chart" => "office.Chart",
+        "chart" => "office.Chart.Described",
         "table" => "office.Table",
         "gradient" => "office.Gradient",
         "pattern" => "office.Fill.Pattern",
-        "series" => "office.Chart.Series",
+        "series" => "office.Chart.Described.Series",
+        "axes" => "office.Chart.Described.Axis",
         _ => return None,
     })
 }
@@ -736,7 +742,10 @@ fn type_property(property: &mut Value, name: &str, ty: Option<&str>) {
     if untyped(property) {
         let typed = if name == "text" && ty == "office.TextBody" {
             json!({ "anyOf": [reference(ty), { "type": "string", "description": "plain text only" }] })
-        } else if matches!(ty, "office.Paragraph" | "office.Run" | "office.Chart.Series") {
+        } else if matches!(
+            ty,
+            "office.Paragraph" | "office.Run" | "office.Chart.Series" | "office.Chart.Described.Series" | "office.Chart.Described.Axis"
+        ) {
             json!({ "type": "array", "items": reference(ty) })
         } else {
             reference(ty)
@@ -905,7 +914,7 @@ mod tests {
         let chart = &properties["chart"]["properties"];
         assert_eq!(chart["kind"]["$ref"], "#/types/office.Chart.Kind", "{}", chart["kind"]);
         assert_eq!(chart["legend"]["enum"], json!(["top", "bottom", "left", "right", "topRight"]));
-        assert_eq!(chart["labels"]["$ref"], "#/types/office.Chart.DataLabels", "{}", chart["labels"]);
+        assert_eq!(chart["labels"]["$ref"], "#/types/office.Chart.Described.Labels", "{}", chart["labels"]);
         assert_eq!(chart["series"]["items"]["properties"]["color"]["$ref"], "#/types/kdm.Color");
         assert_eq!(properties["warp"], json!({}), "a name of no shared type stays as the kit gives it");
         for name in ["office.Fill", "office.Stroke", "office.TextBody", "office.Effects", "kdm.Color"] {
@@ -980,6 +989,8 @@ mod tests {
             "office.Sides" => text(json!({ "insets": "{}", "paragraphs": [{ "runs": [{ "text": "a" }] }] })),
             "office.Chart" => chart(json!("{}")),
             "office.Chart.Series" => chart(json!({ "kind": "column", "categories": ["Q1", "Q2"], "series": ["{}"] })),
+            "office.Chart.Described" => chart(json!("{}")),
+            "office.Chart.Described.Series" => chart(json!({ "kind": "column", "categories": ["Q1", "Q2"], "series": ["{}"] })),
             "office.Table" => ("drawing.insert", json!({ "kind": "table", "frame": frame, "table": "{}" })),
             _ => return None,
         })

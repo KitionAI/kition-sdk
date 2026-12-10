@@ -240,6 +240,68 @@ A point with its own look.
 | `text` | [`office.Chart.Text`](#officecharttext) |  |  |  |
 | `vertical` | boolean |  | `false` | Vertical borders. |
 
+## office.Chart.Described
+
+A chart as `drawing.describe` gives it and `drawing.insert` (`chart`) and `drawing.chart` take it; stored as `office.Chart`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `axes` | array of [`office.Chart.Described.Axis`](#officechartdescribedaxis) |  |  | The category (or X) axis, id 1, and the value axis, id 2. |
+| `categories` | array of string |  | `[]` | The categories, in order. |
+| `grouping` | one of `clustered`, `stacked`, `percentStacked` |  | `"clustered"` | How a column, bar, line or area chart's series stand. |
+| `kind` | [`office.Chart.Kind`](#officechartkind) |  | `"column"` | The chart's type. |
+| `labels` | [`office.Chart.Described.Labels`](#officechartdescribedlabels) |  |  | The data labels. |
+| `legend` | one of `top`, `bottom`, `left`, `right`, `topRight` |  |  | Where the legend is; left out: no legend. |
+| `series` | array of [`office.Chart.Described.Series`](#officechartdescribedseries) |  | `[]` | The series, in order. |
+| `text` | [`office.Chart.TextMarks`](#officecharttextmarks) |  |  | All of its text. |
+| `title` | string |  |  | The title's text; left out: none. |
+
+## office.Chart.Described.Axis
+
+A described chart's axis, by its `id`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `hidden` | boolean |  | `false` | The axis is hidden. |
+| `id` | integer (≥ 0, ≤ 4294967295) |  | required | 1 the category (or a scatter chart's X) axis, 2 the value axis |
+| `kind` | one of `category`, `value`, `date`, `series` |  |  |  |
+| `major` | number |  |  |  |
+| `majorGridlines` | [`office.Stroke`](#officestroke) |  |  | `{}` the chart's own line; left out or null: none. |
+| `max` | number |  |  |  |
+| `min` | number |  |  |  |
+| `numberFormat` | string |  |  |  |
+| `position` | one of `bottom`, `left`, `right`, `top` |  |  |  |
+| `title` | string |  |  |  |
+
+## office.Chart.Described.Labels
+
+A described chart's data labels.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `numberFormat` | string |  |  | A format code (`#,##0`, `0.0%`); left out: as the values are formatted. |
+| `position` | one of `bestFit`, `bottom`, `center`, `insideBase`, `insideEnd`, `left`, `outsideEnd`, `right`, `top` |  |  |  |
+| `value` | boolean |  | `false` | The labels show the value. |
+
+## office.Chart.Described.Series
+
+A described chart's series.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `color` | [`kdm.Color`](#kdmcolor) |  |  |  |
+| `errorBars` | object: `kind`, `value` |  |  |  |
+| `grouping` | one of `clustered`, `stacked`, `percentStacked` |  |  | With its own `kind`: how it stacks. |
+| `kind` | [`office.Chart.Kind`](#officechartkind) |  |  | Its own type in a combination chart. |
+| `lineWidth` | number | points |  |  |
+| `marker` | one of `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x` |  |  |  |
+| `name` | string |  | `""` | The series' name. |
+| `points` | array of object: `fill`, `index` |  |  | Points with a colour of their own, by index from 0. |
+| `secondary` | boolean |  | `false` | On the secondary axes. |
+| `smooth` | boolean |  | `false` | A line chart's line is smoothed. |
+| `trendline` | object: `backward`, `forward`, `kind`, `order`, `period` |  |  |  |
+| `values` | array of number or `null` |  | `[]` | One value per category, `null` a missing point. |
+
 ## office.Chart.ElementFormat
 
 | Member | Value | Unit | Default | Meaning |

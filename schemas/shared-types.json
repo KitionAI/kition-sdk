@@ -1262,6 +1262,301 @@
         }
       }
     },
+    "office.Chart.Described": {
+      "description": "A chart as `drawing.describe` gives it and `drawing.insert` (`chart`) and `drawing.chart` take it; stored as `office.Chart`.",
+      "members": {
+        "axes": {
+          "description": "The category (or X) axis, id 1, and the value axis, id 2.",
+          "items": {
+            "type": "office.Chart.Described.Axis"
+          },
+          "optional": true
+        },
+        "categories": {
+          "default": [],
+          "description": "The categories, in order.",
+          "items": {
+            "kind": "string"
+          }
+        },
+        "grouping": {
+          "default": "clustered",
+          "description": "How a column, bar, line or area chart's series stand.",
+          "values": [
+            "clustered",
+            "stacked",
+            "percentStacked"
+          ]
+        },
+        "kind": {
+          "default": "column",
+          "description": "The chart's type.",
+          "type": "office.Chart.Kind"
+        },
+        "labels": {
+          "description": "The data labels.",
+          "optional": true,
+          "type": "office.Chart.Described.Labels"
+        },
+        "legend": {
+          "description": "Where the legend is; left out: no legend.",
+          "optional": true,
+          "values": [
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "topRight"
+          ]
+        },
+        "series": {
+          "default": [],
+          "description": "The series, in order.",
+          "items": {
+            "type": "office.Chart.Described.Series"
+          }
+        },
+        "text": {
+          "description": "All of its text.",
+          "optional": true,
+          "type": "office.Chart.TextMarks"
+        },
+        "title": {
+          "description": "The title's text; left out: none.",
+          "kind": "string",
+          "optional": true
+        }
+      }
+    },
+    "office.Chart.Described.Axis": {
+      "description": "A described chart's axis, by its `id`.",
+      "members": {
+        "hidden": {
+          "default": false,
+          "description": "The axis is hidden.",
+          "kind": "boolean"
+        },
+        "id": {
+          "description": "1 the category (or a scatter chart's X) axis, 2 the value axis",
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "kind": {
+          "optional": true,
+          "values": [
+            "category",
+            "value",
+            "date",
+            "series"
+          ]
+        },
+        "major": {
+          "kind": "number",
+          "optional": true
+        },
+        "majorGridlines": {
+          "description": "`{}` the chart's own line; left out or null: none.",
+          "optional": true,
+          "type": "office.Stroke"
+        },
+        "max": {
+          "kind": "number",
+          "optional": true
+        },
+        "min": {
+          "kind": "number",
+          "optional": true
+        },
+        "numberFormat": {
+          "kind": "string",
+          "optional": true
+        },
+        "position": {
+          "optional": true,
+          "values": [
+            "bottom",
+            "left",
+            "right",
+            "top"
+          ]
+        },
+        "title": {
+          "kind": "string",
+          "optional": true
+        }
+      }
+    },
+    "office.Chart.Described.Labels": {
+      "description": "A described chart's data labels.",
+      "members": {
+        "numberFormat": {
+          "description": "A format code (`#,##0`, `0.0%`); left out: as the values are formatted.",
+          "kind": "string",
+          "optional": true
+        },
+        "position": {
+          "optional": true,
+          "values": [
+            "bestFit",
+            "bottom",
+            "center",
+            "insideBase",
+            "insideEnd",
+            "left",
+            "outsideEnd",
+            "right",
+            "top"
+          ]
+        },
+        "value": {
+          "default": false,
+          "description": "The labels show the value.",
+          "kind": "boolean"
+        }
+      }
+    },
+    "office.Chart.Described.Series": {
+      "description": "A described chart's series.",
+      "members": {
+        "color": {
+          "optional": true,
+          "type": "kdm.Color"
+        },
+        "errorBars": {
+          "members": {
+            "kind": {
+              "values": [
+                "fixedValue",
+                "percentage",
+                "standardDeviation",
+                "standardError",
+                "custom"
+              ]
+            },
+            "value": {
+              "kind": "number",
+              "optional": true
+            }
+          },
+          "optional": true
+        },
+        "grouping": {
+          "description": "With its own `kind`: how it stacks.",
+          "optional": true,
+          "values": [
+            "clustered",
+            "stacked",
+            "percentStacked"
+          ]
+        },
+        "kind": {
+          "description": "Its own type in a combination chart.",
+          "optional": true,
+          "type": "office.Chart.Kind"
+        },
+        "lineWidth": {
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
+        },
+        "marker": {
+          "optional": true,
+          "values": [
+            "none",
+            "auto",
+            "circle",
+            "dash",
+            "diamond",
+            "dot",
+            "plus",
+            "square",
+            "star",
+            "triangle",
+            "x"
+          ]
+        },
+        "name": {
+          "default": "",
+          "description": "The series' name.",
+          "kind": "string"
+        },
+        "points": {
+          "description": "Points with a colour of their own, by index from 0.",
+          "items": {
+            "members": {
+              "fill": {
+                "members": {
+                  "color": {
+                    "type": "kdm.Color"
+                  }
+                }
+              },
+              "index": {
+                "kind": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "optional": true
+        },
+        "secondary": {
+          "default": false,
+          "description": "On the secondary axes.",
+          "kind": "boolean"
+        },
+        "smooth": {
+          "default": false,
+          "description": "A line chart's line is smoothed.",
+          "kind": "boolean"
+        },
+        "trendline": {
+          "members": {
+            "backward": {
+              "kind": "number",
+              "optional": true
+            },
+            "forward": {
+              "kind": "number",
+              "optional": true
+            },
+            "kind": {
+              "values": [
+                "linear",
+                "exponential",
+                "logarithmic",
+                "polynomial",
+                "power",
+                "movingAverage"
+              ]
+            },
+            "order": {
+              "description": "A polynomial's order.",
+              "kind": "integer",
+              "maximum": 4294967295,
+              "minimum": 0,
+              "optional": true
+            },
+            "period": {
+              "description": "A moving average's period.",
+              "kind": "integer",
+              "maximum": 4294967295,
+              "minimum": 0,
+              "optional": true
+            }
+          },
+          "optional": true
+        },
+        "values": {
+          "default": [],
+          "description": "One value per category, `null` a missing point.",
+          "items": {
+            "kind": "number",
+            "nullable": true
+          }
+        }
+      }
+    },
     "office.Chart.ElementFormat": {
       "members": {
         "effects": {
