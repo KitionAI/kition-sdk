@@ -774,7 +774,7 @@ fn geometry(v: &Value) -> Result<Geometry> {
 
 /// What `text` is, for the error when it is not: the text object, the one form every kit takes.
 const TEXT_FORMS: &str = "`text` is the text object `drawing.describe` gives: \
-     {paragraphs?: [{runs: [{text, fontFamily?, fontSize?, bold?, italic?, underline?, color?, strikethrough?, baseline?, highlight?, caps?, \
+     {paragraphs?: [{runs: [{text, fontFamily?, themeFont?, fontSize?, bold?, italic?, underline?, color?, strikethrough?, baseline?, highlight?, caps?, \
      spacing?, stroke?, effects?}], align?, indentLeft?, indentRight?, indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, \
      bulletColor?, bulletSize?, rightToLeft?, level?}], \
      verticalAlign?, insets?, wrap?, autofit?, warp?, textDirection?, columns?, columnSpacing?} \

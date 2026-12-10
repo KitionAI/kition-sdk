@@ -689,9 +689,10 @@ pub const PARAGRAPH_MEMBERS: [&str; 15] = [
 
 /// The members a run of the drawing description takes ([`Run`]), in the order a listing names
 /// them.
-pub const RUN_MEMBERS: [&str; 15] = [
+pub const RUN_MEMBERS: [&str; 16] = [
     "text",
     "fontFamily",
+    "themeFont",
     "fontSize",
     "bold",
     "italic",
@@ -712,8 +713,13 @@ pub const RUN_MEMBERS: [&str; 15] = [
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Run {
     pub text: String,
+    /// The Latin font family; a theme font is `theme_font`, never a family (`+mn-lt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    /// The theme font of Latin text, as stored (`themeFont`: `major`, `minor`, `minorEastAsian`…);
+    /// not with `font_family`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_font: Option<crate::stored::ThemeFontWord>,
     /// Points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
@@ -952,6 +958,7 @@ mod tests {
             runs: vec![Run {
                 text: "a".into(),
                 font_family: Some("Inter".into()),
+                theme_font: Some(crate::stored::ThemeFontWord::Minor),
                 font_size: Some(9.0),
                 bold: Some(true),
                 italic: Some(true),

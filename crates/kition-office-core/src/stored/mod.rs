@@ -60,7 +60,7 @@ pub use text::{
     ALIGN_LAST_WORDS, ALIGN_WORDS, Action, Align, AlignLast, Autofit, Bullet, Caps, Expand, FontAlign, GAP_FORMS, Hyperlink, JUSTIFY_BY_WORDS,
     JustifyBy, LevelStyle, ListStyle, MarkValue, ParaProps, Paragraph, RUN_MARKS, Run, RunKind, RunMark, RunProps, SPACING_FORMS, Spacing,
     Strikethrough, THEME_FONT_COMPLEX_SCRIPT_WORDS, THEME_FONT_EAST_ASIAN_WORDS, THEME_FONT_WORDS, TabAlign, TabStop, TextBody, TextDirection,
-    Underline, VerticalAlign, Warp, read_gap, read_line_spacing, run_mark,
+    ThemeFontWord, Underline, VerticalAlign, Warp, join_theme_font, read_gap, read_line_spacing, run_mark, split_theme_font,
 };
 pub use theme::{ColorMap, ColorScheme, FontCollection, FontRef, FontScheme, FontSet, FormatScheme, ScriptFont, ShapeStyle, StyleRef, Theme};
 

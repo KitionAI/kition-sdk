@@ -1167,7 +1167,7 @@ struct RunPropsRepr {
 /// `minorEastAsian`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum ThemeFontWord {
+pub enum ThemeFontWord {
     Major,
     Minor,
     MajorLatin,
@@ -1187,7 +1187,7 @@ pub const THEME_FONT_COMPLEX_SCRIPT_WORDS: [&str; 6] = ["major", "minor", "major
 impl ThemeFontWord {
     /// The word of the theme font code `+mj-ea`, `+mn-lt`… (DrawingML's script part: `lt`, `ea`,
     /// `cs`) in the member for `own`'s script; `None` for a family that is no theme font code.
-    fn of_code(family: &str, own: &str) -> Option<ThemeFontWord> {
+    pub fn of_code(family: &str, own: &str) -> Option<ThemeFontWord> {
         let (major, script) = match family.strip_prefix("+mj-") {
             Some(script) => (true, script),
             None => (false, family.strip_prefix("+mn-")?),
@@ -1206,7 +1206,7 @@ impl ThemeFontWord {
     }
 
     /// [`Self::of_code`] read back; refused when it names the member's own script by script.
-    fn code(self, own: &str, member: &str) -> Result<String, String> {
+    pub fn code(self, own: &str, member: &str) -> Result<String, String> {
         let (collection, script) = match self {
             ThemeFontWord::Major => ("mj", own),
             ThemeFontWord::Minor => ("mn", own),
@@ -1232,7 +1232,7 @@ impl ThemeFontWord {
 
 /// A font family as stored: a theme font (`+mj-lt`, `+mn-ea`, `own` the member's script part) as
 /// `themeFont…`, any other as `fontFamily…`.
-fn split_theme_font(family: Option<String>, own: &str) -> (Option<String>, Option<ThemeFontWord>) {
+pub fn split_theme_font(family: Option<String>, own: &str) -> (Option<String>, Option<ThemeFontWord>) {
     match family.as_deref().and_then(|f| ThemeFontWord::of_code(f, own)) {
         Some(word) => (None, Some(word)),
         None => (family, None),
@@ -1241,7 +1241,7 @@ fn split_theme_font(family: Option<String>, own: &str) -> (Option<String>, Optio
 
 /// [`split_theme_font`] read back: a font family or a theme font, not both, and a font family is
 /// never a theme font's code.
-fn join_theme_font(family: Option<String>, theme: Option<ThemeFontWord>, own: &str, member: &str) -> Result<Option<String>, String> {
+pub fn join_theme_font(family: Option<String>, theme: Option<ThemeFontWord>, own: &str, member: &str) -> Result<Option<String>, String> {
     let theme_member = format!("themeFont{}", member.trim_start_matches("fontFamily"));
     match (family, theme) {
         (Some(_), Some(_)) => Err(format!("give `{member}` for a font family or `{theme_member}` for a theme font, not both")),
@@ -1754,7 +1754,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
             let mut runs = Vec::with_capacity(p.runs.len());
             for r in &p.runs {
                 let props = RunProps {
-                    font_family: r.font_family.clone(),
+                    font_family: join_theme_font(r.font_family.clone(), r.theme_font, "lt", "fontFamily").map_err(ConvertError)?,
                     font_size: r.font_size,
                     bold: r.bold,
                     italic: r.italic,
@@ -1819,7 +1819,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 /// The stored text body, described: a frame member not set takes DrawingML's default (top,
 /// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
 /// alignment is described as `top`; a paragraph gives its `align`, `alignLast`, `justifyBy`,
-/// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), Latin font family, font size, bold,
+/// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), Latin font family or theme font, font size, bold,
 /// italic, underline, its colour when its paint is one colour that is not the automatic one,
 /// strikethrough, baseline, highlight, capitals, character spacing, outline, effects and link; the
 /// body its text direction and columns. The other members are left out.
@@ -1835,9 +1835,11 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     Some(Fill::Solid(c)) if !c.is_auto() => Some(super::convert::described_colour(c)?),
                     _ => None,
                 };
+                let (font_family, theme_font) = split_theme_font(r.props.font_family.clone(), "lt");
                 runs.push(model::Run {
                     text: r.content().to_string(),
-                    font_family: r.props.font_family.clone(),
+                    font_family,
+                    theme_font,
                     font_size: r.props.font_size,
                     bold: r.props.bold,
                     italic: r.props.italic,
