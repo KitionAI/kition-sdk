@@ -146,7 +146,7 @@ A chart (section 10.9): its data inline or as references into a workbook.
 | `splitPosition` | number |  |  | Where it splits them. |
 | `splitType` | one of `auto`, `custom`, `percent`, `position`, `value` |  |  | How a pie of a pie splits its points. |
 | `style` | integer (≥ 0, ≤ 4294967295) |  |  | The chart style, 1 to 48: the file format's own catalogue of styles, kept as its number. |
-| `text` | [`office.Chart.Text`](#officecharttext) |  |  | Every text's defaults. |
+| `text` | [`office.Chart.Text`](#officecharttext) |  |  | Every text's defaults; a described chart gives its `fontSize`. |
 | `threeD` | boolean |  | `false` | Drawn in 3-D. |
 | `title` | string |  |  | The title's text. |
 | `titleFormat` | [`office.Chart.ElementFormat`](#officechartelementformat) |  |  |  |
@@ -960,6 +960,7 @@ A table as a drawing object (`kind: "table"`): its cells, sizes, style and optio
 | `heights` | array of number |  |  | One height per row; left out on insert: the frame's height shared out. |
 | `lastColumn` | boolean |  | `false` | The last column is emphasized. |
 | `style` | string |  |  | The table style's name; left out: the kit's default. |
+| `textSize` | number | points |  | The size of every cell's text, 1 to 400; left out: the kit's own size for a new table. |
 | `totalRow` | boolean |  | `false` | The last row is styled as a total. |
 | `widths` | array of number |  |  | One width per column; left out on insert: the frame's width shared out. |
 

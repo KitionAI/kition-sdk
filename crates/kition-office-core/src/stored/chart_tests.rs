@@ -506,6 +506,7 @@ fn full_spec() -> ChartSpec {
             title: Some("Y".into()),
             ..Default::default()
         },
+        text_size: Some(12.0),
     }
 }
 

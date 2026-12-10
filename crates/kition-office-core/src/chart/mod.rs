@@ -363,11 +363,12 @@ impl AxisSpec {
 /// A chart, described: its type and grouping, title, categories, series, legend, data labels and
 /// its two main axes, the members of the stored chart (`office.Chart`) of the same names.
 ///
-/// Written `{kind, grouping?, title?, categories, series, legend?, labels?, axes?}`: `labels` the
+/// Written `{kind, grouping?, title?, categories, series, legend?, labels?, axes?, text?}`: `labels` the
 /// data labels (`{value?, position?, numberFormat?}`), `axes` the category (or a scatter chart's
 /// X) axis and the value axis as the stored chart's `axes` hold them (`{id, kind, position,
 /// hidden?, min?, max?, major?, numberFormat?, majorGridlines?, title?}`), written for every
-/// chart that has axes. A member the description does not name is refused.
+/// chart that has axes, and `text` the size of its text (`{fontSize}`, points). A member the
+/// description does not name is refused.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ChartSpecRepr", into = "ChartSpecRepr")]
 pub struct ChartSpec {
@@ -384,6 +385,22 @@ pub struct ChartSpec {
     pub x_axis: AxisSpec,
     /// The value axis.
     pub y_axis: AxisSpec,
+    /// The size of the chart's text in points, [`TEXT_SIZES`], written `text: {fontSize}` as the
+    /// stored chart's `text` holds it: its axis labels, legend and data labels, the title larger;
+    /// `None`: the kit's own size for a new chart.
+    pub text_size: Option<f64>,
+}
+
+/// The sizes a chart's `text.fontSize` and a table's `textSize` take, in points.
+pub const TEXT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=400.0;
+
+/// `size` as a text size named `what` (`text.fontSize`): points within [`TEXT_SIZES`], on the
+/// 1/100 point grid; else what it takes.
+pub fn text_size(size: f64, what: &str) -> Result<f64, String> {
+    if !size.is_finite() || !TEXT_SIZES.contains(&size) {
+        return Err(format!("`{what}` is a size in points, 1 to 400 (14 reads on a slide), not {size}"));
+    }
+    Ok((size * 100.0).round() / 100.0)
 }
 
 /// The chart's data labels, as the stored chart's `labels` holds them: whether they show the
@@ -445,6 +462,15 @@ struct ChartSpecRepr {
     labels: LabelsSpec,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     axes: Vec<AxisRepr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<TextRepr>,
+}
+
+/// A described chart's `text`: the size of its text, as the stored chart's `text` holds it.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TextRepr {
+    font_size: f64,
 }
 
 /// The two main axes' kinds and sides for a chart of `kind`: (X, Y).
@@ -491,6 +517,7 @@ impl From<ChartSpec> for ChartSpecRepr {
             legend: c.legend,
             labels: c.labels,
             axes,
+            text: c.text_size.map(|font_size| TextRepr { font_size }),
         }
     }
 }
@@ -539,6 +566,7 @@ impl TryFrom<ChartSpecRepr> for ChartSpec {
             labels: r.labels,
             x_axis: x.map(|i| spec(&r.axes[i], 1)).unwrap_or_default(),
             y_axis: y.map(|i| spec(&r.axes[i], 2)).unwrap_or_default(),
+            text_size: r.text.map(|text| text_size(text.font_size, "text.fontSize")).transpose()?,
         })
     }
 }
@@ -900,11 +928,13 @@ pub struct ChartChange {
     pub label_number_format: Option<Option<String>>,
     /// Series' looks by position, their data left as they are.
     pub series_format: Option<Vec<(usize, SeriesFormat)>>,
+    /// `text.fontSize` (`text: null`: the kit's own size).
+    pub text_size: Option<Option<f64>>,
 }
 
 /// The parameters of `drawing.chart` other than the object's `id`, and where each member that
 /// once stood beside them is now.
-const CHART_MEMBERS: [&str; 9] = ["kind", "grouping", "title", "legend", "categories", "series", "axes", "labels", "seriesFormat"];
+const CHART_MEMBERS: [&str; 10] = ["kind", "grouping", "title", "legend", "categories", "series", "axes", "labels", "seriesFormat", "text"];
 const MOVED: [(&str, &str); 7] = [
     ("dataLabels", "`labels.value`"),
     ("dataLabelPosition", "`labels.position`"),
@@ -924,7 +954,7 @@ impl ChartChange {
     /// From `drawing.chart` parameters: `{id, kind?, grouping?, title?: text | null, legend?: pos |
     /// null, categories?, series?: [{name, values, color?}], labels?: {value?, position?,
     /// numberFormat?}, axes?: [{id, min?, max?, major?, numberFormat?, hidden?, title?,
-    /// majorGridlines?}], seriesFormat?}`, the members of the description.
+    /// majorGridlines?}], seriesFormat?, text?: {fontSize}}`, the members of the description.
     pub fn parse(p: &Value) -> Result<ChartChange, DrawingError> {
         if let Some(key) = p.as_object().and_then(|object| object.keys().find(|k| *k != "ids" && !CHART_MEMBERS.contains(&k.as_str()))) {
             return Err(DrawingError::invalid(match MOVED.iter().find(|(old, _)| old == key) {
@@ -1058,6 +1088,19 @@ impl ChartChange {
                 Some(_) => return Err(DrawingError::invalid("`labels.numberFormat` is a format code (`#,##0`, at most 255 characters) or null")),
             },
             series_format,
+            text_size: match p.get("text") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(Value::Object(text)) if text.len() == 1 && text.contains_key("fontSize") => Some(Some(
+                    text["fontSize"]
+                        .as_f64()
+                        .ok_or_else(|| DrawingError::invalid("`text.fontSize` is a size in points"))
+                        .and_then(|size| text_size(size, "text.fontSize").map_err(DrawingError::invalid))?,
+                )),
+                Some(_) => {
+                    return Err(DrawingError::invalid("a chart's `text` is {fontSize}, the size of its text in points, or null for the kit's own"));
+                }
+            },
             kind,
             grouping,
             title: text("title")?,
@@ -1097,6 +1140,9 @@ impl ChartChange {
         }
         if let Some(b) = self.label_value {
             c.labels.value = b;
+        }
+        if let Some(size) = self.text_size {
+            c.text_size = size;
         }
         if let Some(cats) = &self.categories {
             c.categories.clone_from(cats);

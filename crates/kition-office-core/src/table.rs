@@ -1,7 +1,8 @@
 //! A table as a drawing object (`kind: "table"`): what `drawing.describe` answers for a table
 //! and what `drawing.insert {kind: "table", frame, table}` takes, in one member set read and
 //! written the same way: the cells' texts by row, the columns' widths and the rows' heights
-//! (points), the table style, its six style options, and the cells' own fills.
+//! (points), the table style, its six style options, the cells' own fills and the size of their
+//! text (`textSize`, points; left out: the kit's own size for a new table).
 //!
 //! ```json
 //! { "cells": [["Region", "Sales"], ["East", "10"]], "widths": [200, 120], "heights": [30, 30],
@@ -89,11 +90,14 @@ pub struct TableSpec {
     pub last_column: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<CellFill>,
+    /// The size of every cell's text in points; left out: the kit's own size for a new table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_size: Option<f64>,
 }
 
 /// The members a `table` takes.
-const MEMBERS: [&str; 11] =
-    ["cells", "widths", "heights", "style", "headerRow", "totalRow", "bandedRows", "bandedColumns", "firstColumn", "lastColumn", "fills"];
+const MEMBERS: [&str; 12] =
+    ["cells", "widths", "heights", "style", "headerRow", "totalRow", "bandedRows", "bandedColumns", "firstColumn", "lastColumn", "fills", "textSize"];
 
 impl TableSpec {
     /// The table's rows and columns.
@@ -112,7 +116,8 @@ impl TableSpec {
         if let Some(other) = given.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
             return Err(DrawingError::invalid(format!("`table` has no `{other}`: it takes {}", MEMBERS.join(", "))));
         }
-        let spec: TableSpec = serde_json::from_value(value.clone()).map_err(|error| DrawingError::invalid(format!("`table`: {error}")))?;
+        let mut spec: TableSpec = serde_json::from_value(value.clone()).map_err(|error| DrawingError::invalid(format!("`table`: {error}")))?;
+        spec.text_size = spec.text_size.map(|size| crate::chart::text_size(size, "table.textSize")).transpose().map_err(DrawingError::invalid)?;
         spec.check()?;
         Ok(spec)
     }

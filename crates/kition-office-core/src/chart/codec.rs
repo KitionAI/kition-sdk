@@ -324,7 +324,40 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
         .and_then(|e| e.attr("formatCode"))
         .filter(|code| !code.is_empty())
         .map(str::to_string);
+    spec.text_size = text_size_of(space);
     Ok(spec)
+}
+
+/// The chart's text size in points: `c:chartSpace/c:txPr`'s first paragraph's `a:defRPr sz`.
+fn text_size_of(space: &Element) -> Option<f64> {
+    space.path("txPr/p/pPr/defRPr").and_then(|d| d.attr("sz")).and_then(|sz| sz.parse::<f64>().ok()).map(|sz| sz / 100.0)
+}
+
+/// `c:chartSpace`'s text properties set to `size` (points), or the size taken out (`None`).
+fn set_text_size(space: &mut Element, size: Option<f64>) {
+    let hundredths = size.map(|size| format!("{}", (size * 100.0).round() as i64));
+    if let Some(defaults) = space.path_mut("txPr/p/pPr/defRPr") {
+        match &hundredths {
+            Some(sz) => defaults.set_attr("sz", sz),
+            None => defaults.attrs.retain(|(name, _)| name != "sz"),
+        }
+        return;
+    }
+    let Some(sz) = hundredths else { return };
+    space.remove_children("txPr");
+    space.put(
+        text_properties(&sz),
+        &["date1904", "lang", "roundedCorners", "AlternateContent", "style", "clrMapOvr", "pivotSource", "protection", "chart", "spPr"],
+    );
+}
+
+/// `c:txPr` giving every text of the chart size `sz` (hundredths of a point).
+fn text_properties(sz: &str) -> Element {
+    Element::new("c:txPr").with_child(Element::new("a:bodyPr")).with_child(Element::new("a:lstStyle")).with_child(
+        Element::new("a:p")
+            .with_child(Element::new("a:pPr").with_child(Element::new("a:defRPr").with_attr("sz", sz)))
+            .with_child(Element::new("a:endParaRPr").with_attr("lang", "en-US")),
+    )
 }
 
 // ------------------------------------------------------------------ writing
@@ -879,6 +912,8 @@ pub fn write(spec: &ChartSpec) -> String {
         .with_attr("xmlns:r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
         .with_child(val("c:roundedCorners", "0"))
         .with_child(chart);
+    let mut space = space;
+    set_text_size(&mut space, spec.text_size);
     xml::write(&xml::Document { prolog: vec![Node::Raw(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#.into())], root: space })
 }
 
@@ -1300,6 +1335,9 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         || spec.series.iter().zip(&before.series).any(|(a, b)| a.name != b.name || a.values != b.values);
     if data_changed {
         detach(&mut doc.root);
+    }
+    if spec.text_size != before.text_size {
+        set_text_size(&mut doc.root, spec.text_size);
     }
     Ok(xml::write(&doc))
 }

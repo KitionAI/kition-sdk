@@ -1573,6 +1573,48 @@ mod tests {
         assert!(DrawingOp::parse("drawing.text", &wrong).is_err(), "a slide is named by its part id");
     }
 
+    /// A chart's and a table's text size is one stated member, a chart's `text.fontSize` (as the
+    /// stored chart holds it) and a table's `textSize` (points): taken on insert, changed by
+    /// `drawing.chart`, described back and written to the chart part.
+    #[test]
+    fn a_chart_and_a_table_take_their_text_size() {
+        let DrawingOp::Insert(chart) =
+            DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": { "text": { "fontSize": 14 } } })).unwrap()
+        else {
+            panic!()
+        };
+        let spec = chart.chart.unwrap();
+        assert_eq!(spec.text_size, Some(14.0));
+        assert_eq!(serde_json::to_value(&spec).unwrap()["text"], json!({ "fontSize": 14.0 }), "described as written");
+        let stored = crate::stored::Chart::try_from(&spec).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(stored.text.props.font_size, Some(14.0), "the stored chart's text size");
+        assert_eq!(crate::chart::ChartSpec::try_from(&stored).map(|back| back.text_size).ok(), Some(Some(14.0)));
+        let part = crate::chart::codec::write(&spec);
+        assert!(part.contains(r#"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400"/>"#), "{part}");
+        assert_eq!(crate::chart::codec::read(&part).map(|read| read.text_size).ok(), Some(Some(14.0)));
+        let mut bigger = spec.clone();
+        crate::chart::ChartChange::parse(&json!({ "text": { "fontSize": 18 } })).unwrap().apply(&mut bigger).unwrap();
+        let patched = crate::chart::codec::patch(&part, &bigger).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(crate::chart::codec::read(&patched).map(|read| read.text_size).ok(), Some(Some(18.0)));
+        crate::chart::ChartChange::parse(&json!({ "text": null })).unwrap().apply(&mut bigger).unwrap();
+        assert_eq!(bigger.text_size, None, "null: the kit's own size");
+        assert_eq!(crate::chart::codec::read(&crate::chart::codec::patch(&patched, &bigger).unwrap()).map(|read| read.text_size).ok(), Some(None));
+        for wrong in [json!({ "fontSize": 0 }), json!({ "fontSize": 500 }), json!({ "fontSize": "14pt" }), json!({ "bold": true }), json!(14)] {
+            assert!(DrawingOp::parse("drawing.chart", &json!({ "ids": ["c"], "text": wrong })).is_err(), "{wrong}");
+        }
+
+        let DrawingOp::Insert(table) =
+            DrawingOp::parse("drawing.insert", &json!({ "kind": "table", "table": { "cells": [["A"]], "textSize": 16 } })).unwrap()
+        else {
+            panic!()
+        };
+        let table = table.table.unwrap();
+        assert_eq!(table.text_size, Some(16.0));
+        assert_eq!(serde_json::to_value(&table).unwrap()["textSize"], 16.0, "described as written");
+        let wrong = json!({ "kind": "table", "table": { "cells": [["A"]], "textSize": 0 } });
+        assert!(DrawingOp::parse("drawing.insert", &wrong).is_err());
+    }
+
     #[test]
     fn charts_insert_from_a_sample_and_change_by_drawing_chart() {
         let DrawingOp::Insert(o) =

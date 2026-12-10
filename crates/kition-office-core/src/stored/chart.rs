@@ -1208,6 +1208,7 @@ impl TryFrom<&ChartSpec> for Chart {
                 format: LabelFormat { number_format: c.labels.number_format.clone(), ..Default::default() },
             },
             axes,
+            text: ChartText { props: RunProps { font_size: c.text_size, ..Default::default() }, ..Default::default() },
             ..Default::default()
         })
     }
@@ -1286,6 +1287,7 @@ impl TryFrom<&Chart> for ChartSpec {
             },
             x_axis: x.map(|a| described_axis(a, 1)).unwrap_or_default(),
             y_axis: y.map(|a| described_axis(a, 2)).unwrap_or_default(),
+            text_size: c.text.props.font_size,
         })
     }
 }

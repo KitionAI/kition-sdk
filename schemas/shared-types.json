@@ -928,7 +928,7 @@
           "optional": true
         },
         "text": {
-          "description": "Every text's defaults.",
+          "description": "Every text's defaults; a described chart gives its `fontSize`.",
           "optional": true,
           "type": "office.Chart.Text"
         },
@@ -4503,6 +4503,12 @@
           "description": "The table style's name; left out: the kit's default.",
           "kind": "string",
           "optional": true
+        },
+        "textSize": {
+          "description": "The size of every cell's text, 1 to 400; left out: the kit's own size for a new table.",
+          "kind": "number",
+          "optional": true,
+          "unit": "pt"
         },
         "totalRow": {
           "default": false,
