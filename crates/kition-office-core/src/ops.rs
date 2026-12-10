@@ -140,6 +140,9 @@ pub enum DrawingOp {
     Text {
         /// The objects whose text changes, each the same way.
         ids: Vec<String>,
+        /// A table's cell whose text changes ([`CELL_TEXT_MEMBERS`]): its paragraphs, its margins
+        /// (`insets`), its vertical alignment and text direction; `None`: the object's own text.
+        cell: Option<crate::table::CellAt>,
         body: TextBody,
         layout: bool,
         paragraphs: bool,
@@ -185,6 +188,7 @@ impl DrawingOp {
             "drawing.text" => {
                 let ids = ids(p)?;
                 no_paragraphs("drawing.text", p)?;
+                let cell = cell_text(p)?;
                 let warp = warp(p)?;
                 let paragraphs = text_has_paragraphs(p);
                 let layout = text_lays_out(p);
@@ -194,7 +198,7 @@ impl DrawingOp {
                     (false, false) if warp.is_some() => TextBody::default(),
                     (false, false) => return Err(DrawingError::invalid("give `text` or `warp`")),
                 };
-                Ok(DrawingOp::Text { ids, body, layout, paragraphs, warp })
+                Ok(DrawingOp::Text { ids, cell, body, layout, paragraphs, warp })
             }
             "drawing.reconnect" => {
                 let [id] = <[String; 1]>::try_from(ids(p)?)
@@ -292,6 +296,25 @@ impl DrawingOp {
                         e.reflection.clone_from(r);
                     }
                     o.effects = (!e.is_empty()).then_some(e);
+                }
+                Ok(())
+            }
+            DrawingOp::Text { cell: Some(at), body, paragraphs, .. } => {
+                let (id, is_table) = (o.id.clone(), o.kind == ObjectKind::Table);
+                let Some(table) = o.table.as_mut().filter(|_| is_table) else {
+                    return Err(DrawingError::unsupported("cell", format!("object {id} is not a table: `cell` names a table's cell")));
+                };
+                let (rows, columns) = table.size();
+                let Some(text) = table.cells.get_mut(at.row).and_then(|row| row.get_mut(at.column)) else {
+                    return Err(DrawingError::invalid(format!(
+                        "`cell` names {{row: {}, column: {}}}, and table {id} has {rows} rows and {columns} columns (counted from 0)",
+                        at.row, at.column
+                    )));
+                };
+                // The shared table holds a cell's plain text; a kit keeps its runs, margins and
+                // alignment from the operation itself.
+                if *paragraphs {
+                    *text = body.text();
                 }
                 Ok(())
             }
@@ -447,8 +470,15 @@ fn frame_members(v: &Value) -> Result<FrameMembers> {
 
 /// The parameters of the shared drawing commands that hold only with a given count or a given
 /// object, as a parameter's one-line form says them beside its type: (command, parameter, limit).
-pub const PARAMETER_LIMITS: [(&str, &str, &str); 2] =
-    [("drawing.transform", "frame", "with exactly one id"), ("drawing.reconnect", "ids", "exactly one connector")];
+pub const PARAMETER_LIMITS: [(&str, &str, &str); 3] = [
+    ("drawing.transform", "frame", "with exactly one id"),
+    ("drawing.reconnect", "ids", "exactly one connector"),
+    (
+        "drawing.text",
+        "cell",
+        "a table's cell; `text` then takes paragraphs, insets (the cell's margins), verticalAlign, textDirection, and not wrap, autofit, warp, columns",
+    ),
+];
 
 fn transform(p: &Value) -> Result<DrawingOp> {
     let ids = ids(p)?;
@@ -902,6 +932,39 @@ fn text(p: &Value) -> Result<TextBody> {
     };
     check_text(&body)?;
     Ok(body)
+}
+
+/// The members of `drawing.text`'s `text` a table's cell holds, with `cell: {row, column}`:
+/// its paragraphs, its margins (`insets`), its vertical alignment and its text direction.
+pub const CELL_TEXT_MEMBERS: [&str; 4] = ["paragraphs", "insets", "verticalAlign", "textDirection"];
+
+/// The members of a text object a table's cell cannot hold, each with the reason.
+pub const NOT_IN_A_CELL: [(&str, &str); 5] = [
+    ("wrap", "a cell's text always wraps within its column"),
+    ("autofit", "a cell's row grows to fit its text; size the text with `fontSize` instead"),
+    ("warp", "a cell's text is not warped"),
+    ("columns", "a cell's text runs in one column"),
+    ("columnSpacing", "a cell's text runs in one column"),
+];
+
+/// `cell: {row, column}` of `drawing.text`, with a `text` that holds only what a cell holds
+/// ([`CELL_TEXT_MEMBERS`]); `None` without `cell`.
+fn cell_text(p: &Value) -> Result<Option<crate::table::CellAt>> {
+    let Some(given) = p.get("cell") else { return Ok(None) };
+    let at: crate::table::CellAt =
+        serde_json::from_value(given.clone()).map_err(|_| DrawingError::invalid("`cell` is {row, column}, each counted from 0"))?;
+    if p.get("warp").is_some() {
+        return Err(DrawingError::invalid(format!("a table's cell has no `warp`: {}", NOT_IN_A_CELL[2].1)));
+    }
+    if let Some(members) = p.get("text").and_then(Value::as_object) {
+        if let Some((member, why)) = NOT_IN_A_CELL.iter().find(|(member, _)| members.contains_key(*member)) {
+            return Err(DrawingError::invalid(format!(
+                "a table's cell has no `{member}`: {why}. With `cell`, `text` takes {}",
+                CELL_TEXT_MEMBERS.join(", ")
+            )));
+        }
+    }
+    Ok(Some(at))
 }
 
 /// Refuses paragraphs given beside `text` (`command` names the command): they go in `text`.
@@ -1656,6 +1719,52 @@ mod tests {
         assert_eq!(serde_json::to_value(&table).unwrap()["textSize"], 16.0, "described as written");
         let wrong = json!({ "kind": "table", "table": { "cells": [["A"]], "textSize": 0 } });
         assert!(DrawingOp::parse("drawing.insert", &wrong).is_err());
+    }
+
+    /// `drawing.text {ids, cell, text}` sets a table cell's text: the members a cell holds are
+    /// taken, each one it cannot hold is refused by name with the reason, and the parameter's
+    /// line says which is which.
+    #[test]
+    fn a_table_cells_text_takes_what_a_cell_holds() {
+        let given = json!({ "ids": ["t"], "cell": { "row": 1, "column": 0 }, "text": {
+            "paragraphs": [{ "runs": [{ "text": "East", "bold": true }] }],
+            "insets": { "left": 6, "top": 3, "right": 6, "bottom": 3 }, "verticalAlign": "center"
+        } });
+        let op = DrawingOp::parse("drawing.text", &given).unwrap_or_else(|error| panic!("{}", error.message));
+        let DrawingOp::Text { cell, body, layout, .. } = &op else { panic!("a text change") };
+        assert_eq!(*cell, Some(crate::table::CellAt { row: 1, column: 0 }));
+        assert!(*layout && body.vertical_align == model::VerticalAlign::Center && body.insets == [6.0, 3.0, 6.0, 3.0], "{body:?}");
+        let mut table = DrawingObject {
+            id: "t".into(),
+            kind: ObjectKind::Table,
+            table: Some(crate::table::TableSpec::parse(&json!({ "cells": [["Region"], [""]] })).unwrap()),
+            ..Default::default()
+        };
+        op.apply(&mut table).unwrap();
+        assert_eq!(table.table.as_ref().map(|t| t.cells[1][0].as_str()), Some("East"));
+        let mut shape = DrawingObject { id: "s".into(), ..Default::default() };
+        assert_eq!(op.apply(&mut shape).unwrap_err().code, "unsupported", "a cell is a table's");
+        let outside = DrawingOp::parse("drawing.text", &json!({ "ids": ["t"], "cell": { "row": 5, "column": 0 }, "text": "x" })).unwrap();
+        assert!(outside.apply(&mut table).unwrap_err().message.contains("2 rows and 1 columns"));
+        for (member, value) in
+            [("autofit", json!({ "kind": "shrink" })), ("wrap", json!(false)), ("columns", json!(2)), ("warp", json!("textArchUp"))]
+        {
+            let refused = DrawingOp::parse(
+                "drawing.text",
+                &json!({ "ids": ["t"], "cell": { "row": 0, "column": 0 }, "text": { member: value, "paragraphs": [] } }),
+            );
+            let message = refused.err().map(|error| error.message).unwrap_or_default();
+            assert!(
+                message.contains(&format!("no `{member}`")) && message.contains("paragraphs, insets, verticalAlign, textDirection"),
+                "{member}: {message}"
+            );
+        }
+        assert!(DrawingOp::parse("drawing.text", &json!({ "ids": ["t"], "cell": [1, 0], "text": "x" })).is_err(), "a cell by name");
+        // The parameter's line says what `text` takes in a cell and what it does not.
+        let (_, _, line) =
+            PARAMETER_LIMITS.iter().find(|(command, param, _)| *command == "drawing.text" && *param == "cell").copied().unwrap_or_default();
+        assert!(CELL_TEXT_MEMBERS.iter().all(|member| line.contains(member)), "{line}");
+        assert!(NOT_IN_A_CELL.iter().filter(|(member, _)| *member != "columnSpacing").all(|(member, _)| line.contains(member)), "{line}");
     }
 
     #[test]

@@ -143,7 +143,7 @@ changes nothing.
 | `drawing.delete` | `{ ids }` | `{ deleted: number }` |
 | `drawing.transform` | `{ ids, frame? \| dx?, dy?, rotateBy?, flipH?, flipV? }` | `{ frames: Frame[] }` |
 | `drawing.format` | `{ ids, fill?, stroke?, geometry? }` | `{}` |
-| `drawing.text` | `{ ids, text? \| paragraphs?, warp? }`: the same text on each | `{}` |
+| `drawing.text` | `{ ids, cell?, text? \| paragraphs?, warp? }`: the same text on each; with `cell: {row, column}` a table cell's text, whose `text` takes `paragraphs`, `insets` (the cell's margins), `verticalAlign` and `textDirection` and refuses `wrap`, `autofit`, `warp` and `columns` by name | `{}` |
 | `drawing.arrange` (1.4) | `{ ids, order }`: `front`, `back`, `forward`, or `backward` | `{}` |
 | `drawing.group` (1.4) | `{ ids }`: two or more objects on one slide, page, or sheet | `{ id }` |
 | `drawing.ungroup` (1.4) | `{ ids }`: groups | `{ ids }`: their members |
