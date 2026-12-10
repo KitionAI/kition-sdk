@@ -392,15 +392,16 @@ fn shown_variants(name: &str, declared: Option<&[&str]>) -> Option<Vec<String>> 
 /// A definition in one line of notation: members `{a: T, b?: T}`, words `a|b`, lists `T[]`,
 /// another type by its name (never expanded), and of a type's variants those `shown`, the rest
 /// counted (`| …+9 (describe `kdm.Color`)`).
-fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more_of: &str) -> String {
+fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more_of: &str, full: bool) -> String {
     let Some(given) = def.as_object() else { return "any".to_owned() };
     let structured = given.contains_key("members") || given.contains_key("variants") || given.contains_key("oneOf");
     if let Some(name) = given.get("type").and_then(Value::as_str).filter(|_| !structured) {
         return name.to_owned();
     }
     if let Some(words) = given.get("values").and_then(Value::as_array) {
-        let listed: Vec<String> = words.iter().take(SHOWN_WORDS).map(|word| word.as_str().map_or_else(|| word.to_string(), str::to_owned)).collect();
-        let more = if words.len() > SHOWN_WORDS { format!("|… ({} words)", words.len()) } else { String::new() };
+        let shown_words = if full { words.len() } else { SHOWN_WORDS };
+        let listed: Vec<String> = words.iter().take(shown_words).map(|word| word.as_str().map_or_else(|| word.to_string(), str::to_owned)).collect();
+        let more = if words.len() > shown_words { format!("|… ({} words)", words.len()) } else { String::new() };
         return format!("{}{more}", listed.join("|"));
     }
     if let Some(constant) = given.get("const") {
@@ -410,10 +411,10 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         return "\"#RRGGBB\"".to_owned();
     }
     if let Some(items) = given.get("items") {
-        return format!("{}[]", notation(items, None, None, more_of));
+        return format!("{}[]", notation(items, None, None, more_of, full));
     }
     if let Some(tuple) = given.get("tuple").and_then(Value::as_array) {
-        let items: Vec<String> = tuple.iter().map(|item| notation(item, None, None, more_of)).collect();
+        let items: Vec<String> = tuple.iter().map(|item| notation(item, None, None, more_of, full)).collect();
         if items.windows(2).all(|pair| pair[0] == pair[1])
             && let Some(item) = items.first()
         {
@@ -424,11 +425,11 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
     if let Some(branches) = given.get("oneOf").and_then(Value::as_array) {
         // Every form in full while the line stays short; else the first in full and the others
         // named by their kind: one line stays one line.
-        let all: Vec<String> = branches.iter().map(|branch| notation(branch, None, None, more_of)).collect();
-        if all.join(" | ").chars().count() <= SHORT_LINE {
+        let all: Vec<String> = branches.iter().map(|branch| notation(branch, None, None, more_of, full)).collect();
+        if full || all.join(" | ").chars().count() <= SHORT_LINE {
             return all.join(" | ");
         }
-        let first = branches.first().map(|branch| notation(branch, None, None, more_of)).unwrap_or_default();
+        let first = branches.first().map(|branch| notation(branch, None, None, more_of, full)).unwrap_or_default();
         let others: Vec<&str> = branches
             .iter()
             .skip(1)
@@ -461,22 +462,27 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
         names.sort_by_key(|key| rank(key));
         let total = names.len();
         // With an example, the members it writes and the required ones; else the first few.
-        let shown =
-            if example.is_some() && total > 3 { names.iter().filter(|key| rank(key) < 2).count().clamp(1, SHOWN_MEMBERS) } else { SHOWN_MEMBERS };
+        let shown = if full {
+            total
+        } else if example.is_some() && total > 3 {
+            names.iter().filter(|key| rank(key) < 2).count().clamp(1, SHOWN_MEMBERS)
+        } else {
+            SHOWN_MEMBERS
+        };
         let mut parts: Vec<String> = names
             .into_iter()
             .take(shown)
             .map(|key| {
                 let member = &members[key.as_str()];
                 let optional = member.get("optional") == Some(&Value::Bool(true)) || member.get("default").is_some();
-                format!("{key}{}: {}", if optional { "?" } else { "" }, notation(member, None, None, more_of))
+                format!("{key}{}: {}", if optional { "?" } else { "" }, notation(member, None, None, more_of, full))
             })
             .collect();
         if total > shown {
             parts.push(format!("…+{}", total - shown));
         }
         if let Some(any) = members.get("*") {
-            parts.push(format!("<name>: {}", notation(any, None, None, more_of)));
+            parts.push(format!("<name>: {}", notation(any, None, None, more_of, full)));
         }
         format!("{{{}}}", parts.join(", "))
     };
@@ -496,7 +502,7 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
                 let mut extra = Vec::new();
                 for word in &picked {
                     if let Some(members) = variants[word.as_str()]["members"].as_object() {
-                        extra.push(format!("{word}: {}", members_line(members, more_of)));
+                        extra.push(format!("{word}: {}", members_line(members, more_of, full)));
                     }
                 }
                 let with = if extra.is_empty() { String::new() } else { format!(" ({})", extra.join("; ")) };
@@ -560,14 +566,14 @@ fn every_member_line(name: &str, taken: &[&str]) -> String {
         .enumerate()
         .filter_map(|(at, key)| {
             let member = members.get(*key)?;
-            Some(format!("{key}{}: {}", if at == 0 { "" } else { "?" }, notation(member, None, None, name)))
+            Some(format!("{key}{}: {}", if at == 0 { "" } else { "?" }, notation(member, None, None, name, true)))
         })
         .collect();
     format!("{{{}}}", parts.join(", "))
 }
 
-fn members_line(members: &Map<String, Value>, more_of: &str) -> String {
-    notation(&json!({ "members": members }), None, None, more_of)
+fn members_line(members: &Map<String, Value>, more_of: &str, full: bool) -> String {
+    notation(&json!({ "members": members }), None, None, more_of, full)
 }
 
 /// `names` as an answer of `<prefix>_commands` lists them: each in one line of notation (`is`)
@@ -576,7 +582,11 @@ fn members_line(members: &Map<String, Value>, more_of: &str) -> String {
 ///
 /// A text object's paragraph and run are listed one level deeper ([`DEEP`]): with `office.TextBody`
 /// come `office.Paragraph` and `office.Run`, each in one line with every member `drawing.*` takes.
-pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Option<&'static [&'static str]>) -> Map<String, Value> {
+///
+/// With `full`, a line hides nothing: every member, every word and every alternative (of a
+/// type's variants those the kit declares it takes, else all); without, a long line shows the
+/// first members and words and counts the rest.
+pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Option<&'static [&'static str]>, full: bool) -> Map<String, Value> {
     let mut names = names.clone();
     if names.contains("office.TextBody") || names.contains("office.Paragraph") {
         names.extend(DEEP.iter().map(|(name, _)| (*name).to_owned()));
@@ -585,12 +595,16 @@ pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Optio
         .iter()
         .filter_map(|name| {
             let def = DEFINITIONS.get(name)?;
-            let shown = shown_variants(name, declared(name));
+            let shown = if full {
+                declared(name).map(|declared| declared.iter().map(|variant| (*variant).to_owned()).collect())
+            } else {
+                shown_variants(name, declared(name))
+            };
             let example = example(name);
             // A deeper type's example is in its holder's (`office.TextBody`).
             let (is, example) = match DEEP.iter().find(|(deep, _)| deep == name) {
                 Some((_, taken)) => (every_member_line(name, taken), None),
-                None => (notation(def, shown.as_deref(), example.as_ref(), name), example),
+                None => (notation(def, shown.as_deref(), example.as_ref(), name, full), example),
             };
             let mut entry = json!({ "is": is });
             if let Some(example) = example {
@@ -885,11 +899,11 @@ mod tests {
         let validator = jsonschema::validator_for(&color).unwrap_or_else(|error| panic!("{error}"));
         assert!(!validator.is_valid(&json!("#1E3A8A")) && !validator.is_valid(&json!({ "color": "#1E3A8A" })), "one way to write a colour");
         let none = |_: &str| None;
-        let lines = compact(&used, &none);
+        let lines = compact(&used, &none, false);
         assert!(lines["office.Fill"]["example"].is_object());
         assert!(lines.values().all(|line| line["is"].is_string()), "one line of notation each: {lines:?}");
         // A text object brings its paragraph and run, one line each with every member drawing.* takes.
-        let text = compact(&BTreeSet::from(["office.TextBody".to_owned()]), &none);
+        let text = compact(&BTreeSet::from(["office.TextBody".to_owned()]), &none, false);
         let paragraph = text["office.Paragraph"]["is"].as_str().unwrap_or_default();
         for member in kition_office_core::model::PARAGRAPH_MEMBERS {
             assert!(paragraph.contains(&format!("{member}?:")) || paragraph.contains(&format!("{member}:")), "{member}: {paragraph}");
@@ -899,7 +913,7 @@ mod tests {
             assert!(run.contains(&format!("{member}?:")) || run.contains(&format!("{member}:")), "{member}: {run}");
         }
         assert!(!paragraph.contains("tabs") && !run.contains("kerningFrom"), "only what drawing.* takes: {paragraph} {run}");
-        let kinds = compact(&BTreeSet::from(["office.Chart.Kind".to_owned()]), &none);
+        let kinds = compact(&BTreeSet::from(["office.Chart.Kind".to_owned()]), &none, false);
         assert!(kinds["office.Chart.Kind"]["is"].as_str().is_some_and(|line| line.contains("doughnut")), "{kinds:?}");
     }
 
@@ -1086,7 +1100,7 @@ mod tests {
         assert!(describe("Slide").is_none());
         let (table, _) = describe("Table").unwrap_or_else(|| panic!("a table is a shared value"));
         assert_eq!(table, "office.Table");
-        let line = compact(&BTreeSet::from([table]), &|_| None);
+        let line = compact(&BTreeSet::from([table]), &|_| None, false);
         assert!(line["office.Table"]["is"].as_str().is_some_and(|is| is.starts_with("{cells: string[][]")), "{line:?}");
     }
 }

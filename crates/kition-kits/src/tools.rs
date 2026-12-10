@@ -3475,31 +3475,37 @@ fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collec
         return;
     }
     let declared = |name: &str| kit.agent.values.iter().find(|(named, _)| *named == name).map(|(_, variants)| *variants);
-    let mut types = shared::compact(&names, &declared);
-    let query = tool_name(kit, Action::Query);
     // Every type a listed command or type line names is stated in the answer too: its own line,
     // added until none is only named.
-    loop {
-        let named: std::collections::BTreeSet<String> =
-            types.values().filter_map(|line| line["is"].as_str()).flat_map(shared::names_in).filter(|name| !types.contains_key(name)).collect();
-        if named.is_empty() {
+    let stated = |full: bool| {
+        let mut types = shared::compact(&names, &declared, full);
+        loop {
+            let named: std::collections::BTreeSet<String> =
+                types.values().filter_map(|line| line["is"].as_str()).flat_map(shared::names_in).filter(|name| !types.contains_key(name)).collect();
+            if named.is_empty() {
+                break;
+            }
+            types.extend(shared::compact(&named, &declared, full));
+            if named.iter().all(|name| types.contains_key(name)) {
+                continue;
+            }
             break;
         }
-        types.extend(shared::compact(&named, &declared));
-        if named.iter().all(|name| types.contains_key(name)) {
-            continue;
-        }
-        break;
-    }
-    // Within the answer's budget (one command 12,000 characters, a search 6,000): past it, the
-    // largest lines that no command row names go first, each named in `typesMore`.
+        types
+    };
+    let query = tool_name(kit, Action::Query);
+    let commands = tool_name(kit, Action::Commands);
+    // One command's answer (12,000 characters) is where an agent writes from: every type it
+    // names is stated in a full line (every member, word and alternative). A search (6,000)
+    // states in full the types its rows use most, `office.Fill` and `office.TextBody` always,
+    // and names the others in `typesMore`; when even those two do not fit, its lines are short.
     let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
     let budget = if one { COMMAND_BUDGET } else { SEARCH_BUDGET };
-    // What `typesMore` says: the types named and not stated, with how to ask; else the sentence.
-    // Only what the answer itself names counts: the command rows and the lines it states (a type
-    // named only by a line left out is not named here).
+    // What `typesMore` says: the types named and not stated, with where each is stated in full;
+    // else how to ask for a whole schema. Only what the answer itself names counts: the command
+    // rows and the lines it states (a type named only by a line left out is not named here).
     let rows = shared::names_in(&answer.output.to_string());
-    let more_of = |types: &Map<String, Value>, _left_out: &[String]| -> String {
+    let more_of = |types: &Map<String, Value>| -> String {
         let named_only: std::collections::BTreeSet<String> = types
             .values()
             .filter_map(|line| line["is"].as_str())
@@ -3509,27 +3515,72 @@ fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collec
             .collect();
         if named_only.is_empty() {
             format!("whole schema: {query} {{describe: \"<type>\"}}")
-        } else {
+        } else if one {
             format!("unstated: {}; describe each: {query}", named_only.into_iter().collect::<Vec<_>>().join(", "))
+        } else {
+            format!(
+                "named here, stated in full by the answer for one command ({commands} {{query: \"<command id>\"}}): {}; or describe each: {query}",
+                named_only.into_iter().collect::<Vec<_>>().join(", ")
+            )
         }
     };
-    let size = |types: &Map<String, Value>, left_out: &[String]| {
-        answer.output.to_string().len() + Value::Object(types.clone()).to_string().len() + more_of(types, left_out).len() + 32
-    };
-    let mut left_out: Vec<String> = Vec::new();
-    while size(&types, &left_out) > budget {
-        let Some(largest) =
-            types.iter().filter(|(name, _)| !names.contains(*name)).max_by_key(|(_, line)| line.to_string().len()).map(|(name, _)| name.clone())
+    let size =
+        |types: &Map<String, Value>| answer.output.to_string().len() + Value::Object(types.clone()).to_string().len() + more_of(types).len() + 32;
+    let mut types = stated(true);
+    // Past the budget the examples go first, the largest first; a line is never cut.
+    while size(&types) > budget {
+        let Some(name) = types
+            .iter()
+            .filter(|(_, line)| line.get("example").is_some())
+            .max_by_key(|(_, line)| line["example"].to_string().len())
+            .map(|(name, _)| name.clone())
         else {
             break;
         };
-        types.remove(&largest);
-        left_out.push(largest);
+        if let Some(line) = types.get_mut(&name).and_then(Value::as_object_mut) {
+            line.remove("example");
+        }
     }
-    let more = more_of(&types, &left_out);
+    // Then whole lines go, named in `typesMore`: the types the fewest command rows name first,
+    // the largest among equals; one command keeps the types agents write most, a search
+    // `office.Fill` and `office.TextBody`.
+    let listed: Vec<String> = answer.output["commands"].as_array().into_iter().flatten().map(Value::to_string).collect();
+    let uses = |name: &str| listed.iter().filter(|row| shared::names_in(row).contains(name)).count();
+    while size(&types) > budget {
+        let Some(name) = types
+            .iter()
+            .filter(|(name, _)| !if one { COMMAND_KEEPS.as_slice() } else { SEARCH_KEEPS.as_slice() }.contains(&name.as_str()))
+            .min_by_key(|(name, line)| (uses(name), std::cmp::Reverse(line.to_string().len())))
+            .map(|(name, _)| name.clone())
+        else {
+            break;
+        };
+        types.remove(&name);
+    }
+    if !one && size(&types) > budget {
+        // Not even `office.Fill` and `office.TextBody` in full fit: short lines, the largest that
+        // no command row names left out first.
+        types = stated(false);
+        while size(&types) > budget {
+            let Some(largest) =
+                types.iter().filter(|(name, _)| !names.contains(*name)).max_by_key(|(_, line)| line.to_string().len()).map(|(name, _)| name.clone())
+            else {
+                break;
+            };
+            types.remove(&largest);
+        }
+    }
+    let more = more_of(&types);
     answer.output["types"] = Value::Object(types);
     answer.output["typesMore"] = json!(more);
 }
+
+/// The types a search of `<prefix>_commands` always states in full: those agents write most.
+const SEARCH_KEEPS: [&str; 2] = ["office.Fill", "office.TextBody"];
+
+/// The types one command's answer always states in full when it names them: those agents write
+/// most, and whose hidden members were written wrong (a boolean `wrap` written as a word).
+const COMMAND_KEEPS: [&str; 7] = ["office.TextBody", "office.Paragraph", "office.Run", "office.Stroke", "office.Fill", "office.Frame", "kdm.Color"];
 
 /// The most characters one command's answer of `<prefix>_commands` holds with its types.
 const COMMAND_BUDGET: usize = 12_000;
@@ -4825,6 +4876,30 @@ mod tests {
         assert!(spacing.contains("points") && spacing.contains("atLeast") && spacing.contains("Lines"), "{spacing}");
     }
 
+    /// The answer for one command states each type it names in a full line: no member, word or
+    /// alternative is hidden behind an elision (`…+13`, `{…}`); a type is stated whole or named.
+    #[test]
+    fn no_type_line_of_one_commands_answer_hides_a_member() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let (found, used) = slide_catalogue();
+        let ids: Vec<String> =
+            found.iter().filter_map(|command| command["id"].as_str()).filter(|id| used.contains_key(*id)).map(str::to_owned).collect();
+        assert!(ids.iter().any(|id| id == "drawing.insert"), "{ids:?}");
+        for id in ids {
+            let mut answer = listed_commands_with(&id, found.clone(), true);
+            add_types(&mut answer, slide, &used);
+            assert_eq!(answer.output["commands"].as_array().map(Vec::len), Some(1), "{id}");
+            let types = answer.output["types"].as_object().cloned().unwrap_or_default();
+            for (name, line) in &types {
+                let is = line["is"].as_str().unwrap_or_default();
+                assert!(!is.contains('…'), "{id}: `{name}` hides members: {is}");
+            }
+            let size = answer.output.to_string().len();
+            assert!(size <= COMMAND_BUDGET, "{id}: {size} characters");
+        }
+    }
+
     /// A command the kit declares a person's (`agent.editorOnly`) is never listed to an agent, and
     /// a run step or batch operation that names it is refused before anything runs, saying what an
     /// agent uses instead; other commands and other tools are untouched.
@@ -4907,11 +4982,11 @@ mod tests {
     #[test]
     fn a_type_shows_the_variants_the_kit_takes() {
         let names = std::collections::BTreeSet::from(["kdm.Color".to_owned()]);
-        let default = shared::compact(&names, &|_| None);
+        let default = shared::compact(&names, &|_| None, false);
         let line = default["kdm.Color"]["is"].as_str().unwrap_or_default();
         assert!(line.contains("rgb") && !line.contains("cmyk") && line.contains("(describe `kdm.Color`)"), "{line}");
         let declared: &'static [&'static str] = &["rgb", "theme"];
-        let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared));
+        let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared), false);
         let line = slide["kdm.Color"]["is"].as_str().unwrap_or_default();
         assert!(line.contains("{rgb: \"#RRGGBB\"") && line.contains("theme: ") && line.contains("accent1") && !line.contains("lab"), "{line}");
     }
