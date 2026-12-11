@@ -1923,14 +1923,16 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             ),
         )));
     }
-    // A kit that takes no run context refuses a run's `target` (and a step's `on`, `at`) in its
-    // own words, naming the command's parameter, whatever shape the target has: before the
-    // shape is checked.
+    // A kit that takes no run context and has no parts refuses a run's `target` in its own
+    // words, naming the command's parameter, whatever shape the target has: before the shape is
+    // checked (a step's `on` and `at` are refused later, with the command's declarations).
     if action == Action::Run
         && kit.takes_no_run_context()
+        && kit.agent.parts.is_none()
+        && input.get("target").is_some_and(|target| !target.is_null())
         && let Err(error) = context::refuse_run_context(
             kit,
-            input["steps"].as_array().map(Vec::as_slice).unwrap_or_default(),
+            input["steps"].as_array().map(|steps| &steps[..steps.len().min(1)]).unwrap_or_default(),
             input.get("target"),
             &Default::default(),
         )
