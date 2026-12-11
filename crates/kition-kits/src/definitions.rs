@@ -128,8 +128,10 @@ pub struct KitAgent {
     /// The commands that are a person's, the editor's (`agent.editorOnly`): each with what an
     /// agent uses instead. Kition's tools never list them to an agent and refuse a run or batch
     /// step that names one, saying what to use; the kit and the tools' own reads still run them.
-    /// It holds `kition_kit::schema::AGENT_CLOSED` too, unless the kit opens one (`false`).
-    pub editor_only: &'static [(&'static str, &'static str)],
+    /// It holds `kition_kit::schema::AGENT_CLOSED` too, worded by Kition unless the kit words it;
+    /// one the kit opens (`false`) is held with no text (`None`), so it stays open under a family
+    /// key that would close it.
+    pub editor_only: &'static [(&'static str, Option<&'static str>)],
 }
 
 /// How `<prefix>_export` writes a new file through the kit's engine (`kit.json` `agent.export`).
@@ -437,8 +439,6 @@ impl KitDefinition {
                 editor_only.push((*command, Some(leak(closed_by_default(command, &prefix, export.is_some())))));
             }
         }
-        let editor_only: Vec<(&'static str, &'static str)> =
-            editor_only.into_iter().filter_map(|(command, instead)| Some((command, instead?))).collect();
         let definition = Self {
             id: leak(id),
             name: leak(name),

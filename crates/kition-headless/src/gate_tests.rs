@@ -362,3 +362,19 @@ fn an_agents_unknown_member_names_only_what_an_agent_is_offered() {
     let refused = person.check("task.set", &json!({ "done": true })).unwrap_err();
     assert!(refused.message.contains("did you mean `line`"), "{}", refused.message);
 }
+
+/// An exact `false` in `agent.editorOnly` (a command Kition closes by default, which the kit opens)
+/// beats a family key that would close it, in the kit's own gate as in Kition's tools and
+/// check-manifest; the family still closes the rest of its namespace.
+#[test]
+fn an_exact_false_opens_a_command_under_a_closing_family() {
+    let manifest = MANIFEST.replace(
+        r#""editorOnly": { "notes.secret": "note.clear" }"#,
+        r#""editorOnly": { "notes.*": "note.clear", "file.*": "note.clear", "file.inspect": false }"#,
+    );
+    let kit = KitInfo::from_manifest(&manifest, &[], &[]).unwrap();
+    assert_eq!(kit.editor_only("file.inspect"), None);
+    assert!(kit.offers_agent("file.inspect"));
+    assert_eq!(kit.editor_only("file.render"), Some("note.clear"));
+    assert_eq!(kit.editor_only("notes.secret"), Some("note.clear"));
+}

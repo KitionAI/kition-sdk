@@ -205,7 +205,10 @@ impl KitInfo {
         if matches!(command, "edit.undo" | "edit.redo") {
             return None;
         }
-        kition_kit::schema::editor_only_text(self.editor_only.iter().map(|(id, instead)| (id.as_str(), instead.as_str())), command)
+        kition_kit::schema::editor_only_text(
+            self.editor_only.iter().map(|(id, instead)| (id.as_str(), Some(instead.as_str()))).chain(self.opened.iter().map(|id| (id.as_str(), None))),
+            command,
+        )
     }
 
     /// Whether the manifest offers `command` to the agent: it is not a person's (`agent.editorOnly`).
@@ -330,6 +333,10 @@ pub struct Headless<D> {
     /// How the kit's files carry their document's identity (`file.identity`,
     /// `file.fork`); `None`: the kit says nothing and serves neither.
     file_identity: Option<FileIdentity>,
+    /// The tool-id prefix of each of the kit's types (`toolId.prefix`), read from the object
+    /// model's schema the first time a document has one: what a refusal of a parameter that
+    /// names objects says of its id form ([`kition_kit::schema::with_id_forms`]).
+    id_prefixes: Option<std::collections::BTreeMap<String, String>>,
     _doc: PhantomData<fn() -> D>,
 }
 
@@ -522,15 +529,33 @@ struct CommandGate {
     sandboxed: Vec<String>,
     editor_only: Vec<(String, String)>,
     opened: Vec<String>,
+    /// The kit's tool-id prefixes by type: a refused parameter that names objects says its id form.
+    id_prefixes: std::collections::BTreeMap<String, String>,
 }
 
 impl CommandGate {
     fn new(kit: &KitInfo, commands: Vec<KitCommand>, role: Role) -> Self {
-        Self { role, commands, sandboxed: kit.sandboxed.clone(), editor_only: kit.editor_only.clone(), opened: kit.opened.clone() }
+        Self {
+            role,
+            commands,
+            sandboxed: kit.sandboxed.clone(),
+            editor_only: kit.editor_only.clone(),
+            opened: kit.opened.clone(),
+            id_prefixes: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// The gate, its refusals of a parameter that names objects stating the id form of their types
+    /// (`prefixes`, the kit's `toolId.prefix` by type).
+    fn with_id_prefixes(mut self, prefixes: Option<&std::collections::BTreeMap<String, String>>) -> Self {
+        if let Some(prefixes) = prefixes {
+            self.id_prefixes = prefixes.clone();
+        }
+        self
     }
 
     fn rules(&self) -> KitInfo {
-        KitInfo { sandboxed: self.sandboxed.clone(), editor_only: self.editor_only.clone(), ..KitInfo::default() }
+        KitInfo { sandboxed: self.sandboxed.clone(), editor_only: self.editor_only.clone(), opened: self.opened.clone(), ..KitInfo::default() }
     }
 
     /// The parameters of `command` an agent is not offered, and the written form the kit declares
@@ -601,6 +626,7 @@ impl Gate for CommandGate {
             return Err(Refusal::new(RefusalCode::InvalidParams, command, message));
         }
         let errors = kition_kit::schema::param_errors(schema, params.as_object().unwrap_or(&Map::new()));
+        let errors = kition_kit::schema::with_id_forms(schema, errors, &self.id_prefixes);
         match errors.first() {
             Some(first) => Err(Refusal { errors: errors.clone(), ..Refusal::new(RefusalCode::InvalidParams, command, first.message.clone()) }),
             None => Ok(()),
@@ -816,6 +842,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             model: None,
             run_as: None,
             file_identity: None,
+            id_prefixes: None,
             _doc: PhantomData,
         }
     }
@@ -826,6 +853,19 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     pub fn with_file_identity(mut self, identity: FileIdentity) -> Self {
         self.file_identity = Some(identity);
         self
+    }
+
+    /// Reads the kit's tool-id prefixes from the object model's schema of document `index`, once
+    /// ([`Headless::id_prefixes`]); a kit without an object model has none.
+    fn read_id_prefixes(&mut self, index: usize) {
+        if self.id_prefixes.is_some() {
+            return;
+        }
+        let Some(read) = self.model.as_ref().map(|hooks| hooks.replica) else { return };
+        let Some(open) = self.docs.get_mut(index) else { return };
+        if let Ok(replica) = read(&mut open.doc, &mut open.exchange) {
+            self.id_prefixes = Some(kition_kit::schema::tool_id_prefixes(replica.schema()));
+        }
     }
 
     fn host(&self) -> Result<Host, RpcError> {
@@ -969,13 +1009,14 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// the engine dispatches while it runs ([`kition_kit::dispatch::may_run`]).
     fn run_command(&mut self, id: &str, command: &str, params: Map<String, Value>, acting: Acting<'_>) -> Result<Executed, RpcError> {
         let index = self.position(id)?;
+        self.read_id_prefixes(index);
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let role = match acting {
             Acting::Person => Role::Person,
             Acting::Agent => Role::Agent,
             Acting::System(_) => Role::System,
         };
-        let gate = CommandGate::new(&self.kit, open.doc.commands(), role);
+        let gate = CommandGate::new(&self.kit, open.doc.commands(), role).with_id_prefixes(self.id_prefixes.as_ref());
         let params = Value::Object(params);
         gate.check(command, &params).map_err(|refusal| refusal_error(&refusal, refusal.message.clone()))?;
         if gate.allowed(command, &params).is_ok_and(|spec| spec.mutates) && open.read_only {
@@ -1556,7 +1597,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     }
                     // The step runs as `command.execute` runs it for the agent, and fails as it
                     // would: its own error, which names the step (`data.step`).
-                    let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent);
+                    let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent).with_id_prefixes(self.id_prefixes.as_ref());
                     let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &kition_kit::kdm::Origin::agent("premise-plan"))
                         .map_err(|error| error.at_step(first_step + at))?;
                     // Closing can destroy the replica and editor state. There is no next
@@ -1746,6 +1787,9 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let index = self.position(id)?;
         let file = self.docs.get(index).map(|open| open.file.clone()).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(file.as_deref());
+        if method == "model.batch" {
+            self.read_id_prefixes(index);
+        }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let answer = match method {
             "model.describe" => describe(&mut open.doc, &mut open.exchange).map(|mut answer| {
@@ -1758,7 +1802,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             // batch runs (its `origin`): every one before anything runs, then each again with the
             // parameters it gets, and what the engine dispatches while one runs.
             "model.batch" if !command_ops(&params).is_empty() => {
-                let gate = CommandGate::new(&self.kit, open.doc.commands(), batch_role(&params));
+                let gate = CommandGate::new(&self.kit, open.doc.commands(), batch_role(&params)).with_id_prefixes(self.id_prefixes.as_ref());
                 for (at, command, op_params) in command_ops(&params) {
                     gate.allowed(&command, &op_params).map_err(|refusal| batch_refusal(&refusal, Some(at)))?;
                 }

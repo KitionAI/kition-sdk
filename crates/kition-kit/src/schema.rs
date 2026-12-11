@@ -984,6 +984,78 @@ pub fn param_errors(schema: &Value, params: &Map<String, Value>) -> Vec<ParamErr
     errors
 }
 
+/// The types the objects a parameter names are of (`x-khp-types` on its node, its `items` or one of
+/// its `oneOf` branches), as a `ParameterSchemaSpec` or a JSON Schema declares them; `None` for a
+/// parameter that names no objects.
+#[must_use]
+pub fn object_types_of(node: &Value) -> Option<Vec<String>> {
+    if let Some(listed) = node.get(TYPES_KEYWORD).and_then(Value::as_array) {
+        return Some(listed.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    }
+    node.get("oneOf")
+        .or_else(|| node.get("anyOf"))
+        .and_then(Value::as_array)
+        .and_then(|branches| branches.iter().find_map(object_types_of))
+        .or_else(|| node.get("items").and_then(object_types_of))
+}
+
+/// The tool-id prefix of each type of a KDM schema whose tool ids carry one (`toolId.prefix`):
+/// `Layer` → `layer:`.
+#[cfg(feature = "session")]
+#[must_use]
+pub fn tool_id_prefixes(schema: &crate::kdm::Schema) -> std::collections::BTreeMap<String, String> {
+    schema
+        .types
+        .iter()
+        .filter_map(|(ty, def)| Some((ty.clone(), def.tool_id.as_ref().map(|tool| tool.prefix.clone()).filter(|prefix| !prefix.is_empty())?)))
+        .collect()
+}
+
+/// The id form of objects of `types`, each prefix once, in backticks: `` `layer:…` `` or
+/// `` `layer:…` or `shape:…` ``; `None` when none of the types has a prefix.
+#[must_use]
+pub fn id_form(types: &[String], prefixes: &std::collections::BTreeMap<String, String>) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    for word in types.iter().filter_map(|ty| prefixes.get(ty)).map(|prefix| format!("`{prefix}…`")) {
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" or "))
+}
+
+/// `errors` (from [`param_errors`] of `schema`), each error of a parameter that names objects of
+/// types whose tool ids carry a prefix ending with that id form, in the words Kition's tools use:
+/// `; it takes a `layer:…` id, as the inspect tool lists it` (a list: `a list of `layer:…` ids,
+/// as the inspect tool lists them`). `prefixes` are the kit's ([`tool_id_prefixes`]).
+/// kition-headless applies it to every refusal of its gate; a kit that checks parameters itself
+/// (its own binding) calls it on its errors before it answers them.
+#[must_use]
+pub fn with_id_forms(schema: &Value, mut errors: Vec<ParamError>, prefixes: &std::collections::BTreeMap<String, String>) -> Vec<ParamError> {
+    if prefixes.is_empty() {
+        return errors;
+    }
+    for error in &mut errors {
+        let Some(key) = error.path.strip_prefix('/').map(|path| path.split('/').next().unwrap_or_default().replace("~1", "/").replace("~0", "~"))
+        else {
+            continue;
+        };
+        let Some(node) = schema.get(&key) else { continue };
+        let Some(form) = object_types_of(node).and_then(|types| id_form(&types, prefixes)) else { continue };
+        if error.message.contains(&form) {
+            continue;
+        }
+        let list = node.get("type").and_then(Value::as_str) == Some("array");
+        let words = if list {
+            format!("; it takes a list of {form} ids, as the inspect tool lists them")
+        } else {
+            format!("; it takes a {form} id, as the inspect tool lists it")
+        };
+        error.message = format!("{}{words}", error.message.trim_end_matches('.'));
+    }
+    errors
+}
+
 /// [`param_errors`]' first error, as its message.
 pub fn check_params(schema: &Value, params: &Map<String, Value>) -> Result<(), String> {
     match param_errors(schema, params).into_iter().next() {
@@ -1029,15 +1101,17 @@ pub const AGENT_CLOSED: &[&str] = &[
 /// The text `agent.editorOnly` gives for `command`, what an agent uses instead: its exact key, else
 /// the longest family key `<namespace>.*` whose namespace begins the command's id (`effect.*`
 /// closes `effect.blur` and `effect.color.curves`, not `effects.list`). An exact key wins over its
-/// family. A family closes commands only: a key with `#` (a parameter, a written form) is looked up
-/// exactly.
-pub fn editor_only_text<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str)>, command: &str) -> Option<&'a str> {
+/// family, an exact `false` too (`None` here: a command Kition closes by default that the kit opens
+/// for its agents stays open under a family that would close it). A family closes commands only: a
+/// key with `#` (a parameter, a written form) is looked up exactly.
+pub fn editor_only_text<'a>(entries: impl IntoIterator<Item = (&'a str, Option<&'a str>)>, command: &str) -> Option<&'a str> {
     let mut family: Option<(usize, &'a str)> = None;
     for (key, text) in entries {
         if key == command {
-            return Some(text);
+            return text;
         }
         if let Some(namespace) = family_namespace(key)
+            && let Some(text) = text
             && !command.contains('#')
             && command.strip_prefix(namespace).is_some_and(|rest| rest.len() > 1 && rest.starts_with('.'))
             && family.is_none_or(|(length, _)| namespace.len() > length)
@@ -1883,7 +1957,7 @@ mod tests {
             ("shape.insert", "drawing.insert"),
             ("comment.add#author", "nothing"),
         ];
-        let text = |command: &str| editor_only_text(entries.iter().copied(), command);
+        let text = |command: &str| editor_only_text(entries.iter().map(|(key, text)| (*key, Some(*text))), command);
         assert_eq!(text("effect.blur"), Some("effect.apply {ids, effect}"));
         assert_eq!(text("effect.color.curves"), Some("color.adjust {ids}"));
         assert_eq!(text("effect.apply"), Some("kept"), "an exact key wins over its family");
@@ -1892,12 +1966,48 @@ mod tests {
         assert_eq!(text("shape.insert"), Some("drawing.insert"));
         assert_eq!(text("effect.blur#radius"), None, "a parameter key is exact");
         assert_eq!(text("comment.add#author"), Some("nothing"));
-        let reversed: Vec<_> = entries.iter().rev().copied().collect();
+        let reversed: Vec<_> = entries.iter().rev().map(|(key, text)| (*key, Some(*text))).collect();
         assert_eq!(editor_only_text(reversed.iter().copied(), "effect.apply"), Some("kept"), "whatever the order");
         assert_eq!(editor_only_text(reversed.iter().copied(), "effect.color.curves"), Some("color.adjust {ids}"));
         assert_eq!(family_namespace("effect.*"), Some("effect"));
         assert_eq!(family_namespace("effect.blur"), None);
         assert_eq!(family_namespace("comment.add#*"), None);
+    }
+
+    /// A refusal of a parameter that names objects (`x-khp-types`) of a type whose tool ids carry a
+    /// prefix states the id form, as Kition's tools' own checks do; a list says ids, a type without a
+    /// prefix and a parameter that names no objects stay as they were.
+    #[test]
+    fn a_refused_object_parameter_states_its_id_form() {
+        let schema = json!({
+            "id": { "type": "string", "x-khp-types": ["Layer", "Shape"] },
+            "ids": { "type": "array", "items": { "type": "string", "x-khp-types": ["Layer"] } },
+            "track": { "type": "string", "x-khp-types": ["Track"] },
+            "name": { "type": "string" }
+        });
+        let prefixes: std::collections::BTreeMap<String, String> =
+            [("Layer", "layer:"), ("Shape", "shape:")].into_iter().map(|(ty, prefix)| (ty.to_owned(), prefix.to_owned())).collect();
+        let params = json!({ "id": 3, "ids": "layer:1", "track": 2, "name": 4 });
+        let errors = with_id_forms(&schema, param_errors(&schema, params.as_object().unwrap()), &prefixes);
+        let message = |key: &str| errors.iter().find(|error| error.path == format!("/{key}")).map(|error| error.message.clone()).unwrap();
+        assert!(message("id").ends_with("; it takes a `layer:…` or `shape:…` id, as the inspect tool lists it"), "{}", message("id"));
+        assert!(message("ids").ends_with("; it takes a list of `layer:…` ids, as the inspect tool lists them"), "{}", message("ids"));
+        assert!(!message("track").contains("it takes"), "{}", message("track"));
+        assert!(!message("name").contains("it takes"), "{}", message("name"));
+        assert_eq!(id_form(&["Shape".to_owned(), "Layer".to_owned(), "Shape".to_owned()], &prefixes).as_deref(), Some("`shape:…` or `layer:…`"));
+        assert_eq!(object_types_of(&schema["ids"]), Some(vec!["Layer".to_owned()]));
+    }
+
+    /// An exact `false` (a command Kition closes by default that the kit opens) beats a family key
+    /// that would close it, in either order, as check-manifest reads it.
+    #[test]
+    fn an_exact_false_opens_a_command_under_a_family_that_closes_it() {
+        let entries = [("file.*", Some("file.properties {title}")), ("file.inspect", None)];
+        assert_eq!(editor_only_text(entries.iter().copied(), "file.inspect"), None);
+        assert_eq!(editor_only_text(entries.iter().rev().copied(), "file.inspect"), None, "whatever the order");
+        assert_eq!(editor_only_text(entries.iter().copied(), "file.render"), Some("file.properties {title}"));
+        let opened_family = [("file.*", None)];
+        assert_eq!(editor_only_text(opened_family.iter().copied(), "file.render"), None, "a family is closed by a text only");
     }
 
     #[test]

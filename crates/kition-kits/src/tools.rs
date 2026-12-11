@@ -4533,7 +4533,7 @@ pub(crate) fn editor_only_params<'a>(kit: &'a KitDefinition, command: &str) -> V
         .iter()
         .filter_map(|(key, instead)| {
             let (owner, param) = key.split_once('#')?;
-            (owner == command && param != "*").then_some((param, *instead))
+            (owner == command && param != "*").then_some((param, (*instead)?))
         })
         .collect()
 }
@@ -5423,6 +5423,13 @@ mod tests {
         assert!(refuse_editor_only(declared, Action::Run, &steps("file.render")).is_ok());
         assert!(refuse_editor_only(plain, Action::Run, &steps("file.properties")).is_ok());
         assert!(editor_only(declared, "file.export").is_some());
+        // An exact `false` beats a family key that would close the command, as check-manifest reads it.
+        let family = manifest(json!({ "prefix": "x", "editorOnly": { "file.*": "x_run saves the file", "file.render": false } }));
+        let family = KitDefinition::from_manifest(&family).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(family, "file.render"), None);
+        assert!(refuse_editor_only(family, Action::Run, &steps("file.render")).is_ok());
+        assert_eq!(editor_only(family, "file.properties"), Some("x_run saves the file"));
+        assert_eq!(editor_only(family, "file.inspect"), Some("the x_inspect tool"), "its own default text, an exact key");
         // `false` is only for a command Kition closes by default.
         let error =
             KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "editorOnly": { "shape.insert": false } }))).err().unwrap_or_default();
