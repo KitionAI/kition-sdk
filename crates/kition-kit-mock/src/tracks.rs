@@ -18,7 +18,7 @@
 //!
 //! The commands address clips by id (`clip.opacity`, `clip.trim`, `edit.rippleDelete`), by the
 //! selection (`clip.disable`), or by place: a track named in `track` (`x-khp-role: place`) and the
-//! playhead (`x-khp-reads: time`), set from a step's `at.time` (`timeline.selectAt`,
+//! time: their `time` parameter (a place), else the playhead (`x-khp-reads: time`) (`timeline.selectAt`,
 //! `timeline.razor`, `timeline.insert`). The kit answers `context.under` for those: the clips the
 //! place names now, and where they are in their track's list.
 //!
@@ -535,7 +535,9 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>, time
         _ => {}
     }
     let time = match command {
-        "timeline.selectAt" | "timeline.razor" | "clip.stamp" => time.ok_or("the place needs a time (`at.time`)")?,
+        "timeline.selectAt" | "timeline.razor" | "clip.stamp" => {
+            params.get("time").and_then(Value::as_f64).or(time).ok_or("the place needs a time (`time`, else the playhead)")?
+        }
         "timeline.insert" | "clip.paste" => params.get("at").and_then(Value::as_f64).ok_or("`at` is the time to insert at")?,
         _ => return Ok(None),
     };
@@ -614,6 +616,8 @@ pub fn edit(
         params.get(key).and_then(Value::as_f64).filter(|value| value.is_finite()).ok_or_else(|| format!("`{key}` is a number of seconds"))
     };
     let done = |result: Option<Value>| Ok(Edited { changed: true, result, selection: None });
+    // The time a command that acts at a time takes in its `time` parameter, else the playhead.
+    let playhead = params.get("time").and_then(Value::as_f64).unwrap_or(playhead);
     match command {
         // The editor's, not the document's: the caller moves it ([`crate::kit`]).
         "playhead.set" => Ok(Edited { changed: false, result: None, selection: None }),
@@ -794,18 +798,19 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
     }
     let clip = json!({ "type": "integer", "minimum": 1, "x-khp-role": "targets" });
     let track = json!({ "type": "string", "x-khp-role": "place" });
+    let time = json!({ "type": "number", "minimum": 0, "x-khp-role": "place" });
     let mut all = vec![
         (
             "timeline.selectAt",
-            "Selects the clips under the playhead on `track` (every track when none).",
+            "Selects the clips at `time` seconds (else under the playhead) on `track` (every track when none).",
             false,
-            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track } }),
+            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track, "time": time } }),
         ),
         (
             "timeline.razor",
-            "Cuts the clips under the playhead on `track` (every track when none) in two.",
+            "Cuts the clips at `time` seconds (else under the playhead) on `track` (every track when none) in two.",
             true,
-            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track } }),
+            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track, "time": time } }),
         ),
         (
             "timeline.insert",
@@ -850,9 +855,9 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
         ),
         (
             "clip.stamp",
-            "Gives the clips under the playhead on every track the opacity of `clip` (named by id: the playhead is the place).",
+            "Gives the clips at `time` seconds (else under the playhead) on every track the opacity of `clip` (named by id: the time is the place).",
             true,
-            json!({ "type": "object", "additionalProperties": false, "required": ["clip"], "x-khp-reads": ["time"], "properties": { "clip": clip.clone() } }),
+            json!({ "type": "object", "additionalProperties": false, "required": ["clip"], "x-khp-reads": ["time"], "properties": { "clip": clip.clone(), "time": time.clone() } }),
         ),
         (
             "playhead.set",
