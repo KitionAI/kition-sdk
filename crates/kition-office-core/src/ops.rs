@@ -774,7 +774,7 @@ fn geometry(v: &Value) -> Result<Geometry> {
 
 /// What `text` is, for the error when it is not: the text object, the one form every kit takes.
 const TEXT_FORMS: &str = "`text` is the text object `drawing.describe` gives: \
-     {paragraphs?: [{runs: [{text, fontFamily?, themeFont?, fontSize?, bold?, italic?, underline?, color?, strikethrough?, baseline?, highlight?, caps?, \
+     {paragraphs?: [{runs: [{text, fontFamily?, fontFamilyEastAsian?, fontFamilyComplexScript?, themeFont?, themeFontEastAsian?, themeFontComplexScript?, fontSize?, bold?, italic?, underline?, color?, strikethrough?, baseline?, highlight?, caps?, \
      spacing?, stroke?, effects?}], align?, indentLeft?, indentRight?, indentFirstLine?, lineSpacing?, spaceBefore?, spaceAfter?, bullet?, \
      bulletColor?, bulletSize?, rightToLeft?, level?}], \
      verticalAlign?, insets?, wrap?, autofit?, warp?, textDirection?, columns?, columnSpacing?} \
@@ -784,7 +784,10 @@ const TEXT_FORMS: &str = "`text` is the text object `drawing.describe` gives: \
 fn member_words(key: &str) -> Option<String> {
     Some(match key {
         "text" => "a string".into(),
-        "fontFamily" => "a font family's name, a string".into(),
+        "fontFamily" | "fontFamilyEastAsian" | "fontFamilyComplexScript" => "a font family's name, a string".into(),
+        "themeFont" => format!("one of {}", crate::stored::THEME_FONT_WORDS.join(", ")),
+        "themeFontEastAsian" => format!("one of {}", crate::stored::THEME_FONT_EAST_ASIAN_WORDS.join(", ")),
+        "themeFontComplexScript" => format!("one of {}", crate::stored::THEME_FONT_COMPLEX_SCRIPT_WORDS.join(", ")),
         "fontSize" => "a number of points, 1 to 4000".into(),
         "bold" | "italic" | "wrap" | "flipH" | "flipV" => "true or false".into(),
         "underline" => format!("one of the words {}", crate::stored::Underline::WORDS.join(", ")),
@@ -840,7 +843,7 @@ fn member_error<T: serde::de::DeserializeOwned>(at: &str, given: &Value) -> Opti
 }
 
 /// The members of a text object (DR8).
-const TEXT_MEMBERS: [&str; 9] = ["paragraphs", "verticalAlign", "insets", "wrap", "autofit", "warp", "textDirection", "columns", "columnSpacing"];
+const TEXT_MEMBERS: [&str; 9] = model::TEXT_BODY_MEMBERS;
 
 /// The members of a text object that lay the text out.
 const LAYOUT_MEMBERS: [&str; 7] = ["verticalAlign", "insets", "wrap", "autofit", "textDirection", "columns", "columnSpacing"];

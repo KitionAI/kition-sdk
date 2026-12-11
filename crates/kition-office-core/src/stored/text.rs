@@ -1755,6 +1755,15 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
             for r in &p.runs {
                 let props = RunProps {
                     font_family: join_theme_font(r.font_family.clone(), r.theme_font, "lt", "fontFamily").map_err(ConvertError)?,
+                    font_family_east_asian: join_theme_font(r.font_family_east_asian.clone(), r.theme_font_east_asian, "ea", "fontFamilyEastAsian")
+                        .map_err(ConvertError)?,
+                    font_family_complex_script: join_theme_font(
+                        r.font_family_complex_script.clone(),
+                        r.theme_font_complex_script,
+                        "cs",
+                        "fontFamilyComplexScript",
+                    )
+                    .map_err(ConvertError)?,
                     font_size: r.font_size,
                     bold: r.bold,
                     italic: r.italic,
@@ -1819,7 +1828,8 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
 /// The stored text body, described: a frame member not set takes DrawingML's default (top,
 /// 0.1 inch and 0.05 inch insets, wrapped, no autofit); a justified or distributed vertical
 /// alignment is described as `top`; a paragraph gives its `align`, `alignLast`, `justifyBy`,
-/// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), Latin font family or theme font, font size, bold,
+/// indents, spacing, bullet and level as stored; a run gives its text (a break as `U+000B`), its
+/// Latin, East Asian and complex script font families or theme fonts, font size, bold,
 /// italic, underline, its colour when its paint is one colour that is not the automatic one,
 /// strikethrough, baseline, highlight, capitals, character spacing, outline, effects and link; the
 /// body its text direction and columns. The other members are left out.
@@ -1836,10 +1846,16 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                     _ => None,
                 };
                 let (font_family, theme_font) = split_theme_font(r.props.font_family.clone(), "lt");
+                let (font_family_east_asian, theme_font_east_asian) = split_theme_font(r.props.font_family_east_asian.clone(), "ea");
+                let (font_family_complex_script, theme_font_complex_script) = split_theme_font(r.props.font_family_complex_script.clone(), "cs");
                 runs.push(model::Run {
                     text: r.content().to_string(),
                     font_family,
+                    font_family_east_asian,
+                    font_family_complex_script,
                     theme_font,
+                    theme_font_east_asian,
+                    theme_font_complex_script,
                     font_size: r.props.font_size,
                     bold: r.props.bold,
                     italic: r.props.italic,

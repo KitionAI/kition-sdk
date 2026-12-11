@@ -586,21 +586,44 @@ fn notation(def: &Value, shown: Option<&[String]>, example: Option<&Value>, more
     kind
 }
 
-/// The types listed one level deeper, with the members `drawing.*` takes of each, in order.
-pub(crate) const DEEP: [(&str, &[&str]); 2] =
-    [("office.Paragraph", &kition_office_core::model::PARAGRAPH_MEMBERS), ("office.Run", &kition_office_core::model::RUN_MEMBERS)];
+/// The types of a text object listed member for member as `drawing.*` writes them: each with the
+/// members the commands take, in order, and whether its first member is required (a paragraph's
+/// `runs`, a run's `text`; a text object without `paragraphs` keeps its paragraphs). The stored
+/// types hold more (a text body's `rotation`, `listStyle`…), which the commands refuse.
+pub(crate) const DEEP: [(&str, &[&str], bool); 3] = [
+    ("office.TextBody", &kition_office_core::model::TEXT_BODY_MEMBERS, false),
+    ("office.Paragraph", &kition_office_core::model::PARAGRAPH_MEMBERS, true),
+    ("office.Run", &kition_office_core::model::RUN_MEMBERS, true),
+];
+
+/// A member `drawing.*` writes in other words than its stored type's: the words and forms the
+/// commands take, spelled out where the member is listed.
+fn written_words(name: &str, key: &str) -> Option<&'static str> {
+    Some(match (name, key) {
+        // The stored body also has `justify` and `distributed`, which the commands refuse.
+        ("office.TextBody", "verticalAlign") => "top|center|bottom",
+        // Its three forms where paragraphs are listed, so a line spacing is not written another way;
+        // the type is named too, for its own line.
+        ("office.Paragraph", "lineSpacing") => {
+            "office.Paragraph.Spacing: a number of lines (1.2; 1 is single) | {points: number (pt)} (exactly) | {atLeast: number (pt)} (at least)"
+        }
+        ("office.Paragraph", "level") => "integer 0–8 (the outline level)",
+        _ => return None,
+    })
+}
 
 /// Type `name` in one line with each of the members `taken` (its own and those of the type it
-/// extends), other types named, not expanded. Each may be left out but the first (`runs`, `text`),
-/// as `drawing.*` takes them.
-fn every_member_line(name: &str, taken: &[&str]) -> String {
+/// extends), other types named, not expanded. Each may be left out but the first when `first`
+/// (`runs`, `text`), as `drawing.*` takes them.
+fn every_member_line(name: &str, taken: &[&str], first: bool) -> String {
     let members = members_of(name);
     let parts: Vec<String> = taken
         .iter()
         .enumerate()
         .filter_map(|(at, key)| {
             let member = members.get(*key)?;
-            Some(format!("{key}{}: {}", if at == 0 { "" } else { "?" }, notation(member, None, None, name, true)))
+            let written = written_words(name, key).map_or_else(|| notation(member, None, None, name, true), str::to_owned);
+            Some(format!("{key}{}: {written}", if at == 0 && first { "" } else { "?" }))
         })
         .collect();
     format!("{{{}}}", parts.join(", "))
@@ -623,7 +646,7 @@ fn members_line(members: &Map<String, Value>, more_of: &str, full: bool) -> Stri
 pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Option<&'static [&'static str]>, full: bool) -> Map<String, Value> {
     let mut names = names.clone();
     if names.contains("office.TextBody") || names.contains("office.Paragraph") {
-        names.extend(DEEP.iter().map(|(name, _)| (*name).to_owned()));
+        names.extend(DEEP.iter().map(|(name, _, _)| (*name).to_owned()));
     }
     names
         .iter()
@@ -636,8 +659,8 @@ pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Optio
             };
             let example = example(name);
             // A deeper type's example is in its holder's (`office.TextBody`).
-            let (is, example) = match DEEP.iter().find(|(deep, _)| deep == name) {
-                Some((_, taken)) => (every_member_line(name, taken), None),
+            let (is, example) = match DEEP.iter().find(|(deep, _, _)| deep == name) {
+                Some((_, taken, first)) => (every_member_line(name, taken, *first), example.filter(|_| name == "office.TextBody")),
                 None => (notation(def, shown.as_deref(), example.as_ref(), name, full), example),
             };
             let mut entry = json!({ "is": is });
@@ -1088,6 +1111,69 @@ mod tests {
         }
         assert!(before.iter().any(|at| at == "drawing.insert.fill"), "the kit leaves them untyped: {before:?}");
         assert!(after.is_empty(), "shared values left untyped: {after:?}");
+    }
+
+    /// A text object, its paragraphs and its runs are listed with exactly the members `drawing.*`
+    /// takes (one way per thing, 2026-12-10): not the stored text body's `rotation`, `upright`,
+    /// `horizontalCenter`, `rightToLeftColumns`, `listStyle`, `rawScene3d` or `rawText3d`; its
+    /// vertical alignment in the three words the commands take; a paragraph's line spacing in its
+    /// three forms right there; a run's fonts of every script.
+    #[test]
+    fn the_text_lines_list_exactly_what_the_commands_take() {
+        let none = |_: &str| None;
+        let lines = compact(&BTreeSet::from(["office.TextBody".to_owned()]), &none, false);
+        let members = |line: &str| -> BTreeSet<String> {
+            // The members at the line's first level: `name?:` or `name:` after `{` or `, `.
+            let mut depth = 0usize;
+            let mut found = BTreeSet::new();
+            let mut word: Option<String> = None;
+            for c in line.chars() {
+                match c {
+                    '{' | '[' | '(' => {
+                        depth += 1;
+                        word = (depth == 1).then(String::new);
+                    }
+                    '}' | ']' | ')' => {
+                        depth = depth.saturating_sub(1);
+                        word = None;
+                    }
+                    ',' if depth == 1 => word = Some(String::new()),
+                    ' ' if word.as_ref().is_some_and(String::is_empty) => {}
+                    ':' | '?' if depth == 1 => {
+                        if let Some(name) = word.take().filter(|name| !name.is_empty()) {
+                            found.insert(name);
+                        }
+                    }
+                    c if c.is_ascii_alphanumeric() => {
+                        if let Some(name) = word.as_mut() {
+                            name.push(c);
+                        }
+                    }
+                    _ => word = None,
+                }
+            }
+            found
+        };
+        for (name, taken) in [
+            ("office.TextBody", &kition_office_core::model::TEXT_BODY_MEMBERS[..]),
+            ("office.Paragraph", &kition_office_core::model::PARAGRAPH_MEMBERS[..]),
+            ("office.Run", &kition_office_core::model::RUN_MEMBERS[..]),
+        ] {
+            let line = lines[name]["is"].as_str().unwrap_or_default();
+            assert_eq!(members(line), taken.iter().map(|m| (*m).to_owned()).collect::<BTreeSet<_>>(), "{name}: {line}");
+        }
+        let text = lines["office.TextBody"]["is"].as_str().unwrap_or_default();
+        assert!(text.starts_with("{paragraphs?: office.Paragraph[]") && text.contains("verticalAlign?: top|center|bottom,"), "{text}");
+        assert!(lines["office.TextBody"]["example"].is_object(), "the text object keeps its example: {lines:?}");
+        let paragraph = lines["office.Paragraph"]["is"].as_str().unwrap_or_default();
+        assert!(
+            paragraph
+                .contains("lineSpacing?: office.Paragraph.Spacing: a number of lines (1.2; 1 is single) | {points: number (pt)} (exactly) | {atLeast: number (pt)} (at least)"),
+            "{paragraph}"
+        );
+        assert!(!paragraph.contains("percent"), "{paragraph}");
+        let run = lines["office.Run"]["is"].as_str().unwrap_or_default();
+        assert!(run.contains("themeFontEastAsian?: major|minor|majorLatin|minorLatin") && run.contains("fontFamilyEastAsian?: string"), "{run}");
     }
 
     /// A kit that takes the text object only says so (`agent.values: {"office.TextBody":

@@ -634,6 +634,55 @@ fn t12_model_text_converts_both_ways() {
     assert!(serde_json::from_value::<model::Run>(serde_json::json!({ "text": "", "color": { "theme": "accent9" } })).is_err());
 }
 
+/// A written run takes the fonts of every script in the members and words the stored run reads
+/// them in (one way per thing, 2026-12-10): `fontFamilyEastAsian`, `fontFamilyComplexScript`,
+/// `themeFontEastAsian` and `themeFontComplexScript` store as the stored run holds them and are
+/// described back the same; a family and a theme font of one script together, or a script's own
+/// theme font named by script, are refused.
+#[test]
+fn t12_a_written_run_takes_the_fonts_of_every_script_as_stored() {
+    let written: model::Run = serde_json::from_value(serde_json::json!({
+        "text": "季度",
+        "fontFamily": "Inter",
+        "fontFamilyEastAsian": "Noto Sans SC",
+        "themeFontComplexScript": "minorEastAsian"
+    }))
+    .unwrap();
+    let body = model::TextBody { paragraphs: vec![model::Paragraph { runs: vec![written.clone()], ..Default::default() }], ..Default::default() };
+    let stored = TextBody::try_from(&body).unwrap();
+    let props = &stored.paragraphs[0].runs[0].props;
+    assert_eq!(
+        (props.font_family.as_deref(), props.font_family_east_asian.as_deref(), props.font_family_complex_script.as_deref()),
+        (Some("Inter"), Some("Noto Sans SC"), Some("+mn-ea"))
+    );
+    let marks = serde_json::to_value(props).unwrap();
+    assert_eq!((marks["fontFamilyEastAsian"].as_str(), marks["themeFontComplexScript"].as_str()), (Some("Noto Sans SC"), Some("minorEastAsian")));
+    assert_eq!(model::TextBody::try_from(&stored).unwrap().paragraphs[0].runs[0], written, "described back as written");
+    // A run read with theme fonts of the East Asian script is described in the stored words.
+    let themed = TextBody {
+        paragraphs: vec![Paragraph {
+            runs: vec![Run::with(
+                "x",
+                RunProps { font_family: Some("+mn-lt".into()), font_family_east_asian: Some("+mn-ea".into()), ..Default::default() },
+            )],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let run = &model::TextBody::try_from(&themed).unwrap().paragraphs[0].runs[0];
+    let run = serde_json::to_value(run).unwrap();
+    assert_eq!((run["themeFont"].as_str(), run["themeFontEastAsian"].as_str()), (Some("minor"), Some("minor")), "{run}");
+    for wrong in [
+        serde_json::json!({ "text": "a", "fontFamilyEastAsian": "Noto Sans SC", "themeFontEastAsian": "minor" }),
+        serde_json::json!({ "text": "a", "themeFontEastAsian": "minorEastAsian" }),
+        serde_json::json!({ "text": "a", "fontFamilyEastAsian": "+mn-ea" }),
+    ] {
+        let run: model::Run = serde_json::from_value(wrong.clone()).unwrap();
+        let body = model::TextBody { paragraphs: vec![model::Paragraph { runs: vec![run], ..Default::default() }], ..Default::default() };
+        assert!(TextBody::try_from(&body).is_err(), "{wrong}");
+    }
+}
+
 /// `KitModel` M31: a run mark's definition says what its value is, so a schema built from
 /// `RUN_MARKS` describes its numbers (with their unit) and its words as well as its shared types.
 #[test]

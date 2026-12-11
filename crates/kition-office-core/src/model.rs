@@ -667,6 +667,12 @@ fn is_zero_level(level: &u8) -> bool {
     *level == 0
 }
 
+/// The members a text object of the drawing description takes ([`TextBody`]), in the order a
+/// listing names them: the stored text body's members a command does not take (`rotation`,
+/// `horizontalCenter`, `listStyle`, …) are not among them.
+pub const TEXT_BODY_MEMBERS: [&str; 9] =
+    ["paragraphs", "verticalAlign", "insets", "wrap", "autofit", "warp", "textDirection", "columns", "columnSpacing"];
+
 /// The members a paragraph of the drawing description takes ([`Paragraph`]), in the order a
 /// listing names them.
 pub const PARAGRAPH_MEMBERS: [&str; 15] = [
@@ -689,10 +695,14 @@ pub const PARAGRAPH_MEMBERS: [&str; 15] = [
 
 /// The members a run of the drawing description takes ([`Run`]), in the order a listing names
 /// them.
-pub const RUN_MEMBERS: [&str; 16] = [
+pub const RUN_MEMBERS: [&str; 20] = [
     "text",
     "fontFamily",
+    "fontFamilyEastAsian",
+    "fontFamilyComplexScript",
     "themeFont",
+    "themeFontEastAsian",
+    "themeFontComplexScript",
     "fontSize",
     "bold",
     "italic",
@@ -716,10 +726,26 @@ pub struct Run {
     /// The Latin font family; a theme font is `theme_font`, never a family (`+mn-lt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    /// The East Asian font family (Chinese, Japanese and Korean text), as stored; a theme font is
+    /// `theme_font_east_asian`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family_east_asian: Option<String>,
+    /// The complex script font family (Arabic, Hebrew, Thai… text), as stored; a theme font is
+    /// `theme_font_complex_script`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family_complex_script: Option<String>,
     /// The theme font of Latin text, as stored (`themeFont`: `major`, `minor`, `minorEastAsian`…);
     /// not with `font_family`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_font: Option<crate::stored::ThemeFontWord>,
+    /// The theme font of East Asian text, as stored (`themeFontEastAsian`: `major`, `minor`,
+    /// `minorLatin`…); not with `font_family_east_asian`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_font_east_asian: Option<crate::stored::ThemeFontWord>,
+    /// The theme font of complex script text, as stored (`themeFontComplexScript`: `major`,
+    /// `minor`, `minorEastAsian`…); not with `font_family_complex_script`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_font_complex_script: Option<crate::stored::ThemeFontWord>,
     /// Points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
@@ -958,7 +984,11 @@ mod tests {
             runs: vec![Run {
                 text: "a".into(),
                 font_family: Some("Inter".into()),
+                font_family_east_asian: Some("Noto Sans SC".into()),
+                font_family_complex_script: Some("Noto Naskh Arabic".into()),
                 theme_font: Some(crate::stored::ThemeFontWord::Minor),
+                theme_font_east_asian: Some(crate::stored::ThemeFontWord::Minor),
+                theme_font_complex_script: Some(crate::stored::ThemeFontWord::Major),
                 font_size: Some(9.0),
                 bold: Some(true),
                 italic: Some(true),
