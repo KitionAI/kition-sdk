@@ -242,6 +242,8 @@ export interface TypeDef {
    * `TypeDef::agent_names`): a stored path, an object of stored paths, or a list of them.
    */
   agentNames?: Record<string, string | Record<string, string> | string[]>
+  /** The precision a stored number keeps, by stored path (OM10, as the Rust `TypeDef::agent_precision`). */
+  agentPrecision?: Record<string, 'f32' | 'byte'>
   /**
    * Values the kit computes for an object of the type on request and never stores: a
    * mesh's topology, its local bounds; change sets name one `~<name>` (as the Rust
@@ -747,7 +749,7 @@ function readSchema(raw: unknown): Schema {
   for (const ty of sortedKeys(raw.types)) {
     const def = raw.types[ty]
     if (!isRecord(def)) throw errors.schema(`type \`${ty}\` is an object`)
-    onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences', 'agentNames'])
+    onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences', 'agentNames', 'agentPrecision'])
     if (!isRecord(def.fields)) throw errors.schema(`type \`${ty}\` needs \`fields\``)
     const fields: Record<string, FieldDef> = {}
     for (const name of sortedKeys(def.fields)) setKey(fields, name, readField(`\`${ty}.${name}\``, def.fields[name], known, units))
@@ -878,6 +880,13 @@ function readSchema(raw: unknown): Schema {
         names[name] = agent as string | Record<string, string> | string[]
       }
       out.agentNames = names
+    }
+    if (def.agentPrecision !== undefined && def.agentPrecision !== null) {
+      const precision = def.agentPrecision
+      if (!isRecord(precision) || !Object.entries(precision).every(([path, kind]) => (kind === 'f32' || kind === 'byte') && Object.hasOwn(fields, path.split('.')[0]))) {
+        throw errors.schema(`type \`${ty}\`: \`agentPrecision\` is { <stored path>: "f32" | "byte" }`)
+      }
+      out.agentPrecision = precision as Record<string, 'f32' | 'byte'>
     }
     if (def.derived !== undefined && def.derived !== null) {
       if (!isRecord(def.derived)) throw errors.schema(`type \`${ty}\`: \`derived\` is an object of names`)

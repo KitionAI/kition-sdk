@@ -681,6 +681,23 @@ pub struct TypeDef {
     /// (KitObjectModel OM10). Storage and the file do not change.
     #[serde(default, rename = "agentNames")]
     pub agent_names: BTreeMap<String, AgentName>,
+    /// The precision a stored number keeps, by its stored path (a `number` field, or a `json`
+    /// field or member path whose every fractional number keeps it): Kition's agent tools show
+    /// each as the shortest decimal that is stored as the same value (`0.85`, never
+    /// `0.8509804010391235`), and its guard compares the stored values (KitObjectModel OM10).
+    #[serde(default, rename = "agentPrecision")]
+    pub agent_precision: BTreeMap<String, Precision>,
+}
+
+/// How a stored number is kept ([`TypeDef::agent_precision`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Precision {
+    /// A 32-bit float.
+    F32,
+    /// A fraction from 0 to 1 in one byte (`round(v × 255) / 255`, as a 32-bit float), as a PSD
+    /// keeps a layer's opacity; a value that is no such byte is shown as its `f32`.
+    Byte,
 }
 
 /// What one agent name of a type stands for ([`TypeDef::agent_names`]): stored paths of the
@@ -1076,6 +1093,18 @@ impl Schema {
             }
             for (name, agent) in &def.agent_names {
                 check_agent_name(ty, def, name, agent)?;
+            }
+            for path in def.agent_precision.keys() {
+                let (field, member) = path.split_once('.').map_or((path.as_str(), None), |(field, member)| (field, Some(member)));
+                let fits = def.fields.get(field).is_some_and(|field| match member {
+                    None => matches!(field.kind, FieldKind::Number | FieldKind::Json),
+                    Some(member) => field.kind == FieldKind::Json && member.split('.').all(|part| !part.is_empty()),
+                });
+                if !fits {
+                    return Err(KdmError::Schema(format!(
+                        "type `{ty}`: `agentPrecision` `{path}` names no number or json field of the type, nor a member path inside a json field"
+                    )));
+                }
             }
             if let Some(path) = &def.path_name {
                 let field = path.split('.').next().unwrap_or_default();

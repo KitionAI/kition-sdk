@@ -340,3 +340,13 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   inside the one field all its stored paths are in (`kind.start` for `kind.a`).
   `model/describe` gives it (`agentNames`); `TypeDef::agent_names`,
   `@kition/sdk/kdm`'s `TypeDef.agentNames`.
+
+  A type may also say the precision a stored number keeps, by its stored path
+  (a `number` field, or a `json` field or member path, whose every fractional
+  number keeps it): `"agentPrecision": { "opacity": "byte", "adjustment": "f32" }`.
+  `f32` is a 32-bit float; `byte` a fraction in one byte (`round(v × 255) / 255`,
+  as a PSD keeps a layer's opacity), and a value that is no such byte is read
+  as its `f32`. The agent tools read each such number as the shortest decimal
+  that is stored as the same value (`0.85`, never `0.8509804010391235`), in
+  queries, receipts and `others`; the guard compares the stored values
+  (`TypeDef::agent_precision`).

@@ -26,6 +26,62 @@ struct Name {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AgentNames {
     types: BTreeMap<String, Vec<Name>>,
+    /// The precision each stored path keeps (`agentPrecision`), by type.
+    precision: BTreeMap<String, Vec<(String, Precision)>>,
+}
+
+/// How a stored number is kept (`agentPrecision`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Precision {
+    F32,
+    Byte,
+}
+
+/// The shortest decimal (at most nine places) that `stores` keeps as `kept`.
+fn shortest(kept: f32, stores: impl Fn(f64) -> f32) -> Option<f64> {
+    (0..=9).map(|places| 10f64.powi(places)).map(|scale| (f64::from(kept) * scale).round() / scale).find(|d| stores(*d).to_bits() == kept.to_bits())
+}
+
+/// A number as the shortest decimal stored as the same value; a whole number, and a number that
+/// is no such stored value (not an `f32`), as it is.
+fn shown_number(value: &mut Value, precision: Precision) {
+    let Some(v) = value.as_f64().filter(|v| v.is_finite() && v.fract() != 0.0) else { return };
+    let kept = v as f32;
+    if f64::from(kept) != v {
+        return;
+    }
+    let as_f32 = |kept: f32| format!("{kept}").parse::<f64>().ok();
+    let byte = |d: f64| f32::from(((d as f32).clamp(0.0, 1.0) * 255.0).round() as u8) / 255.0;
+    let shown = match precision {
+        Precision::Byte if byte(v).to_bits() == kept.to_bits() => shortest(kept, byte).or_else(|| as_f32(kept)),
+        _ => as_f32(kept),
+    };
+    if let Some(number) = shown.and_then(serde_json::Number::from_f64) {
+        *value = Value::Number(number);
+    }
+}
+
+/// Every number in `value` (a json value's members and items too) as [`shown_number`] shows it.
+fn shown_numbers(value: &mut Value, precision: Precision) {
+    match value {
+        Value::Number(_) => shown_number(value, precision),
+        Value::Array(items) => items.iter_mut().for_each(|item| shown_numbers(item, precision)),
+        Value::Object(members) => members.values_mut().for_each(|member| shown_numbers(member, precision)),
+        _ => {}
+    }
+}
+
+/// The value at a dotted `path` inside `value`, to change.
+fn at_mut<'a>(value: &'a mut Value, path: &str) -> Option<&'a mut Value> {
+    let mut at = value;
+    for part in path.split('.').filter(|part| !part.is_empty()) {
+        at = match at {
+            Value::Object(members) => members.get_mut(part)?,
+            Value::Array(items) => items.get_mut(part.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(at)
 }
 
 /// The value at a dotted `path` of `object`'s fields.
@@ -84,7 +140,22 @@ fn under(path: &str, prefix: &str) -> bool {
 impl AgentNames {
     pub(crate) fn of(described: Option<&Value>) -> Self {
         let mut types = BTreeMap::new();
+        let mut precision = BTreeMap::new();
         for (ty, def) in described.and_then(|described| described["types"].as_object()).into_iter().flatten() {
+            let kept: Vec<(String, Precision)> = def
+                .get("agentPrecision")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter_map(|(path, kind)| match kind.as_str()? {
+                    "f32" => Some((path.clone(), Precision::F32)),
+                    "byte" => Some((path.clone(), Precision::Byte)),
+                    _ => None,
+                })
+                .collect();
+            if !kept.is_empty() {
+                precision.insert(ty.clone(), kept);
+            }
             let Some(names) = def.get("agentNames").and_then(Value::as_object) else { continue };
             let mut all = Vec::new();
             for (agent, stands) in names {
@@ -107,11 +178,25 @@ impl AgentNames {
                 types.insert(ty.clone(), all);
             }
         }
-        Self { types }
+        Self { types, precision }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.types.is_empty()
+        self.types.is_empty() && self.precision.is_empty()
+    }
+
+    /// The stored value at `path` of an object of `ty` (a field, or a path inside a json field),
+    /// its numbers shown at the precision they are kept.
+    fn values_out(&self, ty: &str, path: &str, value: &mut Value) {
+        for (kept, precision) in self.precision.get(ty).into_iter().flatten() {
+            if under(path, kept) {
+                shown_numbers(value, *precision);
+            } else if under(kept, path)
+                && let Some(inner) = at_mut(value, &kept[path.len() + 1..])
+            {
+                shown_numbers(inner, *precision);
+            }
+        }
     }
 
     fn names(&self, ty: &str) -> &[Name] {
@@ -122,6 +207,9 @@ impl AgentNames {
     /// members it stands for, where the object holds them (a name for a member its variant does
     /// not have is left out, and the stored member of the same name stays).
     pub(crate) fn fields_out(&self, ty: &str, fields: &mut Map<String, Value>) {
+        for (field, value) in fields.iter_mut() {
+            self.values_out(ty, field, value);
+        }
         for name in self.names(ty) {
             if !name.stored.iter().any(|(_, path)| get(fields, path).is_some()) {
                 continue;
@@ -329,8 +417,11 @@ impl AgentNames {
     /// One edit (`{field, before, after}`) in the agent names: a path inside a stored member as the
     /// agent's path with the same values; a whole field as the agent names it holds, each with its
     /// part of the values (`frame` `{x, y}` for a change of `position`).
-    fn edit_out(&self, ty: &str, edit: Value) -> Vec<Value> {
+    fn edit_out(&self, ty: &str, mut edit: Value) -> Vec<Value> {
         let Some(field) = edit["field"].as_str().map(str::to_owned) else { return vec![edit] };
+        for side in ["before", "after"] {
+            self.values_out(ty, &field, &mut edit[side]);
+        }
         if self.names(ty).iter().all(|name| name.stored.iter().all(|(_, path)| !under(path, &field) && !under(&field, path))) {
             return vec![edit];
         }
@@ -478,6 +569,24 @@ mod tests {
         assert_eq!(set["created"][0]["values"], json!({ "frame": { "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0 } }));
         assert_eq!(set["changed"][0]["fields"], json!(["frame"]));
         assert_eq!(set["changed"][0]["edits"], json!([{ "field": "frame", "before": { "x": 1, "y": 2 }, "after": { "x": 5, "y": 2 } }]));
+    }
+
+    #[test]
+    fn a_stored_number_reads_as_the_shortest_decimal_kept_alike() {
+        let names = AgentNames::of(Some(&json!({ "types": { "Layer": {
+            "fields": { "opacity": { "kind": "number" }, "blur": { "kind": "json" } },
+            "agentPrecision": { "opacity": "byte", "blur": "f32" }
+        } } })));
+        let byte = f64::from(f32::from(217u8) / 255.0);
+        let mut fields = json!({ "opacity": byte, "blur": { "radius": f64::from(0.3f32), "steps": 3 } }).as_object().cloned().unwrap();
+        names.fields_out("Layer", &mut fields);
+        assert_eq!(Value::Object(fields), json!({ "opacity": 0.85, "blur": { "radius": 0.3, "steps": 3 } }));
+        let mut f32_only = json!({ "opacity": f64::from(0.851f32) }).as_object().cloned().unwrap();
+        names.fields_out("Layer", &mut f32_only);
+        assert_eq!(f32_only["opacity"], json!(0.851), "no byte: its f32");
+        let mut set = json!({ "changed": [{ "id": "layer:1", "type": "Layer", "fields": ["opacity"], "edits": [{ "field": "opacity", "before": 1.0, "after": byte }] }] });
+        names.changes(&mut set);
+        assert_eq!(set["changed"][0]["edits"][0]["after"], json!(0.85), "{set}");
     }
 
     #[test]

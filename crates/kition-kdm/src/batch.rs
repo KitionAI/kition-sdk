@@ -1647,6 +1647,9 @@ pub fn describe(replica: &Replica) -> Value {
             if !def.agent_names.is_empty() {
                 out.insert("agentNames".into(), json!(def.agent_names));
             }
+            if !def.agent_precision.is_empty() {
+                out.insert("agentPrecision".into(), json!(def.agent_precision));
+            }
             if let Some(path) = &def.label {
                 out.insert("label".into(), Value::String(path.clone()));
             }
