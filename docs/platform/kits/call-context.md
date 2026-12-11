@@ -795,7 +795,9 @@ after each run of model operations, inside that transaction, before receipts.
 The default is no settling; existing implementations compile unchanged.
 
 An agent's `<prefix>_run` step says what it acts on (`on`, ids as the kit's
-inspect lists them) and where (`at.part`, `at.time`, the run's `target`). The
+inspect lists them) and where (`at.part`, the run's `target`). A time is never the step's: a
+command that acts at a time takes it in its own parameter, in seconds (a place parameter), and a
+step's `at.time` is `invalid-params`, naming the command's place parameters. The
 host saves the kit's editor state before the call, sets it for each step, and
 puts it back after the call, before it saves, so no call depends on or leaves
 behind the editor's current part, time or selection
@@ -872,8 +874,8 @@ presentation, video and 3D kits followed, with what the SDK added after them.
     ([engine A6a](engine.md)).
 11. **Name places and positions** (kits with a time or an order: a timeline, a
     sheet's rows). A command that names what it acts on by a place declares its
-    place parameters (`KitCommand::places`: `["track"]`, `["index"]`; with
-    `reads: [Time]`, `at.time` is a place too, also for a step that names objects by id: answer
+    place parameters (`KitCommand::places`: `["track"]`, `["index"]`, `["time"]`; a time
+    parameter is a place also for a step that names objects by id: answer
     no `objects` where its time selects none) and the kit answers
     `KitDocument::under(command, params)`: the objects under the place now and
     their windows in their lists (`Under { objects, within }`), read with the
@@ -1159,7 +1161,7 @@ coverage algorithm or premise declarations.
   person's selection.
 - The editor lists the capability `context`, and the server then plans the
   run exactly as headless (`on` into the command's targets or the selection,
-  `at.part` else the run's `target`, `at.time`) and refuses what headless
+  `at.part` else the run's `target`) and refuses what headless
   refuses, with the same errors. A kit whose `editor_state` is `null` (it
   keeps no such state) does not list it, and a run in its editor that gives
   `target`, `on` or `at` stays `unsupported`.

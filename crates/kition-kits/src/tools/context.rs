@@ -733,9 +733,10 @@ pub(crate) fn run_part(input: &Value, parts: Option<&[&str]>) -> Result<Option<V
     Ok(Some(target.clone()))
 }
 
-/// Whether any step gives `on`, or a numeric string a declaration may make an integer.
+/// Whether any step gives `on`, a numeric string a declaration may make an integer, or `at.time`
+/// (refused naming the command's own place parameters).
 pub(crate) fn any_on(steps: &[Value]) -> bool {
-    steps.iter().any(|step| step.get("on").is_some() || has_digits(step.get("params")))
+    steps.iter().any(|step| step.get("on").is_some() || has_digits(step.get("params")) || step.get("at").and_then(|at| at.get("time")).is_some())
 }
 
 /// Whether any step's parameters hold a string that may be a file path (one with a `/` or `\\`,
@@ -856,6 +857,7 @@ pub(crate) fn plan_for(
     if kit.takes_no_run_context() {
         refuse_run_context(kit, steps, target, acts)?;
     }
+    refuse_step_time(steps, acts)?;
     if kit.agent.on_ranges {
         for (index, step) in steps.iter().enumerate() {
             let command = step["command"].as_str().unwrap_or_default();
@@ -907,6 +909,30 @@ pub(crate) fn refuse_run_context(
             return Err(KitToolError::invalid(format!("step {index}: `{member}` is not taken: the kit takes no run context, and {}.", own(command)))
                 .at(Some(index)));
         }
+    }
+    Ok(())
+}
+
+/// A step's `at.time`, refused in every kit (the vocabulary: `at.time` is not an agent's): a time
+/// is the command's own parameter, in seconds, and a step never sets the current time. The refusal
+/// names the command's parameters that take a time (its place parameters), when it has any.
+fn refuse_step_time(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
+    for (index, step) in steps.iter().enumerate() {
+        if step.get("at").and_then(|at| at.get("time")).is_none_or(Value::is_null) {
+            continue;
+        }
+        let command = step["command"].as_str().unwrap_or_default();
+        let places: Vec<String> =
+            acts.get(command).into_iter().flat_map(|declared| declared.places.iter()).map(|name| format!("`params.{name}`")).collect();
+        let own = if places.is_empty() {
+            format!("`{command}` takes any time it acts at in its own `params`")
+        } else {
+            format!("`{command}` takes where it acts in {}", places.join(", "))
+        };
+        return Err(KitToolError::invalid(format!(
+            "step {index}: `at.time` is not taken: a time is a command's own parameter, in seconds, and a step does not set the current time; {own}. Nothing was run."
+        ))
+        .at(Some(index)));
     }
     Ok(())
 }

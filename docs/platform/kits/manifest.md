@@ -290,7 +290,7 @@ Requirements:
   with an `id`/`ids` parameter then takes its objects there, and `on` naming
   whole objects for it is `invalid-params`. `"none"`: the kit takes no run
   context, every command naming what it acts on in its own parameters; a
-  step's `on` and `at.time`, and a run's `target` and a step's `at.part` unless
+  step's `on`, and a run's `target` and a step's `at.part` unless
   the kit declares parts (`parts`, `partIds`), are `invalid-params` in one
   sentence naming the command's own parameter (``step 0: `on` is not taken: the
   kit takes no run context, and `shape.set` takes what it acts on in

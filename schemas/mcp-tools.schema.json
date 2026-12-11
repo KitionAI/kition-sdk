@@ -2717,7 +2717,7 @@
                 },
                 "at": {
                   "additionalProperties": false,
-                  "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.",
+                  "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`). A time is the command's own parameter, in seconds.",
                   "properties": {
                     "part": {
                       "additionalProperties": false,
@@ -2742,10 +2742,6 @@
                         }
                       },
                       "type": "object"
-                    },
-                    "time": {
-                      "minimum": 0,
-                      "type": "number"
                     }
                   },
                   "type": "object"

@@ -1110,6 +1110,24 @@ async fn places_a_step_by_id_at_a_time_is_checked_at_the_time() {
     f.shutdown().await;
 }
 
+/// A step's `at.time` is not an agent's (the vocabulary): the run is refused before anything
+/// runs, `invalid-params` at the step, naming the command's own parameters that take a place (its
+/// `time` in seconds), and the file is unchanged; the same cut with `time` in its parameters runs.
+#[tokio::test]
+async fn places_a_steps_at_time_is_refused_naming_the_commands_own_time() {
+    let Some(f) = Fixture::new("platime", &timeline(5)) else { return };
+    let before = f.read();
+    let refused =
+        f.refused(ME, "run", json!({ "steps": [{ "command": "timeline.razor", "params": { "track": "V1" }, "at": { "time": 2.5 } }] })).await;
+    assert_eq!((refused["error"]["code"].clone(), refused["error"]["index"].clone()), (json!("invalid-params"), json!(0)), "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("`at.time` is not taken") && message.contains("`params.time`"), "{message}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.ok(ME, "run", json!({ "steps": razor_at(2.5) })).await;
+    assert!(f.read().contains("3=2+0.5"), "{}", f.read());
+    f.shutdown().await;
+}
+
 // ---- held objects at their paths, selectors on list items ----
 
 /// One clip, and the reel `R1` holding (through `body`, a ref it owns) shots 501 and 502, keys at

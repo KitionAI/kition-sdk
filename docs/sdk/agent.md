@@ -332,8 +332,8 @@ counts (a text that is exactly an object's id does). It is refused as a whole wi
 - changed what a step names by a place (`relocated`): a step that gives a parameter the command
   marks `x-khp-role: place` (a track, a time; also beside its `targets` parameter, where a placed
   clip lands), a value in the command's index spelling in any parameter (`"#3"`, `parent: "#2"`),
-  `at.time` to a command that reads `time` (also beside `on` or its `targets` parameter:
-  a source by id written at the playhead), or, with no `on` and no `targets` parameter, the
+  a time parameter (also beside `on` or its `targets` parameter: a source by id written at a
+  time; a step's `at.time` is refused), or, with no `on` and no `targets` parameter, the
   current time, names whatever is there (the kit's `context.under` says what: nothing, for a time
   that selects no object). Its premise is that the objects under the place now (Kit
   Process Protocol `context.under`) are those that were there at `basis`. For a place in time the kit

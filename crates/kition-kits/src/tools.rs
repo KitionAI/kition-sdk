@@ -384,11 +384,10 @@ fn inspect_target_schema(kit: &KitDefinition) -> Value {
 
 /// A run step's `at`: `part` as the kit names its parts, and `time` only for a kit that does not
 /// name its parts by id alone (a timeline's kit).
-fn at_schema(kit: &KitDefinition, part: Value) -> Value {
-    if crate::definitions::part_id_type(kit.agent.parts).is_some() {
-        return json!({ "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`).", "properties": { "part": part }, "additionalProperties": false });
-    }
-    json!({ "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false })
+/// A step's `at`: only `part`. A time is a command's own parameter, never the step's (`at.time` is
+/// refused, [`context::plan_for`]).
+fn at_schema(_kit: &KitDefinition, part: Value) -> Value {
+    json!({ "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`). A time is the command's own parameter, in seconds.", "properties": { "part": part }, "additionalProperties": false })
 }
 
 /// A run's `target` ([`part_schema`]), described.
@@ -611,18 +610,13 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
 }
 
 /// The run tool's schema for a kit that takes no run context (`agent.on: "none"`): no step `on`,
-/// no `at.time`, and no `at.part` or run `target` unless the kit declares parts. Every command
+/// and no `at` or run `target` unless the kit declares parts. Every command
 /// names what it acts on in its own parameters.
 fn without_run_context(kit: &KitDefinition, run: &mut Value) {
     let step = &mut run["properties"]["steps"]["items"]["properties"];
     if let Some(step) = step.as_object_mut() {
         step.remove("on");
-        if kit.agent.parts.is_some() {
-            if let Some(at) = step.get_mut("at").and_then(|at| at["properties"].as_object_mut()) {
-                at.remove("time");
-            }
-            step["at"]["description"] = json!("Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`).");
-        } else {
+        if kit.agent.parts.is_none() {
             step.remove("at");
         }
     }
