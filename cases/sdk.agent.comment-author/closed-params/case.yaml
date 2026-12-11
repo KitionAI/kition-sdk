@@ -1,0 +1,22 @@
+format: 1
+id: sdk.agent.comment-author/closed-params
+feature: sdk.agent.comment-author
+intent: >-
+  An agent cannot write a comment as someone else or at another time: `author` and `created` of
+  `comment.add` and `comment.reply`, and `author` of `comment.edit`, are refused for an agent in
+  every kit with the one form (the command without them) and left out of the schemas an agent is
+  shown, while the commands run without them; a kit's own wording wins.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kits/src/tools.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_comments_author_and_time_are_closed_to_agents_by_default }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 120

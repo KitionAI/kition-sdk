@@ -5201,6 +5201,47 @@ mod tests {
         assert!(error.contains("`agent.editorOnly.shape.insert` is `false`") && error.contains("`file.inspect`"), "{error}");
     }
 
+    /// An agent's comment is written as its caller, when it is written: `author` and `created` of
+    /// `comment.add` and `comment.reply`, and `author` of `comment.edit`, are closed to agents in
+    /// every kit (refused when given, left out of the listed schema); the comment commands run
+    /// without them, and a kit's own wording wins.
+    #[test]
+    fn a_comments_author_and_time_are_closed_to_agents_by_default() {
+        let manifest =
+            |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "agent": agent });
+        let plain = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        let step = |command: &str, params: Value| json!({ "steps": [{ "command": "text.append" }, { "command": command, "params": params }] });
+        for (command, param, says) in [
+            ("comment.add", "author", "comment.add without it: a comment is written as you"),
+            ("comment.add", "created", "comment.add without it: a comment is dated when it is written"),
+            ("comment.reply", "author", "comment.reply without it: a comment is written as you"),
+            ("comment.reply", "created", "comment.reply without it: a comment is dated when it is written"),
+            ("comment.edit", "author", "comment.edit without it: a comment is changed as you, and only by its author"),
+        ] {
+            let refused = refuse_editor_only(plain, Action::Run, &step(command, json!({ "body": "x", param: "y" })))
+                .err()
+                .unwrap_or_else(|| panic!("{command}#{param} refused"));
+            assert_eq!((refused.code, refused.index), (ErrorCode::InvalidParams, Some(1)), "{command}#{param}");
+            assert!(refused.message.contains(&format!("`{param}` of `{command}`")) && refused.message.contains(says), "{}", refused.message);
+            assert!(refuse_editor_only(plain, Action::Run, &step(command, json!({ "body": "x" }))).is_ok(), "{command} without {param}");
+        }
+        assert!(
+            refuse_editor_only(plain, Action::Run, &step("comment.edit", json!({ "body": "x", "created": "y" }))).is_ok(),
+            "edit has no closed time"
+        );
+        let schema = json!({ "type": "object", "properties": { "body": { "type": "string" }, "author": { "type": "string" }, "created": { "type": "string" } } });
+        let (listed, _) = with_shared_types(vec![json!({ "id": "comment.add", "params": schema })], plain);
+        let shown: Vec<&String> = listed[0]["params"]["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
+        assert_eq!(shown, ["body"], "{}", listed[0]);
+        let worded = manifest(json!({ "prefix": "x", "editorOnly": { "comment.add#author": "leave it out", "comment.reply#created": false } }));
+        let worded = KitDefinition::from_manifest(&worded).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            editor_only_params(worded, "comment.add"),
+            [("author", "leave it out"), ("created", "comment.add without it: a comment is dated when it is written")]
+        );
+        assert!(editor_only_params(worded, "comment.reply").iter().all(|(param, _)| *param != "created"));
+    }
+
     /// A kit's manifest says which forms of a shared value its commands take (`agent.values`): a
     /// kit that takes the text object only lists `text?: office.TextBody`, and its colours in the
     /// variants it names.

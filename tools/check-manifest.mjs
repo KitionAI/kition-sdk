@@ -120,8 +120,8 @@ if (agentReady) {
     warn('agent/guide.md', `not beside kit.json; the package of an agent-ready-complete kit must contain its guide ${KHP('K17')}`)
   }
 }
-// agent.editorOnly (platform K21): what an agent uses instead of each command, or `false` for one of
-// the reads Kition closes to agents in every kit, which opens it for the kit's agents.
+// agent.editorOnly (platform K21): what an agent uses instead of each command, or `false` for a
+// command or parameter Kition closes to agents in every kit, which opens it for the kit's agents.
 const closedByDefault = Object.keys(schema.properties.agent.properties.editorOnly.properties)
 for (const [command, instead] of Object.entries(manifest.agent?.editorOnly ?? {})) {
   if (closedByDefault.includes(command) && instead !== false && (typeof instead !== 'string' || instead === '')) {

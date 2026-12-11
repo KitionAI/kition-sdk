@@ -142,12 +142,23 @@ pub struct KitExport {
     pub params: &'static str,
 }
 
-/// The commands Kition closes to agents for every kit: reads the tools already do
-/// (`<prefix>_inspect`, its preview, `<prefix>_export`). They are in every kit's
-/// [`KitAgent::editor_only`], worded by [`closed_by_default`] unless the kit words one itself;
-/// a kit whose agents run one declares it `false` in `agent.editorOnly`. Kition's tools still run
-/// them for the agent.
-pub const AGENT_CLOSED: &[&str] = &["file.inspect", "file.properties", "file.render", "file.export"];
+/// The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit:
+/// the reads the tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`), and the
+/// author and time of a comment, which the kit writes for its caller (an agent's comment is
+/// written as its caller, when it is written). They are in every kit's [`KitAgent::editor_only`],
+/// worded by [`closed_by_default`] unless the kit words one itself; a kit whose agents need one
+/// declares it `false` in `agent.editorOnly`. Kition's tools still run the commands for the agent.
+pub const AGENT_CLOSED: &[&str] = &[
+    "file.inspect",
+    "file.properties",
+    "file.render",
+    "file.export",
+    "comment.add#author",
+    "comment.add#created",
+    "comment.reply#author",
+    "comment.reply#created",
+    "comment.edit#author",
+];
 
 /// What an agent uses instead of `command` of [`AGENT_CLOSED`], in a kit with the tool prefix
 /// `prefix` that does (`exports`) or does not declare `agent.export`.
@@ -156,7 +167,12 @@ fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
         "file.render" => format!("the {prefix}_inspect tool with {{preview: true}} (and `target` for the view it draws)"),
         "file.export" if exports => format!("the {prefix}_export tool {{path, to}}"),
         "file.export" => format!("nothing: the kit exports no files for an agent; {prefix}_run saves the file"),
-        _ => format!("the {prefix}_inspect tool"),
+        "comment.edit#author" => "comment.edit without it: a comment is changed as you, and only by its author".to_owned(),
+        _ => match command.split_once('#') {
+            Some((owner, "author")) => format!("{owner} without it: a comment is written as you"),
+            Some((owner, _)) => format!("{owner} without it: a comment is dated when it is written"),
+            None => format!("the {prefix}_inspect tool"),
+        },
     }
 }
 
@@ -391,7 +407,7 @@ impl KitDefinition {
                     if *instead == Value::Bool(false) {
                         if !AGENT_CLOSED.contains(&command.as_str()) {
                             return Err(format!(
-                                "{id}: `agent.editorOnly.{command}` is `false`, which only opens a command Kition closes to agents by default ({})",
+                                "{id}: `agent.editorOnly.{command}` is `false`, which only opens a command or parameter Kition closes to agents by default ({})",
                                 AGENT_CLOSED.iter().map(|closed| format!("`{closed}`")).collect::<Vec<_>>().join(", ")
                             ));
                         }

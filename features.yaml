@@ -2894,3 +2894,12 @@ features:
     paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
     cases: [sdk.agent.closed-reads/defaults]
     since: "2026-12-11"
+
+  - id: sdk.agent.comment-author
+    title: An agent's comment is written as its caller, when it is written; its author and time are closed to agents in every kit
+    dimension: [ai, collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
+    cases: [sdk.agent.comment-author/closed-params]
+    since: "2026-12-11"
