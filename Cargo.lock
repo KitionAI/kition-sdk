@@ -1051,6 +1051,7 @@ dependencies = [
  "hex",
  "jsonschema",
  "kition-kdm",
+ "kition-kit",
  "kition-kit-host",
  "kition-kit-process-protocol",
  "kition-office-core",

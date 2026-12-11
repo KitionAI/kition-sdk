@@ -314,3 +314,51 @@ fn a_reviewed_string_is_published_as_a_plain_string() {
         json!({ "type": "string", "description": "The HTML source." })
     );
 }
+
+/// An agent's member a command does not take is refused naming only the members an agent is
+/// offered (check 3 of the agent-interface standard): not those the manifest keeps for a person
+/// (`agent.editorOnly` `<command>#<parameter>`) nor those Kition closes in every kit (a comment's
+/// `author` and `created`) unless the kit opens one, and the refusal ends with the one written
+/// form, the manifest's (`<command>#*`) or the command with its offered members. A person is told
+/// every member. Before, a note's agent that wrote `task.set {done}` was offered the editor's `line`.
+#[test]
+fn an_agents_unknown_member_names_only_what_an_agent_is_offered() {
+    let manifest = MANIFEST.replace(
+        r#""editorOnly": { "notes.secret": "note.clear" }"#,
+        r#""editorOnly": { "notes.secret": "note.clear", "task.set#line": "id: the task's id", "comment.add#*": "comment.add {anchor: {range: {start, end}}, body}", "comment.add#created": false }"#,
+    );
+    let kit = KitInfo::from_manifest(&manifest, &[], &[]).unwrap();
+    let task = KitCommand {
+        id: "task.set".into(),
+        title: "Set".into(),
+        schema: Some(json!({ "checked": { "type": "boolean", "required": true }, "id": { "type": "string" }, "line": { "type": "integer" } })),
+        enabled: true,
+        ..Default::default()
+    };
+    let comment = KitCommand {
+        id: "comment.add".into(),
+        title: "Comment".into(),
+        schema: Some(json!({
+            "anchor": { "type": "json", "required": true }, "author": { "type": "string" }, "body": { "type": "string", "required": true }, "created": { "type": "string" }
+        })),
+        enabled: true,
+        ..Default::default()
+    };
+    let agent = CommandGate::new(&kit, vec![task.clone(), comment.clone()], Role::Agent);
+    let refused = agent.check("task.set", &json!({ "id": "task:2", "done": true })).unwrap_err();
+    assert_eq!(refused.code, RefusalCode::InvalidParams);
+    assert_eq!(refused.message, "`task.set` has no parameter `done` (it takes `checked`, `id`); write it as task.set {checked, id?}");
+    let refused = agent.check("comment.add", &json!({ "body": "b", "quote": "x" })).unwrap_err();
+    assert_eq!(
+        refused.message,
+        "`comment.add` has no parameter `quote` (it takes `anchor`, `body`, `created`); write it as comment.add {anchor: {range: {start, end}}, body}",
+        "the kit's form; `created` is opened, `author` stays closed"
+    );
+    // The members it is offered and those kept for a person still pass this check: Kition's tools
+    // refuse an agent's step that gives a person's member, and run their own.
+    assert!(agent.check("task.set", &json!({ "line": 3, "checked": true })).is_ok());
+    // A person is told every member, in the words of `refuse_unknown`.
+    let person = CommandGate::new(&kit, vec![task, comment], Role::Person);
+    let refused = person.check("task.set", &json!({ "done": true })).unwrap_err();
+    assert!(refused.message.contains("did you mean `line`"), "{}", refused.message);
+}

@@ -293,7 +293,9 @@ Requirements:
   `agent.editorOnly` maps each command that is a person's (the editor's) to
   what an agent uses instead (`{"shape.insert": "drawing.insert {kind:
   \"shape\", frame}"}`); a key `<command>#<parameter>` keeps one parameter for
-  a person. Kition's tools never list them to an agent and refuse a step that
+  a person, and a key `<command>#*` gives the one written form an agent is told
+  when it gives a member the command does not take (the refusal names only the
+  members an agent is offered). Kition's tools never list them to an agent and refuse a step that
   names one with that text; the kit and the tools themselves still run them.
   Three reads the tools already do are closed to agents in every kit without a
   declaration: `file.inspect` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`

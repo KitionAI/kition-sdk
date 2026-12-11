@@ -121,6 +121,8 @@ pub(crate) struct Acts {
     /// The parameters the command takes, when its schema takes no others
     /// (`additionalProperties: false`).
     pub(crate) known: Option<Vec<String>>,
+    /// The parameters the command requires (the schema's `required`).
+    pub(crate) required: Vec<String>,
     /// Each top-level parameter's JSON Schema, for the type a value must have.
     pub(crate) properties: Map<String, Value>,
 }
@@ -259,8 +261,27 @@ impl Acts {
         });
         let known = (params.get("additionalProperties") == Some(&Value::Bool(false)))
             .then(|| properties.map(|properties| properties.keys().cloned().collect()).unwrap_or_default());
+        let required = params
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|required| required.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         let properties = properties.cloned().unwrap_or_default();
-        Self { targets, id_type, index, index_reversed, index_numbers, reads, places, independent, parts, targets_name_part, known, properties }
+        Self {
+            targets,
+            id_type,
+            index,
+            index_reversed,
+            index_numbers,
+            reads,
+            places,
+            independent,
+            parts,
+            targets_name_part,
+            known,
+            required,
+            properties,
+        }
     }
 
     /// The paths a step gives in the parameters the command's schema marks as files
@@ -511,21 +532,21 @@ impl Acts {
         }
     }
 
-    /// Refuses a parameter the command's schema does not take, in the words a kit answers
-    /// (`kition_kit::schema::refuse_unknown`): checked before the premise guard, so a step the kit
-    /// would refuse is never answered as a conflict.
-    pub(crate) fn refuse_unknown(&self, command: &str, params: Option<&Value>) -> Result<(), KitToolError> {
+    /// Refuses a parameter the command's schema does not take, in the words a kit answers an
+    /// agent (`kition_kit::schema::refuse_unoffered`): naming only the parameters an agent is
+    /// offered (not `withheld`, those the kit keeps for a person) and the one written form (`form`,
+    /// the kit's `agent.editorOnly` `<command>#*`, else the command with its offered parameters).
+    /// Checked before the premise guard, so a step the kit would refuse is never answered as a
+    /// conflict.
+    pub(crate) fn refuse_unknown(&self, command: &str, params: Option<&Value>, withheld: &[&str], form: Option<&str>) -> Result<(), KitToolError> {
         let coerced = params.and_then(Value::as_object).map(|params| self.coerced(params));
         let given = coerced.as_ref();
         if let Some(known) = &self.known
             && let Some(unknown) = given.into_iter().flatten().map(|(key, _)| key).find(|key| !known.contains(key))
         {
-            let taken = if known.is_empty() {
-                "it takes no parameters".to_owned()
-            } else {
-                format!("it takes {}", known.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))
-            };
-            return Err(KitToolError::invalid(format!("`{command}` has no parameter `{unknown}` ({taken})")));
+            let offered: Vec<(&str, bool)> =
+                known.iter().filter(|name| !withheld.contains(&name.as_str())).map(|name| (name.as_str(), self.required.contains(name))).collect();
+            return Err(KitToolError::invalid(kition_kit::schema::unoffered_member(command, unknown, &offered, form)));
         }
         // A top-level value of a type its parameter does not take (`null` is a value left out):
         // the kit would refuse it too, so it is never answered as a conflict.
@@ -1357,10 +1378,24 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(planned[0].params["clip"], json!(9), "a numeric string for an integer id");
         assert_eq!(planned[1].params["ids"], json!(["7", "s2"]), "a number for a string id");
-        let refused = clip.refuse_unknown("clip.opacity", Some(&json!({ "clip": 9, "near": "3" }))).err().unwrap_or_else(|| panic!("refused"));
+        let refused =
+            clip.refuse_unknown("clip.opacity", Some(&json!({ "clip": 9, "near": "3" })), &[], None).err().unwrap_or_else(|| panic!("refused"));
         assert_eq!(refused.code, ErrorCode::InvalidParams);
         assert!(refused.message.contains("`near`") && refused.message.contains("`opacity`"), "{}", refused.message);
-        assert!(acts["shape.text"].refuse_unknown("shape.text", Some(&json!({ "anything": 1 }))).is_ok(), "an open schema takes any key");
+        // An agent is told only what it is offered: a member kept for a person is neither listed
+        // nor suggested, and the refusal ends with the one form, the kit's or the offered members.
+        let refused = clip.refuse_unknown("clip.opacity", Some(&json!({ "trak": "a" })), &["track"], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(!refused.message.contains("track"), "{}", refused.message);
+        assert!(refused.message.ends_with("write it as clip.opacity {clip?, opacity?}"), "{}", refused.message);
+        let refused = clip
+            .refuse_unknown("clip.opacity", Some(&json!({ "alpha": 1 })), &["track"], Some("clip.opacity {clip, opacity: 0..1}"))
+            .err()
+            .unwrap_or_else(|| panic!("refused"));
+        assert_eq!(
+            refused.message,
+            "`clip.opacity` has no parameter `alpha` (it takes `clip`, `opacity`); write it as clip.opacity {clip, opacity: 0..1}"
+        );
+        assert!(acts["shape.text"].refuse_unknown("shape.text", Some(&json!({ "anything": 1 })), &[], None).is_ok(), "an open schema takes any key");
     }
 
     /// What a parameter's schema states inside it (an id's pattern, a member's type) is checked
@@ -1376,7 +1411,7 @@ mod tests {
         } }));
         let malformed = format.schema_break("drawing.format", Some(&json!({ "id": "nope" }))).unwrap_or_else(|| panic!("broken"));
         assert!(malformed.contains("`id`"), "{malformed}");
-        assert!(format.refuse_unknown("drawing.format", Some(&json!({ "id": "nope" }))).is_ok(), "the type fits: the kit says why");
+        assert!(format.refuse_unknown("drawing.format", Some(&json!({ "id": "nope" })), &[], None).is_ok(), "the type fits: the kit says why");
         let deep = format.schema_break("drawing.format", Some(&json!({ "fill": { "color": "#FF0000" } }))).unwrap_or_else(|| panic!("broken"));
         assert!(deep.contains("/color"), "where inside: {deep}");
         assert!(format.schema_break("drawing.format", Some(&json!({ "fill": { "color": { "rgb": "#FF0000" } } }))).is_none());

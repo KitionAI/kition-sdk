@@ -700,6 +700,7 @@ fn notes_kit() -> KitInfo {
         volatile: Vec::new(),
         capabilities: Vec::new(),
         editor_only: Vec::new(),
+        opened: Vec::new(),
     }
 }
 

@@ -2623,8 +2623,9 @@ async fn guarded(
                             .collect(),
                     )
                 });
+                let withheld: Vec<&str> = editor_only_params(kit, command).into_iter().map(|(param, _)| param).collect();
                 declared
-                    .refuse_unknown(command, unnamed.as_ref().or(*params))
+                    .refuse_unknown(command, unnamed.as_ref().or(*params), &withheld, written_form(kit, command))
                     .map_err(|error| if action == Action::Run { error.at(Some(index)).context(&format!("step {index}: ")) } else { error })?;
                 if declared.schema_break(command, unnamed.as_ref().or(*params)).is_some() {
                     valid = false;
@@ -4474,9 +4475,15 @@ pub(crate) fn editor_only_params<'a>(kit: &'a KitDefinition, command: &str) -> V
         .iter()
         .filter_map(|(key, instead)| {
             let (owner, param) = key.split_once('#')?;
-            (owner == command).then_some((param, *instead))
+            (owner == command && param != "*").then_some((param, *instead))
         })
         .collect()
+}
+
+/// The one written form of `command` the kit declares for the refusal of a member an agent is not
+/// offered (`agent.editorOnly` `<command>#*`, `kition_kit::schema::form_key`).
+pub(crate) fn written_form(kit: &KitDefinition, command: &str) -> Option<&'static str> {
+    editor_only(kit, &kition_kit::schema::form_key(command))
 }
 
 /// Refuses a run step or a batch `command` operation that names a command the kit keeps for a

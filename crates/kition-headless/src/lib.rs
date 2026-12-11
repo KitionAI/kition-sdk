@@ -107,6 +107,10 @@ pub struct KitInfo {
     /// The commands that are a person's, the editor's (`agent.editorOnly`), each with what an agent
     /// uses instead: an agent's connection neither lists nor runs them, saying what to use.
     pub editor_only: Vec<(String, String)>,
+    /// The commands and parameters Kition closes to agents in every kit
+    /// ([`kition_kit::schema::AGENT_CLOSED`]) that the manifest opens for its agents (`false` in
+    /// `agent.editorOnly`).
+    pub opened: Vec<String>,
 }
 
 impl KitInfo {
@@ -168,6 +172,10 @@ impl KitInfo {
             editor_only: manifest["agent"]["editorOnly"]
                 .as_object()
                 .map(|commands| commands.iter().filter_map(|(id, instead)| Some((id.clone(), instead.as_str()?.to_owned()))).collect())
+                .unwrap_or_default(),
+            opened: manifest["agent"]["editorOnly"]
+                .as_object()
+                .map(|commands| commands.iter().filter(|(_, instead)| **instead == Value::Bool(false)).map(|(id, _)| id.clone()).collect())
                 .unwrap_or_default(),
         })
     }
@@ -513,15 +521,28 @@ struct CommandGate {
     commands: Vec<KitCommand>,
     sandboxed: Vec<String>,
     editor_only: Vec<(String, String)>,
+    opened: Vec<String>,
 }
 
 impl CommandGate {
     fn new(kit: &KitInfo, commands: Vec<KitCommand>, role: Role) -> Self {
-        Self { role, commands, sandboxed: kit.sandboxed.clone(), editor_only: kit.editor_only.clone() }
+        Self { role, commands, sandboxed: kit.sandboxed.clone(), editor_only: kit.editor_only.clone(), opened: kit.opened.clone() }
     }
 
     fn rules(&self) -> KitInfo {
         KitInfo { sandboxed: self.sandboxed.clone(), editor_only: self.editor_only.clone(), ..KitInfo::default() }
+    }
+
+    /// The parameters of `command` an agent is not offered, and the written form the kit declares
+    /// for it ([`kition_kit::schema::agent_withheld`]).
+    fn withheld(&self, command: &str) -> (Vec<String>, Option<String>) {
+        let declared: Map<String, Value> = self
+            .editor_only
+            .iter()
+            .map(|(key, instead)| (key.clone(), Value::String(instead.clone())))
+            .chain(self.opened.iter().map(|key| (key.clone(), Value::Bool(false))))
+            .collect();
+        kition_kit::schema::agent_withheld(&serde_json::json!({ "editorOnly": declared }), command)
     }
 
     /// Whether this caller is offered `command`: listed (no file it may not name), and for the
@@ -566,9 +587,17 @@ impl Gate for CommandGate {
     fn check(&self, command: &str, params: &Value) -> Result<(), Refusal> {
         let spec = self.allowed(command, params)?;
         let Some(schema) = &spec.schema else { return Ok(()) };
+        // An agent is told only the members it is offered, and the one form to write.
         if !spec.open_params
             && let Err(message) = kition_kit::schema::refuse_unknown(command, schema, params)
         {
+            let message = if self.role == Role::Agent {
+                let (withheld, form) = self.withheld(command);
+                let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
+                kition_kit::schema::refuse_unoffered(command, schema, params, &withheld, form.as_deref()).err().unwrap_or(message)
+            } else {
+                message
+            };
             return Err(Refusal::new(RefusalCode::InvalidParams, command, message));
         }
         let errors = kition_kit::schema::param_errors(schema, params.as_object().unwrap_or(&Map::new()));

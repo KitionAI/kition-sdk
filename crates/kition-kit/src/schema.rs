@@ -1004,23 +1004,104 @@ fn pointer_token(key: &str) -> String {
 /// is open (`KitCommand::open_params`), before the command runs; kits may call it too, at
 /// dispatch, and answer the same words. `check_params` leaves the top level open.
 pub fn refuse_unknown(command: &str, schema: &Value, params: &Value) -> Result<(), String> {
+    refuse_unoffered(command, schema, params, &[], None)
+}
+
+/// The commands and parameters (`<command>#<parameter>`) Kition closes to agents in every kit:
+/// the reads the agent tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
+/// `file.properties`, which also writes a document's title and metadata), the author and time of
+/// a comment, which the kit writes for its caller, and the undo scope of `edit.undo` and
+/// `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its agents with
+/// `false` in `agent.editorOnly`; Kition's tools still run them for the agent.
+pub const AGENT_CLOSED: &[&str] = &[
+    "file.inspect",
+    "file.render",
+    "file.export",
+    "comment.add#author",
+    "comment.add#created",
+    "comment.reply#author",
+    "comment.reply#created",
+    "comment.edit#author",
+    "edit.undo#scope",
+    "edit.redo#scope",
+];
+
+/// The `agent.editorOnly` key that words, for one command, the written form an agent is told when
+/// it gives a member the command does not offer it: `<command>#*`.
+#[must_use]
+pub fn form_key(command: &str) -> String {
+    format!("{command}#*")
+}
+
+/// The parameters of `command` an agent is not offered, by `kit.json`'s `agent.editorOnly`
+/// (`manifest_agent` is its `agent` object): its `<command>#<parameter>` keys and those of
+/// [`AGENT_CLOSED`] the kit does not open (`false`); and the written form the kit declares for the
+/// command (`<command>#*`, [`form_key`]), if any.
+#[must_use]
+pub fn agent_withheld(manifest_agent: &Value, command: &str) -> (Vec<String>, Option<String>) {
+    let declared = manifest_agent.get("editorOnly").and_then(Value::as_object);
+    let param = |key: &str| key.split_once('#').filter(|(owner, param)| *owner == command && *param != "*").map(|(_, param)| param.to_owned());
+    let mut withheld: Vec<String> =
+        declared.into_iter().flatten().filter(|(_, instead)| instead.is_string()).filter_map(|(key, _)| param(key)).collect();
+    for key in AGENT_CLOSED {
+        if let Some(param) = param(key)
+            && declared.and_then(|declared| declared.get(*key)).is_none()
+            && !withheld.contains(&param)
+        {
+            withheld.push(param);
+        }
+    }
+    let form = declared.and_then(|declared| declared.get(&form_key(command))).and_then(Value::as_str).map(str::to_owned);
+    (withheld, form)
+}
+
+/// [`refuse_unknown`] for a caller that is offered only some of the command's parameters (an
+/// agent: `withheld` are the ones kept for a person, `agent.editorOnly`): a key the schema does
+/// not name is refused naming only the offered parameters, the offered one it most resembles, and
+/// the one written form: `form` when the kit declares it (`agent.editorOnly` `<command>#*`), else
+/// the command with its offered parameters (`task.set {id, checked}`, `?` after an optional one).
+/// A withheld key the schema names is not refused here: Kition's tools refuse an agent's and run
+/// their own.
+pub fn refuse_unoffered(command: &str, schema: &Value, params: &Value, withheld: &[&str], form: Option<&str>) -> Result<(), String> {
     let (Some(names), Some(given)) = (schema.as_object(), params.as_object()) else { return Ok(()) };
     let Some(unknown) = given.keys().find(|key| !names.contains_key(*key)) else { return Ok(()) };
+    let offered: Vec<(&str, bool)> = names
+        .iter()
+        .filter(|(name, _)| !withheld.contains(&name.as_str()))
+        .map(|(name, node)| (name.as_str(), node.get("required") == Some(&Value::Bool(true))))
+        .collect();
+    Err(unoffered_member(command, unknown, &offered, form))
+}
+
+/// The refusal of the member `unknown`, which `command` does not take: the offered member it most
+/// resembles, the offered members (`(name, required)`, in order), and the one written form
+/// (`form`, else the command with its offered members). The words of [`refuse_unoffered`], for a
+/// host that has the members without a `ParameterSchemaSpec` (Kition's tools, from a JSON Schema).
+#[must_use]
+pub fn unoffered_member(command: &str, unknown: &str, offered: &[(&str, bool)], form: Option<&str>) -> String {
     let lower = unknown.to_ascii_lowercase();
     let limit = (unknown.len() / 3).max(2);
-    let closest = names
-        .keys()
-        .map(|name| (edit_distance(&lower, &name.to_ascii_lowercase()), name))
+    let closest = offered
+        .iter()
+        .map(|(name, _)| (edit_distance(&lower, &name.to_ascii_lowercase()), name))
         .filter(|(distance, _)| *distance <= limit)
         .min_by_key(|(distance, _)| *distance)
         .map(|(_, name)| format!("; did you mean `{name}`?"))
         .unwrap_or_default();
-    let taken = if names.is_empty() {
-        "it takes no parameters".to_owned()
-    } else {
-        format!("it takes {}", names.keys().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))
-    };
-    Err(format!("`{command}` has no parameter `{unknown}`{closest} ({taken})"))
+    if offered.is_empty() {
+        let form = form.map(|form| format!("; write it as {form}")).unwrap_or_default();
+        return format!("`{command}` has no parameter `{unknown}` (it takes no parameters){form}");
+    }
+    let taken = offered.iter().map(|(name, _)| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+    let form = form.map_or_else(
+        || {
+            let members: Vec<String> =
+                offered.iter().map(|(name, required)| if *required { (*name).to_owned() } else { format!("{name}?") }).collect();
+            format!("{command} {{{}}}", members.join(", "))
+        },
+        str::to_owned,
+    );
+    format!("`{command}` has no parameter `{unknown}`{closest} (it takes {taken}); write it as {form}")
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -1428,6 +1509,62 @@ mod tests {
         let error = refuse_unknown("edit.undo", &json!({}), &json!({ "zzUnknownParam": 1 })).unwrap_err();
         assert!(error.contains("`zzUnknownParam`") && error.contains("takes no parameters"), "{error}");
         assert!(!error.contains("did you mean"), "{error}");
+    }
+
+    /// An agent's unknown member is refused naming only what an agent is offered (check 3 of the
+    /// agent-interface standard): a member kept for a person is neither listed nor suggested, and
+    /// the refusal ends with the one written form, the kit's (`<command>#*`) or the offered members.
+    #[test]
+    fn an_agents_unknown_member_names_only_the_offered_ones_and_the_one_form() {
+        let schema = json!({
+            "id": { "type": "string" },
+            "checked": { "type": "boolean", "required": true },
+            "line": { "type": "integer" },
+            "blockId": { "type": "string" },
+        });
+        let agent = json!({ "editorOnly": { "task.set#line": "id", "task.set#blockId": "id", "comment.add#*": "comment.add {anchor: {range: {start, end}}, body}" } });
+        let (mut withheld, form) = agent_withheld(&agent, "task.set");
+        withheld.sort();
+        assert_eq!((withheld, form), (vec!["blockId".to_owned(), "line".to_owned()], None));
+        let withheld = ["line", "blockId"];
+        let error = refuse_unoffered("task.set", &schema, &json!({ "id": "task:2", "done": true }), &withheld, None).unwrap_err();
+        // The members in the schema's order (sorted unless serde_json keeps the order).
+        let one_of = |error: &str, forms: [&str; 2]| forms.iter().any(|form| error == *form);
+        assert!(
+            one_of(
+                &error,
+                [
+                    "`task.set` has no parameter `done` (it takes `id`, `checked`); write it as task.set {id?, checked}",
+                    "`task.set` has no parameter `done` (it takes `checked`, `id`); write it as task.set {checked, id?}",
+                ]
+            ),
+            "{error}"
+        );
+        assert!(!error.contains("line") && !error.contains("blockId"), "a person's member is not suggested: {error}");
+        // Before, the person's `line` was the suggestion (`done` is two edits from it).
+        let before = refuse_unknown("task.set", &schema, &json!({ "done": true })).unwrap_err();
+        assert!(before.contains("did you mean `line`"), "{before}");
+        assert_eq!(refuse_unoffered("task.set", &schema, &json!({ "line": 3, "checked": true }), &withheld, None), Ok(()), "the tools refuse it");
+        // The kit's own form, and the comment members Kition closes in every kit.
+        let comment = json!({ "anchor": { "type": "json", "required": true }, "body": { "type": "string", "required": true }, "author": { "type": "string" }, "created": { "type": "string" } });
+        let (withheld, form) = agent_withheld(&agent, "comment.add");
+        assert_eq!(withheld, ["author", "created"]);
+        let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
+        let error = refuse_unoffered("comment.add", &comment, &json!({ "body": "b", "quote": "x" }), &withheld, form.as_deref()).unwrap_err();
+        assert_eq!(
+            error,
+            "`comment.add` has no parameter `quote` (it takes `anchor`, `body`); write it as comment.add {anchor: {range: {start, end}}, body}"
+        );
+        let error = refuse_unoffered("comment.add", &comment, &json!({ "autor": "x" }), &withheld, None).unwrap_err();
+        assert!(!error.contains("did you mean") && error.ends_with("write it as comment.add {anchor, body}"), "{error}");
+        assert_eq!(
+            unoffered_member("edit.undo", "steps", &[], None),
+            "`edit.undo` has no parameter `steps` (it takes no parameters)",
+            "nothing to write: no form"
+        );
+        // A kit that opens a closed member offers it again.
+        let opened = json!({ "editorOnly": { "comment.add#created": false } });
+        assert_eq!(agent_withheld(&opened, "comment.add").0, ["author"]);
     }
 
     #[test]

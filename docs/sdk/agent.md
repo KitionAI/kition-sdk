@@ -188,6 +188,15 @@ that gives it is refused: `edit.undo` without it). A kit's own entry for one of 
 refusal; `false` (`"file.render": false`) opens it for the
 kit's agents ([manifest K21](../platform/kits/manifest.md)).
 
+**A member a command does not take.** A step that gives one is refused (`invalid-params`) naming
+only the members an agent is offered (none of those above), the offered one it resembles, and the
+one written form: `` `task.set` has no parameter `done` (it takes `id`, `checked`); write it as
+task.set {id, checked} ``. The form is the command with its offered members (`?` after an
+optional one) unless the kit declares it in `agent.editorOnly` under `<command>#*`, for a member
+whose shape the list does not show: `"comment.add#*": "comment.add {anchor: {range: {start,
+end}}, body}"`. The kit's own gate (kition-headless) answers an agent in the same words, so a run
+with or without `basis` is told the same; a person is told every member.
+
 ### Instructions and kit resources
 
 The server's `initialize` instructions say what the installed kits edit and how the tools work.

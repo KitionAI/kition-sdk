@@ -128,7 +128,7 @@ pub struct KitAgent {
     /// The commands that are a person's, the editor's (`agent.editorOnly`): each with what an
     /// agent uses instead. Kition's tools never list them to an agent and refuse a run or batch
     /// step that names one, saying what to use; the kit and the tools' own reads still run them.
-    /// It holds [`AGENT_CLOSED`] too, unless the kit opens one (`false`).
+    /// It holds `kition_kit::schema::AGENT_CLOSED` too, unless the kit opens one (`false`).
     pub editor_only: &'static [(&'static str, &'static str)],
 }
 
@@ -146,28 +146,14 @@ pub struct KitExport {
     pub params: &'static str,
 }
 
-/// The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit:
-/// the reads the tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
-/// `file.properties`, which also writes a document's title and metadata), and the
-/// author and time of a comment, which the kit writes for its caller (an agent's comment is
-/// written as its caller, when it is written), and the undo scope of `edit.undo` and `edit.redo`,
-/// which Kition's tools set to the agent's own (an agent's undo takes back its own steps). They
-/// are in every kit's [`KitAgent::editor_only`], worded by [`closed_by_default`] unless the kit
-/// words one itself; a kit whose agents need one declares it `false` in `agent.editorOnly`. Kition's tools still run the commands for the agent.
-pub const AGENT_CLOSED: &[&str] = &[
-    "file.inspect",
-    "file.render",
-    "file.export",
-    "comment.add#author",
-    "comment.add#created",
-    "comment.reply#author",
-    "comment.reply#created",
-    "comment.edit#author",
-    "edit.undo#scope",
-    "edit.redo#scope",
-];
+// The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit
+// (the reads the tools already do, a comment's author and time, the undo scope), shared with the
+// kits' own gate: they are in every kit's `KitAgent::editor_only`, worded by `closed_by_default`
+// unless the kit words one itself; a kit whose agents need one declares it `false` in
+// `agent.editorOnly`. Kition's tools still run the commands for the agent.
+use kition_kit::schema::AGENT_CLOSED;
 
-/// What an agent uses instead of `command` of [`AGENT_CLOSED`], in a kit with the tool prefix
+/// What an agent uses instead of `command` of `AGENT_CLOSED`, in a kit with the tool prefix
 /// `prefix` that does (`exports`) or does not declare `agent.export`.
 fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
     match command {
