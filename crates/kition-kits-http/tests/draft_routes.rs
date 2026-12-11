@@ -34,6 +34,7 @@ static MOCK: KitDefinition = KitDefinition {
         drafts: true,
         object_model: true,
         batch: true,
+        create_size: true,
         noun: "mock document",
         formats: ".mocktext",
         reports: "its text",

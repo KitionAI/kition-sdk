@@ -429,9 +429,9 @@ describe('check-manifest export commands (platform K21)', () => {
   })
 
   it('takes false in agent.editorOnly only for a command or parameter Kition closes to agents by default', () => {
-    const opened = checkManifest(exporting([png()], { editorOnly: { 'file.render': false, 'file.inspect': 'example_inspect', 'comment.add#created': false } }))
+    const opened = checkManifest(exporting([png()], { editorOnly: { 'file.render': false, 'file.inspect': 'example_inspect', 'comment.add#created': false, 'edit.undo#scope': false } }))
     expect(opened.out).not.toContain('FAIL')
-    for (const editorOnly of [{ 'shape.insert': false }, { 'file.properties': false }, { 'comment.add#name': false }, { 'file.render': true }, { 'file.render': '' }]) {
+    for (const editorOnly of [{ 'shape.insert': false }, { 'file.properties': false }, { 'comment.add#name': false }, { 'edit.undo#steps': false }, { 'file.render': true }, { 'file.render': '' }]) {
       const refused = checkManifest(exporting([png()], { editorOnly }))
       expect(refused.code).not.toBe(0)
       expect(refused.out).toContain(`agent.editorOnly.${Object.keys(editorOnly)[0]}`)

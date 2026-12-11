@@ -2912,3 +2912,21 @@ features:
     paths: [crates/kition-kit/src/comments.rs, docs/platform/sets/common.md, tools/check-common.mjs]
     cases: [sdk.kit.comments/one-way]
     since: "2026-12-11"
+
+  - id: sdk.agent.own-undo
+    title: An agent's undo undoes the agent's own steps; the undo scope of `edit.undo` and `edit.redo` is set by Kition's tools and closed to agents in every kit
+    dimension: [ai, collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, crates/kition-kits/tests/live_editor.rs, crates/kition-kits/tests/fixtures/live-runs.json, schemas/kit.schema.json]
+    cases: [sdk.agent.own-undo/closed-scope]
+    since: "2026-12-11"
+
+  - id: sdk.agent.create-size
+    title: "A kit whose new documents have no size says so (`agent.createSize` false), and its create tool neither lists nor takes `size`"
+    dimension: [ai]
+    priority: P2
+    status: has
+    paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json]
+    cases: [sdk.agent.create-size/declared]
+    since: "2026-12-11"

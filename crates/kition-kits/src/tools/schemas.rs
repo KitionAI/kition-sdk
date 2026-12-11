@@ -32,6 +32,7 @@ static GENERIC: KitDefinition = KitDefinition {
         drafts: true,
         object_model: true,
         batch: true,
+        create_size: true,
         noun: "document",
         formats: "<formats>",
         reports: "the document",

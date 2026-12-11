@@ -710,7 +710,9 @@ describe('useKitSession', () => {
    */
   describe('a failed ai/run (live-runs.json)', () => {
     type Script = { fails: number; unchanged: string[]; personEditsBefore: number[]; origins: boolean; undoChanges: boolean }
-    type LiveRun = { name: string; steps: Array<{ command: string; params?: Record<string, unknown> }>; script: Script; calls: string[]; editor: { message: string; data: unknown } }
+    type Step = { command: string; params?: Record<string, unknown> }
+    // `steps` are the agent's call; `editorSteps`, where given, are what the server hands the editor.
+    type LiveRun = { name: string; steps: Step[]; editorSteps?: Step[]; script: Script; calls: string[]; editor: { message: string; data: unknown } }
     const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'crates', 'kition-kits', 'tests', 'fixtures', 'live-runs.json'), 'utf8')) as { runs: LiveRun[] }
 
     /**
@@ -750,7 +752,7 @@ describe('useKitSession', () => {
     for (const run of fixture.runs) {
       it(`${run.name}: answers the run the server expects`, async () => {
         const { hostPeer, calls, session } = await scripted(run)
-        const failure = await act(async () => hostPeer.request('ai/run', { steps: run.steps, save: true }).catch((error: unknown) => error))
+        const failure = await act(async () => hostPeer.request('ai/run', { steps: run.editorSteps ?? run.steps, save: true }).catch((error: unknown) => error))
         expect(failure).toBeInstanceOf(KitRpcError)
         expect((failure as KitRpcError).message).toBe(run.editor.message)
         expect((failure as KitRpcError).data).toEqual(run.editor.data)

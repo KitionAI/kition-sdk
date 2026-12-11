@@ -1,0 +1,21 @@
+format: 1
+id: sdk.agent.create-size/declared
+feature: sdk.agent.create-size
+intent: >-
+  A kit whose new documents have no size of their own declares `agent.createSize: false`; its
+  `<prefix>_create` then lists no `size` and refuses one, so a size an agent gives is never taken
+  as the default size; every other kit's create tool takes `size`.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kits/src/tools.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_kit_whose_new_documents_have_no_size_is_offered_and_takes_none }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 120

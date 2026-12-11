@@ -162,7 +162,7 @@ Each kit whose executable is set adds its tools (prefix = the kit, such as `note
 | `<prefix>_query`, `<prefix>_batch` | read and edit objects through the object model |
 | `<prefix>_draft_ready`, `<prefix>_draft_reopen` | drafts a person reviews |
 | `<prefix>_check` | what the kit finds wrong with the file: `{ diagnostics: [{ code, severity, target, message, fix? }] }` |
-| `<prefix>_create` | a new file at `path` (`size` optional) |
+| `<prefix>_create` | a new file at `path` (`size` optional; not offered by a kit whose new documents have no size, `agent.createSize: false`) |
 | `<prefix>_export` | the file written in another format the kit exports, as a new file `to` (`format`, `options` for the kit's export command) |
 
 Every tool names its file by `path` (workspace-relative); `<prefix>_query` follows objects with
@@ -181,8 +181,11 @@ already do are closed to agents in every kit without a declaration: `file.inspec
 (`<prefix>_export`). The tools still run them for the agent. `file.properties` stays open: it also
 writes a document's title and metadata. An agent's
 comment is written as its caller, when it is written: `author` and `created` of `comment.add` and
-`comment.reply`, and `author` of `comment.edit`, are closed to agents in every kit too. A kit's own
-entry for one of these words the refusal; `false` (`"file.render": false`) opens it for the
+`comment.reply`, and `author` of `comment.edit`, are closed to agents in every kit too. An
+agent's undo undoes the agent's own steps: Kition's tools run every `edit.undo` and `edit.redo` of
+an agent in the agent's undo scope, and `scope` of both is closed to agents in every kit (a step
+that gives it is refused: `edit.undo` without it). A kit's own entry for one of these words the
+refusal; `false` (`"file.render": false`) opens it for the
 kit's agents ([manifest K21](../platform/kits/manifest.md)).
 
 ### Instructions and kit resources
@@ -473,7 +476,7 @@ The agent's own writes never count against it. A `basis` the journal no longer c
 revision handed out before the latest change is always covered, however large that change), or an
 entry since that cannot be told object by object (a kit without an object model, a file changed
 while the document had unsaved edits), is refused with `unknown`: inspect again. An agent's undo
-(`edit.undo` in the agents' scope) is refused as `conflict` when the agents' last step is another
+(`edit.undo`, which the tools run in the agents' scope) is refused as `conflict` when the agents' last step is another
 agent's, so an agent never takes back another's edit.
 
 Each MCP connection is its own agent: the client's `clientInfo.name` and a suffix drawn for the
@@ -569,7 +572,7 @@ kition mcp: workspace /Users/me/notes: relaying to the Kition gateway (pid 32783
 Every message then goes to the gateway's `POST /api/v1/mcp/kits` with its token (read from its
 lockfile), and the answers come back on stdout. A call on a file open in an editor attached to
 the gateway runs in that editor, as a step in the editor's history (the agent's undo scope:
-`edit.undo {scope: "agent"}` takes it back there, the person's own undo leaves it),
+the agent's `edit.undo` takes it back there, the person's own undo leaves it),
 and answers `live: true`; a call on any other file runs in the gateway's headless kit. Claude
 Code, Codex, Cursor and DeepSeek Harness need nothing else: their `kition mcp` relays on its own.
 

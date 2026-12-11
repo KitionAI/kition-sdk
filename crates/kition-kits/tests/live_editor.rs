@@ -314,7 +314,9 @@ async fn atomic_a_failed_run_answers_what_the_editor_rolled_back_as_headless_doe
         let mut output = refused.clone();
         output.as_object_mut().map(|fields| fields.remove("error"));
         assert_eq!(output, expected["output"], "{name}");
-        assert_eq!(editor.got("run"), [json!({ "steps": run["steps"], "save": false })], "{name}: the steps went to the editor as given");
+        // The steps reach the editor as given, an undo in the agent's undo scope, which the SDK sets.
+        let sent = if run["editorSteps"].is_null() { &run["steps"] } else { &run["editorSteps"] };
+        assert_eq!(editor.got("run"), [json!({ "steps": sent, "save": false })], "{name}: the steps went to the editor as given");
         editor.close().await;
     }
 }

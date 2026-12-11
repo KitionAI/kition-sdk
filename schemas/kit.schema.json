@@ -576,6 +576,10 @@
           "type": "boolean",
           "description": "The kit offers <prefix>_batch to an agent beside <prefix>_query, and the host's instructions and tool descriptions name it (KHP A16, A35). Default false: an agent writes through the kit's commands (<prefix>_run). Only with objectModel."
         },
+        "createSize": {
+          "type": "boolean",
+          "description": "Kition platform (K21): <prefix>_create takes `size`, the new document's size in pixels. Default true; false for a kit whose new documents have no size of their own (a web page): the tool lists no `size` and refuses one."
+        },
         "layout": {
           "type": "boolean",
           "description": "A layout kit: its documents are laid out into pages, slides, or print areas (KHP A40). Default false."
@@ -639,10 +643,12 @@
             "comment.add#created": { "$ref": "#/$defs/agentClosedByDefault" },
             "comment.reply#author": { "$ref": "#/$defs/agentClosedByDefault" },
             "comment.reply#created": { "$ref": "#/$defs/agentClosedByDefault" },
-            "comment.edit#author": { "$ref": "#/$defs/agentClosedByDefault" }
+            "comment.edit#author": { "$ref": "#/$defs/agentClosedByDefault" },
+            "edit.undo#scope": { "$ref": "#/$defs/agentClosedByDefault" },
+            "edit.redo#scope": { "$ref": "#/$defs/agentClosedByDefault" }
           },
           "additionalProperties": { "type": "string", "minLength": 1 },
-          "description": "Kition platform (K21): the commands that are a person's (the editor's), each with what an agent uses instead, for example `{\"shape.insert\": \"drawing.insert {kind: \\\"shape\\\", frame}\"}`. `<prefix>_commands` never lists them to an agent, and a `<prefix>_run` step or `<prefix>_batch` command operation that names one is refused (`unknown-command`) with that text, in a headless session and in the open editor alike. The kit and Kition's own tools still run them (`file.inspect`, a render or export command). A key `<command>#<parameter>` keeps one parameter of a command for a person: it is not listed to an agent, and a step that gives it is refused with that text. `file.inspect`, `file.render` and `file.export` (the reads the tools do: `<prefix>_inspect`, with `preview: true`, `<prefix>_export`; `file.properties`, which also writes the metadata, stays open), and `author` and `created` of `comment.add` and `comment.reply` and `author` of `comment.edit` (a comment is written as its caller, when it is written) are closed to agents in every kit without an entry; an entry words the refusal instead, and `false` opens the command or parameter for the kit's agents."
+          "description": "Kition platform (K21): the commands that are a person's (the editor's), each with what an agent uses instead, for example `{\"shape.insert\": \"drawing.insert {kind: \\\"shape\\\", frame}\"}`. `<prefix>_commands` never lists them to an agent, and a `<prefix>_run` step or `<prefix>_batch` command operation that names one is refused (`unknown-command`) with that text, in a headless session and in the open editor alike. The kit and Kition's own tools still run them (`file.inspect`, a render or export command). A key `<command>#<parameter>` keeps one parameter of a command for a person: it is not listed to an agent, and a step that gives it is refused with that text. `file.inspect`, `file.render` and `file.export` (the reads the tools do: `<prefix>_inspect`, with `preview: true`, `<prefix>_export`; `file.properties`, which also writes the metadata, stays open), and `author` and `created` of `comment.add` and `comment.reply` and `author` of `comment.edit` (a comment is written as its caller, when it is written), and `scope` of `edit.undo` and `edit.redo` (Kition's tools run an agent's undo and redo in the agent's own undo scope) are closed to agents in every kit without an entry; an entry words the refusal instead, and `false` opens the command or parameter for the kit's agents."
         },
         "values": {
           "type": "object",

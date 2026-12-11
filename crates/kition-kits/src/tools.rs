@@ -379,6 +379,12 @@ fn create_schema(kit: &KitDefinition) -> Value {
         },
         "required": ["path"]
     });
+    // A kit whose new documents have no size of their own (`agent.createSize: false`) takes none.
+    if !kit.agent.create_size
+        && let Some(properties) = schema["properties"].as_object_mut()
+    {
+        properties.remove("size");
+    }
     if matches!(kit.id, "kit.photo" | "kit.<kit>") {
         schema["properties"]["source"] = photo_source_property();
     }
@@ -2838,7 +2844,9 @@ fn refuse_export_path(kits: &KitManager, kit: &KitDefinition, steps: &[Value]) -
 
 /// The agent's steps with every `edit.undo` and `edit.redo` in the agent's undo scope
 /// (`{"scope":"agent"}`, engine contract 2 E14a, KitModel 1.1 M12a), so an agent's undo or
-/// revert takes back only its own steps and never the person's. A scope the step names stays.
+/// revert takes back only its own steps and never the person's. An agent does not give `scope`
+/// (`edit.undo#scope` and `edit.redo#scope` are closed to agents by default, refused before the
+/// run); one reaches here only in a kit that opens it (`false`), and then it stays.
 fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
     steps
         .iter()
@@ -3634,6 +3642,15 @@ fn file_tool_hint(kit: &KitDefinition, query: &str) -> Option<String> {
     None
 }
 
+/// A `size` given to `<prefix>_create` of a kit whose new documents have none
+/// (`agent.createSize: false`): refused, never passed on as a size nothing reads back.
+fn refuse_create_size(kit: &KitDefinition, input: &Value) -> Result<(), KitToolError> {
+    if kit.agent.create_size || input.get("size").is_none_or(Value::is_null) {
+        return Ok(());
+    }
+    Err(KitToolError::invalid(format!("{}'s new documents have no size of their own: leave `size` out. Nothing was created.", kit.name)))
+}
+
 /// `<prefix>_create`: a new file through the kit (KHP A41); the result lists it (A30).
 async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
@@ -3646,6 +3663,7 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
         )));
     }
     let mut options = Map::new();
+    refuse_create_size(kit, input)?;
     if let Some(size) = input.get("size").and_then(Value::as_object) {
         options.extend(size.iter().filter(|(key, _)| *key == "width" || *key == "height").map(|(key, value)| (key.clone(), value.clone())));
     }
@@ -5427,6 +5445,8 @@ mod tests {
         assert!(!editor_run_preview(motion, &edit));
     }
 
+    /// An agent's undo and redo run in its own undo scope, which the SDK sets; an agent's step
+    /// that gives `scope` is refused before anything runs, naming the one form (P7, 2026-12-11).
     #[test]
     fn the_agents_undo_and_redo_steps_run_in_its_undo_scope() {
         crate::definitions::fixture_kits();
@@ -5436,11 +5456,54 @@ mod tests {
             json!({ "command": "edit.redo", "params": { "steps": 2 } }),
             json!({ "command": "edit.undo", "params": { "scope": "person" } }),
         ];
-        let scoped = in_agent_scope(&steps);
+        let scoped = in_agent_scope(&steps[..3]);
         assert_eq!(scoped[0], steps[0]);
         assert_eq!(scoped[1], json!({ "command": "edit.undo", "params": { "scope": "agent" } }));
         assert_eq!(scoped[2], json!({ "command": "edit.redo", "params": { "steps": 2, "scope": "agent" } }));
-        assert_eq!(scoped[3], steps[3]);
+        let manifest =
+            json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "agent": { "prefix": "x" } });
+        let plain = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        assert!(refuse_editor_only(plain, Action::Run, &json!({ "steps": steps[..3] })).is_ok());
+        let refused = refuse_editor_only(plain, Action::Run, &json!({ "steps": steps })).err().unwrap_or_else(|| panic!("a given scope is refused"));
+        assert_eq!((refused.code, refused.index), (ErrorCode::InvalidParams, Some(3)));
+        assert!(
+            refused.message.contains("`scope` of `edit.undo`")
+                && refused.message.contains("edit.undo without it: an agent's undo takes back its own steps"),
+            "{}",
+            refused.message
+        );
+        let redo = json!({ "steps": [{ "command": "edit.redo", "params": { "scope": "agent" } }] });
+        let refused = refuse_editor_only(plain, Action::Run, &redo).err().unwrap_or_else(|| panic!("a given redo scope is refused"));
+        assert!(refused.message.contains("edit.redo without it: an agent's redo brings back its own steps"), "{}", refused.message);
+        let batch = json!({ "ops": [{ "op": "command", "id": "edit.undo", "params": { "scope": "agent" } }] });
+        assert_eq!(refuse_editor_only(plain, Action::Batch, &batch).err().map(|error| error.index), Some(Some(0)));
+        // The listed schemas leave `scope` out.
+        let schema = json!({ "type": "object", "properties": { "steps": { "type": "integer" }, "scope": { "type": "string" } } });
+        let (listed, _) = with_shared_types(vec![json!({ "id": "edit.undo", "params": schema })], plain);
+        let shown: Vec<&String> = listed[0]["params"]["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
+        assert_eq!(shown, ["steps"], "{}", listed[0]);
+    }
+
+    /// `<prefix>_create` takes `size` unless the kit says its new documents have none
+    /// (`agent.createSize: false`): then the tool lists no `size` and refuses one.
+    #[test]
+    fn a_kit_whose_new_documents_have_no_size_is_offered_and_takes_none() {
+        let manifest = |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "creates": [{ "id": "x", "extension": "x", "baseName": "Untitled", "size": { "width": 640, "height": 480 } }], "agent": agent });
+        let sized = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(sized.agent.create_size);
+        assert!(create_schema(sized)["properties"].get("size").is_some());
+        let given = json!({ "path": "a.x", "size": { "width": 1920, "height": 1080 } });
+        assert!(refuse_create_size(sized, &given).is_ok());
+        let sizeless =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "createSize": false }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!sizeless.agent.create_size);
+        let schema = create_schema(sizeless);
+        assert!(schema["properties"].get("size").is_none() && schema["properties"].get("path").is_some(), "{schema}");
+        let refused = refuse_create_size(sizeless, &given).err().unwrap_or_else(|| panic!("a size is refused"));
+        assert_eq!(refused.code, ErrorCode::InvalidParams);
+        assert!(refused.message.contains("leave `size` out"), "{}", refused.message);
+        assert!(refuse_create_size(sizeless, &json!({ "path": "a.x" })).is_ok());
+        assert!(refuse_create_size(sizeless, &json!({ "path": "a.x", "size": null })).is_ok());
     }
 
     #[test]

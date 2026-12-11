@@ -1,0 +1,23 @@
+format: 1
+id: sdk.agent.own-undo/closed-scope
+feature: sdk.agent.own-undo
+intent: >-
+  An agent's undo undoes the agent's own steps: Kition's tools run every `edit.undo` and
+  `edit.redo` of an agent in the agent's undo scope, and `scope` of both is closed to agents in
+  every kit, so a step that gives it is refused with the one form (`edit.undo` without it) before
+  anything runs and the schemas an agent is shown leave it out; a kit's own wording wins.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kits/src/tools.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: the_agents_undo_and_redo_steps_run_in_its_undo_scope }
+  - cargo-test: { package: kition-kits, test: live_editor, filter: atomic_a_failed_run_answers_what_the_editor_rolled_back_as_headless_does }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 180

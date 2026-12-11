@@ -83,6 +83,10 @@ pub struct KitAgent {
     /// object model too. Default false: an agent writes through the kit's commands
     /// (`<prefix>_run`), which keep what a raw object-model write may lose.
     pub batch: bool,
+    /// `agent.createSize`: `<prefix>_create` takes `size`, the new document's size. Default true;
+    /// false for a kit whose new documents have no size of their own (a web page): the tool lists
+    /// no `size` and refuses one.
+    pub create_size: bool,
     /// What one file is, for example `layered image` (`agent.describe.noun`).
     pub noun: &'static str,
     /// The file types as people know them, for example `PSD, PSB, or .kphoto`
@@ -146,9 +150,10 @@ pub struct KitExport {
 /// the reads the tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
 /// `file.properties`, which also writes a document's title and metadata), and the
 /// author and time of a comment, which the kit writes for its caller (an agent's comment is
-/// written as its caller, when it is written). They are in every kit's [`KitAgent::editor_only`],
-/// worded by [`closed_by_default`] unless the kit words one itself; a kit whose agents need one
-/// declares it `false` in `agent.editorOnly`. Kition's tools still run the commands for the agent.
+/// written as its caller, when it is written), and the undo scope of `edit.undo` and `edit.redo`,
+/// which Kition's tools set to the agent's own (an agent's undo takes back its own steps). They
+/// are in every kit's [`KitAgent::editor_only`], worded by [`closed_by_default`] unless the kit
+/// words one itself; a kit whose agents need one declares it `false` in `agent.editorOnly`. Kition's tools still run the commands for the agent.
 pub const AGENT_CLOSED: &[&str] = &[
     "file.inspect",
     "file.render",
@@ -158,6 +163,8 @@ pub const AGENT_CLOSED: &[&str] = &[
     "comment.reply#author",
     "comment.reply#created",
     "comment.edit#author",
+    "edit.undo#scope",
+    "edit.redo#scope",
 ];
 
 /// What an agent uses instead of `command` of [`AGENT_CLOSED`], in a kit with the tool prefix
@@ -168,6 +175,8 @@ fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
         "file.export" if exports => format!("the {prefix}_export tool {{path, to}}"),
         "file.export" => format!("nothing: the kit exports no files for an agent; {prefix}_run saves the file"),
         "comment.edit#author" => "comment.edit without it: a comment is changed as you, and only by its author".to_owned(),
+        "edit.undo#scope" => "edit.undo without it: an agent's undo takes back its own steps".to_owned(),
+        "edit.redo#scope" => "edit.redo without it: an agent's redo brings back its own steps".to_owned(),
         _ => match command.split_once('#') {
             Some((owner, "author")) => format!("{owner} without it: a comment is written as you"),
             Some((owner, _)) => format!("{owner} without it: a comment is dated when it is written"),
@@ -460,6 +469,7 @@ impl KitDefinition {
                 object_model: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false),
                 batch: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false)
                     && agent.get("batch").and_then(Value::as_bool).unwrap_or(false),
+                create_size: agent.get("createSize").and_then(Value::as_bool).unwrap_or(true),
                 noun: leak(noun),
                 formats: leak(formats),
                 reports: leak(reports),

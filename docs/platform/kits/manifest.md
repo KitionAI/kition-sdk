@@ -298,11 +298,15 @@ Requirements:
   Three reads the tools already do are closed to agents in every kit without a
   declaration: `file.inspect` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
   (`<prefix>_export`, for a kit with `agent.export`). `file.properties` is not
-  among them: it also writes a document's title and metadata. So are a comment's author
-  and time: `comment.add#author`, `comment.add#created`, `comment.reply#author`,
-  `comment.reply#created` and `comment.edit#author`. The kit writes an agent's
-  comment as its caller (the agent's origin) at the kit's clock, as it does a
-  person's comment written without them, so a kit needs no change for it. A
+  among them: it also writes a document's title and metadata. A comment's author
+  and time are closed the same way: `comment.add#author`, `comment.add#created`,
+  `comment.reply#author`, `comment.reply#created` and `comment.edit#author`. The
+  kit writes an agent's comment as its caller (the agent's origin) at the kit's
+  clock, as it does a person's comment written without them, so a kit needs no
+  change for it. So is the undo scope, `edit.undo#scope` and `edit.redo#scope`:
+  an agent's undo undoes the agent's own steps, because Kition's tools run every
+  `edit.undo` and `edit.redo` of an agent in the agent's undo scope
+  (`{"scope": "agent"}`), and an agent's step that gives `scope` is refused. A
   kit's own entry for one of these words its refusal instead; `false`
   (`{"file.render": false}`) opens one for the kit's agents, for a kit whose
   agents need it, and is refused for any other command or parameter.
@@ -313,6 +317,10 @@ Requirements:
   through the kit's commands (`<prefix>_run`), which keep what a raw
   object-model write may lose (a text `set` through the model drops its
   formatting).
+
+  `agent.createSize: false` says the kit's new documents have no size of their
+  own (a web page): `<prefix>_create` lists no `size` and refuses one. Default
+  true: the tool takes `size`, the new document's size in pixels.
 
   The render command's contract, for `<prefix>_inspect` with `preview: true`
   and `<prefix>_run` with `preview: true` (after the steps). A preview is a
