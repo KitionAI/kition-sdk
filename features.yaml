@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-06"
+updated: "2026-12-11"
 gate_budget_s: 600
 features:
   - id: sdk.agent.close-completion
@@ -2885,3 +2885,12 @@ features:
     paths: [crates/kition-office-core/src/stored/chart.rs, crates/kition-office-core/src/stored/chart_tests.rs, docs/platform/sets/drawing.md, docs/platform/office-types.md]
     cases: [sdk.office.stored-chart/format]
     since: "2026-12-05"
+
+  - id: sdk.agent.closed-reads
+    title: The reads the agent tools already do are closed to agents in every kit, each refusal naming the tool
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
+    cases: [sdk.agent.closed-reads/defaults]
+    since: "2026-12-11"

@@ -5163,6 +5163,44 @@ mod tests {
         assert!(KitDefinition::from_manifest(&json!({ "id": "kit.x", "name": "X", "formats": [], "agent": bad["agent"] })).is_err());
     }
 
+    /// The reads the tools do (`file.inspect`, `file.properties`, `file.render`, `file.export`) are
+    /// closed to agents in every kit, each refusal naming the tool that does it; a kit's own wording
+    /// wins, and `false` opens one for the kit's agents. `false` opens nothing else.
+    #[test]
+    fn the_reads_the_tools_do_are_closed_to_agents_by_default() {
+        let manifest = |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "exports": [{ "extension": "pdf" }], "agent": agent });
+        let plain = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(plain, "file.inspect"), Some("the x_inspect tool"));
+        assert_eq!(editor_only(plain, "file.properties"), Some("the x_inspect tool"));
+        assert_eq!(editor_only(plain, "file.render"), Some("the x_inspect tool with {preview: true} (and `target` for the view it draws)"));
+        assert_eq!(editor_only(plain, "file.export"), Some("nothing: the kit exports no files for an agent; x_run saves the file"));
+        let steps = |command: &str| json!({ "steps": [{ "command": "text.append" }, { "command": command, "params": {} }] });
+        for command in ["file.inspect", "file.properties", "file.render", "file.export"] {
+            let refused = refuse_editor_only(plain, Action::Run, &steps(command)).err().unwrap_or_else(|| panic!("{command} refused"));
+            assert_eq!((refused.code, refused.index), (ErrorCode::UnknownCommand, Some(1)), "{command}");
+            assert!(refused.message.contains("x_inspect") || refused.message.contains("x_run"), "{}", refused.message);
+        }
+        let (listed, _) = with_shared_types(vec![json!({ "id": "file.inspect", "params": {} }), json!({ "id": "text.append", "params": {} })], plain);
+        assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("text.append")]);
+        // A kit that exports for agents is pointed at its export tool.
+        let exporting = manifest(json!({ "prefix": "x", "export": { "command": "file.export", "data": "data" } }));
+        let exporting = KitDefinition::from_manifest(&exporting).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(exporting, "file.export"), Some("the x_export tool {path, to}"));
+        // The kit's wording wins; `false` opens a command for its agents.
+        let declared =
+            manifest(json!({ "prefix": "x", "editorOnly": { "file.inspect": "x_inspect {path}", "file.properties": false, "file.render": false } }));
+        let declared = KitDefinition::from_manifest(&declared).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(declared, "file.inspect"), Some("x_inspect {path}"));
+        assert_eq!(declared.agent.editor_only.iter().filter(|(command, _)| *command == "file.inspect").count(), 1);
+        assert_eq!((editor_only(declared, "file.properties"), editor_only(declared, "file.render")), (None, None));
+        assert!(refuse_editor_only(declared, Action::Run, &steps("file.properties")).is_ok());
+        assert!(editor_only(declared, "file.export").is_some());
+        // `false` is only for a command Kition closes by default.
+        let error =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "editorOnly": { "shape.insert": false } }))).err().unwrap_or_default();
+        assert!(error.contains("`agent.editorOnly.shape.insert` is `false`") && error.contains("`file.inspect`"), "{error}");
+    }
+
     /// A kit's manifest says which forms of a shared value its commands take (`agent.values`): a
     /// kit that takes the text object only lists `text?: office.TextBody`, and its colours in the
     /// variants it names.

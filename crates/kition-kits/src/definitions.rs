@@ -124,6 +124,7 @@ pub struct KitAgent {
     /// The commands that are a person's, the editor's (`agent.editorOnly`): each with what an
     /// agent uses instead. Kition's tools never list them to an agent and refuse a run or batch
     /// step that names one, saying what to use; the kit and the tools' own reads still run them.
+    /// It holds [`AGENT_CLOSED`] too, unless the kit opens one (`false`).
     pub editor_only: &'static [(&'static str, &'static str)],
 }
 
@@ -139,6 +140,24 @@ pub struct KitExport {
     /// Parameters every export passes, a JSON object, so the open editor and the headless kit
     /// export the same thing (KHP A26) whatever the person has selected.
     pub params: &'static str,
+}
+
+/// The commands Kition closes to agents for every kit: reads the tools already do
+/// (`<prefix>_inspect`, its preview, `<prefix>_export`). They are in every kit's
+/// [`KitAgent::editor_only`], worded by [`closed_by_default`] unless the kit words one itself;
+/// a kit whose agents run one declares it `false` in `agent.editorOnly`. Kition's tools still run
+/// them for the agent.
+pub const AGENT_CLOSED: &[&str] = &["file.inspect", "file.properties", "file.render", "file.export"];
+
+/// What an agent uses instead of `command` of [`AGENT_CLOSED`], in a kit with the tool prefix
+/// `prefix` that does (`exports`) or does not declare `agent.export`.
+fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
+    match command {
+        "file.render" => format!("the {prefix}_inspect tool with {{preview: true}} (and `target` for the view it draws)"),
+        "file.export" if exports => format!("the {prefix}_export tool {{path, to}}"),
+        "file.export" => format!("nothing: the kit exports no files for an agent; {prefix}_run saves the file"),
+        _ => format!("the {prefix}_inspect tool"),
+    }
 }
 
 fn leak(text: String) -> &'static str {
@@ -362,22 +381,43 @@ impl KitDefinition {
             }
             Some(_) => return Err(format!("{id}: `agent.values` maps a shared value type to the variants the kit takes of it")),
         };
-        let editor_only = match agent.get("editorOnly") {
+        let mut editor_only = match agent.get("editorOnly") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Object(commands)) => {
                 let mut out = Vec::new();
                 for (command, instead) in commands {
+                    // `false`: a command Kition closes to agents by default ([`AGENT_CLOSED`]) that
+                    // this kit's agents run.
+                    if *instead == Value::Bool(false) {
+                        if !AGENT_CLOSED.contains(&command.as_str()) {
+                            return Err(format!(
+                                "{id}: `agent.editorOnly.{command}` is `false`, which only opens a command Kition closes to agents by default ({})",
+                                AGENT_CLOSED.iter().map(|closed| format!("`{closed}`")).collect::<Vec<_>>().join(", ")
+                            ));
+                        }
+                        out.push((leak(command.clone()), None));
+                        continue;
+                    }
                     let Some(instead) = instead.as_str().filter(|instead| !instead.trim().is_empty() && !command.is_empty()) else {
                         return Err(format!(
                             "{id}: `agent.editorOnly.{command}` says what an agent uses instead (`\"drawing.insert {{kind: \\\"shape\\\", frame}}\"`)"
                         ));
                     };
-                    out.push((leak(command.clone()), leak(instead.to_owned())));
+                    out.push((leak(command.clone()), Some(leak(instead.to_owned()))));
                 }
                 out
             }
             Some(_) => return Err(format!("{id}: `agent.editorOnly` maps each command that is a person's to what an agent uses instead")),
         };
+        // The reads the tools do are closed to agents for every kit, unless the kit words it itself
+        // or opens it (`false`).
+        for command in AGENT_CLOSED {
+            if !editor_only.iter().any(|(declared, _)| declared == command) {
+                editor_only.push((*command, Some(leak(closed_by_default(command, &prefix, export.is_some())))));
+            }
+        }
+        let editor_only: Vec<(&'static str, &'static str)> =
+            editor_only.into_iter().filter_map(|(command, instead)| Some((command, instead?))).collect();
         let definition = Self {
             id: leak(id),
             name: leak(name),

@@ -120,6 +120,14 @@ if (agentReady) {
     warn('agent/guide.md', `not beside kit.json; the package of an agent-ready-complete kit must contain its guide ${KHP('K17')}`)
   }
 }
+// agent.editorOnly (platform K21): what an agent uses instead of each command, or `false` for one of
+// the reads Kition closes to agents in every kit, which opens it for the kit's agents.
+const closedByDefault = Object.keys(schema.properties.agent.properties.editorOnly.properties)
+for (const [command, instead] of Object.entries(manifest.agent?.editorOnly ?? {})) {
+  if (closedByDefault.includes(command) && instead !== false && (typeof instead !== 'string' || instead === '')) {
+    fail(`agent.editorOnly.${command}`, `says what an agent uses instead, or is false to open it for the kit's agents ${PLATFORM('K21')}`)
+  }
+}
 // agent.links (K21, every tier; the schema refuses a value that is not a boolean): a kit whose
 // documents link or embed other files says true and ships conformance/links-outside.<ext> beside
 // kit.json, named as khp check names it (the first extension of the format the kit edits), which

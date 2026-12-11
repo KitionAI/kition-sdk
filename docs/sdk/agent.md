@@ -171,6 +171,17 @@ Every tool names its file by `path` (workspace-relative); `<prefix>_query` follo
 (`not-found`, `read-only`, `unknown-command`, …) and `error.index` for the failing step. Objects are also `kit://`
 resources. Tell the model to call `<prefix>_check` after editing and to fix what it reports.
 
+**What an agent does not run.** A kit keeps commands for a person in its `kit.json`'s
+`agent.editorOnly`, each with what an agent uses instead (a key `<command>#<parameter>` keeps
+one parameter): `<prefix>_commands` does not list them, and a `<prefix>_run` step or a
+`<prefix>_batch` command operation that names one is refused (`unknown-command`, or
+`invalid-params` for a parameter) with that text before anything runs. Four reads the tools
+already do are closed to agents in every kit without a declaration: `file.inspect` and
+`file.properties` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview:
+true`) and `file.export` (`<prefix>_export`). The tools still run them for the agent. A kit's own
+entry for one of them words the refusal; `false` (`"file.properties": false`) opens it for the
+kit's agents ([manifest K21](../platform/kits/manifest.md)).
+
 ### Instructions and kit resources
 
 The server's `initialize` instructions say what the installed kits edit and how the tools work.

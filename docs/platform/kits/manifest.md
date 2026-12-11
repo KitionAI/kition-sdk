@@ -290,6 +290,20 @@ Requirements:
   with an `id`/`ids` parameter then takes its objects there, and `on` naming
   whole objects for it is `invalid-params`.
 
+  `agent.editorOnly` maps each command that is a person's (the editor's) to
+  what an agent uses instead (`{"shape.insert": "drawing.insert {kind:
+  \"shape\", frame}"}`); a key `<command>#<parameter>` keeps one parameter for
+  a person. Kition's tools never list them to an agent and refuse a step that
+  names one with that text; the kit and the tools themselves still run them.
+  Four reads the tools already do are closed to agents in every kit without a
+  declaration: `file.inspect` and `file.properties` (use `<prefix>_inspect`),
+  `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
+  (`<prefix>_export`, for a kit with `agent.export`). A kit's own entry for one
+  of them words its refusal instead; `false` (`{"file.properties": false}`)
+  opens one for the kit's agents, for a kit whose agents need it (a command
+  that also writes the document's metadata), and is refused for any other
+  command.
+
   `agent.batch: true` offers `<prefix>_batch` beside `<prefix>_query` to an
   agent (with `agent.objectModel`), and only then do the host's instructions
   and the query tool's description name it. Default false: an agent writes

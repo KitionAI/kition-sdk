@@ -428,6 +428,16 @@ describe('check-manifest export commands (platform K21)', () => {
     expect(result.out).toContain('WARN exports: name 2 commands (file.exportHtml, file.exportPdf), but agent.export runs one command for every format: give them one command that switches on format (platform K21)')
   })
 
+  it('takes false in agent.editorOnly only for a read Kition closes to agents by default', () => {
+    const opened = checkManifest(exporting([png()], { editorOnly: { 'file.properties': false, 'file.inspect': 'example_inspect' } }))
+    expect(opened.out).not.toContain('FAIL')
+    for (const editorOnly of [{ 'shape.insert': false }, { 'file.render': true }, { 'file.render': '' }]) {
+      const refused = checkManifest(exporting([png()], { editorOnly }))
+      expect(refused.code).not.toBe(0)
+      expect(refused.out).toContain(`agent.editorOnly.${Object.keys(editorOnly)[0]}`)
+    }
+  })
+
   it('warns when an export command is not one the agent may run', () => {
     // A command kept for a person (agent.editorOnly) is still the export's: Kition's tools run it
     // themselves. The patterns agent.include and agent.exclude are gone: a manifest with one fails.

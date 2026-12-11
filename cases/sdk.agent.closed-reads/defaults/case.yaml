@@ -1,0 +1,23 @@
+format: 1
+id: sdk.agent.closed-reads/defaults
+feature: sdk.agent.closed-reads
+intent: >-
+  `file.inspect`, `file.properties`, `file.render` and `file.export` are closed to agents in every
+  kit without a declaration: not listed, and a run step naming one is refused saying the tool that
+  does it (`<prefix>_inspect`, with `preview: true`, `<prefix>_export`). A kit's own
+  `agent.editorOnly` entry words the refusal instead, `false` opens one for its agents, and `false`
+  on any other command is a manifest error.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kits/src/tools.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: the_reads_the_tools_do_are_closed_to_agents_by_default }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 120
