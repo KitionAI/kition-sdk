@@ -215,7 +215,11 @@ Custom native adapters implement `context.plan`; editor adapters forward
 `ai/premise` with `name:"plan"`. A `begin` request supplies `steps` (command,
 params and optional context), optional raw `ops`, and the zero-based `step` to
 read next. It returns an opaque `token`, `beforeState`, current `state`,
-cumulative `changes` and batch `refs`. An `advance` request carries the token
+cumulative `changes`, batch `refs`, and `result`, the answer of the last step it
+ran (`null` when it ran none): a step named with `as` stands for the object that
+answer names (`{id}`, or the one id of `ids`), as in the run itself, and only
+without one for the single top-level object `changes` lists as created, so a
+name binds to an object the kit projects from its stored content as well. An `advance` request carries the token
 and only the newly added prefix operations; it must preserve earlier reference
 bindings and allocated IDs. A `read` request carries the token, `method` and
 `params`, and reads that copy with its current step, state and changes. An `end`

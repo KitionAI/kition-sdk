@@ -257,3 +257,21 @@ async fn projected_guard_address_change_and_writer_matrix() {
     }
     assert_eq!(cells, 30);
 }
+
+/// A step's `as` name binds under `basis` to the object its step answered, as it does in the run:
+/// a projected section, which the replica's changes never list as created (only the stored text
+/// changed). Before, the premise plan bound names only to created replica objects, so a run with
+/// `basis` refused `$made` as naming none (`unknown`) and the same run without `basis` worked.
+#[tokio::test]
+async fn a_named_projected_object_binds_under_basis_as_without_it() {
+    let f = Fixture::new();
+    let steps = json!([
+        { "command": "section.create", "params": { "title": "Made" }, "as": "made" },
+        { "command": "section.set", "params": { "id": "$made", "title": "Renamed" } }
+    ]);
+    let basis = f.call("me", "query", json!({})).await.unwrap()["revision"].clone();
+    f.call("me", "run", json!({ "basis": basis, "steps": steps })).await.unwrap_or_else(|error| panic!("{error}"));
+    let text = std::fs::read_to_string(f.file()).unwrap();
+    assert!(text.contains("=Renamed") && !text.contains("=Made"), "{text}");
+    f.kits.shutdown().await;
+}

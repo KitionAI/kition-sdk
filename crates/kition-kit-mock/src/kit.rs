@@ -2309,6 +2309,8 @@ impl Kit {
                         refs.extend(answer["refs"].as_object().into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())));
                     }
                     let first_step = params["ops"].as_array().map_or(0, Vec::len);
+                    // The last step's answer, which a step named with `as` stands for.
+                    let mut answered = Value::Null;
                     for (at, step) in steps.iter().enumerate() {
                         if let Some(context) = step.get("context") {
                             let mut context = context.as_object().cloned().unwrap_or_default();
@@ -2328,12 +2330,13 @@ impl Kit {
                         if answer["result"]["closed"] == true {
                             return Ok(json!({"closed":true}));
                         }
+                        answered = answer["result"].clone();
                     }
                     self.with_document(&token, |scratch| {
                         let replica = scratch.model()?;
                         let changes =
                             replica.changes_since(&before).map_err(|error| RpcError::internal(error.to_string()))?.to_recorded_json(replica.schema());
-                        Ok(json!({"token":token,"changes":changes,"beforeState":before_state,"step":params["step"],"refs":refs}))
+                        Ok(json!({"token":token,"changes":changes,"beforeState":before_state,"step":params["step"],"refs":refs,"result":answered}))
                     })
                 })();
                 match result {

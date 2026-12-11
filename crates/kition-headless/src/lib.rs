@@ -1535,6 +1535,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     plan.refs.extend(answer["refs"].as_object().into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())));
                 }
                 let first_step = ops.map_or(0, Vec::len);
+                // The last step's answer: a step named with `as` stands for the object it answers
+                // (`{id}`), as in the run itself, also when the object is one the kit projects and
+                // the replica's changes list no creation of it.
+                let mut answered = Value::Null;
                 for (at, step) in steps.iter().enumerate() {
                     let command = step["command"].as_str().ok_or_else(|| RpcError::invalid_params("step command required"))?;
                     let given = step.get("params").cloned().unwrap_or(json!({}));
@@ -1553,6 +1557,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     if result["closed"] == true {
                         return Ok(json!({"closed":true}));
                     }
+                    answered = result;
                 }
                 let replica = read(&mut plan.doc, &mut plan.exchange).map_err(|error| model_error(&error))?;
                 // The receipt from the replica's log; when the log does not reach `before` (a step
@@ -1582,8 +1587,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                 }
                 .to_recorded_json(replica.schema());
                 plan.step = params.get("step").and_then(Value::as_u64).unwrap_or(plan.operations as u64) as usize;
-                let answer =
-                    json!({"token":token,"state":plan.doc.editor_state(),"beforeState":plan.before_state,"changes":plan.changes,"refs":plan.refs});
+                let answer = json!({"token":token,"state":plan.doc.editor_state(),"beforeState":plan.before_state,"changes":plan.changes,"refs":plan.refs,"result":answered});
                 self.plans.insert(token, plan);
                 Ok(answer)
             }

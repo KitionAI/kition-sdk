@@ -2956,8 +2956,11 @@ pub(crate) async fn conflicts(
     Ok(found.into_values().collect())
 }
 
-/// A run's step names (`as`) in a premise plan: each bound to the one top-level object its step
-/// created in the plan (what the plan's `changes` list as created after it and not before).
+/// A run's step names (`as`) in a premise plan: each bound, as the run binds it
+/// (`context::Bound`), to the object its step answered (`{id}`, or the one id of `ids`), else to
+/// the one top-level object its step created in the plan (what the plan's `changes` list as
+/// created after it and not before). The answer comes first: an object the kit projects from its
+/// stored content (a note's table) is in no replica's list of created objects.
 #[derive(Default)]
 struct NamedInPlan {
     names: HashMap<String, Option<Value>>,
@@ -2965,8 +2968,14 @@ struct NamedInPlan {
 }
 
 impl NamedInPlan {
-    /// Reads the plan after a step ran: what it created, and binds the step's `name`.
+    /// Reads the plan after a step ran: its answer (`result`) and what it created, and binds the
+    /// step's `name`.
     fn after(&mut self, plan: &Value, name: Option<String>) {
+        let id = |value: &Value| (value.is_string() || value.is_u64() || value.is_i64()).then(|| value.clone());
+        let answered = id(&plan["result"]["id"]).or_else(|| match plan["result"]["ids"].as_array().map(Vec::as_slice) {
+            Some([one]) => id(one),
+            _ => None,
+        });
         let created = plan["changes"]["created"].as_array().map(Vec::as_slice).unwrap_or_default();
         let ids: BTreeSet<String> = created.iter().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect();
         let new: Vec<String> = created
@@ -2977,10 +2986,10 @@ impl NamedInPlan {
             .map(str::to_owned)
             .collect();
         if let Some(name) = name {
-            let one = match new.as_slice() {
+            let one = answered.or_else(|| match new.as_slice() {
                 [one] => Some(json!(one)),
                 _ => None,
-            };
+            });
             self.names.insert(name, one);
         }
         self.created = ids;
