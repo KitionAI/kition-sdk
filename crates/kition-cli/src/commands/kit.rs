@@ -46,8 +46,8 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let (switches, valued): (&[&'static str], &[&'static str]) = match command {
         "list" | "info" => (&["--json"], &["--index"]),
-        "install" => (&["--all"], &["--index"]),
-        "upgrade" => (&[], &["--index"]),
+        "install" => (&["--all"], &["--index", "--progress"]),
+        "upgrade" => (&[], &["--index", "--progress"]),
         "remove" | "add" => (&[], &[]),
         "pack" => (&[], &["--out"]),
         other if other.starts_with('-') => {
@@ -64,6 +64,11 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(args) => args,
         Err(message) => return help::mistake(&path, message),
     };
+    match args.value("--progress") {
+        None => {}
+        Some("json") => super::progress::report_json(),
+        Some(_) => return help::mistake(&path, "--progress takes json: one JSON line per download on stderr"),
+    }
     let store = match store() {
         Ok(store) => store,
         Err(message) => return fail(message),

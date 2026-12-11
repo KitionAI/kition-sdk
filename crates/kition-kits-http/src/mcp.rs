@@ -16,7 +16,12 @@
 //!
 //! `Kition-Mcp-Options` carries the call options the client's own server would have had, as JSON:
 //! `{"draft": true}` (`--drafts`), `{"guard": "premise"|"epoch"|"off"}` (`--guard`),
-//! `{"requireBasis": true}` (`--require-basis`); without it, the defaults.
+//! `{"requireBasis": true}` (`--require-basis`); without it, the defaults. The host itself (not an
+//! agent) may add `"origin": "system"` and an `"originLabel"` (1 to 64 letters, digits, `-`, `_`
+//! or `.`; `host` when absent): its `<prefix>_run` steps are then the app's own changes, no step in
+//! any undo history, and the open editor says the app made them. Only a message that also shows the
+//! host's token in `Kition-Host-Token` may ask for it (the gateway takes that token from
+//! `KITION_GATEWAY_HOST_TOKEN` when it starts and writes it nowhere); any other gets `403`.
 //!
 //! Server-to-client notifications (`notifications/progress`, `notifications/tools/list_changed`)
 //! have no stream to go on and are dropped.
@@ -31,7 +36,7 @@ use http::{HeaderMap, StatusCode, header};
 use kition_http_guard::gate::RequireLaunchToken;
 use kition_http_guard::{ApiError, JsonBody};
 use kition_kits::mcp::Session;
-use kition_kits::tools::{CallOptions, Guard};
+use kition_kits::tools::{CallOptions, Guard, SystemOrigin};
 use serde_json::Value;
 
 use crate::KitsState;
@@ -40,6 +45,8 @@ use crate::KitsState;
 pub const CONNECTION_HEADER: &str = "kition-mcp-connection";
 /// The header that carries a client's call options.
 pub const OPTIONS_HEADER: &str = "kition-mcp-options";
+/// The header in which the host shows its own token, for a system write.
+pub const HOST_TOKEN_HEADER: &str = "kition-host-token";
 /// The most connections remembered; the one used longest ago goes first.
 const MOST_CONNECTIONS: usize = 512;
 
@@ -95,7 +102,11 @@ fn connection_id(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
 /// The call options [`OPTIONS_HEADER`] carries.
 fn call_options(headers: &HeaderMap) -> Result<CallOptions, ApiError> {
     let Some(value) = headers.get(OPTIONS_HEADER) else { return Ok(CallOptions::default()) };
-    let refused = || bad("Kition-Mcp-Options is a JSON object with draft, guard (premise, epoch or off) and requireBasis");
+    let refused = || {
+        bad(
+            "Kition-Mcp-Options is a JSON object with draft, guard (premise, epoch or off), requireBasis, origin (system) and originLabel (1 to 64 letters, digits, -, _ or .)",
+        )
+    };
     let options: Value = value.to_str().ok().and_then(|text| serde_json::from_str(text).ok()).filter(Value::is_object).ok_or_else(refused)?;
     let flag = |name: &str| match options.get(name) {
         None => Ok(false),
@@ -107,10 +118,31 @@ fn call_options(headers: &HeaderMap) -> Result<CallOptions, ApiError> {
         Some(Value::String(mode)) => Guard::parse(mode).ok_or_else(refused)?,
         Some(_) => return Err(refused()),
     };
-    if options.as_object().is_some_and(|object| object.keys().any(|key| !matches!(key.as_str(), "draft" | "guard" | "requireBasis"))) {
+    let system = match (options.get("origin"), options.get("originLabel")) {
+        (None, None) => None,
+        (Some(Value::String(origin)), label) if origin == "system" => {
+            let label = match label {
+                None => SystemOrigin::DEFAULT_LABEL,
+                Some(Value::String(label)) => label,
+                Some(_) => return Err(refused()),
+            };
+            Some(SystemOrigin::new(label).ok_or_else(refused)?)
+        }
+        _ => return Err(refused()),
+    };
+    let known = |key: &str| matches!(key, "draft" | "guard" | "requireBasis" | "origin" | "originLabel");
+    if options.as_object().is_some_and(|object| object.keys().any(|key| !known(key))) {
         return Err(refused());
     }
-    Ok(CallOptions { draft: flag("draft")?, guard, require_basis: flag("requireBasis")? })
+    Ok(CallOptions { draft: flag("draft")?, guard, require_basis: flag("requireBasis")?, system })
+}
+
+/// Whether the message shows the host's token, which a system write needs.
+fn shows_host_token(headers: &HeaderMap, host: Option<&str>) -> bool {
+    match (host, headers.get(HOST_TOKEN_HEADER)) {
+        (Some(host), Some(shown)) => kition_http_guard::gate::constant_time_eq(shown.as_bytes(), host.as_bytes()),
+        _ => false,
+    }
 }
 
 /// `POST /mcp/kits`.
@@ -119,6 +151,14 @@ pub async fn handle(State(state): State<KitsState>, _caller: RequireLaunchToken,
         Ok(options) => options,
         Err(refused) => return refused.into_response(),
     };
+    if options.system.is_some() && !shows_host_token(&headers, state.host_token.as_deref()) {
+        let message = if state.host_token.is_some() {
+            "origin system is the host's own: show its token in Kition-Host-Token"
+        } else {
+            "origin system is the host's own, and this server was started without a host token (KITION_GATEWAY_HOST_TOKEN)"
+        };
+        return ApiError::new(403, 403, message).into_response();
+    }
     let session = match connection_id(&headers) {
         Ok(Some(id)) => state.mcp.session(id),
         Ok(None) => Arc::new(Session::single_message()),
@@ -153,10 +193,30 @@ mod tests {
         }
         assert_eq!(call_options(&headers(&[])).ok(), Some(CallOptions::default()));
         let options = call_options(&headers(&[(OPTIONS_HEADER, r#"{"draft":true,"guard":"epoch","requireBasis":true}"#)])).ok();
-        assert_eq!(options, Some(CallOptions { draft: true, guard: Guard::Epoch, require_basis: true }));
+        assert_eq!(options, Some(CallOptions { draft: true, guard: Guard::Epoch, require_basis: true, system: None }));
         for refused in ["[]", "{\"guard\":\"loose\"}", "{\"draft\":1}", "{\"other\":true}", "not json"] {
             assert!(call_options(&headers(&[(OPTIONS_HEADER, refused)])).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn reads_a_system_origin_and_its_label() {
+        let system = |text: &str| call_options(&headers(&[(OPTIONS_HEADER, text)])).ok().map(|options| options.system);
+        assert_eq!(system(r#"{"origin":"system","originLabel":"emailsync"}"#), Some(SystemOrigin::new("emailsync")));
+        assert_eq!(system(r#"{"origin":"system"}"#).flatten().map(|origin| origin.label().to_owned()), Some("host".to_owned()));
+        let long = format!(r#"{{"origin":"system","originLabel":"{}"}}"#, "x".repeat(65));
+        for refused in [r#"{"origin":"agent"}"#, r#"{"originLabel":"emailsync"}"#, r#"{"origin":"system","originLabel":"has space"}"#, &long] {
+            assert!(call_options(&headers(&[(OPTIONS_HEADER, refused)])).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_system_write_needs_the_hosts_token() {
+        let host = "host-secret-0123456789abcdef";
+        assert!(shows_host_token(&headers(&[(HOST_TOKEN_HEADER, host)]), Some(host)));
+        assert!(!shows_host_token(&headers(&[(HOST_TOKEN_HEADER, "host-secret-0123456789abcdeX")]), Some(host)));
+        assert!(!shows_host_token(&headers(&[]), Some(host)));
+        assert!(!shows_host_token(&headers(&[(HOST_TOKEN_HEADER, host)]), None), "no host token: nobody may");
     }
 
     #[test]

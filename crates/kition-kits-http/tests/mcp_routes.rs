@@ -238,3 +238,39 @@ async fn connections_have_their_own_requests_in_flight() {
     let e = tokio::time::timeout(Duration::from_secs(10), e).await.unwrap().unwrap();
     assert!(e.json.get("result").is_some(), "{}", e.json);
 }
+
+/// A system write (`origin: "system"`) is the host's own: only a message that shows the host's
+/// token gets through; the launch token, which every relaying `kition mcp` reads, does not do.
+#[tokio::test]
+async fn a_system_write_needs_the_hosts_token() {
+    const HOST_TOKEN: &str = "host-token-0123456789abcdef0123456789abcdef";
+    let kits = KitManager::new(None, Vec::new());
+    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    let system = |host: Option<&str>| {
+        let mut request = mcp_request(ping, None);
+        request.headers_mut().insert("kition-mcp-options", http::HeaderValue::from_static(r#"{"origin":"system","originLabel":"emailsync"}"#));
+        if let Some(host) = host {
+            request.headers_mut().insert("kition-host-token", http::HeaderValue::from_str(host).unwrap());
+        }
+        request
+    };
+    // A gateway started without a host token takes no system write.
+    let plain = app(&kits);
+    assert_eq!(send(&plain, system(Some(HOST_TOKEN))).await.status, StatusCode::FORBIDDEN);
+    // One started with it takes it from the host only.
+    let gate = kition_kits_http::gateway::gate(TOKEN).unwrap();
+    let identity = json!({ "protocol": kition_kits_http::gateway::PROTOCOL, "pid": 1, "workspace": "test" });
+    let hosted = kition_kits_http::gateway::app(
+        kits.clone(),
+        gate,
+        identity,
+        kition_kits_http::gateway::Activity::default(),
+        None,
+        None,
+        Some(HOST_TOKEN.to_owned()),
+    );
+    assert_eq!(send(&hosted, system(None)).await.status, StatusCode::FORBIDDEN, "the launch token alone");
+    assert_eq!(send(&hosted, system(Some("host-token-wrong"))).await.status, StatusCode::FORBIDDEN);
+    let answered = send(&hosted, system(Some(HOST_TOKEN))).await;
+    assert_eq!((answered.status, &answered.json["result"]), (StatusCode::OK, &json!({})));
+}

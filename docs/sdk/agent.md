@@ -486,11 +486,13 @@ server that does not tell connections apart (`mcp::handle_with`) is one agent, `
 suffix drawn per process.
 
 `--guard epoch` refuses any write with `basis` after anyone else's change; `--guard off` disables
-staleness refusals but still answers `others`; raw batch declaration and model validation
-still apply. `--require-basis` refuses `_run` and `_batch` without `basis`
+staleness refusals, the one after a change made outside included, but still answers `others` and
+`changedOutside`; raw batch declaration and model validation still apply. `--require-basis` refuses `_run` and `_batch` without `basis`
 (`invalid-params`). A call without `basis` still gets the notice of an outside change: after the file changed outside,
-the next read says so once (`changedOutside`) and the next `_run` or `_batch` is refused once;
-reads do not clear the refusal. On the mock kit a debug build's run took 5.8 ms without `basis`
+the next read says so once (`changedOutside`) and the next `_run` or `_batch` is refused once
+(`failed`, retryable, KHP A56; the error's output carries `changedOutside`, which tells this refusal
+from any other); reads do not clear the refusal. Both are kept per
+file, not per connection: the first caller to write after the change is the one refused. On the mock kit a debug build's run took 5.8 ms without `basis`
 and 7.0 ms with it (median of 20, another agent writing between runs); a `revision` is about 4
 characters, a typical `others` of one changed object about 175.
 
@@ -582,8 +584,13 @@ gateway plans a run's call context, follows the editor's replica (`version`, `ch
 for receipts and the revision chain, and guards premises (`premise`) as on the headless path.
 
 - Each relaying `kition mcp` is its own connection to the gateway (the `Kition-Mcp-Connection`
-  header): its request ids and cancellations are its own, and it is its own agent, named from the
-  client's `clientInfo.name`, the same one after the gateway restarts.
+  header, 16 to 128 letters, digits, `-` or `_`): its request ids and cancellations are its own,
+  and it is its own agent, named from the client's `clientInfo.name`, the same one after the
+  gateway restarts. Any other client of `POST /api/v1/mcp/kits` may name its connection the same
+  way ([cli.md](cli.md#the-gateway) lists the headers).
+- The host's own writes (a mail sync, an import) are not an agent's: with the host's token, a
+  message may ask for `origin: "system"`, and its runs are the app's changes, in no undo history
+  ([hosts.md](hosts.md#a-desktop-app-on-the-gateway)). A relaying `kition mcp` never can.
 - `--drafts`, `--guard` and `--require-basis` go with each message. The kits, the sandbox, the
   limits and the kit store are the gateway's: `--kit`, `--kits-dir` and the others apply only when
   `kition mcp` serves in its own process, as it says on stderr. A gateway with or without

@@ -1070,6 +1070,8 @@ features:
       - sdk.agent.headless-runs/changed-outside
       - sdk.agent.headless-runs/run-target
       - sdk.agent.headless-runs/photo-create-source
+      - sdk.agent.headless-runs/guard-off-outside
+      - sdk.agent.headless-runs/create-folders
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind

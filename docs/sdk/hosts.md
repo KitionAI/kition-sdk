@@ -113,3 +113,50 @@ storage: the [protocol](../platform/reference/kit-process-protocol.md), its
 [schema](../../schemas/kit-process-protocol.schema.json), and [files beyond the open document](../platform/sets/files.md)
 say everything it must do. The published kits are its test: the `regressions/issue-2` case in
 the SDK drives a kit that way, with nothing but a socket and JSON.
+
+## A desktop app on the gateway
+
+`kition serve` suits a host that edits files itself and shows no kit editor. A desktop app that
+shows kit editors and also writes (an agent's tools, its own mail sync or import) uses
+`kition gateway` instead: the gateway is the one process that holds the workspace's kits, so an
+editor open on a file sees every write to it at once. Use one or the other for a workspace,
+never both.
+
+1. Install the kits once: `kition kit install table note --progress json` (each download's
+   progress as JSON lines on stderr, to show in the app).
+2. Start one gateway per open workspace, with a host token of your own:
+
+   ```sh
+   KITION_GATEWAY_HOST_TOKEN=<32 to 256 random characters> \
+     kition gateway --workspace <folder> --stdin-lifetime
+   ```
+
+   Read the ready line on stdout and the launch token from the lockfile it names
+   ([cli.md](cli.md#the-gateway)). The gateway stops, saves and removes its lockfile when its
+   stdin closes, so it never outlives the app.
+3. Show the editor page ([gateway-page.md](gateway-page.md)) in the app's web view, through a
+   same-origin proxy that adds `Kition-Token` and drops `Origin`, `Cookie` and `Referer`.
+4. Write through `POST /api/v1/mcp/kits`, the same tools an agent has, on a connection of your
+   own (`Kition-Mcp-Connection`). For the app's own writes, mark them as the app's:
+
+   ```sh
+   curl -s "$URL/api/v1/mcp/kits" -H "Kition-Token: $TOKEN" -H "Kition-Host-Token: $HOST_TOKEN" \
+     -H 'Content-Type: application/json' -H 'Kition-Mcp-Connection: myapp-host-0123456789' \
+     -H 'Kition-Mcp-Options: {"origin":"system","originLabel":"emailsync"}' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"table_run","arguments":{"path":"contacts.ktable","steps":[{"command":"record.add","params":{"tableId":1,"values":{"name":"Ada Lovelace"}}}]}}}'
+   ```
+
+   Such a run is the app's change: the open editor says "Edited by the app (emailsync)", it is
+   no step in the person's or an agent's undo history, and a change made to the file outside
+   the app does not refuse it (the answer says so in `changedOutside`). It takes no draft, no
+   `edit.undo`/`edit.redo` step and no `table_batch`. Without the host token the gateway answers
+   `403`; an agent's `kition mcp`, which relays with the lockfile's token, never can.
+
+An agent's connection keeps the defaults: its writes are the agent's, in the agents' undo scope,
+and the first write after a change made outside is refused once (`failed`, with `changedOutside`
+in the error's output), so the agent reads
+again before it edits by ids it read earlier. A host connection that writes as an agent and wants
+no such refusal sends `{"guard":"off"}` in `Kition-Mcp-Options`.
+
+`<kit>_create` makes the missing folders of its path inside the workspace (`mail/x.ktable` with no
+`mail/` yet); a path through a link out of the workspace is still refused.

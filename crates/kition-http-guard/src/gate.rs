@@ -285,7 +285,8 @@ impl<S: Send + Sync> FromRequestParts<S> for RequireTokenOrSigned {
     }
 }
 
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+/// Whether two secrets are equal, in a time that does not depend on where they differ.
+pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;
     }

@@ -1,0 +1,25 @@
+format: 1
+id: sdk.agent.headless-runs/create-folders
+feature: sdk.agent.headless-runs
+intent: >-
+  `<prefix>_create` makes the missing folders of its path inside the workspace
+  (`mail/2026/inbox.ktable` with no `mail/` yet). A folder that is a file is refused as
+  `invalid-params`, a hidden folder is refused and nothing is made, and a path through a link out
+  of the workspace is refused as `not-allowed` with no folder made outside.
+layer: gate
+source:
+  kind: issue
+  from: crates/kition-kits/tests/headless_runs.rs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, build, -q, -p, kition-kit-mock]
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, headless_runs, create_]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 600

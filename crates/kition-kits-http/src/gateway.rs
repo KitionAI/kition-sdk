@@ -203,8 +203,12 @@ pub fn app(
     activity: Activity,
     editors: Option<Arc<dyn EditorStore>>,
     data: Option<std::path::PathBuf>,
+    host_token: Option<String>,
 ) -> Router {
     let mut state = KitsState::new(kits.clone());
+    if let Some(token) = host_token {
+        state = state.with_host_token(token);
+    }
     if let Some(store) = &editors {
         state = state.with_editors(store.clone());
     }

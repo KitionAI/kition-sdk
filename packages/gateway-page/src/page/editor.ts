@@ -209,7 +209,8 @@ export class EditorView {
         handlers: {
           ...host,
           changed: (state) => {
-            const by = (state as { by?: string }).by === 'agent' ? 'agent' : 'person'
+            const edited = (state as { by?: string }).by
+            const by = edited === 'agent' || edited === 'system' ? edited : 'person'
             this.dirty = state.dirty
             this.revision = state.revision
             this.bridge.changed(this.path, state.revision, by)

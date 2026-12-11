@@ -946,3 +946,33 @@ async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     assert_eq!(runs[0]["save"], false, "a preview is never saved");
     editor.close().await;
 }
+
+// ---- A host's system write ----
+
+#[tokio::test]
+async fn a_hosts_system_run_reaches_the_editor_as_the_app_it_names() {
+    let editor = Editor::open(
+        "lvsystem",
+        &[],
+        Box::new(|tool, _| match tool {
+            "run" => {
+                json!({"result":{"completed":[{"command":"text.append","changed":true,"result":null}],"saved":true,"document":{"summary":"one line"}}})
+            }
+            _ => json!({"result":{}}),
+        }),
+    );
+    let options = tools::CallOptions { system: tools::SystemOrigin::new("emailsync"), ..tools::CallOptions::default() };
+    let input = json!({ "path": editor.path, "steps": [{ "command": "text.append", "params": { "text": "x" } }] });
+    let tool = format!("{}_run", editor.kit.agent.prefix);
+    let answer = tools::call_with(&editor.kits, &tool, &input, options).await.and_then(Result::ok).unwrap_or_else(|| panic!("the run failed"));
+    assert_eq!(answer.output["live"], true, "{}", answer.output);
+    let sent = editor.got("run");
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((sent[0]["origin"].as_str(), sent[0]["originLabel"].as_str()), (Some("system"), Some("emailsync")), "{sent:?}");
+
+    // An agent's run carries no origin: the editor runs it as the agent.
+    editor.call("run", json!({ "steps": [{ "command": "text.append", "params": { "text": "y" } }] })).await.unwrap_or_else(|err| panic!("{err}"));
+    let sent = editor.got("run");
+    assert!(sent[1].get("origin").is_none(), "{sent:?}");
+    editor.close().await;
+}

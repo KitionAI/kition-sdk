@@ -1254,6 +1254,7 @@ describe('the status line says who made the last change', () => {
     expect(status.textContent).not.toContain('agent')
     expect(byTestId('k-agent-edited')).toBeNull()
     expect(byTestId('k-host-edited')?.getAttribute('title')).toBe('emailsync')
+    expect(byTestId('k-host-edited')?.textContent).toBe('Edited by the app (emailsync)')
     act(() => roots.pop()!.unmount())
     container.remove()
 

@@ -888,9 +888,14 @@ impl KitManager {
     /// A handle on the workspace file `path` for the kit (`read` and `write`, or `read`, `create`
     /// and `write` on a new file), as the workspace path the kit's grant session reaches.
     fn document_grant(&self, running: &RunningKit, path: &str, own: bool, existing: bool) -> Result<FileStat, KitError> {
-        let absolute = self.resolve_in(path, own)?;
+        let mut absolute = self.resolve_in(path, own)?;
         if existing && !absolute.is_file() {
             return Err(KitError::InvalidPath(format!("`{path}` does not exist")));
+        }
+        if !existing && let Some(parent) = absolute.parent().filter(|parent| !parent.exists()) {
+            // A new file (Save As) may start its folder.
+            self.make_folders(path, parent)?;
+            absolute = self.resolve_in(path, own)?;
         }
         let relative = self.relative(&absolute).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))?;
         running.files.document(&relative, false, own).map_err(|error| {
@@ -1057,9 +1062,15 @@ impl KitManager {
             .definitions()
             .find_map(|kit| kit.creates.iter().find(|(known, _)| *known == extension).map(|(_, format)| (kit, *format)))
             .ok_or_else(|| KitError::InvalidPath(format!("no kit creates .{extension} files")))?;
-        let wanted = self.resolve(path)?;
+        let mut wanted = self.resolve(path)?;
+        let mut made = None;
+        if let Some(parent) = wanted.parent().filter(|parent| !parent.exists()) {
+            // A new document may start its folder (`mail/x.ktable` with no `mail/` yet).
+            made = Some(self.make_missing_folders(path, parent)?);
+            wanted = self.resolve(path)?;
+        }
         if !wanted.parent().is_some_and(Path::is_dir) {
-            return Err(KitError::InvalidPath(format!("`{path}` is not in a workspace folder")));
+            return Err(KitError::InvalidPath(format!("the folder of `{path}` is a file, not a folder")));
         }
         let target = if wanted.exists() {
             let file = wanted.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
@@ -1071,7 +1082,13 @@ impl KitManager {
         } else {
             wanted
         };
-        self.create_file(caller, kit, format, &target, options).await
+        let created = self.create_file(caller, kit, format, &target, options).await;
+        if created.is_err()
+            && let Some(made) = made
+        {
+            remove_made_folders(&made);
+        }
+        created
     }
 
     /// The document the running kit holds open for the workspace file `path`, as the kit holds it:
@@ -1703,6 +1720,14 @@ impl KitManager {
         })
     }
 
+    /// [`KitManager::make_folders`], answering the folders it made, outermost first, so a
+    /// failed create can take them away again.
+    fn make_missing_folders(&self, path: &str, folder: &Path) -> Result<Vec<PathBuf>, KitError> {
+        let missing: Vec<PathBuf> = folder.ancestors().take_while(|folder| !folder.exists()).map(Path::to_path_buf).collect();
+        self.make_folders(path, folder)?;
+        Ok(missing.into_iter().rev().collect())
+    }
+
     /// Asks every running kit to exit.
     pub async fn shutdown(&self) {
         let stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
@@ -1845,6 +1870,16 @@ impl KitManager {
             })
             .collect();
         Some(parts?.join("/"))
+    }
+}
+
+/// Takes away the folders a failed create made (outermost first in `made`), innermost first,
+/// each only while it is still empty.
+fn remove_made_folders(made: &[PathBuf]) {
+    for folder in made.iter().rev() {
+        if std::fs::remove_dir(folder).is_err() {
+            return;
+        }
     }
 }
 

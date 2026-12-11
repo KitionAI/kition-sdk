@@ -79,19 +79,21 @@ opens. When the index cannot be read, it says so on stderr and lists the install
 ";
 
 const KIT_INSTALL: &str = "\
-usage: kition kit install <kit>[@<version>]... [--index <address or file>]
-       kition kit install --all [--index <address or file>]
+usage: kition kit install <kit>[@<version>]... [--index <address or file>] [--progress json]
+       kition kit install --all [--index <address or file>] [--progress json]
 
 Installs each kit named: the newest version this kition can run, used from then on; with
 @<version>, that version, pinned (kit upgrade without a kit leaves it alone). --all installs every
 kit the index has a build of for this machine. With each kit comes its editor package, when the
 index lists one for that version (kition gateway's editor page shows it), checked against the
 size and SHA-256 the index gives like the kit itself. A kit that fails does not stop the others;
-the exit status is 1 when any failed. On a terminal, each download shows its progress on stderr.
+the exit status is 1 when any failed. On a terminal, each download shows its progress on stderr;
+with --progress json, terminal or not, each update is one JSON line on stderr instead, with
+kition (progress), name, done and total (bytes).
 ";
 
 const KIT_UPGRADE: &str = "\
-usage: kition kit upgrade [<kit>] [--index <address or file>]
+usage: kition kit upgrade [<kit>] [--index <address or file>] [--progress json]
 
 Moves the kit, or every installed kit not pinned, to the newest version this kition can run, with
 its editor package, and removes the older versions and their editors. Naming a pinned kit unpins it.

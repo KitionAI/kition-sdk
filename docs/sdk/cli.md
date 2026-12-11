@@ -145,7 +145,11 @@ are installed, and `kit upgrade` without a kit leaves it alone. `kit install` ta
 build of for this machine, naming on stderr the ones it skips and why. A kit that fails does not
 stop the others; the exit status is 1 when any failed. While a kit downloads, stderr shows its
 name, the bytes done and the total, and the percent, on one line written over as it goes; only
-when stderr is a terminal, so scripts and `kition mcp` see nothing of it. `kit upgrade <kit>`
+when stderr is a terminal, so scripts and `kition mcp` see nothing of it. `--progress json` (on
+`kit install` and `kit upgrade`) writes each update as one JSON line on stderr instead, terminal
+or not, for a host that shows the download itself:
+`{"kition":"progress","name":"note","done":4200000,"total":11000000}` (`name` is the kit, or
+`<kit> editor` for its editor package; the last line of a download has `done` equal to `total`). `kit upgrade <kit>`
 unpins the kit, installs its newest version, and removes the older ones. `kit remove` takes
 several kits, as `install` does. `<kit>` is the short name (`note`) or the kit id (`kit.note`).
 
@@ -364,7 +368,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `/kits/grants/*` | file grants for an editor's kit (KitFiles); the person picks among `POST /kits/grants/choices` |
 | `GET /kits/bridge`, `POST /kits/bridge?session=` | the Kit AI bridge to an attached editor |
 | `GET /kits/drafts`, `GET /kits/drafts/compare`, `POST /kits/drafts/merge`, `POST /kits/drafts/discard` | the person's review of the agent's drafts |
-| `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message) |
+| `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message); headers below |
 | `GET /kit-files/<path>` (no prefix) | workspace files as kits read them (`ETag` is the version stamp): no hidden file, nothing a link leads to outside |
 | `GET /kits-ui/<kit>@<version>/<file>` (no prefix) | an editor package's files, `immutable` (a development build `no-cache`), with an `ETag` and single ranges |
 | `GET /page/`, `/page/review` (no prefix) | the editor page ([gateway-page.md](gateway-page.md)) |
@@ -372,6 +376,23 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 `/api/v1/gateway` and `POST /api/v1/mcp/kits` need the token itself; the other routes take a page
 session in `Kition-Token` too, and the reads under `/kit-files/`, `/kits-ui/`, `/page/` and the
 bridge stream a signed URL.
+
+`POST /api/v1/mcp/kits` also reads, each optional:
+
+| Header | What |
+| --- | --- |
+| `Kition-Mcp-Connection` | the client's connection: 16 to 128 letters, digits, `-` or `_`, drawn at random once per connection and sent with every message (anything else is `400`). Its requests in flight and cancellations are its own, and it is its own agent, named from its `initialize`'s `clientInfo.name`. Without it, each message is a connection of its own |
+| `Kition-Mcp-Options` | a JSON object: `draft` (`--drafts`), `guard` (`premise`, `epoch` or `off`, as `--guard`), `requireBasis` (`--require-basis`), and for the host only `origin` (`system`) and `originLabel` (1 to 64 letters, digits, `-`, `_` or `.`; `host` when absent). Any other key or value is `400` |
+| `Kition-Host-Token` | the host's own token, which `origin: "system"` needs (`403` without it) |
+
+A host that starts the gateway for itself may set `KITION_GATEWAY_HOST_TOKEN` in its environment
+(32 to 256 visible ASCII characters it draws at random). The gateway writes it nowhere and passes
+it to no kit; a message that shows it in `Kition-Host-Token` may send `{"origin":"system"}` in
+`Kition-Mcp-Options`, and then its `<prefix>_run` steps are the app's own changes: no step in any
+undo history, never refused once after a change made outside, and the open editor says the app
+made them ("Edited by the app (emailsync)"). A system write takes no draft, no undo or redo step
+and no `<prefix>_batch`. The lockfile's token, which every relaying `kition mcp` reads, does not
+allow it. See [hosts.md](hosts.md#a-desktop-app-on-the-gateway).
 
 ### Editor packages
 

@@ -124,8 +124,15 @@ fn fixture() -> Fixture {
     let gate = kition_kits_http::gateway::gate(TOKEN).unwrap();
     let identity = json!({ "protocol": kition_kits_http::gateway::PROTOCOL });
     let data = base.join("data");
-    let app =
-        kition_kits_http::gateway::app(kits, gate, identity, kition_kits_http::gateway::Activity::default(), Some(store.clone()), Some(data.clone()));
+    let app = kition_kits_http::gateway::app(
+        kits,
+        gate,
+        identity,
+        kition_kits_http::gateway::Activity::default(),
+        Some(store.clone()),
+        Some(data.clone()),
+        None,
+    );
     Fixture { app, root, data, store, _dir: dir }
 }
 

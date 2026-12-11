@@ -42,6 +42,7 @@ use crate::bridge::{BridgeFailure, LiveDocument};
 use crate::definitions::known;
 use crate::drafts::{self, DraftState};
 use crate::manager::{Caller, DocumentView, KitDefinition, KitError, KitManager, PreviewRequest};
+use kition_kit_process_protocol::Origin;
 
 const PREVIEW_SIZE: u32 = 1024;
 const MAX_COMMANDS: usize = 12;
@@ -120,6 +121,43 @@ pub struct CallOptions {
     pub guard: Guard,
     /// Refuse `<prefix>_run` and `<prefix>_batch` without `basis` (`--require-basis`).
     pub require_basis: bool,
+    /// The host's own write (`origin: "system"` on a gateway connection that showed the host's
+    /// token): `<prefix>_run` steps run as the app named by the label, never as an agent, so they
+    /// are no step in any undo history and the editor says the app made them.
+    pub system: Option<SystemOrigin>,
+}
+
+/// The label of a host's system write (`originLabel`, such as `emailsync`): 1 to 64 letters,
+/// digits, `-`, `_` or `.`, as the Kit Process Protocol takes it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SystemOrigin {
+    label: [u8; 64],
+    len: u8,
+}
+
+impl SystemOrigin {
+    /// The label a system write carries when the host names none.
+    pub const DEFAULT_LABEL: &'static str = kition_kit_process_protocol::types::SYSTEM_LABEL;
+
+    /// `label` as a system origin, or `None` when it is no origin label.
+    pub fn new(label: &str) -> Option<Self> {
+        if !kition_kit_process_protocol::types::is_origin_label(label) {
+            return None;
+        }
+        let mut bytes = [0; 64];
+        bytes[..label.len()].copy_from_slice(label.as_bytes());
+        Some(Self { label: bytes, len: u8::try_from(label.len()).ok()? })
+    }
+
+    pub fn label(&self) -> &str {
+        std::str::from_utf8(&self.label[..usize::from(self.len)]).unwrap_or(Self::DEFAULT_LABEL)
+    }
+}
+
+impl std::fmt::Debug for SystemOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SystemOrigin").field(&self.label()).finish()
+    }
 }
 
 /// How a write with `basis` is checked against the changes others made since (the server's
@@ -1730,6 +1768,11 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         )));
     }
     let draft = kit.agent.drafts && asked.unwrap_or(options.draft);
+    if options.system.is_some()
+        && let Err(refused) = refuse_system(action, input, draft)
+    {
+        return Some(Err(refused));
+    }
     if matches!(action, Action::Inspect | Action::Run)
         && let Err(error) = check_target_part(input, kit.agent.parts)
     {
@@ -1790,6 +1833,9 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         if basis.is_some() {
             // Told what others changed (`others`) instead.
             outside::clear(file);
+        } else if writes && !refuses_outside(options) {
+            // `--guard off` (or a host's system write) is told, not refused.
+            notice = outside::take_refusal(file);
         } else if writes {
             if let Some(found) = outside::take_refusal(file) {
                 let what = if action == Action::Run { "run" } else { "batch" };
@@ -1823,6 +1869,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         }
         if basis.is_some() {
             outside::clear(notice_key);
+        } else if writes && !refuses_outside(options) {
+            notice = outside::take_refusal(notice_key);
         } else if writes {
             if let Some(found) = outside::take_refusal(notice_key) {
                 let mut error = KitToolError::new(ErrorCode::Failed, found.summary);
@@ -1905,7 +1953,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             .scope(grant.token.clone(), guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent))
             .await
         {
-            Ok(None) if action == Action::Run => undo_refusal(kits, key, input, agent),
+            Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
             Ok(other) => other,
             Err(error) => return Some(Err(error)),
         };
@@ -1937,6 +1985,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     }
     let call = std::sync::Arc::new(CallContext {
         agent: agent.to_owned(),
+        system: options.system,
         recorded: std::sync::Mutex::new(None),
         version: std::sync::Mutex::new(None),
         version_before,
@@ -1976,8 +2025,11 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 {
                     inputs::observe(kits, key, &view).await;
                 }
-                let revision =
-                    if writes { journal_write(kits, key, action, &out.output, recorded, agent) } else { Some(kits.inner.journals.revision(key)) };
+                let revision = if writes {
+                    journal_write(kits, key, action, &out.output, recorded, agent, options.system.is_none())
+                } else {
+                    Some(kits.inner.journals.revision(key))
+                };
                 if !closed
                     && writes
                     && !in_editor
@@ -2242,6 +2294,8 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
 /// (C3b).
 pub(crate) struct CallContext {
     pub(crate) agent: String,
+    /// A host's system write ([`CallOptions::system`]).
+    pub(crate) system: Option<SystemOrigin>,
     pub(crate) recorded: std::sync::Mutex<Option<receipts::Recorded>>,
     pub(crate) version: std::sync::Mutex<Option<String>>,
     /// The open editor's replica version the journal was brought up to before the call (C3b).
@@ -2386,6 +2440,39 @@ async fn editor_took_over(kits: &KitManager, document: &LiveDocument, key: &str,
 }
 
 /// The agent the running call is made for, if a tool call is running.
+/// Whether a write is refused once after its file changed outside the caller's calls: not with
+/// `--guard off`.
+fn refuses_outside(options: CallOptions) -> bool {
+    options.guard != Guard::Off && options.system.is_none()
+}
+
+/// What a host's system write (`origin: "system"`) cannot be: a draft (drafts are an agent's), a
+/// `<prefix>_batch` (an object-model batch takes no system origin), or an undo or redo step
+/// (a system write is in no undo history, so it undoes nobody's).
+fn refuse_system(action: Action, input: &Value, draft: bool) -> Result<(), KitToolError> {
+    if draft {
+        return Err(KitToolError::invalid(
+            "a system write (`origin: \"system\"`) edits the file itself: drafts are an agent's. Call with `draft: false`.",
+        ));
+    }
+    if action == Action::Batch {
+        return Err(KitToolError::new(
+            ErrorCode::Unsupported,
+            "a system write (`origin: \"system\"`) runs commands: use `<prefix>_run`; `<prefix>_batch` takes no system origin",
+        ));
+    }
+    let undoes = input["steps"].as_array().into_iter().flatten().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo")));
+    if action == Action::Run && undoes {
+        return Err(KitToolError::invalid("a system write (`origin: \"system\"`) is in no undo history, so it cannot undo or redo: nothing was run"));
+    }
+    Ok(())
+}
+
+/// The running call's system origin, when it is a host's system write.
+pub(crate) fn current_system() -> Option<SystemOrigin> {
+    CALL.try_with(|call| call.system).ok().flatten()
+}
+
 pub(crate) fn current_agent() -> Option<String> {
     CALL.try_with(|call| call.agent.clone()).ok()
 }
@@ -2407,7 +2494,16 @@ fn others_summary(told: &Value) -> String {
 
 /// Adds a successful write to the document's journal by `agent`, with the agents' undo
 /// history; answers the revision the result carries (none for a kit without an object model).
-fn journal_write(kits: &KitManager, key: &str, action: Action, output: &Value, recorded: Option<receipts::Recorded>, agent: &str) -> Option<String> {
+/// `steps`: whether the write is a step in the agents' undo history (a host's system write is not).
+fn journal_write(
+    kits: &KitManager,
+    key: &str,
+    action: Action,
+    output: &Value,
+    recorded: Option<receipts::Recorded>,
+    agent: &str,
+    steps_undo: bool,
+) -> Option<String> {
     let journals = &kits.inner.journals;
     let steps: Vec<(Option<bool>, bool)> = if action == Action::Run {
         output["completed"]
@@ -2439,7 +2535,7 @@ fn journal_write(kits: &KitManager, key: &str, action: Action, output: &Value, r
     if let Some(changes) = changes {
         journals.append(key, agent, changes);
         for (undo, changed) in steps {
-            if undo.is_some() || changed {
+            if steps_undo && (undo.is_some() || changed) {
                 journals.note_step(key, agent, undo);
             }
         }
@@ -4084,6 +4180,10 @@ async fn run_in_editor(
     if draft {
         args["draft"] = Value::Bool(true);
     }
+    if let Some(system) = current_system() {
+        args["origin"] = json!("system");
+        args["originLabel"] = json!(system.label());
+    }
     let mut answer = kits.bridge().call(document, "run", args).await.map_err(|failure| {
         let mut err = live_run_failure(kit, editor.len(), failure);
         err.index = err.index.and_then(|index| positions.get(index).copied());
@@ -4221,7 +4321,23 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
             return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
         }
         let since = named_version(kits, view.kit_id, &view.document_id, step).await;
-        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, &step.command, step.params.clone()).await {
+        let executed = match current_system() {
+            // The host's own write: on the host connection, as the app the label names.
+            Some(system) => {
+                kits.execute_as(
+                    Caller::User,
+                    Origin::System,
+                    Some(system.label()),
+                    view.kit_id,
+                    &view.document_id,
+                    &step.command,
+                    step.params.clone(),
+                )
+                .await
+            }
+            None => kits.execute(Caller::Agent, view.kit_id, &view.document_id, &step.command, step.params.clone()).await,
+        };
+        match executed {
             Ok(executed) => {
                 let created = named_created(kits, view.kit_id, &view.document_id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
@@ -4594,7 +4710,14 @@ async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was_dirty: 
     if !was_dirty && !now.dirty && changed == 0 {
         return Ok(now);
     }
-    let undone = undo_steps(kits, view, now, done, changed).await;
+    // A host's system steps are in no undo history: a document that was clean is read again from
+    // its file; one with unsaved edits keeps the steps (undoing the agents' scope would take
+    // another's edit).
+    let undone = if current_system().is_some() {
+        Err("a system write is in no undo history".to_owned())
+    } else {
+        undo_steps(kits, view, now, done, changed).await
+    };
     if was_dirty {
         return undone;
     }

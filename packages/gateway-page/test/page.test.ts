@@ -142,6 +142,13 @@ describe('the gateway page: the Kit AI bridge', () => {
     expect(batch).toEqual({ results: [null], loaded: [], saved: true })
   })
 
+  it('runs a host’s system write as the app it names', async () => {
+    const { map, asked } = editors(['context', 'changes', 'model'])
+    const steps = [{ command: 'cell.set', params: { value: 1 } }]
+    await answer(map, 'kit/call', { path: 'tables/tasks.ktable', kit: 'kit.table', tool: 'run', arguments: { steps, save: false, origin: 'system', originLabel: 'emailsync' } })
+    expect(asked.find(([what]) => what === 'run')?.[1]).toEqual({ steps, save: false, options: { origin: 'system', originLabel: 'emailsync' } })
+  })
+
   it('refuses what the kit does not list, with a code the gateway reads', async () => {
     const { map } = editors([])
     const call = (tool: string) => answer(map, 'kit/call', { path: 'tables/tasks.ktable', tool, arguments: {} })

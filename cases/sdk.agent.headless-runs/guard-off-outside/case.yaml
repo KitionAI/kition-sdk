@@ -1,0 +1,24 @@
+format: 1
+id: sdk.agent.headless-runs/guard-off-outside
+feature: sdk.agent.headless-runs
+intent: >-
+  With `--guard off` (`Kition-Mcp-Options: {"guard":"off"}` on a gateway), a `<prefix>_run` after
+  the file changed outside the caller's calls is not refused: it runs on the file as it now is,
+  keeps the change made outside, and its answer says what changed in `changedOutside`, once.
+layer: gate
+source:
+  kind: issue
+  from: crates/kition-kits/tests/headless_runs.rs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, build, -q, -p, kition-kit-mock]
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, headless_runs, outside_with_guard_off]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 600

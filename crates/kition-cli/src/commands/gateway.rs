@@ -27,6 +27,12 @@
 //! stderr an address that opens the page in a browser; `kition gateway url --workspace <folder>
 //! [<file>] [--review]` prints one for the gateway already serving the folder (it reads the token
 //! from the lockfile and signs locally; the gateway lets each address in once).
+//!
+//! A host that starts the gateway for itself may set `KITION_GATEWAY_HOST_TOKEN` (32 to 256
+//! visible ASCII characters it draws at random): a `POST /mcp/kits` message that shows it in
+//! `Kition-Host-Token` may mark its writes as the host's own (`origin: "system"` in
+//! `Kition-Mcp-Options`). It is written nowhere and passes to no kit; the lockfile's token, which
+//! every `kition mcp` relaying to the gateway reads, does not allow it.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -40,6 +46,16 @@ use kition_kits_http::gateway::{API_PREFIX, Activity, PROTOCOL};
 use serde_json::{Value, json};
 
 use super::help;
+
+/// The variable in which a host gives the gateway its own token, for system writes.
+pub const HOST_TOKEN_VARIABLE: &str = "KITION_GATEWAY_HOST_TOKEN";
+
+/// The host's token from [`HOST_TOKEN_VARIABLE`], when it is set.
+fn host_token(value: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
+    let Some(value) = value else { return Ok(None) };
+    let token = value.into_string().ok().filter(|token| (32..=256).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic()));
+    token.map(Some).ok_or_else(|| format!("{HOST_TOKEN_VARIABLE} is 32 to 256 visible ASCII characters"))
+}
 
 /// The exit status when a gateway already serves the workspace.
 pub const ALREADY_RUNNING: u8 = 3;
@@ -178,6 +194,10 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
         Ok(options) => options,
         Err(message) => return help::mistake(&["gateway"], message),
     };
+    let host = match host_token(std::env::var_os(HOST_TOKEN_VARIABLE)) {
+        Ok(host) => host,
+        Err(message) => return help::mistake(&["gateway"], message),
+    };
     let Some(workspace) = options.workspace.clone() else {
         return help::mistake(&["gateway"], "--workspace names the folder it serves");
     };
@@ -224,7 +244,7 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
         }
     };
     let data = gateway::data_dir(&home, &canonical);
-    let code = runtime.block_on(serve(prepared, options, canonical, path, editors, data));
+    let code = runtime.block_on(serve(prepared, options, canonical, path, editors, data, host));
     runtime.shutdown_timeout(Duration::from_secs(1));
     code
 }
@@ -236,6 +256,7 @@ async fn serve(
     path: PathBuf,
     editors: GatewayEditors,
     data: PathBuf,
+    host: Option<String>,
 ) -> ExitCode {
     let listener = match tokio::net::TcpListener::bind(("127.0.0.1", options.port)).await {
         Ok(listener) => listener,
@@ -298,7 +319,7 @@ async fn serve(
     });
     let activity = Activity::default();
     let kits = prepared.kits.clone();
-    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), Some(std::sync::Arc::new(editors)), Some(data));
+    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), Some(std::sync::Arc::new(editors)), Some(data), host);
     println!("{}", announcement("gateway-ready", &lock, &path));
     let _ = std::io::Write::flush(&mut std::io::stdout());
     eprintln!("kition gateway: serving {} at {} (pid {})", lock.workspace, lock.url, lock.pid);
@@ -415,5 +436,15 @@ mod tests {
         assert!(parse(strings(&["--port", "70000"])).is_err());
         assert!(parse(strings(&["--idle-timeout", "0"])).is_err());
         assert!(parse(strings(&["drafts", "list"])).unwrap_err().contains("kition mcp's"));
+    }
+
+    #[test]
+    fn takes_a_hosts_token_of_32_to_256_visible_characters() {
+        assert_eq!(host_token(None), Ok(None));
+        let token = "h".repeat(32);
+        assert_eq!(host_token(Some(token.clone().into())), Ok(Some(token)));
+        for refused in ["short".to_owned(), format!("{} space", "h".repeat(32)), "h".repeat(257)] {
+            assert!(host_token(Some(refused.clone().into())).is_err(), "{refused}");
+        }
     }
 }

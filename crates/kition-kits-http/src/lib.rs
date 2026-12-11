@@ -57,11 +57,14 @@ pub struct KitsState {
     /// The server's own data folder for this workspace (view state), outside the workspace; none:
     /// `/kits/view-state` keeps nothing.
     pub data: Option<Arc<std::path::Path>>,
+    /// The host's own secret: a `POST /mcp/kits` message that shows it (`Kition-Host-Token`) may
+    /// ask for a system write (`origin: "system"` in `Kition-Mcp-Options`); none, no message may.
+    pub host_token: Option<Arc<str>>,
 }
 
 impl KitsState {
     pub fn new(kits: KitManager) -> Self {
-        Self { kits, mcp: Arc::default(), editors: None, data: None }
+        Self { kits, mcp: Arc::default(), editors: None, data: None, host_token: None }
     }
 
     /// Keeps the server's own data (view state) in `dir`, which must lie outside the workspace.
@@ -75,6 +78,14 @@ impl KitsState {
     #[must_use]
     pub fn with_editors(mut self, store: Arc<dyn editors::EditorStore>) -> Self {
         self.editors = Some(store);
+        self
+    }
+
+    /// Lets the host that shows `token` in `Kition-Host-Token` mark its writes as its own
+    /// (`origin: "system"`).
+    #[must_use]
+    pub fn with_host_token(mut self, token: impl Into<Arc<str>>) -> Self {
+        self.host_token = Some(token.into());
         self
     }
 }

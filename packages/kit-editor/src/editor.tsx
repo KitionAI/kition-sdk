@@ -81,6 +81,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     optionsScrollEnd: 'Scroll tool options right',
     agentEdited: 'Edited by the agent',
     hostEdited: 'Edited by the app',
+    hostEditedAs: 'Edited by the app ({name})',
     agentLeaseHeld: "{name} is editing this part of the document, so the agent's edit was not made. Try again when they are done.",
     someone: 'Someone',
     viewOnly: 'View only',
@@ -408,6 +409,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     optionsScrollEnd: '向右滚动工具选项',
     agentEdited: '由 Agent 编辑',
     hostEdited: '由应用编辑',
+    hostEditedAs: '由应用编辑（{name}）',
     agentLeaseHeld: '{name} 正在编辑文档的这一部分，因此未执行 Agent 的编辑。请等其完成后再试。',
     someone: '有人',
     viewOnly: '仅查看',
@@ -2022,9 +2024,12 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
                 {t('agentEdited')}
               </span>
             ) : session.editedBy?.by === 'system' ? (
-              // The host's own change: the app, named by its feature on hover.
+              // The host's own change: the app, and the feature that made it (`emailsync`) unless
+              // the host named none (`host`).
               <span className="kui-host-edited" data-testid={`${testId}-host-edited`} title={session.editedBy.originLabel}>
-                {t('hostEdited')}
+                {session.editedBy.originLabel && session.editedBy.originLabel !== 'host'
+                  ? t('hostEditedAs', { name: session.editedBy.originLabel })
+                  : t('hostEdited')}
               </span>
             ) : null}
             <StatusSpacer />

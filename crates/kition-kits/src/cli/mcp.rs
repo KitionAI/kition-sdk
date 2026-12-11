@@ -355,6 +355,6 @@ pub fn prepare(program: &str, args: impl Iterator<Item = String>, store: Option<
         };
         return Err(runtime.block_on(drafts_command(&kits, &options.command, &options)));
     }
-    let call = tools::CallOptions { draft: options.drafts, guard: options.guard, require_basis: options.require_basis };
+    let call = tools::CallOptions { draft: options.drafts, guard: options.guard, require_basis: options.require_basis, system: None };
     Ok(Prepared { kits, call, workspace, unified: options.unified, remake: Box::new(remake) })
 }

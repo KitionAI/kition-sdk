@@ -88,7 +88,10 @@ async function call(editor: BridgeEditor, tool: string, args: Args): Promise<unk
       if (!steps.length) throw new Error('`steps` must be a non-empty array')
       if (draft && !can('draft')) throw new Error(`${editor.path} is open in an editor that keeps no drafts; edit it live`)
       if (!draft && args.save !== false && editor.readOnly) throw new BridgeRefusal(`${editor.path} is open read-only`, { code: 'read-only' })
-      const result = await connection.ai.run(steps, !draft && args.save !== false, onDraft)
+      // The host's own write (`origin: "system"`): the editor runs it as the app the label
+      // names, in no undo history, and says the app made it.
+      const system = args.origin === 'system' ? { origin: 'system' as const, ...(typeof args.originLabel === 'string' ? { originLabel: args.originLabel } : {}) } : {}
+      const result = await connection.ai.run(steps, !draft && args.save !== false, { ...onDraft, ...system })
       // A run that closed the document leaves nothing to inspect.
       const closed = result.closed === true || (result.completed.at(-1)?.result as { closed?: unknown } | null)?.closed === true
       return closed ? { ...result } : { ...result, document: await inspect() }
@@ -195,7 +198,7 @@ export class Bridge {
   }
 
   /** Tells the agent a live document changed (A8 `kit.changed`), and who changed it. */
-  changed(path: string, revision: number, by: 'agent' | 'person') {
+  changed(path: string, revision: number, by: 'agent' | 'system' | 'person') {
     void this.post({ method: 'kit.changed', params: { path: normalize(path), revision, by } })
   }
 
