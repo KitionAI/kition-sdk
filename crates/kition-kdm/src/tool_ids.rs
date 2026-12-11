@@ -296,7 +296,8 @@ impl ToolIds {
         let mut parts: HashMap<ObjectId, (&String, &ToolIdDef, String)> = HashMap::new();
         for (ty, tool) in &declared {
             for id in of_type(ty) {
-                let value = if tool.own_id() { Value::String(id.as_str().to_owned()) } else { source.register(&id, &tool.field) };
+                let value =
+                    if tool.own_id() { Value::String(own_part(id.as_str(), &tool.prefix).to_owned()) } else { source.register(&id, &tool.field) };
                 if let Some(value) = value_text(&value) {
                     parts.insert(id, (*ty, *tool, value));
                 }
@@ -595,7 +596,7 @@ impl ToolIds {
                 if tool.parent.is_some() {
                     return None;
                 }
-                let value = if tool.own_id() { Value::String(id.as_str().to_owned()) } else { register(id, &tool.field) };
+                let value = if tool.own_id() { Value::String(own_part(id.as_str(), &tool.prefix).to_owned()) } else { register(id, &tool.field) };
                 if let Some(value) = value_text(&value) {
                     named.entry(format!("{}{value}", tool.prefix)).or_default().push(Named { id: id.clone(), ty: ty.clone(), value });
                     continue;
@@ -750,4 +751,10 @@ fn rendered(
     });
     full.insert(id.clone(), text.clone());
     text
+}
+
+/// An object's own part of a `$id` tool id: its object id, or, in a state keyed by tool ids
+/// already (the object model's reads), that key without the prefix, so it is never prefixed twice.
+fn own_part<'a>(id: &'a str, prefix: &str) -> &'a str {
+    if prefix.is_empty() { id } else { id.strip_prefix(prefix).unwrap_or(id) }
 }
