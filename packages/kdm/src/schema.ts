@@ -244,6 +244,8 @@ export interface TypeDef {
   agentNames?: Record<string, string | Record<string, string> | string[]>
   /** The precision a stored number keeps, by stored path (OM10, as the Rust `TypeDef::agent_precision`). */
   agentPrecision?: Record<string, 'f32' | 'byte'>
+  /** Agent names for the objects whose `member` holds a word (OM10, as the Rust `TypeDef::agent_names_by`). */
+  agentNamesBy?: { member: string; names: Record<string, Record<string, string | Record<string, string> | string[]>> }
   /**
    * Values the kit computes for an object of the type on request and never stores: a
    * mesh's topology, its local bounds; change sets name one `~<name>` (as the Rust
@@ -749,7 +751,7 @@ function readSchema(raw: unknown): Schema {
   for (const ty of sortedKeys(raw.types)) {
     const def = raw.types[ty]
     if (!isRecord(def)) throw errors.schema(`type \`${ty}\` is an object`)
-    onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences', 'agentNames', 'agentPrecision'])
+    onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences', 'agentNames', 'agentPrecision', 'agentNamesBy'])
     if (!isRecord(def.fields)) throw errors.schema(`type \`${ty}\` needs \`fields\``)
     const fields: Record<string, FieldDef> = {}
     for (const name of sortedKeys(def.fields)) setKey(fields, name, readField(`\`${ty}.${name}\``, def.fields[name], known, units))
@@ -880,6 +882,13 @@ function readSchema(raw: unknown): Schema {
         names[name] = agent as string | Record<string, string> | string[]
       }
       out.agentNames = names
+    }
+    if (def.agentNamesBy !== undefined && def.agentNamesBy !== null) {
+      const by = def.agentNamesBy
+      if (!isRecord(by) || typeof by.member !== 'string' || !isRecord(by.names) || !Object.hasOwn(fields, by.member.split('.')[0])) {
+        throw errors.schema(`type \`${ty}\`: \`agentNamesBy\` is { member, names: { <word>: { <name>: <stored path(s)> } } }`)
+      }
+      out.agentNamesBy = by as NonNullable<TypeDef['agentNamesBy']>
     }
     if (def.agentPrecision !== undefined && def.agentPrecision !== null) {
       const precision = def.agentPrecision

@@ -3446,6 +3446,28 @@ async fn a_cold_process_converts_an_agents_seconds_on_its_first_batch() {
     f.shutdown().await;
 }
 
+/// regressions (kition-board): an agent wrote back a value as it read it, with a member null
+/// (`frame.rotation: null` on an unturned box). The null broke the member's declared type, so the
+/// guard stood aside as for a malformed parameter, and the write went over another writer's
+/// change of what it holds. A null member is a member not given: the premise holds, and the write
+/// is refused as a conflict; without the other writer's change it runs.
+#[tokio::test]
+async fn a_null_member_in_a_written_value_still_holds_the_premise() {
+    let file = json!({"items":[{"key":"A","name":"First","data":{"x":1},"extra":0}],"other":[]}).to_string();
+    let Some(f) = Fixture::new("gnullmember", "KITION_KIT_MOCK_ORDER=matrix", &file) else { return };
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"A","field":"data","value":{"x":2}}] })).await;
+    let before = f.read();
+    let write = |basis: &str| json!({ "basis": basis, "steps": [{"command":"matrix.write","params":{"item":"A","hold":["data"],"value":"Mine","nested":{"literal":null}}}] });
+    let refused = f.refused(ME, "run", write(&basis)).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["id"] == "A"), "{refused}");
+    assert_eq!(f.read(), before, "nothing written");
+    let basis = refused["revision"].as_str().unwrap_or_default().to_owned();
+    f.ok(ME, "run", write(&basis)).await;
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn conflict_a_slide_inserted_before_my_part_relocates_it_and_says_where_it_is_now() {
     let Some(f) = Fixture::deck("gdins") else { return };

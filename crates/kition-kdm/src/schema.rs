@@ -687,6 +687,21 @@ pub struct TypeDef {
     /// `0.8509804010391235`), and its guard compares the stored values (KitObjectModel OM10).
     #[serde(default, rename = "agentPrecision")]
     pub agent_precision: BTreeMap<String, Precision>,
+    /// Agent names for only the objects whose `member` holds a word ([`AgentNamesBy`]): a line's
+    /// `kind.start` is its stored `kind.a`, while an arc's `kind.start` is its own angle.
+    #[serde(default, rename = "agentNamesBy")]
+    pub agent_names_by: Option<AgentNamesBy>,
+}
+
+/// `{ "member": "<field>" | "<json field>.<member>", "names": { <word>: { <name>: <AgentName> } } }`
+/// ([`TypeDef::agent_names_by`]): the names an object whose member holds the word reads and is
+/// told in, beside the type's `agentNames`. A premise that names one holds the name too, since
+/// another object of the type may store a member of that name.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentNamesBy {
+    pub member: String,
+    pub names: BTreeMap<String, BTreeMap<String, AgentName>>,
 }
 
 /// How a stored number is kept ([`TypeDef::agent_precision`]).
@@ -1093,6 +1108,23 @@ impl Schema {
             }
             for (name, agent) in &def.agent_names {
                 check_agent_name(ty, def, name, agent)?;
+            }
+            if let Some(by) = &def.agent_names_by {
+                let field = by.member.split('.').next().unwrap_or_default();
+                let fits = def.fields.get(field).is_some_and(|field| {
+                    if by.member.contains('.') { field.kind == FieldKind::Json } else { matches!(field.kind, FieldKind::Enum | FieldKind::String) }
+                });
+                if !fits || by.names.is_empty() {
+                    return Err(KdmError::Schema(format!(
+                        "type `{ty}`: `agentNamesBy.member` `{}` names no enum or string field of the type, nor a member of one of its json fields, or it gives no names",
+                        by.member
+                    )));
+                }
+                for names in by.names.values() {
+                    for (name, agent) in names {
+                        check_agent_name(ty, def, name, agent)?;
+                    }
+                }
             }
             for path in def.agent_precision.keys() {
                 let (field, member) = path.split_once('.').map_or((path.as_str(), None), |(field, member)| (field, Some(member)));

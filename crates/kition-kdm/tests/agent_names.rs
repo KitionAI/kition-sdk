@@ -74,3 +74,32 @@ fn a_type_states_the_precision_its_numbers_keep() {
         assert!(matches!(with(refused.clone()), Err(KdmError::Schema(_))), "{refused}");
     }
 }
+
+/// Names for the objects whose member holds a word (`agentNamesBy`): checked as `agentNames` are,
+/// on an enum or string member; model/describe tells them.
+#[test]
+fn names_by_a_word_the_object_holds_are_checked_and_described() {
+    let with = |by: Value| {
+        Schema::parse(
+            &json!({ "kdm": 1, "kit": "kit.names", "schemaVersion": 1, "root": "Entity", "types": { "Entity": {
+                "fields": { "kind": { "kind": "json", "optional": true }, "name": { "kind": "string", "optional": true } },
+                "agentNamesBy": by
+            } } })
+            .to_string(),
+        )
+    };
+    let by = json!({ "member": "kind.kind", "names": { "line": { "kind.start": "kind.a" }, "arc": { "kind.startAngle": "kind.start" } } });
+    let schema = Arc::new(with(by.clone()).unwrap());
+    let (replica, ()) =
+        Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Entity", Map::new()).map(|_| ()))
+            .unwrap();
+    assert_eq!(batch::describe(&replica)["types"]["Entity"]["agentNamesBy"], by);
+    for refused in [
+        json!({ "member": "nothing.kind", "names": { "line": { "kind.start": "kind.a" } } }),
+        json!({ "member": "kind.kind", "names": {} }),
+        json!({ "member": "kind.kind", "names": { "line": { "name": "kind.a" } } }),
+        json!({ "member": "name.x", "names": { "line": { "kind.start": "kind.a" } } }),
+    ] {
+        assert!(matches!(with(refused.clone()), Err(KdmError::Schema(_))), "{refused}");
+    }
+}

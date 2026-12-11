@@ -1650,6 +1650,9 @@ pub fn describe(replica: &Replica) -> Value {
             if !def.agent_names.is_empty() {
                 out.insert("agentNames".into(), json!(def.agent_names));
             }
+            if let Some(by) = &def.agent_names_by {
+                out.insert("agentNamesBy".into(), json!(by));
+            }
             if !def.agent_precision.is_empty() {
                 out.insert("agentPrecision".into(), json!(def.agent_precision));
             }

@@ -692,7 +692,7 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
             let names: Vec<String> = names.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             let agent = super::names::AgentNames::of(kits.described(kit.id).as_ref());
             let mut stored: Vec<Value> = Vec::new();
-            for path in agent.fields_in_any(&names) {
+            for path in agent.fields_in_any(&names, false) {
                 let field = json!(path.split('.').next().unwrap_or(&path));
                 if !stored.contains(&field) {
                     stored.push(field);

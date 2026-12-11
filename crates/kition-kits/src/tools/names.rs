@@ -20,6 +20,30 @@ struct Name {
     agent: String,
     stored: Vec<(Option<String>, String)>,
     items: bool,
+    /// For a name a type gives only the objects whose member holds a word (`agentNamesBy`): that
+    /// member and the word (`kind.kind`, `line`).
+    when: Option<(String, String)>,
+}
+
+/// One declaration of names (`{name: path | {member: path} | [path, …]}`), each scoped by `when`.
+fn names_of(declared: &Map<String, Value>, when: Option<(String, String)>) -> Vec<Name> {
+    let mut all = Vec::new();
+    for (agent, stands) in declared {
+        let (stored, items) = match stands {
+            Value::String(path) => (vec![(None, path.clone())], false),
+            Value::Object(members) => {
+                (members.iter().filter_map(|(member, path)| Some((Some(member.clone()), path.as_str()?.to_owned()))).collect(), false)
+            }
+            Value::Array(items) => {
+                (items.iter().enumerate().filter_map(|(index, path)| Some((Some(index.to_string()), path.as_str()?.to_owned()))).collect(), true)
+            }
+            _ => continue,
+        };
+        if !stored.is_empty() {
+            all.push(Name { agent: agent.clone(), stored, items, when: when.clone() });
+        }
+    }
+    all
 }
 
 /// Every type's agent names, read from the kit's description (`model.describe`).
@@ -156,22 +180,14 @@ impl AgentNames {
             if !kept.is_empty() {
                 precision.insert(ty.clone(), kept);
             }
-            let Some(names) = def.get("agentNames").and_then(Value::as_object) else { continue };
-            let mut all = Vec::new();
-            for (agent, stands) in names {
-                let (stored, items) = match stands {
-                    Value::String(path) => (vec![(None, path.clone())], false),
-                    Value::Object(members) => {
-                        (members.iter().filter_map(|(member, path)| Some((Some(member.clone()), path.as_str()?.to_owned()))).collect(), false)
+            let mut all = def.get("agentNames").and_then(Value::as_object).map(|names| names_of(names, None)).unwrap_or_default();
+            // Names by a word the object holds (`agentNamesBy`): a line's `kind.start` is its `kind.a`,
+            // an arc's `kind.start` its own angle.
+            if let (Some(member), Some(words)) = (def["agentNamesBy"]["member"].as_str(), def["agentNamesBy"]["names"].as_object()) {
+                for (word, names) in words {
+                    if let Some(names) = names.as_object() {
+                        all.extend(names_of(names, Some((member.to_owned(), word.clone()))));
                     }
-                    Value::Array(items) => (
-                        items.iter().enumerate().filter_map(|(index, path)| Some((Some(index.to_string()), path.as_str()?.to_owned()))).collect(),
-                        true,
-                    ),
-                    _ => continue,
-                };
-                if !stored.is_empty() {
-                    all.push(Name { agent: agent.clone(), stored, items });
                 }
             }
             if !all.is_empty() {
@@ -210,30 +226,54 @@ impl AgentNames {
         for (field, value) in fields.iter_mut() {
             self.values_out(ty, field, value);
         }
-        for name in self.names(ty) {
-            if !name.stored.iter().any(|(_, path)| get(fields, path).is_some()) {
+        // Every name reads the object as stored: what one name sets is never read again by
+        // another (a line's `kind.end`, from `b`, is no `kind.endAngle`, whose stored path is
+        // `kind.end`).
+        let stored = fields.clone();
+        // A stored null is no value: a member of a name that holds none is left out, never null
+        // (`frame` of an unturned box has no `rotation`).
+        let value_at = |path: &str| get(&stored, path).filter(|value| !value.is_null());
+        let mut shown: Vec<(&str, Value)> = Vec::new();
+        for name in self.names(ty).iter().filter(|name| Self::applies(name, &stored)) {
+            // The stored fields the name reads go, with a null field holding its members (an
+            // auto-sized text's `size: null` beside its `frame`).
+            for (_, path) in &name.stored {
+                take(fields, path);
+                let root = path.split('.').next().unwrap_or(path);
+                if fields.get(root).is_some_and(Value::is_null) {
+                    fields.remove(root);
+                }
+            }
+            if !name.stored.iter().any(|(_, path)| value_at(path).is_some()) {
                 continue;
             }
             let value = match &name.stored[..] {
-                [(None, path)] => take(fields, path).unwrap_or(Value::Null),
-                stored if name.items => {
-                    if !stored.iter().all(|(_, path)| get(fields, path).is_some()) {
+                [(None, path)] => value_at(path).cloned().unwrap_or(Value::Null),
+                parts if name.items => {
+                    if !parts.iter().all(|(_, path)| value_at(path).is_some()) {
                         continue;
                     }
-                    Value::Array(stored.iter().filter_map(|(_, path)| take(fields, path)).collect())
+                    Value::Array(parts.iter().filter_map(|(_, path)| value_at(path).cloned()).collect())
                 }
-                stored => {
-                    let mut members = Map::new();
-                    for (member, path) in stored {
-                        if let (Some(member), Some(value)) = (member, take(fields, path)) {
-                            members.insert(member.clone(), value);
-                        }
-                    }
-                    Value::Object(members)
-                }
+                parts => Value::Object(parts.iter().filter_map(|(member, path)| Some((member.clone()?, value_at(path)?.clone()))).collect()),
             };
-            set(fields, &name.agent, value);
+            shown.push((&name.agent, value));
         }
+        for (agent, value) in shown {
+            set(fields, agent, value);
+        }
+    }
+
+    /// Whether `name` applies to an object whose fields are `fields`: always, or, for a name
+    /// scoped by a word (`agentNamesBy`), when its member holds that word.
+    fn applies(name: &Name, fields: &Map<String, Value>) -> bool {
+        name.when.as_ref().is_none_or(|(member, word)| get(fields, member).and_then(Value::as_str) == Some(word.as_str()))
+    }
+
+    /// The names that apply to a change of an object of `ty` whose word is not known (an edit of
+    /// a path): the names every object has.
+    fn unscoped(&self, ty: &str) -> impl Iterator<Item = &Name> {
+        self.names(ty).iter().filter(|name| name.when.is_none())
     }
 
     /// The agent's paths for a stored `path` of an object of `ty` a change names (`position` ->
@@ -243,7 +283,7 @@ impl AgentNames {
     pub(crate) fn paths_out(&self, ty: &str, path: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let whole = !path.contains('.');
-        for name in self.names(ty) {
+        for name in self.unscoped(ty) {
             for (place, stored) in &name.stored {
                 let shown = if whole && (under(path, stored) || under(stored, path)) {
                     // A whole field: the name as a whole (`rotation`, `position` -> `frame`).
@@ -277,7 +317,12 @@ impl AgentNames {
     /// The stored paths an agent's `path` of `ty` stands for (`frame` -> `position.x`,
     /// `position.y`, `size.width`, …; `frame.x` -> `position.x`); `None` when it is no agent name.
     pub(crate) fn paths_in(&self, ty: &str, path: &str) -> Option<Vec<String>> {
-        for name in self.names(ty) {
+        self.paths_in_by(self.names(ty).iter(), path)
+    }
+
+    /// [`AgentNames::paths_in`] among `names`.
+    fn paths_in_by<'a>(&self, names: impl Iterator<Item = &'a Name>, path: &str) -> Option<Vec<String>> {
+        for name in names {
             if path == name.agent {
                 return Some(name.stored.iter().map(|(_, stored)| stored.clone()).collect());
             }
@@ -299,15 +344,18 @@ impl AgentNames {
 
     /// The stored paths of agent `fields` a premise or a query names, in any type that declares
     /// them (the caller does not know the object's type): every other name stays.
-    pub(crate) fn fields_in_any(&self, fields: &[String]) -> Vec<String> {
+    pub(crate) fn fields_in_any(&self, fields: &[String], keep: bool) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for field in fields {
-            let mut stored: Vec<String> = self.types.keys().filter_map(|ty| self.paths_in(ty, field)).flatten().collect();
-            if stored.is_empty() {
-                stored.push(field.clone());
+            let declared: Vec<&Name> = self.types.values().flatten().filter(|name| name.agent == *field || under(field, &name.agent)).collect();
+            let mut stored: Vec<String> = self.types.values().filter_map(|names| self.paths_in_by(names.iter(), field)).flatten().collect();
+            // The name itself stays where it may also be a stored member: always for a premise
+            // (holding more never drops protection), and wherever a name holds for some objects
+            // of a type only (an arc's `kind.start` is its own).
+            if stored.is_empty() || keep || declared.iter().any(|name| name.when.is_some()) {
+                stored.insert(0, field.clone());
             }
             for path in stored {
-                // A query names fields: a member path reads its field.
                 if !out.contains(&path) {
                     out.push(path);
                 }
@@ -324,7 +372,7 @@ impl AgentNames {
     pub(crate) fn set_in(&self, field: &str, value: &Value) -> Option<Result<Vec<(String, Value)>, String>> {
         let mut declared = self.types.values().flatten().filter(|name| name.agent == field);
         let name = declared.next()?;
-        if declared.any(|other| other != name) {
+        if name.when.is_some() || declared.any(|other| other != name) {
             return None;
         }
         let wrong = |shape: &str| Err(format!("`{field}` is {shape}, as the object's `{field}` reads"));
@@ -419,6 +467,35 @@ impl AgentNames {
     /// part of the values (`frame` `{x, y}` for a change of `position`).
     fn edit_out(&self, ty: &str, mut edit: Value) -> Vec<Value> {
         let Some(field) = edit["field"].as_str().map(str::to_owned) else { return vec![edit] };
+        // One shift of many members (`{field: "kind.*.x", keys: ["defpt", "p13"], shift}`): each
+        // key is the member the agent names (`p13` -> `p1`), and the pattern the agent's path.
+        if field.contains('*')
+            && let Some(keys) = edit.get("keys").and_then(Value::as_array).cloned()
+        {
+            let at = field.split('.').position(|part| part == "*").unwrap_or(0);
+            let mut pattern = field.clone();
+            let shown: Vec<Value> = keys
+                .iter()
+                .map(|key| {
+                    let Some(key) = key.as_str() else { return key.clone() };
+                    let stored = field.replacen('*', key, 1);
+                    match self.paths_out(ty, &stored).as_slice() {
+                        [one] if *one != stored => {
+                            let parts: Vec<&str> = one.split('.').collect();
+                            if parts.len() == field.split('.').count() {
+                                pattern =
+                                    parts.iter().enumerate().map(|(index, part)| if index == at { "*" } else { *part }).collect::<Vec<_>>().join(".");
+                            }
+                            json!(parts.get(at).copied().unwrap_or(key))
+                        }
+                        _ => json!(key),
+                    }
+                })
+                .collect();
+            edit["keys"] = Value::Array(shown);
+            edit["field"] = json!(pattern);
+            return vec![edit];
+        }
         for side in ["before", "after"] {
             self.values_out(ty, &field, &mut edit[side]);
         }
@@ -535,9 +612,30 @@ mod tests {
         assert_eq!(names.paths_out("Element", "position.x"), ["frame.x"]);
         assert_eq!(names.paths_out("Element", "name"), ["name"]);
         assert_eq!(names.paths_in("Element", "frame.width"), Some(vec!["size.width".to_owned()]));
-        let mut fields = names.fields_in_any(&["frame".to_owned(), "name".to_owned()]);
+        let mut fields = names.fields_in_any(&["frame".to_owned(), "name".to_owned()], false);
         fields.sort();
         assert_eq!(fields, ["name", "position.x", "position.y", "rotation", "size.height", "size.width"]);
+        let mut held = names.fields_in_any(&["frame".to_owned()], true);
+        held.sort();
+        assert_eq!(held, ["frame", "position.x", "position.y", "rotation", "size.height", "size.width"], "a premise keeps the name too");
+    }
+
+    /// kition-board: a stored null is no value: an unturned box's `frame` has no `rotation`, an
+    /// auto-sized text keeps no `size: null` beside its `frame`, a connector with only a null
+    /// rotation has no `frame`.
+    #[test]
+    fn a_stored_null_reads_as_absent() {
+        let names = board();
+        let mut boxed =
+            json!({ "position": { "x": 1, "y": 2 }, "size": { "width": 3, "height": 4 }, "rotation": null }).as_object().cloned().unwrap();
+        names.fields_out("Element", &mut boxed);
+        assert_eq!(Value::Object(boxed), json!({ "frame": { "x": 1, "y": 2, "width": 3, "height": 4 } }));
+        let mut text = json!({ "position": { "x": 1, "y": 2 }, "size": null, "rotation": 0 }).as_object().cloned().unwrap();
+        names.fields_out("Element", &mut text);
+        assert_eq!(Value::Object(text), json!({ "frame": { "x": 1, "y": 2, "rotation": 0 } }));
+        let mut connector = json!({ "rotation": null, "name": "C" }).as_object().cloned().unwrap();
+        names.fields_out("Element", &mut connector);
+        assert_eq!(Value::Object(connector), json!({ "name": "C" }));
     }
 
     #[test]
@@ -569,6 +667,39 @@ mod tests {
         assert_eq!(set["created"][0]["values"], json!({ "frame": { "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0 } }));
         assert_eq!(set["changed"][0]["fields"], json!(["frame"]));
         assert_eq!(set["changed"][0]["edits"], json!([{ "field": "frame", "before": { "x": 1, "y": 2 }, "after": { "x": 5, "y": 2 } }]));
+    }
+
+    /// kition-cad: a line's `kind.start`/`kind.end` are its stored `a`/`b`, while an arc keeps its
+    /// own `start` and `end` angles, which the agent reads as `startAngle`/`endAngle`; a
+    /// dimension's `p1`/`p2` are its stored `p13`/`p14`. Every name reads the stored object, so a
+    /// line's `kind.end` is never taken again as `kind.endAngle`; a name scoped by the kind
+    /// applies to that kind only; a premise keeps the name beside the stored path; a shift of many
+    /// members names their keys as the agent does.
+    #[test]
+    fn names_scoped_by_a_kind_read_the_stored_object_once() {
+        let names = AgentNames::of(Some(&json!({ "types": { "Entity": {
+            "fields": { "kind": { "kind": "json" } },
+            "agentNames": { "kind.p1": "kind.p13", "kind.p2": "kind.p14" },
+            "agentNamesBy": { "member": "kind.kind", "names": {
+                "line": { "kind.start": "kind.a", "kind.end": "kind.b" },
+                "arc": { "kind.startAngle": "kind.start", "kind.endAngle": "kind.end" }
+            } }
+        } } })));
+        let mut line = json!({ "kind": { "kind": "line", "a": [0, 0, 0], "b": [1, 1, 0] } }).as_object().cloned().unwrap();
+        names.fields_out("Entity", &mut line);
+        assert_eq!(Value::Object(line), json!({ "kind": { "kind": "line", "start": [0, 0, 0], "end": [1, 1, 0] } }));
+        let mut arc = json!({ "kind": { "kind": "arc", "start": 30, "end": 90 } }).as_object().cloned().unwrap();
+        names.fields_out("Entity", &mut arc);
+        assert_eq!(Value::Object(arc), json!({ "kind": { "kind": "arc", "startAngle": 30, "endAngle": 90 } }));
+        let mut held = names.fields_in_any(&["kind.start".to_owned()], true);
+        held.sort();
+        assert_eq!(held, ["kind.a", "kind.start"], "an arc's own `kind.start` stays held");
+        assert_eq!(names.set_in("kind.start", &json!(1)), None, "a scoped name is no batch name");
+        let mut set = json!({ "changed": [{ "id": "entity:1", "type": "Entity", "fields": ["kind.*.x"], "edits": [
+            { "field": "kind.*.x", "count": 3, "keys": ["defpt", "p13", "p14"], "shift": { "by": 2 } }
+        ] }] });
+        names.changes(&mut set);
+        assert_eq!(set["changed"][0]["edits"][0]["keys"], json!(["defpt", "p1", "p2"]), "{set}");
     }
 
     #[test]

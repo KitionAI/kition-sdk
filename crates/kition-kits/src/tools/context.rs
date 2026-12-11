@@ -169,6 +169,17 @@ fn holds_reference(value: &Value) -> bool {
 /// (` at /fill/color: …`); `None` when it keeps it, or when the schema cannot be compiled on its
 /// own (it refers to definitions elsewhere). A member left out is never an error here: `on` may
 /// give it.
+/// `value` without the members that are null, at any depth (items of a list stay).
+fn without_null_members(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => Value::Object(
+            members.iter().filter(|(_, member)| !member.is_null()).map(|(key, member)| (key.clone(), without_null_members(member))).collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_null_members).collect()),
+        other => other.clone(),
+    }
+}
+
 fn schema_error(schema: &Value, value: &Value) -> Option<String> {
     let validator = jsonschema::validator_for(schema).ok()?;
     let error = validator.iter_errors(value).find(|error| !matches!(error.kind(), jsonschema::error::ValidationErrorKind::Required { .. }))?;
@@ -591,7 +602,10 @@ impl Acts {
         let coerced = params.and_then(Value::as_object).map(|params| self.coerced(params));
         coerced.iter().flatten().filter(|(_, value)| !value.is_null() && !holds_reference(value)).find_map(|(name, value)| {
             let schema = self.properties.get(name)?;
-            schema_error(schema, value).map(|error| format!("`{command}`: `{name}`{error}"))
+            // A null member of an object is a member not given (a value written back as it was
+            // read, `frame.rotation: null`): it never breaks the schema, so the guard still holds
+            // what the step reads.
+            schema_error(schema, &without_null_members(value)).map(|error| format!("`{command}`: `{name}`{error}"))
         })
     }
 
