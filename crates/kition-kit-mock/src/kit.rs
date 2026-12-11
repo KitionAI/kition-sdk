@@ -1217,6 +1217,26 @@ impl Kit {
                         }).collect::<Vec<_>>()}))
                     });
                 }
+                // A kit that states its premise by the shape's bare number, where the schema gives
+                // shapes the tool-id prefix `shape:` (the silent loss of protection the guard
+                // refuses as the kit's fault).
+                // `=layer`: by `layer:<n>`, a prefix no type of the schema has.
+                if let Ok(form) = std::env::var("KITION_KIT_MOCK_BARE_PREMISE")
+                    && params["command"] == "shape.text"
+                {
+                    let mut named = Vec::new();
+                    for value in
+                        params["on"].as_array().into_iter().flatten().chain(params["params"].as_object().into_iter().flat_map(|given| given.values()))
+                    {
+                        for text in value.as_str().into_iter().chain(value.as_array().into_iter().flatten().filter_map(Value::as_str)) {
+                            if let Some(number) = text.strip_prefix("shape:") {
+                                let id = if form.trim() == "layer" { format!("layer:{number}") } else { number.to_owned() };
+                                named.push(json!({ "id": id, "fields": ["text"] }));
+                            }
+                        }
+                    }
+                    return Ok(json!({ "objects": [], "premises": named }));
+                }
                 if params["command"] != "slide.insert" {
                     return Ok(Value::Null);
                 }
@@ -1224,6 +1244,18 @@ impl Kit {
                 self.with_document(&id, |document| {
                     let root = document.model()?.objects_of_type("Deck").into_iter().next().ok_or_else(|| RpcError::internal("no root"))?;
                     Ok(json!({ "objects": [], "within": [{ "parent": root.as_str(), "field": "slides", "from": index, "to": index }] }))
+                })
+            }
+            // The text commands write the document's text from what it holds now: they rest on
+            // the document being there and on nothing it holds (a premise on no field), as a kit
+            // states for a write that names no object.
+            "context.under" if !*TRACKS && !*DECK && matches!(params["command"].as_str(), Some("text.append" | "text.insert" | "text.clear")) => {
+                let id = document_param(&params)?;
+                self.with_document(&id, |document| {
+                    let replica = document.model()?;
+                    let root = replica.root_id().ok_or_else(|| RpcError::internal("no root"))?;
+                    let ids = kition_kdm::tool_ids::ToolIds::of_replica(replica);
+                    Ok(json!({ "objects": [], "premises": [{ "id": ids.show(&root), "fields": [] }] }))
                 })
             }
             // A scene's places in space: whether the objects others changed were under

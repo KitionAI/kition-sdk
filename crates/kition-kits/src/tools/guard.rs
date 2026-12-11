@@ -3131,29 +3131,41 @@ fn kit_named(answer: &Value) -> Vec<(&'static str, String)> {
     named
 }
 
-/// A kit's premise names an object the guard cannot place: the guarded write cannot be checked,
-/// and is refused as a fault of the kit (`failed`), never as a `conflict` and never run as if the
-/// premise held nothing.
-fn kit_premise_fault(step: usize, command: &str, member: &str, id: &str, form: Option<&str>) -> super::KitToolError {
-    let why = match form {
-        Some(form) => format!(
-            "which is not the id the guard reads for that object in change sets (`{form}`, the form the kit's schema gives its type's tool ids): the premise would hold nothing"
-        ),
-        None => "which names no object of the document (by the ids the kit's inspect lists): the premise would hold nothing".to_owned(),
-    };
+/// A kit's premise names an object by a form the guard never sees: the bare id `3` of an object
+/// whose type gives its tool ids the prefix `layer:`, so others' changes name it `layer:3`. The
+/// premise would hold nothing, so the guarded write is refused as an internal error, a fault of the
+/// kit (`failed`), never as a `conflict` and never run as if the premise held nothing.
+fn kit_premise_fault(step: usize, command: &str, member: &str, id: &str, typed: &str) -> super::KitToolError {
     super::KitToolError::new(
         super::ErrorCode::Failed,
         format!(
-            "The kit's premise names an unknown object, so this guarded write cannot be checked and nothing was run: step {step} (`{command}`) answers `{id}` in `context.under` `{member}`, {why}. This is a fault of the kit, not of the call: its premise answers must name objects by the ids its inspect lists."
+            "Internal error, a fault of the kit, not of the call: step {step} (`{command}`) states its premise in `context.under` `{member}` as `{id}`, while the guard reads that object in others' changes as `{typed}` (the tool id the kit's schema gives its type). The premise would hold nothing, so another writer's change there would be overwritten without a conflict; nothing was run. The kit names objects in its premise answers by the ids its inspect lists (`{typed}`)."
         ),
     )
 }
 
-/// Every object the kit's answers name must be one the guard can match with others' changes: an
-/// object the history's change sets name, or one the document has now whose id, as a load
-/// answers it (its tool id when its type has one), is the very text the kit gave. A bare `3`
-/// where the schema gives the type the tool-id prefix `layer:` is refused, as is an id that names
-/// nothing ([`kit_premise_fault`]).
+/// The ids every object others' change sets name, public and private (`$objects`, `$unnamed`,
+/// `$premises`): what a premise may name without a read.
+fn changed_ids(entries: &[Entry]) -> BTreeSet<String> {
+    let mut known = BTreeSet::new();
+    for changes in entries.iter().filter_map(|entry| entry.changes.as_ref()) {
+        for sets in [changes, &changes["$objects"], &changes["$unnamed"]] {
+            for list in LISTS {
+                known.extend(sets[list].as_array().into_iter().flatten().filter_map(|item| id_text(&item["id"])));
+            }
+        }
+        known.extend(changes["$premises"].as_array().into_iter().flatten().filter_map(|item| id_text(&item["id"])));
+    }
+    known
+}
+
+/// Every object the kit's answers name must be named as the guard matches it with others'
+/// changes. A premise that names an object the document has (by tool id or by object id), or one
+/// others' changes name, or nothing at all (an absence, an object deleted since `basis`) stands.
+/// One that names nothing while the same text with a type's tool-id prefix (`layer:` + `3`), or
+/// with a prefix no type has replaced by one (`layer:3` where the type's tool ids are `shape:3`),
+/// names an object the document has or others changed is the silent loss of protection: refused
+/// ([`kit_premise_fault`]). At most [`MENTIONED_READS`] ids are read.
 async fn check_kit_premises(
     kits: &KitManager,
     view: Reader<'_>,
@@ -3161,11 +3173,7 @@ async fn check_kit_premises(
     answers: &[Option<Value>],
     entries: &[Entry],
 ) -> Result<(), super::KitToolError> {
-    let known: BTreeSet<&str> = entries
-        .iter()
-        .filter_map(|entry| entry.changes.as_ref())
-        .flat_map(|changes| LISTS.iter().flat_map(move |list| changes[*list].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str())))
-        .collect();
+    let known = changed_ids(entries);
     let mut asked: Vec<(usize, &'static str, String)> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for (number, answer) in answers.iter().enumerate() {
@@ -3179,43 +3187,39 @@ async fn check_kit_premises(
     if asked.is_empty() {
         return Ok(());
     }
-    let load = |id: &str| json!({ "target": id, "fields": [] });
-    let all = view.load(kits, Value::Array(asked.iter().map(|(_, _, id)| load(id)).collect())).await;
-    if let Some(loaded) = all.as_ref().and_then(|answer| answer["loaded"].as_array())
-        && loaded.len() == asked.len()
-        && loaded.iter().zip(&asked).all(|(object, (_, _, id))| object["id"].as_str() == Some(id.as_str()))
-    {
+    let described = Described(view.described(kits).await);
+    let prefixes: BTreeSet<String> = described
+        .0
+        .as_ref()
+        .and_then(|model| model["types"].as_object())
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, def)| def["toolId"]["prefix"].as_str().filter(|prefix| !prefix.is_empty()).map(str::to_owned))
+        .collect();
+    if prefixes.is_empty() {
         return Ok(());
     }
-    let described = Described(view.described(kits).await);
-    for (number, member, id) in &asked {
-        let found = view.load(kits, json!([load(id)])).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned));
-        if found.as_deref() == Some(id.as_str()) {
+    let load = |id: &str| json!([{ "target": id, "fields": [] }]);
+    let loads = |id: String| async move { view.load(kits, load(&id)).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned)) };
+    let all = view.load(kits, Value::Array(asked.iter().map(|(_, _, id)| json!({ "target": id, "fields": [] })).collect())).await;
+    if all.as_ref().and_then(|answer| answer["loaded"].as_array()).is_some_and(|loaded| loaded.len() == asked.len()) {
+        return Ok(());
+    }
+    for (number, member, id) in asked.iter().take(MENTIONED_READS) {
+        if prefixes.iter().any(|prefix| id.starts_with(prefix.as_str())) || loads(id.clone()).await.is_some() {
             continue;
         }
-        let mut form = found;
-        // A bare id of a type whose tool ids carry a prefix: the typed id it stands for.
-        if form.is_none() && !id.contains(':') {
-            let prefixes: BTreeSet<String> = described
-                .0
-                .as_ref()
-                .and_then(|model| model["types"].as_object())
-                .into_iter()
-                .flatten()
-                .filter_map(|(_, def)| def["toolId"]["prefix"].as_str().filter(|prefix| !prefix.is_empty()).map(str::to_owned))
-                .collect();
-            for prefix in prefixes {
-                let typed = format!("{prefix}{id}");
-                if let Some(now) =
-                    view.load(kits, json!([load(&typed)])).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned))
-                {
-                    form = Some(now);
-                    break;
-                }
+        // A bare id (`3`), or one under a prefix no type of the schema has (`layer:3` where the
+        // type's tool ids are `shape:3`): the guard never reads either in others' changes.
+        let bare = id.split_once(':').filter(|(head, rest)| !head.is_empty() && !rest.is_empty()).map_or(id.as_str(), |(_, rest)| rest);
+        for prefix in &prefixes {
+            let typed = format!("{prefix}{bare}");
+            let found = if known.contains(&typed) { Some(typed.clone()) } else { loads(typed.clone()).await };
+            if let Some(typed) = found {
+                let step = &premises.steps[*number].ask;
+                return Err(kit_premise_fault(step.step, &step.command, member, id, &typed));
             }
         }
-        let step = &premises.steps[*number].ask;
-        return Err(kit_premise_fault(step.step, &step.command, member, id, form.as_deref()));
     }
     Ok(())
 }
@@ -3291,7 +3295,7 @@ fn unheld_fault(step: &Ask, touched: &[String]) -> super::KitToolError {
     super::KitToolError::new(
         super::ErrorCode::Failed,
         format!(
-            "The kit states no premise for step {} (`{}`), which changes objects that exist ({}), and the step names none of them: this guarded write would hold nothing, so another writer's change there would be overwritten without a conflict. Nothing was run. This is a fault of the kit, not of the call: its `context.under` must name what the step reads (`premises`; `{{ id, fields: [] }}` for an object it only overwrites).",
+            "Internal error, a fault of the kit, not of the call: the kit states no premise for step {} (`{}`), which changes objects that exist ({}) and names none of them. The guarded write would hold nothing, so another writer's change there would be overwritten without a conflict; nothing was run. The kit's `context.under` names what the step reads (`premises`: `{{ id, fields: [<the fields it reads>] }}`, or `{{ id, fields: [] }}` for an object it writes from what it holds now).",
             step.step,
             step.command,
             named.join(", ")
@@ -3314,8 +3318,8 @@ async fn checked_at(
     let answers = under_answers(kits, view, premises).await;
     check_kit_premises(kits, view, premises, &answers, entries).await?;
     let mut unheld = Vec::new();
-    for number in 0..premises.steps.len() {
-        if holds_nothing(kits, view, premises, number, answers[number].as_ref()).await {
+    for (number, answer) in answers.iter().enumerate() {
+        if holds_nothing(kits, view, premises, number, answer.as_ref()).await {
             unheld.push(number);
         }
     }

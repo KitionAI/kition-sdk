@@ -458,6 +458,26 @@ fn blob_refs_round_trip_through_memory_blobs() {
     assert_eq!(session.blobs().get(stored.hash().unwrap()).as_deref(), Some(FILE.as_bytes()));
 }
 
+/// A fork (a draft, or a premise plan's copy) carries the blobs its snapshot refers to by default:
+/// given an empty store, it still holds the bytes of every asset its state references, and the
+/// kits' blob encoding of them opens the snapshot elsewhere whole.
+#[test]
+fn a_fork_carries_the_blobs_its_snapshot_refers_to() {
+    let session = first();
+    let stored: AssetRef = serde_json::from_value(session.replica().get(&board(), "source").unwrap()).unwrap();
+    let hash = stored.hash().unwrap().to_owned();
+    let fork = session.fork(actor(9), Box::new(MemoryBlobs::default())).unwrap();
+    assert_eq!(fork.blobs().get(&hash).as_deref(), Some(FILE.as_bytes()), "the fork holds the referenced bytes");
+    let state = session.replica().state_json().unwrap();
+    assert_eq!(kition_kit::session::referenced_assets(&state), vec![stored.clone()]);
+    let encoded = kition_kit::session::encode_referenced_blobs(session.blobs(), &state);
+    let mut expected = hash.clone().into_bytes();
+    expected.extend_from_slice(&(FILE.len() as u64).to_le_bytes());
+    expected.extend_from_slice(FILE.as_bytes());
+    assert_eq!(encoded, expected);
+    assert!(kition_kit::session::encode_referenced_blobs(&MemoryBlobs::default(), &state).is_empty(), "a blob the store lacks is left out");
+}
+
 #[test]
 fn record_writes_without_reapplying() {
     let mut session = first();

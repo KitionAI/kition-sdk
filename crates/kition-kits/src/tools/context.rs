@@ -26,7 +26,7 @@
 //! `invalid-params` before anything runs ([`step_names`]). Strings that look like references are
 //! only read as such in a run where some step has `as`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value, json};
 
@@ -125,6 +125,11 @@ pub(crate) struct Acts {
     pub(crate) required: Vec<String>,
     /// Each top-level parameter's JSON Schema, for the type a value must have.
     pub(crate) properties: Map<String, Value>,
+    /// The id form of each parameter that names objects of types whose tool ids carry a prefix
+    /// (`"x-khp-types": ["Layer"]` and the model's `toolId.prefix` `layer:`): `` `layer:…` ``,
+    /// or `` `layer:…` or `shape:…` `` ([`with_id_forms`]). Said in a refusal of the parameter's
+    /// value and of a step's `on`.
+    pub(crate) id_forms: BTreeMap<String, String>,
 }
 
 /// Whether `value` has a type `schema` allows: its `type` (a name or a list of them), or one of
@@ -281,7 +286,19 @@ impl Acts {
             known,
             required,
             properties,
+            id_forms: BTreeMap::new(),
         }
+    }
+
+    /// The id form of the parameter `name`, when it names objects of types with a tool-id prefix
+    /// ([`with_id_forms`]).
+    pub(crate) fn id_form(&self, name: &str) -> Option<&str> {
+        self.id_forms.get(name).map(String::as_str)
+    }
+
+    /// The id form the command's target parameter takes, when it is known.
+    pub(crate) fn target_form(&self) -> Option<&str> {
+        self.targets.as_ref().and_then(|(name, _)| self.id_form(name))
     }
 
     /// The paths a step gives in the parameters the command's schema marks as files
@@ -556,7 +573,12 @@ impl Acts {
             .filter(|(_, value)| !value.is_null())
             .find_map(|(name, value)| self.properties.get(name).filter(|schema| !fits_type(schema, value)).map(|schema| (name, value, schema)))
         {
-            return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {}", type_words(schema))));
+            let form = match (self.id_form(name), &self.targets) {
+                (Some(form), Some((target, true))) if target == name => format!("; it takes a list of {form} ids, as the inspect tool lists them"),
+                (Some(form), _) => format!("; it takes a {form} id, as the inspect tool lists it"),
+                (None, _) => String::new(),
+            };
+            return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {}{form}", type_words(schema))));
         }
         Ok(())
     }
@@ -755,6 +777,56 @@ pub(crate) fn acts_by_id(commands: &[CommandView]) -> HashMap<String, Acts> {
     commands.iter().map(|command| (command.id.clone(), Acts::of(&command.params))).collect()
 }
 
+/// The id forms of a kit's types (`model.describe`'s `types`, `toolId.prefix`): `Layer` →
+/// `layer:`. A type without a prefix has none.
+fn prefixes_of(described: &Value) -> BTreeMap<String, String> {
+    described["types"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(ty, def)| Some((ty.clone(), def["toolId"]["prefix"].as_str().filter(|prefix| !prefix.is_empty())?.to_owned())))
+        .collect()
+}
+
+/// The id forms of the prefixes `prefixes`, each once, in backticks: `` `layer:…` or `shape:…` ``.
+fn form_words(prefixes: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    for prefix in prefixes {
+        let word = format!("`{prefix}…`");
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" or "))
+}
+
+/// Notes on each command's parameters that name objects (`"x-khp-types"`) the id form of their
+/// types from the kit's object model (`described`, as `model.describe` answers it): what a refusal
+/// of such a parameter's value or of a step's `on` says. Without a description nothing is noted.
+pub(crate) fn with_id_forms(mut acts: HashMap<String, Acts>, described: Option<&Value>) -> HashMap<String, Acts> {
+    let Some(described) = described else { return acts };
+    let prefixes = prefixes_of(described);
+    if prefixes.is_empty() {
+        return acts;
+    }
+    for declared in acts.values_mut() {
+        let names: Vec<String> = declared.properties.keys().cloned().collect();
+        for name in names {
+            let Some(types) = declared.types_of(&name) else { continue };
+            if let Some(form) = form_words(types.iter().filter_map(|ty| prefixes.get(ty).cloned())) {
+                declared.id_forms.insert(name, form);
+            }
+        }
+    }
+    acts
+}
+
+/// The id forms of every type of the kit whose tool ids carry a prefix, for the run tool's
+/// description of `on`: `` `layer:…` or `shape:…` ``.
+pub(crate) fn all_id_forms(described: Option<&Value>) -> Option<String> {
+    form_words(prefixes_of(described?).into_values())
+}
+
 /// [`plan`] for `kit`: its part nouns, and for a kit whose `on` names ranges (`agent.on:
 /// "ranges"`) a step that names whole objects in `on` for a command with an id parameter refused,
 /// saying to give the ids in that parameter.
@@ -765,7 +837,7 @@ pub(crate) fn plan_for(
     acts: &HashMap<String, Acts>,
     hooks: bool,
 ) -> Result<Vec<Planned>, KitToolError> {
-    if kit.agent.on_none {
+    if kit.takes_no_run_context() {
         refuse_run_context(kit, steps, target, acts)?;
     }
     if kit.agent.on_ranges {
@@ -789,7 +861,12 @@ pub(crate) fn plan_for(
 /// For a kit that takes no run context (`agent.on: "none"`): a step's `on` or `at.time`, and a
 /// run's `target` or a step's `at.part` when the kit declares no parts, refused in one sentence
 /// that names the command's own parameter.
-fn refuse_run_context(kit: &crate::manager::KitDefinition, steps: &[Value], target: Option<&Value>, acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
+fn refuse_run_context(
+    kit: &crate::manager::KitDefinition,
+    steps: &[Value],
+    target: Option<&Value>,
+    acts: &HashMap<String, Acts>,
+) -> Result<(), KitToolError> {
     let own = |command: &str| match acts.get(command).and_then(|declared| declared.targets.as_ref()) {
         Some((name, true)) => format!("`{command}` takes what it acts on in `params.{name}`: [<id>, ...]"),
         Some((name, false)) => format!("`{command}` takes what it acts on in `params.{name}`"),
@@ -1087,7 +1164,10 @@ fn plan_step(
         let ids = on
             .as_array()
             .filter(|ids| !ids.is_empty() && ids.iter().all(|id| id.is_string() || id.is_u64() || id.is_i64() || id.is_object()))
-            .ok_or_else(|| KitToolError::invalid(format!("`on` is {on}: a non-empty list of the ids the inspect tool lists")))?;
+            .ok_or_else(|| {
+                let form = acts.get(&command).and_then(Acts::target_form).map(|form| format!(" ({form} ids for `{command}`)")).unwrap_or_default();
+                KitToolError::invalid(format!("`on` is {on}: a non-empty list of the ids the inspect tool lists{form}"))
+            })?;
         // A range inside an object (`{para, start, end}`, as the kit declares it) is selected for a
         // command that acts on the selection; it never fills an id parameter.
         if let (Some(range), Some(Some((name, _)))) = (ids.iter().find(|id| id.is_object()), acts.get(&command).map(|declared| &declared.targets)) {
@@ -1100,8 +1180,9 @@ fn plan_step(
             // `on` takes ids: a value the command reads as a place in a list is refused, so that
             // it is checked as a place (given in the target parameter) or replaced by the id.
             if let (Some(spelled), Some((name, _))) = (ids.iter().find_map(|id| declared.index_of(id).and(id.as_str())), &declared.targets) {
+                let form = declared.target_form().map(|form| format!(" (a {form} id)")).unwrap_or_default();
                 return Err(KitToolError::invalid(format!(
-                    "`on` takes ids, and `{spelled}` names an object by its place in a list: give the object's id as the inspect tool lists it, or give `{spelled}` in `params.{name}`, where a write with `basis` is refused when what it names changed"
+                    "`on` takes ids, and `{spelled}` names an object by its place in a list: give the object's id as the inspect tool lists it{form}, or give `{spelled}` in `params.{name}`, where a write with `basis` is refused when what it names changed"
                 )));
             }
             match &declared.targets {

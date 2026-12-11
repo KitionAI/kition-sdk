@@ -136,7 +136,12 @@ fn resolve(sections: &[Section], address: &str) -> Option<String> {
     sections.iter().flat_map(|section| &section.lines).find(|(_, text)| text == address).map(|(key, _)| format!("line:{key}"))
 }
 
-pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+    // A new section is written into the stored text as it is now: it rests on the document being
+    // there and on nothing it holds.
+    if command == "section.create" {
+        return Ok(Some(json!({"objects":[],"premises":[{"id":"document","fields":[]}]})));
+    }
     let Some(address) = params.get("id").and_then(Value::as_str) else { return Ok(None) };
     let sections = parse(&text_of(replica))?;
     let Some(id) = resolve(&sections, address) else { return Ok(Some(json!({"objects":[],"within":[]}))) };

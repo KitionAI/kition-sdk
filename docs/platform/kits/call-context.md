@@ -173,6 +173,11 @@ Update the Rust SDK, editor worker and host together.
   for dependent steps read an isolated copy after its prefix has run. Implement
   `fork_for_premises` / `forkForPremises`, including document data, blobs and
   editor state. Replica-backed headless adapters and editors can reopen a snapshot with its blobs and restore the editor state.
+  The copy carries the large data its snapshot refers to by default:
+  `KitSession::fork` copies into the store it is given every blob the state
+  references (`kition_kit::session::referenced_assets`), and the headless
+  host's reopen fallback sends the document's `blob_source` bytes
+  (`encode_referenced_blobs`) when the kit's `model_blobs_since` gives none.
   Planning caches the copy until all reads of that step finish, preserving
   newly allocated IDs; it is then discarded before execution. A refusal never
   applies the planned writes. The host advances each cached scratch copy one
@@ -181,6 +186,22 @@ Update the Rust SDK, editor worker and host together.
   Fresh direct batches need no prefix plan. Unavailable planning refuses
   `unknown`. Kits must execute commands without external effects while planning;
   this is a document copy, not an external-service transaction.
+- Every object a kit's premise answer names must be named as the guard reads
+  it in others' changes. A bare `3` where the schema gives the type the
+  tool-id prefix `layer:` (`layer:3` exists or changed), or an id under a prefix
+  no type has (`layer:3` where the type's tool ids are `shape:3`), refuses the guarded
+  write as an internal error (`failed`, "Internal error, a fault of the kit, not
+  of the call: step 0 (`layer.set`) states its premise in `context.under`
+  `premises` as `3`, while the guard reads that object in others' changes as
+  `layer:3` …"), never silently holding nothing. A step that names no object
+  and whose `under` states no premise, but whose premise plan changes a content
+  field of an object that existed before, is refused the same way ("… the kit
+  states no premise for step 0 (`text.append`), which changes objects that
+  exist (…) and names none of them …"): its `under` answers
+  `premises: [{id, fields: [...]}]` (the fields it reads; `[]` for an object it
+  writes from what it holds now). An id that names nothing (an absence, an
+  object deleted since `basis`) and an object id where the type has a tool id
+  stand.
 - Raw `_batch` writes require a type's `batchOps` premise contract, including
   calls without `basis`. Declare a command mapping for operations that read
   command-specific inputs, or `{ "direct": true }` when the SDK's ordinary

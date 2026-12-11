@@ -1480,7 +1480,14 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                                 .map_err(|error| model_error(&error))?
                                 .snapshot()
                                 .map_err(|error| RpcError::internal(error.to_string()))?;
-                            let blobs = (hooks.blobs_since)(&mut source.doc, &[]).map_err(RpcError::invalid_params)?;
+                            let mut blobs = (hooks.blobs_since)(&mut source.doc, &[]).map_err(RpcError::invalid_params)?;
+                            // The copy carries the large data its snapshot refers to: the blobs
+                            // the document holds, when the kit's own export of them gave none.
+                            if blobs.is_empty()
+                                && let Some(held) = source.doc.blob_source()
+                            {
+                                blobs = kition_kit::session::encode_referenced_blobs(held, &before_model);
+                            }
                             open(&source.name, &snapshot, &blobs).map_err(RpcError::invalid_params)?
                         }
                     };

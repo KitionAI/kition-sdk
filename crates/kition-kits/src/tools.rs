@@ -359,11 +359,12 @@ fn part_schema(kit: &KitDefinition) -> Value {
 /// A run step's `on`: the objects it acts on by their ids, or, for a kit whose `on` names ranges
 /// (`agent.on: "ranges"`), ranges inside objects selected for a command that acts on the
 /// selection.
-fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str) -> Value {
+fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str, described: Option<&Value>) -> Value {
     if kit.agent.on_ranges {
         return json!({ "type": "array", "minItems": 1, "items": { "type": "object" }, "description": format!("Ranges inside objects the step acts on, as {} declares them (for example {{\"para\": \"para:12\", \"start\": 0, \"end\": 5}}): selected for a command that acts on the selection (`reads` lists `selection` in {commands} with `detail`), and the selection is put back afterwards. Whole objects are named in the command's own `id` or `ids`, never in `on`.", kit.name) });
     }
-    json!({ "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") })
+    let forms = context::all_id_forms(described).map(|forms| format!(" ({forms})")).unwrap_or_default();
+    json!({ "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists{forms}. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") })
 }
 
 /// `<prefix>_inspect`'s `target`: for a kit that names its parts by id alone (`agent.partIds`)
@@ -510,7 +511,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                             "properties": {
                                 "command": { "type": "string", "description": format!("A command id from {commands}, for example `{}`.", agent.command) },
                                 "params": { "type": "object", "description": "Command parameters." },
-                                "on": on_schema(kit, &inspect, &commands),
+                                "on": on_schema(kit, &inspect, &commands, described),
                                 "at": at_schema(kit, part_schema.clone()),
                                 "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$", "description": "A name for the object this step creates. A later step of this run writes `\"$<name>\"` where it gives an object id (in `on`, or as any value of `params`); the server puts in the id this step answered (its result's `id`), or the one object it created. A step that answers several ids or none and creates several objects or none cannot be used by name: the step that uses it fails and the run is rolled back. Each name once; a step uses only the names of steps before it." }
                             },
@@ -602,7 +603,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
             writes: true,
         },
     ];
-    if agent.on_none {
+    if kit.takes_no_run_context() {
         without_run_context(kit, &mut specs[2].input_schema);
     }
     specs
@@ -2703,13 +2704,14 @@ async fn guarded(
         }
     };
     let acts = if needs_acts {
-        match editor {
+        let acts = match editor {
             Some(document) => live_acts(kits, document).await?,
             None => match reader {
                 guard::Reader::Kit(view) => context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?),
                 _ => unreachable!("headless guard reader"),
             },
-        }
+        };
+        context::with_id_forms(acts, kits.described(kit.id).as_ref())
     } else {
         Default::default()
     };
@@ -3117,7 +3119,7 @@ async fn run_on_headless_draft(
     let mut view = kits.document(Caller::Agent, kit.id, id).await?;
     let saved = context::save(kits, kit.id, id).await?;
     let acts = if context::any_on(steps) || context::any_path(steps) {
-        context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?)
+        context::with_id_forms(context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?), kits.described(kit.id).as_ref())
     } else {
         Default::default()
     };
@@ -4355,7 +4357,10 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // The kit's selection and current part before the call, put back after it.
     let saved = context::save(kits, view.kit_id, &view.document_id).await?;
     let acts = if context::any_on(steps) || context::any_path(steps) {
-        context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?)
+        context::with_id_forms(
+            context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?),
+            kits.described(view.kit_id).as_ref(),
+        )
     } else {
         Default::default()
     };
@@ -4612,7 +4617,11 @@ async fn live_steps(
     steps: &[Value],
     target: Option<&Value>,
 ) -> Result<Vec<Value>, KitToolError> {
-    let acts = if context::any_on(steps) { live_acts(kits, document).await? } else { Default::default() };
+    let acts = if context::any_on(steps) {
+        context::with_id_forms(live_acts(kits, document).await?, kits.described(kit.id).as_ref())
+    } else {
+        Default::default()
+    };
     let planned = context::plan_for(kit, steps, target, &acts, true)?;
     Ok(planned
         .into_iter()
@@ -5362,7 +5371,11 @@ mod tests {
             .err()
             .unwrap_or_else(|| panic!("a command of a closed family is refused"));
         assert_eq!(refused.code, ErrorCode::UnknownCommand);
-        assert!(refused.message.contains("`effect.color.curves` is the editor's") && refused.message.contains("use effect.apply {ids, effect}"), "{}", refused.message);
+        assert!(
+            refused.message.contains("`effect.color.curves` is the editor's") && refused.message.contains("use effect.apply {ids, effect}"),
+            "{}",
+            refused.message
+        );
         assert_eq!(editor_only(family, "effect.apply"), Some("the one effect command is not offered here"));
         assert_eq!(editor_only(family, "effects.list"), None);
         assert!(refuse_editor_only(family, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
@@ -5886,6 +5899,106 @@ mod tests {
         );
         let at = &run.input_schema["properties"]["steps"]["items"]["properties"]["at"]["properties"];
         assert!(at.get("time").is_none() && at["part"]["properties"]["id"].is_object(), "{at}");
+    }
+
+    /// A kit that takes no run context (`agent.on: "none"`) is offered no `on`, `at` or run
+    /// `target`, and a call that gives one is refused in one sentence naming the command's own
+    /// parameter; with parts declared, `at.part` and `target` stay and `at.time` goes.
+    #[test]
+    fn a_kit_that_takes_no_run_context_refuses_on_at_and_target() {
+        let manifest = |agent: Value| {
+            let prefix = agent["prefix"].as_str().unwrap_or_default().to_owned();
+            json!({ "id": format!("kit.{prefix}"), "name": "Kition None", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": [prefix] }], "agent": agent })
+        };
+        let kit = KitDefinition::from_manifest(&manifest(json!({ "prefix": "nonectx", "on": "none" }))).unwrap_or_else(|error| panic!("{error}"));
+        let specs = specs_of(kit);
+        let run = specs.iter().find(|spec| spec.name == "nonectx_run").unwrap_or_else(|| panic!("run"));
+        let step = &run.input_schema["properties"]["steps"]["items"]["properties"];
+        assert!(step.get("on").is_none() && step.get("at").is_none(), "{step}");
+        assert!(run.input_schema["properties"].get("target").is_none(), "{}", run.input_schema);
+        let acts = std::collections::HashMap::from([(
+            "shape.set".to_owned(),
+            context::Acts::of(&json!({ "properties": { "ids": { "type": "array", "x-khp-role": "targets" }, "fill": {} } })),
+        )]);
+        let refused = |steps: Value, target: Option<Value>| {
+            context::plan_for(kit, steps.as_array().map_or(&[][..], Vec::as_slice), target.as_ref(), &acts, true)
+                .err()
+                .unwrap_or_else(|| panic!("refused: {steps}"))
+        };
+        let on = refused(json!([{ "command": "shape.set", "on": ["shape:1"], "params": { "fill": "red" } }]), None);
+        assert_eq!(on.code, ErrorCode::InvalidParams);
+        assert!(
+            on.message.contains(
+                "step 0: `on` is not taken: the kit takes no run context, and `shape.set` takes what it acts on in `params.ids`: [<id>, ...]"
+            ),
+            "{}",
+            on.message
+        );
+        let time = refused(json!([{ "command": "shape.set", "at": { "time": 2 }, "params": { "ids": ["shape:1"] } }]), None);
+        assert!(time.message.contains("`at.time` is not taken"), "{}", time.message);
+        let part = refused(json!([{ "command": "shape.set", "at": { "part": { "page": 1 } }, "params": { "ids": ["shape:1"] } }]), None);
+        assert!(part.message.contains("`at.part` is not taken"), "{}", part.message);
+        let target = refused(json!([{ "command": "shape.set", "params": { "ids": ["shape:1"] } }]), Some(json!({ "page": 1 })));
+        assert!(target.message.contains("`target` is not taken: the kit has no parts and takes no run context"), "{}", target.message);
+        assert!(context::plan_for(kit, &[json!({ "command": "shape.set", "params": { "ids": ["shape:1"] } })], None, &acts, true).is_ok());
+        // With parts declared, a part is still named; a time is not.
+        let parted = KitDefinition::from_manifest(&manifest(json!({ "prefix": "nonepart", "on": "none", "partIds": "page" })))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let specs = specs_of(parted);
+        let run = specs.iter().find(|spec| spec.name == "nonepart_run").unwrap_or_else(|| panic!("run"));
+        let step = &run.input_schema["properties"]["steps"]["items"]["properties"];
+        assert!(step.get("on").is_none() && step["at"]["properties"].get("time").is_none() && step["at"]["properties"]["part"].is_object(), "{step}");
+        assert!(run.input_schema["properties"]["target"].is_object());
+        let time =
+            context::plan_for(parted, &[json!({ "command": "shape.set", "at": { "time": 1 }, "params": { "ids": ["shape:1"] } })], None, &acts, true)
+                .err()
+                .unwrap_or_else(|| panic!("a time is refused"));
+        assert!(time.message.contains("`at.time` is not taken"), "{}", time.message);
+    }
+
+    /// A parameter that names objects of a type whose tool ids carry a prefix says that id form
+    /// when its value has the wrong type, and so does a refusal of a step's `on`; the run tool's
+    /// `on` lists the kit's id forms.
+    #[test]
+    fn refusals_of_ids_state_the_typed_id_form() {
+        let described = json!({ "types": {
+            "Layer": { "toolId": { "field": "number", "prefix": "layer:" } },
+            "Shape": { "toolId": { "field": "number", "prefix": "shape:" } },
+            "Plain": {}
+        } });
+        let acts = context::with_id_forms(
+            std::collections::HashMap::from([(
+                "layer.set".to_owned(),
+                context::Acts::of(&json!({ "properties": {
+                    "id": { "type": "string", "x-khp-role": "targets", "x-khp-types": ["Layer"], "x-khp-index": "#" },
+                    "under": { "type": "string", "x-khp-role": "object", "x-khp-types": ["Layer", "Shape"] },
+                    "name": { "type": "string" }
+                } })),
+            )]),
+            Some(&described),
+        );
+        let declared = &acts["layer.set"];
+        let refused = declared.refuse_unknown("layer.set", Some(&json!({ "id": true })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert_eq!(refused.message, "`layer.set`: `id` is true: expected a string; it takes a `layer:…` id, as the inspect tool lists it");
+        let refused = declared.refuse_unknown("layer.set", Some(&json!({ "under": [1] })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(refused.message.ends_with("it takes a `layer:…` or `shape:…` id, as the inspect tool lists it"), "{}", refused.message);
+        let refused = declared.refuse_unknown("layer.set", Some(&json!({ "name": 3 })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert_eq!(refused.message, "`layer.set`: `name` is 3: expected a string", "no id form for a value that names nothing");
+        let kit = KitDefinition::from_manifest(&json!({ "id": "kit.idforms", "name": "Kition IdForms", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["idforms"] }], "agent": { "prefix": "idforms" } }))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let place = context::plan_for(kit, &[json!({ "command": "layer.set", "on": ["#2"], "params": { "name": "A" } })], None, &acts, true)
+            .err()
+            .unwrap_or_else(|| panic!("a place in `on` is refused"));
+        assert!(place.message.contains("give the object's id as the inspect tool lists it (a `layer:…` id)"), "{}", place.message);
+        let empty = context::plan_for(kit, &[json!({ "command": "layer.set", "on": [], "params": { "name": "A" } })], None, &acts, true)
+            .err()
+            .unwrap_or_else(|| panic!("an empty `on` is refused"));
+        assert!(empty.message.contains("(`layer:…` ids for `layer.set`)"), "{}", empty.message);
+        let specs = specs_described(kit, Some(&described));
+        let run = specs.iter().find(|spec| spec.name == "idforms_run").unwrap_or_else(|| panic!("run"));
+        let on = run.input_schema["properties"]["steps"]["items"]["properties"]["on"]["description"].as_str().unwrap_or_default();
+        assert!(on.contains("(`layer:…` or `shape:…`)"), "{on}");
     }
 
     #[test]

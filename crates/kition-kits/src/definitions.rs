@@ -118,11 +118,6 @@ pub struct KitAgent {
     /// (a document's `{para, start, end}`), for a command that acts on the selection; whole objects
     /// are named in the command's own `id`/`ids`, never in `on`. Default false (`"ids"`).
     pub on_ranges: bool,
-    /// `agent.on: "none"`: the kit takes no run context. A step's `on` and `at.time` are refused,
-    /// and so are a run's `target` and a step's `at.part` unless the kit declares parts
-    /// (`agent.parts`, `agent.partIds`); the run tool's schema leaves them out. Every command names
-    /// what it acts on in its own parameters. Default false.
-    pub on_none: bool,
     /// How `<prefix>_export` writes the document to a new file (KHP A41, `agent.export`); `None`
     /// when the agent cannot export through the kit.
     pub export: Option<KitExport>,
@@ -240,6 +235,16 @@ fn agent_file(folder: &Path, name: &str) -> Option<String> {
 }
 
 impl KitDefinition {
+    /// `agent.on: "none"`: the kit takes no run context. A step's `on` and `at.time` are refused,
+    /// and so are a run's `target` and a step's `at.part` unless the kit declares parts
+    /// (`agent.parts`, `agent.partIds`); the run tool's schema leaves them out. Every command names
+    /// what it acts on in its own parameters. Read from the manifest ([`KitDefinition::manifest`]),
+    /// which [`KitDefinition::from_manifest`] checked.
+    #[must_use]
+    pub fn takes_no_run_context(&self) -> bool {
+        serde_json::from_str::<Value>(self.manifest).is_ok_and(|manifest| manifest["agent"]["on"] == "none")
+    }
+
     /// The kit a KHP manifest's text declares; the text is served as it is (K20).
     pub fn from_manifest_text(text: &str) -> Result<&'static Self, String> {
         let manifest: Value = serde_json::from_str(text).map_err(|error| format!("kit.json is not JSON: {error}"))?;
@@ -357,12 +362,11 @@ impl KitDefinition {
             }
         };
         // `agent.on`: what a run step's `on` names, whole objects (`ids`, the default) or ranges
-        // inside them (`ranges`).
-        let (on_ranges, on_none) = match agent.get("on").and_then(Value::as_str) {
-            None if agent.get("on").is_none_or(Value::is_null) => (false, false),
-            Some("ids") => (false, false),
-            Some("ranges") => (true, false),
-            Some("none") => (false, true),
+        // inside them (`ranges`); `none`, no run context ([`KitDefinition::takes_no_run_context`]).
+        let on_ranges = match agent.get("on").and_then(Value::as_str) {
+            None if agent.get("on").is_none_or(Value::is_null) => false,
+            Some("ids" | "none") => false,
+            Some("ranges") => true,
             _ => return Err(format!("{id}: `agent.on` is \"ids\", \"ranges\" or \"none\"")),
         };
         let export = match agent.get("export") {
@@ -458,7 +462,6 @@ impl KitDefinition {
                 prefix: leak(prefix),
                 drafts: agent.get("drafts").and_then(Value::as_bool).unwrap_or(false),
                 on_ranges,
-                on_none,
                 object_model: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false),
                 batch: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false)
                     && agent.get("batch").and_then(Value::as_bool).unwrap_or(false),
@@ -1151,7 +1154,7 @@ mod tests {
         assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchf", "partIds": true }))).is_err(), "the part type is named");
         assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switche", "on": "objects" }))).is_err());
         let none = KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchg", "on": "none" }))).unwrap_or_else(|error| panic!("{error}"));
-        assert!(none.agent.on_none && !none.agent.on_ranges);
-        assert!(!plain.agent.on_none);
+        assert!(none.takes_no_run_context() && !none.agent.on_ranges);
+        assert!(!plain.takes_no_run_context());
     }
 }

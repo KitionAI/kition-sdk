@@ -135,6 +135,48 @@ impl BlobSink for MemoryBlobs {
     }
 }
 
+/// The asset references (`kdm.AssetRef`, M30) `state` holds anywhere, each hash once, in the order
+/// they are first met: `state` is a replica's state as JSON ([`Replica::state_json`]).
+#[must_use]
+pub fn referenced_assets(state: &Value) -> Vec<kition_kdm::asset::AssetRef> {
+    fn walk(value: &Value, seen: &mut BTreeSet<String>, out: &mut Vec<kition_kdm::asset::AssetRef>) {
+        if kition_kdm::asset::is_asset_ref_value(value)
+            && let Ok(asset) = serde_json::from_value::<kition_kdm::asset::AssetRef>(value.clone())
+            && let Some(hash) = asset.hash()
+        {
+            if seen.insert(hash.to_owned()) {
+                out.push(asset);
+            }
+            return;
+        }
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| walk(item, seen, out)),
+            Value::Object(members) => members.values().for_each(|member| walk(member, seen, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(state, &mut BTreeSet::new(), &mut out);
+    out
+}
+
+/// The blobs `state` references ([`referenced_assets`]) that `source` holds, in the kits' blob
+/// encoding, `(64-char hex SHA-256, u64 LE length, bytes) * N` ([`ReplicaPort::model_open_replica`]):
+/// what a copy of the document opened from its snapshot needs beside it. A blob `source` lacks is
+/// left out.
+#[must_use]
+pub fn encode_referenced_blobs(source: &dyn BlobSource, state: &Value) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    for asset in referenced_assets(state) {
+        let Some(hash) = asset.hash() else { continue };
+        let Some(bytes) = source.get(hash) else { continue };
+        encoded.extend_from_slice(hash.as_bytes());
+        encoded.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        encoded.extend_from_slice(&bytes);
+    }
+    encoded
+}
+
 /// SHA-256 as lowercase hex, the hash an asset reference names.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -409,10 +451,22 @@ impl<M: KitModel> KitSession<M> {
         self.refresh(&changed)
     }
 
-    /// A draft of the document (standard 2.0 A12): a session on a fork of this one's replica,
-    /// with its own actor and a copy of its blobs.
-    pub fn fork(&self, actor: ActorId, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
-        Self::attach(self.replica.fork(actor)?, blobs)
+    /// A draft of the document (standard 2.0 A12), or a copy for a premise plan
+    /// ([`crate::KitDocument::fork_for_premises`]): a session on a fork of this one's replica,
+    /// with its own actor and a copy of its blobs. `blobs` gets every blob the replica's state
+    /// references that it lacks and this session holds ([`referenced_assets`]), before the fork's
+    /// view is loaded: a kit passes an empty store and the copy still has its pictures.
+    pub fn fork(&self, actor: ActorId, mut blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
+        let replica = self.replica.fork(actor)?;
+        for asset in referenced_assets(&replica.state_json()?) {
+            let Some(hash) = asset.hash() else { continue };
+            if blobs.get(hash).is_none()
+                && let Some(bytes) = self.blobs.get(hash)
+            {
+                blobs.put(&bytes[..], &asset.mime);
+            }
+        }
+        Self::attach(replica, blobs)
     }
 
     /// Takes a draft's changes (its changes since it was forked) into this document as one

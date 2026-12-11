@@ -3262,6 +3262,53 @@ async fn conflict_another_agent_deleted_my_target_and_a_retry_on_the_new_basis_w
     f.shutdown().await;
 }
 
+/// The silent loss of protection (2026-12-11): a kit that states its premise by a shape's bare
+/// number (`1`), or under a prefix no type has (`layer:1`), where the schema gives shapes the
+/// tool-id prefix `shape:` (the guard reads `shape:1` in others' changes) would hold nothing. Its guarded write is refused as an internal
+/// error, a fault of the kit naming both forms, whether or not others changed anything, and
+/// nothing runs. The same write by a kit that names its objects as the guard reads them holds the
+/// member: another writer's change of that text refuses it as a conflict naming `shape:1`, and a
+/// change of another shape applies with both changes kept.
+#[tokio::test]
+async fn a_premise_by_a_bare_id_of_a_prefixed_type_is_the_kits_fault_and_a_typed_one_holds() {
+    for (name, form, named) in [("gdbare", "1", "1"), ("gdlayer", "layer", "layer:1")] {
+        let Some(f) = Fixture::new(name, &format!("KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_BARE_PREMISE={form}"), DECK) else { return };
+        let before = f.read();
+        for others in [false, true] {
+            let basis = f.revision(ME).await;
+            if others {
+                f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Their title")] })).await;
+            }
+            let before = f.read();
+            let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Mine")] })).await;
+            assert_eq!(refused["error"]["code"], "failed", "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(message.starts_with("Internal error, a fault of the kit, not of the call:"), "{message}");
+            assert!(
+                message.contains(&format!("states its premise in `context.under` `premises` as `{named}`")) && message.contains("as `shape:1`"),
+                "{message}"
+            );
+            assert_eq!(f.read(), before, "nothing ran");
+        }
+        assert_ne!(f.read(), before, "only the other writer's change is in the file");
+        f.shutdown().await;
+    }
+
+    let Some(f) = Fixture::deck("gdtyped") else { return };
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Their title")] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Mine")] })).await;
+    assert_conflict(&refused);
+    assert_eq!(conflict(&refused, "shape:1")["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    let basis = refused["revision"].as_str().unwrap_or_default().to_owned();
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Their footer")] })).await;
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Mine")] })).await;
+    assert_eq!(f.read(), "1:1=Mine|2=Body|3=Their footer\n2:4=Second|5=More", "both changes are kept");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn conflict_a_slide_inserted_before_my_part_relocates_it_and_says_where_it_is_now() {
     let Some(f) = Fixture::deck("gdins") else { return };
