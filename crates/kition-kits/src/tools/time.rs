@@ -1,0 +1,659 @@
+//! Time at the agent boundary (decisions-batch3 F1, F2; time-and-layers S-1, S-6): an agent writes
+//! and reads every time and duration as one JSON number of seconds; a kit stores and takes ticks
+//! (`kdm.Tick`). Kition converts here, so a kit changes nothing but its declarations:
+//!
+//! - a command parameter or a member of one that the kit's command schema marks `"unit": "tick"`
+//!   or `"x-khp-type": "kdm.Tick"` (or a shared type holding times: `kdm.TimeRange`, `kdm.Keys`) is
+//!   read from the agent's seconds, exactly from the decimal it wrote, as the nearest tick; any
+//!   other form (ticks in `{seconds}`, a string) is refused naming the one form;
+//! - what a command answers (its output schema), the objects `<prefix>_query` reads and a
+//!   receipt's changes (the model's fields marked `unit: tick` or typed `kdm.Tick`), and a
+//!   diagnostic's `target.time` are written back as the shortest decimal of seconds that reads back
+//!   as the same tick.
+//!
+//! JSON numbers pass through `serde_json` as floats, which hold a time exactly up to 2^50 ticks
+//! (about 74 minutes). Past that the decimal text itself is kept: the MCP server reads each number
+//! the agent wrote as text ([`literals`], [`scope`]) and writes the times of its answer as text
+//! ([`to_string`]), so a time read and written back is the same tick over the whole range.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use kition_kdm::tick::Tick;
+use serde_json::{Map, Value};
+
+/// The shared types that hold times, and their definitions in the description language.
+fn shared_definition(name: &str) -> Option<Value> {
+    static DEFINITIONS: OnceLock<Map<String, Value>> = OnceLock::new();
+    DEFINITIONS.get_or_init(kition_kdm::conformance::kdm_type_definitions).get(name).cloned()
+}
+
+/// Whether a JSON Schema node is one time: `"unit": "tick"`, `"x-khp-type": "kdm.Tick"`, or a
+/// reference to `kdm.Tick`.
+pub(crate) fn is_time(node: &Value) -> bool {
+    node.get("unit").and_then(Value::as_str) == Some("tick")
+        || node.get("x-khp-type").and_then(Value::as_str) == Some("kdm.Tick")
+        || node.get("$ref").and_then(Value::as_str).is_some_and(|reference| reference.ends_with("kdm.Tick"))
+}
+
+/// Whether a JSON Schema node holds a time anywhere.
+pub(crate) fn holds_time(node: &Value) -> bool {
+    if is_time(node) || node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).is_some_and(|def| def_holds_time(&def)) {
+        return true;
+    }
+    match node {
+        Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && key != "x-khp-type" && holds_time(inner)),
+        Value::Array(items) => items.iter().any(holds_time),
+        _ => false,
+    }
+}
+
+/// Whether a definition in the description language holds a time.
+fn def_holds_time(def: &Value) -> bool {
+    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+        return true;
+    }
+    match def {
+        Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && def_holds_time(inner)),
+        Value::Array(items) => items.iter().any(def_holds_time),
+        _ => false,
+    }
+}
+
+/// A command's JSON Schema as an agent is shown it: every time (`unit: tick`, `kdm.Tick`) a
+/// number of seconds, without the tick range.
+pub(crate) fn as_seconds(schema: &mut Value) {
+    if is_time(schema)
+        && let Value::Object(node) = schema
+    {
+        for key in ["minimum", "maximum", "$ref", "x-khp-type"] {
+            node.remove(key);
+        }
+        node.insert("type".into(), Value::from("number"));
+        node.insert("unit".into(), Value::from("s"));
+        let said = node.get("description").and_then(Value::as_str).map(str::to_owned);
+        let seconds = "In seconds, on the composition's or sequence's time (a JSON number, `1.5`).";
+        node.insert("description".into(), Value::from(said.map_or_else(|| seconds.to_owned(), |said| format!("{said} {seconds}"))));
+        return;
+    }
+    match schema {
+        Value::Object(map) => map.iter_mut().filter(|(key, _)| key.as_str() != "description").for_each(|(_, inner)| as_seconds(inner)),
+        Value::Array(items) => items.iter_mut().for_each(as_seconds),
+        _ => {}
+    }
+}
+
+/// The exact text of the number at `pointer` of the call's input, when the server kept it.
+fn literal(pointer: &str) -> Option<String> {
+    EXACT.try_with(|exact| exact.input.get(pointer).cloned()).ok().flatten()
+}
+
+/// The tick the agent's seconds at `pointer` name; `name` words the refusal.
+fn tick_of(value: &Value, pointer: &str, name: &str) -> Result<Value, String> {
+    let tick = match (value, literal(pointer)) {
+        (Value::Number(_), Some(text)) => Tick::from_seconds_text(&text),
+        _ => Tick::from_seconds_value(value),
+    }
+    .map_err(|why| format!("`{name}` is a time: {why}"))?;
+    Ok(Value::from(tick.ticks()))
+}
+
+/// The agent's seconds in `value` as ticks, at every time `node` (a JSON Schema) marks; `pointer`
+/// is where `value` is in the call's input, `name` how a refusal names it.
+pub(crate) fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
+    if value.is_null() {
+        return Ok(());
+    }
+    if is_time(node) {
+        *value = tick_of(value, pointer, name)?;
+        return Ok(());
+    }
+    if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_ticks_in(&def, value, pointer, name);
+    }
+    if let Some(branches) = node.get("oneOf").or_else(|| node.get("anyOf")).and_then(Value::as_array) {
+        // The branch of the value's own kind: a number for a time, an object or a list for one holding times.
+        let fits = |branch: &&Value| match value {
+            Value::Number(_) => is_time(branch),
+            Value::Object(_) => branch.get("properties").is_some() || branch.get("x-khp-type").is_some(),
+            Value::Array(_) => branch.get("items").is_some(),
+            _ => false,
+        };
+        if let Some(branch) = branches.iter().find(fits) {
+            return ticks_in(branch, value, pointer, name);
+        }
+    }
+    match value {
+        Value::Object(members) => {
+            if let Some(properties) = node.get("properties").and_then(Value::as_object) {
+                for (key, inner) in members.iter_mut() {
+                    if let Some(schema) = properties.get(key) {
+                        ticks_in(schema, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(schema) = node.get("items") {
+                for (index, item) in items.iter_mut().enumerate() {
+                    ticks_in(schema, item, &format!("{pointer}/{index}"), &format!("{name}[{index}]"))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// [`ticks_in`] for a definition in the description language (`members`, `items`, `tuple`,
+/// `oneOf`, `type`).
+fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
+    if value.is_null() {
+        return Ok(());
+    }
+    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+        *value = tick_of(value, pointer, name)?;
+        return Ok(());
+    }
+    if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_ticks_in(&inner, value, pointer, name);
+    }
+    match value {
+        Value::Object(members) => {
+            if let Some(described) = def.get("members").and_then(Value::as_object) {
+                for (key, inner) in members.iter_mut() {
+                    if let Some(member) = described.get(key) {
+                        def_ticks_in(member, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item) = def.get("items") {
+                for (index, value) in items.iter_mut().enumerate() {
+                    def_ticks_in(item, value, &format!("{pointer}/{index}"), &format!("{name}[{index}]"))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A JSON Pointer token.
+fn token(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+/// The seconds an agent reads for the tick `value` (left as it is when it is no tick).
+fn seconds_of(value: &Value) -> Value {
+    match value.as_i64().and_then(|ticks| Tick::new(ticks).ok()) {
+        Some(tick) => {
+            let seconds = tick.seconds_value();
+            record(&seconds, tick);
+            seconds
+        }
+        None => value.clone(),
+    }
+}
+
+/// Ticks in `value` (a command's answer) as seconds, at every time `node` (its output JSON Schema)
+/// marks.
+pub(crate) fn seconds_out(node: &Value, value: &mut Value) {
+    if is_time(node) {
+        *value = seconds_of(value);
+        return;
+    }
+    if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_seconds_out(&def, value);
+    }
+    if let Some(branches) = node.get("oneOf").or_else(|| node.get("anyOf")).and_then(Value::as_array) {
+        for branch in branches {
+            seconds_out(branch, value);
+        }
+        return;
+    }
+    match value {
+        Value::Object(members) => {
+            if let Some(properties) = node.get("properties").and_then(Value::as_object) {
+                for (key, inner) in members.iter_mut() {
+                    if let Some(schema) = properties.get(key) {
+                        seconds_out(schema, inner);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(schema) = node.get("items") {
+                items.iter_mut().for_each(|item| seconds_out(schema, item));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// [`seconds_out`] for a definition in the description language.
+fn def_seconds_out(def: &Value, value: &mut Value) {
+    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+        *value = seconds_of(value);
+        return;
+    }
+    if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_seconds_out(&inner, value);
+    }
+    match value {
+        Value::Object(members) => {
+            if let Some(described) = def.get("members").and_then(Value::as_object) {
+                for (key, inner) in members.iter_mut() {
+                    if let Some(member) = described.get(key) {
+                        def_seconds_out(member, inner);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item) = def.get("items") {
+                items.iter_mut().for_each(|value| def_seconds_out(item, value));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The fields of each type of the kit's object model (`model.describe`) that hold times: a
+/// field's description (`kind`, `unit`, `type`, its `members`).
+pub(crate) fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
+    let mut out = HashMap::new();
+    for (ty, def) in described["types"].as_object().into_iter().flatten() {
+        let fields: Map<String, Value> = def["fields"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, field)| def_holds_time(field))
+            .map(|(name, field)| (name.clone(), field.clone()))
+            .collect();
+        if !fields.is_empty() {
+            out.insert(ty.clone(), fields);
+        }
+    }
+    out
+}
+
+/// Ticks as seconds in every object of `value` the object model names (`{type, fields}`: what
+/// `<prefix>_query` reads and a receipt's created and changed objects), by the kit's `timed`
+/// fields; a changed field given as `{from, to}` has both converted.
+pub(crate) fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &mut Value) {
+    if timed.is_empty() {
+        return;
+    }
+    match value {
+        Value::Object(members) => {
+            let ty = members.get("type").and_then(Value::as_str).map(str::to_owned);
+            if let (Some(fields), Some(Value::Object(values))) = (ty.as_deref().and_then(|ty| timed.get(ty)), members.get_mut("fields")) {
+                for (name, field) in fields {
+                    let Some(value) = values.get_mut(name) else { continue };
+                    match value {
+                        Value::Object(change) if change.contains_key("from") || change.contains_key("to") => {
+                            for side in ["from", "to"] {
+                                if let Some(side) = change.get_mut(side) {
+                                    def_seconds_out(field, side);
+                                }
+                            }
+                        }
+                        _ => def_seconds_out(field, value),
+                    }
+                }
+            }
+            for (key, inner) in members.iter_mut() {
+                if key != "fields" {
+                    objects_out(timed, inner);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| objects_out(timed, item)),
+        _ => {}
+    }
+}
+
+/// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
+/// `fields` by its type, a `set`'s `value` by its `field` where every type with that field holds a
+/// time there alike.
+pub(crate) fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
+    if timed.is_empty() {
+        return Ok(());
+    }
+    for (index, op) in ops.as_array_mut().into_iter().flatten().enumerate() {
+        let at = format!("{pointer}/{index}");
+        match op["op"].as_str() {
+            Some("create") => {
+                let Some(fields) = op["type"].as_str().and_then(|ty| timed.get(ty)).cloned() else { continue };
+                if let Some(values) = op.get_mut("fields").and_then(Value::as_object_mut) {
+                    for (name, field) in &fields {
+                        if let Some(value) = values.get_mut(name) {
+                            def_ticks_in(field, value, &format!("{at}/fields/{}", token(name)), name)?;
+                        }
+                    }
+                }
+            }
+            Some("set") => {
+                let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
+                let mut found = timed.values().filter_map(|fields| fields.get(&name));
+                if let Some(field) = found.next().cloned()
+                    && let Some(value) = op.get_mut("value")
+                {
+                    def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// A diagnostic's `target.time` (ticks, from the kit) as seconds, in every diagnostic of `value`.
+pub(crate) fn diagnostics_out(value: &mut Value) {
+    match value {
+        Value::Object(members) => {
+            if members.contains_key("code")
+                && members.contains_key("severity")
+                && let Some(time) = members.get_mut("target").and_then(|target| target.get_mut("time"))
+            {
+                *time = seconds_of(time);
+            }
+            for (key, inner) in members.iter_mut() {
+                if key != "target" {
+                    diagnostics_out(inner);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(diagnostics_out),
+        _ => {}
+    }
+}
+
+/// The exact texts of one MCP request and its answer: the agent's numbers by their pointer in the
+/// call's arguments, and the seconds the answer writes by the float that carries them.
+#[derive(Default)]
+pub struct Exact {
+    input: HashMap<String, String>,
+    output: Mutex<HashMap<u64, Option<String>>>,
+}
+
+tokio::task_local! {
+    static EXACT: Arc<Exact>;
+}
+
+/// Runs `call` with the exact numbers of its request (`literals` of its arguments); what it
+/// answers is written with [`to_string`] in the same scope.
+pub async fn scope<F: std::future::Future>(input: HashMap<String, String>, call: F) -> F::Output {
+    EXACT.scope(Arc::new(Exact { input, output: Mutex::default() }), call).await
+}
+
+/// Notes that the float `seconds` carries the time `tick`, whose exact text the answer writes.
+fn record(seconds: &Value, tick: Tick) {
+    let Some(float) = seconds.as_f64() else { return };
+    let text = tick.seconds_text();
+    if Tick::from_seconds_text(&seconds.to_string()).is_ok_and(|back| back == tick) {
+        return;
+    }
+    let _ = EXACT.try_with(|exact| {
+        if let Ok(mut output) = exact.output.lock() {
+            // Two times one float carries are two texts: neither is written exactly.
+            let slot = output.entry(float.to_bits()).or_insert_with(|| Some(text.clone()));
+            if slot.as_deref() != Some(text.as_str()) {
+                *slot = None;
+            }
+        }
+    });
+}
+
+/// `value` as JSON text, each time of the answer in the scope written as its exact seconds.
+pub fn to_string(value: &Value) -> String {
+    let texts: HashMap<u64, String> = EXACT
+        .try_with(|exact| {
+            exact.output.lock().map(|output| output.iter().filter_map(|(bits, text)| Some((*bits, text.clone()?))).collect()).unwrap_or_default()
+        })
+        .unwrap_or_default();
+    if texts.is_empty() {
+        return value.to_string();
+    }
+    let mut out = String::new();
+    write(value, &texts, &mut out);
+    out
+}
+
+fn write(value: &Value, texts: &HashMap<u64, String>, out: &mut String) {
+    match value {
+        Value::Number(number) => match number.as_f64().filter(|_| number.is_f64()).and_then(|float| texts.get(&float.to_bits())) {
+            Some(text) => out.push_str(text),
+            None => out.push_str(&number.to_string()),
+        },
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write(item, texts, out);
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            out.push('{');
+            for (index, (key, item)) in members.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(key.clone()).to_string());
+                out.push(':');
+                write(item, texts, out);
+            }
+            out.push('}');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+/// The text of every number with a fraction or an exponent in the JSON `text`, by its JSON
+/// Pointer, for the part of it at `under` (`/params/arguments`), relative to that part. Malformed
+/// text answers nothing.
+pub fn literals(text: &str, under: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut scanner = Scanner { bytes: text.as_bytes(), at: 0 };
+    let mut path: Vec<String> = Vec::new();
+    let _ = scanner.value(&mut path, &mut |pointer, number| {
+        if let Some(rest) = pointer.strip_prefix(under)
+            && (rest.is_empty() || rest.starts_with('/'))
+            && number.contains(['.', 'e', 'E'])
+        {
+            out.insert(rest.to_owned(), number.to_owned());
+        }
+    });
+    out
+}
+
+struct Scanner<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Scanner<'_> {
+    fn space(&mut self) {
+        while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
+            self.at += 1;
+        }
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let start = self.at;
+        self.at += 1;
+        while let Some(byte) = self.bytes.get(self.at) {
+            match byte {
+                b'\\' => self.at += 2,
+                b'"' => {
+                    self.at += 1;
+                    let raw = std::str::from_utf8(self.bytes.get(start..self.at)?).ok()?;
+                    return serde_json::from_str::<String>(raw).ok();
+                }
+                _ => self.at += 1,
+            }
+        }
+        None
+    }
+
+    fn value(&mut self, path: &mut Vec<String>, found: &mut dyn FnMut(&str, &str)) -> Option<()> {
+        self.space();
+        match *self.bytes.get(self.at)? {
+            b'{' => {
+                self.at += 1;
+                loop {
+                    self.space();
+                    match *self.bytes.get(self.at)? {
+                        b'}' => {
+                            self.at += 1;
+                            return Some(());
+                        }
+                        b',' => self.at += 1,
+                        b'"' => {
+                            let key = self.string()?;
+                            self.space();
+                            (*self.bytes.get(self.at)? == b':').then_some(())?;
+                            self.at += 1;
+                            path.push(token(&key));
+                            self.value(path, found)?;
+                            path.pop();
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'[' => {
+                self.at += 1;
+                let mut index = 0usize;
+                loop {
+                    self.space();
+                    match *self.bytes.get(self.at)? {
+                        b']' => {
+                            self.at += 1;
+                            return Some(());
+                        }
+                        b',' => self.at += 1,
+                        _ => {
+                            path.push(index.to_string());
+                            self.value(path, found)?;
+                            path.pop();
+                            index += 1;
+                        }
+                    }
+                }
+            }
+            b'"' => self.string().map(drop),
+            _ => {
+                let start = self.at;
+                while self.bytes.get(self.at).is_some_and(|byte| !matches!(byte, b',' | b'}' | b']') && !byte.is_ascii_whitespace()) {
+                    self.at += 1;
+                }
+                let token = std::str::from_utf8(self.bytes.get(start..self.at)?).ok()?;
+                if token.starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
+                    let pointer: String = path.iter().map(|segment| format!("/{segment}")).collect();
+                    found(&pointer, token);
+                }
+                Some(())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    const TICKS: i64 = kition_kdm::tick::TICKS_PER_SECOND;
+
+    #[test]
+    fn a_marked_time_is_read_from_seconds_and_any_other_form_is_refused() {
+        let schema = json!({ "type": "object", "properties": {
+            "time": { "type": "number", "unit": "tick" },
+            "span": { "x-khp-type": "kdm.TimeRange" },
+            "keys": { "x-khp-type": "kdm.Keys" },
+            "times": { "type": "array", "items": { "x-khp-type": "kdm.Tick" } },
+            "name": { "type": "string" }
+        } });
+        let mut params = json!({ "time": 1.5, "span": { "start": 2, "duration": 0.5 }, "keys": [{ "time": 0, "value": 3 }, { "time": 1, "value": 4, "easing": "hold" }], "times": [0.25], "name": "1" });
+        ticks_in(&schema, &mut params, "", "params").unwrap();
+        assert_eq!(
+            params,
+            json!({ "time": 381_024_000_000_i64, "span": { "start": 2 * TICKS, "duration": TICKS / 2 }, "keys": [{ "time": 0, "value": 3 }, { "time": TICKS, "value": 4, "easing": "hold" }], "times": [TICKS / 4], "name": "1" })
+        );
+        for refused in [json!({ "time": { "seconds": 1 } }), json!({ "time": "1.5" }), json!({ "time": 40000 })] {
+            let mut given = refused.clone();
+            let why = ticks_in(&schema, &mut given, "", "params").unwrap_err();
+            assert!(why.contains("`params.time` is a time"), "{refused}: {why}");
+        }
+        assert!(holds_time(&schema) && !holds_time(&json!({ "type": "object", "properties": { "name": { "type": "string" } } })));
+        let mut shown = json!({ "type": "object", "properties": { "time": { "type": "integer", "unit": "tick", "minimum": -9_007_199_254_740_992_i64, "description": "Where." } } });
+        as_seconds(&mut shown);
+        assert_eq!(
+            shown["properties"]["time"],
+            json!({ "type": "number", "unit": "s", "description": "Where. In seconds, on the composition's or sequence's time (a JSON number, `1.5`)." })
+        );
+    }
+
+    #[test]
+    fn answers_objects_and_diagnostics_read_seconds() {
+        let output = json!({ "type": "object", "properties": { "at": { "x-khp-type": "kdm.Tick" }, "span": { "x-khp-type": "kdm.TimeRange" } } });
+        let mut answer = json!({ "at": 3 * TICKS, "span": { "start": TICKS, "duration": TICKS / 2 } });
+        seconds_out(&output, &mut answer);
+        assert_eq!(answer, json!({ "at": 3, "span": { "start": 1, "duration": 0.5 } }));
+
+        let described =
+            json!({ "types": { "Layer": { "fields": { "startTime": { "kind": "integer", "unit": "tick" }, "name": { "kind": "string" } } } } });
+        let timed = timed_fields(&described);
+        let mut read = json!({ "objects": [{ "id": "layer:1", "type": "Layer", "fields": { "startTime": TICKS * 2, "name": "A" } }], "changes": { "changed": [{ "id": "layer:1", "type": "Layer", "fields": { "startTime": { "from": 0, "to": TICKS } } }] } });
+        objects_out(&timed, &mut read);
+        assert_eq!(read["objects"][0]["fields"], json!({ "startTime": 2, "name": "A" }));
+        assert_eq!(read["changes"]["changed"][0]["fields"]["startTime"], json!({ "from": 0, "to": 1 }));
+        let mut ops = json!([{ "op": "create", "type": "Layer", "fields": { "startTime": 1.5 } }, { "op": "set", "target": "layer:1", "field": "startTime", "value": 2 }]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!((ops[0]["fields"]["startTime"].clone(), ops[1]["value"].clone()), (json!(381_024_000_000_i64), json!(2 * TICKS)));
+
+        let mut checked = json!({ "diagnostics": [{ "code": "motion.gap", "severity": "warning", "message": "A gap.", "target": { "objectId": "layer:1", "time": TICKS / 4 } }] });
+        diagnostics_out(&mut checked);
+        assert_eq!(checked["diagnostics"][0]["target"]["time"], json!(0.25));
+    }
+
+    /// Past 2^50 ticks a float no longer holds every tick: the server reads the agent's decimal as
+    /// text and writes the answer's seconds as text, so a time read and written back is the tick.
+    #[tokio::test]
+    async fn a_time_past_seventy_four_minutes_reads_and_writes_exactly() {
+        let tick = Tick::new((1_i64 << 53) - 12_345).unwrap();
+        let text = tick.seconds_text();
+        let line = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"motion_run","arguments":{{"steps":[{{"command":"layer.move","params":{{"time":{text}}}}}]}}}}}}"#
+        );
+        let input = literals(&line, "/params/arguments");
+        assert_eq!(input.get("/steps/0/params/time"), Some(&text));
+        let parsed: Value = serde_json::from_str(&line).unwrap();
+        let schema = json!({ "type": "object", "properties": { "time": { "unit": "tick" } } });
+        let printed = scope(input, async {
+            let mut params = parsed["params"]["arguments"]["steps"][0]["params"].clone();
+            ticks_in(&schema, &mut params, "/steps/0/params", "params").unwrap();
+            assert_eq!(params["time"], json!(tick.ticks()), "read exactly from the text");
+            let mut answer = json!({ "time": tick.ticks() });
+            seconds_out(&schema, &mut answer);
+            to_string(&answer)
+        })
+        .await;
+        assert_eq!(Tick::from_seconds_text(&literals(&printed, "")["/time"]), Ok(tick), "{printed}");
+        // Without the server's texts, the float of the shortest decimal loses ticks past 2^50.
+        let lost = (0..64).map(|step| Tick::new((1_i64 << 53) - 1 - step * 7).unwrap()).filter(|tick| {
+            let float: Value = serde_json::from_str(&tick.seconds_text()).unwrap();
+            Tick::from_seconds_text(&float.to_string()) != Ok(*tick)
+        });
+        assert!(lost.count() > 0);
+    }
+}

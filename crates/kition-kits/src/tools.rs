@@ -31,6 +31,7 @@ pub mod receipts;
 pub mod schemas;
 mod selector;
 mod shared;
+pub(crate) mod time;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -1777,7 +1778,102 @@ async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: Call
     if name == media::TOOL {
         return Some(media::workspace(kits, input).await);
     }
-    kits.in_document(kits.document_key(input), call_as_inner(kits, name, input, options, agent, environment)).await
+    kits.in_document(kits.document_key(input), call_timed(kits, name, input, options, agent, environment)).await
+}
+
+/// The commands of `kit` whose parameters or answer hold a time (`unit: tick`, `kdm.Tick`), with
+/// those schemas: what [`call_timed`] converts. Read once per kit from its headless executable's
+/// command list; a kit without one has none here.
+async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition) -> std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>> {
+    type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
+    static TIMED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<&'static str, Timed>>> = std::sync::LazyLock::new(Default::default);
+    if let Some(known) = TIMED.lock().ok().and_then(|known| known.get(kit.id).cloned()) {
+        return known;
+    }
+    if kit.executable.is_none() {
+        return Timed::default();
+    }
+    let Ok(commands) = kits.commands(Caller::Agent, kit.id, None, None).await else { return Timed::default() };
+    let timed: Timed = std::sync::Arc::new(
+        commands
+            .into_iter()
+            .filter(|command| time::holds_time(&command.params) || command.output.as_ref().is_some_and(time::holds_time))
+            .map(|command| (command.id, (command.params, command.output)))
+            .collect(),
+    );
+    if let Ok(mut known) = TIMED.lock() {
+        known.insert(kit.id, std::sync::Arc::clone(&timed));
+    }
+    timed
+}
+
+/// A tool call with every time an agent writes and reads in seconds ([`time`]): the seconds of
+/// its run steps' and batch commands' parameters, and of a batch's field values, become the
+/// ticks the kit takes before anything runs (a time in any other form is refused, naming the step);
+/// the ticks of the steps' answers, of the objects read and changed, and of diagnostics' targets
+/// become seconds after.
+async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
+    let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    let commands = if matches!(action, Action::Run | Action::Batch) { timed_commands(kits, kit).await } else { Default::default() };
+    let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    let mut input = input.clone();
+    if let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
+        return Some(Err(refused));
+    }
+    let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
+    let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    Some(answer.map(|mut out| {
+        timed_output(&commands, &fields, action, &input, &mut out.output);
+        out
+    }))
+}
+
+/// The seconds of `input` as ticks ([`call_timed`]).
+fn timed_input(
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    fields: &std::collections::HashMap<String, Map<String, Value>>,
+    action: Action,
+    input: &mut Value,
+) -> Result<(), KitToolError> {
+    let (list, what) = match action {
+        Action::Run => ("steps", "step"),
+        Action::Batch => ("ops", "op"),
+        _ => return Ok(()),
+    };
+    for (index, step) in input.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        let command = if action == Action::Run { step["command"].as_str() } else { step["id"].as_str().filter(|_| step["op"] == "command") };
+        let Some((schema, _)) = command.and_then(|command| commands.get(command)) else { continue };
+        let Some(params) = step.get_mut("params") else { continue };
+        time::ticks_in(schema, params, &format!("/{list}/{index}/params"), "params")
+            .map_err(|why| KitToolError::invalid(format!("{what} {index}: {why}. Nothing was run.")).at(Some(index)))?;
+    }
+    if action == Action::Batch
+        && let Some(ops) = input.get_mut("ops")
+    {
+        time::ops_in(fields, ops, "/ops").map_err(|why| KitToolError::invalid(format!("{why}. Nothing was run.")))?;
+    }
+    Ok(())
+}
+
+/// The ticks of an answer as seconds ([`call_timed`]).
+fn timed_output(
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    fields: &std::collections::HashMap<String, Map<String, Value>>,
+    action: Action,
+    input: &Value,
+    output: &mut Value,
+) {
+    if action == Action::Run {
+        let steps: Vec<Option<&str>> = input["steps"].as_array().into_iter().flatten().map(|step| step["command"].as_str()).collect();
+        for (index, done) in output.get_mut("completed").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+            let command = done["command"].as_str().map(str::to_owned).or_else(|| steps.get(index).copied().flatten().map(str::to_owned));
+            if let (Some((_, Some(schema))), Some(result)) = (command.and_then(|command| commands.get(&command)), done.get_mut("result")) {
+                time::seconds_out(schema, result);
+            }
+        }
+    }
+    time::objects_out(fields, output);
+    time::diagnostics_out(output);
 }
 
 async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
@@ -3592,6 +3688,12 @@ fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std
                 }
                 if let Some(required) = command["params"].get_mut("required").and_then(Value::as_array_mut) {
                     required.retain(|name| name != *param);
+                }
+            }
+            // A time is listed as an agent writes and reads it: a number of seconds.
+            for side in ["params", "output", "outputSchema"] {
+                if let Some(schema) = command.get_mut(side) {
+                    time::as_seconds(schema);
                 }
             }
             if command["params"].is_object() {

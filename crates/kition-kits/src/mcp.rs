@@ -201,7 +201,8 @@ fn tool_list(kits: &KitManager) -> Value {
 fn tool_result(outcome: tools::KitToolResult) -> Value {
     match outcome {
         Ok(output) => {
-            let mut content = vec![json!({ "type": "text", "text": format!("{}\n{}", output.summary, output.output) })];
+            // The answer's times as their exact seconds (`tools::time`).
+            let mut content = vec![json!({ "type": "text", "text": format!("{}\n{}", output.summary, tools::time::to_string(&output.output)) })];
             for preview in &output.previews {
                 content.push(json!({ "type": "text", "text": preview.caption }));
                 content.push(
@@ -570,7 +571,13 @@ where
     let output = tokio::spawn(async move {
         let mut writer = writer;
         while let Some(message) = outgoing.recv().await {
-            writer.write_all(format!("{message}\n").as_bytes()).await?;
+            // A string is an answer already written as text (its times exact, `tools::time`); no
+            // JSON-RPC message is a bare string.
+            let text = match message {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            writer.write_all(format!("{text}\n").as_bytes()).await?;
             writer.flush().await?;
         }
         Ok::<_, std::io::Error>(())
@@ -606,9 +613,17 @@ where
                 let kits = kits.clone();
                 let session = Arc::clone(&session);
                 let send = send.clone();
+                // The numbers the agent wrote, as text: a time is read from its exact decimal.
+                let exact = tools::time::literals(line, "/params/arguments");
                 running.spawn(async move {
-                    if let Some(answer) = handle_registered(&kits, &session, &message, options, registered, admission).await {
-                        let _ = send.send(answer).await;
+                    let answer = tools::time::scope(exact, async {
+                        handle_registered(&kits, &session, &message, options, registered, admission)
+                            .await
+                            .map(|answer| tools::time::to_string(&answer))
+                    })
+                    .await;
+                    if let Some(answer) = answer {
+                        let _ = send.send(Value::String(answer)).await;
                     }
                 });
             }

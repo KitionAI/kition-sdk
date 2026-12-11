@@ -206,7 +206,10 @@ impl KitInfo {
             return None;
         }
         kition_kit::schema::editor_only_text(
-            self.editor_only.iter().map(|(id, instead)| (id.as_str(), Some(instead.as_str()))).chain(self.opened.iter().map(|id| (id.as_str(), None))),
+            self.editor_only
+                .iter()
+                .map(|(id, instead)| (id.as_str(), Some(instead.as_str())))
+                .chain(self.opened.iter().map(|id| (id.as_str(), None))),
             command,
         )
     }
@@ -1181,7 +1184,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 
     fn capabilities(&self) -> Value {
         let formats: Vec<&str> = self.kit.formats.iter().map(|(id, _)| id.as_str()).collect();
-        let mut features = vec!["view.describe", "file.check", kition_kit_server::protocol::AGENT_LABEL_FEATURE];
+        let mut features = vec!["view.describe", "file.check"];
         if self.model.as_ref().is_some_and(|hooks| hooks.open.is_some()) {
             features.extend(REPLICA_FEATURES);
         }
@@ -1381,6 +1384,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 
     fn execute_agent(&mut self, id: &str, command: &str, params: Map<String, Value>, label: &str) -> Result<Executed, RpcError> {
         self.run_command(id, command, params, Acting::Agent(Some(label)))
+    }
+
+    fn takes_agent_label(&self) -> bool {
+        true
     }
 
     /// The whole document at the request's `scale` (KHP A39), brought down to fit `maxSize`, by

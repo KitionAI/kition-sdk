@@ -370,8 +370,14 @@ format page.
   delay or a position in time is an integer number of milliseconds, except
   in film and motion, where it is `kdm.Tick`: an integer number of ticks,
   254,016,000,000 a second (`tick`), written as a JSON integer within ±2^53
-  (about 9.85 hours); a larger value is refused, and a command's time
-  parameter also takes `{"seconds": x}`, the nearest tick. A date is an ISO
+  (about 9.85 hours); a larger value is refused. An agent never writes or
+  reads ticks: it gives and gets every such time as one JSON number of
+  seconds on the composition's or sequence's time, and Kition converts at
+  the agent boundary (the decimal read exactly as the nearest tick; a tick
+  read out as the shortest decimal that reads back as it). A kit marks each
+  time member of its commands `"unit": "tick"` (or `"x-khp-type":
+  "kdm.Tick"`, `kdm.TimeRange`, `kdm.Keys`) and of its schema `unit: tick`
+  or `type: kdm.Tick`; a diagnostic gives `target.time` in ticks. A date is an ISO
   8601 UTC string (`2026-12-06`, `2026-12-06T10:00:00Z`; M31's `format`
   `date`). A colour is `kdm.Color` (`{"rgb":"#RRGGBB"}`, a theme slot, a
   process, Lab or spot colour, an index or layer colour, with `alpha` and

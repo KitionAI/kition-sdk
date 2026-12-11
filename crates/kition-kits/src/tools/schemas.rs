@@ -112,7 +112,8 @@ fn diagnostic_schema() -> Value {
                     "page": { "type": "integer", "minimum": 1 },
                     "slide": { "type": "integer", "minimum": 1 },
                     "sheet": { "type": "string" },
-                    "cell": { "type": "string" }
+                    "cell": { "type": "string" },
+                    "time": { "type": "number", "description": "When on the composition's or sequence's time, in seconds." }
                 },
                 "description": "Empty for the whole document."
             },

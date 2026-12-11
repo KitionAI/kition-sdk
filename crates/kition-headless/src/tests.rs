@@ -1000,7 +1000,7 @@ fn an_agents_named_change_is_the_agents() {
     let file = root.join("ideas.notes");
     std::fs::write(&file, b"").unwrap();
     let mut kit = Headless::<notes::NotesDocument>::with_session_model(notes_kit());
-    assert!(kit.capabilities()["features"].as_array().unwrap().contains(&json!("command.agentLabel")));
+    assert!(kit.takes_agent_label(), "kit.initialize lists command.agentLabel");
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "ideas.notes");
     let add = json!({ "documentId": info.id, "origin": { "kind": "person", "principal": "person:local" }, "ops": [

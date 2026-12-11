@@ -62,6 +62,10 @@
             "slide": {
               "minimum": 1,
               "type": "integer"
+            },
+            "time": {
+              "description": "When on the composition's or sequence's time, in seconds.",
+              "type": "number"
             }
           },
           "type": "object"

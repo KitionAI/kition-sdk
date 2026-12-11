@@ -268,6 +268,12 @@ pub trait KitBackend: Send + 'static {
         self.execute(id, command, params, Origin::Agent)
     }
 
+    /// Whether it keeps the agent's name ([`KitBackend::execute_agent`]): `kit.initialize` then
+    /// lists the feature `command.agentLabel`.
+    fn takes_agent_label(&self) -> bool {
+        false
+    }
+
     /// `command.execute` with origin `system`: the host's change on the person's behalf, by the
     /// host feature `label` (`emailsync`). It is no undo step in any history (section 6): neither
     /// the person's nor an agent's undo takes it back. A backend that cannot keep a change out of

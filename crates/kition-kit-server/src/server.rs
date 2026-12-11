@@ -780,6 +780,13 @@ fn capabilities_of<B: KitBackend>(backend: &mut B) -> Value {
     {
         features.push(Value::String(p::DOCUMENT_IDENTITY_FEATURE.to_owned()));
     }
+    if backend.takes_agent_label()
+        && let Some(object) = capabilities.as_object_mut()
+        && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
+        && !features.iter().any(|known| known == p::AGENT_LABEL_FEATURE)
+    {
+        features.push(Value::String(p::AGENT_LABEL_FEATURE.to_owned()));
+    }
     capabilities
 }
 

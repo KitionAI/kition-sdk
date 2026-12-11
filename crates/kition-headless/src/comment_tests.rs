@@ -116,7 +116,10 @@ impl KitDocument for TalkDocument {
         comments::list(self.0.replica(), &json!({})).map_err(|error| error.to_string())
     }
     fn commands(&self) -> Vec<KitCommand> {
-        comments::COMMANDS.iter().map(|id| KitCommand { id: (*id).into(), title: (*id).into(), mutates: *id != "comment.list", enabled: true, ..Default::default() }).collect()
+        comments::COMMANDS
+            .iter()
+            .map(|id| KitCommand { id: (*id).into(), title: (*id).into(), mutates: *id != "comment.list", enabled: true, ..Default::default() })
+            .collect()
     }
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
         Ok(self.0.export(name.unwrap_or("a.talk"))?)
@@ -205,7 +208,11 @@ fn a_shared_comment_write_holds_what_it_reads_without_kit_code() {
             ("comment.delete", json!({ "id": comment }), json!(["body"])),
         ] {
             let answer = under(&mut kit, &info.id, command, params).unwrap();
-            assert_eq!(answer["premises"], json!([{ "id": params_id(&answer, &thread, &comment, &fields), "fields": fields, "positions": [] }]), "{command} stated={stated}");
+            assert_eq!(
+                answer["premises"],
+                json!([{ "id": params_id(&answer, &thread, &comment, &fields), "fields": fields, "positions": [] }]),
+                "{command} stated={stated}"
+            );
         }
         assert!(under(&mut kit, &info.id, "comment.add", json!({ "body": "New" })).is_err(), "a new thread holds nothing");
 
@@ -261,10 +268,17 @@ fn a_planned_step_edits_the_agents_own_comment() {
 
 #[test]
 fn the_premise_is_one_typed_id_and_none_for_other_ids() {
-    assert_eq!(comments::premise("comment.reply", &json!({ "id": "thread:a" })), Some(Premise::on(json!("thread:a")).fields(["resolved", "anchor"]).positions(Vec::<String>::new())));
+    assert_eq!(
+        comments::premise("comment.reply", &json!({ "id": "thread:a" })),
+        Some(Premise::on(json!("thread:a")).fields(["resolved", "anchor"]).positions(Vec::<String>::new()))
+    );
     assert_eq!(comments::premise("comment.edit", &json!({ "id": "c7" })), None, "a kit's own comment ids are its own");
     assert_eq!(comments::premise("comment.add", &json!({ "id": "thread:a" })), None);
     let stated = Under { premises: vec![Premise::on(json!("thread:a")).fields(["resolved"])], ..Default::default() };
-    assert_eq!(comments::with_premise("comment.resolve", &json!({ "id": "thread:a" }), Some(stated.clone())), Some(stated), "the kit's own premise stands");
+    assert_eq!(
+        comments::with_premise("comment.resolve", &json!({ "id": "thread:a" }), Some(stated.clone())),
+        Some(stated),
+        "the kit's own premise stands"
+    );
     assert_eq!(comments::with_premise("shape.move", &json!({ "id": "thread:a" }), None), None);
 }

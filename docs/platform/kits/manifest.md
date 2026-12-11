@@ -304,7 +304,8 @@ Requirements:
   members an agent is offered). A key `<namespace>.*` closes a whole family
   with one text (`"effect.*": "effect.apply {ids, effect}"` closes
   `effect.blur` and `effect.color.curves`, not `effects.list`); an exact key
-  wins over its family and the longest family over a shorter one.
+  wins over its family (an exact `false` too: `"file.*": "…", "file.render":
+  false` keeps `file.render` open) and the longest family over a shorter one.
   `check-manifest --commands <file>` checks that a family names at least one of
   the kit's commands and closes none that `agent/commands.json` offers. Kition's tools never list them to an agent and refuse a step that
   names one with that text; the kit and the tools themselves still run them.

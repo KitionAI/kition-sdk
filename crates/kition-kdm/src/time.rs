@@ -77,7 +77,7 @@ impl TimeRange {
         if let Some(other) = members.keys().find(|key| !matches!(key.as_str(), "start" | "duration")) {
             return Err(format!("{form}; it has no `{other}` (no `end`: the end is start + duration)"));
         }
-        let member = |key: &str| members.get(key).ok_or_else(|| format!("{form}: `{key}` is missing")).and_then(|v| Tick::from_value(v));
+        let member = |key: &str| members.get(key).ok_or_else(|| format!("{form}: `{key}` is missing")).and_then(Tick::from_value);
         let (start, duration) = (member("start")?, member("duration")?);
         if duration.ticks() < 0 {
             return Err(format!("{form}: `duration` is not negative"));
@@ -248,7 +248,10 @@ impl Ease {
             return Err(format!("[{x1}, {y1}, {x2}, {y2}]: a handle reaches into the segment (x1 above 0, x2 below 1) to have an influence"));
         }
         let change = to - from;
-        Ok((Ease { speed: y1 * change / (x1 * seconds), influence: x1 }, Ease { speed: (1.0 - y2) * change / ((1.0 - x2) * seconds), influence: 1.0 - x2 }))
+        Ok((
+            Ease { speed: y1 * change / (x1 * seconds), influence: x1 },
+            Ease { speed: (1.0 - y2) * change / ((1.0 - x2) * seconds), influence: 1.0 - x2 },
+        ))
     }
 
     /// The bezier a segment of `seconds` from `from` to `to` draws with `out` leaving the first key
@@ -277,7 +280,7 @@ impl Ease {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use super::*;
     use crate::tick::TICKS_PER_SECOND;
@@ -288,7 +291,9 @@ mod tests {
         assert_eq!(FrameRate::new(30, 1).unwrap().to_value(), json!({ "num": 30, "den": 1 }));
         let refused = FrameRate::from_value(&json!(29.97)).unwrap_err();
         assert!(refused.contains("{\"num\": 30, \"den\": 1}") && refused.contains("{\"num\": 30000, \"den\": 1001}"), "{refused}");
-        for refused in [json!({ "num": 0, "den": 1 }), json!({ "num": 30 }), json!({ "num": 30, "den": 1, "fps": 30 }), json!({ "num": 29.97, "den": 1 })] {
+        for refused in
+            [json!({ "num": 0, "den": 1 }), json!({ "num": 30 }), json!({ "num": 30, "den": 1, "fps": 30 }), json!({ "num": 29.97, "den": 1 })]
+        {
             assert!(FrameRate::from_value(&refused).is_err(), "{refused}");
         }
     }
@@ -312,7 +317,10 @@ mod tests {
             { "time": 3 * TICKS_PER_SECOND, "value": 10 }
         ]))
         .unwrap();
-        assert_eq!(keys.iter().map(|key| key.easing).collect::<Vec<_>>(), [Easing::Linear, Easing::Hold, Easing::Bezier([0.42, 0.0, 0.58, 1.0]), Easing::Linear]);
+        assert_eq!(
+            keys.iter().map(|key| key.easing).collect::<Vec<_>>(),
+            [Easing::Linear, Easing::Hold, Easing::Bezier([0.42, 0.0, 0.58, 1.0]), Easing::Linear]
+        );
         assert_eq!(Key::list_to_value(&keys)[0], json!({ "time": 0, "value": 0 }));
         assert_eq!(Key::list_to_value(&keys)[2]["easing"], json!([0.42, 0.0, 0.58, 1.0]));
         for refused in [
@@ -339,7 +347,10 @@ mod tests {
         // The linear bezier is a constant speed: the change over the time.
         let (out, into) = Ease::from_bezier([1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0], 0.0, 100.0, 2.0).unwrap();
         assert!((out.speed - 50.0).abs() < 1e-9 && (into.speed - 50.0).abs() < 1e-9);
-        assert_eq!(Ease::to_bezier(Ease { speed: 0.0, influence: 0.5 }, Ease { speed: 0.0, influence: 0.25 }, 3.0, 3.0, 1.0), Ok([0.5, 0.0, 0.75, 1.0]));
+        assert_eq!(
+            Ease::to_bezier(Ease { speed: 0.0, influence: 0.5 }, Ease { speed: 0.0, influence: 0.25 }, 3.0, 3.0, 1.0),
+            Ok([0.5, 0.0, 0.75, 1.0])
+        );
         assert!(Ease::to_bezier(Ease { speed: 4.0, influence: 0.5 }, Ease { speed: 0.0, influence: 0.5 }, 3.0, 3.0, 1.0).is_err());
         assert!(Ease::from_bezier([0.0, 0.0, 1.0, 1.0], 0.0, 1.0, 1.0).is_err());
     }

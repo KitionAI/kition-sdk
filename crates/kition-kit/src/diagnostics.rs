@@ -11,6 +11,9 @@
 //! // An id of the type the kit's objects have: an integer stays an integer.
 //! let numbered = Target { object_id: Some(7.into()), ..Target::default() };
 //! assert_eq!(serde_json::to_value(&numbered).unwrap()["objectId"], 7);
+//! // A timeline kit says when, in ticks; an agent reads seconds.
+//! let at = Target { object_id: Some("layer:3".into()), time: Some(254_016_000_000), ..Target::default() };
+//! assert_eq!(serde_json::to_value(&at).unwrap()["time"], 254_016_000_000_i64);
 //! ```
 
 use serde::{Deserialize, Serialize};
@@ -147,6 +150,10 @@ pub struct Target {
     /// A cell or range in A1 notation (`B7`, `A1:C4`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell: Option<String>,
+    /// The time it is at on the composition's or sequence's time, in ticks (`kdm.Tick`, as the kit
+    /// stores times): an agent reads it in seconds (Kition converts it, as every time).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<i64>,
 }
 
 /// A command that would fix the diagnostic: a hint for the agent, never run by the host on its own.
