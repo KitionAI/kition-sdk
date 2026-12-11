@@ -231,6 +231,8 @@ pub(crate) struct RunningKit {
     activity: Arc<Mutex<crate::control::Activity>>,
     memory_reported: AtomicBool,
     saves: tokio::sync::broadcast::Sender<SavedFile>,
+    /// The kit takes the agent's own name with its commands (`command.agentLabel`).
+    agent_labels: bool,
 }
 
 struct InFlight<'a> {
@@ -819,6 +821,7 @@ impl KitManager {
                     .await
                     .map_err(|_| KitError::Timeout { name: kit.name, method: "kit.initialize".into() })?
                     .map_err(|error| launch_error(format!("kit.initialize failed: {error}")))?;
+                let labels = result.capabilities.features.iter().any(|feature| feature == AGENT_LABEL_FEATURE);
                 if result.kit.id != kit.id {
                     return Err(launch_error(format!("the executable is `{}`, not `{}`", result.kit.id, kit.id)));
                 }
@@ -832,11 +835,11 @@ impl KitManager {
                         manifest: kit.version,
                     });
                 }
-                Ok::<_, KitError>(Arc::new(client))
+                Ok::<_, KitError>((Arc::new(client), labels))
             }
         };
-        let host = connect(Role::Host).await?;
-        let agent = connect(Role::Agent).await?;
+        let (host, agent_labels) = connect(Role::Host).await?;
+        let (agent, _) = connect(Role::Agent).await?;
         let versions: Versions = Arc::default();
         tokio::spawn(watch_notifications(Arc::clone(&host), Arc::clone(&versions)));
         // The agent connection receives the same notifications; drain them.
@@ -859,6 +862,7 @@ impl KitManager {
             activity: Arc::default(),
             memory_reported: AtomicBool::new(false),
             saves: self.inner.saves.clone(),
+            agent_labels,
         })
     }
 
@@ -1374,13 +1378,15 @@ impl KitManager {
     ) -> Result<ExecuteView, KitError> {
         let kit = self.definition(kit_id)?;
         let inner = document_id;
-        let request = CommandsExecuteParams {
-            document_id: inner.to_owned(),
-            command: command.to_owned(),
-            params,
-            origin,
-            origin_label: label.map(str::to_owned),
+        // An agent's command carries the agent's own name to a kit that takes it.
+        let label = match (origin, label) {
+            (Origin::Agent, None) => match crate::tools::current_agent().filter(|agent| is_origin_label(agent)) {
+                Some(agent) if self.running_for(kit, &serde_json::json!({ "documentId": inner })).await?.agent_labels => Some(agent),
+                _ => None,
+            },
+            (_, label) => label.map(str::to_owned),
         };
+        let request = CommandsExecuteParams { document_id: inner.to_owned(), command: command.to_owned(), params, origin, origin_label: label };
         let (running, executed) = self.call::<methods::CommandsExecute>(kit, caller, &request).await?;
         let document = if executed.result.as_ref().is_some_and(|result| result["closed"] == true) {
             running.files.closed(&running.wire_id(inner));

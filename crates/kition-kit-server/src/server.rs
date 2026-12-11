@@ -526,17 +526,21 @@ async fn request<B: KitBackend>(
             if role == Role::Agent && execute.origin != Origin::Agent {
                 return Err(RpcError::kit_detail(ErrorReason::RoleForbidden, "an agent's connection runs commands as origin agent"));
             }
+            // `system` names the host feature; `agent`, the agent's own name.
             let label = match (&execute.origin, execute.origin_label.as_deref()) {
-                (Origin::System, Some(label)) if !p::is_origin_label(label) => {
+                (Origin::System | Origin::Agent, Some(label)) if !p::is_origin_label(label) => {
                     return Err(RpcError::invalid_params("originLabel is 1 to 64 letters, digits, `-`, `_` or `.`"));
                 }
                 (Origin::System, label) => label.unwrap_or(p::SYSTEM_LABEL).to_owned(),
-                (_, Some(_)) => return Err(RpcError::invalid_params("originLabel goes with origin system")),
+                (Origin::Agent, Some(label)) => label.to_owned(),
+                (Origin::User, Some(_)) => return Err(RpcError::invalid_params("originLabel goes with origin system or agent")),
                 (_, None) => String::new(),
             };
             let (executed, info) = with_backend(shared, move |b| {
                 let executed = if execute.origin == Origin::System {
                     b.execute_system(&execute.document_id, &execute.command, execute.params, &label)?
+                } else if execute.origin == Origin::Agent && !label.is_empty() {
+                    b.execute_agent(&execute.document_id, &execute.command, execute.params, &label)?
                 } else {
                     b.execute(&execute.document_id, &execute.command, execute.params, execute.origin)?
                 };

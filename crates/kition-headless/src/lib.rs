@@ -342,12 +342,23 @@ pub struct Headless<D> {
 
 type RunAs<D> = fn(&mut D, &str, Value, &kition_kit::kdm::Origin) -> Result<Value, String>;
 
+/// The origin an agent's command runs as: for the person the host serves (KHP A11), labelled with
+/// the agent's own name when the host gives it (`originLabel`, Kit Process Protocol section 6).
+fn agent_origin(label: Option<&str>) -> kition_kit::kdm::Origin {
+    let origin = kition_kit::kdm::Origin::agent(HOST_PERSON);
+    match label {
+        Some(label) => origin.with_label(label),
+        None => origin,
+    }
+}
+
 /// Who a command runs as: the person, an agent acting for them (KHP A11), or a host feature
 /// (origin `system`, its label).
 #[derive(Clone, Copy)]
 enum Acting<'a> {
     Person,
-    Agent,
+    /// An agent, with its own name when the host gives it (`originLabel`).
+    Agent(Option<&'a str>),
     System(&'a str),
 }
 
@@ -1013,7 +1024,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let role = match acting {
             Acting::Person => Role::Person,
-            Acting::Agent => Role::Agent,
+            Acting::Agent(_) => Role::Agent,
             Acting::System(_) => Role::System,
         };
         let gate = CommandGate::new(&self.kit, open.doc.commands(), role).with_id_prefixes(self.id_prefixes.as_ref());
@@ -1033,7 +1044,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let before = open.doc.revision();
         let result = run_gated(gate, || match (acting, run_as) {
-            (Acting::Agent, Some(run_as)) => run_as(&mut open.doc, command, params, &kition_kit::kdm::Origin::agent(HOST_PERSON)),
+            (Acting::Agent(label), Some(run_as)) => run_as(&mut open.doc, command, params, &agent_origin(label)),
             // A host's change is no undo step in any history (Kit Process Protocol section 6, KitModel M12a).
             (Acting::System(label), Some(run_as)) => run_as(&mut open.doc, command, params, &kition_kit::kdm::Origin::system(label)),
             _ => open.doc.execute(command, params),
@@ -1170,7 +1181,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 
     fn capabilities(&self) -> Value {
         let formats: Vec<&str> = self.kit.formats.iter().map(|(id, _)| id.as_str()).collect();
-        let mut features = vec!["view.describe", "file.check"];
+        let mut features = vec!["view.describe", "file.check", kition_kit_server::protocol::AGENT_LABEL_FEATURE];
         if self.model.as_ref().is_some_and(|hooks| hooks.open.is_some()) {
             features.extend(REPLICA_FEATURES);
         }
@@ -1358,7 +1369,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     fn execute(&mut self, id: &str, command: &str, params: Map<String, Value>, origin: Origin) -> Result<Executed, RpcError> {
         let acting = match origin {
             Origin::User => Acting::Person,
-            Origin::Agent => Acting::Agent,
+            Origin::Agent => Acting::Agent(None),
             Origin::System => Acting::System(kition_kit_server::protocol::SYSTEM_LABEL),
         };
         self.run_command(id, command, params, acting)
@@ -1366,6 +1377,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 
     fn execute_system(&mut self, id: &str, command: &str, params: Map<String, Value>, label: &str) -> Result<Executed, RpcError> {
         self.run_command(id, command, params, Acting::System(label))
+    }
+
+    fn execute_agent(&mut self, id: &str, command: &str, params: Map<String, Value>, label: &str) -> Result<Executed, RpcError> {
+        self.run_command(id, command, params, Acting::Agent(Some(label)))
     }
 
     /// The whole document at the request's `scale` (KHP A39), brought down to fit `maxSize`, by
@@ -1474,7 +1489,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                 let mut step: kition_kit::PremiseStep =
                     serde_json::from_value(json!(params)).map_err(|error| RpcError::invalid_params(error.to_string()))?;
                 step.state = open.doc.editor_state();
-                open.doc.under_step(&command, &given, &step)
+                kition_kit::premise::under(&open.doc, &command, &given, &step)
             }
             None => Err("the document is not open".to_owned()),
         };
@@ -1576,7 +1591,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     let answer = (hooks.batch)(
                         &mut plan.doc,
                         &mut plan.exchange,
-                        &json!({"ops":ops,"origin":{"kind":"agent","principal":"premise-plan"}}),
+                        &json!({"ops":ops,"origin":params.get("origin").cloned().unwrap_or_else(|| json!({"kind":"agent","principal":HOST_PERSON}))}),
                         false,
                     )
                     .map_err(|error| model_error(&error).at_step(error.index.unwrap_or(0)))?;
@@ -1598,7 +1613,9 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     // The step runs as `command.execute` runs it for the agent, and fails as it
                     // would: its own error, which names the step (`data.step`).
                     let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent).with_id_prefixes(self.id_prefixes.as_ref());
-                    let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &kition_kit::kdm::Origin::agent("premise-plan"))
+                    // The step runs for whom the run does (`command.execute` with origin `agent`): a
+                    // write that checks its caller (a comment's author) plans as it will run.
+                    let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &agent_origin(None))
                         .map_err(|error| error.at_step(first_step + at))?;
                     // Closing can destroy the replica and editor state. There is no next
                     // premise to read, and the consumed scratch plan is released here.
@@ -2044,6 +2061,8 @@ pub fn serve_backend<D: KitDocument + Send + 'static>(kit: &KitInfo, backend: He
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod comment_tests;
 #[cfg(test)]
 mod gate_tests;
 #[cfg(test)]

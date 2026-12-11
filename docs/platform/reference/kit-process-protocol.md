@@ -589,7 +589,14 @@ or `system`; `system` only from the host connection, for changes the host
 makes on the person's behalf, such as `link.retarget` after a rename, or a
 host feature importing mail into a table), and with `system` an optional
 `originLabel` naming the host feature (`emailsync`: 1 to 64 letters, digits,
-`-`, `_`, `.`; `host` when absent).
+`-`, `_`, `.`; `host` when absent). With `agent`, a kit that lists the
+feature `command.agentLabel` (in `kit.initialize` `capabilities.features`)
+also takes `originLabel`: the agent's own name on the host
+(`claude-code-x3k9`, the same characters). The change stays the agent's for
+the person it acts for (undo, attribution); the kit records the name with it
+and writes it as the display name (`name`) of a comment the agent adds or
+replies with without one. A host sends it only to a kit that lists the
+feature; with `user` it is refused (`-32602`).
 
 Undo follows the origin ([`KitModel 1.1`](../sets/model.md) M12a): a `user`
 change is a step of the person's undo history, an `agent` change a step of
@@ -856,7 +863,11 @@ them fails, the kit answers its own error, as `command.execute` or
 `model.batch` answers it, with `data.step`: its index in the request, counting
 `ops` first, then `steps`. An error without `data.step` is the plan's own
 failure. `data.step` is additive (section 12): a host that does not read it
-takes the error as a failure to plan, as before.
+takes the error as a failure to plan, as before. The steps run as the run
+will run them, for whom it runs (origin `agent`, for the person the host
+serves), so a write that checks its caller (a shared comment's author) plans
+as it runs; the `ops` run as the `origin` the request gives (the agent's batch
+origin), else the same.
 
 **Not found or not allowed.** A host answers a kit's request for a file by
 path (`storage.resolve`) in this order. It first runs every check of its

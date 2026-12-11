@@ -327,7 +327,7 @@
         "command": { "type": "string", "minLength": 1 },
         "params": { "type": "object" },
         "origin": { "enum": ["user", "agent", "system"] },
-        "originLabel": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "With origin system: the host feature that writes, for the document's history." }
+        "originLabel": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "With origin system: the host feature that writes, for the document's history. With origin agent, to a kit that lists the feature command.agentLabel: the agent's own name, which the kit records with the change and writes as the display name of the agent's comments." }
       }
     },
     "commandsExecuteResult": {

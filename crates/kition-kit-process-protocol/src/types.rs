@@ -298,13 +298,19 @@ pub struct CommandsExecuteParams {
     pub params: Map<String, Value>,
     pub origin: Origin,
     /// With origin `system`: the host feature that writes (`emailsync`), for the document's
-    /// history; [`SYSTEM_LABEL`] when absent.
+    /// history; [`SYSTEM_LABEL`] when absent. With origin `agent`, to a kit that lists
+    /// [`AGENT_LABEL_FEATURE`]: the agent's own name on the host (`claude-code-x3k9`), which the kit
+    /// records with the change and writes as the display name of the agent's comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_label: Option<String>,
 }
 
 /// The label of a `system` change whose host names no feature.
 pub const SYSTEM_LABEL: &str = "host";
+
+/// The protocol feature (`kit.initialize` `capabilities.features`) of a kit that takes
+/// `originLabel` with origin `agent`: the agent's own name. A host sends it only to such a kit.
+pub const AGENT_LABEL_FEATURE: &str = "command.agentLabel";
 
 /// Whether `label` may name a host feature: 1 to 64 ASCII letters, digits, `-`, `_` and `.`.
 pub fn is_origin_label(label: &str) -> bool {

@@ -140,7 +140,9 @@
         "seconds"
       ],
       "filmMotionType": "kdm.Tick",
-      "maxTicks": 9007199254740992
+      "maxTicks": 9007199254740992,
+      "agentFilmMotion": "s",
+      "agentNote": "film and motion: an agent writes and reads a time or a duration as a JSON number of seconds on the composition's or sequence's time, in commands, reads, receipts, diagnostics, queries and previews; storage stays kdm.Tick and the SDK converts at the agent boundary (exact decimal, nearest tick in, shortest decimal that reads back the same tick out); ticks, {seconds}, {frames}, frame, timecode and at.time are not an agent's"
     },
     "color": {
       "use": "kdm.Color",

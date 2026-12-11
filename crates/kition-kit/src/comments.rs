@@ -73,6 +73,9 @@ pub struct Caller {
     pub person: bool,
     /// Now, ISO 8601 UTC: the time of a comment written without `created`.
     pub now: String,
+    /// The display name of a comment written without `name`: an agent's own name, the label of
+    /// its origin (`claude-code-x3k9`, the host's `originLabel`, Kit Process Protocol section 6).
+    pub name: Option<String>,
 }
 
 impl Caller {
@@ -83,7 +86,12 @@ impl Caller {
 
     /// The caller of a command run with `origin`, at `now` (ISO 8601 UTC).
     pub fn at(origin: &Origin, now: impl Into<String>) -> Self {
-        Self { principal: origin.principal.clone(), person: origin.kind == OriginKind::Person, now: now.into() }
+        Self {
+            principal: origin.principal.clone(),
+            person: origin.kind == OriginKind::Person,
+            now: now.into(),
+            name: (origin.kind == OriginKind::Agent).then(|| origin.label.clone()).flatten().filter(|label| !label.trim().is_empty()),
+        }
     }
 }
 
@@ -206,6 +214,40 @@ fn body(params: &Value) -> Result<String> {
     Ok(body.to_owned())
 }
 
+/// What a shared comment write ([`WRITES`]) that names a thread or a comment by `id` reads of it,
+/// by the same typed id the guard reads in others' changes: a thread's `resolved` and `anchor`
+/// (`comment.reply`, `comment.resolve`, `comment.move`, `comment.delete` of a thread), a comment's
+/// `body` (`comment.edit`, `comment.delete` of a comment); never where it is. `None` for
+/// `comment.add` (it makes a new thread and holds nothing), another command, or an id of
+/// neither form. Kition states it for every kit with the shared commands
+/// ([`with_premise`]), so a reply over another writer's resolve is refused, not written over it.
+pub fn premise(command: &str, params: &Value) -> Option<crate::Premise> {
+    if !WRITES.contains(&command) || command == "comment.add" {
+        return None;
+    }
+    let id = params.get("id").and_then(Value::as_str)?;
+    let fields: &[&str] = if id.starts_with(COMMENT) {
+        &["body"]
+    } else if id.starts_with(THREAD) {
+        &["resolved", "anchor"]
+    } else {
+        return None;
+    };
+    Some(crate::Premise::on(json!(id)).fields(fields.iter().copied()).positions(Vec::<String>::new()))
+}
+
+/// `under`, the kit's answer for `command`, with the premise of a shared comment write
+/// ([`premise`]) added unless the kit states one on the same object itself; `None` stays `None`
+/// for every other command.
+pub fn with_premise(command: &str, params: &Value, under: Option<crate::Under>) -> Option<crate::Under> {
+    let Some(premise) = premise(command, params) else { return under };
+    let mut under = under.unwrap_or_default();
+    if !under.premises.iter().any(|stated| stated.id == premise.id) {
+        under.premises.push(premise);
+    }
+    Some(under)
+}
+
 /// Whom a comment is written as: the caller. A person may name the principal they write as.
 fn author(params: &Value, caller: &Caller) -> Result<String> {
     match text(params, "author")? {
@@ -246,7 +288,7 @@ fn new_comment(params: &Value, caller: &Caller) -> Result<NewComment> {
     let name = match text(params, "name")? {
         Some(name) if name.chars().count() > MAX_NAME => return Err(invalid(format!("`name` is longer than {MAX_NAME} characters"))),
         Some(name) if !name.trim().is_empty() => Some(name.to_owned()),
-        _ => None,
+        _ => caller.name.clone(),
     };
     let created = match text(params, "created")? {
         Some(created) if !caller.person => {
@@ -651,6 +693,25 @@ mod tests {
         assert!(refused.contains("only its author changes it"), "{refused}");
         let read = &list(&doc, &json!({ "author": "person:bob" })).unwrap()["threads"][0]["comments"][1];
         assert_eq!((read["author"].clone(), read["created"].clone()), (json!("person:bob"), json!("2020-01-01T00:00:00Z")));
+    }
+
+    /// An agent the host names (its origin's label, `originLabel`) writes its comments under that
+    /// display name, for the person it acts for; one it does not name writes none, and a person's
+    /// label is no name.
+    #[test]
+    fn an_agents_comment_carries_the_agents_own_name() {
+        let mut doc = document();
+        let named = Origin::agent("person:local").with_label("claude-code-x3k9");
+        let thread = run(&mut doc, &named, "comment.add", json!({ "anchor": { "point": { "x": 0, "y": 0 } }, "body": "Named" })).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        run(&mut doc, &Origin::agent("person:local"), "comment.reply", json!({ "id": thread, "body": "Unnamed" })).unwrap();
+        run(&mut doc, &Origin::person("person:local").with_label("editor"), "comment.reply", json!({ "id": thread, "body": "Person" })).unwrap();
+        let comments = list(&doc, &json!({})).unwrap()["threads"][0]["comments"].clone();
+        assert_eq!((comments[0]["author"].clone(), comments[0]["name"].clone()), (json!("person:local"), json!("claude-code-x3k9")));
+        assert!(comments[1].get("name").is_none() && comments[2].get("name").is_none(), "{comments}");
+        assert_eq!(Caller::at(&named, "2026-12-10T09:30:00Z").name.as_deref(), Some("claude-code-x3k9"));
     }
 
     /// The catalogue lists the seven commands with the kit's anchor, the one form of each id, and

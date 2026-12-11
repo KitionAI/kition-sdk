@@ -260,6 +260,14 @@ pub trait KitBackend: Send + 'static {
     }
     fn execute(&mut self, id: &str, command: &str, params: Map<String, Value>, origin: Origin) -> Result<Executed, RpcError>;
 
+    /// `command.execute` with origin `agent` and the agent's own name `label`
+    /// (`claude-code-x3k9`, `originLabel`), to a backend that lists the feature
+    /// `command.agentLabel`: the agent's change, recorded with its name. By default the label is
+    /// not kept.
+    fn execute_agent(&mut self, id: &str, command: &str, params: Map<String, Value>, _label: &str) -> Result<Executed, RpcError> {
+        self.execute(id, command, params, Origin::Agent)
+    }
+
     /// `command.execute` with origin `system`: the host's change on the person's behalf, by the
     /// host feature `label` (`emailsync`). It is no undo step in any history (section 6): neither
     /// the person's nor an agent's undo takes it back. A backend that cannot keep a change out of

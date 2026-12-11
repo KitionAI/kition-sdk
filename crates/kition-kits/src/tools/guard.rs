@@ -2758,6 +2758,10 @@ async fn after_step(
     ]);
     let batch = previous.get("op").is_some();
     params.insert(if batch { "ops" } else { "steps" }.into(), json!([previous]));
+    // A batch's operations plan as the batch runs them: as the agent's batch origin.
+    if batch {
+        params.insert("origin".into(), agent_origin());
+    }
     let answer = view.context(kits, "plan", params).await;
     let prior = step_name(previous);
     let why = match answer {

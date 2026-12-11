@@ -268,7 +268,7 @@ fn saves_every_format_the_manifest_gives_the_edit_role() {
     assert_eq!(self::kit().saves, ["grid"]);
 }
 
-fn workspace(name: &str) -> PathBuf {
+pub(super) fn workspace(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("kition-headless-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("art")).unwrap();
@@ -276,13 +276,13 @@ fn workspace(name: &str) -> PathBuf {
 }
 
 /// Serves the kit the files under `root` through an in-process host's `storage.*`.
-fn serve<D: KitDocument + Send + 'static>(kit: &mut Headless<D>, root: &Path) -> HostFolder {
+pub(super) fn serve<D: KitDocument + Send + 'static>(kit: &mut Headless<D>, root: &Path) -> HostFolder {
     let folder = HostFolder::new(root).unwrap();
     kit.set_host(folder.host());
     folder
 }
 
-fn open<D: KitDocument + Send + 'static>(kit: &mut Headless<D>, folder: &HostFolder, path: &str) -> DocumentInfo {
+pub(super) fn open<D: KitDocument + Send + 'static>(kit: &mut Headless<D>, folder: &HostFolder, path: &str) -> DocumentInfo {
     kit.open(OpenRequest { file: &folder.file(path).unwrap(), read_only: false, create: None }).unwrap()
 }
 
@@ -986,6 +986,34 @@ fn a_hosts_change_joins_no_undo_history() {
     let refused = plain.execute_system(&id, "grid.set", set, "emailsync").unwrap_err();
     assert_eq!(refused.code, ErrorReason::CommandDisabled.code(), "a kit with no origin-aware engine keeps no change out of undo");
     assert!(!plain.document(&id).unwrap().dirty, "and changes nothing");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// An agent's command with its own name (`originLabel` with origin `agent`, the feature
+/// `command.agentLabel`): the change stays the agent's, a step of the agent's undo, not the person's.
+#[test]
+fn an_agents_named_change_is_the_agents() {
+    let _turn = lent_turn();
+    use kition_kit::session::KitSessionDocument as _;
+
+    let root = workspace("agent-label");
+    let file = root.join("ideas.notes");
+    std::fs::write(&file, b"").unwrap();
+    let mut kit = Headless::<notes::NotesDocument>::with_session_model(notes_kit());
+    assert!(kit.capabilities()["features"].as_array().unwrap().contains(&json!("command.agentLabel")));
+    let folder = serve(&mut kit, &root);
+    let info = open(&mut kit, &folder, "ideas.notes");
+    let add = json!({ "documentId": info.id, "origin": { "kind": "person", "principal": "person:local" }, "ops": [
+        { "op": "create", "type": "Note", "in": "root.notes", "ref": "$a" },
+        { "op": "text.set", "target": "$a", "field": "body", "text": "first" },
+    ] });
+    kit.model("model.batch", add).unwrap();
+    let executed = kit.execute_agent(&info.id, "note.clear", Map::new(), "claude-code-x3k9").unwrap();
+    assert_eq!(executed.result, Some(json!({ "removed": 1 })));
+    let index = kit.position(&info.id).unwrap();
+    assert!(kit.docs[index].doc.session_mut().undo_in(kition_kit::kdm::UndoScope::Agent).unwrap().0, "the agent's undo takes it back");
+    assert_eq!(kit.describe(&info.id).unwrap().state["notes"], json!(["first"]));
+    kit.close(&info.id, true).unwrap();
     let _ = std::fs::remove_dir_all(root);
 }
 

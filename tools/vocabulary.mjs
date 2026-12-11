@@ -630,9 +630,7 @@ export function aliasVerdict(e, concepts) {
       return null
     }
     case 'dur': return v('duration', 'violation')
-    case 'seconds':
-      if (['film', 'motion'].includes(e.kit)) return v('duration', 'review', 'film and motion commands may take {seconds}; storage and reads use ticks')
-      return v('duration', 'violation')
+    case 'seconds': return v('duration', 'violation', 'a time is one JSON number of seconds named for what it is (time, start, duration); no member says the unit')
     case 'length': return timeLike(e) ? v('duration', 'review', 'length as a time') : null
     case 'in': case 'from': return timeLike(e) ? v('start', 'violation', `${n} as a time`) : null
     case 'out': case 'to': return timeLike(e) ? v('end', 'violation', `${n} as a time`) : null
