@@ -246,8 +246,8 @@ A chart as `drawing.describe` gives it and `drawing.insert` (`chart`) and `drawi
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `axes` | array of [`office.Chart.Described.Axis`](#officechartdescribedaxis) |  |  | The category (or X) axis, id 1, and the value axis, id 2. |
-| `categories` | array of string |  | `[]` | The categories, in order. |
+| `axes` | array of [`office.Chart.Described.Axis`](#officechartdescribedaxis) |  |  | The category (or X) axis, id 1, the value axis, id 2, and with a `secondary` series the secondary value axis on the right, id 4 (there in the same call that makes a series secondary). |
+| `categories` | array of string |  | `[]` | The categories, in order; a scatter chart's are its X values, numbers written as texts (`"2.5"`), one per value, shared by its series, on its horizontal value axis. |
 | `grouping` | one of `clustered`, `stacked`, `percentStacked` |  | `"clustered"` | How a column, bar, line or area chart's series stand. |
 | `kind` | [`office.Chart.Kind`](#officechartkind) |  | `"column"` | The chart's type. |
 | `labels` | [`office.Chart.Described.Labels`](#officechartdescribedlabels) |  |  | The data labels. |
@@ -263,7 +263,7 @@ A described chart's axis, by its `id`.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `hidden` | boolean |  | `false` | The axis is hidden. |
-| `id` | integer (≥ 0, ≤ 4294967295) |  | required | 1 the category (or a scatter chart's X) axis, 2 the value axis |
+| `id` | integer (≥ 0, ≤ 4294967295) |  | required | 1 the category (or a scatter chart's X) axis, 2 the value axis, 4 the secondary value axis (with a `secondary` series) |
 | `kind` | one of `category`, `value`, `date`, `series` |  |  |  |
 | `major` | number |  |  |  |
 | `majorGridlines` | [`office.Stroke`](#officestroke) |  |  | `{}` the chart's own line; left out or null: none. |
@@ -297,7 +297,7 @@ A described chart's series.
 | `marker` | one of `none`, `auto`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle`, `x` |  |  |  |
 | `name` | string |  | `""` | The series' name. |
 | `points` | array of object: `fill`, `index` |  |  | Points with a colour of their own, by index from 0. |
-| `secondary` | boolean |  | `false` | On the secondary axes. |
+| `secondary` | boolean |  | `false` | Drawn against the secondary value axis on the right, axis 4 of `axes`, which the chart has as soon as one series is secondary. |
 | `smooth` | boolean |  | `false` | A line chart's line is smoothed. |
 | `trendline` | object: `backward`, `forward`, `kind`, `order`, `period` |  |  |  |
 | `values` | array of number or `null` |  | `[]` | One value per category, `null` a missing point. |
