@@ -765,6 +765,9 @@ pub(crate) fn plan_for(
     acts: &HashMap<String, Acts>,
     hooks: bool,
 ) -> Result<Vec<Planned>, KitToolError> {
+    if kit.agent.on_none {
+        refuse_run_context(kit, steps, target, acts)?;
+    }
     if kit.agent.on_ranges {
         for (index, step) in steps.iter().enumerate() {
             let command = step["command"].as_str().unwrap_or_default();
@@ -781,6 +784,38 @@ pub(crate) fn plan_for(
         }
     }
     plan(steps, target, acts, hooks, kit.agent.parts)
+}
+
+/// For a kit that takes no run context (`agent.on: "none"`): a step's `on` or `at.time`, and a
+/// run's `target` or a step's `at.part` when the kit declares no parts, refused in one sentence
+/// that names the command's own parameter.
+fn refuse_run_context(kit: &crate::manager::KitDefinition, steps: &[Value], target: Option<&Value>, acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
+    let own = |command: &str| match acts.get(command).and_then(|declared| declared.targets.as_ref()) {
+        Some((name, true)) => format!("`{command}` takes what it acts on in `params.{name}`: [<id>, ...]"),
+        Some((name, false)) => format!("`{command}` takes what it acts on in `params.{name}`"),
+        None => format!("`{command}` names what it acts on in its own `params`"),
+    };
+    let parts = kit.agent.parts.is_some();
+    if !parts
+        && target.is_some_and(|target| !target.is_null())
+        && let Some(first) = steps.first()
+    {
+        let command = first["command"].as_str().unwrap_or_default();
+        return Err(KitToolError::invalid(format!("`target` is not taken: the kit has no parts and takes no run context, and {}.", own(command))));
+    }
+    for (index, step) in steps.iter().enumerate() {
+        let command = step["command"].as_str().unwrap_or_default();
+        let given = [
+            ("on", step.get("on").is_some_and(|on| !on.is_null())),
+            ("at.time", step.get("at").and_then(|at| at.get("time")).is_some_and(|time| !time.is_null())),
+            ("at.part", !parts && step.get("at").and_then(|at| at.get("part")).is_some_and(|part| !part.is_null())),
+        ];
+        if let Some((member, _)) = given.iter().find(|(_, given)| *given) {
+            return Err(KitToolError::invalid(format!("step {index}: `{member}` is not taken: the kit takes no run context, and {}.", own(command)))
+                .at(Some(index)));
+        }
+    }
+    Ok(())
 }
 
 /// Plans `steps` (KHP A53: every step is checked before any runs): each step's command and

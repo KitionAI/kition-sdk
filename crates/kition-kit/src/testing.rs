@@ -542,7 +542,9 @@ pub fn check_file_parameters(commands: &[crate::KitCommand], manifest: &str, san
     for command in commands {
         let Some(schema) = &command.schema else { continue };
         let offered = (sandboxed.contains(&command.id.as_str()) || crate::schema::file_params(schema).is_empty())
-            && !editor_only.is_some_and(|commands| commands.contains_key(&command.id));
+            && !editor_only.is_some_and(|commands| {
+                crate::schema::editor_only_text(commands.iter().map(|(key, _)| (key.as_str(), key.as_str())), &command.id).is_some()
+            });
         if !offered {
             continue;
         }

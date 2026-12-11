@@ -43,6 +43,7 @@ static GENERIC: KitDefinition = KitDefinition {
         render: None,
         parts: None,
         on_ranges: false,
+        on_none: false,
         export: None,
         values: &[],
         editor_only: &[],

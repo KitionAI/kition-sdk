@@ -34,11 +34,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const schema = JSON.parse(fs.readFileSync(path.join(root, 'schemas', 'kit.schema.json'), 'utf8'))
 const file = process.argv[2]
 if (!file) {
-  console.error('usage: check-manifest.mjs <kit.json> [--module <dir>]')
+  console.error('usage: check-manifest.mjs <kit.json> [--module <dir>] [--commands <file>]')
   process.exit(2)
 }
 const moduleIndex = process.argv.indexOf('--module')
 const moduleDir = moduleIndex > 0 ? path.resolve(process.argv[moduleIndex + 1]) : null
+// --commands: a JSON file listing every command of the kit (ids, `{ id }` objects, or `{ commands }`
+// of either), against which agent.editorOnly's family keys are checked.
+const commandsIndex = process.argv.indexOf('--commands')
+const commandsFile = commandsIndex > 0 ? path.resolve(process.argv[commandsIndex + 1]) : null
 
 /** The members of a contract 2 engine's session beyond the change exchange (engine contract K3a). */
 const CONTRACT_2_SESSION = ['mergeChanges', 'compareChanges', 'restoreState', 'changesSince', 'modelReply', 'modelBatch', 'modelDescribe']
@@ -254,6 +258,47 @@ if (fs.existsSync(catalogueFile)) {
 const notAgentFacing = (command) => {
   if (catalogue && !catalogue.has(command)) return 'agent/commands.json does not list it'
   return null
+}
+// agent.editorOnly families (K21): `<namespace>.*` closes every command whose id begins with
+// `<namespace>.`, with one text; an exact key wins over its family. A family key must name at least
+// one of the kit's commands (--commands), and no command an agent is offered (agent/commands.json)
+// may be closed.
+const editorOnlyEntries = Object.entries(manifest.agent?.editorOnly ?? {})
+const familyOf = (key) => (key.endsWith('.*') && !key.includes('#') && key.length > 2 ? key.slice(0, -2) : null)
+const closedBy = (command) => {
+  const exact = editorOnlyEntries.find(([key]) => key === command)
+  if (exact) return exact[1] === false ? null : exact[0]
+  let found = null
+  for (const [key, instead] of editorOnlyEntries) {
+    const namespace = familyOf(key)
+    if (namespace && instead !== false && command.startsWith(`${namespace}.`) && command.length > namespace.length + 1) {
+      if (!found || namespace.length > familyOf(found).length) found = key
+    }
+  }
+  return found
+}
+let kitCommands = null
+if (commandsFile) {
+  try {
+    const read = JSON.parse(fs.readFileSync(commandsFile, 'utf8'))
+    const listed = Array.isArray(read) ? read : read?.commands
+    kitCommands = (Array.isArray(listed) ? listed : []).map((entry) => (typeof entry === 'string' ? entry : entry?.id)).filter((id) => typeof id === 'string')
+  } catch (error) {
+    fail('--commands', `cannot be read as JSON: ${error.message}`)
+  }
+}
+for (const [key] of editorOnlyEntries) {
+  const namespace = familyOf(key)
+  if (!namespace) continue
+  if (kitCommands === null) {
+    warn(`agent.editorOnly.${key}`, `a family key; pass --commands <file> to check that it names at least one of the kit's commands ${PLATFORM('K21')}`)
+  } else if (!kitCommands.some((command) => command.startsWith(`${namespace}.`) && command.length > namespace.length + 1)) {
+    fail(`agent.editorOnly.${key}`, `names no command of the kit: none begins with "${namespace}." ${PLATFORM('K21')}`)
+  }
+}
+for (const command of catalogue ?? []) {
+  const key = typeof command === 'string' ? closedBy(command) : null
+  if (key) fail(`agent.editorOnly.${key}`, `closes "${command}", which agent/commands.json offers the agent: a command is offered or closed, not both ${PLATFORM('K21')}`)
 }
 const exportCommands = new Map()
 if (agentExport) exportCommands.set(agentExport, 'agent.export.command')

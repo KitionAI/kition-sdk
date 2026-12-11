@@ -452,7 +452,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     );
     let part_schema = part_schema(kit);
     let ready = tool_name(kit, Action::DraftReady);
-    [
+    let mut specs = [
         KitToolSpec {
             name: tool_name(kit, Action::Inspect),
             description: format!("Inspect a {noun} in {name}. Returns its structure and revision. Request a preview only to see a specific view."),
@@ -601,7 +601,34 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
             input_schema: create_schema(kit),
             writes: true,
         },
-    ]
+    ];
+    if agent.on_none {
+        without_run_context(kit, &mut specs[2].input_schema);
+    }
+    specs
+}
+
+/// The run tool's schema for a kit that takes no run context (`agent.on: "none"`): no step `on`,
+/// no `at.time`, and no `at.part` or run `target` unless the kit declares parts. Every command
+/// names what it acts on in its own parameters.
+fn without_run_context(kit: &KitDefinition, run: &mut Value) {
+    let step = &mut run["properties"]["steps"]["items"]["properties"];
+    if let Some(step) = step.as_object_mut() {
+        step.remove("on");
+        if kit.agent.parts.is_some() {
+            if let Some(at) = step.get_mut("at").and_then(|at| at["properties"].as_object_mut()) {
+                at.remove("time");
+            }
+            step["at"]["description"] = json!("Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`).");
+        } else {
+            step.remove("at");
+        }
+    }
+    if kit.agent.parts.is_none()
+        && let Some(properties) = run["properties"].as_object_mut()
+    {
+        properties.remove("target");
+    }
 }
 
 /// Every known kit's tools.
@@ -4490,7 +4517,7 @@ fn refuse_files(
 /// What an agent uses instead of `command`, when the kit declares `command` a person's, the
 /// editor's (`agent.editorOnly`).
 pub(crate) fn editor_only(kit: &KitDefinition, command: &str) -> Option<&'static str> {
-    kit.agent.editor_only.iter().find(|(id, _)| *id == command).map(|(_, instead)| *instead)
+    kition_kit::schema::editor_only_text(kit.agent.editor_only.iter().copied(), command)
 }
 
 /// The parameters of `command` the kit keeps for a person (`agent.editorOnly` keys
@@ -5326,6 +5353,19 @@ mod tests {
             .err()
             .unwrap_or_else(|| panic!("refused"));
         assert!(refused.message.contains("`index` of `drawing.insert`") && refused.message.contains("use `at`"), "{}", refused.message);
+        // A family key closes a whole namespace with one text; an exact key still wins.
+        let mut family = manifest.clone();
+        family["agent"]["editorOnly"]["effect.*"] = json!("effect.apply {ids, effect}");
+        family["agent"]["editorOnly"]["effect.apply"] = json!("the one effect command is not offered here");
+        let family = KitDefinition::from_manifest(&family).unwrap_or_else(|error| panic!("{error}"));
+        let refused = refuse_editor_only(family, Action::Run, &json!({ "steps": [{ "command": "effect.color.curves" }] }))
+            .err()
+            .unwrap_or_else(|| panic!("a command of a closed family is refused"));
+        assert_eq!(refused.code, ErrorCode::UnknownCommand);
+        assert!(refused.message.contains("`effect.color.curves` is the editor's") && refused.message.contains("use effect.apply {ids, effect}"), "{}", refused.message);
+        assert_eq!(editor_only(family, "effect.apply"), Some("the one effect command is not offered here"));
+        assert_eq!(editor_only(family, "effects.list"), None);
+        assert!(refuse_editor_only(family, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
         // The inspect tool's edit hint names the kit's own example, never a person's command.
         assert_eq!(edit_example(slide), Some(slide.agent.command).filter(|command| editor_only(slide, command).is_none()));
         let mut withheld = manifest.clone();

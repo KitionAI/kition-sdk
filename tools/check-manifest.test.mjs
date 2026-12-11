@@ -438,6 +438,24 @@ describe('check-manifest export commands (platform K21)', () => {
     }
   })
 
+  it('takes a family key in agent.editorOnly that names a command, and refuses one that names none or closes an offered command', () => {
+    const family = { editorOnly: { 'effect.*': 'effect.apply {ids, effect}', 'effect.apply': 'never' } }
+    const commands = { 'commands.json': ['effect.blur', 'effect.color.curves', 'effect.apply', 'shape.set'] }
+    const named = checkFolder(exporting([png()], family), commands, ['--commands', '$DIR/commands.json'])
+    expect(named.out).not.toContain('FAIL')
+    expect(named.code).toBe(0)
+    const unchecked = checkFolder(exporting([png()], family))
+    expect(unchecked.out).toContain('WARN agent.editorOnly.effect.*: a family key; pass --commands <file>')
+    const none = checkFolder(exporting([png()], { editorOnly: { 'filter.*': 'effect.apply {ids, effect}' } }), commands, ['--commands', '$DIR/commands.json'])
+    expect(none.code).not.toBe(0)
+    expect(none.out).toContain('agent.editorOnly.filter.*: names no command of the kit: none begins with "filter."')
+    const offered = checkFolder(exporting([png()], family), { 'agent/commands.json': { khp: '1.0', kit: example.id, commands: [{ command: 'effect.blur' }] } })
+    expect(offered.code).not.toBe(0)
+    expect(offered.out).toContain('agent.editorOnly.effect.*: closes "effect.blur", which agent/commands.json offers the agent')
+    const malformed = checkManifest(exporting([png()], { editorOnly: { 'effect*': 'x' } }))
+    expect(malformed.code).not.toBe(0)
+  })
+
   it('warns when an export command is not one the agent may run', () => {
     // A command kept for a person (agent.editorOnly) is still the export's: Kition's tools run it
     // themselves. The patterns agent.include and agent.exclude are gone: a manifest with one fails.

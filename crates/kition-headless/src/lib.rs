@@ -205,7 +205,7 @@ impl KitInfo {
         if matches!(command, "edit.undo" | "edit.redo") {
             return None;
         }
-        self.editor_only.iter().find(|(id, _)| id == command).map(|(_, instead)| instead.as_str())
+        kition_kit::schema::editor_only_text(self.editor_only.iter().map(|(id, instead)| (id.as_str(), instead.as_str())), command)
     }
 
     /// Whether the manifest offers `command` to the agent: it is not a person's (`agent.editorOnly`).

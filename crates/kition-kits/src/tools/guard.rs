@@ -173,6 +173,9 @@ pub(crate) struct Step {
     /// The step's own name (`as`): later steps of the run write `"$name"` for the object it
     /// creates.
     called: Option<String>,
+    /// The values its parameters hold where an id may be, but for its target and place
+    /// parameters ([`Premises::mentions`]): whether the step names an object that way.
+    mentioned: BTreeSet<String>,
 }
 
 /// What a write acts on, as the agent was told about it.
@@ -639,7 +642,8 @@ impl Premises {
             // Target strings that may be names: told apart from ids when the document is read.
             let names = declared.map(|acts| acts.named_values(&params)).unwrap_or_default();
             let called = step.get("as").and_then(Value::as_str).map(str::to_owned);
-            premises.steps.push(Step { state, ask, under: None, ids, later_time, names, called });
+            let mentioned = Self::mentions(step.get("params"), declared);
+            premises.steps.push(Step { state, ask, under: None, ids, later_time, names, called, mentioned });
             // A place: a place parameter (also beside the declared targets: where a placed clip
             // lands), an index spelling, or the time the command reads, also for a step that
             // names objects by id; the kit's
@@ -768,6 +772,7 @@ impl Premises {
             later_time: None,
             names: vec![],
             called: None,
+            mentioned: BTreeSet::new(),
         });
     }
 
@@ -2797,7 +2802,7 @@ pub(crate) async fn batch_conflicts(
         && let Ok(contract) = batch_contract(kits, view, ops).await
         && contract.iter().all(|op| op["op"] != "command")
     {
-        return Ok(conflicts_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await);
+        return checked_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await.map(|(found, _)| found);
     }
     let mut found = BTreeMap::new();
     let mut active: Option<String> = None;
@@ -2847,7 +2852,14 @@ pub(crate) async fn batch_conflicts(
             for step in &mut one.steps {
                 step.ask.step = index;
             }
-            for conflict in conflicts_at(kits, reader, &one, &history, agent, inputs, basis_model).await {
+            let here = match checked_at(kits, reader, &one, &history, agent, inputs, basis_model).await {
+                Ok((here, _)) => here,
+                Err(error) => {
+                    end_plan(kits, view, active).await;
+                    return Err(error);
+                }
+            };
+            for conflict in here {
                 add_to(&mut found, conflict);
             }
         } else {
@@ -2878,7 +2890,18 @@ pub(crate) async fn conflicts(
     basis_model: Option<&Value>,
 ) -> Result<Vec<Conflict>, super::KitToolError> {
     if premises.steps.len() < 2 || premises.raw_values.is_some() {
-        return Ok(conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await);
+        let (found, unheld) = checked_at(kits, view, premises, entries, agent, inputs, basis_model).await?;
+        if found.is_empty()
+            && premises.raw_values.is_none()
+            && unheld.contains(&0)
+            && let Some(changes) = changes_of_step(kits, view, None, 1, &planned_step(&premises.steps[0])).await
+        {
+            let touched = unheld_changes(&Described(view.described(kits).await), &Value::Null, &changes);
+            if !touched.is_empty() {
+                return Err(unheld_fault(&premises.steps[0].ask, &touched));
+            }
+        }
+        return Ok(found);
     }
     let mut found = BTreeMap::new();
     let mut previous = None;
@@ -2886,6 +2909,8 @@ pub(crate) async fn conflicts(
     // The run's step names (`as`), bound to the object each named step created in the plan.
     let mut bound = NamedInPlan::default();
     let mut previous_name: Option<String> = None;
+    // The step before, when it held nothing ([`holds_nothing`]), and the plan's change set before it.
+    let mut unheld_before: Option<(Ask, Value)> = None;
     for (index, step) in premises.steps.iter().enumerate() {
         let mut step = step.clone();
         let mut one = premises.clone();
@@ -2933,27 +2958,58 @@ pub(crate) async fn conflicts(
                 changes: Some(plan["changes"].clone()),
             });
         }
-        for conflict in conflicts_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
+        // The step before held nothing: what it changed of existing objects, from the plan.
+        if let (Some(before), Some(plan)) = (&unheld_before, &plan) {
+            let touched = unheld_changes(&Described(view.described(kits).await), &before.1, &plan["changes"]);
+            if !touched.is_empty() {
+                end_plan(kits, view, active).await;
+                return Err(unheld_fault(&before.0, &touched));
+            }
+        }
+        let (here, unheld) = match checked_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
+            Ok(checked) => checked,
+            Err(error) => {
+                end_plan(kits, view, active).await;
+                return Err(error);
+            }
+        };
+        for conflict in here {
             add_to(&mut found, conflict);
         }
-        let mut context = Map::new();
-        if !step.ask.on.is_empty() {
-            context.insert("on".into(), json!(step.ask.on));
-        }
-        if let Some(part) = &step.ask.part {
-            context.insert("part".into(), part.clone());
-        }
-        if let Some(time) = step.ask.time {
-            context.insert("time".into(), json!(time));
-        }
-        previous = Some(json!({"command":step.ask.command,"params":step.ask.params,"context":context}));
+        unheld_before = unheld.contains(&0).then(|| (step.ask.clone(), plan.as_ref().map_or(Value::Null, |plan| plan["changes"].clone())));
+        previous = Some(planned_step(&step));
         previous_name.clone_from(&step.called);
         if !found.is_empty() {
             break;
         }
     }
+    if found.is_empty()
+        && let (Some((ask, before)), Some(last)) = (&unheld_before, &previous)
+        && let Some(changes) = changes_of_step(kits, view, active.as_deref(), premises.steps.len(), last).await
+    {
+        let touched = unheld_changes(&Described(view.described(kits).await), before, &changes);
+        if !touched.is_empty() {
+            end_plan(kits, view, active).await;
+            return Err(unheld_fault(ask, &touched));
+        }
+    }
     end_plan(kits, view, active).await;
     Ok(found.into_values().collect())
+}
+
+/// A step as a premise plan runs it: its command, parameters and call context.
+fn planned_step(step: &Step) -> Value {
+    let mut context = Map::new();
+    if !step.ask.on.is_empty() {
+        context.insert("on".into(), json!(step.ask.on));
+    }
+    if let Some(part) = &step.ask.part {
+        context.insert("part".into(), part.clone());
+    }
+    if let Some(time) = step.ask.time {
+        context.insert("time".into(), json!(time));
+    }
+    json!({"command":step.ask.command,"params":step.ask.params,"context":context})
 }
 
 /// A run's step names (`as`) in a premise plan: each bound, as the run binds it
@@ -3042,6 +3098,249 @@ impl NamedInPlan {
     }
 }
 
+/// What the kit says each step depends on (`context.under`), asked once per step (a step whose
+/// answer is already known keeps it).
+async fn under_answers(kits: &KitManager, view: Reader<'_>, premises: &Premises) -> Vec<Option<Value>> {
+    let mut answers = Vec::with_capacity(premises.steps.len());
+    for step in &premises.steps {
+        answers.push(match &step.under {
+            Some(under) => Some(under.clone()),
+            None => view.under(kits, &step.ask).await,
+        });
+    }
+    answers
+}
+
+/// The objects a kit's `context.under` answer names by id, each with the member naming it:
+/// `objects`, `premises`, `content`, `orders`.
+fn kit_named(answer: &Value) -> Vec<(&'static str, String)> {
+    let mut named = Vec::new();
+    for id in answer["objects"].as_array().into_iter().flatten().filter_map(id_text) {
+        named.push(("objects", id));
+    }
+    for key in ["premises", "content"] {
+        for id in answer[key].as_array().into_iter().flatten().filter_map(|item| id_text(&item["id"])) {
+            named.push((key, id));
+        }
+    }
+    for order in answer["orders"].as_array().into_iter().flatten() {
+        for id in order["objects"].as_array().into_iter().flatten().filter_map(id_text) {
+            named.push(("orders", id));
+        }
+    }
+    named
+}
+
+/// A kit's premise names an object the guard cannot place: the guarded write cannot be checked,
+/// and is refused as a fault of the kit (`failed`), never as a `conflict` and never run as if the
+/// premise held nothing.
+fn kit_premise_fault(step: usize, command: &str, member: &str, id: &str, form: Option<&str>) -> super::KitToolError {
+    let why = match form {
+        Some(form) => format!(
+            "which is not the id the guard reads for that object in change sets (`{form}`, the form the kit's schema gives its type's tool ids): the premise would hold nothing"
+        ),
+        None => "which names no object of the document (by the ids the kit's inspect lists): the premise would hold nothing".to_owned(),
+    };
+    super::KitToolError::new(
+        super::ErrorCode::Failed,
+        format!(
+            "The kit's premise names an unknown object, so this guarded write cannot be checked and nothing was run: step {step} (`{command}`) answers `{id}` in `context.under` `{member}`, {why}. This is a fault of the kit, not of the call: its premise answers must name objects by the ids its inspect lists."
+        ),
+    )
+}
+
+/// Every object the kit's answers name must be one the guard can match with others' changes: an
+/// object the history's change sets name, or one the document has now whose id, as a load
+/// answers it (its tool id when its type has one), is the very text the kit gave. A bare `3`
+/// where the schema gives the type the tool-id prefix `layer:` is refused, as is an id that names
+/// nothing ([`kit_premise_fault`]).
+async fn check_kit_premises(
+    kits: &KitManager,
+    view: Reader<'_>,
+    premises: &Premises,
+    answers: &[Option<Value>],
+    entries: &[Entry],
+) -> Result<(), super::KitToolError> {
+    let known: BTreeSet<&str> = entries
+        .iter()
+        .filter_map(|entry| entry.changes.as_ref())
+        .flat_map(|changes| LISTS.iter().flat_map(move |list| changes[*list].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str())))
+        .collect();
+    let mut asked: Vec<(usize, &'static str, String)> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for (number, answer) in answers.iter().enumerate() {
+        let Some(answer) = answer.as_ref().filter(|answer| answer["$unavailable"] != true) else { continue };
+        for (member, id) in kit_named(answer) {
+            if !known.contains(id.as_str()) && seen.insert(id.clone()) {
+                asked.push((number, member, id));
+            }
+        }
+    }
+    if asked.is_empty() {
+        return Ok(());
+    }
+    let load = |id: &str| json!({ "target": id, "fields": [] });
+    let all = view.load(kits, Value::Array(asked.iter().map(|(_, _, id)| load(id)).collect())).await;
+    if let Some(loaded) = all.as_ref().and_then(|answer| answer["loaded"].as_array())
+        && loaded.len() == asked.len()
+        && loaded.iter().zip(&asked).all(|(object, (_, _, id))| object["id"].as_str() == Some(id.as_str()))
+    {
+        return Ok(());
+    }
+    let described = Described(view.described(kits).await);
+    for (number, member, id) in &asked {
+        let found = view.load(kits, json!([load(id)])).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned));
+        if found.as_deref() == Some(id.as_str()) {
+            continue;
+        }
+        let mut form = found;
+        // A bare id of a type whose tool ids carry a prefix: the typed id it stands for.
+        if form.is_none() && !id.contains(':') {
+            let prefixes: BTreeSet<String> = described
+                .0
+                .as_ref()
+                .and_then(|model| model["types"].as_object())
+                .into_iter()
+                .flatten()
+                .filter_map(|(_, def)| def["toolId"]["prefix"].as_str().filter(|prefix| !prefix.is_empty()).map(str::to_owned))
+                .collect();
+            for prefix in prefixes {
+                let typed = format!("{prefix}{id}");
+                if let Some(now) =
+                    view.load(kits, json!([load(&typed)])).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned))
+                {
+                    form = Some(now);
+                    break;
+                }
+            }
+        }
+        let step = &premises.steps[*number].ask;
+        return Err(kit_premise_fault(step.step, &step.command, member, id, form.as_deref()));
+    }
+    Ok(())
+}
+
+/// Whether a step holds nothing: it names no object (no `on`, no target, no part, no time, no
+/// place, no editor state it reads, no parameter value naming an object of the document) and the
+/// kit's answer states no premise (no objects, premises, windows, orders, content or inputs).
+/// Such a step's changes of existing objects would be guarded by nothing ([`unheld_changes`]).
+/// The agents' undo and redo are checked by their own refusal (the step they take back must be
+/// the agent's).
+async fn holds_nothing(kits: &KitManager, view: Reader<'_>, premises: &Premises, number: usize, answer: Option<&Value>) -> bool {
+    let step = &premises.steps[number];
+    if matches!(step.ask.command.as_str(), "edit.undo" | "edit.redo") || step.ask.command.is_empty() {
+        return false;
+    }
+    let names = !step.ids.is_empty()
+        || !step.ask.on.is_empty()
+        || step.ask.part.is_some()
+        || step.ask.time.is_some()
+        || !step.state.is_empty()
+        || !step.names.is_empty()
+        || step.later_time.is_some()
+        || premises.places.iter().any(|place| place.step == number);
+    if names {
+        return false;
+    }
+    if let Some(answer) = answer {
+        let listed = |key: &str| answer[key].as_array().is_some_and(|items| !items.is_empty());
+        if ["objects", "within", "orders", "premises", "content", "inputs"].iter().any(|key| listed(key))
+            || answer["covers"].is_object()
+            || answer["$unavailable"] == true
+        {
+            return false;
+        }
+    }
+    for text in step.mentioned.iter().take(MENTIONED_READS) {
+        if view.load(kits, json!([{ "target": text, "fields": [] }])).await.is_some() {
+            return false;
+        }
+    }
+    true
+}
+
+/// The objects that existed before a step and that it changed (its plan's change set `after`,
+/// beside the earlier steps' `before`): deleted, moved, or changed in a field that is no list of
+/// objects (a list's change is told by its objects). Objects the run created are left out.
+fn unheld_changes(described: &Described, before: &Value, after: &Value) -> Vec<String> {
+    let created: BTreeSet<&str> = after["created"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()).collect();
+    let mut touched = BTreeSet::new();
+    for list in ["changed", "moved", "deleted"] {
+        for item in after[list].as_array().into_iter().flatten() {
+            let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
+            if before[list].as_array().is_some_and(|earlier| earlier.contains(item)) {
+                continue;
+            }
+            if list == "changed" {
+                let ty = item["type"].as_str().unwrap_or_default();
+                let content =
+                    item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| !described.holds_objects(ty, field));
+                if !content {
+                    continue;
+                }
+            }
+            touched.insert(id.to_owned());
+        }
+    }
+    touched.into_iter().collect()
+}
+
+/// A step that holds nothing changed existing objects: refused as a fault of the kit.
+fn unheld_fault(step: &Ask, touched: &[String]) -> super::KitToolError {
+    let named: Vec<String> = touched.iter().take(5).map(|id| format!("`{id}`")).collect();
+    super::KitToolError::new(
+        super::ErrorCode::Failed,
+        format!(
+            "The kit states no premise for step {} (`{}`), which changes objects that exist ({}), and the step names none of them: this guarded write would hold nothing, so another writer's change there would be overwritten without a conflict. Nothing was run. This is a fault of the kit, not of the call: its `context.under` must name what the step reads (`premises`; `{{ id, fields: [] }}` for an object it only overwrites).",
+            step.step,
+            step.command,
+            named.join(", ")
+        ),
+    )
+}
+
+/// The kit's answers for every step of `premises`, checked ([`check_kit_premises`]), then the
+/// conflicts, and the steps (by their index in `premises.steps`) that hold nothing
+/// ([`holds_nothing`]).
+async fn checked_at(
+    kits: &KitManager,
+    view: Reader<'_>,
+    premises: &Premises,
+    entries: &[Entry],
+    agent: &str,
+    inputs: Option<&Value>,
+    basis_model: Option<&Value>,
+) -> Result<(Vec<Conflict>, Vec<usize>), super::KitToolError> {
+    let answers = under_answers(kits, view, premises).await;
+    check_kit_premises(kits, view, premises, &answers, entries).await?;
+    let mut unheld = Vec::new();
+    for number in 0..premises.steps.len() {
+        if holds_nothing(kits, view, premises, number, answers[number].as_ref()).await {
+            unheld.push(number);
+        }
+    }
+    let found = conflicts_at(kits, view, premises, entries, agent, inputs, basis_model, answers).await;
+    Ok((found, unheld))
+}
+
+/// The plan of one more step `step` after the plan `active` (or from the document): its change
+/// set, beside the one before it; `None` when the kit cannot plan it (then nothing is told).
+async fn changes_of_step(kits: &KitManager, view: Reader<'_>, active: Option<&str>, index: usize, step: &Value) -> Option<Value> {
+    let mut params = Map::from_iter([
+        ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
+        ("token".into(), json!(active)),
+        ("step".into(), json!(index)),
+    ]);
+    params.insert("steps".into(), json!([step]));
+    let plan = view.context(kits, "plan", params).await.ok().flatten()?;
+    let token = plan["token"].as_str().map(str::to_owned);
+    if active.is_none() {
+        end_plan(kits, view, token).await;
+    }
+    plan.get("changes").cloned()
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn conflicts_at(
     kits: &KitManager,
     view: Reader<'_>,
@@ -3050,14 +3349,8 @@ async fn conflicts_at(
     agent: &str,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
+    mut answers: Vec<Option<Value>>,
 ) -> Vec<Conflict> {
-    let mut answers = Vec::with_capacity(premises.steps.len());
-    for step in &premises.steps {
-        answers.push(match &step.under {
-            Some(under) => Some(under.clone()),
-            None => view.under(kits, &step.ask).await,
-        });
-    }
     let mut found: BTreeMap<String, Conflict> = BTreeMap::new();
     for input in answers.iter().flatten().flat_map(|answer| answer["inputs"].as_array().into_iter().flatten()) {
         let Some(name) = input.as_str() else {

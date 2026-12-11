@@ -1026,6 +1026,35 @@ pub const AGENT_CLOSED: &[&str] = &[
     "edit.redo#scope",
 ];
 
+/// The text `agent.editorOnly` gives for `command`, what an agent uses instead: its exact key, else
+/// the longest family key `<namespace>.*` whose namespace begins the command's id (`effect.*`
+/// closes `effect.blur` and `effect.color.curves`, not `effects.list`). An exact key wins over its
+/// family. A family closes commands only: a key with `#` (a parameter, a written form) is looked up
+/// exactly.
+pub fn editor_only_text<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str)>, command: &str) -> Option<&'a str> {
+    let mut family: Option<(usize, &'a str)> = None;
+    for (key, text) in entries {
+        if key == command {
+            return Some(text);
+        }
+        if let Some(namespace) = family_namespace(key)
+            && !command.contains('#')
+            && command.strip_prefix(namespace).is_some_and(|rest| rest.len() > 1 && rest.starts_with('.'))
+            && family.is_none_or(|(length, _)| namespace.len() > length)
+        {
+            family = Some((namespace.len(), text));
+        }
+    }
+    family.map(|(_, text)| text)
+}
+
+/// The namespace an `agent.editorOnly` family key closes (`effect` of `effect.*`); `None` for a key
+/// that names one command, a parameter or a written form.
+#[must_use]
+pub fn family_namespace(key: &str) -> Option<&str> {
+    key.strip_suffix(".*").filter(|namespace| !namespace.is_empty() && !namespace.contains(['#', '*']))
+}
+
 /// The `agent.editorOnly` key that words, for one command, the written form an agent is told when
 /// it gives a member the command does not offer it: `<command>#*`.
 #[must_use]
@@ -1840,6 +1869,35 @@ mod tests {
         assert!(from_kit_params(r##"{"a":[1,2"##).is_err());
         // A result description after the parameters is ignored.
         assert_eq!(convert(r##"{} → {groups:[{name}],count}"##), json!({}));
+    }
+
+    /// `agent.editorOnly` families: `effect.*` closes every `effect.` command with one text, an
+    /// exact key wins over its family, the longest family over a shorter one, and parameter and
+    /// written-form keys stay exact.
+    #[test]
+    fn an_editor_only_family_closes_its_namespace_and_an_exact_key_wins() {
+        let entries = [
+            ("effect.*", "effect.apply {ids, effect}"),
+            ("effect.color.*", "color.adjust {ids}"),
+            ("effect.apply", "kept"),
+            ("shape.insert", "drawing.insert"),
+            ("comment.add#author", "nothing"),
+        ];
+        let text = |command: &str| editor_only_text(entries.iter().copied(), command);
+        assert_eq!(text("effect.blur"), Some("effect.apply {ids, effect}"));
+        assert_eq!(text("effect.color.curves"), Some("color.adjust {ids}"));
+        assert_eq!(text("effect.apply"), Some("kept"), "an exact key wins over its family");
+        assert_eq!(text("effects.list"), None);
+        assert_eq!(text("effect"), None);
+        assert_eq!(text("shape.insert"), Some("drawing.insert"));
+        assert_eq!(text("effect.blur#radius"), None, "a parameter key is exact");
+        assert_eq!(text("comment.add#author"), Some("nothing"));
+        let reversed: Vec<_> = entries.iter().rev().copied().collect();
+        assert_eq!(editor_only_text(reversed.iter().copied(), "effect.apply"), Some("kept"), "whatever the order");
+        assert_eq!(editor_only_text(reversed.iter().copied(), "effect.color.curves"), Some("color.adjust {ids}"));
+        assert_eq!(family_namespace("effect.*"), Some("effect"));
+        assert_eq!(family_namespace("effect.blur"), None);
+        assert_eq!(family_namespace("comment.add#*"), None);
     }
 
     #[test]
