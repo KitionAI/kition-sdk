@@ -50,18 +50,24 @@ pub(crate) fn holds_time(node: &Value) -> bool {
 
 /// Whether a definition in the description language holds a time.
 fn def_holds_time(def: &Value) -> bool {
+    holds_time_within(def, 0)
+}
+
+/// [`def_holds_time`], following shared types (`kdm.TimeRange`, `kdm.Keys`) at most a few deep: a
+/// shared type may name itself (a colour's members are colours).
+fn holds_time_within(def: &Value, depth: usize) -> bool {
     if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
         return true;
     }
-    // A shared type holding times (`kdm.TimeRange`, `kdm.Keys`).
-    if let Some(shared) = def.get("type").and_then(Value::as_str).filter(|name| name.starts_with("kdm.")).and_then(shared_definition)
-        && def_holds_time(&shared)
+    if depth < 4
+        && let Some(shared) = def.get("type").and_then(Value::as_str).filter(|name| name.starts_with("kdm.")).and_then(shared_definition)
+        && holds_time_within(&shared, depth + 1)
     {
         return true;
     }
     match def {
-        Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && def_holds_time(inner)),
-        Value::Array(items) => items.iter().any(def_holds_time),
+        Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && holds_time_within(inner, depth)),
+        Value::Array(items) => items.iter().any(|item| holds_time_within(item, depth)),
         _ => false,
     }
 }

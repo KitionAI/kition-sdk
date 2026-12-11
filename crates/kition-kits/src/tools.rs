@@ -1814,7 +1814,9 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     } else {
         Default::default()
     };
-    if matches!(action, Action::Run | Action::Batch | Action::Query) {
+    // A batch's operations are converted by the kit's description: read it now in a process where
+    // nothing has yet (the batch reads its document before anything runs anyway).
+    if action == Action::Batch {
         described_now(kits, kit, input).await;
     }
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
@@ -1849,16 +1851,15 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     }))
 }
 
-/// The kit's description (`model.describe`), read from the call's document when no call has read
-/// it yet in this process: the times an agent writes and reads in seconds are converted by it,
-/// so a cold process converts them as a warm one does. A document that cannot be read is left to
-/// the call, which says why.
+/// The kit's description (`model.describe`), read from the call's headless document when no call
+/// has read it yet in this process, so a batch's seconds are converted on a cold process's first
+/// call as on a warm one's. A document open in its editor is the editor's to describe; one that
+/// cannot be read is left to the call, which says why.
 async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) {
     if kits.described(kit.id).is_some() || kit.executable.is_none() {
         return;
     }
     let Ok(path) = kit_path(input, kit) else { return };
-    // A document open in its editor is the editor's to describe; the tool reads it there itself.
     if live(kits, kit, &path).await.is_some() {
         return;
     }
