@@ -1218,27 +1218,47 @@ impl Described {
         self.field(ty, root_field(path)).is_some_and(|def| def["position"] == true)
     }
 
-    /// Whether `path` from an object of `ty` (`clips`, `comp.layers`) ends at a list or tree field:
-    /// a change there is told by the objects created, deleted or moved in it, not as content of
-    /// the object. A path into a value (`comp.attrs`) or to an item (`body.paragraphs.2`) does not.
+    /// Whether `path` from an object of `ty` (`clips`, `comp.layers`) ends at a list or tree field,
+    /// or at a map that owns its objects (`cells`, `"owns": true`) or one entry of it
+    /// (`cells.<key>`, which a change set tells as the entry's new object id): a change there is
+    /// told by the objects created, deleted or moved in it, not as content of the object. A path
+    /// into a value (`comp.attrs`) or to a list item (`body.paragraphs.2`) does not.
     fn holds_objects(&self, ty: &str, path: &str) -> bool {
         let mut ty = ty.to_owned();
         let segments: Vec<&str> = path.split('.').collect();
-        for (at, segment) in segments.iter().enumerate() {
+        let mut at = 0;
+        while let Some(segment) = segments.get(at) {
             if segment.parse::<usize>().is_ok() {
+                at += 1;
                 continue;
             }
             let Some(def) = self.field(&ty, segment) else { return false };
             let kind = def["kind"].as_str().unwrap_or_default();
-            if at + 1 == segments.len() {
-                return matches!(kind, "list" | "tree");
+            let owning_map = kind == "map" && def["owns"] == true;
+            // An owning map's entry (its key) names one of its objects.
+            let last = if owning_map { at + 2 >= segments.len() } else { at + 1 == segments.len() };
+            if last {
+                return matches!(kind, "list" | "tree") || owning_map;
             }
             match (kind, def["of"].as_str()) {
                 ("ref" | "list" | "tree", Some(of)) => ty = of.to_owned(),
+                ("map", Some(of)) if owning_map => {
+                    ty = of.to_owned();
+                    at += 1;
+                }
                 _ => return false,
             }
+            at += 1;
         }
         false
+    }
+
+    /// Whether a step that names no object, acting on its part (of `ty`), holds the part's field
+    /// `path`: a stored field of its own, not a position field, not a list, tree or owning map of
+    /// objects (their objects are held on their own), and not a derived value (`~hiddenCount`),
+    /// which a step holds only where its kit declares it in the step's premises.
+    fn part_holds(&self, ty: &str, path: &str) -> bool {
+        !path.starts_with(super::derived::MARK) && !self.position(ty, path) && !self.holds_objects(ty, path)
     }
 
     /// Whether objects of `ty` have tool ids (`toolId`).
@@ -4412,9 +4432,10 @@ async fn conflicts_at(
             add_to(&mut found, Conflict::of(id, reason, now));
         }
     }
-    // A step that names no object acts on its part: others' changes of the part's own fields
-    // (not its position fields, not its lists of objects, not the objects with tool ids it holds)
-    // refuse it.
+    // A step that names no object acts on its part: others' changes of the part's own stored
+    // fields (not its position fields, not its lists or owning maps of objects, not the objects
+    // with tool ids it holds, not its derived values, which a step holds only where its kit
+    // declares them in its premises) refuse it.
     for step in &premises.part_steps {
         if step.mentioned.iter().any(|text| resolved.contains(text)) {
             continue;
@@ -4426,12 +4447,7 @@ async fn conflicts_at(
         let Some(id) = id else { continue };
         let own = |change: &Value| {
             let ty = change["type"].as_str().unwrap_or_default();
-            change["fields"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .any(|field| !described.position(ty, field) && !described.holds_objects(ty, field))
+            change["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| described.part_holds(ty, field))
         };
         if named.get(id.as_str()).into_iter().flatten().any(|(list, change)| *list == "changed" && own(change)) {
             add_to(&mut found, Conflict::of(Some(id), "changed", None));
@@ -5078,6 +5094,35 @@ pub(crate) fn is_nothing(changes: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step on its part (no object named) holds the part's own stored fields only: a map that
+    /// owns its objects (a sheet's `cells`), at the map or at one of its entries, holds objects as
+    /// a list does, and a derived value (`~hiddenCount`) is held only where the kit declares it;
+    /// a plain map, a map that owns nothing, a stored field and a path into an owned object's
+    /// value still count.
+    #[test]
+    fn a_step_on_its_part_holds_its_own_stored_fields_not_owned_maps_or_derived_values() {
+        let described = Described(Some(json!({ "root": "W", "types": {
+            "Sheet": { "fields": {
+                "cells": { "kind": "map", "owns": true, "of": "Cell" },
+                "attrs": { "kind": "map" },
+                "notes": { "kind": "map", "of": "Note" },
+                "rows": { "kind": "list", "of": "Row" },
+                "name": { "kind": "string" },
+                "index": { "kind": "int", "position": true }
+            } },
+            "Cell": { "fields": { "value": { "kind": "string" } } }
+        } })));
+        assert!(described.holds_objects("Sheet", "cells") && described.holds_objects("Sheet", "cells.row:p1:column:p2"));
+        assert!(!described.holds_objects("Sheet", "cells.row:p1:column:p2.value"));
+        assert!(!described.holds_objects("Sheet", "attrs") && !described.holds_objects("Sheet", "notes.a"));
+        for held in ["name", "attrs", "attrs.width", "notes", "notes.a"] {
+            assert!(described.part_holds("Sheet", held), "{held}");
+        }
+        for free in ["cells", "cells.row:p1:column:p2", "rows", "index", "~hiddenCount"] {
+            assert!(!described.part_holds("Sheet", free), "{free}");
+        }
+    }
 
     /// A held id another writer's change left unshown on its own (`gone`, a merged paragraph whose
     /// record stays) is gone for the guard, as a deleted one is; a plain change of it or the same
