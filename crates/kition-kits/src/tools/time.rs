@@ -53,6 +53,12 @@ fn def_holds_time(def: &Value) -> bool {
     if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
         return true;
     }
+    // A shared type holding times (`kdm.TimeRange`, `kdm.Keys`).
+    if let Some(shared) = def.get("type").and_then(Value::as_str).filter(|name| name.starts_with("kdm.")).and_then(shared_definition)
+        && def_holds_time(&shared)
+    {
+        return true;
+    }
     match def {
         Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && def_holds_time(inner)),
         Value::Array(items) => items.iter().any(def_holds_time),
@@ -125,11 +131,13 @@ pub(crate) fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &st
     }
     match value {
         Value::Object(members) => {
-            if let Some(properties) = node.get("properties").and_then(Value::as_object) {
-                for (key, inner) in members.iter_mut() {
-                    if let Some(schema) = properties.get(key) {
-                        ticks_in(schema, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
-                    }
+            let properties = node.get("properties").and_then(Value::as_object);
+            // An open member (`additionalProperties`, `patternProperties`'s one schema) holds
+            // times where its schema marks them.
+            let open = open_schema(node);
+            for (key, inner) in members.iter_mut() {
+                if let Some(schema) = properties.and_then(|properties| properties.get(key)).or(open) {
+                    ticks_in(schema, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
                 }
             }
         }
@@ -160,11 +168,9 @@ fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Re
     }
     match value {
         Value::Object(members) => {
-            if let Some(described) = def.get("members").and_then(Value::as_object) {
-                for (key, inner) in members.iter_mut() {
-                    if let Some(member) = described.get(key) {
-                        def_ticks_in(member, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
-                    }
+            for (key, inner) in members.iter_mut() {
+                if let Some(member) = described_member(def, key) {
+                    def_ticks_in(&member, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
                 }
             }
         }
@@ -178,6 +184,36 @@ fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Re
         _ => {}
     }
     Ok(())
+}
+
+/// The one schema of a JSON Schema object's open members: `additionalProperties` when it is a
+/// schema, else the schema of a lone `patternProperties`.
+fn open_schema(node: &Value) -> Option<&Value> {
+    if let Some(open) = node.get("additionalProperties").filter(|open| open.is_object()) {
+        return Some(open);
+    }
+    match node.get("patternProperties").and_then(Value::as_object) {
+        Some(patterns) if patterns.len() == 1 => patterns.values().next(),
+        _ => None,
+    }
+}
+
+/// How a description in the description language (M31) describes its member or map key `key`:
+/// `members`, then `entries` (a key, else `*`), then the longest of `prefixes` that starts it.
+fn described_member(def: &Value, key: &str) -> Option<Value> {
+    if let Some(member) = def.get("members").and_then(|members| members.get(key)) {
+        return Some(member.clone());
+    }
+    if let Some(entry) = def.get("entries").and_then(|entries| entries.get(key).or_else(|| entries.get("*"))) {
+        return Some(entry.clone());
+    }
+    def.get("prefixes")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(prefix, _)| key.starts_with(prefix.as_str()))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(_, described)| described.clone())
 }
 
 /// A JSON Pointer token.
@@ -215,11 +251,11 @@ pub(crate) fn seconds_out(node: &Value, value: &mut Value) {
     }
     match value {
         Value::Object(members) => {
-            if let Some(properties) = node.get("properties").and_then(Value::as_object) {
-                for (key, inner) in members.iter_mut() {
-                    if let Some(schema) = properties.get(key) {
-                        seconds_out(schema, inner);
-                    }
+            let properties = node.get("properties").and_then(Value::as_object);
+            let open = open_schema(node);
+            for (key, inner) in members.iter_mut() {
+                if let Some(schema) = properties.and_then(|properties| properties.get(key)).or(open) {
+                    seconds_out(schema, inner);
                 }
             }
         }
@@ -243,11 +279,9 @@ fn def_seconds_out(def: &Value, value: &mut Value) {
     }
     match value {
         Value::Object(members) => {
-            if let Some(described) = def.get("members").and_then(Value::as_object) {
-                for (key, inner) in members.iter_mut() {
-                    if let Some(member) = described.get(key) {
-                        def_seconds_out(member, inner);
-                    }
+            for (key, inner) in members.iter_mut() {
+                if let Some(member) = described_member(def, key) {
+                    def_seconds_out(&member, inner);
                 }
             }
         }
@@ -289,23 +323,39 @@ pub(crate) fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &m
     match value {
         Value::Object(members) => {
             let ty = members.get("type").and_then(Value::as_str).map(str::to_owned);
-            if let (Some(fields), Some(Value::Object(values))) = (ty.as_deref().and_then(|ty| timed.get(ty)), members.get_mut("fields")) {
-                for (name, field) in fields {
-                    let Some(value) = values.get_mut(name) else { continue };
-                    match value {
-                        Value::Object(change) if change.contains_key("from") || change.contains_key("to") => {
-                            for side in ["from", "to"] {
-                                if let Some(side) = change.get_mut(side) {
-                                    def_seconds_out(field, side);
+            if let Some(fields) = ty.as_deref().and_then(|ty| timed.get(ty)) {
+                // A read's `fields` and a created object's `values`: field names to values.
+                for key in ["fields", "values"] {
+                    let Some(Value::Object(values)) = members.get_mut(key) else { continue };
+                    for (name, field) in fields {
+                        let Some(value) = values.get_mut(name) else { continue };
+                        match value {
+                            Value::Object(change) if change.contains_key("from") || change.contains_key("to") => {
+                                for side in ["from", "to"] {
+                                    if let Some(side) = change.get_mut(side) {
+                                        def_seconds_out(field, side);
+                                    }
                                 }
                             }
+                            _ => def_seconds_out(field, value),
                         }
-                        _ => def_seconds_out(field, value),
+                    }
+                }
+                // A changed object's `edits`: `{field, before, after}`, the field a path into
+                // a field (`range.start`).
+                for edit in members.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten() {
+                    let Some(path) = edit["field"].as_str().map(str::to_owned) else { continue };
+                    let (name, rest) = path.split_once('.').map_or((path.as_str(), None), |(name, rest)| (name, Some(rest)));
+                    let Some(def) = fields.get(name).and_then(|field| member_def(field, rest)) else { continue };
+                    for side in ["before", "after"] {
+                        if let Some(value) = edit.get_mut(side) {
+                            def_seconds_out(&def, value);
+                        }
                     }
                 }
             }
             for (key, inner) in members.iter_mut() {
-                if key != "fields" {
+                if !matches!(key.as_str(), "fields" | "values" | "edits") {
                     objects_out(timed, inner);
                 }
             }
@@ -313,6 +363,19 @@ pub(crate) fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &m
         Value::Array(items) => items.iter_mut().for_each(|item| objects_out(timed, item)),
         _ => {}
     }
+}
+
+/// The description of the member at `path` (`start`, `keys.0.time`) inside a field described by
+/// `def`, through its `members`, `items` and shared types; the field's own for no path.
+fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
+    let mut at = def.clone();
+    for part in path.into_iter().flat_map(|path| path.split('.')) {
+        if let Some(shared) = at.get("type").and_then(Value::as_str).and_then(shared_definition) {
+            at = shared;
+        }
+        at = if part.parse::<usize>().is_ok() { at.get("items")?.clone() } else { at.get("members")?.get(part)?.clone() };
+    }
+    Some(at)
 }
 
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
@@ -350,23 +413,47 @@ pub(crate) fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Valu
     Ok(())
 }
 
-/// A diagnostic's `target.time` (ticks, from the kit) as seconds, in every diagnostic of `value`.
-pub(crate) fn diagnostics_out(value: &mut Value) {
-    match value {
-        Value::Object(members) => {
-            if members.contains_key("code")
-                && members.contains_key("severity")
-                && let Some(time) = members.get_mut("target").and_then(|target| target.get_mut("time"))
-            {
-                *time = seconds_of(time);
-            }
-            for (key, inner) in members.iter_mut() {
-                if key != "target" {
-                    diagnostics_out(inner);
+/// Every conflict's place (`conflicts[].place`) with the times of its windows
+/// (`within[].time.from`/`to`, ticks from the kit, a whole number or its digits) as seconds: for a
+/// kit whose object model keeps times in ticks.
+pub(crate) fn places_out(value: &mut Value) {
+    for conflict in value.get_mut("conflicts").and_then(Value::as_array_mut).into_iter().flatten() {
+        for window in conflict.pointer_mut("/place/within").and_then(Value::as_array_mut).into_iter().flatten() {
+            for side in ["from", "to"] {
+                let Some(time) = window.get_mut("time").and_then(|time| time.get_mut(side)) else { continue };
+                let ticks = time.as_i64().or_else(|| time.as_str().and_then(|text| text.parse::<i64>().ok()));
+                if let Some(ticks) = ticks {
+                    *time = seconds_of(&Value::from(ticks));
                 }
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(diagnostics_out),
+    }
+}
+
+/// A diagnostic's `target.time` (ticks, from the kit) as seconds, in every diagnostic of `value`.
+/// A diagnostic's `fix` (`{command, params}`) has its params' times in seconds too, by the
+/// command's parameter schema in `commands` (each command's params and output schemas).
+pub(crate) fn diagnostics_out(value: &mut Value, commands: &HashMap<String, (Value, Option<Value>)>) {
+    match value {
+        Value::Object(members) => {
+            let diagnostic = members.contains_key("code") && members.contains_key("severity");
+            if diagnostic && let Some(time) = members.get_mut("target").and_then(|target| target.get_mut("time")) {
+                *time = seconds_of(time);
+            }
+            if diagnostic
+                && let Some(fix) = members.get_mut("fix")
+                && let Some((schema, _)) = fix["command"].as_str().and_then(|command| commands.get(command))
+                && let Some(params) = fix.get_mut("params")
+            {
+                seconds_out(schema, params);
+            }
+            for (key, inner) in members.iter_mut() {
+                if key != "target" && key != "fix" {
+                    diagnostics_out(inner, commands);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| diagnostics_out(item, commands)),
         _ => {}
     }
 }
@@ -622,8 +709,57 @@ mod tests {
         assert_eq!((ops[0]["fields"]["startTime"].clone(), ops[1]["value"].clone()), (json!(381_024_000_000_i64), json!(2 * TICKS)));
 
         let mut checked = json!({ "diagnostics": [{ "code": "motion.gap", "severity": "warning", "message": "A gap.", "target": { "objectId": "layer:1", "time": TICKS / 4 } }] });
-        diagnostics_out(&mut checked);
+        diagnostics_out(&mut checked, &HashMap::new());
         assert_eq!(checked["diagnostics"][0]["target"]["time"], json!(0.25));
+    }
+
+    /// regressions (kition-film, second pass): a receipt names a change's fields as a list and
+    /// tells its values in `edits` and a created object's `values`; open members, a map's entries,
+    /// a diagnostic's `fix` and a conflict's place in time were all left in ticks.
+    #[test]
+    fn receipts_open_members_fixes_and_places_read_seconds() {
+        let described = json!({ "types": { "Clip": { "fields": {
+            "start": { "kind": "integer", "unit": "tick" },
+            "range": { "kind": "json", "type": "kdm.TimeRange" },
+            "cues": { "kind": "map", "entries": { "*": { "kind": "integer", "unit": "tick" } } },
+            "name": { "kind": "string" }
+        } } } });
+        let timed = timed_fields(&described);
+        let mut receipt = json!({
+            "created": [{ "id": "clip:2", "type": "Clip", "fields": ["start", "name"], "values": { "start": TICKS, "name": "B" } }],
+            "changed": [{ "id": "clip:1", "type": "Clip", "fields": ["start", "range.duration", "cues"], "edits": [
+                { "field": "start", "before": 0, "after": 2 * TICKS },
+                { "field": "range.duration", "before": TICKS, "after": TICKS / 2 },
+                { "field": "cues", "before": { "a": TICKS }, "after": { "a": TICKS, "b": 3 * TICKS } }
+            ] }]
+        });
+        objects_out(&timed, &mut receipt);
+        assert_eq!(receipt["created"][0]["values"], json!({ "start": 1, "name": "B" }));
+        let edits = &receipt["changed"][0]["edits"];
+        assert_eq!(
+            (edits[0]["after"].clone(), edits[1]["after"].clone(), edits[2]["after"].clone()),
+            (json!(2), json!(0.5), json!({ "a": 1, "b": 3 }))
+        );
+
+        let open = json!({ "type": "object", "additionalProperties": { "type": "integer", "unit": "tick" } });
+        let mut value = json!({ "in": TICKS, "out": 2 * TICKS });
+        seconds_out(&open, &mut value);
+        assert_eq!(value, json!({ "in": 1, "out": 2 }));
+        let mut written = json!({ "in": 1.5 });
+        ticks_in(&open, &mut written, "/params", "params").unwrap();
+        assert_eq!(written, json!({ "in": 381_024_000_000_i64 }));
+
+        let commands = HashMap::from([(
+            "clip.trim".to_owned(),
+            (json!({ "type": "object", "properties": { "duration": { "type": "integer", "unit": "tick" } } }), None),
+        )]);
+        let mut checked = json!({ "diagnostics": [{ "code": "film.gap", "severity": "warning", "message": "A gap.", "fix": { "command": "clip.trim", "params": { "duration": TICKS / 2 } } }] });
+        diagnostics_out(&mut checked, &commands);
+        assert_eq!(checked["diagnostics"][0]["fix"]["params"]["duration"], json!(0.5));
+
+        let mut refused = json!({ "conflicts": [{ "reason": "relocated", "place": { "within": [{ "parent": "track:1", "time": { "from": TICKS.to_string(), "to": 2 * TICKS } }] } }] });
+        places_out(&mut refused);
+        assert_eq!(refused["conflicts"][0]["place"]["within"][0]["time"], json!({ "from": 1, "to": 2 }));
     }
 
     /// Past 2^50 ticks a float no longer holds every tick: the server reads the agent's decimal as

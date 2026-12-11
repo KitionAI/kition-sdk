@@ -3424,6 +3424,28 @@ async fn agent_names_read_write_and_hold_the_stored_members() {
     f.shutdown().await;
 }
 
+/// regressions (kition-film, second pass): in a process where nothing had read the kit's
+/// description yet, `<prefix>_batch` passed the seconds an agent wrote through as they were,
+/// because the conversion read the description only from the cache a read fills. The first
+/// call of a fresh process now converts: `set at 2.5` stores 2.5 s in ticks, its receipt's edit
+/// and a query read 2.5 again, and a created object's values are read in seconds too.
+#[tokio::test]
+async fn a_cold_process_converts_an_agents_seconds_on_its_first_batch() {
+    let file = json!({"items":[{"key":"A","name":"First","data":{},"extra":0}],"other":[]}).to_string();
+    let Some(f) = Fixture::new("gcoldticks", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_TICKS=1", &file) else { return };
+    let set = f.ok(ME, "batch", json!({ "save": false, "ops": [{"op":"set","target":"A","field":"at","value":2.5}] })).await;
+    assert_eq!(set["changes"]["changed"][0]["edits"][0]["after"], json!(2.5), "the receipt's edit reads seconds: {set}");
+    let read = f.ok(ME, "query", json!({ "objects": ["A"], "fields": ["at"] })).await;
+    assert_eq!(read["objects"][0]["fields"]["at"], json!(2.5), "{read}");
+    let stored = f.ok(ME, "batch", json!({ "save": false, "ops": [], "load": [{"target":"A","fields":["at"]}] })).await;
+    assert_eq!(stored["loaded"][0]["fields"]["at"], json!(2.5), "{stored}");
+    let made = f
+        .ok(ME, "batch", json!({ "save": false, "changes": "all", "ops": [{"op":"create","type":"Item","in":"root.items","at":1,"fields":{"key":"B","name":"Made","data":{},"extra":0,"at":1.25}}] }))
+        .await;
+    assert_eq!(made["changes"]["created"][0]["values"]["at"], json!(1.25), "{made}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn conflict_a_slide_inserted_before_my_part_relocates_it_and_says_where_it_is_now() {
     let Some(f) = Fixture::deck("gdins") else { return };

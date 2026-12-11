@@ -75,6 +75,10 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     if std::env::var_os("KITION_KIT_MOCK_DEMAND_TEXT").is_some() {
         schema["types"]["Item"]["derived"] = json!({"textSlice":{"premiseOnly":true,"onDemand":true}});
     }
+    // A time in ticks (`unit: tick`): what an agent writes and reads in seconds.
+    if std::env::var_os("KITION_KIT_MOCK_TICKS").is_some() {
+        schema["types"]["Item"]["fields"]["at"] = json!({ "kind": "integer", "unit": "tick", "optional": true });
+    }
     // Agent names (KitObjectModel OM10): an item's `data.x`, `data.y` and `extra` read and write
     // as one `frame`, its `name` as `label`.
     if std::env::var_os("KITION_KIT_MOCK_AGENT_NAMES").is_some() {

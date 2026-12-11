@@ -1809,10 +1809,20 @@ async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition) -> std::
 /// become seconds after.
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
-    let commands = if matches!(action, Action::Run | Action::Batch) { timed_commands(kits, kit).await } else { Default::default() };
+    let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
+        timed_commands(kits, kit).await
+    } else {
+        Default::default()
+    };
+    if matches!(action, Action::Run | Action::Batch | Action::Query) {
+        described_now(kits, kit, input).await;
+    }
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
     let mut input = input.clone();
     if let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
+        return Some(Err(refused));
+    }
+    if let Err(refused) = timed_view_input(kit, &commands, action, &mut input) {
         return Some(Err(refused));
     }
     let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
@@ -1820,6 +1830,14 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     let details = crate::definitions::details_schema(kit.id);
     Some(answer.map(|mut out| {
         timed_output(&commands, &fields, action, &input, &mut out.output);
+        // What a preview shows (`preview`), by the render command's output schema.
+        if let (Some((_, Some(schema))), Some(shows)) = (kit.agent.render.and_then(|render| commands.get(render)), out.output.get_mut("preview")) {
+            time::seconds_out(schema, shows);
+        }
+        // A conflict's place in time, for a kit whose object model keeps ticks.
+        if !fields.is_empty() {
+            time::places_out(&mut out.output);
+        }
         // The document's details (`view.describe` `state`) as the kit declares them
         // (`agent.details`): its times in seconds.
         if let Some(schema) = &details
@@ -1829,6 +1847,28 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
         }
         out
     }))
+}
+
+/// The kit's description (`model.describe`), read from the call's document when no call has read
+/// it yet in this process: the times an agent writes and reads in seconds are converted by it,
+/// so a cold process converts them as a warm one does. A document that cannot be read is left to
+/// the call, which says why.
+async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) {
+    if kits.described(kit.id).is_some() || kit.executable.is_none() {
+        return;
+    }
+    let Ok(path) = kit_path(input, kit) else { return };
+    // A document open in its editor is the editor's to describe; the tool reads it there itself.
+    if live(kits, kit, &path).await.is_some() {
+        return;
+    }
+    let described = match kits.open(Caller::Agent, &path).await {
+        Ok(view) => kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await.ok(),
+        Err(_) => None,
+    };
+    if let Some(described) = described.filter(|described| described["types"].is_object()) {
+        kits.remember_described(kit.id, &described);
+    }
 }
 
 /// The seconds of `input` as ticks ([`call_timed`]).
@@ -1876,7 +1916,26 @@ fn timed_output(
         }
     }
     time::objects_out(fields, output);
-    time::diagnostics_out(output);
+    time::diagnostics_out(output, commands);
+}
+
+/// The view a preview draws (an inspect's `target`, a run's `view`), its seconds as ticks where
+/// the kit's render command (`agent.render`) marks its `target`'s times.
+fn timed_view_input(
+    kit: &KitDefinition,
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    action: Action,
+    input: &mut Value,
+) -> Result<(), KitToolError> {
+    let member = match action {
+        Action::Inspect if input["preview"] == true => "target",
+        Action::Run => "view",
+        _ => return Ok(()),
+    };
+    let Some((schema, _)) = kit.agent.render.and_then(|render| commands.get(render)) else { return Ok(()) };
+    let Some(target_schema) = schema.pointer("/properties/target") else { return Ok(()) };
+    let Some(view) = input.get_mut(member).filter(|view| view.is_object()) else { return Ok(()) };
+    time::ticks_in(target_schema, view, &format!("/{member}"), member).map_err(|why| KitToolError::invalid(format!("{why}. Nothing was drawn.")))
 }
 
 async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {

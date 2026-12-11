@@ -1576,6 +1576,9 @@ pub fn describe(replica: &Replica) -> Value {
                     if let Some(value_type) = &field.value_type {
                         out.insert("type".into(), json!(value_type));
                     }
+                    if let Some(unit) = &field.unit {
+                        out.insert("unit".into(), json!(unit));
+                    }
                     if !field.entries.is_empty() {
                         out.insert("entries".into(), json!(field.entries));
                     }
