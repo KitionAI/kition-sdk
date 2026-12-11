@@ -959,13 +959,13 @@ fn cell_text(p: &Value) -> Result<Option<crate::table::CellAt>> {
     if p.get("warp").is_some() {
         return Err(DrawingError::invalid(format!("a table's cell has no `warp`: {}", NOT_IN_A_CELL[2].1)));
     }
-    if let Some(members) = p.get("text").and_then(Value::as_object) {
-        if let Some((member, why)) = NOT_IN_A_CELL.iter().find(|(member, _)| members.contains_key(*member)) {
-            return Err(DrawingError::invalid(format!(
-                "a table's cell has no `{member}`: {why}. With `cell`, `text` takes {}",
-                CELL_TEXT_MEMBERS.join(", ")
-            )));
-        }
+    if let Some(members) = p.get("text").and_then(Value::as_object)
+        && let Some((member, why)) = NOT_IN_A_CELL.iter().find(|(member, _)| members.contains_key(*member))
+    {
+        return Err(DrawingError::invalid(format!(
+            "a table's cell has no `{member}`: {why}. With `cell`, `text` takes {}",
+            CELL_TEXT_MEMBERS.join(", ")
+        )));
     }
     Ok(Some(at))
 }
