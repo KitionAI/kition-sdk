@@ -423,3 +423,51 @@ describe('comment ownership and invalidation', () => {
     expect(fake.editor.report).toHaveBeenCalledWith('The command failed', error)
   })
 })
+
+describe('the form of comment.edit and comment.delete', () => {
+  // The frame's comments, for the test to run the panel's edit and delete as the panel does.
+  let comments: ReturnType<typeof useFrameComments> = null
+  function Capture() {
+    comments = useFrameComments()
+    return null
+  }
+  const opened = async (shared: boolean | undefined) => {
+    const fake = fakeEditor()
+    if (shared !== undefined) (fake.editor as unknown as { session: { sharedComments: boolean } }).session.sharedComments = shared
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]}>
+          <Capture />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    return fake
+  }
+  const act_ = async (action: (props: NonNullable<ReturnType<NonNullable<typeof comments>['threadProps']>>) => void) => {
+    const props = comments?.threadProps('t1')
+    expect(props).toBeTruthy()
+    await act(async () => action(props!))
+    await flush()
+  }
+
+  it('names the comment alone, from the thread and the panel, in a kit with the shared commands (`sharedComments`)', async () => {
+    const fake = await opened(true)
+    await act_((props) => props.onEdit?.('c1', 'Larger title?'))
+    expect(fake.run).toHaveBeenCalledWith('comment.edit', { id: 'c1', body: 'Larger title?' })
+    await act_((props) => props.onDelete?.('c1'))
+    expect(fake.run).toHaveBeenCalledWith('comment.delete', { id: 'c1' })
+    await act(async () => comments?.panelProps.onDelete?.('t1', 'c1'))
+    await flush()
+    expect(fake.run).toHaveBeenLastCalledWith('comment.delete', { id: 'c1' })
+    expect((fake.run.mock.calls as unknown as [string, Record<string, unknown>][]).some(([, params]) => 'comment' in params)).toBe(false)
+  })
+
+  it.each([false, undefined])('keeps the thread id and the comment for a kit that has not declared them (sharedComments: %s)', async (shared) => {
+    const fake = await opened(shared)
+    await act_((props) => props.onEdit?.('c1', 'Larger title?'))
+    expect(fake.run).toHaveBeenCalledWith('comment.edit', { id: 't1', comment: 'c1', body: 'Larger title?' })
+    await act_((props) => props.onDelete?.('c1'))
+    expect(fake.run).toHaveBeenCalledWith('comment.delete', { id: 't1', comment: 'c1' })
+  })
+})

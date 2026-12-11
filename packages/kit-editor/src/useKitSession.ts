@@ -764,5 +764,6 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   }, [host, run])
 
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
-  return { ...session, run: personRun, editedBy, comments }
+  // The comment commands' form (`useComments`): the shared one, one id per object, when the kit declares it.
+  return { ...session, run: personRun, editedBy, comments, sharedComments: manifest.sharedComments === true }
 }

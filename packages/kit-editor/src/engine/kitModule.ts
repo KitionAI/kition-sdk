@@ -85,6 +85,13 @@ export type KitModuleManifest = {
    * Kit UI protocol's `document.comments.canComment`); see `readOnly.ts`.
    */
   commentCommands?: readonly string[]
+  /**
+   * The kit's comment commands are the shared ones (`kition_kit::comments`; `kit.json`
+   * `collaboration.comments.shared`): one `id` names the object, `comment.edit {id, body}` the
+   * comment and `comment.delete {id}` a comment or a whole thread. `useComments` then writes that
+   * form; without it, the kit's own commands' (`{id: thread, comment}`) until the kit moves.
+   */
+  sharedComments?: boolean
 }
 
 /** One open document, as every kit module exposes it to JavaScript. */

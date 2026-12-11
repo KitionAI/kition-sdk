@@ -6,7 +6,8 @@
  *   orphaned?, comments: [{ id, author, name?, body, created, edited? }] }]`, or `{ threads: [...] }`,
  *   read again when their contents or anchors may have changed.
  * - The actions run the common commands: `comment.add` (`body`, `anchor`; without `anchor` the
- *   selection), `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`,
+ *   selection), `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete` (one `id`, the
+ *   comment's or the thread's, for a kit with the shared commands, `KitModuleManifest.sharedComments`),
  *   `comment.move`, `comment.goto`. The person's identity is the host's (`document.comments`'s `me`
  *   and `name`, CM-C5): a command whose schema takes `author` and `name` gets them.
  * - A host that keeps threads itself (`comment-anchors`) has them marked too (`hostThreads`), new
@@ -302,10 +303,20 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     }
   }, [canStart, editor, newDisabledReason, t])
 
+  // The shared comment commands (`KitModuleManifest.sharedComments`) take one id per object: the
+  // comment's for an edit, the comment's or the thread's for a delete. A kit that has not moved to
+  // them yet takes the thread's `id` and the comment's `comment`.
+  const shared = session.sharedComments === true
   const reply = useCallback((thread: string, body: string) => run('comment.reply', { id: thread, body }), [run])
-  const edit = useCallback((thread: string, comment: string, body: string) => run('comment.edit', { id: thread, comment, body }), [run])
+  const edit = useCallback(
+    (thread: string, comment: string, body: string) => run('comment.edit', shared ? { id: comment, body } : { id: thread, comment, body }),
+    [run, shared],
+  )
   const resolve = useCallback((thread: string, resolved: boolean) => run('comment.resolve', { id: thread, resolved }), [run])
-  const remove = useCallback((thread: string, comment?: string) => run('comment.delete', { id: thread, ...(comment ? { comment } : {}) }), [run])
+  const remove = useCallback(
+    (thread: string, comment?: string) => run('comment.delete', shared ? { id: comment ?? thread } : { id: thread, ...(comment ? { comment } : {}) }),
+    [run, shared],
+  )
   const move = useCallback((thread: string, anchor: CommentAnchor) => run('comment.move', { id: thread, anchor }), [run])
 
   const formatTime = options.formatTime

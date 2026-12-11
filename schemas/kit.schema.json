@@ -393,6 +393,10 @@
                 "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$"
               },
               "description": "The engine commands that write only CommentThread and Comment objects: what a commenter's read-only session runs (Kit UI protocol document.comments)."
+            },
+            "shared": {
+              "type": "boolean",
+              "description": "The kit's comment commands are the shared ones (kition_kit::comments): one `id` names the object a command acts on, `thread:…` or `comment:…` (`comment.edit {id, body}` with the comment's id, `comment.delete {id}` with a comment's or a thread's). The shared editor (@kition/kit-editor's useComments, through KitModuleManifest.sharedComments) then writes that form; without it, a kit's own commands, which take the thread's `id` and the comment's `comment`. Remove it with the old form once every kit has moved."
             }
           }
         }
