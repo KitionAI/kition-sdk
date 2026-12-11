@@ -3358,6 +3358,72 @@ async fn a_make_that_issues_ids_in_a_declared_per_writer_register_states_no_prem
     }
 }
 
+/// A type's agent names (KitObjectModel OM10; kition-board's `frame` for `position`, `size` and
+/// `rotation`, kition-cad's renamed members): an item's `data.x`, `data.y` and `extra` are one
+/// `frame` and its `name` is `label` to an agent. A query and `describe` read the agent names, a
+/// batch's `set` of `frame` writes the stored members, and its receipt tells the change as
+/// `frame`. The guard keeps the stored paths: another writer's change of `data` refuses a `set`
+/// of the same item's `frame`, and a kit's premise on `frame`, and leaves a premise on `label` and
+/// another item's write alone.
+#[tokio::test]
+async fn agent_names_read_write_and_hold_the_stored_members() {
+    let file = json!({"items":[
+        {"key":"A","name":"First","data":{"x":1,"y":2},"extra":3},
+        {"key":"B","name":"Second","data":{"x":5,"y":6},"extra":7}
+    ],"other":[]})
+    .to_string();
+    let Some(f) = Fixture::new("gagentnames", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_AGENT_NAMES=1", &file) else { return };
+    let read = f.ok(ME, "query", json!({ "objects": ["A"] })).await;
+    let fields = &read["objects"][0]["fields"];
+    assert_eq!((fields["frame"].clone(), fields["label"].clone()), (json!({"x":1,"y":2,"z":3}), json!("First")), "{read}");
+    assert!(fields.get("data").is_none() && fields.get("extra").is_none() && fields.get("name").is_none(), "{read}");
+    let asked = f.ok(ME, "query", json!({ "objects": ["A"], "fields": ["frame"] })).await;
+    assert_eq!(asked["objects"][0]["fields"], json!({"frame":{"x":1,"y":2,"z":3}}), "{asked}");
+    let described = f.ok(ME, "query", json!({ "describe": "Item" })).await;
+    let listed = &described["describe"]["types"]["Item"]["fields"];
+    assert!(
+        listed.get("frame").is_some() && listed.get("label").is_some() && listed.get("name").is_none() && listed.get("extra").is_none(),
+        "{described}"
+    );
+
+    let basis = f.revision(ME).await;
+    let set = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"A","field":"frame","value":{"x":10}}] })).await;
+    let changed = &set["changes"]["changed"][0];
+    assert_eq!((changed["id"].clone(), changed["fields"].clone()), (json!("A"), json!(["frame.x"])), "{set}");
+    assert_eq!(changed["edits"], json!([{"field":"frame.x","before":1,"after":10}]), "{set}");
+    let read = f.ok(ME, "query", json!({ "objects": ["A"] })).await;
+    assert_eq!(read["objects"][0]["fields"]["frame"], json!({"x":10,"y":2,"z":3}), "the members not given stay: {read}");
+    let wrong = f.refused(ME, "batch", json!({ "ops": [{"op":"set","target":"A","field":"frame","value":{"w":1}}] })).await;
+    assert!(wrong["error"]["message"].as_str().unwrap_or_default().contains("`frame` has no `w`"), "{wrong}");
+
+    // Another writer changes B's stored `data.x`: a `set` of B's `frame.y` with the earlier basis
+    // applies beside it (the guard compares the stored members), and others' change is told as
+    // `frame.x`; once the other writer changed `data.y`, the same `set` is refused.
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"B","field":"data","value":{"x":50,"y":6}}] })).await;
+    let both = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"B","field":"frame","value":{"y":60}}] })).await;
+    assert_eq!(both["others"]["changed"][0]["fields"], json!(["frame.x"]), "others' change in the agent's names: {both}");
+    let read = f.ok(ME, "query", json!({ "objects": ["B"] })).await;
+    assert_eq!(read["objects"][0]["fields"]["frame"], json!({"x":50,"y":60,"z":7}), "both changes are kept: {read}");
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"B","field":"data","value":{"x":50,"y":66}}] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"B","field":"frame","value":{"y":61}}] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["id"] == "B" && c["reason"] == "changed"), "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+
+    // A kit's premise on `frame` holds `data`; one on `label` does not.
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"A","field":"data","value":{"x":11,"y":20}}] })).await;
+    let held = f
+        .refused(ME, "run", json!({ "basis": basis, "steps": [{"command":"matrix.write","params":{"item":"A","hold":["frame"],"value":"Mine"}}] }))
+        .await;
+    assert_eq!(held["error"]["code"], "conflict", "{held}");
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [{"command":"matrix.write","params":{"item":"A","hold":["label"],"value":"Mine"}}] })).await;
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn conflict_a_slide_inserted_before_my_part_relocates_it_and_says_where_it_is_now() {
     let Some(f) = Fixture::deck("gdins") else { return };

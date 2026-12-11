@@ -75,6 +75,11 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     if std::env::var_os("KITION_KIT_MOCK_DEMAND_TEXT").is_some() {
         schema["types"]["Item"]["derived"] = json!({"textSlice":{"premiseOnly":true,"onDemand":true}});
     }
+    // Agent names (KitObjectModel OM10): an item's `data.x`, `data.y` and `extra` read and write
+    // as one `frame`, its `name` as `label`.
+    if std::env::var_os("KITION_KIT_MOCK_AGENT_NAMES").is_some() {
+        schema["types"]["Item"]["agentNames"] = json!({ "frame": { "x": "data.x", "y": "data.y", "z": "extra" }, "label": "name" });
+    }
     // Id issuance (kition-scene's makes): the root keeps each writer's next id in `keys`, and
     // an item may lack its key until a write issues it; `declared` marks `keys` `perWriter`.
     if let Ok(mode) = std::env::var("KITION_KIT_MOCK_ISSUED") {

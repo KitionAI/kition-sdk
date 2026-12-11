@@ -238,6 +238,11 @@ export interface TypeDef {
   /** What names an object of the type to a person, as the Rust `TypeDef::label`. */
   label?: string
   /**
+   * The names an agent reads and writes for stored members (OM10, as the Rust
+   * `TypeDef::agent_names`): a stored path, an object of stored paths, or a list of them.
+   */
+  agentNames?: Record<string, string | Record<string, string> | string[]>
+  /**
    * Values the kit computes for an object of the type on request and never stores: a
    * mesh's topology, its local bounds; change sets name one `~<name>` (as the Rust
    * `TypeDef::derived`).
@@ -742,7 +747,7 @@ function readSchema(raw: unknown): Schema {
   for (const ty of sortedKeys(raw.types)) {
     const def = raw.types[ty]
     if (!isRecord(def)) throw errors.schema(`type \`${ty}\` is an object`)
-    onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences'])
+    onlyKeys(`type \`${ty}\``, def, ['fields', 'projected', 'projectedOps', 'batchOps', 'creation', 'readOnly', 'readOnlyWhen', 'toolId', 'pathName', 'label', 'derived', 'text', 'batchIndependent', 'moveConsequences', 'structuralConsequences', 'agentNames'])
     if (!isRecord(def.fields)) throw errors.schema(`type \`${ty}\` needs \`fields\``)
     const fields: Record<string, FieldDef> = {}
     for (const name of sortedKeys(def.fields)) setKey(fields, name, readField(`\`${ty}.${name}\``, def.fields[name], known, units))
@@ -860,6 +865,19 @@ function readSchema(raw: unknown): Schema {
       const fits = kind === 'json' || ((kind === 'string' || kind === 'text' || kind === 'enum') && typeof path === 'string' && !path.includes('.'))
       if (typeof path !== 'string' || !fits) throw errors.schema(`type \`${ty}\`: \`${name}\` \`${String(path)}\` names no string, text or enum field, nor a member of a json field`)
       out[name] = path
+    }
+    if (def.agentNames !== undefined && def.agentNames !== null) {
+      if (!isRecord(def.agentNames)) throw errors.schema(`type \`${ty}\`: \`agentNames\` is an object of names`)
+      const names: NonNullable<TypeDef['agentNames']> = {}
+      for (const name of sortedKeys(def.agentNames)) {
+        const agent = def.agentNames[name]
+        const stored = typeof agent === 'string' ? [agent] : Array.isArray(agent) ? agent : isRecord(agent) ? Object.values(agent) : null
+        if (stored === null || stored.length === 0 || !stored.every((path) => typeof path === 'string' && Object.hasOwn(fields, path.split('.')[0]))) {
+          throw errors.schema(`type \`${ty}\`: agent name \`${name}\` stands for stored paths of the type's fields`)
+        }
+        names[name] = agent as string | Record<string, string> | string[]
+      }
+      out.agentNames = names
     }
     if (def.derived !== undefined && def.derived !== null) {
       if (!isRecord(def.derived)) throw errors.schema(`type \`${ty}\`: \`derived\` is an object of names`)

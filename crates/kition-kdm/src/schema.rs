@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -673,6 +673,39 @@ pub struct TypeDef {
     /// A field or JSON member path containing this object's displayed text.
     #[serde(default)]
     pub text: Option<String>,
+    /// The names an agent reads and writes for stored members of the type, where they differ
+    /// ([`AgentName`]): a member under another name (`"start": "a"`), several stored members as one
+    /// object (`"frame": { "x": "position.x", "width": "size.width", … }`) or as one list
+    /// (`"at": ["insert.x", "insert.y", "insert.z"]`). Kition's agent tools read and write the
+    /// agent names (queries, receipts, a batch's `set`) and its guard compares the stored paths
+    /// (KitObjectModel OM10). Storage and the file do not change.
+    #[serde(default, rename = "agentNames")]
+    pub agent_names: BTreeMap<String, AgentName>,
+}
+
+/// What one agent name of a type stands for ([`TypeDef::agent_names`]): stored paths of the
+/// object, a field (`rotation`) or a member of a json field (`position.x`, `kind.a`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum AgentName {
+    /// One stored member under another name.
+    Path(String),
+    /// An object whose members are stored members.
+    Members(BTreeMap<String, String>),
+    /// A list whose items are stored members, in order.
+    Items(Vec<String>),
+}
+
+impl AgentName {
+    /// The stored paths it stands for, each with the place it has in the agent's value (`None` for
+    /// the whole value, a member's name, or an item's index).
+    pub fn stored(&self) -> Vec<(Option<String>, &str)> {
+        match self {
+            Self::Path(path) => vec![(None, path.as_str())],
+            Self::Members(members) => members.iter().map(|(member, path)| (Some(member.clone()), path.as_str())).collect(),
+            Self::Items(items) => items.iter().enumerate().map(|(index, path)| (Some(index.to_string()), path.as_str())).collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -809,6 +842,41 @@ fn bad_prefix(prefix: &str) -> Option<&'static str> {
         return Some("a prefix holds ASCII letters, digits, `_`, `-`, `:`, and `/` only");
     }
     None
+}
+
+/// Checks one of a type's agent names ([`TypeDef::agent_names`]): each stored path is a field of
+/// the type, or a member path inside one of its `json` fields, no stored path is named twice, and
+/// the name is no field of the type unless it is a member path inside that field whose stored
+/// paths are all in the same field (`kind.start` for `kind.a`).
+fn check_agent_name(ty: &str, def: &TypeDef, name: &str, agent: &AgentName) -> Result<()> {
+    let bad = |reason: String| Err(KdmError::Schema(format!("type `{ty}`: agent name `{name}` {reason}")));
+    let stored = agent.stored();
+    if stored.is_empty() {
+        return bad("stands for no stored member".to_owned());
+    }
+    let word = |text: &str| !text.is_empty() && text.split('.').all(|part| !part.is_empty() && !part.starts_with('$') && !part.starts_with('~'));
+    if !word(name) {
+        return bad("is no path of names".to_owned());
+    }
+    let mut seen = BTreeSet::new();
+    for (_, path) in &stored {
+        let (field, member) = path.split_once('.').map_or((*path, None), |(field, member)| (field, Some(member)));
+        let Some(field_def) = def.fields.get(field) else { return bad(format!("names `{path}`, and the type has no field `{field}`")) };
+        if !word(path) || (member.is_some() && field_def.kind != FieldKind::Json) {
+            return bad(format!("names `{path}`: a field of the type, or a member path inside one of its json fields"));
+        }
+        if !seen.insert(*path) {
+            return bad(format!("names `{path}` twice"));
+        }
+    }
+    let root = name.split('.').next().unwrap_or(name);
+    if def.fields.contains_key(root) {
+        let inside = name.contains('.') && stored.iter().all(|(_, path)| path.split('.').next() == Some(root) && path.contains('.'));
+        if !inside {
+            return bad(format!("is the type's field `{root}`: an agent name is a name of its own, or a member path inside the field it renames in"));
+        }
+    }
+    Ok(())
 }
 
 /// `{ "field": "<an enum field of the type>", "values": [...] }`: the objects holding one of the
@@ -1005,6 +1073,9 @@ impl Schema {
             }
             if let Some(tool) = &def.tool_id {
                 self.check_tool_id(ty, tool)?;
+            }
+            for (name, agent) in &def.agent_names {
+                check_agent_name(ty, def, name, agent)?;
             }
             if let Some(path) = &def.path_name {
                 let field = path.split('.').next().unwrap_or_default();

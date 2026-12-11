@@ -3129,6 +3129,19 @@ async fn under_answers(kits: &KitManager, view: Reader<'_>, premises: &Premises)
             None => view.under(kits, &step.ask).await,
         });
     }
+    // A premise on an agent name (`frame`, KitObjectModel OM10) holds the stored members it
+    // stands for, which others' change sets name.
+    if answers.iter().flatten().any(|answer| answer["premises"].as_array().is_some_and(|premises| !premises.is_empty())) {
+        let names = super::names::AgentNames::of(view.described(kits).await.as_ref());
+        if !names.is_empty() {
+            for premise in answers.iter_mut().flatten().filter_map(|answer| answer.get_mut("premises")).filter_map(Value::as_array_mut).flatten() {
+                if let Some(fields) = premise.get("fields").and_then(Value::as_array) {
+                    let given: Vec<String> = fields.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                    premise["fields"] = json!(names.fields_in_any(&given));
+                }
+            }
+        }
+    }
     answers
 }
 

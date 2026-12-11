@@ -699,6 +699,9 @@ pub(crate) struct IdForm {
     integer: std::collections::BTreeSet<String>,
     /// The kit's description, read for the types of parents and fields.
     described: Option<Value>,
+    /// The agent's names for stored members (`agentNames`, KitObjectModel OM10): objects and
+    /// change sets are told in them.
+    names: super::names::AgentNames,
 }
 
 impl IdForm {
@@ -712,7 +715,7 @@ impl IdForm {
                 integer.insert(ty.clone());
             }
         }
-        Self { described: (!integer.is_empty()).then(|| described.cloned()).flatten(), integer }
+        Self { described: (!integer.is_empty()).then(|| described.cloned()).flatten(), integer, names: super::names::AgentNames::of(described) }
     }
 
     /// Whether the objects of `ty` have integer tool ids.
@@ -774,6 +777,14 @@ impl IdForm {
     /// Objects as a load answers them (`_query`'s `objects`, a batch's `loaded`): each object's
     /// id by its type, and the ids its ref, list and tree fields hold by the type they declare.
     pub(crate) fn loaded(&self, objects: &mut [Value]) {
+        if !self.names.is_empty() {
+            for object in objects.iter_mut() {
+                let ty = object["type"].as_str().unwrap_or_default().to_owned();
+                if let Some(fields) = object.get_mut("fields").and_then(Value::as_object_mut) {
+                    self.names.fields_out(&ty, fields);
+                }
+            }
+        }
         if self.integer.is_empty() {
             return;
         }
@@ -828,6 +839,9 @@ impl IdForm {
 
     /// A change set's ids (by their type), positions' parents and footprint parents.
     pub(crate) fn changes(&self, set: &mut Value) {
+        if set.is_object() {
+            self.names.changes(set);
+        }
         if self.integer.is_empty() || !set.is_object() {
             return;
         }

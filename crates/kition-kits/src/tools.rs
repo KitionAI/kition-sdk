@@ -26,6 +26,7 @@ mod inputs;
 pub mod journal;
 pub mod media;
 pub mod model;
+pub(crate) mod names;
 mod outside;
 pub mod receipts;
 pub mod schemas;
@@ -2722,7 +2723,12 @@ async fn guarded(
     mode: Guard,
     agent: &str,
 ) -> Result<Option<Refusal>, KitToolError> {
-    let batch_ops = input.get("ops").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    // A `set` of an agent name (`frame`, KitObjectModel OM10) holds the stored members it writes.
+    let stored_ops = names::AgentNames::of(kits.described(kit.id).as_ref())
+        .ops_in(input.get("ops").and_then(Value::as_array).map_or(&[][..], Vec::as_slice))
+        .map_err(KitToolError::invalid)?
+        .0;
+    let batch_ops = stored_ops.as_slice();
     if action == Action::Batch
         && batch_ops.iter().any(|op| op["op"] != "command")
         && (editor.is_none() || kit.agent.object_model || kits.described(kit.id).is_some())

@@ -314,3 +314,29 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   `fps`); a field's `"sample": false` keeps edits of it out of sampled tasks
   (an item's `kind`, whose change remakes the item). `describe` answers them;
   the shared fixture `words-schema.json`.
+- **OM10** *Agent names.* A type may give an agent other names for stored
+  members than the ones it stores, without changing storage or the file:
+
+  ```json
+  "Element": { "agentNames": { "frame": { "x": "position.x", "y": "position.y", "width": "size.width",
+                                          "height": "size.height", "rotation": "rotation" } } },
+  "Entity":  { "agentNames": { "kind.start": "kind.a", "kind.end": "kind.b", "at": ["insert.x", "insert.y", "insert.z"] } }
+  ```
+
+  A name stands for one stored member (a field, or a member path inside a
+  `json` field), for an object whose members are stored members, or for a list
+  of them in order. Kition's agent tools speak the agent names: a query's
+  objects (each name in place of the members it takes; a name whose members
+  an object's variant does not hold is left out, and a stored member of the
+  same name stays), the `fields` a query asks for, `describe` (the names in the
+  type's fields), receipts' and `others`' change sets (`position.x` changed is
+  `frame.x`; a whole field `position` is `frame`, its edit `frame` with the
+  members it changed), and a batch's `set` of a name, which writes each member
+  given as a `set` of its stored path (`frame {x: 10}` is `set position.x 10`;
+  the members not given stay). A kit's premise (`context.under`) may name a
+  name; the guard holds the stored paths it stands for, and compares stored
+  paths throughout. A stored path names a field of the type (or a member path
+  of a `json` field) once; a name is no field of the type, or is a member path
+  inside the one field all its stored paths are in (`kind.start` for `kind.a`).
+  `model/describe` gives it (`agentNames`); `TypeDef::agent_names`,
+  `@kition/sdk/kdm`'s `TypeDef.agentNames`.

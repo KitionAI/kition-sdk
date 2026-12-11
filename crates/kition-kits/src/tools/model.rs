@@ -686,7 +686,20 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
     let limit = input.get("limit").and_then(Value::as_u64).and_then(|limit| usize::try_from(limit).ok()).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let fields = match input.get("fields") {
         None | Some(Value::Null) => Value::Null,
-        Some(Value::Array(names)) if names.iter().all(Value::is_string) => Value::Array(names.clone()),
+        Some(Value::Array(names)) if names.iter().all(Value::is_string) => {
+            // An agent name (`frame`) reads the stored fields it stands for (`position`, `size`,
+            // `rotation`), which the answer then tells as the name again.
+            let names: Vec<String> = names.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+            let agent = super::names::AgentNames::of(kits.described(kit.id).as_ref());
+            let mut stored: Vec<Value> = Vec::new();
+            for path in agent.fields_in_any(&names) {
+                let field = json!(path.split('.').next().unwrap_or(&path));
+                if !stored.contains(&field) {
+                    stored.push(field);
+                }
+            }
+            Value::Array(stored)
+        }
         Some(_) => return Err(KitToolError::invalid("`fields` lists field names")),
     };
     if let Some(path_of_fields) = input.get("follow").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
@@ -721,17 +734,17 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
     match input.get("describe") {
         None | Some(Value::Null) => {}
         Some(Value::String(wanted)) if wanted.trim() == "types" => {
-            let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
+            let described = agent_described(target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?);
             output["types"] = json!(type_listing(&described, None));
             output["describe_more"] = json!("pass describe: \"<Type>[,<Type>]\" for those types in full");
         }
         Some(Value::String(wanted)) if wanted.trim() == "*" => {
-            let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
+            let described = agent_described(target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?);
             output["schema"] = describe_schema(&described);
             output["describe"] = described;
         }
         Some(Value::String(wanted)) => {
-            let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
+            let described = agent_described(target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?);
             let names: Vec<&str> = wanted.split(',').map(str::trim).filter(|n| !n.is_empty()).collect();
             let known: Vec<&String> = ordered_types(&described).into_iter().map(|(name, _)| name).collect();
             // A name that is no object type but a shared value (`Run`, `Fill`, `Color`, `runs`):
@@ -812,6 +825,13 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
         format!("Read {shown} objects of {} `{path}`.", target.label())
     };
     Ok(KitToolOutput::new(summary.replace("  ", " "), output))
+}
+
+/// The kit's description as an agent reads it: its types' agent names in place of the stored
+/// fields they stand for ([`super::names::AgentNames::described_out`]).
+fn agent_described(mut described: Value) -> Value {
+    super::names::AgentNames::of(Some(&described)).described_out(&mut described);
+    described
 }
 
 fn loaded_count(output: &Value) -> usize {
@@ -964,6 +984,19 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         .collect();
     let (mut ops, mut loads) = (ops, loads);
     ops.iter_mut().for_each(|op| as_text(op, &["target", "item", "node", "parent"]));
+    // A `set` of an agent name (`frame`, KitObjectModel OM10) writes the stored members it stands for.
+    let (ops, spans) = super::names::AgentNames::of(kits.described(kit.id).as_ref()).ops_in(&ops).map_err(KitToolError::invalid)?;
+    // The operation an index of the stored operations stands for.
+    let original = |index: usize| {
+        spans
+            .iter()
+            .scan(0, |end, span| {
+                *end += span;
+                Some(*end)
+            })
+            .position(|end| index < end)
+            .unwrap_or(index)
+    };
     loads.iter_mut().for_each(|load| as_text(load, &["target"]));
     let mut request = json!({ "origin": agent_origin(), "ops": ops, "load": loads });
     if let Target::Live { draft: false, .. } = &target {
@@ -981,7 +1014,10 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         _ => None,
     };
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
-        Some(index) => numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error).context(&format!("op {index}: ")),
+        Some(index) => {
+            let index = original(index);
+            numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error).context(&format!("op {index}: "))
+        }
         None => error,
     });
     let mut answer = match answer {
@@ -991,6 +1027,18 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     };
     if let Some(fields) = answer.as_object_mut() {
         fields.remove("version");
+    }
+    // One result for each operation as the agent wrote it.
+    if spans.iter().any(|span| *span != 1)
+        && let Some(results) = answer.get_mut("results").and_then(Value::as_array_mut)
+    {
+        let mut at = 0;
+        let mut shown = Vec::new();
+        for span in &spans {
+            shown.push(results.get(at).cloned().unwrap_or(Value::Null));
+            at += span;
+        }
+        *results = shown;
     }
     if let Some(results) = answer.get_mut("results").and_then(Value::as_array_mut).filter(|_| created.iter().any(Option::is_some)) {
         let described = kits.described(kit.id);
