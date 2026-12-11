@@ -201,6 +201,13 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   `field` is a `readOnly` `integer` or `string` field of the type holding
   the id the kit gives the object: only the kit writes it (when it reads a
   file, in its commands, and for what a batch created); make it `optional` so a batch can create the type.
+  `field` `"$id"` is the object's own object id instead, for a type whose
+  objects have no number of the kit's: the shared comment types of a kit
+  whose comment commands are `kition_kit::comments` declare
+  `{"field": "$id", "prefix": "thread:"}` and `{"field": "$id", "prefix":
+  "comment:"}` (`kition_kdm::comment::COMMENT_THREAD_TOOL_ID_JSON`,
+  `COMMENT_TOOL_ID_JSON`), so receipts, premises and queries name a thread
+  and a comment as `comment.list` and the comment commands do.
   `prefix` (default empty: ASCII letters, digits, `_`, `-`, `:`, `/`, a
   letter first, at most 32) comes before the value: `item:10`. `parent` is a
   type with a `toolId` whose objects hold this type's in a `list`, `tree`, or

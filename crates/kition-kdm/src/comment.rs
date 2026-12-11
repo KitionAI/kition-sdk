@@ -43,6 +43,16 @@ pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": 
 /// { "node": { "kind": "integer", "optional": true } } }`).
 pub const COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json", "type": "kdm.CommentAnchor" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
 
+/// The `toolId` of `CommentThread` in a kit whose comment commands are the shared ones
+/// (`kition_kit::comments`), which name a thread `thread:<its object id>`: with it the object model,
+/// receipts, premises and queries name the thread as the commands do (rule OM9). A kit adds it to
+/// the type as `"toolId"`; a kit with comment commands of its own, which name threads by their
+/// object ids, adds it when it moves to the shared ones.
+pub const COMMENT_THREAD_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "thread:" }"#;
+
+/// The `toolId` of `Comment` beside [`COMMENT_THREAD_TOOL_ID_JSON`]: `comment:<its object id>`.
+pub const COMMENT_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "comment:" }"#;
+
 /// The `Comment` type's definition, as a kit adds it to its `model/schema.json` `types`.
 pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string", "optional": true } }, "batchOps": { "*": { "direct": true } } }"#;
 
@@ -305,6 +315,36 @@ mod tests {
             r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "title": {{ "kind": "string" }}, "body": {{ "kind": "text" }} }} }}, "CommentThread": {COMMENT_THREAD_TYPE_JSON}, "Comment": {COMMENT_TYPE_JSON} }} }}"#
         );
         Arc::new(Schema::parse(&text).unwrap())
+    }
+
+    /// With the shared tool ids, a thread is `thread:<id>` and a comment `comment:<id>` wherever the
+    /// object model names them for a tool: in a receipt, and as a target it resolves.
+    #[test]
+    fn the_shared_tool_ids_name_a_thread_and_a_comment_by_their_own_ids() {
+        let with_ids = |ty: &str, tool: &str| {
+            let mut def: serde_json::Value = serde_json::from_str(ty).unwrap();
+            def["toolId"] = serde_json::from_str(tool).unwrap();
+            def.to_string()
+        };
+        let text = format!(
+            r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "body": {{ "kind": "text" }} }} }}, "CommentThread": {}, "Comment": {} }} }}"#,
+            with_ids(COMMENT_THREAD_TYPE_JSON, COMMENT_THREAD_TOOL_ID_JSON),
+            with_ids(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON)
+        );
+        let shared = Arc::new(Schema::parse(&text).unwrap());
+        let mut doc = Replica::create(shared, DocId::new(), ActorId::random()).unwrap();
+        let before = doc.version();
+        let anchor = CommentAnchor::object(&ObjectId::from_string("root"));
+        let (thread, first) =
+            doc.transact(&Origin::person("alice"), |tx| add_thread(tx, &anchor, &said("alice", "Why?", "2026-12-11T10:00:00Z"))).unwrap();
+        let names = crate::tool_ids::ToolIds::of_replica(&doc);
+        assert_eq!(names.tool_id(&thread), Some(format!("thread:{thread}").as_str()));
+        assert_eq!(names.tool_id(&first), Some(format!("comment:{first}").as_str()));
+        assert_eq!(names.resolve(&format!("comment:{first}"), |id| doc.exists(id)).ok(), Some(first.clone()));
+        let receipt = doc.changes_since(&before).unwrap().to_recorded_json(doc.schema()).to_string();
+        assert!(receipt.contains(&format!("\"thread:{thread}\"")) && receipt.contains(&format!("\"comment:{first}\"")), "{receipt}");
+        // Without them (a kit with comment commands of its own), the object ids, as before.
+        assert_eq!(crate::tool_ids::ToolIds::of_replica(&Replica::create(schema(), DocId::new(), ActorId::random()).unwrap()).tool_id(&thread), None);
     }
 
     fn said(author: &str, body: &str, created: &str) -> NewComment {

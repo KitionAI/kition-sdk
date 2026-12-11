@@ -43,7 +43,8 @@ impl Rng {
 pub fn number_tool_ids(replica: &mut Replica) -> Result<()> {
     let schema = replica.schema().clone();
     for (ty, def) in &schema.types {
-        let Some(tool) = &def.tool_id else { continue };
+        // An object named by its own id (`$id`) needs no number.
+        let Some(tool) = def.tool_id.as_ref().filter(|tool| !tool.own_id()) else { continue };
         let objects = replica.objects_of_type(ty);
         let scope = |id: &crate::ObjectId| tool.parent.as_deref().and_then(|parent| holder(replica, parent, ty, id));
         let mut numbered: Vec<(crate::ObjectId, i64)> = Vec::new();

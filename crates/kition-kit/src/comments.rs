@@ -19,7 +19,10 @@
 //!
 //! The threads are the shared `CommentThread` and `Comment` objects ([`crate::kdm::comment`]):
 //! a kit adds [`crate::kdm::comment::COMMENT_THREAD_TYPE_DESCRIBED_JSON`] and
-//! [`crate::kdm::comment::COMMENT_TYPE_JSON`] to its schema. Every write is one transaction, one
+//! [`crate::kdm::comment::COMMENT_TYPE_JSON`] to its schema, each with its tool id
+//! ([`crate::kdm::comment::COMMENT_THREAD_TOOL_ID_JSON`], [`crate::kdm::comment::COMMENT_TOOL_ID_JSON`]
+//! as the type's `"toolId"`), so that receipts, premises and queries name a thread and a comment by
+//! the same `thread:…` and `comment:…` ids as these commands. Every write is one transaction, one
 //! undo step of its caller.
 
 use serde_json::{Map, Value, json};

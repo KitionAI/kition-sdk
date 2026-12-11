@@ -712,6 +712,9 @@ pub struct DerivedDef {
 /// `item:10`), after its `parent`'s tool id and a `/` when the type's values are unique only
 /// within a parent (`story:11/table:2`). The rendered id is unique in the document: types that
 /// share a prefix and a parent type share one domain of values (rule OM9, [`crate::tool_ids`]).
+/// `field` [`OWN_ID`] (`"$id"`) names the object by its own object id (`thread:` and the thread's
+/// id): for a type whose objects have no number of their own, such as the shared comment types
+/// ([`crate::comment::COMMENT_THREAD_TOOL_ID_JSON`]).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolIdDef {
@@ -721,6 +724,16 @@ pub struct ToolIdDef {
     /// The type whose object holds an object of this type in a `list`, `tree`, or `ref` field.
     #[serde(default)]
     pub parent: Option<String>,
+}
+
+/// The `toolId` field that is the object's own object id, not a field of its type.
+pub const OWN_ID: &str = "$id";
+
+impl ToolIdDef {
+    /// Whether an object is named by its own object id ([`OWN_ID`]).
+    pub fn own_id(&self) -> bool {
+        self.field == OWN_ID
+    }
 }
 
 /// The longest tool-id prefix a schema declares.
@@ -1093,14 +1106,17 @@ impl Schema {
     /// this type in a `list`, `tree`, or `ref` field, and is not this type or one of its children.
     fn check_tool_id(&self, ty: &str, tool: &ToolIdDef) -> Result<()> {
         let bad = |reason: String| Err(KdmError::Schema(format!("type `{ty}`: `toolId` {reason}")));
-        let Some(field) = self.types.get(ty).and_then(|def| def.fields.get(&tool.field)) else {
-            return bad(format!("names undeclared field `{}`", tool.field));
-        };
-        if !matches!(field.kind, FieldKind::Integer | FieldKind::String) {
-            return bad(format!("names `{}`, which is not an integer or a string", tool.field));
-        }
-        if !field.read_only {
-            return bad(format!("names `{}`, which is not `readOnly`: only the kit writes an object's tool id", tool.field));
+        // `$id`: the object's own id, which no one writes.
+        if !tool.own_id() {
+            let Some(field) = self.types.get(ty).and_then(|def| def.fields.get(&tool.field)) else {
+                return bad(format!("names undeclared field `{}`", tool.field));
+            };
+            if !matches!(field.kind, FieldKind::Integer | FieldKind::String) {
+                return bad(format!("names `{}`, which is not an integer or a string", tool.field));
+            }
+            if !field.read_only {
+                return bad(format!("names `{}`, which is not `readOnly`: only the kit writes an object's tool id", tool.field));
+            }
         }
         if let Some(reason) = bad_prefix(&tool.prefix) {
             return bad(format!("prefix `{}`: {reason}", tool.prefix));
