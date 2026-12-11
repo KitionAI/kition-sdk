@@ -24,8 +24,8 @@ struct Case {
 const CASES: &[Case] = &[Case {
     kit: "kit.note",
     fixture: "Notes.md",
-    command: "text.insert",
-    params: || json!({ "at": 0, "text": "# Agenda\n\n" }),
+    command: "text.replace",
+    params: || json!({ "start": 0, "end": 0, "text": "# Agenda\n\n" }),
     file_command: ("file.save", || json!({ "path": "elsewhere.md" })),
 }];
 
