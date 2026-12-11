@@ -86,7 +86,8 @@ impl Environment {
     }
 
     /// Starts an episode of `task`: a fresh workspace with the task's file (for an inverse task,
-    /// edited by its `setup`); the last episode ends.
+    /// edited by its `setup`, through `<prefix>_batch` or, for run steps, `<prefix>_run`); the last
+    /// episode ends.
     pub async fn reset(&mut self, task: &Task) -> Result<Observation, EnvError> {
         self.close().await;
         if task.kit != self.kit.definition.id {
@@ -97,8 +98,13 @@ impl Environment {
         session.write(&task.file, &bytes)?;
         let mut ids = crate::replay::ReplayIds::default();
         if let Some(setup) = &task.setup {
+            let (action, input) = if crate::replay::are_steps(setup) {
+                ("run", ids.run_arguments(&json!({ "steps": setup }), &task.bindings))
+            } else {
+                ("batch", json!({ "ops": setup }))
+            };
             let answer = session
-                .call("batch", &task.file, json!({ "ops": setup }))
+                .call(action, &task.file, input)
                 .await
                 .map_err(|failure| error(format!("the inverse task's setup failed: {}", failure["error"]["message"])))?;
             ids.learn(&task.bindings, &answer);
@@ -138,8 +144,11 @@ impl Environment {
     }
 
     /// Calls the kit's `tool` with `arguments` on the episode's workspace (`path` defaults to the
-    /// task's file). A tool that fails answers its failure as the result; a tool that is not the
-    /// kit's is an error.
+    /// task's file). A recorded creation id in the arguments names the object this episode made
+    /// for it (`id_map`): in a `<prefix>_batch` call's operations, and in a `<prefix>_run` call's
+    /// steps, where one that a step before it in the same call creates is that step's `"$<name>"`.
+    /// A tool that fails answers its failure as the result; a tool that is not the kit's is an
+    /// error.
     pub async fn step(&mut self, tool: &str, mut arguments: Value) -> Result<Step, EnvError> {
         let max_steps = self.max_steps;
         let episode = self.episode.as_mut().ok_or_else(|| error("no episode: reset first"))?;
@@ -152,7 +161,11 @@ impl Environment {
         if arguments.get("path").is_none() {
             arguments["path"] = json!(episode.task.file);
         }
-        arguments = episode.ids.batch_arguments(&arguments, &episode.task.bindings);
+        arguments = if arguments["steps"].is_array() {
+            episode.ids.run_arguments(&arguments, &episode.task.bindings)
+        } else {
+            episode.ids.batch_arguments(&arguments, &episode.task.bindings)
+        };
         let result = match episode.session.call_tool(tool, &arguments).await {
             Ok((mut output, previews)) => {
                 episode.ids.learn(&episode.task.bindings, &output);

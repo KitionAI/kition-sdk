@@ -2986,7 +2986,7 @@ async fn run_on_headless_draft(
             Ok(executed) => {
                 let created = named_created(kits, kit.id, id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
-                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step));
+                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
                 let Some(document) = executed.document else { return Ok(closed_run(path, done, planned.len(), true)) };
                 view = document;
             }
@@ -4207,7 +4207,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
             Ok(executed) => {
                 let created = named_created(kits, view.kit_id, &view.document_id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
-                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step));
+                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
                 let Some(document) = executed.document else { return Ok(closed_run(&path, done, planned.len(), false)) };
                 view = document;
             }
@@ -4704,17 +4704,22 @@ async fn named_created(
     )
 }
 
-/// A step's entry with the name it was given (`as`), when it has one.
-fn named_entry(mut entry: Value, step: &context::Planned) -> Value {
+/// A step's entry with the name it was given (`as`), when it has one, and the id that name stands
+/// for (`id`), when it stands for one object.
+fn named_entry(mut entry: Value, step: &context::Planned, bound: &context::Bound) -> Value {
     if let Some(name) = &step.name {
         entry["as"] = json!(name);
+        if let Some(id) = bound.id(name) {
+            entry["id"] = id.clone();
+        }
     }
     entry
 }
 
 /// One step of a `<prefix>_run` answer: its command, `changed: false` only when it changed nothing,
 /// and its `result` only when it answered one. A step that changed the document and answered
-/// nothing (most formatting) is `{command}`.
+/// nothing (most formatting) is `{command}`; a named step's entry adds `as` and, when the name
+/// stands for one object, its `id` ([`named_entry`]).
 fn step_entry(command: &str, changed: bool, result: Option<Value>) -> Value {
     let mut entry = json!({ "command": command });
     if !changed {

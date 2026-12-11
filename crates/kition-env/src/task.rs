@@ -25,12 +25,14 @@ pub struct Task {
     pub ground_truth: Value,
     /// An inverse task starts from the edited file and asks to restore what the edit changed.
     pub inverse: bool,
-    /// For an inverse task, the batch operations that make the edited file from `file`.
+    /// For an inverse task, what makes the edited file from `file`: `<prefix>_batch` operations
+    /// (`{op, …}`), or `<prefix>_run` steps (`{command, …}`).
     pub setup: Option<Vec<Value>>,
-    /// The batch operations that make the ground truth from the task's starting file, checked
-    /// when the task was made.
+    /// What makes the ground truth from the task's starting file, checked when the task was made:
+    /// `<prefix>_batch` operations, or `<prefix>_run` steps. Generated tasks hold operations.
     pub solution: Vec<Value>,
-    /// Recorded creation id -> its batch `ref`. Episodes bind these to each replay allocation.
+    /// Recorded creation id -> its batch `ref`, or the name (`as`) of the run step that creates it.
+    /// Episodes bind these to each replay allocation.
     pub bindings: BTreeMap<String, String>,
     /// The edits sampled before this one and discarded: `{ kind, reason }`.
     pub resampled: Vec<Value>,
@@ -42,9 +44,9 @@ impl Task {
         let ids = crate::replay::ReplayIds(ids.clone());
         let mut task = self.clone();
         task.ground_truth = ids.json(&task.ground_truth);
-        task.solution = ids.arguments(&json!({"ops":task.solution}))["ops"].as_array().cloned().unwrap_or_default();
+        task.solution = ids.items(&task.solution);
         if let Some(setup) = &task.setup {
-            task.setup = ids.arguments(&json!({"ops":setup}))["ops"].as_array().cloned();
+            task.setup = Some(ids.items(setup));
         }
         task
     }
@@ -79,7 +81,8 @@ impl Task {
 
     pub fn from_json(value: &Value) -> Result<Self, EnvError> {
         let text = |name: &str| value[name].as_str().map(str::to_owned).ok_or_else(|| error(format!("a task's `{name}` is a string")));
-        let ops = |name: &str| value[name].as_array().cloned().ok_or_else(|| error(format!("a task's `{name}` is a list of operations")));
+        let ops =
+            |name: &str| value[name].as_array().cloned().ok_or_else(|| error(format!("a task's `{name}` is a list of operations or run steps")));
         let ground_truth =
             value.get("groundTruth").filter(|truth| truth.is_object()).cloned().ok_or_else(|| error("a task has a `groundTruth` change set"))?;
         let inverse = value["inverse"].as_bool().ok_or_else(|| error("a task's `inverse` is true or false"))?;
@@ -96,9 +99,8 @@ impl Task {
             setup: if inverse { Some(ops("setup")?) } else { None },
             solution: ops("solution")?,
             bindings: match value.get("bindings") {
-                Some(bindings) => {
-                    serde_json::from_value(bindings.clone()).map_err(|_| error("a task's `bindings` maps recorded ids to batch refs"))?
-                }
+                Some(bindings) => serde_json::from_value(bindings.clone())
+                    .map_err(|_| error("a task's `bindings` maps recorded ids to batch refs or run step names"))?,
                 None => BTreeMap::new(),
             },
             resampled: value["resampled"].as_array().cloned().unwrap_or_default(),

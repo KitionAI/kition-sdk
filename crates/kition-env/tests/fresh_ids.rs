@@ -152,3 +152,90 @@ async fn a_replayed_creation_keeps_the_receipts_id() {
         assert!(again.result.get("error").is_some(), "{order}: {}", again.result);
     }
 }
+
+/// Calls `<prefix>_run` once for each step, as an agent that runs one command at a time does.
+struct SeparateRuns(Vec<Value>);
+
+impl Solver for SeparateRuns {
+    fn next(&mut self, observation: &Observation, steps: &[TraceStep]) -> Option<(String, Value)> {
+        let step = self.0.get(steps.len())?;
+        let tool = observation.tools.iter().find(|tool| tool.ends_with("_run"))?.clone();
+        Some((tool, json!({"steps":[step],"changes":"all"})))
+    }
+}
+
+/// A run step that creates an object is named (`as`); the task binds the recorded id to that
+/// name. A later call naming the recorded id names the object this replay made, and a later step
+/// of the same call names it `"$<name>"`.
+#[tokio::test]
+async fn a_run_trace_binds_the_id_its_named_step_created() {
+    let fixture = fixture("envrunsteps");
+    let task = Task::from_json(&json!({
+        "id":"run-steps","kit":fixture.kit.definition.id,"file":"pages.envrunsteps","seed":7,"index":0,"kind":"create",
+        "instruction":"Add an item at the start, then move it after the first.","inverse":false,"resampled":[],
+        "groundTruth":{"created":[],"changed":[],"moved":[],"deleted":[]},
+        "bindings":{"recorded-new":"new"},
+        "solution":[
+            {"command":"order.gap","params":{"at":0},"as":"new"},
+            {"command":"order.move","params":{"item":"recorded-new","at":1}}
+        ]
+    }))
+    .unwrap();
+    let separate = kition_env::trace(&fixture.kit, fixture.workspace.path(), &task, &mut SeparateRuns(task.solution.clone())).await.unwrap();
+    assert_eq!(separate.steps.len(), 2, "{}", separate.to_line());
+    for step in &separate.steps {
+        assert!(step.result.get("error").is_none(), "{}", separate.to_line());
+    }
+    let created = &separate.steps[0].result["completed"][0];
+    assert_eq!(created["as"], "new", "{created}");
+    let actual = created["id"].as_str().unwrap_or_else(|| panic!("the named step's entry gives its id: {created}")).to_owned();
+    assert_ne!(actual, "recorded-new");
+    assert_eq!(separate.steps[0].result["changes"]["created"][0]["id"], actual.as_str(), "{}", separate.to_line());
+    assert_eq!(separate.steps[1].arguments["steps"][0]["params"]["item"], actual.as_str());
+    // The list is now `A`, then the new item: the receipt tells it as `A` moving before it.
+    assert_eq!(separate.steps[1].result["changes"]["moved"][0]["id"], "A", "{}", separate.to_line());
+    assert_eq!(separate.id_map.get("recorded-new"), Some(&actual));
+    assert_eq!(&separate.to_line().parse::<Value>().unwrap()["idMap"]["recorded-new"], actual.as_str());
+
+    let mut oracle = kition_env::Oracle::new(&task, Default::default());
+    let together = kition_env::trace(&fixture.kit, fixture.workspace.path(), &task, &mut oracle).await.unwrap();
+    let tools: Vec<&str> = together.steps.iter().map(|step| step.tool.as_str()).collect();
+    assert_eq!(tools, vec![fixture.tool("inspect"), fixture.tool("run"), fixture.tool("check")], "{}", together.to_line());
+    let run = &together.steps[1];
+    assert!(run.result.get("error").is_none(), "{}", together.to_line());
+    assert_eq!(run.arguments["steps"][1]["params"]["item"], "$new", "a later step of the same run names it by its name");
+    let made = run.result["completed"][0]["id"].as_str().unwrap_or_else(|| panic!("{}", together.to_line()));
+    assert_eq!(run.result["changes"]["created"][0]["id"], made, "{}", together.to_line());
+    assert_eq!(run.result["changes"]["created"][0]["at"]["index"], 1, "made, then moved after `A`: {}", together.to_line());
+    assert_eq!(together.id_map.get("recorded-new").map(String::as_str), Some(made));
+}
+
+/// An inverse task's setup may be run steps: the object its named step creates is bound before the
+/// episode starts (`id_map`), and a step naming the recorded id acts on it.
+#[tokio::test]
+async fn an_inverse_setup_of_run_steps_binds_its_named_creation() {
+    let fixture = fixture("envrunsetup");
+    let task = Task::from_json(&json!({
+        "id":"run-setup","kit":fixture.kit.definition.id,"file":"pages.envrunsetup","seed":7,"index":0,"kind":"create",
+        "instruction":"Move the new item after the first.","inverse":true,"resampled":[],
+        "groundTruth":{"created":[],"changed":[],"moved":[],"deleted":[]},
+        "bindings":{"recorded-new":"new"},
+        "setup":[{"command":"order.gap","params":{"at":0},"as":"new"}],
+        "solution":[{"command":"order.move","params":{"item":"recorded-new","at":1}}]
+    }))
+    .unwrap();
+    let mut env = kition_env::Environment::new(fixture.kit.clone(), fixture.workspace.path());
+    let seen = env.reset(&task).await.unwrap();
+    let actual = seen.id_map.get("recorded-new").unwrap_or_else(|| panic!("the setup's named creation is bound: {:?}", seen.id_map)).clone();
+    assert_ne!(actual, "recorded-new");
+    assert!(std::fs::read_to_string(env.file()).unwrap().contains(&actual), "the setup made `{actual}` in the file");
+    let step = env.step(&fixture.tool("run"), json!({"steps":task.solution,"changes":"all"})).await.unwrap();
+    assert!(step.result.get("error").is_none(), "{}", step.result);
+    assert_eq!(step.arguments["steps"][0]["params"]["item"], actual.as_str());
+    assert_eq!(step.result["changes"]["moved"][0]["id"], "A", "{}", step.result);
+    let file = std::fs::read_to_string(env.file()).unwrap();
+    let (first, new) = (file.find("\"A\""), file.find(&format!("\"{actual}\"")));
+    assert!(first.is_some() && new.is_some() && first < new, "`A`, then the moved item: {file}");
+    assert_eq!(task.with_ids(env.id_map().unwrap()).solution[0]["params"]["item"], actual.as_str());
+    env.close().await;
+}

@@ -114,10 +114,16 @@ ordinary create/bind/map operations; map keys must satisfy the kit's own rules.
 Required empty stored values are retained from saved snapshots for replay.
 
 Tasks that create objects carry `bindings`, a map from each
-recorded id to its create operation's batch `ref`. An episode learns the replay
-ids from `refs`, carries them through subsequent steps and inverse setup, and
+recorded id to its create operation's batch `ref`, or to the name (`as`) of the
+`<prefix>_run` step that creates it. An episode learns the replay ids from a
+batch answer's `refs`, or from the run answer's entry of the step with that
+name (`{command, as, id}`: the server gives a named step's entry the `id` its
+name stands for), carries them through subsequent steps and inverse setup, and
 scores using those ids. A reference to a creation earlier in the same batch
-uses its native batch binding. Traces include `idMap` and the actual arguments
+uses its native batch binding; in a run step, a recorded id that a step before
+it in the same call creates becomes `"$<name>"`, which the server resolves. A
+recorded id is bound wherever a run step gives it as a string (in `on`, `at` or
+`params`); an id a kit answers as a number is bound in its decimal form. Traces include `idMap` and the actual arguments
 sent to the kit. Standalone scorers can use `task.with_ids(&trace.id_map)` with
 `score_files`; the map is empty for tasks without allocations.
 
@@ -451,7 +457,8 @@ includes "nothing else changed", and **emits** traces of solved tasks. Everythin
 deterministic and offline: no model is called.
 
 What a kit needs: a headless executable and a `kit.json` that declares `agent.objectModel`, so
-that the server offers `<prefix>_query` and `<prefix>_batch` (see [agent.md](agent.md) and the
+that the server serves `<prefix>_query` and `<prefix>_batch` (the generator, and a setup of
+operations, call `<prefix>_batch` themselves; it is offered to agents only with `agent.batch`) (see [agent.md](agent.md) and the
 [object model](../platform/sets/object-model.md)), and the ids its tasks and receipts name
 objects by surviving saving and reopening the file: tool ids (`toolId` in the schema,
 KitObjectModel OM9) count, so a kit that mints new object ids for its other objects on every
@@ -535,8 +542,9 @@ One JSON object a line, keys sorted:
 | `instruction` | one sentence (below) |
 | `groundTruth` | the change set: `{ created, changed, moved, deleted }` |
 | `inverse` | whether the task starts from the edited file |
-| `setup` | inverse tasks only: the `<prefix>_batch` operations that make the edited file from `file` |
-| `solution` | the `<prefix>_batch` operations that make the ground truth from the task's starting file, checked when the task was made |
+| `setup` | inverse tasks only: what makes the edited file from `file`: `<prefix>_batch` operations (`{op, …}`), or `<prefix>_run` steps (`{command, params?, on?, at?, as?}`) |
+| `solution` | what makes the ground truth from the task's starting file, checked when the task was made: `<prefix>_batch` operations, or `<prefix>_run` steps. Generated tasks hold operations; run steps are for tasks recorded or written for a kit whose agents edit through commands |
+| `bindings` | tasks that create objects: recorded id -> the batch `ref` or run step name (`as`) that creates it |
 | `resampled` | the edits discarded before this one: `[{ kind, reason, message? }]` (`message`: the tool's own words where it refused the edit) |
 
 The same files, seed and options choose the same samples and instructions. Kits
@@ -601,11 +609,13 @@ kit-env trace --tasks tasks.jsonl --workspace corpus/ --kits-dir kits [--find] >
 ```
 
 A solver picks each next tool call from the observation and the steps so far; the built-in
-oracle replays the ground truth the way an agent works: `<prefix>_inspect` with a preview,
-`<prefix>_batch` with the task's solution (its receipt says what it changed), `<prefix>_check`.
-With `--find` it first reads the object model, `<prefix>_query` with `describe: "types"` and then
-the objects each read names, until every object its batch names has been answered by a read, so
-the trace shows how the targets were found rather than only naming them.
+oracle replays the ground truth the way an agent works: `<prefix>_inspect` with a preview, the
+task's solution in one call (its receipt says what it changed), `<prefix>_check`. A solution of
+operations goes through `<prefix>_batch`, one of run steps through `<prefix>_run` (a kit offers
+`<prefix>_batch` to agents only with `agent.batch`). With `--find` it first reads the object
+model, `<prefix>_query` with `describe: "types"` and then the objects each read names, until every
+object its solution names (an operation's targets; a run step's `on`) has been answered by a read,
+so the trace shows how the targets were found rather than only naming them.
 
 One JSON object a line, emitted only when the reward is 1:
 
@@ -627,14 +637,15 @@ resampledKinds }`: tasks per kind, and the discarded edits by reason (and by kin
 ```rust
 let mut env = Environment::new(kit, Path::new("corpus"));
 let observation = env.reset(&task).await?; // { task, instruction, path, workspace, tools }
-let step = env.step("slide_batch", json!({ "ops": [...] })).await?; // { result, done }
+let step = env.step("slide_run", json!({ "steps": [...] })).await?; // { arguments, result, done }
 let reward = env.score().await?;
 ```
 
 `reset` starts an episode in a fresh temporary workspace holding the task's file (an inverse
 task's edited by its `setup`) and ends the last one, removing its workspace. `step` passes one
 call to the kit's agent tools on that workspace (`path` defaults to the task's file; a tool that
-is not the kit's is an error, a path outside the workspace is the tool's refusal) and says `done`
+is not the kit's is an error, a path outside the workspace is the tool's refusal; recorded ids are
+bound as above, and `arguments` is what was sent) and says `done`
 once the step budget (32 unless set) is spent. `score` saves unsaved edits and answers what the
 standalone scorer answers for the file as the episode started and as it is now.
 

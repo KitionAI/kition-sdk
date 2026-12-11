@@ -2,10 +2,11 @@
 //! A trace is kept as training data only when its reward is 1 ([`Trace::verified`]).
 //!
 //! The built-in [`Oracle`] solves a task as an agent would with the ground truth in hand:
-//! `<prefix>_inspect` (with a preview), `<prefix>_batch` with the task's solution (the receipt
-//! answers what it changed), then `<prefix>_check`. With `find`, it first reads the object model
-//! (`<prefix>_query`, level by level from the root) until every object its batch names has been
-//! answered by a read, so the trace shows how the targets were found.
+//! `<prefix>_inspect` (with a preview), the task's solution in one call (the receipt answers what
+//! it changed): `<prefix>_batch` with its operations, or `<prefix>_run` with its steps; then
+//! `<prefix>_check`. With `find`, it first reads the object model (`<prefix>_query`, level by
+//! level from the root) until every object its solution names has been answered by a read, so the
+//! trace shows how the targets were found.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -56,8 +57,8 @@ pub trait Solver {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OracleOptions {
-    /// Read the object model until every object the batch names has been seen, instead of naming
-    /// the ground truth's objects at once.
+    /// Read the object model until every object the solution names has been seen, instead of
+    /// naming the ground truth's objects at once.
     pub find: bool,
 }
 
@@ -72,7 +73,7 @@ pub struct Oracle {
 enum Stage {
     Inspect,
     Find,
-    Batch,
+    Edit,
     Check,
     Done,
 }
@@ -82,10 +83,18 @@ impl Oracle {
         Self { solution: task.solution.clone(), options, stage: Stage::Inspect }
     }
 
-    /// The ids the solution's operations name, `root` aside.
+    /// The ids the solution names, `root` aside: its operations' targets, items and the objects
+    /// they create in; its run steps' `on`.
     fn named(&self) -> Vec<String> {
         let mut ids = Vec::new();
-        for op in &self.solution {
+        if crate::replay::are_steps(&self.solution) {
+            for step in &self.solution {
+                let on = &step["on"];
+                ids.extend(on.as_str().map(str::to_owned));
+                ids.extend(on.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+            }
+        }
+        for op in self.solution.iter().filter(|op| op.get("op").is_some()) {
             for key in ["target", "item"] {
                 ids.extend(op[key].as_str().map(str::to_owned));
             }
@@ -99,7 +108,7 @@ impl Oracle {
         ids
     }
 
-    /// The next read: the root and the object types first, then, while an object the batch names
+    /// The next read: the root and the object types first, then, while an object the solution names
     /// is still unseen, the objects the last read's fields name.
     fn find(&self, steps: &[TraceStep], observation: &Observation) -> Option<Value> {
         let queries: Vec<&TraceStep> = steps.iter().filter(|step| step.tool.ends_with("_query")).collect();
@@ -139,7 +148,7 @@ impl Solver for Oracle {
         loop {
             match self.stage {
                 Stage::Inspect => {
-                    self.stage = if self.options.find { Stage::Find } else { Stage::Batch };
+                    self.stage = if self.options.find { Stage::Find } else { Stage::Edit };
                     return Some((tool("inspect")?, json!({ "path": path, "preview": true })));
                 }
                 Stage::Find => match self.find(steps, observation) {
@@ -147,10 +156,13 @@ impl Solver for Oracle {
                         query["path"] = path;
                         return Some((tool("query")?, query));
                     }
-                    None => self.stage = Stage::Batch,
+                    None => self.stage = Stage::Edit,
                 },
-                Stage::Batch => {
+                Stage::Edit => {
                     self.stage = Stage::Check;
+                    if crate::replay::are_steps(&self.solution) {
+                        return Some((tool("run")?, json!({ "path": path, "steps": self.solution, "changes": "all" })));
+                    }
                     return Some((tool("batch")?, json!({ "path": path, "ops": self.solution, "changes": "all" })));
                 }
                 Stage::Check => {

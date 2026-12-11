@@ -925,6 +925,12 @@ impl Bound {
         self.names.insert(name.clone(), bound);
     }
 
+    /// The id `name` stands for, once its step ran: none for a name not defined yet, or whose step
+    /// created no single object.
+    pub(crate) fn id(&self, name: &str) -> Option<&Value> {
+        self.names.get(name)?.as_ref().ok()
+    }
+
     /// `step` with every `$name` in its parameters and its context (`on`) replaced by the id the
     /// name stands for; `invalid-params` at `index` for a name whose step created no single object.
     pub(crate) fn resolve(&self, index: usize, step: &Planned) -> Result<Planned, KitToolError> {
