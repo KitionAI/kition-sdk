@@ -212,6 +212,22 @@ pub fn part_id_type<'a>(parts: Option<&[&'a str]>) -> Option<&'a str> {
     }
 }
 
+/// What each kit's `view.describe` `state` (the inspect tool's `details`) holds, as a JSON Schema
+/// object (`kit.json` `agent.details`), by kit id: a member marked `"unit": "tick"` (or a shared
+/// type holding times) is shown to an agent in seconds, as Kition shows every time.
+static DETAILS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Value>>> = std::sync::LazyLock::new(Default::default);
+
+fn declare_details(kit: &str, schema: Value) {
+    if let Ok(mut known) = DETAILS.lock() {
+        known.insert(kit.to_owned(), schema);
+    }
+}
+
+/// The schema of `kit`'s inspect details (`agent.details`), when it declares one.
+pub(crate) fn details_schema(kit: &str) -> Option<Value> {
+    DETAILS.lock().ok()?.get(kit).cloned()
+}
+
 /// The model-facing files of a kit (KHP K17), at their paths beside its `kit.json`.
 pub const GUIDE_FILE: &str = "agent/guide.md";
 /// See [`GUIDE_FILE`].
@@ -332,6 +348,11 @@ impl KitDefinition {
         let queries = worded("queries", "a word from a command's title".to_owned());
         let command = worded("example", "edit.undo".to_owned());
         let render = text(&agent, "render");
+        match agent.get("details") {
+            None | Some(Value::Null) => {}
+            Some(schema @ Value::Object(_)) => declare_details(&id, schema.clone()),
+            Some(_) => return Err(format!("kit `{id}`: `agent.details` is a JSON Schema object of the inspect tool's details")),
+        }
         let parts = match agent.get("parts") {
             None | Some(Value::Null) => None,
             Some(Value::Array(nouns)) => {

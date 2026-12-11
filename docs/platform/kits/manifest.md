@@ -386,6 +386,12 @@ Requirements:
   A39). A kit whose engine draws real detail at scale 2 says so with
   `max_render_scale`; a kit that previews targets declares `agent.render`.
 
+  `agent.details` is a JSON Schema object of what the kit's `view.describe`
+  `state` holds (the inspect tool's `details`): a member it marks
+  `"unit": "tick"` (or `"x-khp-type": "kdm.Tick"`, or a shared type holding
+  times) reaches the agent in seconds, as every time does; the kit answers
+  ticks.
+
   The export command `agent.export.command` runs for every extension in
   `exports`, with `format` set to the extension and the fixed `params`, and
   answers the file as base64 in the field `data` names; it names no file.

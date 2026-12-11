@@ -1817,8 +1817,16 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     }
     let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    let details = crate::definitions::details_schema(kit.id);
     Some(answer.map(|mut out| {
         timed_output(&commands, &fields, action, &input, &mut out.output);
+        // The document's details (`view.describe` `state`) as the kit declares them
+        // (`agent.details`): its times in seconds.
+        if let Some(schema) = &details
+            && let Some(state) = out.output.get_mut("document").and_then(|document| document.get_mut("details"))
+        {
+            time::seconds_out(schema, state);
+        }
         out
     }))
 }
@@ -5733,6 +5741,28 @@ mod tests {
             }
         }
         assert!(native_analysis_path(&json!({"command":"layer.setText","params":{"file":"a.mp4"}})).is_none());
+    }
+
+    /// A kit that declares its inspect details (`agent.details`) has their times shown in
+    /// seconds; a details value that is no JSON Schema object is refused.
+    #[test]
+    fn declared_inspect_details_read_their_times_in_seconds() {
+        let manifest = json!({ "id": "kit.detailtimes", "name": "Kition Details", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["detailtimes"] }],
+            "agent": { "prefix": "detailtimes", "details": { "type": "object", "properties": {
+                "playhead": { "type": "integer", "unit": "tick" },
+                "comps": { "type": "array", "items": { "type": "object", "properties": { "duration": { "type": "integer", "unit": "tick" } } } }
+            } } } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let schema = crate::definitions::details_schema(kit.id).unwrap_or_else(|| panic!("declared"));
+        let second = 254_016_000_000_i64;
+        let mut details = json!({ "playhead": second * 5 / 2, "comps": [{ "duration": second * 10, "name": "Main" }] });
+        time::seconds_out(&schema, &mut details);
+        assert_eq!(details, json!({ "playhead": 2.5, "comps": [{ "duration": 10, "name": "Main" }] }));
+        let mut wrong = manifest.clone();
+        wrong["id"] = json!("kit.detailtimes2");
+        wrong["agent"]["details"] = json!("playhead");
+        assert!(KitDefinition::from_manifest(&wrong).is_err());
     }
 
     #[test]
