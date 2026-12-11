@@ -80,11 +80,11 @@ the function.
 | `file.print` | Prints | `pages`, `copies` | Kits with pages |
 | `file.properties` | Reads the file's facts (size, pages, counts) and reads or sets its metadata | `set` | All |
 | `file.import` | Brings another file's content into this one | `path`; MAY take the format's own parameters (`format`, `base64` for bytes given inline) | Kits that offer it |
-| `comment.add` | Starts a thread | `body`, `anchor` (default: the selection); MAY take `author` and `name` (CM-C5) | Kits with comments |
-| `comment.reply` | Adds a comment to a thread | `id`, `body`; MAY take `author` and `name` | Kits with comments |
-| `comment.edit` | Changes a comment's text | `id`, `comment`, `body`; MAY take `author` and `name` | Kits with comments |
+| `comment.add` | Starts a thread; answers `{id: "thread:…"}` | `body`, `anchor` (default: the selection); MAY take `name`, and for the host's own person `author` and `created` (CM-C5) | Kits with comments |
+| `comment.reply` | Adds a comment to a thread; answers `{id: "comment:…"}` | `id` (the thread), `body`; MAY take `name`, `author` and `created` as `comment.add` | Kits with comments |
+| `comment.edit` | Changes a comment's text | `id` (the comment), `body` | Kits with comments |
 | `comment.resolve` | Resolves or reopens a thread | `id`, `resolved` (default `true`) | Kits with comments |
-| `comment.delete` | Deletes one comment, or the thread when `comment` is absent | `id`, `comment` | Kits with comments |
+| `comment.delete` | Deletes one comment (`id` a comment; its thread goes with its last one), or a whole thread (`id` a thread) | `id` | Kits with comments |
 | `comment.move` | Gives a thread another anchor | `id`, `anchor` | Kits with comments |
 | `comment.list` | Lists threads with their comments and anchors; the editor shows its comments button when the engine has it | `resolved`, `author` | Kits with comments |
 | `comment.goto`, `comment.next`, `comment.previous` | Shows a thread's anchor and selects the thread | `id` | Kits with comments |
@@ -248,6 +248,14 @@ author, a time, a text, replies, and whether it is resolved.
   kind of markup only one kit has (a page archive's highlight, ink and stamp
   tools) keep ids of their own in `comment`; the threads they create answer
   the common commands.
+- **CM-C2a** A thread's id is `thread:<identity>` and a comment's `comment:<identity>` (the
+  object's id in the replica), in `comment.list`, in every parameter and in every answer; the
+  commands that make an object answer `{ id }`, the other writes `{}`. `kition_kit::comments` is
+  the one implementation of section 3's seven commands (`comment.list`, `add`, `reply`, `edit`,
+  `resolve`, `move`, `delete`): a kit gives its anchor (`Anchors`: the anchor parameter's schema,
+  its notation, and the check of an anchor against the document) and lists `commands(&anchors)`
+  in its catalogue. Kits move to it one by one; until a kit has, its catalogue states the forms it
+  takes. Navigation (`comment.goto`, `next`, `previous`) stays the kit's.
 - **CM-C3** An anchor is one structure in every kit and in the host:
 
 | Field | Type | Meaning |
@@ -262,7 +270,10 @@ author, a time, a text, replies, and whether it is resolved.
 
 - **CM-C4** A thread whose anchor no longer exists is kept and listed with
   its `quote` and `label`; it is not deleted with the content.
-- **CM-C5** The author of a comment is the identity the host gives (CM-H3).
+- **CM-C5** The author of a comment is the identity the host gives (CM-H3): the caller's
+  principal, and the time is when it is written (`SOURCE_DATE_EPOCH` when the host sets it). Only
+  the host's own person names `author` and `created`; an agent's are refused (Kition's agent tools
+  close both for every kit).
   A kit has no author name of its own and no preference for one: a comment
   written by a call that names no author (an agent's, a script's) takes the
   host's identity when the call carries one, and otherwise an empty name,

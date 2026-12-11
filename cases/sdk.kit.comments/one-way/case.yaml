@@ -1,0 +1,22 @@
+format: 1
+id: sdk.kit.comments/one-way
+feature: sdk.kit.comments
+intent: >-
+  `kition_kit::comments` names a thread `thread:…` and a comment `comment:…` in reads, parameters
+  and answers, answers `{id}` for the two commands that make an object, edits and deletes a comment
+  by its own id, refuses every other spelling naming the one form, writes a comment as its caller at
+  now (only a person names `author` or `created`), and lists the seven commands with the kit's anchor.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kit/src/comments.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kit, features: [session], filter: "comments::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 120

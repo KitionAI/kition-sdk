@@ -2903,3 +2903,12 @@ features:
     paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
     cases: [sdk.agent.comment-author/closed-params]
     since: "2026-12-11"
+
+  - id: sdk.kit.comments
+    title: The seven comment commands in one implementation, a thread and a comment each named one way, a kit giving only its anchor
+    dimension: [function, ai, collab]
+    priority: P1
+    status: partial
+    paths: [crates/kition-kit/src/comments.rs, docs/platform/sets/common.md, tools/check-common.mjs]
+    cases: [sdk.kit.comments/one-way]
+    since: "2026-12-11"

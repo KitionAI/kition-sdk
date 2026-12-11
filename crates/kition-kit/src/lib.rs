@@ -44,6 +44,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub mod axis;
+#[cfg(feature = "session")]
+pub mod comments;
 pub mod diagnostics;
 pub mod dispatch;
 pub mod failure;
