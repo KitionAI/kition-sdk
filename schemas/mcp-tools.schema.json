@@ -1564,30 +1564,16 @@
           },
           "target": {
             "additionalProperties": false,
-            "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.",
+            "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.",
             "properties": {
-              "comp": {
-                "description": "A motion-graphics composition, as the kit names it.",
-                "type": [
-                  "integer",
-                  "string"
-                ]
-              },
               "frames": {
                 "description": "How many frames a timeline's contact sheet of `range` shows.",
                 "minimum": 1,
                 "type": "integer"
               },
               "id": {
-                "description": "A part by its id as the inspect tool lists it (`slide:257`), for a kit that names parts by id (`agent.partIds`).",
+                "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`).",
                 "type": "string"
-              },
-              "objectId": {
-                "description": "An object's id as the kit gives it: an integer where its objects are numbered.",
-                "type": [
-                  "string",
-                  "integer"
-                ]
               },
               "page": {
                 "minimum": 1,
@@ -1603,26 +1589,31 @@
                 },
                 "type": "array"
               },
-              "path": {
-                "type": "string"
-              },
               "range": {
-                "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`.",
-                "items": {
-                  "type": "number"
-                },
-                "maxItems": 2,
-                "minItems": 2,
-                "type": [
-                  "string",
-                  "array"
-                ]
-              },
-              "sequence": {
-                "description": "A timeline's sequence, as the kit names it.",
-                "type": [
-                  "integer",
-                  "string"
+                "oneOf": [
+                  {
+                    "description": "A spreadsheet's cells (`A1:J20`).",
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A timeline's span in seconds, for a contact sheet of `frames`.",
+                    "properties": {
+                      "duration": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "start": {
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "start",
+                      "duration"
+                    ],
+                    "type": "object"
+                  }
                 ]
               },
               "sheet": {

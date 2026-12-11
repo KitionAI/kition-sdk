@@ -414,7 +414,7 @@ async fn a_preview_in_the_editor_leaves_out_the_members_the_render_command_refus
             "commands" => json!({"result":{"commands":[{"id":"file.render","title":"Render","enabled":true,"mutates":false}],"total":1}}),
             "run" => {
                 let target = &arguments["steps"][0]["params"]["target"];
-                match ["comp", "time", "frames"].into_iter().find(|member| target.get(*member).is_some()) {
+                match ["id", "time", "frames"].into_iter().find(|member| target.get(*member).is_some()) {
                     Some(member) => {
                         json!({"error":{"code":-32000,"message":format!("step 0 (`file.render`) failed: invalid parameters for `file.render`: `target.{member}` is not a view it draws")}})
                     }
@@ -426,13 +426,13 @@ async fn a_preview_in_the_editor_leaves_out_the_members_the_render_command_refus
         }),
     );
     let answer =
-        tools::call(&kits, "phrender_inspect", &json!({"path":"a.phrender","preview":true,"target":{"slide":2,"comp":1,"time":0,"frames":1}}))
+        tools::call(&kits, "phrender_inspect", &json!({"path":"a.phrender","preview":true,"target":{"slide":2,"id":"comp:1","time":0,"frames":1}}))
             .await
             .unwrap_or_else(|| panic!("a kit tool"))
             .unwrap_or_else(|error| panic!("{}", error.message));
     assert_eq!(answer.previews.len(), 1, "{}", answer.output);
     let params: Vec<Value> = got(&calls, "run").into_iter().map(|run| run["steps"][0]["params"].clone()).collect();
-    assert_eq!(params.len(), 4, "comp, time and frames refused in turn, then drawn: {params:?}");
+    assert_eq!(params.len(), 4, "id, time and frames refused in turn, then drawn: {params:?}");
     assert!(
         params.last().is_some_and(|last| last.get("target").is_none_or(|target| target.as_object().is_some_and(serde_json::Map::is_empty))),
         "{params:?}"

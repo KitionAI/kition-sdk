@@ -346,7 +346,7 @@ Requirements:
   | --- | --- |
   | `scale` | Device pixels per document unit, up to 2; always sent, `1` unless the call gives one |
   | `maxSize` | At most this many pixels on the longer side, up to 4096; sent when the call gives it |
-  | `target` | The view: inspect's whole `target` (a run's `view`), passed on unchanged, for example a diagnostic's `{ path }` or `{ objectId }`, a timeline's `{ time }` (seconds) or `{ range: [from, to], frames }`, or the kit's part (`{ sequence }`, `{ comp }`) |
+  | `target` | The view: inspect's whole `target` (a run's `view`), passed on unchanged: what to look at by its typed id, `{ id, time }` (seconds) for one frame or `{ id, range: { start, duration }, frames }` for a contact sheet, `id` a part, a composition or sequence, a layer or clip as the inspect tool lists it (`comp:3`, `sequence:2`, `layer:12`); a spreadsheet's `{ sheet, range }` |
   | `slide` | One slide or page, counted from 0, when the call names a part (`slide`, `page`, `slideId`, `pageId`) that the command's `target` does not declare |
 
   The view members a kit takes are those its render command declares in

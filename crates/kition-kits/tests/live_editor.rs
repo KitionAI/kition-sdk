@@ -914,7 +914,7 @@ async fn guard_an_editor_that_cannot_say_what_changed_keeps_saying_the_guard_is_
 /// An editor whose kit renders views with `file.render`, which takes `target.time` and
 /// `target.sequence`, as `ai/commands` lists it (`schema`).
 fn rendering_editor(name: &str) -> Editor {
-    let commands = json!([{ "id": "file.render", "title": "Render", "description": null, "enabled": true, "mutates": false, "schema": { "type": "object", "properties": { "target": { "type": "object", "properties": { "time": { "type": "number" }, "sequence": { "type": "string" } } }, "scale": { "type": "number" } } } }]);
+    let commands = json!([{ "id": "file.render", "title": "Render", "description": null, "enabled": true, "mutates": false, "schema": { "type": "object", "properties": { "target": { "type": "object", "properties": { "time": { "type": "number" }, "id": { "type": "string" } } }, "scale": { "type": "number" } } } }]);
     Editor::open(
         name,
         &[],
@@ -943,13 +943,15 @@ async fn render_a_view_member_the_editor_s_render_command_does_not_take_is_inval
 #[tokio::test]
 async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     let editor = rendering_editor("lvrenderok");
-    let answer =
-        editor.call("inspect", json!({ "preview": true, "target": { "time": 3, "sequence": "s2" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    let answer = editor
+        .call("inspect", json!({ "preview": true, "target": { "time": 3, "id": "sequence:2" } }))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(answer["live"], true, "{answer}");
     let runs = editor.got("run");
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(runs[0]["steps"][0]["command"], "file.render");
-    assert_eq!(runs[0]["steps"][0]["params"]["target"], json!({ "time": 3, "sequence": "s2" }), "the view as asked");
+    assert_eq!(runs[0]["steps"][0]["params"]["target"], json!({ "time": 3, "id": "sequence:2" }), "the view as asked");
     assert_eq!(runs[0]["save"], false, "a preview is never saved");
     editor.close().await;
 }

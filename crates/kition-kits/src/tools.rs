@@ -379,7 +379,7 @@ fn inspect_target_schema(kit: &KitDefinition) -> Value {
             "description": format!("A {ty} by its id (`{ty}:<id>`).")
         } } });
     }
-    json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } }, "id": { "type": "string", "description": "A part by its id as the inspect tool lists it (`slide:257`), for a kit that names parts by id (`agent.partIds`)." } } })
+    json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "id": { "type": "string", "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`)." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "oneOf": [{ "type": "string", "description": "A spreadsheet's cells (`A1:J20`)." }, { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "A timeline's span in seconds, for a contact sheet of `frames`." }] }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } })
 }
 
 /// A run step's `at`: `part` as the kit names its parts, and `time` only for a kit that does not
@@ -1073,9 +1073,9 @@ async fn settled(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Val
 }
 
 /// The members the tools' `target` lists for the views of the kits' render commands, beside the
-/// part members: a diagnostic's `path` or `objectId`, a timeline's `time`, `range`, `frames`,
-/// `sequence`, `comp`, a spreadsheet's `sheet` and `range`, a document's `paragraphs`.
-const VIEW_MEMBERS: [&str; 9] = ["path", "objectId", "time", "range", "frames", "sequence", "comp", "sheet", "paragraphs"];
+/// part members: what to look at by its typed `id`, a timeline's `time`, `range` and `frames`, a
+/// spreadsheet's `sheet` and `range`, a document's `paragraphs`.
+const VIEW_MEMBERS: [&str; 6] = ["id", "time", "range", "frames", "sheet", "paragraphs"];
 
 /// The view a kit's render command ([`KitAgent::render`]) takes, read from the parameter schema the
 /// kit publishes for it (`command.list`), so a kit adds a view member (`time`, `range`,
@@ -1221,10 +1221,10 @@ fn view_refused(kit: &KitDefinition, command: &str, view: &RenderView, refused: 
 }
 
 /// What a rendered preview shows, for its caption: `part 2 of `a.kdesign``, `layer:12 of `a.kdesign``,
-/// `{"time":3} of `a.kfilm``.
+/// `{"id":"sequence:2","time":3} of `a.kfilm``.
 fn rendered_caption(kit: &KitDefinition, params: &Map<String, Value>, file: &str) -> String {
     let what = if let Some(target) = params.get("target") {
-        let named = target.get("path").or_else(|| target.get("objectId")).and_then(|id| match id {
+        let named = target.get("id").filter(|_| target.as_object().is_some_and(|members| members.len() == 1)).and_then(|id| match id {
             Value::String(text) => Some(text.clone()),
             Value::Number(number) => Some(number.to_string()),
             _ => None,
@@ -5733,7 +5733,7 @@ mod tests {
     fn filled_motion_views_use_the_requested_frame_count() {
         let motion = kit("kit.motion");
         for (frames, time, sheet) in [(1, 0., false), (6, 0., true), (6, 0.8, true)] {
-            let input = json!({"target":{"comp":1,"frames":frames,"time":time,"range":[0.8,14.5],"slide":1,"page":1,"objectId":"","paragraphs":[]}});
+            let input = json!({"target":{"id":"comp:1","frames":frames,"time":time,"range":{"start":0.8,"duration":13.7},"slide":1,"page":1,"paragraphs":[]}});
             let args = given::given(motion, &input);
             assert_eq!(args["target"].get("time").is_some(), !sheet);
             assert_eq!(args["target"].get("range").is_some(), sheet);

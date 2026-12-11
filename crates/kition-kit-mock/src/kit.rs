@@ -2847,7 +2847,7 @@ fn timeline_commands() -> Vec<CommandInfo> {
         command(
             RENDER,
             "Render preview",
-            "Draws a sequence at an explicit view as a PNG, never the playhead or the open sequence: `target.time` one frame, `target.range` [from, to] with `target.frames` (2 to 12, default 6) a contact sheet, neither a contact sheet of the whole sequence; `target.sequence` (counted from 1, default 1).",
+            "Draws a sequence at an explicit view as a PNG, never the playhead or the open sequence: `target.time` one frame, `target.range` {start, duration} with `target.frames` (2 to 12, default 6) a contact sheet, neither a contact sheet of the whole sequence; `target.id` the sequence `sequence:<n>` (counted from 1, default 1).",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -2857,9 +2857,9 @@ fn timeline_commands() -> Vec<CommandInfo> {
                         "additionalProperties": false,
                         "properties": {
                             "time": { "type": "number", "minimum": 0 },
-                            "range": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                            "range": { "type": "object", "required": ["start", "duration"], "properties": { "start": { "type": "number" }, "duration": { "type": "number" } } },
                             "frames": { "type": "integer", "minimum": 2, "maximum": 12 },
-                            "sequence": { "type": "integer", "minimum": 1 }
+                            "id": { "type": "string", "pattern": "^sequence:[0-9]+$" }
                         }
                     },
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
@@ -2893,18 +2893,23 @@ fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcErro
         Some(Value::Object(target)) => target,
         Some(other) => return Err(invalid("/target", format!("`target` is {other}: an object"))),
     };
-    if let Some(other) = target.keys().find(|key| !["time", "range", "frames", "sequence"].contains(&key.as_str())) {
-        return Err(invalid(
-            &format!("/target/{other}"),
-            format!("unknown view member `{other}`: the view is `time`, `range`, `frames`, `sequence`"),
-        ));
+    if let Some(other) = target.keys().find(|key| !["time", "range", "frames", "id"].contains(&key.as_str())) {
+        return Err(invalid(&format!("/target/{other}"), format!("unknown view member `{other}`: the view is `id`, `time`, `range`, `frames`")));
     }
     let sequences = slides_of(text);
-    let sequence = match target.get("sequence") {
+    let sequence = match target.get("id") {
         None => 1,
-        Some(value) => value.as_u64().filter(|sequence| (1..=sequences.len() as u64).contains(sequence)).ok_or_else(|| {
-            invalid("/target/sequence", format!("`target.sequence` is {value}: the document has {} sequences, counted from 1", sequences.len()))
-        })?,
+        Some(value) => value
+            .as_str()
+            .and_then(|id| id.strip_prefix("sequence:"))
+            .and_then(|number| number.parse::<u64>().ok())
+            .filter(|sequence| (1..=sequences.len() as u64).contains(sequence))
+            .ok_or_else(|| {
+                invalid(
+                    "/target/id",
+                    format!("`target.id` is {value}: `sequence:<n>`, the document has {} sequences, counted from 1", sequences.len()),
+                )
+            })?,
     };
     let last = SEQUENCE_SECONDS - 1.0 / FPS;
     let within = |path: &str, value: &Value| {
@@ -2925,8 +2930,14 @@ fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcErro
         (None, range) => {
             let (from, to) = match range {
                 None => (0.0, last),
-                Some(Value::Array(ends)) if ends.len() == 2 => (within("/target/range/0", &ends[0])?, within("/target/range/1", &ends[1])?.min(last)),
-                Some(other) => return Err(invalid("/target/range", format!("`target.range` is {other}: [from, to] in seconds"))),
+                Some(Value::Object(span)) if span.len() == 2 && span.contains_key("start") && span.contains_key("duration") => {
+                    let from = within("/target/range/start", &span["start"])?;
+                    let duration = span["duration"].as_f64().filter(|duration| *duration > 0.0).ok_or_else(|| {
+                        invalid("/target/range/duration", format!("`target.range.duration` is {}: seconds, above 0", span["duration"]))
+                    })?;
+                    (from, within("/target/range", &json!(from + duration))?.min(last))
+                }
+                Some(other) => return Err(invalid("/target/range", format!("`target.range` is {other}: {{start, duration}} in seconds"))),
             };
             if from >= to {
                 return Err(invalid("/target/range", format!("`target.range` goes from {from} to {to}: from comes before to")));
