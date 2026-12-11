@@ -17,6 +17,12 @@ Bytes the document names but does not hold: a picture, a clip, a font, a kept pa
 | `name` | string |  |  | The name the bytes had where they were added. |
 | `size` | integer (≥ 0) |  |  | The number of bytes. |
 
+## kdm.BlendMode
+
+How a layer or an effect combines with what is below it, one word (member `blend`). A kit draws a subset, which it declares in kit.json `agent.values`.
+
+Value: one of `normal`, `dissolve`, `darken`, `multiply`, `colorBurn`, `linearBurn`, `darkerColor`, `lighten`, `screen`, `colorDodge`, `linearDodge`, `lighterColor` and 27 more.
+
 ## kdm.Color
 
 A colour: a base, its opacity and its transforms (KitModel M29, KitDrawing DR7). It has exactly one base member; every kit stores its colours as this type.
@@ -75,6 +81,12 @@ Told apart by `kind`:
 - `shade`: `amount`: number (≥ 0, ≤ 1)
 - `tint`: `amount`: number (≥ 0, ≤ 1)
 
+## kdm.ColorSpace
+
+A colour space, one word. Leave the member out for the automatic choice. A kit takes a subset, which it declares in kit.json `agent.values`.
+
+Value: one of `srgb`, `linearSrgb`, `displayP3`, `adobeRgb`, `proPhoto`, `rec709`, `rec2020`, `rec2100Pq`, `rec2100Hlg`, `acesCg`, `aces2065`.
+
 ## kdm.CommentAnchor
 
 Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.
@@ -89,6 +101,27 @@ Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.
 | `quote` | string |  |  | The text the range held when the thread was made. |
 | `range` | object: `end`, `start` |  |  | A range `[start, end)` of characters in a text field when the thread was made, or of cells. |
 
+## kdm.Easing
+
+How a property moves from a key to the next: left out for a straight line, `"hold"` to keep the value until the next key, or a CSS cubic bezier `[x1, y1, x2, y2]` (x1, x2 from 0 to 1). A named curve is a word of the guide for a fixed bezier, never a value; a spring is a recipe, not an easing.
+
+Value: one of `hold`, or [number (≥ 0, ≤ 1), number, number (≥ 0, ≤ 1), number].
+
+## kdm.FrameRate
+
+A frame rate, exact: `num` frames every `den` seconds (`{"num": 30, "den": 1}`, `{"num": 30000, "den": 1001}` for 29.97). Written and read the same way; never a decimal number.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `den` | integer (≥ 1, ≤ 4294967295) |  | required | In this many seconds. |
+| `num` | integer (≥ 1, ≤ 4294967295) |  | required | Frames. |
+
+## kdm.Keys
+
+A property's keys, written and read whole, in increasing time. Keys have no ids.
+
+Value: array of object: `easing`, `time`, `value`.
+
 ## kdm.Link
 
 A stored link to another document or a web address (KitLinks LR-S1).
@@ -101,9 +134,18 @@ A stored link to another document or a web address (KitLinks LR-S1).
 
 ## kdm.Tick
 
-A time or a duration in ticks, 254,016,000,000 a second, written as a JSON integer within ±2^53 (about 9.85 hours). A command may also take `{"seconds": x}`.
+A time or a duration, stored in ticks, 254,016,000,000 a second, as a JSON integer within ±2^53 (about 9.85 hours). An agent writes and reads it as a JSON number of seconds (`1.5`), on the composition's or sequence's time; Kition converts it exactly at the agent boundary.
 
 Value: integer (≥ -9007199254740992, ≤ 9007199254740992).
+
+## kdm.TimeRange
+
+A span of time: where it starts and how long it lasts, on the composition's or sequence's time. No `end` and no `[from, to]` tuple: moving changes `start`, trimming `duration`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `duration` | [`kdm.Tick`](#kdmtick) (≥ 0) |  | required |  |
+| `start` | [`kdm.Tick`](#kdmtick) |  | required |  |
 
 ## office.Chart
 

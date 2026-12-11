@@ -34,9 +34,11 @@ mod schema;
 mod store;
 pub mod testing;
 pub mod tick;
+pub mod time;
 pub mod tool_ids;
 mod tx;
 mod value;
+pub mod words;
 
 pub use changes::{Changes, MapWrites};
 pub use error::{KdmError, Result};

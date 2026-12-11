@@ -26,6 +26,50 @@
         }
       }
     },
+    "kdm.BlendMode": {
+      "description": "How a layer or an effect combines with what is below it, one word (member `blend`). A kit draws a subset, which it declares in kit.json `agent.values`.",
+      "values": [
+        "normal",
+        "dissolve",
+        "darken",
+        "multiply",
+        "colorBurn",
+        "linearBurn",
+        "darkerColor",
+        "lighten",
+        "screen",
+        "colorDodge",
+        "linearDodge",
+        "lighterColor",
+        "overlay",
+        "softLight",
+        "hardLight",
+        "vividLight",
+        "linearLight",
+        "pinLight",
+        "hardMix",
+        "difference",
+        "exclusion",
+        "subtract",
+        "divide",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity",
+        "passThrough",
+        "add",
+        "classicColorBurn",
+        "classicColorDodge",
+        "classicDifference",
+        "dancingDissolve",
+        "stencilAlpha",
+        "stencilLuma",
+        "silhouetteAlpha",
+        "silhouetteLuma",
+        "alphaAdd",
+        "luminescentPremultiplied"
+      ]
+    },
     "kdm.Color": {
       "description": "A colour: a base, its opacity and its transforms (KitModel M29, KitDrawing DR7). It has exactly one base member; every kit stores its colours as this type.",
       "variants": {
@@ -598,6 +642,22 @@
         }
       }
     },
+    "kdm.ColorSpace": {
+      "description": "A colour space, one word. Leave the member out for the automatic choice. A kit takes a subset, which it declares in kit.json `agent.values`.",
+      "values": [
+        "srgb",
+        "linearSrgb",
+        "displayP3",
+        "adobeRgb",
+        "proPhoto",
+        "rec709",
+        "rec2020",
+        "rec2100Pq",
+        "rec2100Hlg",
+        "acesCg",
+        "aces2065"
+      ]
+    },
     "kdm.CommentAnchor": {
       "description": "Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.",
       "members": {
@@ -656,6 +716,75 @@
         }
       }
     },
+    "kdm.Easing": {
+      "description": "How a property moves from a key to the next: left out for a straight line, `\"hold\"` to keep the value until the next key, or a CSS cubic bezier `[x1, y1, x2, y2]` (x1, x2 from 0 to 1). A named curve is a word of the guide for a fixed bezier, never a value; a spring is a recipe, not an easing.",
+      "oneOf": [
+        {
+          "values": [
+            "hold"
+          ]
+        },
+        {
+          "tuple": [
+            {
+              "description": "x1: time of the first handle",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0
+            },
+            {
+              "description": "y1: value of the first handle",
+              "kind": "number"
+            },
+            {
+              "description": "x2: time of the second handle",
+              "kind": "number",
+              "maximum": 1,
+              "minimum": 0
+            },
+            {
+              "description": "y2: value of the second handle",
+              "kind": "number"
+            }
+          ]
+        }
+      ]
+    },
+    "kdm.FrameRate": {
+      "description": "A frame rate, exact: `num` frames every `den` seconds (`{\"num\": 30, \"den\": 1}`, `{\"num\": 30000, \"den\": 1001}` for 29.97). Written and read the same way; never a decimal number.",
+      "members": {
+        "den": {
+          "description": "In this many seconds.",
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        },
+        "num": {
+          "description": "Frames.",
+          "kind": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        }
+      }
+    },
+    "kdm.Keys": {
+      "description": "A property's keys, written and read whole, in increasing time. Keys have no ids.",
+      "items": {
+        "members": {
+          "easing": {
+            "optional": true,
+            "type": "kdm.Easing"
+          },
+          "time": {
+            "type": "kdm.Tick"
+          },
+          "value": {
+            "description": "The property's value at the key, in the property's own form.",
+            "kind": "any"
+          }
+        }
+      }
+    },
     "kdm.Link": {
       "description": "A stored link to another document or a web address (KitLinks LR-S1).",
       "members": {
@@ -701,11 +830,23 @@
       }
     },
     "kdm.Tick": {
-      "description": "A time or a duration in ticks, 254,016,000,000 a second, written as a JSON integer within ±2^53 (about 9.85 hours). A command may also take `{\"seconds\": x}`.",
+      "description": "A time or a duration, stored in ticks, 254,016,000,000 a second, as a JSON integer within ±2^53 (about 9.85 hours). An agent writes and reads it as a JSON number of seconds (`1.5`), on the composition's or sequence's time; Kition converts it exactly at the agent boundary.",
       "kind": "integer",
       "maximum": 9007199254740992,
       "minimum": -9007199254740992,
       "unit": "tick"
+    },
+    "kdm.TimeRange": {
+      "description": "A span of time: where it starts and how long it lasts, on the composition's or sequence's time. No `end` and no `[from, to]` tuple: moving changes `start`, trimming `duration`.",
+      "members": {
+        "duration": {
+          "minimum": 0,
+          "type": "kdm.Tick"
+        },
+        "start": {
+          "type": "kdm.Tick"
+        }
+      }
     },
     "office.Chart": {
       "description": "A chart (section 10.9): its data inline or as references into a workbook.",

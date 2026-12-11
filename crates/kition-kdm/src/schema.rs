@@ -388,10 +388,16 @@ fn is_utc_date(text: &str) -> bool {
 /// that define stored types (`KitDrawing` section 10, `KitCommon` CM-P1, `KitLinks` LR-S1).
 pub const SHARED_TYPES: &[&str] = &[
     "kdm.AssetRef",
+    "kdm.BlendMode",
     "kdm.Color",
+    "kdm.ColorSpace",
     "kdm.CommentAnchor",
+    "kdm.Easing",
+    "kdm.FrameRate",
+    "kdm.Keys",
     "kdm.Link",
     "kdm.Tick",
+    "kdm.TimeRange",
     "office.Chart",
     "office.ColorMap",
     "office.Crop",
