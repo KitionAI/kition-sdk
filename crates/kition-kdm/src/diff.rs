@@ -908,8 +908,10 @@ fn mark_changes(a: &Value, b: &Value) -> Option<Value> {
     for key in keys {
         let mut open: Option<(usize, Value, Value)> = None;
         for at in 0..=before.len() {
-            let pair = (at < before.len())
-                .then(|| (before[at].get(key).cloned().unwrap_or(Value::Null), after[at].get(key).cloned().unwrap_or(Value::Null)))
+            let pair = before
+                .get(at)
+                .zip(after.get(at))
+                .map(|(was, now)| (was.get(key).cloned().unwrap_or(Value::Null), now.get(key).cloned().unwrap_or(Value::Null)))
                 .filter(|(was, now)| was != now);
             let continues = matches!((&open, &pair), (Some((_, was, now)), Some((a, b))) if was == a && now == b);
             if !continues {
@@ -1374,4 +1376,21 @@ pub fn diff_states(before: &Value, after: &Value) -> StateDiff {
     ids.dedup();
     let type_of_id = |id: &str| new.get(id).or_else(|| old.get(id)).map(type_of);
     diff_objects(&ids, &old, &new, &type_of_id, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mark_changes;
+    use serde_json::json;
+
+    /// A mark changed up to the text's last character closes its range at the end; a range is read
+    /// per character of both texts, and texts of other characters give none.
+    #[test]
+    fn mark_ranges_close_at_the_end_of_the_text() {
+        let before = json!([{ "insert": "abcd" }]);
+        let after = json!([{ "insert": "ab" }, { "insert": "cd", "attributes": { "bold": true } }]);
+        assert_eq!(mark_changes(&before, &after), Some(json!([{ "start": 2, "end": 4, "mark": "bold", "before": null, "after": true }])));
+        assert_eq!(mark_changes(&before, &json!([{ "insert": "abc" }])), None);
+        assert_eq!(mark_changes(&before, &before), None);
+    }
 }
