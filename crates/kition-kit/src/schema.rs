@@ -1529,7 +1529,7 @@ mod tests {
         let withheld = ["line", "blockId"];
         let error = refuse_unoffered("task.set", &schema, &json!({ "id": "task:2", "done": true }), &withheld, None).unwrap_err();
         // The members in the schema's order (sorted unless serde_json keeps the order).
-        let one_of = |error: &str, forms: [&str; 2]| forms.iter().any(|form| error == *form);
+        let one_of = |error: &str, forms: [&str; 2]| forms.contains(&error);
         assert!(
             one_of(
                 &error,
