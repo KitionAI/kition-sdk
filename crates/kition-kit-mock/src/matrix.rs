@@ -75,8 +75,53 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     if std::env::var_os("KITION_KIT_MOCK_DEMAND_TEXT").is_some() {
         schema["types"]["Item"]["derived"] = json!({"textSlice":{"premiseOnly":true,"onDemand":true}});
     }
+    // Id issuance (kition-scene's makes): the root keeps each writer's next id in `keys`, and
+    // an item may lack its key until a write issues it; `declared` marks `keys` `perWriter`.
+    if let Ok(mode) = std::env::var("KITION_KIT_MOCK_ISSUED") {
+        schema["types"]["Root"]["fields"]["keys"] = json!({"kind":"map","perWriter":mode == "declared"});
+        schema["types"]["Item"]["fields"]["key"]["optional"] = json!(true);
+    }
     schema.to_string()
 });
+
+/// Whether the root keeps a register of issued ids ([`SCHEMA`], `KITION_KIT_MOCK_ISSUED`).
+fn issues_ids() -> bool {
+    std::env::var_os("KITION_KIT_MOCK_ISSUED").is_some()
+}
+
+/// `matrix.make {touch?}`: makes an item at the end of `items` with an id this writer issues
+/// (its entry of the root's `keys`), issues the key of every item that has none, and with `touch`
+/// also writes the first item's `data` (content another writer may have changed). Its premise
+/// states nothing: it names no object.
+fn make(replica: &mut Replica, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+    let root = ObjectId::from_string("matrix-root");
+    replica
+        .transact(origin, |tx| {
+            let next = tx.map_get(&root, "keys", "7")?.as_u64().unwrap_or(1);
+            let items = tx.list_items(&root, "items")?;
+            for item in &items {
+                if tx.get(item, "key")?.is_null() {
+                    tx.set(item, "key", json!(format!("issued:{}", item.as_str())))?;
+                }
+            }
+            if params.get("touch") == Some(&json!(true))
+                && let Some(first) = items.first()
+            {
+                tx.set(first, "data", json!({"touched":true}))?;
+            }
+            let fields = Map::from_iter([
+                ("key".into(), json!(format!("made:{next}"))),
+                ("name".into(), json!("Made")),
+                ("data".into(), json!({})),
+                ("extra".into(), json!(0)),
+            ]);
+            let made = tx.create("Item", fields)?;
+            tx.list_insert(&root, "items", items.len(), &made)?;
+            tx.map_set(&root, "keys", "7", json!(next + 1))
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(Edited { result: None, changed: true, selection: None })
+}
 
 pub fn schema() -> &'static str {
     &SCHEMA
@@ -131,6 +176,9 @@ pub fn build(text: &str) -> Result<Replica, String> {
             for (at, record) in file[field].as_array().into_iter().flatten().enumerate() {
                 let id = ObjectId::from_string(record["key"].as_str().unwrap());
                 let mut fields = record.as_object().unwrap().clone();
+                if issues_ids() && id.as_str().starts_with("unkeyed") {
+                    fields.remove("key");
+                }
                 let marked = ty == "Item" && std::env::var_os("KITION_KIT_MOCK_MARKS").is_some();
                 if marked {
                     fields.remove("data");
@@ -359,7 +407,10 @@ fn scoped_index(params: &Map<String, Value>) -> Option<usize> {
     params.get("item")?.as_str()?.strip_prefix("shape:items/")?.parse::<usize>().ok()?.checked_sub(1)
 }
 
-pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+    if command == "matrix.make" {
+        return Ok(Some(json!({"objects":[]})));
+    }
     if std::env::var_os("KITION_KIT_MOCK_CONDITIONAL").is_some() && params.contains_key("predicate") {
         let objects = conditional_objects(replica, &json!(params));
         return Ok(Some(json!({"objects":objects,"covers":{"fields":["data"]},
@@ -463,7 +514,10 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
     Ok(Some(answer))
 }
 
-pub fn edit(replica: &mut Replica, _command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+    if command == "matrix.make" {
+        return make(replica, params, origin);
+    }
     let id = resolve(replica, params).ok_or("missing matrix record")?;
     let field = params.get("write").and_then(Value::as_str).unwrap_or("extra");
     let mut pieces = field.split('.');
@@ -539,6 +593,9 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
             true,
             json!({"type":"object","properties":{"item":{"type":"string","x-khp-role":"object"}},"x-khp-reads":[state]}),
         ));
+    }
+    if issues_ids() {
+        commands.push(("matrix.make", "Make an item", true, json!({"type":"object","properties":{"touch":{"type":"boolean"}}})));
     }
     commands.push((
         "matrix.targeted",

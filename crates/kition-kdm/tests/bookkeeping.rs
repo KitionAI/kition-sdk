@@ -235,6 +235,33 @@ fn only_fields_that_hold_a_value_take_bookkeeping_and_describe_tells_it() {
     assert!(!replica.schema().is_bookkeeping("Row", "n"));
 }
 
+/// A map whose every key is one writer's own entry (`perWriter`, M4e): only a map that owns
+/// nothing takes it, and `model/describe` tells it on the field.
+#[test]
+fn only_a_map_that_owns_nothing_is_per_writer_and_describe_tells_it() {
+    let with = |field: Value| {
+        Schema::parse(
+            &json!({ "kdm": 1, "kit": "k", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "keys": field } } } }).to_string(),
+        )
+    };
+    let schema = with(json!({ "kind": "map", "perWriter": true, "entries": { "*": { "kind": "integer" } } })).unwrap();
+    assert!(schema.field("A", "keys").unwrap().per_writer);
+    for refused in [
+        json!({ "kind": "map", "owns": true, "perWriter": true }),
+        json!({ "kind": "json", "perWriter": true }),
+        json!({ "kind": "integer", "perWriter": true }),
+        json!({ "kind": "map", "perWriter": "yes" }),
+    ] {
+        assert!(matches!(with(refused.clone()), Err(KdmError::Schema(_))), "{refused}");
+    }
+    let replica = Replica::create_with(Arc::new(schema), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("test"), |tx| {
+        tx.create("A", serde_json::Map::new()).map(|_| ())
+    })
+    .unwrap()
+    .0;
+    assert_eq!(batch::describe(&replica)["types"]["A"]["fields"]["keys"]["perWriter"], true);
+}
+
 /// Two reads of a document whose kit mints new object ids on every read pair their objects by
 /// content, and a bookkeeping field is no content (M4d): a replay that stamped its own time is
 /// the same document as the original, and only a real field tells two objects apart.

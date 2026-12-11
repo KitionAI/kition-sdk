@@ -84,14 +84,27 @@ impl Caller {
         Self::at(origin, now())
     }
 
-    /// The caller of a command run with `origin`, at `now` (ISO 8601 UTC).
+    /// The caller of a command run with `origin`, at `now` (ISO 8601 UTC). An agent runs for the
+    /// person the host serves (KHP A11: origin `agent`, principal `person:local`), but what it writes
+    /// is its own: its comments are written as the agent of that person (`agent:local`), whether or
+    /// not the host names it (the name is only its display name, [`Caller::name`]). An agent
+    /// origin whose principal is already an agent's (`agent:helper`) writes as that principal.
     pub fn at(origin: &Origin, now: impl Into<String>) -> Self {
         Self {
-            principal: origin.principal.clone(),
+            principal: author_of(origin),
             person: origin.kind == OriginKind::Person,
             now: now.into(),
             name: (origin.kind == OriginKind::Agent).then(|| origin.label.clone()).flatten().filter(|label| !label.trim().is_empty()),
         }
+    }
+}
+
+/// The principal a comment by `origin` is written as ([`Caller::at`]): an agent acting for the
+/// person `person:<p>` writes as `agent:<p>`; any other origin as its principal.
+pub fn author_of(origin: &Origin) -> String {
+    match origin.principal.strip_prefix("person:") {
+        Some(person) if origin.kind == OriginKind::Agent => format!("agent:{person}"),
+        _ => origin.principal.clone(),
     }
 }
 
@@ -668,7 +681,7 @@ mod tests {
                 .unwrap()
                 .to_owned();
         let first = &list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0];
-        assert_eq!((first["author"].clone(), first["created"].clone()), (json!("person:local"), json!("2026-12-10T09:30:00Z")));
+        assert_eq!((first["author"].clone(), first["created"].clone()), (json!("agent:local"), json!("2026-12-10T09:30:00Z")));
         for params in
             [json!({ "id": thread, "body": "x", "author": "person:bob" }), json!({ "id": thread, "body": "x", "created": "2020-01-01T00:00:00Z" })]
         {
@@ -696,8 +709,9 @@ mod tests {
     }
 
     /// An agent the host names (its origin's label, `originLabel`) writes its comments under that
-    /// display name, for the person it acts for; one it does not name writes none, and a person's
-    /// label is no name.
+    /// display name; one it does not name writes none, and a person's label is no name. Named or
+    /// not, an agent's comment is the agent's (`agent:local`, the agent of the person it acts
+    /// for), never the person's.
     #[test]
     fn an_agents_comment_carries_the_agents_own_name() {
         let mut doc = document();
@@ -709,8 +723,12 @@ mod tests {
         run(&mut doc, &Origin::agent("person:local"), "comment.reply", json!({ "id": thread, "body": "Unnamed" })).unwrap();
         run(&mut doc, &Origin::person("person:local").with_label("editor"), "comment.reply", json!({ "id": thread, "body": "Person" })).unwrap();
         let comments = list(&doc, &json!({})).unwrap()["threads"][0]["comments"].clone();
-        assert_eq!((comments[0]["author"].clone(), comments[0]["name"].clone()), (json!("person:local"), json!("claude-code-x3k9")));
+        assert_eq!((comments[0]["author"].clone(), comments[0]["name"].clone()), (json!("agent:local"), json!("claude-code-x3k9")));
         assert!(comments[1].get("name").is_none() && comments[2].get("name").is_none(), "{comments}");
+        let authors: Vec<&Value> = comments.as_array().unwrap().iter().map(|comment| &comment["author"]).collect();
+        assert_eq!(authors, [&json!("agent:local"), &json!("agent:local"), &json!("person:local")], "with or without its name");
+        assert_eq!(author_of(&Origin::agent("agent:helper")), "agent:helper");
+        assert_eq!(author_of(&Origin::system("host")), Origin::system("host").principal);
         assert_eq!(Caller::at(&named, "2026-12-10T09:30:00Z").name.as_deref(), Some("claude-code-x3k9"));
     }
 

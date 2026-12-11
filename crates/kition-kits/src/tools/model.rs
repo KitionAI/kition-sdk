@@ -86,7 +86,18 @@ pub fn declares_tool_ids(described: &Value) -> bool {
 /// (`<Frame id>/cell:<number>`) when the type names one; `None` for a type without `toolId`.
 fn id_form(ty: &Value) -> Option<String> {
     let tool = ty.get("toolId").filter(|tool| tool.is_object())?;
-    let own = format!("{}<{}>", tool["prefix"].as_str().unwrap_or_default(), tool["field"].as_str().unwrap_or("id"));
+    let field = tool["field"].as_str().unwrap_or("id");
+    // A prefix a word of the object chooses (`prefixBy`): `shape:<id>` or, where `data.kind` is
+    // `layer`, `layer:<id>`.
+    let chosen: Vec<String> = tool["prefixBy"]["prefixes"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(word, prefix)| {
+            Some(format!(" or, where `{}` is `{word}`, {}<{field}>", tool["prefixBy"]["member"].as_str()?, prefix.as_str()?))
+        })
+        .collect();
+    let own = format!("{}<{field}>{}", tool["prefix"].as_str().unwrap_or_default(), chosen.concat());
     Some(match tool["parent"].as_str() {
         Some(parent) => format!("<{parent} id>/{own}"),
         None => own,

@@ -1609,6 +1609,9 @@ pub fn describe(replica: &Replica) -> Value {
                     if field.bookkeeping {
                         out.insert("bookkeeping".into(), Value::Bool(true));
                     }
+                    if field.per_writer {
+                        out.insert("perWriter".into(), Value::Bool(true));
+                    }
                     (name.clone(), Value::Object(out))
                 })
                 .collect();
@@ -1632,6 +1635,9 @@ pub fn describe(replica: &Replica) -> Value {
                 declared.insert("prefix".into(), Value::String(tool.prefix.clone()));
                 if let Some(parent) = &tool.parent {
                     declared.insert("parent".into(), Value::String(parent.clone()));
+                }
+                if let Some(by) = &tool.prefix_by {
+                    declared.insert("prefixBy".into(), json!({ "member": by.member, "prefixes": by.prefixes }));
                 }
                 out.insert("toolId".into(), Value::Object(declared));
             }

@@ -282,3 +282,36 @@ fn the_premise_is_one_typed_id_and_none_for_other_ids() {
     );
     assert_eq!(comments::with_premise("shape.move", &json!({ "id": "thread:a" }), None), None);
 }
+
+/// regressions: on the real server an agent's comments read `"author": "person:local"`, the
+/// person's, in kition-html and kition-scene. A comment an agent writes is the agent's
+/// (`agent:local`, the agent of the person it acts for) whether the kit takes the agent's name
+/// (`command.agentLabel`, then the comment's display `name`) or not; the person's stay theirs.
+#[test]
+fn an_agents_comment_is_written_as_the_agent_with_or_without_its_name() {
+    let _turn = lent_turn();
+    let root = workspace("comment-author");
+    std::fs::write(root.join("a.talk"), b"").unwrap();
+    for labelled in [false, true] {
+        let mut kit = Headless::<TalkDocument>::with_session_model(KitInfo { agent_label: labelled, ..talk_kit() });
+        let folder = serve(&mut kit, &root);
+        let info = open(&mut kit, &folder, "a.talk");
+        let body = |text: &str| Map::from_iter([("body".into(), json!(text))]);
+        let added = if labelled {
+            kit.execute_agent(&info.id, "comment.add", body("From the agent"), "claude-code-x3k9").unwrap()
+        } else {
+            kit.execute(&info.id, "comment.add", body("From the agent"), Wire::Agent).unwrap()
+        };
+        let thread = added.result.unwrap()["id"].as_str().unwrap().to_owned();
+        let mut reply = body("From the person");
+        reply.insert("id".into(), json!(thread));
+        kit.execute(&info.id, "comment.reply", reply, Wire::User).unwrap();
+        let listed = kit.execute(&info.id, "comment.list", Map::new(), Wire::Agent).unwrap().result.unwrap();
+        let comments = &listed["threads"][0]["comments"];
+        assert_eq!(comments[0]["author"], "agent:local", "labelled={labelled}: {listed}");
+        assert_eq!(comments[0].get("name").cloned(), labelled.then(|| json!("claude-code-x3k9")), "labelled={labelled}: {listed}");
+        assert_eq!(comments[1]["author"], HOST_PERSON, "{listed}");
+        kit.close(&info.id, true).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(root);
+}

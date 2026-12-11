@@ -1005,24 +1005,30 @@ pub fn object_types_of(node: &Value) -> Option<Vec<String>> {
         .or_else(|| node.get("items").and_then(object_types_of))
 }
 
-/// The tool-id prefix of each type of a KDM schema whose tool ids carry one (`toolId.prefix`):
-/// `Layer` → `layer:`.
+/// The tool-id prefixes of each type of a KDM schema whose tool ids carry one (`toolId.prefix`,
+/// then those its `prefixBy` chooses): `Layer` → `[layer:]`, `Node` → `[shape:, layer:]`.
+pub type IdPrefixes = std::collections::BTreeMap<String, Vec<String>>;
+
+/// [`IdPrefixes`] of `schema`.
 #[cfg(feature = "session")]
 #[must_use]
-pub fn tool_id_prefixes(schema: &crate::kdm::Schema) -> std::collections::BTreeMap<String, String> {
+pub fn tool_id_prefixes(schema: &crate::kdm::Schema) -> IdPrefixes {
     schema
         .types
         .iter()
-        .filter_map(|(ty, def)| Some((ty.clone(), def.tool_id.as_ref().map(|tool| tool.prefix.clone()).filter(|prefix| !prefix.is_empty())?)))
+        .filter_map(|(ty, def)| {
+            let prefixes: Vec<String> = def.tool_id.as_ref()?.prefixes().into_iter().map(str::to_owned).collect();
+            (!prefixes.is_empty()).then(|| (ty.clone(), prefixes))
+        })
         .collect()
 }
 
 /// The id form of objects of `types`, each prefix once, in backticks: `` `layer:…` `` or
 /// `` `layer:…` or `shape:…` ``; `None` when none of the types has a prefix.
 #[must_use]
-pub fn id_form(types: &[String], prefixes: &std::collections::BTreeMap<String, String>) -> Option<String> {
+pub fn id_form(types: &[String], prefixes: &IdPrefixes) -> Option<String> {
     let mut words: Vec<String> = Vec::new();
-    for word in types.iter().filter_map(|ty| prefixes.get(ty)).map(|prefix| format!("`{prefix}…`")) {
+    for word in types.iter().filter_map(|ty| prefixes.get(ty)).flatten().map(|prefix| format!("`{prefix}…`")) {
         if !words.contains(&word) {
             words.push(word);
         }
@@ -1037,7 +1043,7 @@ pub fn id_form(types: &[String], prefixes: &std::collections::BTreeMap<String, S
 /// kition-headless applies it to every refusal of its gate; a kit that checks parameters itself
 /// (its own binding) calls it on its errors before it answers them.
 #[must_use]
-pub fn with_id_forms(schema: &Value, mut errors: Vec<ParamError>, prefixes: &std::collections::BTreeMap<String, String>) -> Vec<ParamError> {
+pub fn with_id_forms(schema: &Value, mut errors: Vec<ParamError>, prefixes: &IdPrefixes) -> Vec<ParamError> {
     if prefixes.is_empty() {
         return errors;
     }
@@ -1991,8 +1997,8 @@ mod tests {
             "track": { "type": "string", "x-khp-types": ["Track"] },
             "name": { "type": "string" }
         });
-        let prefixes: std::collections::BTreeMap<String, String> =
-            [("Layer", "layer:"), ("Shape", "shape:")].into_iter().map(|(ty, prefix)| (ty.to_owned(), prefix.to_owned())).collect();
+        let prefixes: IdPrefixes =
+            [("Layer", "layer:"), ("Shape", "shape:")].into_iter().map(|(ty, prefix)| (ty.to_owned(), vec![prefix.to_owned()])).collect();
         let params = json!({ "id": 3, "ids": "layer:1", "track": 2, "name": 4 });
         let errors = with_id_forms(&schema, param_errors(&schema, params.as_object().unwrap()), &prefixes);
         let message = |key: &str| errors.iter().find(|error| error.path == format!("/{key}")).map(|error| error.message.clone()).unwrap();

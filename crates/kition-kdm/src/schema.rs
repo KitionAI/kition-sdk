@@ -169,6 +169,13 @@ pub struct FieldDef {
     /// not `list` or `tree` fields, nor a `ref` or `map` declared `owns`.
     #[serde(default)]
     pub bookkeeping: bool,
+    /// A `map` whose every key is one writer's own entry, written only by that writer: the
+    /// register of the ids each session's range has issued (`keys.<slot>`, the next id the slot
+    /// mints). Two writers never write one entry, so no update is lost there; Kition's agent guard
+    /// never counts an entry's change as a change of the object's content (M4e). Only a `map`
+    /// that owns nothing takes it.
+    #[serde(default, rename = "perWriter")]
+    pub per_writer: bool,
 }
 
 /// One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1), and what the
@@ -730,6 +737,22 @@ pub struct ToolIdDef {
     /// The type whose object holds an object of this type in a `list`, `tree`, or `ref` field.
     #[serde(default)]
     pub parent: Option<String>,
+    /// A prefix chosen by a word the object holds ([`PrefixBy`]): a vector document's `Node` is a
+    /// `layer:` where its `data.kind` is `layer`, and a `shape:` (`prefix`) otherwise.
+    #[serde(default, rename = "prefixBy")]
+    pub prefix_by: Option<PrefixBy>,
+}
+
+/// `{ "member": "<field>" | "<json field>.<member>", "prefixes": { <word>: <prefix> } }`: an object
+/// whose `member` holds one of the words is named with that word's prefix, every other one with the
+/// type's `prefix`. The values stay one domain (an id is unique among the type's objects whatever
+/// its prefix), and an object is named by its own prefix only: `layer:7` names the layer 7, and
+/// `shape:7` names nothing when 7 is a layer.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrefixBy {
+    pub member: String,
+    pub prefixes: BTreeMap<String, String>,
 }
 
 /// The `toolId` field that is the object's own object id, not a field of its type.
@@ -739,6 +762,30 @@ impl ToolIdDef {
     /// Whether an object is named by its own object id ([`OWN_ID`]).
     pub fn own_id(&self) -> bool {
         self.field == OWN_ID
+    }
+
+    /// Every prefix an object of the type may be named with: `prefix`, then those of
+    /// [`PrefixBy`], without repeats or the empty one.
+    pub fn prefixes(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = Vec::new();
+        for prefix in std::iter::once(self.prefix.as_str()).chain(self.prefix_by.iter().flat_map(|by| by.prefixes.values().map(String::as_str))) {
+            if !prefix.is_empty() && !all.contains(&prefix) {
+                all.push(prefix);
+            }
+        }
+        all
+    }
+
+    /// The prefix of one object, whose field `register` reads (`null` for none): the prefix its
+    /// [`PrefixBy`] member's word chooses, else the type's.
+    pub fn prefix_of(&self, register: impl Fn(&str) -> Value) -> &str {
+        let Some(by) = &self.prefix_by else { return &self.prefix };
+        let (field, path) = by.member.split_once('.').map_or((by.member.as_str(), None), |(field, path)| (field, Some(path)));
+        let mut value = register(field);
+        for member in path.into_iter().flat_map(|path| path.split('.')) {
+            value = value.get(member).cloned().unwrap_or(Value::Null);
+        }
+        value.as_str().and_then(|word| by.prefixes.get(word)).map_or(&self.prefix, String::as_str)
     }
 }
 
@@ -1061,6 +1108,10 @@ impl Schema {
                     )));
                 }
 
+                if field.per_writer && (field.kind != FieldKind::Map || field.owns) {
+                    return Err(KdmError::Schema(format!("`{ty}.{name}`: only a map that owns nothing takes `perWriter`")));
+                }
+
                 if !field.values.is_empty() && !matches!(field.kind, FieldKind::Enum | FieldKind::Json) {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: only enum fields take `values` (and json fields, for a word value)")));
                 }
@@ -1126,6 +1177,31 @@ impl Schema {
         }
         if let Some(reason) = bad_prefix(&tool.prefix) {
             return bad(format!("prefix `{}`: {reason}", tool.prefix));
+        }
+        if let Some(by) = &tool.prefix_by {
+            let field = by.member.split('.').next().unwrap_or_default();
+            let def = self.types.get(ty).and_then(|def| def.fields.get(field));
+            let path = by.member.contains('.');
+            if !def.is_some_and(|def| if path { def.kind == FieldKind::Json } else { matches!(def.kind, FieldKind::Enum | FieldKind::String) }) {
+                return bad(format!(
+                    "`prefixBy.member` `{}` names no enum or string field of the type, nor a member of one of its json fields",
+                    by.member
+                ));
+            }
+            if by.prefixes.is_empty() {
+                return bad("`prefixBy.prefixes` names no word".to_owned());
+            }
+            for (word, prefix) in &by.prefixes {
+                if prefix.is_empty() || *prefix == tool.prefix {
+                    return bad(format!("`prefixBy` gives `{word}` the prefix `{prefix}`: a prefix of its own, not the type's"));
+                }
+                if let Some(reason) = bad_prefix(prefix) {
+                    return bad(format!("prefix `{prefix}`: {reason}"));
+                }
+            }
+            if tool.parent.is_some() {
+                return bad("takes `prefixBy` or `parent`, not both".to_owned());
+            }
         }
         let Some(parent) = &tool.parent else { return Ok(()) };
         let Some(parent_def) = self.types.get(parent) else {

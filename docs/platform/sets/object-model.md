@@ -216,6 +216,25 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   read-only or not an integer or string, a bad prefix, or a parent without a
   `toolId`, holding no field of the type, or leading back to it, is refused.
 
+  `prefixBy` chooses the prefix by a word the object holds, for a type whose
+  objects an agent names two ways (a vector drawing keeps its layers and its
+  art as one `Node`; an agent names a layer `layer:7` and art `shape:8`):
+
+  ```json
+  "Node": { "toolId": { "field": "id", "prefix": "shape:",
+                        "prefixBy": { "member": "data.kind", "prefixes": { "layer": "layer:" } } } }
+  ```
+
+  `member` is an `enum` or `string` field of the type, or a member of one of
+  its `json` fields (`data.kind`); an object whose member holds one of the
+  words is named with that word's prefix, every other one with `prefix`. The
+  values stay one domain (the field is unique among the type's objects), and
+  an object answers to its own prefix only: `shape:7` names nothing when 7 is
+  a layer. Reads, change sets, receipts and the premises the guard matches
+  name it the same way, and a layer that stops being one is named `shape:7`
+  after. A prefix of its own (not empty, not the type's), a valid prefix, and
+  no `parent` beside it are required; `model/describe` gives it in `toolId`.
+
   An id is unique among the document's live objects: its domain is its
   prefix and, with `parent`, its holder. Types that share a prefix (and a
   parent type) share one sequence of values, which the kit keeps unique;

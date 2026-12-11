@@ -140,6 +140,24 @@ A kit on the KDM ships `model/schema.json`:
   `Schema::is_bookkeeping` (`FieldDef::bookkeeping` in `@kition/sdk/kdm`)
   answers it. It is schema metadata: no stored representation and no
   schema version changes.
+- **M4e** *(1.2)* A `map` that owns nothing MAY take `"perWriter": true`: every
+  key is one writer's own entry, which only that writer writes, such as the
+  register of the ids each session's range has issued (`keys.<slot>`, the next
+  id the slot mints):
+
+  ```json
+  "keys": { "kind": "map", "perWriter": true, "entries": { "*": { "kind": "integer" } } }
+  ```
+
+  No two writers write one entry, so no update is lost there: Kition's agent
+  guard never counts a change of an entry (`keys.192089`) as a change of the
+  object's content, and a step that names no object and states no premise may
+  write it. The same holds, without a declaration, for an object's tool-id field
+  (`toolId.field`) filled in where it held none (`key`: null -> 1655177217): the
+  object's own identity, issued once. Change sets still tell both. Any other
+  map, an owning one, or a field of another kind with `perWriter` makes the
+  schema refused; `model/describe` gives it on the field. It is schema
+  metadata: no stored representation and no schema version changes.
 - **M5** `schemaVersion` MUST increase when the schema changes. Replicas
   preserve fields they do not know. A document records the `kdm` version and,
   in `meta.schemaVersion`, its minimum schema version (M20): the version it

@@ -98,6 +98,12 @@ export interface FieldDef {
    * (M4d, as the Rust `FieldDef::bookkeeping`). Only fields that hold a value take it.
    */
   bookkeeping?: boolean
+  /**
+   * A `map` whose every key is one writer's own entry, written only by that writer (the ids a
+   * session's range has issued): Kition's agent guard never counts an entry's change as content
+   * (M4e, as the Rust `FieldDef::per_writer`). Only a map that owns nothing takes it.
+   */
+  perWriter?: boolean
 }
 
 /** How a mark grows when text is inserted at one of its ends. */
@@ -261,6 +267,11 @@ export interface ToolIdDef {
   prefix: string
   /** The type whose object holds an object of this type in a `list`, `tree`, or `ref` field. */
   parent?: string
+  /**
+   * A prefix chosen by a word the object holds (`{ member: "data.kind", prefixes: { layer: "layer:" } }`):
+   * the word's prefix, else `prefix`. As the Rust `PrefixBy`.
+   */
+  prefixBy?: { member: string; prefixes: Record<string, string> }
 }
 
 /** The longest tool-id prefix a schema declares. */
@@ -350,7 +361,7 @@ const WHOLE_VALUE_KEYS = ['valueKind', 'const', 'format', 'minLength', 'maxLengt
 /** One field definition as written, checked for shape only. */
 function readField(where: string, raw: unknown, known: Known = isSharedTypeName, units: Known = isUnit): FieldDef {
   if (!isRecord(raw)) throw errors.schema(`${where}: a field definition is an object`)
-  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries', 'prefixes', 'entriesType', 'description', 'unit', 'bookkeeping', ...WHOLE_VALUE_KEYS])
+  onlyKeys(where, raw, ['kind', 'of', 'values', 'optional', 'marks', 'readOnly', 'owns', 'cascade', 'position', 'display', 'sample', 'minimum', 'maximum', 'multipleOf', 'label', 'members', 'type', 'entries', 'prefixes', 'entriesType', 'description', 'unit', 'bookkeeping', 'perWriter', ...WHOLE_VALUE_KEYS])
   if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) throw errors.schema(`${where}: unknown kind \`${String(raw.kind)}\``)
   const field: FieldDef = { kind: raw.kind as FieldKind }
   if (raw.label !== undefined && raw.label !== null) {
@@ -472,6 +483,10 @@ function readField(where: string, raw: unknown, known: Known = isSharedTypeName,
   if (raw.bookkeeping !== undefined) {
     if (typeof raw.bookkeeping !== 'boolean') throw errors.schema(`${where}: \`bookkeeping\` is a boolean`)
     if (raw.bookkeeping) field.bookkeeping = true
+  }
+  if (raw.perWriter !== undefined) {
+    if (typeof raw.perWriter !== 'boolean') throw errors.schema(`${where}: \`perWriter\` is a boolean`)
+    if (raw.perWriter) field.perWriter = true
   }
   return field
 }
@@ -817,11 +832,20 @@ function readSchema(raw: unknown): Schema {
     if (def.toolId !== undefined && def.toolId !== null) {
       const tool = def.toolId
       if (!isRecord(tool)) throw errors.schema(`type \`${ty}\`: \`toolId\` is { field, prefix?, parent? }`)
-      onlyKeys(`type \`${ty}\` toolId`, tool, ['field', 'prefix', 'parent'])
+      onlyKeys(`type \`${ty}\` toolId`, tool, ['field', 'prefix', 'parent', 'prefixBy'])
       if (typeof tool.field !== 'string') throw errors.schema(`type \`${ty}\`: \`toolId.field\` is a field name`)
       if (tool.prefix !== undefined && typeof tool.prefix !== 'string') throw errors.schema(`type \`${ty}\`: \`toolId.prefix\` is a string`)
       if (tool.parent !== undefined && tool.parent !== null && typeof tool.parent !== 'string') throw errors.schema(`type \`${ty}\`: \`toolId.parent\` is a type name`)
-      out.toolId = { field: tool.field, prefix: typeof tool.prefix === 'string' ? tool.prefix : '', ...(typeof tool.parent === 'string' ? { parent: tool.parent } : {}) }
+      let prefixBy: ToolIdDef['prefixBy']
+      if (tool.prefixBy !== undefined && tool.prefixBy !== null) {
+        const by = tool.prefixBy
+        if (!isRecord(by) || typeof by.member !== 'string' || !isRecord(by.prefixes) || !Object.values(by.prefixes).every((prefix) => typeof prefix === 'string')) {
+          throw errors.schema(`type \`${ty}\`: \`toolId.prefixBy\` is { member, prefixes: { <word>: <prefix> } }`)
+        }
+        onlyKeys(`type \`${ty}\` toolId.prefixBy`, by, ['member', 'prefixes'])
+        prefixBy = { member: by.member, prefixes: by.prefixes as Record<string, string> }
+      }
+      out.toolId = { field: tool.field, prefix: typeof tool.prefix === 'string' ? tool.prefix : '', ...(typeof tool.parent === 'string' ? { parent: tool.parent } : {}), ...(prefixBy ? { prefixBy } : {}) }
     }
     if (def.pathName !== undefined && def.pathName !== null) {
       const path = def.pathName
@@ -891,6 +915,7 @@ function checkSchema(schema: Schema): void {
       if (field.bookkeeping && (field.kind === 'list' || field.kind === 'tree' || field.owns)) {
         throw errors.schema(`\`${ty}.${name}\`: only fields that hold a value take \`bookkeeping\` (not list or tree fields, nor a ref or map declared \`owns\`)`)
       }
+      if (field.perWriter && (field.kind !== 'map' || field.owns)) throw errors.schema(`\`${ty}.${name}\`: only a map that owns nothing takes \`perWriter\``)
       if (field.values?.length && field.kind !== 'enum' && field.kind !== 'json') throw errors.schema(`\`${ty}.${name}\`: only enum fields take \`values\` (and json fields, for a word value)`)
       if (field.kind === 'json') {
         const kind = impliedKind({ ...fieldValueDescription(field), ...(field.type !== undefined ? { type: field.type } : {}) })
@@ -928,6 +953,21 @@ function checkToolId(schema: Schema, ty: string, tool: ToolIdDef): void {
   if (!field.readOnly) throw bad(`names \`${tool.field}\`, which is not \`readOnly\`: only the kit writes an object's tool id`)
   const reason = badPrefix(tool.prefix)
   if (reason !== null) throw bad(`prefix \`${tool.prefix}\`: ${reason}`)
+  if (tool.prefixBy !== undefined) {
+    const member = tool.prefixBy.member
+    const root = member.split('.')[0]
+    const def = Object.hasOwn(fields, root) ? fields[root] : undefined
+    const fits = def !== undefined && (member.includes('.') ? def.kind === 'json' : def.kind === 'enum' || def.kind === 'string')
+    if (!fits) throw bad(`\`prefixBy.member\` \`${member}\` names no enum or string field of the type, nor a member of one of its json fields`)
+    const chosen = Object.entries(tool.prefixBy.prefixes)
+    if (chosen.length === 0) throw bad('`prefixBy.prefixes` names no word')
+    for (const [word, prefix] of chosen) {
+      if (prefix === '' || prefix === tool.prefix) throw bad(`\`prefixBy\` gives \`${word}\` the prefix \`${prefix}\`: a prefix of its own, not the type's`)
+      const why = badPrefix(prefix)
+      if (why !== null) throw bad(`prefix \`${prefix}\`: ${why}`)
+    }
+    if (tool.parent !== undefined) throw bad('takes `prefixBy` or `parent`, not both')
+  }
   const parent = tool.parent
   if (parent === undefined) return
   if (!Object.hasOwn(schema.types, parent)) throw bad(`names undeclared parent type \`${parent}\``)

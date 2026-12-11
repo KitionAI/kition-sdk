@@ -3309,6 +3309,55 @@ async fn a_premise_by_a_bare_id_of_a_prefixed_type_is_the_kits_fault_and_a_typed
     f.shutdown().await;
 }
 
+/// A make that names no object and states no premise (kition-scene's `mesh.add`) issues ids:
+/// it writes its own writer's entry of the root's register of issued ids and fills in the key of
+/// an item that had none. Where the schema declares the register `perWriter`, neither is a change
+/// of content, so the write runs with `basis`, alone and as the first of two steps; undeclared,
+/// the register's entry is content and the write is refused as the kit's fault, naming the root
+/// and never the item whose key was issued. A make that also writes an existing item's content is
+/// still refused, naming that item.
+#[tokio::test]
+async fn a_make_that_issues_ids_in_a_declared_per_writer_register_states_no_premise_and_runs() {
+    let file = json!({"items":[
+        {"key":"A","name":"First","data":{},"extra":0},
+        {"key":"unkeyed1","name":"Loose","data":{},"extra":0}
+    ],"other":[]})
+    .to_string();
+    let make = |touch: bool| json!({"command":"matrix.make","params":{"touch":touch}});
+    for (name, mode) in [("gissueddeclared", "declared"), ("gissuedundeclared", "undeclared")] {
+        let env = format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_ISSUED={mode}");
+        let Some(f) = Fixture::new(name, &env, &file) else { return };
+        let basis = f.revision(ME).await;
+        let before = f.read();
+        let answer = f.call(ME, "run", json!({ "basis": basis, "steps": [make(false)] })).await;
+        if mode == "declared" {
+            let ran = answer.unwrap_or_else(|refused| panic!("a declared register holds no content: {refused}"));
+            assert_ne!(f.read(), before, "the make ran");
+            assert!(f.read().contains("issued:unkeyed1"), "the loose item's key was issued");
+            let basis = ran["revision"].as_str().unwrap_or_default().to_owned();
+            let two = json!({ "basis": basis, "steps": [make(false), {"command":"matrix.write","params":{"item":"A","value":"Mine"}}] });
+            f.call(ME, "run", two).await.unwrap_or_else(|refused| panic!("the first of two steps: {refused}"));
+            let basis = f.revision(ME).await;
+            let before = f.read();
+            let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [make(true)] })).await;
+            assert_eq!(refused["error"]["code"], "failed", "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(message.contains("the kit states no premise for step 0 (`matrix.make`)") && message.contains("`A`"), "{message}");
+            assert!(!message.contains("matrix-root"), "the register is no content: {message}");
+            assert_eq!(f.read(), before, "nothing ran");
+        } else {
+            let refused = answer.expect_err("an undeclared register is content");
+            assert_eq!(refused["error"]["code"], "failed", "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(message.starts_with("Internal error, a fault of the kit, not of the call:"), "{message}");
+            assert!(message.contains("(`matrix-root`)"), "{message}");
+            assert!(!message.contains("unkeyed1"), "an issued key is the item's identity, no content: {message}");
+            assert_eq!(f.read(), before, "nothing ran");
+        }
+        f.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn conflict_a_slide_inserted_before_my_part_relocates_it_and_says_where_it_is_now() {
     let Some(f) = Fixture::deck("gdins") else { return };

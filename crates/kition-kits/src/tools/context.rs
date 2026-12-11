@@ -779,13 +779,29 @@ pub(crate) fn acts_by_id(commands: &[CommandView]) -> HashMap<String, Acts> {
 
 /// The id forms of a kit's types (`model.describe`'s `types`, `toolId.prefix`): `Layer` →
 /// `layer:`. A type without a prefix has none.
-fn prefixes_of(described: &Value) -> BTreeMap<String, String> {
+fn prefixes_of(described: &Value) -> BTreeMap<String, Vec<String>> {
     described["types"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter_map(|(ty, def)| Some((ty.clone(), def["toolId"]["prefix"].as_str().filter(|prefix| !prefix.is_empty())?.to_owned())))
+        .filter_map(|(ty, def)| {
+            let prefixes = described_prefixes(&def["toolId"]);
+            (!prefixes.is_empty()).then(|| (ty.clone(), prefixes))
+        })
         .collect()
+}
+
+/// Every prefix a described type's `toolId` names its objects with: `prefix`, then those of its
+/// `prefixBy` (`shape:`, `layer:`), each once.
+pub(crate) fn described_prefixes(tool: &Value) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    let chosen = tool["prefixBy"]["prefixes"].as_object().into_iter().flatten().filter_map(|(_, prefix)| prefix.as_str());
+    for prefix in tool["prefix"].as_str().into_iter().chain(chosen) {
+        if !prefix.is_empty() && !all.iter().any(|known| known == prefix) {
+            all.push(prefix.to_owned());
+        }
+    }
+    all
 }
 
 /// The id forms of the prefixes `prefixes`, each once, in backticks: `` `layer:…` or `shape:…` ``.
@@ -813,7 +829,7 @@ pub(crate) fn with_id_forms(mut acts: HashMap<String, Acts>, described: Option<&
         let names: Vec<String> = declared.properties.keys().cloned().collect();
         for name in names {
             let Some(types) = declared.types_of(&name) else { continue };
-            if let Some(form) = form_words(types.iter().filter_map(|ty| prefixes.get(ty).cloned())) {
+            if let Some(form) = form_words(types.iter().filter_map(|ty| prefixes.get(ty).cloned()).flatten()) {
                 declared.id_forms.insert(name, form);
             }
         }
@@ -824,7 +840,7 @@ pub(crate) fn with_id_forms(mut acts: HashMap<String, Acts>, described: Option<&
 /// The id forms of every type of the kit whose tool ids carry a prefix, for the run tool's
 /// description of `on`: `` `layer:…` or `shape:…` ``.
 pub(crate) fn all_id_forms(described: Option<&Value>) -> Option<String> {
-    form_words(prefixes_of(described?).into_values())
+    form_words(prefixes_of(described?).into_values().flatten())
 }
 
 /// [`plan`] for `kit`: its part nouns, and for a kit whose `on` names ranges (`agent.on:

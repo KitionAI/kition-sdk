@@ -293,13 +293,13 @@ impl ToolIds {
         let by_type = source.objects_by_type();
         let of_type = |ty: &str| by_type.get(ty).cloned().unwrap_or_default();
         // Each numbered object's own part (`<prefix><value>`), its type and value.
-        let mut parts: HashMap<ObjectId, (&String, &ToolIdDef, String)> = HashMap::new();
+        let mut parts: HashMap<ObjectId, (&String, &ToolIdDef, String, String)> = HashMap::new();
         for (ty, tool) in &declared {
             for id in of_type(ty) {
-                let value =
-                    if tool.own_id() { Value::String(own_part(id.as_str(), &tool.prefix).to_owned()) } else { source.register(&id, &tool.field) };
+                let value = if tool.own_id() { Value::String(own_part(id.as_str(), tool).to_owned()) } else { source.register(&id, &tool.field) };
                 if let Some(value) = value_text(&value) {
-                    parts.insert(id, (*ty, *tool, value));
+                    let prefix = tool.prefix_of(|field| source.register(&id, field)).to_owned();
+                    parts.insert(id, (*ty, *tool, value, prefix));
                 }
             }
         }
@@ -330,7 +330,7 @@ impl ToolIds {
         }
         let mut named: BTreeMap<String, Vec<Named>> = BTreeMap::new();
         for (id, text) in full.iter().filter_map(|(id, text)| Some((id, text.clone()?))) {
-            if let Some((ty, _, value)) = parts.get(id) {
+            if let Some((ty, _, value, _)) = parts.get(id) {
                 named.entry(text).or_default().push(Named { id: id.clone(), ty: (*ty).clone(), value: value.clone() });
             }
         }
@@ -596,9 +596,10 @@ impl ToolIds {
                 if tool.parent.is_some() {
                     return None;
                 }
-                let value = if tool.own_id() { Value::String(own_part(id.as_str(), &tool.prefix).to_owned()) } else { register(id, &tool.field) };
+                let value = if tool.own_id() { Value::String(own_part(id.as_str(), tool).to_owned()) } else { register(id, &tool.field) };
                 if let Some(value) = value_text(&value) {
-                    named.entry(format!("{}{value}", tool.prefix)).or_default().push(Named { id: id.clone(), ty: ty.clone(), value });
+                    let prefix = tool.prefix_of(|field| register(id, field));
+                    named.entry(format!("{prefix}{value}")).or_default().push(Named { id: id.clone(), ty: ty.clone(), value });
                     continue;
                 }
             }
@@ -729,7 +730,7 @@ fn key_name(own: &HashMap<ObjectId, String>, owners: &HashMap<ObjectId, Vec<Hold
 /// its type names a parent. `depth` stops a holder cycle the schema check cannot see.
 fn rendered(
     id: &ObjectId,
-    parts: &HashMap<ObjectId, (&String, &ToolIdDef, String)>,
+    parts: &HashMap<ObjectId, (&String, &ToolIdDef, String, String)>,
     holders: &HashMap<ObjectId, Vec<ObjectId>>,
     full: &mut HashMap<ObjectId, Option<String>>,
     depth: usize,
@@ -737,8 +738,8 @@ fn rendered(
     if let Some(known) = full.get(id) {
         return known.clone();
     }
-    let text = parts.get(id).and_then(|(_, tool, value)| {
-        let own = format!("{}{value}", tool.prefix);
+    let text = parts.get(id).and_then(|(_, tool, value, prefix)| {
+        let own = format!("{prefix}{value}");
         if tool.parent.is_none() {
             return Some(own);
         }
@@ -755,6 +756,6 @@ fn rendered(
 
 /// An object's own part of a `$id` tool id: its object id, or, in a state keyed by tool ids
 /// already (the object model's reads), that key without the prefix, so it is never prefixed twice.
-fn own_part<'a>(id: &'a str, prefix: &str) -> &'a str {
-    if prefix.is_empty() { id } else { id.strip_prefix(prefix).unwrap_or(id) }
+fn own_part<'a>(id: &'a str, tool: &ToolIdDef) -> &'a str {
+    tool.prefixes().into_iter().find_map(|prefix| id.strip_prefix(prefix)).unwrap_or(id)
 }

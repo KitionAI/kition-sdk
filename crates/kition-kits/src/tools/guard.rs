@@ -1258,6 +1258,27 @@ impl Described {
         false
     }
 
+    /// Whether `path` is one entry of a map of `ty` declared `perWriter` (`keys.192089`): one
+    /// writer's own entry, which no other writer writes, so a change there loses no update.
+    fn writers_own_entry(&self, ty: &str, path: &str) -> bool {
+        path.split_once('.')
+            .is_some_and(|(field, key)| !key.is_empty() && self.field(ty, field).is_some_and(|def| def["kind"] == "map" && def["perWriter"] == true))
+    }
+
+    /// Whether `field` of the changed object `item` (of `ty`) is the type's tool-id field filled
+    /// in where it held none (`key`: null -> 1655177217): the object's own identity, issued once
+    /// by the kit, never a value another writer set. `item` tells it by its `edits`.
+    fn issued_identity(&self, ty: &str, field: &str, item: &Value) -> bool {
+        let Some(tool) = self.0.as_ref().and_then(|described| described["types"][ty]["toolId"]["field"].as_str()) else { return false };
+        tool == field
+            && item["edits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|edit| edit["field"] == field)
+                .is_some_and(|edit| edit["before"].is_null() && !edit["after"].is_null())
+    }
+
     /// Whether a step that names no object, acting on its part (of `ty`), holds the part's field
     /// `path`: a stored field of its own, not a position field, not a list, tree or owning map of
     /// objects (their objects are held on their own), and not a derived value (`~hiddenCount`),
@@ -3194,7 +3215,7 @@ async fn check_kit_premises(
         .and_then(|model| model["types"].as_object())
         .into_iter()
         .flatten()
-        .filter_map(|(_, def)| def["toolId"]["prefix"].as_str().filter(|prefix| !prefix.is_empty()).map(str::to_owned))
+        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
         .collect();
     if prefixes.is_empty() {
         return Ok(());
@@ -3277,8 +3298,9 @@ fn unheld_changes(described: &Described, before: &Value, after: &Value) -> Vec<S
             }
             if list == "changed" {
                 let ty = item["type"].as_str().unwrap_or_default();
-                let content =
-                    item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| !described.holds_objects(ty, field));
+                let content = item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
+                    !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item)
+                });
                 if !content {
                     continue;
                 }

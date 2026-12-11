@@ -346,7 +346,7 @@ pub struct Headless<D> {
     /// The tool-id prefix of each of the kit's types (`toolId.prefix`), read from the object
     /// model's schema the first time a document has one: what a refusal of a parameter that
     /// names objects says of its id form ([`kition_kit::schema::with_id_forms`]).
-    id_prefixes: Option<std::collections::BTreeMap<String, String>>,
+    id_prefixes: Option<kition_kit::schema::IdPrefixes>,
     _doc: PhantomData<fn() -> D>,
 }
 
@@ -551,7 +551,7 @@ struct CommandGate {
     editor_only: Vec<(String, String)>,
     opened: Vec<String>,
     /// The kit's tool-id prefixes by type: a refused parameter that names objects says its id form.
-    id_prefixes: std::collections::BTreeMap<String, String>,
+    id_prefixes: kition_kit::schema::IdPrefixes,
 }
 
 impl CommandGate {
@@ -568,7 +568,7 @@ impl CommandGate {
 
     /// The gate, its refusals of a parameter that names objects stating the id form of their types
     /// (`prefixes`, the kit's `toolId.prefix` by type).
-    fn with_id_prefixes(mut self, prefixes: Option<&std::collections::BTreeMap<String, String>>) -> Self {
+    fn with_id_prefixes(mut self, prefixes: Option<&kition_kit::schema::IdPrefixes>) -> Self {
         if let Some(prefixes) = prefixes {
             self.id_prefixes = prefixes.clone();
         }
