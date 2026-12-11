@@ -2,11 +2,12 @@ format: 1
 id: sdk.agent.closed-reads/defaults
 feature: sdk.agent.closed-reads
 intent: >-
-  `file.inspect`, `file.properties`, `file.render` and `file.export` are closed to agents in every
+  `file.inspect`, `file.render` and `file.export` are closed to agents in every
   kit without a declaration: not listed, and a run step naming one is refused saying the tool that
   does it (`<prefix>_inspect`, with `preview: true`, `<prefix>_export`). A kit's own
   `agent.editorOnly` entry words the refusal instead, `false` opens one for its agents, and `false`
-  on any other command is a manifest error.
+  on any other command is a manifest error. `file.properties` stays open: it also writes a
+  document's title and metadata.
 layer: gate
 source:
   kind: synthetic

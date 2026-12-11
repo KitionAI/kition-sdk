@@ -143,14 +143,14 @@ pub struct KitExport {
 }
 
 /// The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit:
-/// the reads the tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`), and the
+/// the reads the tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
+/// `file.properties`, which also writes a document's title and metadata), and the
 /// author and time of a comment, which the kit writes for its caller (an agent's comment is
 /// written as its caller, when it is written). They are in every kit's [`KitAgent::editor_only`],
 /// worded by [`closed_by_default`] unless the kit words one itself; a kit whose agents need one
 /// declares it `false` in `agent.editorOnly`. Kition's tools still run the commands for the agent.
 pub const AGENT_CLOSED: &[&str] = &[
     "file.inspect",
-    "file.properties",
     "file.render",
     "file.export",
     "comment.add#author",

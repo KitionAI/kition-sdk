@@ -633,7 +633,6 @@
           "propertyNames": { "pattern": "^[a-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*(#[A-Za-z][A-Za-z0-9_]*)?$" },
           "properties": {
             "file.inspect": { "$ref": "#/$defs/agentClosedByDefault" },
-            "file.properties": { "$ref": "#/$defs/agentClosedByDefault" },
             "file.render": { "$ref": "#/$defs/agentClosedByDefault" },
             "file.export": { "$ref": "#/$defs/agentClosedByDefault" },
             "comment.add#author": { "$ref": "#/$defs/agentClosedByDefault" },
@@ -643,7 +642,7 @@
             "comment.edit#author": { "$ref": "#/$defs/agentClosedByDefault" }
           },
           "additionalProperties": { "type": "string", "minLength": 1 },
-          "description": "Kition platform (K21): the commands that are a person's (the editor's), each with what an agent uses instead, for example `{\"shape.insert\": \"drawing.insert {kind: \\\"shape\\\", frame}\"}`. `<prefix>_commands` never lists them to an agent, and a `<prefix>_run` step or `<prefix>_batch` command operation that names one is refused (`unknown-command`) with that text, in a headless session and in the open editor alike. The kit and Kition's own tools still run them (`file.inspect`, a render or export command). A key `<command>#<parameter>` keeps one parameter of a command for a person: it is not listed to an agent, and a step that gives it is refused with that text. `file.inspect`, `file.properties`, `file.render` and `file.export` (the reads the tools do: `<prefix>_inspect`, with `preview: true`, `<prefix>_export`), and `author` and `created` of `comment.add` and `comment.reply` and `author` of `comment.edit` (a comment is written as its caller, when it is written) are closed to agents in every kit without an entry; an entry words the refusal instead, and `false` opens the command or parameter for the kit's agents."
+          "description": "Kition platform (K21): the commands that are a person's (the editor's), each with what an agent uses instead, for example `{\"shape.insert\": \"drawing.insert {kind: \\\"shape\\\", frame}\"}`. `<prefix>_commands` never lists them to an agent, and a `<prefix>_run` step or `<prefix>_batch` command operation that names one is refused (`unknown-command`) with that text, in a headless session and in the open editor alike. The kit and Kition's own tools still run them (`file.inspect`, a render or export command). A key `<command>#<parameter>` keeps one parameter of a command for a person: it is not listed to an agent, and a step that gives it is refused with that text. `file.inspect`, `file.render` and `file.export` (the reads the tools do: `<prefix>_inspect`, with `preview: true`, `<prefix>_export`; `file.properties`, which also writes the metadata, stays open), and `author` and `created` of `comment.add` and `comment.reply` and `author` of `comment.edit` (a comment is written as its caller, when it is written) are closed to agents in every kit without an entry; an entry words the refusal instead, and `false` opens the command or parameter for the kit's agents."
         },
         "values": {
           "type": "object",

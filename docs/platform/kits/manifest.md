@@ -295,18 +295,17 @@ Requirements:
   \"shape\", frame}"}`); a key `<command>#<parameter>` keeps one parameter for
   a person. Kition's tools never list them to an agent and refuse a step that
   names one with that text; the kit and the tools themselves still run them.
-  Four reads the tools already do are closed to agents in every kit without a
-  declaration: `file.inspect` and `file.properties` (use `<prefix>_inspect`),
-  `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
-  (`<prefix>_export`, for a kit with `agent.export`). So are a comment's author
+  Three reads the tools already do are closed to agents in every kit without a
+  declaration: `file.inspect` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
+  (`<prefix>_export`, for a kit with `agent.export`). `file.properties` is not
+  among them: it also writes a document's title and metadata. So are a comment's author
   and time: `comment.add#author`, `comment.add#created`, `comment.reply#author`,
   `comment.reply#created` and `comment.edit#author`. The kit writes an agent's
   comment as its caller (the agent's origin) at the kit's clock, as it does a
   person's comment written without them, so a kit needs no change for it. A
   kit's own entry for one of these words its refusal instead; `false`
-  (`{"file.properties": false}`) opens one for the kit's agents, for a kit whose
-  agents need it (a command that also writes the document's metadata), and is
-  refused for any other command or parameter.
+  (`{"file.render": false}`) opens one for the kit's agents, for a kit whose
+  agents need it, and is refused for any other command or parameter.
 
   `agent.batch: true` offers `<prefix>_batch` beside `<prefix>_query` to an
   agent (with `agent.objectModel`), and only then do the host's instructions

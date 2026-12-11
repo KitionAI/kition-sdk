@@ -175,13 +175,14 @@ resources. Tell the model to call `<prefix>_check` after editing and to fix what
 `agent.editorOnly`, each with what an agent uses instead (a key `<command>#<parameter>` keeps
 one parameter): `<prefix>_commands` does not list them, and a `<prefix>_run` step or a
 `<prefix>_batch` command operation that names one is refused (`unknown-command`, or
-`invalid-params` for a parameter) with that text before anything runs. Four reads the tools
-already do are closed to agents in every kit without a declaration: `file.inspect` and
-`file.properties` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview:
-true`) and `file.export` (`<prefix>_export`). The tools still run them for the agent. An agent's
+`invalid-params` for a parameter) with that text before anything runs. Three reads the tools
+already do are closed to agents in every kit without a declaration: `file.inspect` (use
+`<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
+(`<prefix>_export`). The tools still run them for the agent. `file.properties` stays open: it also
+writes a document's title and metadata. An agent's
 comment is written as its caller, when it is written: `author` and `created` of `comment.add` and
 `comment.reply`, and `author` of `comment.edit`, are closed to agents in every kit too. A kit's own
-entry for one of these words the refusal; `false` (`"file.properties": false`) opens it for the
+entry for one of these words the refusal; `false` (`"file.render": false`) opens it for the
 kit's agents ([manifest K21](../platform/kits/manifest.md)).
 
 ### Instructions and kit resources
