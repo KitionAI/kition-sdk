@@ -861,7 +861,7 @@ pub(crate) fn plan_for(
 /// For a kit that takes no run context (`agent.on: "none"`): a step's `on` or `at.time`, and a
 /// run's `target` or a step's `at.part` when the kit declares no parts, refused in one sentence
 /// that names the command's own parameter.
-fn refuse_run_context(
+pub(crate) fn refuse_run_context(
     kit: &crate::manager::KitDefinition,
     steps: &[Value],
     target: Option<&Value>,

@@ -798,6 +798,9 @@ fn value_node(node: &Value, at: &str, property: bool) -> Result<(), String> {
             "maximum",
             "multipleOf",
             "unit",
+            // The shared type the value is (`kdm.CommentAnchor`, `kdm.Tick`), as the SDK's own
+            // shared commands publish it.
+            "x-khp-type",
         ]
         .contains(&key.as_str())
             || (property && key == "required")
@@ -806,6 +809,9 @@ fn value_node(node: &Value, at: &str, property: bool) -> Result<(), String> {
         if !allowed {
             return Err(format!("{at}: unknown keyword {key}"));
         }
+    }
+    if object.get("x-khp-type").is_some_and(|ty| !ty.as_str().is_some_and(|name| name.starts_with("kdm.") || name.starts_with("office."))) {
+        return Err(format!("{at}: x-khp-type names a shared type, such as \"kdm.CommentAnchor\""));
     }
     if property && object.get("required").is_some_and(|required| required != &Value::Bool(true)) {
         return Err(format!("{at}: required must be true when present"));
@@ -2008,6 +2014,17 @@ mod tests {
         assert_eq!(editor_only_text(entries.iter().copied(), "file.render"), Some("file.properties {title}"));
         let opened_family = [("file.*", None)];
         assert_eq!(editor_only_text(opened_family.iter().copied(), "file.render"), None, "a family is closed by a text only");
+    }
+
+    /// The shared comment commands' parameters, as `comments::commands` publishes them with a
+    /// kit's anchor marked `x-khp-type`, are a valid `ParameterSchemaSpec` (kition-board's
+    /// `agent_commands_have_parameter_schemas` refused the keyword).
+    #[test]
+    fn a_shared_type_marked_on_a_parameter_validates() {
+        let anchor = json!({ "anchor": { "type": "object", "additionalProperties": false, "x-khp-type": "kdm.CommentAnchor", "properties": { "page": { "type": "string" } } }, "time": { "type": "integer", "x-khp-type": "kdm.Tick" } });
+        assert_eq!(validate(&anchor), Ok(()));
+        assert!(validate(&json!({ "a": { "type": "string", "x-khp-type": 3 } })).is_err());
+        assert!(validate(&json!({ "a": { "type": "string", "x-khp-type": "Shape" } })).is_err());
     }
 
     #[test]

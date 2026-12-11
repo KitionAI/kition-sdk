@@ -1923,6 +1923,20 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             ),
         )));
     }
+    // A kit that takes no run context refuses a run's `target` (and a step's `on`, `at`) in its
+    // own words, naming the command's parameter, whatever shape the target has: before the
+    // shape is checked.
+    if action == Action::Run
+        && kit.takes_no_run_context()
+        && let Err(error) = context::refuse_run_context(
+            kit,
+            input["steps"].as_array().map(Vec::as_slice).unwrap_or_default(),
+            input.get("target"),
+            &Default::default(),
+        )
+    {
+        return Some(Err(error));
+    }
     if matches!(action, Action::Inspect | Action::Run)
         && let Err(error) = check_target_part(input, kit.agent.parts)
     {
@@ -6013,6 +6027,26 @@ mod tests {
     /// A kit that takes no run context (`agent.on: "none"`) is offered no `on`, `at` or run
     /// `target`, and a call that gives one is refused in one sentence naming the command's own
     /// parameter; with parts declared, `at.part` and `target` stay and `at.time` goes.
+    /// A kit that takes no run context refuses a run's `target` in its own words whatever shape
+    /// the target has (a string, another kit's part): before the target's shape is checked.
+    #[tokio::test]
+    async fn a_no_context_kit_refuses_any_target_in_its_own_words() {
+        let manifest = json!({ "id": "kit.nonetgt", "name": "Kition None", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": ["nonetgt"] }], "agent": { "prefix": "nonetgt", "on": "none" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        crate::definitions::register([&kit]);
+        let kits = KitManager::new(Some(std::env::temp_dir()), vec![(kit, None)]);
+        for target in [json!("page:1"), json!({ "slide": 2 }), json!({ "sheet": "Data" })] {
+            let input = json!({ "path": "a.nonetgt", "target": target, "steps": [{ "command": "shape.set", "params": {} }] });
+            let refused =
+                call(&kits, "nonetgt_run", &input).await.unwrap_or_else(|| panic!("a tool")).err().unwrap_or_else(|| panic!("refused: {target}"));
+            assert!(
+                refused.message.contains("`target` is not taken: the kit has no parts and takes no run context"),
+                "{target}: {}",
+                refused.message
+            );
+        }
+    }
+
     #[test]
     fn a_kit_that_takes_no_run_context_refuses_on_at_and_target() {
         let manifest = |agent: Value| {

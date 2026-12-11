@@ -701,6 +701,7 @@ fn notes_kit() -> KitInfo {
         capabilities: Vec::new(),
         editor_only: Vec::new(),
         opened: Vec::new(),
+        agent_label: false,
     }
 }
 
@@ -999,8 +1000,9 @@ fn an_agents_named_change_is_the_agents() {
     let root = workspace("agent-label");
     let file = root.join("ideas.notes");
     std::fs::write(&file, b"").unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_session_model(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_session_model(KitInfo { agent_label: true, ..notes_kit() });
     assert!(kit.takes_agent_label(), "kit.initialize lists command.agentLabel");
+    assert!(!Headless::<notes::NotesDocument>::with_session_model(notes_kit()).takes_agent_label(), "only a kit whose manifest lists it");
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "ideas.notes");
     let add = json!({ "documentId": info.id, "origin": { "kind": "person", "principal": "person:local" }, "ops": [

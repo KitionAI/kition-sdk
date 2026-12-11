@@ -111,6 +111,10 @@ pub struct KitInfo {
     /// ([`kition_kit::schema::AGENT_CLOSED`]) that the manifest opens for its agents (`false` in
     /// `agent.editorOnly`).
     pub opened: Vec<String>,
+    /// The manifest lists the feature `command.agentLabel` (`headless.features`): the kit takes
+    /// the agent's own name with its commands and `kit.initialize` says so. Opt-in, so a manifest
+    /// that lists exactly what `kit.initialize` answers stays true.
+    pub agent_label: bool,
 }
 
 impl KitInfo {
@@ -173,6 +177,9 @@ impl KitInfo {
                 .as_object()
                 .map(|commands| commands.iter().filter_map(|(id, instead)| Some((id.clone(), instead.as_str()?.to_owned()))).collect())
                 .unwrap_or_default(),
+            agent_label: manifest["headless"]["features"]
+                .as_array()
+                .is_some_and(|features| features.iter().any(|feature| feature == kition_kit_server::protocol::AGENT_LABEL_FEATURE)),
             opened: manifest["agent"]["editorOnly"]
                 .as_object()
                 .map(|commands| commands.iter().filter(|(_, instead)| **instead == Value::Bool(false)).map(|(id, _)| id.clone()).collect())
@@ -1387,7 +1394,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     }
 
     fn takes_agent_label(&self) -> bool {
-        true
+        self.kit.agent_label
     }
 
     /// The whole document at the request's `scale` (KHP A39), brought down to fit `maxSize`, by
@@ -1598,7 +1605,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     let answer = (hooks.batch)(
                         &mut plan.doc,
                         &mut plan.exchange,
-                        &json!({"ops":ops,"origin":params.get("origin").cloned().unwrap_or_else(|| json!({"kind":"agent","principal":HOST_PERSON}))}),
+                        &json!({"ops":ops,"origin":{"kind":"agent","principal":HOST_PERSON}}),
                         false,
                     )
                     .map_err(|error| model_error(&error).at_step(error.index.unwrap_or(0)))?;
