@@ -53,6 +53,14 @@ impl Trace {
 /// Picks a task's next tool call from what it has seen; none when it is done.
 pub trait Solver {
     fn next(&mut self, observation: &Observation, steps: &[TraceStep]) -> Option<(String, Value)>;
+
+    /// Whether the solver is the environment itself replaying a task's ground truth (the
+    /// [`Oracle`]), whose `<prefix>_batch` runs on the environment's path
+    /// ([`crate::Environment::step_as_environment`]) whether or not the kit offers it to agents.
+    /// An agent's solver is not.
+    fn is_environment(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -142,6 +150,10 @@ impl Oracle {
 }
 
 impl Solver for Oracle {
+    fn is_environment(&self) -> bool {
+        true
+    }
+
     fn next(&mut self, observation: &Observation, steps: &[TraceStep]) -> Option<(String, Value)> {
         let tool = |action: &str| observation.tools.iter().find(|name| name.ends_with(&format!("_{action}"))).cloned();
         let path = json!(observation.path);
@@ -163,7 +175,10 @@ impl Solver for Oracle {
                     if crate::replay::are_steps(&self.solution) {
                         return Some((tool("run")?, json!({ "path": path, "steps": self.solution, "changes": "all" })));
                     }
-                    return Some((tool("batch")?, json!({ "path": path, "ops": self.solution, "changes": "all" })));
+                    // The operations run through the kit's `<prefix>_batch` on the environment's
+                    // path, offered to agents or not (`is_environment`).
+                    let batch = tool("batch").or_else(|| tool("inspect")?.strip_suffix("_inspect").map(|prefix| format!("{prefix}_batch")))?;
+                    return Some((batch, json!({ "path": path, "ops": self.solution, "changes": "all" })));
                 }
                 Stage::Check => {
                     self.stage = Stage::Done;
@@ -182,7 +197,11 @@ pub async fn trace(kit: &EnvKit, workspace: &Path, task: &Task, solver: &mut dyn
         let observation = env.reset(task).await?;
         let mut steps: Vec<TraceStep> = Vec::new();
         while let Some((tool, arguments)) = solver.next(&observation, &steps) {
-            let step = env.step(&tool, arguments.clone()).await?;
+            let step = if solver.is_environment() {
+                env.step_as_environment(&tool, arguments.clone()).await?
+            } else {
+                env.step(&tool, arguments.clone()).await?
+            };
             steps.push(TraceStep { tool, arguments: step.arguments, result: without_images(&step.result) });
             if step.done {
                 break;

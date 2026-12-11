@@ -159,7 +159,7 @@ Each kit whose executable is set adds its tools (prefix = the kit, such as `note
 | `<prefix>_inspect` | the document as JSON, with a rendered preview with `preview: true`; `target` is the part to list and, for a kit with a render command (`agent.render`), the view drawn (`{ time }`, `{ range, frames }`, `{ sequence }`, …), and `preview` in the answer says what the picture shows |
 | `<prefix>_commands` | search the kit's commands by keywords |
 | `<prefix>_run` | run command steps in order, then save (`{ path, target?, steps: [{ command, params?, on?, at?, as? }] }`: `on` the ids a step acts on, `at` `{ part?, time? }` where, `as` a name a later step of the run writes as `"$name"` for the object this step creates; the kit's selection and current part are put back after the call; `preview: true` with `view` draws the after-picture at that view through the kit's render command) |
-| `<prefix>_query`, `<prefix>_batch` | read and edit objects through the object model |
+| `<prefix>_query`, `<prefix>_batch` | read and edit objects through the object model (`_batch` only for a kit that declares `agent.batch`; an agent's call of it is refused otherwise, `unsupported`) |
 | `<prefix>_draft_ready`, `<prefix>_draft_reopen` | drafts a person reviews |
 | `<prefix>_check` | what the kit finds wrong with the file: `{ diagnostics: [{ code, severity, target, message, fix? }] }` |
 | `<prefix>_create` | a new file at `path` (`size` optional; not offered by a kit whose new documents have no size, `agent.createSize: false`) |

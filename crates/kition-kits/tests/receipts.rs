@@ -76,7 +76,15 @@ impl Fixture {
     /// tool answers it (`{ error, …output }`), with the summary.
     async fn call(&self, action: &str, mut input: Value) -> (Result<Value, Value>, String) {
         input["path"] = json!(self.path());
-        match tools::call(&self.kits, &format!("{}_{action}", self.name), &input).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let tool = format!("{}_{action}", self.name);
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, &tool, &input).await
+        };
+        match answer {
             Some(Ok(output)) => (Ok(output.output), output.summary),
             Some(Err(error)) => (Err(error.structured()), error.message),
             None => panic!("{action} is not a kit tool"),
@@ -406,11 +414,13 @@ async fn unavailable_for_a_write_in_an_open_editor() {
         ("rclive_run", json!({ "path": "a.rclive", "steps": [append("!")] })),
         ("rclive_batch", json!({ "path": "a.rclive", "ops": [{ "op": "set", "target": "root", "field": "text", "value": "x" }] })),
     ] {
-        let answer = tools::call(&kits, tool, &input)
-            .await
-            .unwrap_or_else(|| panic!("{tool}"))
-            .unwrap_or_else(|error| panic!("{tool}: {}", error.message))
-            .output;
+        // `rclive_batch`: on the environment's path (the kit offers agents no batch; owner decision P1).
+        let answer = if tool.ends_with("_batch") {
+            tools::call_as_environment(&kits, tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&kits, tool, &input).await
+        };
+        let answer = answer.unwrap_or_else(|| panic!("{tool}")).unwrap_or_else(|error| panic!("{tool}: {}", error.message)).output;
         assert_eq!(answer["live"], true, "{answer}");
         assert!(answer["changes"].is_null(), "{tool}: {answer}");
         assert!(answer["changesUnavailable"].as_str().is_some_and(|why| why.contains("open in its")), "{tool}: {answer}");

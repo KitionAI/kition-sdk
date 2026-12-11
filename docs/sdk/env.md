@@ -457,10 +457,13 @@ includes "nothing else changed", and **emits** traces of solved tasks. Everythin
 deterministic and offline: no model is called.
 
 What a kit needs: a headless executable and a `kit.json` that declares `agent.objectModel`, so
-that the server serves `<prefix>_query` and `<prefix>_batch` (the generator, and a setup of
-operations, call `<prefix>_batch` themselves; it is offered to agents only with `agent.batch`) (see [agent.md](agent.md) and the
-[object model](../platform/sets/object-model.md)), and the ids its tasks and receipts name
-objects by surviving saving and reopening the file: tool ids (`toolId` in the schema,
+that the server serves `<prefix>_query` and `<prefix>_batch` (see [agent.md](agent.md) and the
+[object model](../platform/sets/object-model.md)). The environment is not an agent: the
+generator, a setup of operations and the oracle's operations run `<prefix>_batch` on the
+environment's own path (`kition_kits::tools::call_as_environment`), whether or not the kit offers
+it to agents (`agent.batch`, which every Kition kit leaves off); an agent's call of an unoffered
+`<prefix>_batch`, and an agent's step that names it in an episode, are refused. The kit also needs
+the ids its tasks and receipts name objects by to survive saving and reopening the file: tool ids (`toolId` in the schema,
 KitObjectModel OM9) count, so a kit that mints new object ids for its other objects on every
 read (a text body, a paragraph, a layout) qualifies; a kit that declares no tool ids needs stable
 object ids. Objects of a kit that declares tool ids and that have none (a shape on a slide
@@ -611,8 +614,9 @@ kit-env trace --tasks tasks.jsonl --workspace corpus/ --kits-dir kits [--find] >
 A solver picks each next tool call from the observation and the steps so far; the built-in
 oracle replays the ground truth the way an agent works: `<prefix>_inspect` with a preview, the
 task's solution in one call (its receipt says what it changed), `<prefix>_check`. A solution of
-operations goes through `<prefix>_batch`, one of run steps through `<prefix>_run` (a kit offers
-`<prefix>_batch` to agents only with `agent.batch`). With `--find` it first reads the object
+operations goes through `<prefix>_batch` on the environment's path (the oracle is the
+environment replaying its own ground truth, `Solver::is_environment`, so it does so for a kit that
+offers agents no `<prefix>_batch` too), one of run steps through `<prefix>_run`. With `--find` it first reads the object
 model, `<prefix>_query` with `describe: "types"` and then the objects each read names, until every
 object its solution names (an operation's targets; a run step's `on`) has been answered by a read,
 so the trace shows how the targets were found rather than only naming them.

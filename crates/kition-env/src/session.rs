@@ -41,16 +41,23 @@ impl Session {
         std::fs::read(self.dir.path().join(path)).map_err(|err| error(format!("`{path}`: {err}")))
     }
 
-    /// The kit's tool `<prefix>_<action>` on `path`: its output, or its failure as the tool
-    /// answers it (`{ error, … }`).
+    /// The kit's tool `<prefix>_<action>` on `path`, called by the environment itself (a task's
+    /// setup, generating tasks), which runs `<prefix>_batch` whether or not the kit offers it to
+    /// agents: its output, or its failure as the tool answers it (`{ error, … }`).
     pub(crate) async fn call(&self, action: &str, path: &str, mut input: Value) -> Result<Value, Value> {
         input["path"] = json!(path);
-        self.call_tool(&self.kit.tool(action), &input).await.map(|(output, _)| output)
+        self.call_tool(&self.kit.tool(action), &input, true).await.map(|(output, _)| output)
     }
 
-    /// Any tool of the server by name, with its previews.
-    pub(crate) async fn call_tool(&self, tool: &str, input: &Value) -> Result<(Value, Vec<tools::Preview>), Value> {
-        match tools::call(&self.kits, tool, input).await {
+    /// Any tool of the server by name, with its previews: as an agent calls it, or, with
+    /// `environment`, as the environment does (`tools::call_as_environment`).
+    pub(crate) async fn call_tool(&self, tool: &str, input: &Value, environment: bool) -> Result<(Value, Vec<tools::Preview>), Value> {
+        let answer = if environment {
+            tools::call_as_environment(&self.kits, tool, input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, tool, input).await
+        };
+        match answer {
             Some(Ok(output)) => Ok((output.output, output.previews)),
             Some(Err(failure)) => Err(failure.structured()),
             None => Err(json!({ "error": { "code": "not-found", "message": format!("`{tool}` is not a kit tool") } })),

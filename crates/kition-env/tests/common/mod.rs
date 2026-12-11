@@ -15,10 +15,15 @@ use serde_json::json;
 pub const DECK: &str = "1:1=Q3 revenue#red|2=Body#blue|3=Footer\n2:4=Agenda|5=Same|6=Same#green\n3:";
 
 pub fn definition(name: &str) -> &'static KitDefinition {
+    definition_offering(name, true)
+}
+
+/// The kit `name`, offering agents `<name>_batch` (`agent.batch`) or not.
+pub fn definition_offering(name: &str, batch: bool) -> &'static KitDefinition {
     let manifest = json!({
         "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
         "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
-        "agent": { "prefix": name, "tools": "document", "objectModel": true, "batch": true },
+        "agent": { "prefix": name, "tools": "document", "objectModel": true, "batch": batch },
         "headless": { "executable": format!("kition-{name}-mock"), "protocol": "kition-kit/1" }
     });
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
@@ -68,6 +73,10 @@ impl Fixture {
 
     /// The mock kit `name`, started with `env`, on a workspace holding `files`.
     pub fn with_env(name: &str, env: &str, files: &[(&str, &str)]) -> Option<Self> {
+        Self::of(definition(name), name, env, files)
+    }
+
+    fn of(definition: &'static KitDefinition, name: &str, env: &str, files: &[(&str, &str)]) -> Option<Self> {
         let Some(mock) = mock_binary() else {
             eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
             return None;
@@ -81,13 +90,19 @@ impl Fixture {
             }
             std::fs::write(path, text).unwrap_or_else(|err| panic!("{err}"));
         }
-        let kit = EnvKit::new(definition(name), Some(launcher_with(bin.path(), &mock, name, env)));
+        let kit = EnvKit::new(definition, Some(launcher_with(bin.path(), &mock, name, env)));
         Some(Self { kit, name: name.to_owned(), workspace, bin })
     }
 
     /// The deck kit `name` on a workspace holding [`DECK`] as `deck.<name>`.
     pub fn deck(name: &str) -> Option<Self> {
         Self::new(name, &[(&format!("deck.{name}"), DECK)])
+    }
+
+    /// [`Fixture::deck`] for a kit that offers agents no `<name>_batch` (`agent.batch` off, as
+    /// every Kition kit leaves it).
+    pub fn deck_without_batch(name: &str) -> Option<Self> {
+        Self::of(definition_offering(name, false), name, "KITION_KIT_MOCK_PARTS=deck", &[(&format!("deck.{name}"), DECK)])
     }
 
     pub fn file(&self) -> String {

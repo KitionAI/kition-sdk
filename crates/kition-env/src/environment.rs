@@ -149,10 +149,22 @@ impl Environment {
     /// steps, where one that a step before it in the same call creates is that step's `"$<name>"`.
     /// A tool that fails answers its failure as the result; a tool that is not the kit's is an
     /// error.
-    pub async fn step(&mut self, tool: &str, mut arguments: Value) -> Result<Step, EnvError> {
+    pub async fn step(&mut self, tool: &str, arguments: Value) -> Result<Step, EnvError> {
+        self.step_as(tool, arguments, false).await
+    }
+
+    /// [`Environment::step`] for the environment itself replaying a task's ground truth (the
+    /// [`crate::Oracle`]): it also runs the kit's `<prefix>_batch` when the kit does not offer it
+    /// to agents, which an agent's step cannot.
+    pub async fn step_as_environment(&mut self, tool: &str, arguments: Value) -> Result<Step, EnvError> {
+        self.step_as(tool, arguments, true).await
+    }
+
+    async fn step_as(&mut self, tool: &str, mut arguments: Value, environment: bool) -> Result<Step, EnvError> {
         let max_steps = self.max_steps;
+        let batch = self.kit.tool("batch");
         let episode = self.episode.as_mut().ok_or_else(|| error("no episode: reset first"))?;
-        if !episode.observation.tools.iter().any(|name| name == tool) {
+        if !episode.observation.tools.iter().any(|name| name == tool) && !(environment && tool == batch) {
             return Err(error(format!("`{tool}` is not one of the episode's tools ({})", episode.observation.tools.join(", "))));
         }
         if !arguments.is_object() {
@@ -166,7 +178,7 @@ impl Environment {
         } else {
             episode.ids.batch_arguments(&arguments, &episode.task.bindings)
         };
-        let result = match episode.session.call_tool(tool, &arguments).await {
+        let result = match episode.session.call_tool(tool, &arguments, environment).await {
             Ok((mut output, previews)) => {
                 episode.ids.learn(&episode.task.bindings, &output);
                 if !previews.is_empty() {

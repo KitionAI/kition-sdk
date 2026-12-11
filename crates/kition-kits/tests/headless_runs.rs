@@ -83,7 +83,14 @@ impl Fixture {
 
     /// A tool's answer, or its error as the tool answers it (`{ error, …output }`).
     async fn call(&self, tool: &str, input: Value) -> Result<Value, Value> {
-        match tools::call(&self.kits, tool, &input).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let answer = if tool.ends_with("_batch") {
+            tools::call_as_environment(&self.kits, tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, tool, &input).await
+        };
+        match answer {
             Some(Ok(output)) => Ok(output.output),
             Some(Err(error)) => Err(error.structured()),
             None => panic!("{tool} is not a kit tool"),

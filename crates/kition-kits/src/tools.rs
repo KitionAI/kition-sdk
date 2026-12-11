@@ -1734,13 +1734,25 @@ pub(crate) fn suffix() -> String {
 /// Runs the kit tool `name` with `input` and the harness's `options` as the agent `agent` (its
 /// connection's principal, the author of its writes in the document's journal).
 pub async fn call_as(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+    call_routed(kits, name, input, options, agent, false).await
+}
+
+/// Runs the kit tool `name` as [`call_as`] does, for the environment (kition-env), which is not an
+/// agent: it generates tasks and replays their object-model operations through `<prefix>_batch`
+/// whether or not the kit offers that tool to agents (`agent.batch`). An agent's call of
+/// `<prefix>_batch` that the kit does not offer is refused; nothing an agent sends reaches this.
+pub async fn call_as_environment(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+    call_routed(kits, name, input, options, agent, true).await
+}
+
+async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     if name == media::TOOL {
         return Some(media::workspace(kits, input).await);
     }
-    kits.in_document(kits.document_key(input), call_as_inner(kits, name, input, options, agent)).await
+    kits.in_document(kits.document_key(input), call_as_inner(kits, name, input, options, agent, environment)).await
 }
 
-async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
     if let Err(refused) = refuse_editor_only(kit, action, input) {
         return Some(Err(refused));
@@ -1772,6 +1784,20 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         && let Err(refused) = refuse_system(action, input, draft)
     {
         return Some(Err(refused));
+    }
+    // A tool the kit does not offer is refused, whoever names it: an agent writes through
+    // `<prefix>_run`. Only the environment replays object-model operations (`call_as_environment`).
+    if action == Action::Batch && !kit.agent.batch && !environment {
+        return Some(Err(KitToolError::new(
+            ErrorCode::Unsupported,
+            format!(
+                "{} does not offer `{}` (its kit.json does not declare `agent.batch`): write through {} steps, commands such as those {} finds. Nothing was run.",
+                kit.name,
+                tool_name(kit, Action::Batch),
+                tool_name(kit, Action::Run),
+                tool_name(kit, Action::Commands)
+            ),
+        )));
     }
     if matches!(action, Action::Inspect | Action::Run)
         && let Err(error) = check_target_part(input, kit.agent.parts)

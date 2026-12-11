@@ -45,11 +45,15 @@ impl Fixture {
 
     async fn call(&self, action: &str, mut input: Value) -> Value {
         input["path"] = json!(self.path);
-        tools::call(&self.kits, &format!("{}_{action}", self.name), &input)
-            .await
-            .unwrap_or_else(|| panic!("no {action} tool"))
-            .unwrap_or_else(|error| panic!("{}", error.message))
-            .output
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let tool = format!("{}_{action}", self.name);
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, &tool, &input).await
+        };
+        answer.unwrap_or_else(|| panic!("no {action} tool")).unwrap_or_else(|error| panic!("{}", error.message)).output
     }
 
     async fn compare(&self) -> Value {

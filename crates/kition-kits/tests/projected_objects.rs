@@ -50,7 +50,15 @@ impl Fixture {
 
     async fn call(&self, principal: &str, action: &str, mut input: Value) -> Result<Value, Value> {
         input["path"] = json!("a.projected");
-        match tools::call_as(&self.kits, &format!("projected_{action}"), &input, Default::default(), principal).await.unwrap() {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let tool = format!("projected_{action}");
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, Default::default(), principal).await
+        } else {
+            tools::call_as(&self.kits, &tool, &input, Default::default(), principal).await
+        };
+        match answer.unwrap() {
             Ok(out) => Ok(out.output),
             Err(error) => Err(error.structured()),
         }
