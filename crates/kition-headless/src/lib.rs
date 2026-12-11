@@ -828,7 +828,8 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     }
 
     /// `model.carried`: what the changes of the objects `ids` carry with them
-    /// ([`kition_kit::KitDocument::carried`]), read now; nothing changes.
+    /// ([`kition_kit::KitDocument::carried`]) and which of them are no longer shown on their own
+    /// (`gone`, [`kition_kit::KitDocument::gone`]), read now; nothing changes.
     fn model_carried(&self, params: &Value) -> Result<Value, RpcError> {
         let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
         let index = self.position(id)?;
@@ -836,7 +837,13 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let changes = params.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let objects = open.doc.carried(&ids, &changes).map_err(RpcError::invalid_params)?;
-        Ok(json!({ "objects": objects }))
+        let mut answer = json!({ "objects": objects });
+        // The objects the changes left in the model but no longer shown on their own.
+        let gone = open.doc.gone(&ids, &changes).map_err(RpcError::invalid_params)?;
+        if !gone.is_empty() {
+            answer["gone"] = json!(gone);
+        }
+        Ok(answer)
     }
 
     fn position(&self, id: &str) -> Result<usize, RpcError> {

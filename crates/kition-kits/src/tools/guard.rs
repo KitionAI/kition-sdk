@@ -845,6 +845,12 @@ fn nth_free(taken: &BTreeSet<usize>, rank: usize) -> usize {
     }
 }
 
+/// Whether one of `others` changed `id` so that it is no longer shown on its own: its kit marked
+/// the change `gone` (`model.carried`), as for a paragraph merged into another, whose record stays.
+fn made_gone(others: &[&Entry], id: &str) -> bool {
+    others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, "changed", id)).is_some_and(|item| item["gone"] == true))
+}
+
 /// Every list an entry's change set changed, with what it did there.
 fn list_edits(changes: &Value) -> HashMap<Place, ListEdit> {
     let mut edits: HashMap<Place, ListEdit> = HashMap::new();
@@ -4028,7 +4034,9 @@ async fn conflicts_at(
             continue;
         }
         let in_list = |list: &str| others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, list, id)).is_some());
-        if in_list("deleted") {
+        // Changed so that it is no longer shown on its own (its kit says `gone`: a paragraph merged
+        // into another keeps its record): for a write that holds it by id, deleted.
+        if in_list("deleted") || made_gone(&others, id) {
             add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "deleted", None)));
             continue;
         }
@@ -5070,6 +5078,26 @@ pub(crate) fn is_nothing(changes: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A held id another writer's change left unshown on its own (`gone`, a merged paragraph whose
+    /// record stays) is gone for the guard, as a deleted one is; a plain change of it or the same
+    /// mark on another object is not.
+    #[test]
+    fn a_change_its_kit_marks_gone_makes_a_held_id_gone() {
+        let entry = |author: &str, changed: Value| Entry {
+            seq: 1,
+            author: author.into(),
+            changes: Some(json!({ "created": [], "changed": [changed], "moved": [], "deleted": [] })),
+        };
+        let merged = entry("colleague", json!({ "id": "para:2", "fields": ["text"], "gone": true }));
+        let edited = entry("colleague", json!({ "id": "para:2", "fields": ["text"] }));
+        let unknown = Entry { seq: 2, author: "colleague".into(), changes: None };
+        assert!(made_gone(&[&merged], "para:2"));
+        assert!(made_gone(&[&unknown, &edited, &merged], "para:2"));
+        assert!(!made_gone(&[&edited], "para:2"));
+        assert!(!made_gone(&[&merged], "para:1"));
+        assert!(!made_gone(&[], "para:2"));
+    }
 
     macro_rules! unknown_message {
         ($name:ident, $cause:ident, $prefix:literal) => {

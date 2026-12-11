@@ -63,9 +63,15 @@ pub fn read<D: KitDocument>(document: &D, method: &str, params: &Value) -> Resul
         }
         "identity" => Ok(json!({"unproven":document.unproven_identities(params["objects"].as_array().ok_or("objects required")?)?})),
         "inputs" => Ok(json!({"inputs":document.external_inputs()?})),
-        "carried" => Ok(
-            json!({"objects":document.carried(params["ids"].as_array().ok_or("ids required")?, params["changes"].as_array().ok_or("changes required")?)?}),
-        ),
+        "carried" => {
+            let (ids, changes) = (params["ids"].as_array().ok_or("ids required")?, params["changes"].as_array().ok_or("changes required")?);
+            let mut answer = json!({"objects":document.carried(ids, changes)?});
+            let gone = document.gone(ids, changes)?;
+            if !gone.is_empty() {
+                answer["gone"] = json!(gone);
+            }
+            Ok(answer)
+        }
         "derived" => {
             let ids = params["ids"].as_array().cloned().unwrap_or_default();
             let names: Vec<String> = serde_json::from_value(params.get("names").cloned().unwrap_or(json!([]))).map_err(|error| error.to_string())?;

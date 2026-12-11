@@ -224,7 +224,9 @@ At least 4 objects whose every change is the same shifts and that are in no such
 through a list, or in none the change set names: 200 nodes of a scene moved by one offset) are one
 entry by their ids, `{ ids: [...], edits: [{ field: "location.2", by: 1 }] }`. An object's change
 may say what it carries with it that is no stored change, `carries: { count, what }` (a parent's
-move: `{ count: 200, what: "world location" }`), as its kit answers it (`model.carried`).
+move: `{ count: 200, what: "world location" }`), as its kit answers it (`model.carried`), and
+`gone: true` when its kit says the change left it in the object model but no longer shown on its
+own (a paragraph merged into the one before it keeps its record).
 Inside one object, at least 4 edits of one leaf of the items of a held list shifted by one amount
 (200 keyframes moved half a second: `keys.0.time`, `keys.1.time`, …) are one edit `{ field:
 "keys.*.time", named?, count, shift: { by } }`, and `fields` names that pattern. The indexes a
@@ -284,7 +286,8 @@ declared target is; free text that names no object is nothing, and a part of a s
 counts (a text that is exactly an object's id does). It is refused as a whole with `error.code` `conflict` (`retryable`), `others`, `conflicts` and the
 `revision` to pass next, when others since `basis`:
 
-- deleted a target, or a part named by its id (`deleted`);
+- deleted a target, or a part named by its id, or changed a target so that it is no longer shown
+  on its own (its change marked `gone`: a paragraph merged into another) (`deleted`);
 - moved a target or an object holding it, created, deleted or moved objects before it in its list
   so that its index changed, or changed which part a part number (`{"slide": 3}`) names
   (`relocated`). Indexes are followed through every entry since `basis`, the agent's own included.

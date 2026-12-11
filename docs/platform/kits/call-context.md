@@ -1009,6 +1009,14 @@ The host asks once per change set and attaches each answer as
 Carried descriptions summarize an edit; declare the corresponding dependencies
 through `under`, `covered` and derived facts when a command reads them.
 
+Implement `KitDocument::gone(ids, changes)` when an edit leaves an object in the
+object model but no longer shown on its own: Doc keeps a paragraph merged into
+the one before it as a record, so that text typed into it concurrently stays with
+it. The same `model.carried` request answers those ids in `gone`; the host marks
+their changes `gone: true` and refuses a write holding one by id as `deleted`,
+as for an object the change deleted. Kits using the default compile and behave
+unchanged.
+
 ## Ids in receipts and `others`
 
 A tool id on an `integer` field without prefix or parent (a clip `9`) is a number in receipts,

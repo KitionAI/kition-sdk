@@ -918,6 +918,17 @@ pub trait KitDocument: Sized {
     fn carried(&self, _ids: &[Value], _changes: &[Value]) -> Result<Vec<Carried>, String> {
         Ok(Vec::new())
     }
+
+    /// Of the objects `ids` a change set names as changed (asked with [`KitDocument::carried`],
+    /// once per change set, read with the document as it is after the change), the ones the change
+    /// left in the object model but no longer shown on their own: a paragraph merged into the one
+    /// before it, whose record stays so that text typed into it concurrently stays with it. The
+    /// object's change is then marked `gone`, and the guard refuses a write that holds it by id as
+    /// `deleted`, as for an object the change deleted. Answer them by the ids given. The default
+    /// answers none.
+    fn gone(&self, _ids: &[Value], _changes: &[Value]) -> Result<Vec<Value>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// Parses command parameters from JavaScript: an empty string is `{}`.
