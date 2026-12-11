@@ -506,6 +506,7 @@ fn full_spec() -> ChartSpec {
             title: Some("Y".into()),
             ..Default::default()
         },
+        secondary_axis: AxisSpec { max: Some(10.0), number_format: Some("0%".into()), ..Default::default() },
         text: crate::chart::ChartTextSpec {
             font_size: Some(12.0),
             color: Some(model::Color::theme(SchemeSlot::Text1)),

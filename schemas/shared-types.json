@@ -1266,7 +1266,7 @@
       "description": "A chart as `drawing.describe` gives it and `drawing.insert` (`chart`) and `drawing.chart` take it; stored as `office.Chart`.",
       "members": {
         "axes": {
-          "description": "The category (or X) axis, id 1, and the value axis, id 2.",
+          "description": "The category (or X) axis, id 1, the value axis, id 2, and with a `secondary` series the secondary value axis on the right, id 4 (there in the same call that makes a series secondary).",
           "items": {
             "type": "office.Chart.Described.Axis"
           },
@@ -1274,7 +1274,7 @@
         },
         "categories": {
           "default": [],
-          "description": "The categories, in order.",
+          "description": "The categories, in order; a scatter chart's are its X values, numbers written as texts (`\"2.5\"`), one per value, shared by its series, on its horizontal value axis.",
           "items": {
             "kind": "string"
           }
@@ -1337,7 +1337,7 @@
           "kind": "boolean"
         },
         "id": {
-          "description": "1 the category (or a scatter chart's X) axis, 2 the value axis",
+          "description": "1 the category (or a scatter chart's X) axis, 2 the value axis, 4 the secondary value axis (with a `secondary` series)",
           "kind": "integer",
           "maximum": 4294967295,
           "minimum": 0
@@ -1502,7 +1502,7 @@
         },
         "secondary": {
           "default": false,
-          "description": "On the secondary axes.",
+          "description": "Drawn against the secondary value axis on the right, axis 4 of `axes`, which the chart has as soon as one series is secondary.",
           "kind": "boolean"
         },
         "smooth": {

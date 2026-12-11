@@ -1194,6 +1194,21 @@ impl TryFrom<&ChartSpec> for Chart {
             let y_id = if c.y_axis.id == 0 { 2 } else { c.y_axis.id };
             axes.push(stored_axis(&c.x_axis, x_id, x_kind, x_side, y_id));
             axes.push(stored_axis(&c.y_axis, y_id, y_kind, y_side, x_id));
+            // The secondary series' axes: a hidden category axis and the secondary value axis on
+            // the right, crossing it at its end.
+            if c.has_secondary() {
+                let value_id = if c.secondary_axis.id == 0 { described::SECONDARY_AXIS_ID } else { c.secondary_axis.id };
+                let category_id = (3..).find(|id| ![x_id, y_id, value_id].contains(id)).unwrap_or(3);
+                let hidden = AxisSpec { hidden: true, ..Default::default() };
+                axes.push(stored_axis(&hidden, category_id, AxisKind::Category, AxisPos::Bottom, value_id));
+                axes.push(Axis {
+                    crosses: Some(Crosses::Max),
+                    ..stored_axis(&c.secondary_axis, value_id, AxisKind::Value, AxisPos::Right, category_id)
+                });
+                for (s, described) in series.iter_mut().zip(&c.series) {
+                    s.axes = if described.secondary { vec![category_id, value_id] } else { vec![x_id, y_id] };
+                }
+            }
         }
         Ok(Chart {
             kind: c.kind.clone(),
@@ -1282,6 +1297,16 @@ impl TryFrom<&Chart> for ChartSpec {
             categories = x.iter().map(|v| v.map(number_text).unwrap_or_default()).collect();
         }
         let (x, y) = if described::has_axes(&c.kind) { (c.category_axis(), c.value_axis()) } else { (None, None) };
+        // The secondary value axis: the one the secondary series are drawn against, else another
+        // value axis than the main two.
+        let secondary = c.series.iter().find(|s| s.secondary).filter(|_| described::has_axes(&c.kind)).and_then(|s| {
+            let main = [x.map(|a| a.id), y.map(|a| a.id)];
+            s.axes
+                .iter()
+                .filter_map(|id| c.axes.iter().find(|a| a.id == *id))
+                .find(|a| a.kind == AxisKind::Value && !main.contains(&Some(a.id)))
+                .or_else(|| c.axes.iter().find(|a| a.kind == AxisKind::Value && !main.contains(&Some(a.id)) && a.position == AxisPos::Right))
+        });
         Ok(ChartSpec {
             kind: c.kind.clone(),
             grouping: c.grouping,
@@ -1296,6 +1321,7 @@ impl TryFrom<&Chart> for ChartSpec {
             },
             x_axis: x.map(|a| described_axis(a, 1)).unwrap_or_default(),
             y_axis: y.map(|a| described_axis(a, 2)).unwrap_or_default(),
+            secondary_axis: secondary.map(|a| described_axis(a, described::SECONDARY_AXIS_ID)).unwrap_or_default(),
             text: described::ChartTextSpec {
                 font_size: c.text.props.font_size,
                 color: described_color(&c.text.props.fill)?,

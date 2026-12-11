@@ -387,6 +387,11 @@ pub struct ChartSpec {
     pub x_axis: AxisSpec,
     /// The value axis.
     pub y_axis: AxisSpec,
+    /// The secondary value axis (on the right; id [`SECONDARY_AXIS_ID`] in a chart made by a
+    /// command): the axis of the series that are `secondary`, there as soon as one series is
+    /// ([`ChartSpec::has_secondary`]) and described as the third of `axes`; its members are ignored
+    /// while no series is secondary.
+    pub secondary_axis: AxisSpec,
     /// The chart's text (its axis labels, legend and data labels, the title larger): its size,
     /// colour, font and weight, as the stored chart's `text` holds them; a member left out: the
     /// kit's own for a new chart.
@@ -509,6 +514,13 @@ struct ChartSpecRepr {
     text: ChartTextSpec,
 }
 
+/// The id a chart made by a command gives its secondary value axis (its hidden secondary category
+/// axis is 3): the id `drawing.describe` gives it and `axes` names it by.
+pub const SECONDARY_AXIS_ID: u32 = 4;
+
+/// The kind and side of a chart's secondary value axis: a value axis on the right.
+const SECONDARY_PLACE: (crate::stored::AxisKind, crate::stored::AxisPos) = (crate::stored::AxisKind::Value, crate::stored::AxisPos::Right);
+
 /// The two main axes' kinds and sides for a chart of `kind`: (X, Y).
 fn main_axis_places(kind: &ChartKind) -> ((crate::stored::AxisKind, crate::stored::AxisPos), (crate::stored::AxisKind, crate::stored::AxisPos)) {
     use crate::stored::{AxisKind, AxisPos};
@@ -544,6 +556,21 @@ impl From<ChartSpec> for ChartSpecRepr {
                 });
             }
         }
+        if c.has_secondary() {
+            let axis = &c.secondary_axis;
+            axes.push(AxisRepr {
+                id: if axis.id == 0 { SECONDARY_AXIS_ID } else { axis.id },
+                kind: SECONDARY_PLACE.0,
+                position: SECONDARY_PLACE.1,
+                hidden: axis.hidden,
+                min: axis.min,
+                max: axis.max,
+                major: axis.major,
+                number_format: axis.number_format.clone(),
+                major_gridlines: axis.gridlines.then(|| axis.gridline_stroke.clone().unwrap_or_default()),
+                title: axis.title.clone(),
+            });
+        }
         ChartSpecRepr {
             kind: c.kind,
             grouping: c.grouping,
@@ -568,8 +595,11 @@ impl TryFrom<ChartSpecRepr> for ChartSpec {
         if r.series.iter().any(|s| s.grouping.is_some() && s.kind.is_none()) {
             return Err("a series' `grouping` goes with its own `kind`".into());
         }
-        if r.axes.len() > 2 {
-            return Err("a described chart has its two main axes: the category (or X) axis and the value axis".into());
+        if r.axes.len() > 3 {
+            return Err(
+                "a described chart has its two main axes, the category (or X) axis and the value axis, and with a `secondary` series its secondary value axis"
+                    .into(),
+            );
         }
         if let Some(p) = r.labels.position.as_deref().filter(|p| !LABEL_POSITIONS.contains(p)) {
             return Err(format!("`labels.position` is one of {}, not `{p}`", LABEL_POSITIONS.join(", ")));
@@ -591,7 +621,21 @@ impl TryFrom<ChartSpecRepr> for ChartSpec {
             .iter()
             .position(|a| matches!(a.kind, AxisKind::Category | AxisKind::Date))
             .or_else(|| r.axes.iter().position(|a| matches!(a.position, crate::stored::AxisPos::Bottom | crate::stored::AxisPos::Top)));
-        let y = r.axes.iter().enumerate().position(|(i, a)| Some(i) != x && a.kind == AxisKind::Value);
+        // The value axis; with another one on the right, that is the secondary value axis.
+        let value_at = |skip: &[Option<usize>], right: bool| {
+            r.axes
+                .iter()
+                .enumerate()
+                .position(|(i, a)| !skip.contains(&Some(i)) && a.kind == AxisKind::Value && (a.position == SECONDARY_PLACE.1) == right)
+        };
+        let y = value_at(&[x], false).or_else(|| value_at(&[x], true));
+        let secondary = value_at(&[x, y], true);
+        let has_secondary = has_axes(&r.kind) && r.series.iter().any(|s| s.secondary);
+        if secondary.is_some() && !has_secondary {
+            return Err(format!(
+                "the secondary value axis (on the right, {SECONDARY_AXIS_ID}) goes with a series that is `secondary: true`: no series of this chart is"
+            ));
+        }
         Ok(ChartSpec {
             kind: r.kind,
             grouping: r.grouping,
@@ -602,6 +646,7 @@ impl TryFrom<ChartSpecRepr> for ChartSpec {
             labels: r.labels,
             x_axis: x.map(|i| spec(&r.axes[i], 1)).unwrap_or_default(),
             y_axis: y.map(|i| spec(&r.axes[i], 2)).unwrap_or_default(),
+            secondary_axis: secondary.map(|i| spec(&r.axes[i], SECONDARY_AXIS_ID)).unwrap_or_default(),
             text: r.text.checked()?,
         })
     }
@@ -612,7 +657,12 @@ impl ChartSpec {
     pub fn sample(kind: ChartKind) -> Self {
         ChartSpec {
             title: Some("Chart Title".into()),
-            categories: vec!["Category 1".into(), "Category 2".into(), "Category 3".into()],
+            // A scatter chart's categories are its X values: numbers.
+            categories: if kind == ChartKind::Scatter {
+                vec!["1".into(), "2".into(), "3".into()]
+            } else {
+                vec!["Category 1".into(), "Category 2".into(), "Category 3".into()]
+            },
             series: vec![
                 SeriesSpec { name: "Series 1".into(), values: vec![Some(4.3), Some(2.5), Some(3.5)], ..Default::default() },
                 SeriesSpec { name: "Series 2".into(), values: vec![Some(2.4), Some(4.4), Some(1.8)], ..Default::default() },
@@ -622,6 +672,11 @@ impl ChartSpec {
             kind,
             ..Default::default()
         }
+    }
+
+    /// Whether the chart has a secondary value axis: it has axes and a series is `secondary`.
+    pub fn has_secondary(&self) -> bool {
+        has_axes(&self.kind) && self.series.iter().any(|s| s.secondary)
     }
 
     /// The grouping of the plot of `kind` (the chart's, or a series' own with its `grouping`).
@@ -658,9 +713,9 @@ pub struct AxisChange {
 pub const AXIS_MEMBERS: [&str; 10] = ["id", "kind", "position", "min", "max", "major", "numberFormat", "hidden", "title", "majorGridlines"];
 
 /// A new chart's `axes` as `drawing.describe` wrote them for another chart, made this chart's: an
-/// axis named by its `kind` and `position` takes the id of the main axis of that place (1 the
-/// category, or a scatter chart's X, axis; 2 the value axis), and one without `majorGridlines` has
-/// none, as it read. A described chart inserts as it was described, with no kit's help.
+/// axis named by its `kind` and `position` takes the id of the axis of that place (1 the
+/// category, or a scatter chart's X, axis; 2 the value axis; 4 the secondary value axis, a value
+/// axis on the right), and one without `majorGridlines` has none, as it read. A described chart inserts as it was described, with no kit's help.
 pub fn new_chart_axes(given: &mut Value, kind: &ChartKind) {
     let Some(axes) = given.get_mut("axes").and_then(Value::as_array_mut) else { return };
     let (x, y) = main_axis_places(kind);
@@ -673,12 +728,35 @@ pub fn new_chart_axes(given: &mut Value, kind: &ChartKind) {
         let id = match place {
             (Some(k), Some(p)) if (k, p) == x => Some(1),
             (Some(k), Some(p)) if (k, p) == y => Some(2),
+            (Some(k), Some(p)) if (k, p) == SECONDARY_PLACE => Some(SECONDARY_AXIS_ID),
             _ => None,
         };
         if let Some(id) = id {
             axis.insert("id".into(), Value::from(id));
         }
         axis.entry("majorGridlines").or_insert(Value::Null);
+    }
+}
+
+/// The ids of `c`'s axes in words, for a change that names another: the two main axes, and the
+/// secondary value axis or when it comes.
+fn axis_ids(c: &ChartSpec) -> String {
+    if !has_axes(&c.kind) {
+        return "a pie or doughnut chart has no axes".into();
+    }
+    let id = |axis: &AxisSpec, default: u32| if axis.id == 0 { default } else { axis.id };
+    let main = format!(
+        "its axes are {} (the {} axis) and {} (the value axis)",
+        id(&c.x_axis, 1),
+        if c.kind == ChartKind::Scatter { "X" } else { "category" },
+        id(&c.y_axis, 2)
+    );
+    if c.has_secondary() {
+        format!("{main}, and {} (the secondary value axis, on the right), as `drawing.describe` gives them", id(&c.secondary_axis, SECONDARY_AXIS_ID))
+    } else {
+        format!(
+            "{main}, as `drawing.describe` gives them; axis {SECONDARY_AXIS_ID}, the secondary value axis on the right, is there once a series is `secondary: true` (in the same call too)"
+        )
     }
 }
 
@@ -734,7 +812,7 @@ impl AxisChange {
             .and_then(|id| u32::try_from(id).ok())
             .ok_or_else(|| {
                 DrawingError::invalid(
-                    "an axis is named by its `id`, as `drawing.describe` gives it: a new chart's are 1, the category axis (a scatter chart's X), and 2, the value axis (or give its `kind` and `position` as described)",
+                    "an axis is named by its `id`, as `drawing.describe` gives it: a new chart's are 1, the category axis (a scatter chart's X), 2, the value axis, and 4, the secondary value axis once a series is `secondary: true` (or give its `kind` and `position` as described)",
                 )
             })?;
         let title = match p.get("title") {
@@ -1267,33 +1345,6 @@ impl ChartChange {
                 })
                 .collect();
         }
-        for a in self.axes.iter().flatten() {
-            let id = |axis: &AxisSpec, default: u32| if axis.id == 0 { default } else { axis.id };
-            let is_x = if !has_axes(&c.kind) {
-                None
-            } else if a.id == id(&c.x_axis, 1) {
-                Some(true)
-            } else if a.id == id(&c.y_axis, 2) {
-                Some(false)
-            } else {
-                None
-            };
-            let is_x =
-                is_x.ok_or_else(|| DrawingError::invalid(format!("the chart has no axis {}: `drawing.describe` gives its axes' ids", a.id)))?;
-            let (x_place, y_place) = main_axis_places(&c.kind);
-            let place = if is_x { x_place } else { y_place };
-            if a.place.0.is_some_and(|kind| kind != place.0) || a.place.1.is_some_and(|position| position != place.1) {
-                let word = |value: Value| value.as_str().map(str::to_owned).unwrap_or_default();
-                return Err(DrawingError::invalid(format!(
-                    "axis {} is the {} axis on the {}, as `drawing.describe` gives it: its `kind` and `position` say another",
-                    a.id,
-                    word(serde_json::to_value(place.0).unwrap_or_default()),
-                    word(serde_json::to_value(place.1).unwrap_or_default())
-                )));
-            }
-            let axis = if is_x { &mut c.x_axis } else { &mut c.y_axis };
-            a.apply(axis)?;
-        }
         if let Some(p) = &self.label_position {
             c.labels.position.clone_from(p);
         }
@@ -1324,6 +1375,56 @@ impl ChartChange {
                     "a series of a combination is a column, bar, line, area or scatter series",
                 ));
             }
+        }
+        // The axes, after the series: a series made `secondary` in this change brings the secondary
+        // value axis, which the same change may format.
+        for a in self.axes.iter().flatten() {
+            let id = |axis: &AxisSpec, default: u32| if axis.id == 0 { default } else { axis.id };
+            #[derive(Clone, Copy, PartialEq)]
+            enum Which {
+                X,
+                Y,
+                Secondary,
+            }
+            let which = if !has_axes(&c.kind) {
+                None
+            } else if a.id == id(&c.x_axis, 1) {
+                Some(Which::X)
+            } else if a.id == id(&c.y_axis, 2) {
+                Some(Which::Y)
+            } else if c.has_secondary() && a.id == id(&c.secondary_axis, SECONDARY_AXIS_ID) {
+                Some(Which::Secondary)
+            } else {
+                None
+            };
+            let Some(which) = which else {
+                return Err(DrawingError::invalid(format!("the chart has no axis {}: {}", a.id, axis_ids(c))));
+            };
+            let (x_place, y_place) = main_axis_places(&c.kind);
+            let place = match which {
+                Which::X => x_place,
+                Which::Y => y_place,
+                Which::Secondary => SECONDARY_PLACE,
+            };
+            if a.place.0.is_some_and(|kind| kind != place.0) || a.place.1.is_some_and(|position| position != place.1) {
+                let word = |value: Value| value.as_str().map(str::to_owned).unwrap_or_default();
+                return Err(DrawingError::invalid(format!(
+                    "axis {} is the {} axis on the {}, as `drawing.describe` gives it: its `kind` and `position` say another",
+                    a.id,
+                    word(serde_json::to_value(place.0).unwrap_or_default()),
+                    word(serde_json::to_value(place.1).unwrap_or_default())
+                )));
+            }
+            let axis = match which {
+                Which::X => &mut c.x_axis,
+                Which::Y => &mut c.y_axis,
+                Which::Secondary => &mut c.secondary_axis,
+            };
+            a.apply(axis)?;
+        }
+        // Without a secondary series the chart has no secondary axis, nor its formatting.
+        if !c.has_secondary() {
+            c.secondary_axis = AxisSpec::default();
         }
         // Every series has one value per category, and a point only where it has a value.
         let n = c.categories.len();
@@ -1446,6 +1547,45 @@ mod tests {
             .apply(&mut c)
             .unwrap();
         assert_eq!((c.series[1].line_width, c.series[1].marker.as_deref()), (Some(3.0), Some("circle")));
+    }
+
+    /// A combination chart's secondary value axis is axis 4 (one way per thing, 2026-12-10): there
+    /// as soon as a series is `secondary: true`, so the change that makes the series secondary
+    /// formats it too; `drawing.describe` gives it as the third of `axes` (a value axis on the
+    /// right), which reads back; a chart without a secondary series has no axis 4, and the
+    /// refusal says when it comes.
+    #[test]
+    fn the_secondary_value_axis_is_axis_4_from_the_call_that_makes_a_series_secondary() {
+        let mut c = ChartSpec::sample(ChartKind::Column);
+        let refused = ChartChange::parse(&json!({ "axes": [{ "id": 4, "max": 1 }] })).unwrap().apply(&mut c.clone()).unwrap_err();
+        for words in ["the chart has no axis 4", "1 (the category axis) and 2 (the value axis)", "once a series is `secondary: true`"] {
+            assert!(refused.message.contains(words), "{}", refused.message);
+        }
+        ChartChange::parse(&json!({
+            "seriesFormat": [{ "index": 1, "kind": "line", "secondary": true }],
+            "axes": [{ "id": 4, "numberFormat": "0%", "min": 0, "max": 0.7 }, { "id": 2, "numberFormat": "#,##0" }]
+        }))
+        .unwrap()
+        .apply(&mut c)
+        .unwrap();
+        assert!(c.has_secondary());
+        assert_eq!((c.secondary_axis.number_format.as_deref(), c.secondary_axis.min, c.secondary_axis.max), (Some("0%"), Some(0.0), Some(0.7)));
+        assert_eq!(c.y_axis.number_format.as_deref(), Some("#,##0"));
+        let described = serde_json::to_value(&c).unwrap();
+        assert_eq!(described["axes"][2], json!({ "id": 4, "kind": "value", "position": "right", "min": 0.0, "max": 0.7, "numberFormat": "0%" }));
+        assert_eq!(serde_json::from_value::<ChartSpec>(described.clone()).unwrap(), c, "the description reads back");
+        // Inserted from its description, a chart has the same axis 4, by its kind and position.
+        let mut given = described.clone();
+        given["axes"][2]["id"] = json!(77);
+        new_chart_axes(&mut given, &ChartKind::Column);
+        assert_eq!(given["axes"][2]["id"], json!(4));
+        // Back on the primary axis, the series takes the secondary axis with it.
+        ChartChange::parse(&json!({ "seriesFormat": [{ "index": 1, "secondary": false }] })).unwrap().apply(&mut c).unwrap();
+        assert!(!c.has_secondary() && c.secondary_axis.is_default());
+        assert_eq!(serde_json::to_value(&c).unwrap()["axes"].as_array().map(Vec::len), Some(2));
+        let stray = json!({ "kind": "column", "categories": ["A"], "series": [{ "name": "a", "values": [1] }],
+            "axes": [{ "id": 1, "kind": "category", "position": "bottom" }, { "id": 2, "kind": "value", "position": "left" }, { "id": 4, "kind": "value", "position": "right" }] });
+        assert!(serde_json::from_value::<ChartSpec>(stray).is_err(), "a secondary axis goes with a secondary series");
     }
 
     /// One way per thing (2026-12-09): stacking is a grouping, the data labels are `labels` and the

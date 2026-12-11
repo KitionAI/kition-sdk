@@ -214,6 +214,16 @@ fn axis_roles(plot: &Element) -> (Option<usize>, Option<usize>) {
     (cat, val)
 }
 
+/// Which of the plot area's elements (by position among its elements) is the secondary value
+/// axis: the value axis of the axes a chart type other than the first is on.
+fn secondary_value_at(plot: &Element) -> Option<usize> {
+    let axes_of = |t: &Element| t.elements().filter(|e| e.local() == "axId").filter_map(|e| e.attr("val").map(str::to_string)).collect::<Vec<_>>();
+    let mut types = plot.elements().filter(|e| TYPES.contains(&e.local()));
+    let primary = axes_of(types.next()?);
+    let secondary = types.map(axes_of).find(|ids| !ids.is_empty() && *ids != primary)?;
+    plot.elements().position(|e| e.local() == "valAx" && e.val("axId").is_some_and(|id| secondary.iter().any(|s| s == id)))
+}
+
 /// An axis's scale and number format, described.
 fn axis_of(a: &Element) -> AxisSpec {
     let num = |p: &str| a.path(p).and_then(|e| e.attr("val")).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
@@ -339,6 +349,9 @@ fn from_space(space: &Element) -> Result<ChartSpec, ChartError> {
     let (cat_ax, val_ax) = (at(cat_at), at(val_at));
     spec.x_axis = cat_ax.map(axis_of).unwrap_or_default();
     spec.y_axis = val_ax.map(axis_of).unwrap_or_default();
+    if spec.has_secondary() {
+        spec.secondary_axis = at(secondary_value_at(plot)).map(axis_of).unwrap_or_default();
+    }
     spec.labels.position = types
         .iter()
         .find_map(|t| t.path("dLbls/dLblPos").or_else(|| t.elements().filter(|e| e.local() == "ser").find_map(|s| s.path("dLbls/dLblPos"))))
@@ -483,6 +496,16 @@ fn num_cache(values: &[Option<f64>]) -> Element {
         }
     }
     c
+}
+
+/// A scatter chart's X values (its categories) as a cache: numbers (`c:numCache`) when every one is
+/// a number, so they stand on the horizontal value axis; else texts.
+fn x_cache(categories: &[String]) -> Element {
+    let numbers: Option<Vec<Option<f64>>> = categories.iter().map(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(Some)).collect();
+    match numbers {
+        Some(numbers) if !numbers.is_empty() => num_cache(&numbers),
+        _ => str_cache(categories),
+    }
 }
 
 /// A cache as a literal (`c:strLit`, `c:numLit`): the same content under another name.
@@ -784,7 +807,7 @@ fn new_ser(i: usize, s: &SeriesSpec, cats: &[String], kind: &ChartKind, kept: Op
         }
     }
     let (cat, vals) = if scatter { ("c:xVal", "c:yVal") } else { ("c:cat", "c:val") };
-    e = e.with_child(Element::new(cat).with_child(literal(str_cache(cats))));
+    e = e.with_child(Element::new(cat).with_child(literal(if scatter { x_cache(cats) } else { str_cache(cats) })));
     e = e.with_child(Element::new(vals).with_child(literal(num_cache(&s.values))));
     if s.smooth && has_markers(kind) && *kind != ChartKind::Radar {
         e = e.with_child(val("c:smooth", "1"));
@@ -873,6 +896,40 @@ fn dlbls(position: Option<&str>, number_format: Option<&str>) -> Element {
     d
 }
 
+/// An axis element `name` (`c:catAx`, `c:valAx`) with id `id`, crossing `cross` (`crosses`, `autoZero`
+/// or `max`), on side `pos`, with `axis`'s scale, visibility, gridlines, title and number format.
+fn axis_element(name: &str, id: &str, cross: &str, crosses: &str, pos: &str, axis: &AxisSpec) -> Element {
+    let mut scaling = Element::new("c:scaling").with_child(val("c:orientation", "minMax"));
+    if let Some(v) = axis.max {
+        scaling = scaling.with_child(val("c:max", &v.to_string()));
+    }
+    if let Some(v) = axis.min {
+        scaling = scaling.with_child(val("c:min", &v.to_string()));
+    }
+    let mut e = Element::new(name).with_child(val("c:axId", id)).with_child(scaling);
+    e = e.with_child(val("c:delete", if axis.hidden { "1" } else { "0" })).with_child(val("c:axPos", pos));
+    if axis.gridlines {
+        e = e.with_child(Element::new("c:majorGridlines"));
+    }
+    if let Some(t) = &axis.title {
+        e = e.with_child(title_el(t));
+    }
+    if let Some(f) = &axis.number_format {
+        e = e.with_child(Element::new("c:numFmt").with_attr("formatCode", f).with_attr("sourceLinked", "0"));
+    }
+    e = e
+        .with_child(val("c:majorTickMark", "out"))
+        .with_child(val("c:minorTickMark", "none"))
+        .with_child(val("c:tickLblPos", "nextTo"))
+        .with_child(val("c:crossAx", cross))
+        .with_child(val("c:crosses", crosses));
+    // Only a value axis has a major unit.
+    if let Some(v) = axis.major.filter(|_| name == "c:valAx") {
+        e = e.with_child(val("c:majorUnit", &v.to_string()));
+    }
+    e
+}
+
 fn axes(kind: &ChartKind, spec: &ChartSpec, ids: &[String]) -> Vec<Element> {
     if kind.is_pie() {
         return Vec::new();
@@ -880,40 +937,9 @@ fn axes(kind: &ChartKind, spec: &ChartSpec, ids: &[String]) -> Vec<Element> {
     let (a, b) = (ids.first().cloned().unwrap_or_else(|| "100000001".into()), ids.get(1).cloned().unwrap_or_else(|| "100000002".into()));
     let horizontal = *kind == ChartKind::Bar;
     let scatter = *kind == ChartKind::Scatter;
-    let base = |name: &str, id: &str, cross: &str, pos: &str, title: &Option<String>, grid: bool, axis: &AxisSpec| {
-        let mut scaling = Element::new("c:scaling").with_child(val("c:orientation", "minMax"));
-        if let Some(v) = axis.max {
-            scaling = scaling.with_child(val("c:max", &v.to_string()));
-        }
-        if let Some(v) = axis.min {
-            scaling = scaling.with_child(val("c:min", &v.to_string()));
-        }
-        let mut e = Element::new(name).with_child(val("c:axId", id)).with_child(scaling);
-        e = e.with_child(val("c:delete", if axis.hidden { "1" } else { "0" })).with_child(val("c:axPos", pos));
-        if grid {
-            e = e.with_child(Element::new("c:majorGridlines"));
-        }
-        if let Some(t) = title {
-            e = e.with_child(title_el(t));
-        }
-        if let Some(f) = &axis.number_format {
-            e = e.with_child(Element::new("c:numFmt").with_attr("formatCode", f).with_attr("sourceLinked", "0"));
-        }
-        e = e
-            .with_child(val("c:majorTickMark", "out"))
-            .with_child(val("c:minorTickMark", "none"))
-            .with_child(val("c:tickLblPos", "nextTo"))
-            .with_child(val("c:crossAx", cross))
-            .with_child(val("c:crosses", "autoZero"));
-        // Only a value axis has a major unit.
-        if let Some(v) = axis.major.filter(|_| name == "c:valAx") {
-            e = e.with_child(val("c:majorUnit", &v.to_string()));
-        }
-        e
-    };
     let cat_name = if scatter { "c:valAx" } else { "c:catAx" };
-    let cat = base(cat_name, &a, &b, if horizontal { "l" } else { "b" }, &spec.x_axis.title, spec.x_axis.gridlines, &spec.x_axis);
-    let value = base("c:valAx", &b, &a, if horizontal { "b" } else { "l" }, &spec.y_axis.title, spec.y_axis.gridlines, &spec.y_axis);
+    let cat = axis_element(cat_name, &a, &b, "autoZero", if horizontal { "l" } else { "b" }, &spec.x_axis);
+    let value = axis_element("c:valAx", &b, &a, "autoZero", if horizontal { "b" } else { "l" }, &spec.y_axis);
     vec![cat, value]
 }
 
@@ -959,29 +985,10 @@ fn groups(spec: &ChartSpec) -> Vec<Group<'_>> {
 
 /// The secondary axes a combination's secondary series are on: a hidden category axis and a
 /// value axis on the right, crossing at the maximum.
-fn secondary_axes(ids: &[String]) -> Vec<Element> {
+fn secondary_axes(ids: &[String], axis: &AxisSpec) -> Vec<Element> {
     let (a, b) = (ids[0].as_str(), ids[1].as_str());
-    let scaling = || Element::new("c:scaling").with_child(val("c:orientation", "minMax"));
-    let cat = Element::new("c:catAx")
-        .with_child(val("c:axId", a))
-        .with_child(scaling())
-        .with_child(val("c:delete", "1"))
-        .with_child(val("c:axPos", "b"))
-        .with_child(val("c:majorTickMark", "out"))
-        .with_child(val("c:minorTickMark", "none"))
-        .with_child(val("c:tickLblPos", "nextTo"))
-        .with_child(val("c:crossAx", b))
-        .with_child(val("c:crosses", "autoZero"));
-    let value = Element::new("c:valAx")
-        .with_child(val("c:axId", b))
-        .with_child(scaling())
-        .with_child(val("c:delete", "0"))
-        .with_child(val("c:axPos", "r"))
-        .with_child(val("c:majorTickMark", "out"))
-        .with_child(val("c:minorTickMark", "none"))
-        .with_child(val("c:tickLblPos", "nextTo"))
-        .with_child(val("c:crossAx", a))
-        .with_child(val("c:crosses", "max"));
+    let cat = axis_element("c:catAx", a, b, "autoZero", "b", &AxisSpec { hidden: true, ..AxisSpec::default() });
+    let value = axis_element("c:valAx", b, a, "max", "r", axis);
     vec![cat, value]
 }
 
@@ -1004,7 +1011,7 @@ pub fn write(spec: &ChartSpec) -> String {
         plot = plot.with_child(ax);
     }
     if !spec.kind.is_pie() && groups.iter().any(|(_, _, sec, _)| *sec) {
-        for ax in secondary_axes(&sec_ids) {
+        for ax in secondary_axes(&sec_ids, &spec.secondary_axis) {
             plot = plot.with_child(ax);
         }
     }
@@ -1112,14 +1119,22 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         }
         let groups = groups(spec);
         let wants_sec = !spec.kind.is_pie() && groups.iter().any(|(_, _, sec, _)| *sec);
-        let sec_ids: Vec<String> = old_sec.clone().unwrap_or_else(|| SECONDARY_IDS.iter().map(|s| s.to_string()).collect());
+        // New secondary axes are numbered after the main ones (3 and 4 after 1 and 2), as a part
+        // this codec writes numbers them.
+        let sec_ids: Vec<String> = old_sec.clone().unwrap_or_else(|| {
+            let last = ax_ids.iter().filter_map(|id| id.parse::<u64>().ok()).max();
+            match last.filter(|last| *last < u64::from(u32::MAX) - 2) {
+                Some(last) if ax_ids.len() >= 2 => vec![(last + 1).to_string(), (last + 2).to_string()],
+                _ => SECONDARY_IDS.iter().map(|s| s.to_string()).collect(),
+            }
+        });
         for (n, (k, g, sec, list)) in groups.iter().enumerate() {
             plot.children.insert(first_at + n, Node::Element(type_el(k, *g, spec, list, if *sec { &sec_ids } else { &ax_ids }, &kept)));
         }
         // Secondary axes: made for the first secondary series, removed after the last.
         match (wants_sec, &old_sec) {
             (true, None) => {
-                for ax in secondary_axes(&sec_ids) {
+                for ax in secondary_axes(&sec_ids, &spec.secondary_axis) {
                     plot.children.push(Node::Element(ax));
                 }
             }
@@ -1154,7 +1169,7 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
                 }
             }
             if wants_sec {
-                for ax in secondary_axes(&sec_ids) {
+                for ax in secondary_axes(&sec_ids, &spec.secondary_axis) {
                     plot.children.push(Node::Element(ax));
                 }
             }
@@ -1186,15 +1201,17 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
             } else {
                 ser.put(Element::new("c:tx").with_child(Element::new("c:v").with_text(&s.name)), &["idx", "order"]);
             }
+            let cache = || if scatter { x_cache(&spec.categories) } else { str_cache(&spec.categories) };
             if let Some(src) = ser.child_mut(if scatter { "xVal" } else { "cat" }) {
-                set_cache(src, str_cache(&spec.categories));
+                set_cache(src, cache());
             } else {
+                let lit = if cache().local() == "numCache" { "c:numLit" } else { "c:strLit" };
                 ser.put(
-                    Element::new(if scatter { "c:xVal" } else { "c:cat" }).with_child(Element::new("c:strLit")),
+                    Element::new(if scatter { "c:xVal" } else { "c:cat" }).with_child(Element::new(lit)),
                     &["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "marker"],
                 );
                 if let Some(src) = ser.child_mut(if scatter { "xVal" } else { "cat" }) {
-                    set_cache(src, str_cache(&spec.categories));
+                    set_cache(src, cache());
                 }
             }
             if let Some(src) = ser.child_mut(if scatter { "yVal" } else { "val" }) {
@@ -1427,12 +1444,15 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
     }
     // Gridlines and axis titles.
     let (cat_at, val_at) = axis_roles(plot);
+    let sec_at = secondary_value_at(plot).filter(|_| spec.has_secondary());
     for (i, ax) in plot.elements_mut().enumerate() {
         let (is_cat, is_y) = (Some(i) == cat_at, Some(i) == val_at);
         let (want_axis, had_axis) = if is_cat {
             (&spec.x_axis, &before.x_axis)
         } else if is_y {
             (&spec.y_axis, &before.y_axis)
+        } else if Some(i) == sec_at {
+            (&spec.secondary_axis, &before.secondary_axis)
         } else {
             continue;
         };
@@ -1888,6 +1908,40 @@ mod tests {
         let one = patch(&patched, &flat).unwrap();
         assert_eq!(one.matches("<c:valAx>").count(), 1, "{one}");
         assert!(!read(&one).unwrap().series[1].secondary);
+    }
+
+    /// A combination's secondary value axis is written with its scale and number format, read
+    /// back, and patched in place (one way per thing, 2026-12-10); a scatter chart's X values are
+    /// written as numbers, on its horizontal value axis.
+    #[test]
+    fn the_secondary_value_axis_and_scatter_x_values_write_read_and_patch() {
+        let mut spec = ChartSpec::sample(ChartKind::Column);
+        spec.series[1].kind = Some(ChartKind::Line);
+        spec.series[1].secondary = true;
+        spec.secondary_axis = AxisSpec { min: Some(0.0), max: Some(0.7), number_format: Some("0%".into()), ..Default::default() };
+        let xml = write(&spec);
+        assert!(xml.contains("<c:axPos val=\"r\"/>") && xml.contains("formatCode=\"0%\""), "{xml}");
+        let back = read(&xml).unwrap();
+        assert_eq!(back.secondary_axis, spec.secondary_axis);
+        let mut next = back.clone();
+        next.secondary_axis.max = Some(0.9);
+        next.secondary_axis.title = Some("Share".into());
+        let patched = patch(&xml, &next).unwrap();
+        assert_eq!(read(&patched).unwrap().secondary_axis, next.secondary_axis, "{patched}");
+        assert_eq!(read(&patched).unwrap().y_axis, spec.y_axis, "the main value axis is left as it was");
+
+        let mut scatter = ChartSpec::sample(ChartKind::Scatter);
+        scatter.categories = vec!["0.5".into(), "2".into(), "7.25".into()];
+        let xml = write(&scatter);
+        let x = sers(&xml)[0].child("xVal").cloned().unwrap();
+        assert!(x.child("numLit").is_some() && x.child("strLit").is_none(), "{xml}");
+        assert_eq!(read(&xml).unwrap().categories, scatter.categories);
+        let mut moved = scatter.clone();
+        moved.categories = vec!["1".into(), "3".into(), "9".into()];
+        let patched = patch(&xml, &moved).unwrap();
+        let x = sers(&patched)[0].child("xVal").cloned().unwrap();
+        assert!(x.child("numLit").is_some(), "{patched}");
+        assert_eq!(read(&patched).unwrap().categories, moved.categories);
     }
 
     /// The series of a part, in order.

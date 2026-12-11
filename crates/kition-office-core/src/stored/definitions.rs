@@ -870,11 +870,11 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
                 "kind": described(defaulting(typed("office.Chart.Kind"), json!("column")), "The chart's type."),
                 "grouping": described(defaulting(grouping(), json!("clustered")), "How a column, bar, line or area chart's series stand."),
                 "title": text_member("The title's text; left out: none."),
-                "categories": described(defaulting(array_of(string()), json!([])), "The categories, in order."),
+                "categories": described(defaulting(array_of(string()), json!([])), "The categories, in order; a scatter chart's are its X values, numbers written as texts (`\"2.5\"`), one per value, shared by its series, on its horizontal value axis."),
                 "series": described(defaulting(array_of(typed("office.Chart.Described.Series")), json!([])), "The series, in order."),
                 "legend": described(optional(words(&["top", "bottom", "left", "right", "topRight"])), "Where the legend is; left out: no legend."),
                 "labels": described(optional(typed("office.Chart.Described.Labels")), "The data labels."),
-                "axes": described(optional(array_of(typed("office.Chart.Described.Axis"))), "The category (or X) axis, id 1, and the value axis, id 2."),
+                "axes": described(optional(array_of(typed("office.Chart.Described.Axis"))), "The category (or X) axis, id 1, the value axis, id 2, and with a `secondary` series the secondary value axis on the right, id 4 (there in the same call that makes a series secondary)."),
                 "text": described(optional(typed("office.Chart.TextMarks")), "All of its text."),
             })),
             "A chart as `drawing.describe` gives it and `drawing.insert` (`chart`) and `drawing.chart` take it; stored as `office.Chart`.",
@@ -914,7 +914,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
                     "kind": words(&crate::chart::ERROR_BAR_WORDS.map(|(word, _)| word)),
                     "value": optional(number()),
                 }))),
-                "secondary": flag(false, "On the secondary axes."),
+                "secondary": flag(false, "Drawn against the secondary value axis on the right, axis 4 of `axes`, which the chart has as soon as one series is secondary."),
                 "points": described(
                     optional(array_of(object(json!({ "index": index(), "fill": object(json!({ "color": typed("kdm.Color") })) })))),
                     "Points with a colour of their own, by index from 0.",
@@ -927,7 +927,7 @@ fn charts(put: &mut impl FnMut(&str, Value)) {
         "office.Chart.Described.Axis",
         described(
             object(json!({
-                "id": described(count(), "1 the category (or a scatter chart's X) axis, 2 the value axis"),
+                "id": described(count(), "1 the category (or a scatter chart's X) axis, 2 the value axis, 4 the secondary value axis (with a `secondary` series)"),
                 "kind": optional(words(&["category", "value", "date", "series"])),
                 "position": optional(words(&["bottom", "left", "right", "top"])),
                 "hidden": flag(false, "The axis is hidden."),
