@@ -292,8 +292,14 @@ export function parseViewStateValue(value: unknown): Record<string, unknown> | n
  * the step in an editor state of the agent's own, so the person's selection, part and time do not
  * move (section 2).
  */
-export type AiStep = { command: string; params?: Record<string, unknown>; context?: { on?: Array<string | number>; part?: Record<string, unknown>; time?: number } }
-export type AiRunResult = { completed: Array<{ command: string; changed: boolean; result: unknown }>; saved: boolean; closed?: boolean; notRun?: number }
+/**
+ * `as` (capability `step-names`) names the object the step creates: a later step of the run writes
+ * `"$<name>"` wherever it gives an object id (in `params` or `context`), and the kit puts in the id
+ * the step answered (its result's `id`, else the one id of its `ids`, else the one object it
+ * created), as the headless run does. The step's entry in `completed` then gives `as` and that `id`.
+ */
+export type AiStep = { command: string; params?: Record<string, unknown>; context?: { on?: Array<string | number>; part?: Record<string, unknown>; time?: number }; as?: string }
+export type AiRunResult = { completed: Array<{ command: string; changed: boolean; result: unknown; as?: string; id?: unknown }>; saved: boolean; closed?: boolean; notRun?: number }
 
 /**
  * `ai/run`'s params. Without `origin` the steps are the agent's (section 2). (2.7) With `origin:

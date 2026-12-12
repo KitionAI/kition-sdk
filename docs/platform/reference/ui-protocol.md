@@ -225,7 +225,7 @@ so an agent edits the live document the person sees:
 | --- | --- | --- |
 | `ai/inspect` | `{ draft? }` | `{ path, kit, dirty, revision, summary, details }` |
 | `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
-| `ai/run` | `{ steps: [{ command, params, context? }], save, draft?, origin?, originLabel? }` | `{ completed: [{ command, changed, result }], saved }` |
+| `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
 | `ai/version` | `{}` | (capability `changes`) `{ version }`, the replica's version, base64 |
 | `ai/changes` | `{ since, schema? }` | (capability `changes`) `{ changes, version }`, or `{ changes: null, unavailable, version }` |
@@ -300,6 +300,33 @@ the text, U+001E, and the errors as JSON), `ai/run` fails at that step with
 reason: "invalid-params", command, step, errors }`, `errors` one `{ path,
 message, expected? }` for each wrong parameter as Kit Process Protocol's
 `invalid_params` lists them. A kit shows the person the text alone too.
+
+**A step's name.** A kit that lists the capability `step-names` takes a
+step's `as: "<name>"` as the headless run does ([kit-process-protocol.md](kit-process-protocol.md),
+the agent tools' `<prefix>_run`): a later step of the same run writes
+`"$<name>"` wherever it gives an object id, as any value of its `params` or
+its `context` or as an object key, and the kit puts in the id the named step
+answered: its result's `id`, else the one id of its result's `ids`, else the
+one top-level object it created (on a kit that lists `changes`). The step's
+entry in `completed` adds `as` and that `id`. A name is letters, digits, `_`
+and `-`, starting with a letter or `_`, at most 64, given once; a `$<name>`
+no earlier step defines, a name given twice or one that is no such word fails
+the run before any step runs, with `data` `{ reason: "invalid-params",
+command, step }`. A step that uses a name whose step created no single object
+fails with the same `data`, and the run is rolled back as below. Strings that
+look like references are read as such only in a run where some step has `as`.
+`@kition/sdk/editor` does this, on the live document and on the draft.
+
+**What the kit keeps for a person.** An agent's step (not a host's own
+change) that gives a parameter the kit keeps for a person (`kit.json`
+`agent.editorOnly` `<command>#<parameter>`, and a comment's `author` and
+`created`, which Kition closes in every kit unless the kit opens one with
+`false`) fails the run before any step runs, live or on the draft, with
+`-32000`, the message of Kition's agent tools (``step <n>: `<parameter>` of
+`<command>` is the editor's, not an agent's parameter: use <what the kit
+says>. Nothing was run.``) and `data` `{ reason: "invalid-params", command,
+step }`. `@kition/sdk/editor` reads them from the `agent` the kit passes to
+`connectHost` (its `kit.json` `agent`).
 
 **What an agent's write changed.** A kit whose engine keeps a replica
 lists the capability `changes` and answers `ai/version` and `ai/changes` from

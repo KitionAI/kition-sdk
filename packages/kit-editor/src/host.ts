@@ -41,6 +41,7 @@ import { createUiStore, type UiStore } from './uiStore'
 import { kitPresence } from './presence'
 import { createStrings, HOST_WRITE_CATALOGS } from './strings'
 import type { KitUiDeclaration } from './uiCatalog'
+import type { KitEditorOnly } from './editorOnly'
 
 export type { InitializeParams, KitTheme }
 
@@ -108,6 +109,12 @@ export type HostConnection = {
   exportData: string | null
   /** The kit's declared elements; null when it does not honor UI configuration. */
   declaration: KitUiDeclaration | null
+  /**
+   * What the kit keeps for a person, from its kit.json `agent.editorOnly`: an agent's `ai/run`
+   * step that gives a parameter it keeps (`<command>#<parameter>`) is refused, as Kition's agent
+   * tools refuse it. Absent: only the parameters Kition closes in every kit.
+   */
+  editorOnly?: KitEditorOnly
   /**
    * Tells the host the kit opened the document; answers `ui/initialize`. `extra` are capabilities
    * known only once the document's engine runs (`model`).
@@ -185,11 +192,12 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * Waits for the host's handshake and its `ui/initialize`. The kit then opens the document and
  * calls `opened()` (or `failed()`), which answers the host. Options name the kit; `brand` is its
  * kit.json `ui.brand`, `display` its `ui.display`, `exports` its `exports` and `exportData` its
- * `agent.export.data` (KitCommon: the export dialog and button), and `ui` its declared elements
- * (with it, the kit honors UI configuration).
+ * `agent.export.data` (KitCommon: the export dialog and button), `agent` its `agent` (whose
+ * `editorOnly` the agent's `ai/run` honours), and `ui` its declared elements (with it, the kit
+ * honors UI configuration).
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
-export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string }): Promise<HostConnection> {
+export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly } }): Promise<HostConnection> {
   return new Promise((resolve) => {
     // This document's id: the host answers our `ready` with a handshake naming it.
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -315,6 +323,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             exports: (kit.exports ?? []).filter((entry) => typeof entry?.extension === 'string' && entry.extension.length > 0),
             exportData: kit.exportData ?? null,
             declaration: kit.ui ?? null,
+            ...(kit.agent?.editorOnly ? { editorOnly: kit.agent.editorOnly } : {}),
             opened: (extra = []) => {
               const declared = [...(kit.capabilities ?? ['ai']).filter(name => name !== 'history-authors' || connection.historyAuthors), ...(kit.ui ? ['ui-config'] : [])]
               answer({ kit: { id: kit.id, version: kit.version }, capabilities: [...declared, ...extra.filter((name) => !declared.includes(name))] })

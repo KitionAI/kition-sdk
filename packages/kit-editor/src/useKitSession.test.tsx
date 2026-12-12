@@ -43,7 +43,7 @@ function fakeSession(hold: boolean) {
     failure: null,
     change: { revision: 0, damage: null },
     dirty: false,
-    run: vi.fn(async (id: string, ..._rest: unknown[]) => {
+    run: vi.fn(async (id: string, ..._rest: unknown[]): Promise<string | null> => {
       ran.push(id)
       doc.info.revision += 1
       doc.info.dirty = true
@@ -79,10 +79,10 @@ function fakeSession(hold: boolean) {
 }
 
 /** Opens the handshake and sends `ui/initialize`, as a host embedding a kit would (as in host.test.ts). */
-async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, capabilities: string[] = []) {
+async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown> }) {
   const channel = new MessageChannel()
   const hostPeer = new KitPeer(channel.port1, 'h') as HostPeer
-  const connection = connectHost({ id: 'kit.test', version: '1', ui: { panels: [] } })
+  const connection = connectHost({ id: 'kit.test', version: '1', ui: { panels: [] }, ...(agent ? { agent } : {}) })
   window.dispatchEvent(new MessageEvent('message', { source: window, data: { kitionKitUi: 1, protocol: KIT_UI_PROTOCOL }, ports: [channel.port2] }))
   const initialized = hostPeer.request('ui/initialize', {
     protocol: KIT_UI_PROTOCOL,
@@ -103,9 +103,9 @@ afterEach(() => {
 })
 
 /** Mounts `useKitSession` over the fake document and returns the session it answers. */
-async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: KitSessionOptions = {}, commenter: { canComment: boolean; commentCommands: string[] } | null = null, capabilities: string[] = []) {
+async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: KitSessionOptions = {}, commenter: { canComment: boolean; commentCommands: string[] } | null = null, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown> }) {
   const fakes = fakeSession(hold)
-  const { hostPeer, initialized, host } = await connect(ui, readOnly, commenter?.canComment ?? false, capabilities)
+  const { hostPeer, initialized, host } = await connect(ui, readOnly, commenter?.canComment ?? false, capabilities, agent)
   const manifest = { kitId: 'kit.test', ...(commenter ? { commentCommands: commenter.commentCommands } : {}) } as KitModuleManifest
   const current: { session: ReturnType<typeof useKitSession<null>> | null } = { session: null }
   function Probe({ connection }: { connection: HostConnection }) {
@@ -115,7 +115,7 @@ async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: 
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(<Probe connection={host} />))
   // The session answers `ui/initialize` once the document is open.
-  await initialized
+  const opened = await initialized
   /** Renders again over the fake session as it is now (`fake.session`). */
   const rerender = () => act(async () => root.render(<Probe connection={host} />))
   cleanups.push(() => {
@@ -123,7 +123,7 @@ async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: 
     host.close()
     hostPeer.close()
   })
-  return { ...fakes, hostPeer, rerender, kit: () => current.session! }
+  return { ...fakes, hostPeer, rerender, opened, kit: () => current.session! }
 }
 
 describe('useKitSession', () => {
@@ -981,6 +981,150 @@ describe('useKitSession', () => {
       const { hostPeer } = await mount()
       const failure = await hostPeer.request('ai/changes', { since: 'djE=' }).catch((error: unknown) => error)
       expect((failure as Error).message).toContain('keeps no replica')
+    })
+  })
+
+  describe("a step's name (`as`) and a later step's `$name`, as the headless run takes them (SDK round 7)", () => {
+    /** The live document's run: `layer.new` answers the new layer's id, every other command nothing. */
+    const naming = (session: ReturnType<typeof fakeSession>['session'], doc: ReturnType<typeof fakeSession>['doc'], answers: Record<string, string | null>) =>
+      session.run.mockImplementation(async (id: string) => {
+        doc.info.revision += 1
+        doc.info.dirty = true
+        return answers[id] ?? null
+      })
+
+    it('lists the capability step-names', async () => {
+      const { opened } = await mount()
+      expect((opened as { capabilities: string[] }).capabilities).toContain('step-names')
+    })
+
+    it('puts the id a named step answered into a later step, in its params and its context, and answers the name and the id', async () => {
+      const { hostPeer, session, doc } = await mount()
+      naming(session, doc, { 'layer.new': '{"id":"layer:7"}' })
+      Object.assign(doc.info, { context: true })
+      let answer: { completed: Array<Record<string, unknown>> } | undefined
+      await act(async () => {
+        answer = await hostPeer.request('ai/run', {
+          steps: [
+            { command: 'layer.new', params: { name: 'Sky' }, as: 'sky' },
+            { command: 'image.crop', params: { layer: '$sky', also: ['$sky', 'sky'], cells: { $sky: 1 }, text: 'a $sky' }, context: { on: ['$sky'] } },
+          ],
+          save: false,
+        })
+      })
+      expect(session.run).toHaveBeenNthCalledWith(
+        2,
+        'image.crop',
+        { layer: 'layer:7', also: ['layer:7', 'sky'], cells: { 'layer:7': 1 }, text: 'a $sky' },
+        null,
+        expect.objectContaining({ agent: expect.objectContaining({ set: { on: ['layer:7'] } }) }),
+      )
+      expect(answer!.completed[0]).toMatchObject({ command: 'layer.new', as: 'sky', id: 'layer:7' })
+      expect(answer!.completed[1]).not.toHaveProperty('as')
+    })
+
+    it("binds a name to the one id of a result's ids, and a step's name to the one top-level object it created on an engine that says what changed", async () => {
+      const { hostPeer, session, doc } = await mount()
+      naming(session, doc, { 'layer.new': '{"ids":[3]}', 'filter.blur': null })
+      Object.assign(doc.info, { changes: true })
+      const engine = doc as unknown as { modelVersion: () => Promise<string>; modelChanges: (since: string) => Promise<unknown> }
+      engine.modelVersion = vi.fn(async () => 'v0')
+      engine.modelChanges = vi.fn(async () => ({ version: 'v1', changes: { created: [{ id: 'o1', type: 'Layer', fields: [] }, { id: 'o2', type: 'Mask', fields: [], at: { parent: 'o1', field: 'masks', index: 0 } }], changed: [], moved: [], deleted: [] } }))
+      await act(async () => {
+        await hostPeer.request('ai/run', {
+          steps: [
+            { command: 'layer.new', as: 'a' },
+            { command: 'filter.blur', as: 'b' },
+            { command: 'image.crop', params: { first: '$a', second: '$b' } },
+          ],
+          save: false,
+        })
+      })
+      expect(session.run).toHaveBeenNthCalledWith(3, 'image.crop', { first: 3, second: 'o1' }, null, expect.anything())
+      // The first step's result named its object: what changed was not read for it.
+      expect(engine.modelChanges).toHaveBeenCalledTimes(1)
+    })
+
+    it('refuses a $name no earlier step defines, a name given twice and a name that is no word, before any step runs', async () => {
+      const { hostPeer, session } = await mount()
+      const refused = async (steps: unknown[]) => (await hostPeer.request('ai/run', { steps, save: false } as never).catch((error: unknown) => error)) as KitRpcError
+      const later = await refused([{ command: 'image.crop', params: { id: '$sky' } }, { command: 'layer.new', as: 'sky' }])
+      expect(later.message).toBe(
+        'step 0: `$sky` is the name of step 1, which runs later: a step can use only the names of the steps before it; no step before it has a name (`as`). Give the step that creates the object `as: "sky"` and put it first, or use an id the inspect tool lists',
+      )
+      expect(later.data).toEqual({ reason: 'invalid-params', command: 'image.crop', step: 0 })
+      const twice = await refused([{ command: 'layer.new', as: 'sky' }, { command: 'layer.new', as: 'sky' }])
+      expect(twice.message).toBe('step 1: `as` is `sky`, the name step 0 already has: give each step its own name; the names defined before it are `sky` (step 0)')
+      const word = await refused([{ command: 'layer.new', as: '1sky' }])
+      expect(word.message).toBe(
+        'step 0: `as` is "1sky": a name of letters, digits, `_` and `-` that starts with a letter or `_` (for example "card"), which later steps write as `"$card"` where they give an object id',
+      )
+      expect(session.run).not.toHaveBeenCalled()
+    })
+
+    it('fails the step that uses a name whose step created no single object, and rolls the run back', async () => {
+      const { hostPeer, session, doc } = await mount()
+      naming(session, doc, {})
+      const failure = (await hostPeer
+        .request('ai/run', { steps: [{ command: 'layer.new', as: 'sky' }, { command: 'image.crop', params: { id: '$sky' } }], save: false })
+        .catch((error: unknown) => error)) as KitRpcError
+      expect(failure.message).toBe(
+        'step 1 (`image.crop`) uses a name that stands for no object: step 0 (`layer.new`), named `sky`, created no object and its result has no `id`: `as` names the object a step creates. Name the step that creates it, or use an id the inspect tool lists The 1 step(s) before it were rolled back: the document is as it was before the run.',
+      )
+      expect(failure.data).toMatchObject({ reason: 'invalid-params', command: 'image.crop', step: 1, completed: [] })
+      expect(session.run.mock.calls.map(([id]) => id)).toEqual(['layer.new', 'edit.undo'])
+    })
+
+    it('names steps on the draft too', async () => {
+      const { hostPeer, draftEngine } = await mount()
+      draftEngine.execute.mockImplementation(async (id: string) => {
+        draftEngine.info.revision += 1
+        return id === 'layer.new' ? '{"id":12}' : '{"ok":true}'
+      })
+      let answer: { completed: Array<Record<string, unknown>> } | undefined
+      await act(async () => {
+        answer = await hostPeer.request('ai/run', { steps: [{ command: 'layer.new', as: 'top' }, { command: 'image.crop', params: { id: '$top' } }], save: false, draft: true })
+      })
+      expect(draftEngine.execute).toHaveBeenNthCalledWith(2, 'image.crop', { id: 12 }, expect.anything())
+      expect(answer!.completed[0]).toMatchObject({ as: 'top', id: 12 })
+    })
+  })
+
+  describe("a parameter the kit keeps for a person (`agent.editorOnly` `<command>#<parameter>`), as Kition's agent tools refuse it (SDK round 7)", () => {
+    const editorOnly = { 'layer.new#activate': 'layer.new {name?}, then name the new layer in each command\'s own `layer`', 'comment.add#created': false }
+
+    it('refuses an agent step that gives one, live and on the draft, before any step runs', async () => {
+      const { hostPeer, session, draftEngine } = await mount(undefined, false, false, {}, null, [], { editorOnly })
+      for (const draft of [false, true]) {
+        const failure = (await hostPeer
+          .request('ai/run', { steps: [{ command: 'image.crop' }, { command: 'layer.new', params: { activate: true } }], save: false, ...(draft ? { draft } : {}) })
+          .catch((error: unknown) => error)) as KitRpcError
+        expect(failure).toBeInstanceOf(KitRpcError)
+        expect(failure.message).toBe("step 1: `activate` of `layer.new` is the editor's, not an agent's parameter: use layer.new {name?}, then name the new layer in each command's own `layer`. Nothing was run.")
+        expect(failure.data).toEqual({ reason: 'invalid-params', command: 'layer.new', step: 1 })
+      }
+      expect(session.run).not.toHaveBeenCalled()
+      expect(draftEngine.execute).not.toHaveBeenCalled()
+    })
+
+    it("refuses the comment members Kition closes in every kit unless the kit opens one, and runs the step without the kept parameter", async () => {
+      const { hostPeer, session } = await mount(undefined, false, false, {}, null, [], { editorOnly })
+      const author = (await hostPeer.request('ai/run', { steps: [{ command: 'comment.add', params: { body: 'b', author: 'x' } }], save: false }).catch((error: unknown) => error)) as KitRpcError
+      expect(author.message).toBe("step 0: `author` of `comment.add` is the editor's, not an agent's parameter: use comment.add without it: a comment is written as you. Nothing was run.")
+      expect(session.run).not.toHaveBeenCalled()
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [{ command: 'comment.add', params: { body: 'b', created: '2026-12-12T00:00:00Z' } }, { command: 'layer.new', params: { name: 'n' } }], save: false })
+      })
+      expect(session.run.mock.calls.map(([id]) => id)).toEqual(['comment.add', 'layer.new'])
+    })
+
+    it("leaves a host's own change (origin system) alone", async () => {
+      const { hostPeer, session, doc } = await mount(undefined, false, false, {}, null, [], { editorOnly })
+      Object.assign(doc.info, { origins: true })
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [{ command: 'layer.new', params: { activate: true } }], save: false, origin: 'system' })
+      })
+      expect(session.run.mock.calls.map(([id]) => id)).toEqual(['layer.new'])
     })
   })
 })

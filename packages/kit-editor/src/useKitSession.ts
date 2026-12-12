@@ -22,6 +22,8 @@ import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
 import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
+import { refusedParam } from './editorOnly'
+import { answersId, BoundNames, StepNameError, STEP_NAMES_CAPABILITY, stepNames, topCreated } from './stepNames'
 
 /** Each command's menu path, by command id. */
 type MenuMap = ReadonlyMap<string, readonly string[]>
@@ -91,8 +93,44 @@ export function planStepFailure(error: KitPlanStepError): KitRpcError {
   return new KitRpcError(-32000, errorText(failure), named)
 }
 
-/** One step an `ai/run` ran: its command, whether it changed the document, and its result. */
-type RunStep = { command: string; changed: boolean; result: unknown }
+/** One step an `ai/run` ran: its command, whether it changed the document, and its result; a named step's `as` and the `id` it stands for. */
+type RunStep = { command: string; changed: boolean; result: unknown; as?: string; id?: unknown }
+
+/** A run's step names refused, or a name that stands for no object, as the protocol answers it (`invalid-params` at the step). */
+function nameRefusal(error: StepNameError, command: string) {
+  return new KitRpcError(-32000, error.message, { reason: INVALID_PARAMS_REASON, command, step: error.step })
+}
+
+/** A step's entry with the name it was given (`as`), when it has one, and the id that name stands for, when it stands for one object. */
+function namedEntry(entry: RunStep, name: string | null, bound: BoundNames): RunStep {
+  if (name === null) return entry
+  const id = bound.id(name)
+  return { ...entry, as: name, ...(id !== undefined ? { id } : {}) }
+}
+
+/**
+ * The objects a named step created (what changed since `since`, read only when its result names
+ * no id), on an engine that says what changed; null when it cannot say.
+ */
+async function namedCreated(engine: KitEngine, since: string | null, result: unknown): Promise<unknown[] | null> {
+  if (since === null || answersId(result)) return null
+  try {
+    const answer = await engine.modelChanges(since)
+    return answer.changes ? topCreated(answer.changes) : null
+  } catch {
+    return null
+  }
+}
+
+/** The replica version before a named step, to read what it created; null for a step without a name or an engine that does not say what changed. */
+async function namedSince(engine: KitEngine, name: string | null): Promise<string | null> {
+  if (name === null || engine.info.changes !== true) return null
+  try {
+    return await engine.modelVersion()
+  } catch {
+    return null
+  }
+}
 
 /** The commands that take back or bring back edits: a run that ran one is not undone by counting steps. */
 const UNDO_OR_REDO = new Set(['edit.undo', 'edit.redo'])
@@ -359,6 +397,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         ...(doc.info.context ? ['context'] : []),
         ...(doc.info.changes ? ['changes'] : []),
         ...(doc.info.premises ? ['premises'] : []),
+        // `step-names`: an agent's `ai/run` honours a step's `as` and a later step's `$name`.
+        STEP_NAMES_CAPABILITY,
       ])
     } else if (failure) {
       answered.current = true
@@ -454,24 +494,38 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const by = runAs(params)
       const open = opened()
       const map = await menusFor(open)
+      // A parameter the kit keeps for a person (`agent.editorOnly` `<command>#<parameter>`): an
+      // agent's step that gives one is refused before anything runs, as Kition's agent tools refuse it.
+      const kept = by.by === 'agent' ? refusedParam(host.editorOnly, steps) : null
+      if (kept) throw new KitRpcError(-32000, kept.message, { reason: INVALID_PARAMS_REASON, command: kept.command, step: kept.step })
       const refused = refusedStep(host.ui.get(), steps, (id) => map.get(id) ?? [])
       if (refused >= 0) throw notAllowed(steps[refused].command, refused)
       const editing = readOnly ? steps.findIndex((step) => edits(step.command, step.params)) : -1
       if (editing >= 0) throw readOnlyRefusal(steps[editing].command, editing)
+      // The steps' names (`as`, and `$name` in a later step), checked before anything runs.
+      let names: Array<string | null>
+      try {
+        names = stepNames(steps)
+      } catch (error) {
+        if (error instanceof StepNameError) throw nameRefusal(error, steps[error.step].command)
+        throw error
+      }
       // On the draft: the live document, its undo history, and its file are left alone.
-      if (onDraft === true) return runOnDraft(await draftEngine(true), steps, agentOrigin())
+      if (onDraft === true) return runOnDraft(await draftEngine(true), steps, agentOrigin(), names)
       // A context the engine cannot set apart from the person's state is refused, never ignored.
       const contextless = open.info.context === true ? -1 : steps.findIndex((step) => step.context != null)
       if (contextless >= 0) throw noAgentState(steps[contextless].command, contextless)
-      return oneAgentRun(() => runLive(open, steps, save, by))
+      return oneAgentRun(() => runLive(open, steps, save, by, names))
     })
     /**
      * Runs `steps` on the live document as `by`. A failed run is atomic (KHP A53): the steps before
      * the failing one are undone in the agent's undo scope (`rolledBackRun`). A step another
      * session's lease refuses is the exception (section 7b): the steps before it stay.
      */
-    const runLive = async (open: KitEngine, steps: AiRunParams['steps'], save: boolean, by: KitEditedBy) => {
+    const runLive = async (open: KitEngine, steps: AiRunParams['steps'], save: boolean, by: KitEditedBy, names: Array<string | null>) => {
       const completed: RunStep[] = []
+      /** What each step's name (`as`) stands for once its step ran. */
+      const bound = new BoundNames()
       // The steps are the agent's, for the person who started it (KitModel M12a): the person's
       // Undo keeps them, and the agent's own `edit.undo` takes back only the agent's steps. A
       // host's change is KDM's `system(label)`: a step of no history.
@@ -484,9 +538,21 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const options = (set: KitCallContext | null): KitRunOptions => ({ ...(skipUnchanged ? { skipUnchangedPaint: true } : {}), origin, ...(own ? { agent: { state: own, set } } : {}) })
       running.current = by
       try {
-        for (const [index, step] of steps.entries()) {
+        for (const [index, given] of steps.entries()) {
           let before = open.info.revision
           let result: string | null
+          // `$name` becomes the id an earlier step's name stands for; one that stands for none fails the step.
+          let step = given
+          try {
+            step = bound.resolve(index, given)
+          } catch (error) {
+            if (!(error instanceof StepNameError)) throw error
+            const failure = nameRefusal(error, given.command)
+            if (by.by === 'system') throw failure
+            throw await rolledBackRun(open, completed, failure, given.command, index, track, options(null), by)
+          }
+          const name = names[index] ?? null
+          const since = await namedSince(open, name)
           try {
             // With the kit's consent, a step that changes neither the revision nor inspect() (the agent selecting) does not repaint.
             const runStep = () => {
@@ -520,7 +586,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
             // A plain string result stays a string.
           }
           track.last = open.info.revision
-          completed.push({ command: step.command, changed: open.info.revision !== before, result: parsed })
+          const changed = open.info.revision !== before
+          bound.bind(index, step.command, name, parsed, await namedCreated(open, since, parsed))
+          completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
           if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
             return {completed,closed:true,saved:false,notRun:steps.length-completed.length}
           }
@@ -625,13 +693,23 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     }
     peer.handle('ai/preview', async ({ maxSize, draft: onDraft }) => ({ png: await previewPng(onDraft === true ? await draftEngine(false) : opened(), maxSize) }))
     /** Runs the agent's steps on the draft's engine, as `ai/run` runs them on the document. */
-    const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown> }>, origin: Origin) => {
-      const completed: Array<{ command: string; changed: boolean; result: unknown }> = []
+    const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown>; as?: string }>, origin: Origin, names: Array<string | null>) => {
+      const completed: RunStep[] = []
+      const bound = new BoundNames()
       let closed = false
       try {
-        for (const [index, step] of steps.entries()) {
+        for (const [index, given] of steps.entries()) {
           const before = engine.info.revision
           let result: string | null
+          let step = given
+          try {
+            step = bound.resolve(index, given)
+          } catch (error) {
+            if (error instanceof StepNameError) throw nameRefusal(error, given.command)
+            throw error
+          }
+          const name = names[index] ?? null
+          const since = await namedSince(engine, name)
           try {
             result = await engine.execute(step.command, step.params ?? {}, origin)
           } catch (error) {
@@ -644,7 +722,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           } catch {
             // A plain string result stays a string.
           }
-          completed.push({ command: step.command, changed: engine.info.revision !== before, result: parsed })
+          const changed = engine.info.revision !== before
+          bound.bind(index, step.command, name, parsed, await namedCreated(engine, since, parsed))
+          completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
           if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
             closed = true
             return {completed,closed:true,saved:false,notRun:steps.length-completed.length}

@@ -1,0 +1,57 @@
+/**
+ * The parameters a kit keeps for a person (`kit.json` `agent.editorOnly` keys
+ * `<command>#<parameter>`, each with what an agent uses instead), refused on an agent's `ai/run`
+ * steps, live and on the draft, before any step runs, in the words of Kition's agent tools
+ * (kition-kits `refuse_editor_only`). Kition closes some in every kit (`AGENT_CLOSED_PARAMS`, as
+ * `kition_kit::schema::AGENT_CLOSED`): a comment's author and time, which the kit writes for its
+ * caller. A kit opens one of those for its agents with `false`.
+ */
+
+/**
+ * The parameters Kition closes to agents in every kit, with what an agent uses instead (kition-kits
+ * `closed_by_default`). `edit.undo#scope` and `edit.redo#scope` are closed too, but Kition's tools
+ * put the agent's own scope in every undo step they forward, so the editor leaves them to the tools.
+ */
+export const AGENT_CLOSED_PARAMS: Readonly<Record<string, string>> = {
+  'comment.add#author': 'comment.add without it: a comment is written as you',
+  'comment.add#created': 'comment.add without it: a comment is dated when it is written',
+  'comment.reply#author': 'comment.reply without it: a comment is written as you',
+  'comment.reply#created': 'comment.reply without it: a comment is dated when it is written',
+  'comment.edit#author': 'comment.edit without it: a comment is changed as you, and only by its author',
+}
+
+/** `kit.json`'s `agent.editorOnly`: each key a command, a family (`<namespace>.*`) or `<command>#<parameter>`, with what an agent uses instead, or `false` to open one Kition closes. */
+export type KitEditorOnly = Readonly<Record<string, unknown>>
+
+/** The parameters of `command` an agent may not give, each with what it uses instead. */
+export function editorOnlyParams(editorOnly: KitEditorOnly | undefined, command: string): Array<[string, string]> {
+  const out: Array<[string, string]> = []
+  const declared = editorOnly ?? {}
+  for (const [key, instead] of Object.entries(declared)) {
+    const at = key.indexOf('#')
+    if (at < 0 || key.slice(0, at) !== command) continue
+    const param = key.slice(at + 1)
+    if (param === '*' || typeof instead !== 'string' || instead.trim() === '') continue
+    out.push([param, instead])
+  }
+  for (const [key, instead] of Object.entries(AGENT_CLOSED_PARAMS)) {
+    const at = key.indexOf('#')
+    if (key.slice(0, at) !== command || Object.hasOwn(declared, key)) continue
+    out.push([key.slice(at + 1), instead])
+  }
+  return out
+}
+
+/** The first agent step that gives a parameter the kit keeps for a person, with the refusal's text; null when none does. */
+export function refusedParam(editorOnly: KitEditorOnly | undefined, steps: ReadonlyArray<{ command: string; params?: Record<string, unknown> }>): { step: number; command: string; param: string; message: string } | null {
+  for (const [index, step] of steps.entries()) {
+    const params = step.params
+    if (params === null || typeof params !== 'object') continue
+    for (const [param, instead] of editorOnlyParams(editorOnly, step.command)) {
+      if (Object.hasOwn(params, param)) {
+        return { step: index, command: step.command, param, message: `step ${index}: \`${param}\` of \`${step.command}\` is the editor's, not an agent's parameter: use ${instead}. Nothing was run.` }
+      }
+    }
+  }
+  return null
+}
