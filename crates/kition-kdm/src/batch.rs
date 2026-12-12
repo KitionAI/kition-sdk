@@ -854,7 +854,7 @@ fn write_entry(
     let owns = tx.object_type(owner).ok().and_then(|ty| schema.field(&ty, field).ok().map(|def| def.owns)).unwrap_or(false);
     let value = if owns { value } else { by_object_id(names, &value, &|id| tx.exists(id)) };
     let mut entry = was.clone();
-    write_inside(&mut entry, inner, value).map_err(&refuse)?;
+    write_inside(&mut entry, inner, value).map_err(refuse)?;
     if !owns {
         return tx.map_set(owner, field, key, entry).map_err(|error| BatchError::kdm(Some(index), error));
     }
