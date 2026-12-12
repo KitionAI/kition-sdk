@@ -76,7 +76,7 @@ export const DRAWING_GRADIENTS: ReadonlyArray<{ id: string; label: string; angle
 export function gradientFill(color: string, kind: (typeof DRAWING_GRADIENTS)[number]) {
   const light = tint(color, 0.75)
   const [from, to] = kind.path ? [light, color] : [color, light]
-  return { gradient: { stops: [{ pos: 0, color: rgbColor(from) }, { pos: 1, color: rgbColor(to) }], angle: kind.angle, ...(kind.path ? { path: kind.path } : {}) } }
+  return { gradient: { stops: [{ position: 0, color: rgbColor(from) }, { position: 1, color: rgbColor(to) }], angle: kind.angle, ...(kind.path ? { path: kind.path } : {}) } }
 }
 
 /** The first of `ids`' solid fill colour as `#RRGGBB`, read again after every change. */
@@ -171,7 +171,7 @@ export function DrawingWarpMenu({ disabled, testId = 'drawing', onPick }: { disa
 
 /**
  * Shape Format for the selected objects `ids`: fill, outline colour and weight, effects, a text
- * warp (each object's own `drawing.text`), the shape's outline, where they sit in the stack (`drawing.arrange`), grouping, a quarter turn, and
+ * warp (one `drawing.text` naming them all in `ids`), the shape's outline, where they sit in the stack (`drawing.arrange`), grouping, a quarter turn, and
  * deleting. Shown by the kit while it has drawing objects selected.
  */
 export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: { ids: readonly string[]; testId?: string; effects?: boolean }) {
@@ -183,9 +183,7 @@ export function DrawingFormatGroup({ ids, testId = 'drawing', effects = true }: 
   const arrange = (order: 'front' | 'back' | 'forward' | 'backward') => void editor.run('drawing.arrange', { ids, order })
   const hasGroup = useHasGroup(ids)
   const textOff = ids.length === 0 || !editor.enabled('drawing.text')
-  const warp = (preset: string | null) => {
-    for (const id of ids) void editor.run('drawing.text', { id, warp: preset })
-  }
+  const warp = (preset: string | null) => void editor.run('drawing.text', { ids, warp: preset })
   // Gradients take the shape's own colour, else the project's purple.
   const base = useFillColor(ids) ?? '#5645D4'
   return (

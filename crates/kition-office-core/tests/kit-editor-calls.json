@@ -1,0 +1,1218 @@
+[
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "axes": [
+        {
+          "id": 1,
+          "title": "Axis Title"
+        },
+        {
+          "id": 2,
+          "title": "Axis Title"
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "axes": [
+        {
+          "id": 2,
+          "majorGridlines": null
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "axes": [
+        {
+          "id": 2,
+          "numberFormat": null,
+          "hidden": false,
+          "min": null,
+          "max": null,
+          "major": null
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "categories": [
+        "Q1",
+        "Q2"
+      ],
+      "series": [
+        {
+          "name": "East",
+          "values": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "West",
+          "values": [
+            3,
+            null
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "area",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "bar",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "column",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "column",
+      "grouping": "stacked"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "doughnut",
+      "series": [
+        {
+          "name": "East",
+          "values": [
+            1,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "line",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "lineMarkers",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "pie",
+      "series": [
+        {
+          "name": "East",
+          "values": [
+            1,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "radar",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "kind": "scatter",
+      "grouping": "clustered"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "labels": {
+        "value": true,
+        "position": "center"
+      }
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "labels": {
+        "value": true,
+        "position": "insideBase"
+      }
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "labels": {
+        "value": true,
+        "position": "insideEnd"
+      }
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "labels": {
+        "value": true,
+        "position": "outsideEnd"
+      }
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "labels": {
+        "value": true
+      }
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "legend": "bottom"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "legend": "left"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "legend": "right"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "legend": "top"
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "legend": null
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "errorBars": {
+            "kind": "percentage",
+            "value": 0.05
+          }
+        },
+        {
+          "index": 1,
+          "errorBars": {
+            "kind": "percentage",
+            "value": 0.05
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "errorBars": {
+            "kind": "standardDeviation",
+            "value": 1
+          }
+        },
+        {
+          "index": 1,
+          "errorBars": {
+            "kind": "standardDeviation",
+            "value": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "errorBars": {
+            "kind": "standardError"
+          }
+        },
+        {
+          "index": 1,
+          "errorBars": {
+            "kind": "standardError"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "errorBars": null
+        },
+        {
+          "index": 1,
+          "errorBars": null
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "lineWidth": null,
+          "kind": null,
+          "grouping": null,
+          "secondary": false
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "trendline": {
+            "kind": "exponential"
+          }
+        },
+        {
+          "index": 1,
+          "trendline": {
+            "kind": "exponential"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "trendline": {
+            "kind": "linear",
+            "forward": 2
+          }
+        },
+        {
+          "index": 1,
+          "trendline": {
+            "kind": "linear",
+            "forward": 2
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "trendline": {
+            "kind": "linear"
+          }
+        },
+        {
+          "index": 1,
+          "trendline": {
+            "kind": "linear"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "trendline": {
+            "kind": "movingAverage",
+            "period": 2
+          }
+        },
+        {
+          "index": 1,
+          "trendline": {
+            "kind": "movingAverage",
+            "period": 2
+          }
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "seriesFormat": [
+        {
+          "index": 0,
+          "trendline": null
+        },
+        {
+          "index": 1,
+          "trendline": null
+        }
+      ]
+    }
+  },
+  {
+    "command": "drawing.chart",
+    "params": {
+      "ids": [
+        "c1"
+      ],
+      "title": null
+    }
+  },
+  {
+    "command": "drawing.delete",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ]
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "effects": {
+        "glow": {
+          "color": {
+            "rgb": "#204080",
+            "alpha": 0.6
+          },
+          "size": 5
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "effects": {
+        "glow": null
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "effects": {
+        "shadow": {
+          "color": {
+            "rgb": "#000000",
+            "alpha": 0.4
+          },
+          "blur": 4,
+          "distance": 3,
+          "angle": 45
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "effects": {
+        "shadow": {
+          "color": {
+            "rgb": "#000000",
+            "alpha": 0.4
+          },
+          "blur": 4,
+          "distance": 3,
+          "angle": 90
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "effects": {
+        "shadow": {
+          "color": {
+            "rgb": "#000000",
+            "alpha": 0.4
+          },
+          "blur": 8,
+          "distance": 0,
+          "angle": 0
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "effects": {
+        "shadow": null
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "fill": {
+        "color": {
+          "rgb": "#FFFFFF"
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "fill": {
+        "gradient": {
+          "stops": [
+            {
+              "position": 0,
+              "color": {
+                "rgb": "#204080"
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "rgb": "#C7CFDF"
+              }
+            }
+          ],
+          "angle": 0
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "fill": {
+        "gradient": {
+          "stops": [
+            {
+              "position": 0,
+              "color": {
+                "rgb": "#204080"
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "rgb": "#C7CFDF"
+              }
+            }
+          ],
+          "angle": 45
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "fill": {
+        "gradient": {
+          "stops": [
+            {
+              "position": 0,
+              "color": {
+                "rgb": "#204080"
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "rgb": "#C7CFDF"
+              }
+            }
+          ],
+          "angle": 90
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "fill": {
+        "gradient": {
+          "stops": [
+            {
+              "position": 0,
+              "color": {
+                "rgb": "#C7CFDF"
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "rgb": "#204080"
+              }
+            }
+          ],
+          "angle": 0,
+          "path": "circle"
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "fill": {
+        "none": true
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "color": {
+          "rgb": "#FFFFFF"
+        }
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "none": true
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 0.5
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 0.75
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 1.5
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 1
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 2.25
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 3
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 4.5
+      }
+    }
+  },
+  {
+    "command": "drawing.format",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "stroke": {
+        "width": 6
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "diamond"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "ellipse"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "line"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "rect"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "rightArrow"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "roundRect"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "star5"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "geometry": {
+        "preset": "triangle"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "area"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "bar"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "column",
+        "grouping": "stacked"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "column"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "doughnut"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "line"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "lineMarkers"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "pie"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "radar"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "chart",
+      "chart": {
+        "kind": "scatter"
+      }
+    }
+  },
+  {
+    "command": "drawing.insert",
+    "params": {
+      "kind": "textBox",
+      "text": ""
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textArchDown"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textArchUp"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textCanUp"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textChevron"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textCircle"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textCurveDown"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textCurveUp"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textDeflate"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textInflate"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textSlantDown"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textSlantUp"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textTriangle"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textWave1"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": "textWave2"
+    }
+  },
+  {
+    "command": "drawing.text",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "warp": null
+    }
+  },
+  {
+    "command": "drawing.transform",
+    "params": {
+      "ids": [
+        "7",
+        "9"
+      ],
+      "rotateBy": 90
+    }
+  }
+]

@@ -790,8 +790,16 @@ export function useKitEditorState<T>(
 ) {
   const latestReport = useRef(options.report)
   latestReport.current = options.report
-  /** Reports a failure through `options.report`, else as an error toast. Stable. */
-  const report = useCallback<KitReport>((title, error) => (latestReport.current ? latestReport.current(title, error) : toast('error', title, errorText(error))), [])
+  /**
+   * Reports a failure through `options.report`, else as an error toast. Stable. In development
+   * and in tests it is also an error on the console, so a control whose run the engine refuses
+   * (a shared control sending a parameter the kit no longer takes) fails a test that watches the
+   * console instead of passing behind a toast.
+   */
+  const report = useCallback<KitReport>((title, error) => {
+    if (import.meta.env?.DEV) console.error(`[kit-editor] ${title}: ${errorText(error)}`)
+    return latestReport.current ? latestReport.current(title, error) : toast('error', title, errorText(error))
+  }, [])
   const { doc, change } = session
   const [commands, setCommands] = useState<KitCommand[]>([])
   const [disabled, setDisabled] = useState<ReadonlySet<string>>(new Set())

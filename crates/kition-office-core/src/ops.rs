@@ -660,7 +660,7 @@ fn reflection(v: &Value) -> Result<crate::stored::Reflection> {
 }
 
 /// The forms of a fill a command takes.
-const FILL_FORMS: &str = "a fill is {color}, {gradient: {stops: [{pos, color}], angle?, path?}}, {pattern: {preset, fg, bg}}, {background: true}, or {none: true}, each colour \
+const FILL_FORMS: &str = "a fill is {color}, {gradient: {stops: [{position, color}], angle?, path?}}, {pattern: {preset, fg, bg}}, {background: true}, or {none: true}, each colour \
      {rgb|theme, alpha?, mods?}";
 
 /// A fill a command gives: `{color}`, `{gradient}` or `{none: true}`, each colour an object

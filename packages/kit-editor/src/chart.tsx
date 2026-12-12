@@ -292,7 +292,7 @@ export function ChartDesignGroups({
   const [dialog, setDialog] = useState<"axis" | "series" | null>(null);
   const disabled = !spec || !editor.enabled("drawing.chart");
   const change = (params: Record<string, unknown>) =>
-    void editor.run("drawing.chart", { id, ...params });
+    void editor.run("drawing.chart", { ids: [id], ...params });
   const fixedType = typeof spec?.kind === "object";
   const pie = spec?.kind === "pie" || spec?.kind === "doughnut";
   // Pies, doughnuts, radar and the types the description does not edit take neither.

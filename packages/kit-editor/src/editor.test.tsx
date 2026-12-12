@@ -1006,6 +1006,30 @@ describe('useKitEditorState', () => {
     expect(container.textContent).not.toContain('commandFailed')
   })
 
+  it('in development and tests, a refused run is also an error on the console, not only a toast', async () => {
+    expect(import.meta.env.DEV).toBe(true)
+    const run = vi.fn(async () => {
+      throw new Error('invalid: a `drawing.*` command names its objects in `ids`, a list, not `id`')
+    })
+    const session = { doc: { commands: async () => [command('drawing.chart', ['Chart'])], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const host = { ui: store() } as unknown as HostConnection
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let editor!: KitEditor
+    function Probe() {
+      editor = useKitEditorState(session, host, (key) => key, 'k')
+      return <Toaster />
+    }
+    try {
+      render(<Probe />)
+      await act(async () => undefined)
+      expect(await act(async () => editor.run('drawing.chart', { id: 'c1', kind: 'bar' }))).toBeNull()
+      expect(logged).toHaveBeenCalledWith('[kit-editor] commandFailed: invalid: a `drawing.*` command names its objects in `ids`, a list, not `id`')
+      expect(container.textContent).toContain('commandFailed')
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
   it('refuses a denied command instead of asking for its values', async () => {
     const needs = command('fill', ['Edit'], { color: { type: 'string', required: true } })
     const ui = store({ disable: ['command:fill'] })

@@ -1118,7 +1118,7 @@ impl ChartChange {
         self.categories.is_some() || self.series.is_some()
     }
 
-    /// From `drawing.chart` parameters: `{id, kind?, grouping?, title?: text | null, legend?: pos |
+    /// From `drawing.chart` parameters: `{ids, kind?, grouping?, title?: text | null, legend?: pos |
     /// null, categories?, series?: [{name, values, color?}], labels?: {value?, position?,
     /// numberFormat?}, axes?: [{id, min?, max?, major?, numberFormat?, hidden?, title?,
     /// majorGridlines?}], seriesFormat?, text?: {fontSize?, color?, fontFamily?, bold?}}`, the members of the description.
