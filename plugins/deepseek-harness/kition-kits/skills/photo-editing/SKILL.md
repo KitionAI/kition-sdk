@@ -24,15 +24,10 @@ canvas, checks the image and exports a flat PNG, JPEG, TIFF or WebP.
 
 1. Create an editable image from a workspace photo with
    `photo_create {"path":"Cover.psd","source":"landscape.png","size":{"width":1920,"height":1080}}`.
-2. Give `photo_run` the path, the returned revision as `basis`, `"save":true` and these steps.
-
-```json
-[
-  {"command":"image.reframe","params":{"aspect":"16:9","layout":"fullBleed"}},
-  {"command":"image.applyLook","params":{"style":"cinematic","amount":0.8}},
-  {"command":"text.posterLayout","params":{"title":"The Crossing","subtitle":"A summer film"}}
-]
-```
+2. Give `photo_run` the path, the returned revision as `basis`, `"save":true` and three steps.
+   Reframe the photo for the cover with `image.reframe` and `{"aspect":"16:9"}`.
+   Apply a colour grade with `image.applyLook` and `{"style":"cinematic","amount":0.8}`.
+   Add type with `text.posterLayout` and `{"title":"The Crossing","subtitle":"A summer film"}`.
 
 [`image.reframe`](/kits/photo/commands/image.reframe/) can choose the layout automatically.
 Use `band` to leave a strip for type, `fullBleed` to fill the frame or `minimal` for small type near
