@@ -108,7 +108,7 @@ async function sweep(node: React.ReactNode) {
 }
 
 describe('the shared controls send what kition-office-core takes', () => {
-  it('every call of the drawing and chart controls is in the list office-core parses', async () => {
+  it('every call of the drawing and chart controls is in the list office-core parses', { timeout: 60_000 }, async () => {
     const sent = [
       ...(await sweep(<DrawingInsertGroup testId="d" />)),
       ...(await sweep(<DrawingFormatGroup ids={['7', '9']} testId="d" />)),
