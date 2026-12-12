@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guideExamples, writingFormat } from './writing-format.mjs'
+import { agentCatalogue, guideExamples, writingFormat } from './writing-format.mjs'
 
 const manifest = { id: 'kit.demo', name: 'Demo', version: '1.2.3', agent: { prefix: 'demo' } }
 const commands = [
@@ -83,5 +83,51 @@ describe('writingFormat', () => {
 describe('guideExamples', () => {
   it('answers an empty list for a guide without examples', () => {
     expect(guideExamples('# Guide\n\n## Workflow\n\nText.\n')).toEqual([])
+  })
+})
+
+describe('agentCatalogue', () => {
+  const editor = [
+    { id: 'cell.set', title: 'Set cell', menu: ['Edit'], schema: { cell: { type: 'string' }, input: { type: 'string' } }, mutates: true },
+    { id: 'range.setValues', title: 'Set values', menu: ['Edit'], schema: { range: { type: 'string' }, values: { type: 'array' }, select: { type: 'boolean' } }, mutates: true },
+    { id: 'ink.pen', title: 'Pen', menu: ['Draw'], schema: {}, mutates: false },
+    { id: 'ink.state', title: 'Ink state', menu: ['Draw'], schema: {}, mutates: false },
+    { id: 'inkwell.list', title: 'Inkwells', menu: ['Draw'], schema: {}, mutates: false },
+    { id: 'file.inspect', title: 'Inspect', menu: [], schema: {}, mutates: false },
+    { id: 'file.export', title: 'Export', menu: [], schema: {}, mutates: false },
+    { id: 'comment.add', title: 'Comment', menu: [], schema: { body: { type: 'string' }, author: { type: 'string' }, created: { type: 'string' } }, mutates: true },
+  ]
+  const manifest = {
+    id: 'kit.demo',
+    name: 'Demo',
+    agent: {
+      prefix: 'demo',
+      editorOnly: { 'cell.set': 'range.setValues {range, values}', 'ink.*': 'nothing: ink is drawn by hand', 'range.setValues#select': 'select.set', 'range.setValues#*': 'range.setValues {range, values}', 'file.export': false },
+    },
+  }
+  const listed = agentCatalogue(editor, manifest)
+
+  it("leaves out the commands kit.json agent.editorOnly keeps for a person's editor, by exact key and by family", () => {
+    expect(listed.map((command) => command.id)).toEqual(['range.setValues', 'inkwell.list', 'file.export', 'comment.add'])
+  })
+
+  it('leaves out the parameters it keeps for a person, and the ones Kition closes in every kit', () => {
+    expect(Object.keys(listed[0].schema)).toEqual(['range', 'values'])
+    expect(Object.keys(listed.find((command) => command.id === 'comment.add').schema)).toEqual(['body'])
+  })
+
+  it("closes Kition's reads in every kit unless the kit opens one with false", () => {
+    expect(listed.some((command) => command.id === 'file.inspect')).toBe(false)
+    expect(listed.some((command) => command.id === 'file.export')).toBe(true)
+  })
+
+  it("is what the writing format documents, and its header says it is the agent's catalogue", () => {
+    const text = writingFormat({ manifest, commands: listed, engineVersion: '1.0.0' })
+    expect(text).not.toContain('`cell.set`')
+    expect(text).not.toContain('`ink.pen`')
+    expect(text).not.toContain('`select`')
+    expect(text).toContain('`range.setValues` (writes)')
+    expect(text).toContain("agent's command catalogue of the Demo engine 1.0.0")
+    expect(text).toContain('agent.editorOnly')
   })
 })
