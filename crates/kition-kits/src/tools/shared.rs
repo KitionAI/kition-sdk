@@ -407,12 +407,8 @@ const SHOWN_WORDS: usize = 10;
 /// A line short enough to write a type's every form in place (`office.Paragraph.Spacing`).
 const SHORT_LINE: usize = 120;
 
-/// The variants of type `name` a commands answer shows: those the kit declares it takes
-/// (`agent.values`), else those its canonical example uses; `None` shows them all.
-fn shown_variants(name: &str, declared: Option<&[&str]>) -> Option<Vec<String>> {
-    if let Some(declared) = declared {
-        return Some(declared.iter().map(|variant| (*variant).to_owned()).collect());
-    }
+/// The variants a compact line shows for an unrestricted type, taken from its example.
+fn example_variants(name: &str) -> Option<Vec<String>> {
     let example = example(name)?;
     let def = DEFINITIONS.get(name)?;
     let variants = def["variants"].as_object()?;
@@ -651,17 +647,23 @@ pub(crate) fn compact(names: &BTreeSet<String>, declared: &dyn Fn(&str) -> Optio
     names
         .iter()
         .filter_map(|name| {
-            let def = &as_written(name, DEFINITIONS.get(name)?);
-            let shown = if full {
-                declared(name).map(|declared| declared.iter().map(|variant| (*variant).to_owned()).collect())
+            let mut def = as_written(name, DEFINITIONS.get(name)?);
+            // A kit's declaration is exhaustive. Only an example can leave supported variants out.
+            let shown = if let Some(allowed) = declared(name) {
+                if let Some(variants) = def.get_mut("variants").and_then(Value::as_object_mut) {
+                    variants.retain(|key, _| key == "*" || allowed.contains(&key.as_str()));
+                }
+                None
+            } else if full {
+                None
             } else {
-                shown_variants(name, declared(name))
+                example_variants(name)
             };
             let example = example(name);
             // A deeper type's example is in its holder's (`office.TextBody`).
             let (is, example) = match DEEP.iter().find(|(deep, _, _)| deep == name) {
                 Some((_, taken, first)) => (every_member_line(name, taken, *first), example.filter(|_| name == "office.TextBody")),
-                None => (notation(def, shown.as_deref(), example.as_ref(), name, full), example),
+                None => (notation(&def, shown.as_deref(), example.as_ref(), name, full), example),
             };
             let mut entry = json!({ "is": is });
             if let Some(example) = example {

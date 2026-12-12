@@ -970,6 +970,7 @@ features:
     status: has
     paths:
       - crates/kition-kits/src/tools/model.rs
+      - crates/kition-kits/src/tools/shared.rs
       - crates/kition-kits/tests/object_model.rs
       - crates/kition-kdm/src/batch.rs
       - packages/kdm/src/batch.ts
@@ -979,6 +980,7 @@ features:
     cases:
       - regressions/issue-29-nested-text
       - regressions/issue-batch-command-atomic
+      - regressions/issue-declared-type-lines
       - regressions/issue-describe-field-kinds
       - regressions/issue-describe-marks-schema
     since: "2026-11-16"

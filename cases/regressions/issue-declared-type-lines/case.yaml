@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-declared-type-lines
+feature: sdk.agent.object-model
+intent: >-
+  The full answer for one command lists every variant a kit takes. Slide declares rgb and theme,
+  so a drawing command's colour line ends there. It used to count eleven unsupported variants as
+  hidden and direct the caller to ask for them.
+layer: gate
+source:
+  kind: issue
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --lib, --, no_type_line_of_one_commands_answer_hides_a_member]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-12"
+timeout_s: 600

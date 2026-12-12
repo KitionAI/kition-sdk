@@ -5226,9 +5226,19 @@ fn lean_completed(answer: &mut Value) {
 mod tests {
     use super::*;
 
+    /// Exercise the defaults using the same drawing commands as Slide, without its declarations
+    /// of object-only text, colour variants and typed part ids.
+    fn slide_with_defaults() -> &'static KitDefinition {
+        let manifest = json!({
+            "id": "kit.slide", "name": "Slide", "agent": {"prefix": "slide"},
+            "formats": [{"id": "slide", "extensions": ["kslide"], "role": "edit"}]
+        });
+        KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+    }
+
     /// The Slide kit's catalogue (`tests/fixtures/catalogues/slide.json`) as the commands tool reads
     /// a kit's command list, with the shared values typed.
-    fn slide_catalogue() -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+    fn slide_catalogue(slide: &KitDefinition) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
         let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
         let found = catalogue["commands"]
@@ -5243,7 +5253,7 @@ mod tests {
                 entry
             })
             .collect();
-        with_shared_types(found, kit("kit.slide"))
+        with_shared_types(found, slide)
     }
 
     /// What a search answers stays small enough to read on every later request: 12 commands in the
@@ -5253,8 +5263,12 @@ mod tests {
     #[test]
     fn a_command_search_and_a_command_in_full_stay_within_their_budgets() {
         crate::definitions::fixture_kits();
-        let slide = kit("kit.slide");
-        let (found, used) = slide_catalogue();
+        check_drawing_budget(slide_with_defaults());
+        check_drawing_budget(kit("kit.slide"));
+    }
+
+    fn check_drawing_budget(slide: &KitDefinition) {
+        let (found, used) = slide_catalogue(slide);
         let drawing = [
             "drawing.insert",
             "drawing.describe",
@@ -5283,7 +5297,11 @@ mod tests {
             .collect();
         assert!(size <= 6_000, "a search of 12 commands answers {size} characters ({}): {}", parts.join(", "), brief.output);
         let line = brief.output["commands"][0]["params"].as_str().unwrap_or_default();
-        assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody|string (plain text only)"), "{line}");
+        if slide.agent.values.is_empty() {
+            assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody|string (plain text only)"), "{line}");
+        } else {
+            assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody,") && !line.contains("plain text only"), "{line}");
+        }
         let types = brief.output["types"].as_object().cloned().unwrap_or_default();
         let more = brief.output["typesMore"].as_str().unwrap_or_default();
         assert!(
@@ -5323,7 +5341,7 @@ mod tests {
     fn every_type_an_answer_names_is_stated_or_named_in_types_more() {
         crate::definitions::fixture_kits();
         let slide = kit("kit.slide");
-        let (found, used) = slide_catalogue();
+        let (found, used) = slide_catalogue(slide);
         let mut queries: Vec<String> =
             found.iter().filter_map(|command| command["id"].as_str()).filter(|id| id.starts_with("drawing.")).map(str::to_owned).collect();
         queries.extend(["chart", "table", "text"].map(str::to_owned));
@@ -5505,7 +5523,7 @@ mod tests {
     #[test]
     fn a_frame_for_one_object_says_so_beside_its_type() {
         crate::definitions::fixture_kits();
-        let (found, _) = slide_catalogue();
+        let (found, _) = slide_catalogue(kit("kit.slide"));
         let transform = found.iter().find(|command| command["id"] == "drawing.transform").cloned().unwrap_or_default();
         let others = found
             .iter()
@@ -5527,7 +5545,7 @@ mod tests {
     fn no_type_line_of_one_commands_answer_hides_a_member() {
         crate::definitions::fixture_kits();
         let slide = kit("kit.slide");
-        let (found, used) = slide_catalogue();
+        let (found, used) = slide_catalogue(slide);
         let ids: Vec<String> =
             found.iter().filter_map(|command| command["id"].as_str()).filter(|id| used.contains_key(*id)).map(str::to_owned).collect();
         assert!(ids.iter().any(|id| id == "drawing.insert"), "{ids:?}");
@@ -5725,7 +5743,7 @@ mod tests {
         add_types(&mut answer, declared, &used);
         let line = answer.output["commands"][0]["params"].as_str().unwrap_or_default();
         assert!(line.contains("text?: office.TextBody,") && !line.contains("plain text only"), "{line}");
-        let (plain, _) = with_shared_types(vec![insert], kit("kit.slide"));
+        let (plain, _) = with_shared_types(vec![insert], slide_with_defaults());
         assert!(plain[0]["params"]["properties"]["text"]["anyOf"].is_array(), "a kit that declares nothing keeps both forms");
     }
 
@@ -5738,9 +5756,12 @@ mod tests {
         let line = default["kdm.Color"]["is"].as_str().unwrap_or_default();
         assert!(line.contains("rgb") && !line.contains("cmyk") && line.contains("(describe `kdm.Color`)"), "{line}");
         let declared: &'static [&'static str] = &["rgb", "theme"];
-        let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared), false);
-        let line = slide["kdm.Color"]["is"].as_str().unwrap_or_default();
-        assert!(line.contains("{rgb: \"#RRGGBB\"") && line.contains("theme: ") && line.contains("accent1") && !line.contains("lab"), "{line}");
+        for full in [false, true] {
+            let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared), full);
+            let line = slide["kdm.Color"]["is"].as_str().unwrap_or_default();
+            assert!(line.contains("{rgb: \"#RRGGBB\"") && line.contains("theme: ") && line.contains("accent1") && !line.contains("lab"), "{line}");
+            assert!(!line.contains("describe `kdm.Color`"), "{line}");
+        }
     }
 
     /// A step's parameter error is one statement that keeps the step, the command, the parameter,
@@ -6005,7 +6026,11 @@ mod tests {
             assert!(error.message.contains("whole number"), "{}", error.message);
         }
         assert!(check_target_part(&json!({"target": {"slideId": 260}}), None).is_ok());
-        assert_eq!(target_part_id(kit("kit.slide"), &json!({"target": {"slideId": 260}})), Some(260));
+        assert_eq!(target_part_id(slide_with_defaults(), &json!({"target": {"slideId": 260}})), Some(260));
+        let slide = kit("kit.slide");
+        assert_eq!(target_part_id(slide, &json!({"target": {"slideId": 260}})), None);
+        assert!(check_target_part(&json!({"target": {"slideId": 260}}), slide.agent.parts).is_err());
+        assert!(check_target_part(&json!({"target": {"id": "slide:260"}}), slide.agent.parts).is_ok());
         assert_eq!(target_part(kit("kit.slide"), &json!({"target": {"slideId": 260}})), None);
         let by_number = json!({"target": {"slide": 3}});
         let back = come_back(&by_number, &json!({"id": 260, "shapes": []}));
