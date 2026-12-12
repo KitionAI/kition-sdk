@@ -108,6 +108,18 @@ function unitText(unit, units = {}) {
   return Object.hasOwn(units, unit) ? `[\`${unit}\`](#${anchor(UNITS_HEADING)})` : `\`${unit}\``
 }
 
+/**
+ * A type's tool id: its prefix and field, and each prefix its `prefixBy` gives by a word the object
+ * holds (`tool id \`shape:\` + \`id\`; \`layer:\` where \`data.kind\` is \`layer\``).
+ */
+export function toolIdLine(toolId) {
+  const line = `tool id \`${toolId.prefix ?? ''}\` + \`${toolId.field}\``
+  const by = toolId.prefixBy
+  if (!by || !by.member || !by.prefixes || !Object.keys(by.prefixes).length) return line
+  const others = Object.entries(by.prefixes).map(([word, prefix]) => `\`${prefix}\` where \`${by.member}\` is \`${word}\``)
+  return `${line}; ${others.join('; ')}`
+}
+
 /** A description's members by name, its prefixes shown as `prefix…`. */
 const membersOf = (def) => ({ ...(def?.members ?? {}), ...Object.fromEntries(Object.entries(def?.prefixes ?? {}).map(([prefix, d]) => [`${prefix}…`, d])) })
 
@@ -284,7 +296,7 @@ export function generate(schema) {
   for (const ty of types) {
     const def = schema.types[ty]
     lines.push(`### \`${ty}\``, '')
-    const flags = [def.readOnly && 'read-only (kept as read)', def.projected && 'computed by the kit, never stored', def.toolId && `tool id \`${def.toolId.prefix ?? ''}\` + \`${def.toolId.field}\``].filter(Boolean)
+    const flags = [def.readOnly && 'read-only (kept as read)', def.projected && 'computed by the kit, never stored', def.toolId && toolIdLine(def.toolId)].filter(Boolean)
     if (flags.length) lines.push(`${flags.join('; ')}.`, '')
     lines.push('| Field | Kind | Value | Notes |', '| --- | --- | --- | --- |')
     const fields = def.fields ?? {}

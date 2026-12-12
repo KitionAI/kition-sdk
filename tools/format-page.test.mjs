@@ -4,7 +4,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BEGIN, END, SHARED_PAGE, SHARED_TYPES, findSchema, generate, replaceGenerated, sharedTypesPage, summary, undescribed } from './format-page.mjs'
+import { BEGIN, END, SHARED_PAGE, SHARED_TYPES, findSchema, generate, replaceGenerated, sharedTypesPage, summary, toolIdLine, undescribed } from './format-page.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tool = path.join(root, 'tools', 'format-page.mjs')
@@ -175,5 +175,28 @@ describe('format page', () => {
     const page = sharedTypesPage(JSON.parse(fs.readFileSync(SHARED_TYPES, 'utf8')))
     expect(fs.readFileSync(path.join(root, SHARED_PAGE), 'utf8')).toBe(page)
     expect(page).toContain('## kdm.Color')
+  })
+})
+
+describe('a tool id with a second prefix (toolId.prefixBy)', () => {
+  it("prints each prefix a word gives, beside the type's own", () => {
+    const schema = {
+      kdm: 1,
+      kit: 'kit.demo',
+      schemaVersion: 1,
+      root: 'Doc',
+      types: {
+        Doc: { fields: { nodes: { kind: 'list', of: 'Node' } } },
+        Node: {
+          fields: { id: { kind: 'integer', readOnly: true }, data: { kind: 'json' } },
+          toolId: { field: 'id', prefix: 'shape:', prefixBy: { member: 'data.kind', prefixes: { layer: 'layer:' } } },
+        },
+      },
+    }
+    expect(generate(schema)).toContain('tool id `shape:` + `id`; `layer:` where `data.kind` is `layer`.')
+    expect(toolIdLine({ field: 'id', prefix: 'item:', prefixBy: { member: 'kind', prefixes: { comp: 'comp:', sequence: 'sequence:' } } })).toBe(
+      'tool id `item:` + `id`; `comp:` where `kind` is `comp`; `sequence:` where `kind` is `sequence`',
+    )
+    expect(toolIdLine({ field: 'key', prefix: 'style:' })).toBe('tool id `style:` + `key`')
   })
 })
