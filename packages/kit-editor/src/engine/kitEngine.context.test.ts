@@ -125,6 +125,15 @@ describe('an agent step in its own editor state (C3b)', () => {
     expect(doc.revision).toBe(0n)
   })
 
+  it("inspects in a context as the agent reads it (agentInspect) for an agent, and as the person's (inspect) for the host", async () => {
+    const { state, doc } = fakeDocument('all')
+    Object.assign(doc, { agentInspect: () => JSON.stringify({ layers: ['layer:1'], at: state.slide }) })
+    await open()
+    expect((await handle({ method: 'inspectAt', context: { part: { slide: 2 } }, agent: true })).value).toEqual({ details: { layers: ['layer:1'], at: 2 } })
+    expect((await handle({ method: 'inspectAt', context: { part: { slide: 2 } } })).value).toEqual({ details: { slide: 2, selection: ['p'] } })
+    expect(state).toEqual({ selection: ['p'], slide: 1 })
+  })
+
   it('evaluates kit premises at the explicit context and restores the person after success and failure', async () => {
     const { state, doc } = fakeDocument('all')
     Object.assign(doc, {

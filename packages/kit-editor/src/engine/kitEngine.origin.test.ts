@@ -130,4 +130,19 @@ describe('the engine worker serving an agent through the editor', () => {
     expect((await handle({ method: 'agentInspect' })).value).toEqual({ layers: ['layer:1'], canUndo: false, canRedo: false })
     expect(((await handle({ method: 'agentCommands' })).value as Array<{ id: string }>).map((command) => command.id)).toEqual(['layer.add'])
   })
+
+  it("checks as the agent reads it (agentCheck) for an agent, and as the person's (check) otherwise or without one", async () => {
+    fakeDocument(true)
+    Object.assign(fake.doc as object, { check: () => JSON.stringify({ diagnostics: [{ severity: 'error', message: 'shape 3 overflows' }] }) })
+    await open()
+    expect((await handle({ method: 'check', agent: true })).value).toEqual([{ severity: 'error', message: 'shape 3 overflows' }])
+    fakeDocument(true)
+    Object.assign(fake.doc as object, {
+      check: () => JSON.stringify({ diagnostics: [{ severity: 'error', message: 'shape 3 overflows' }] }),
+      agentCheck: () => JSON.stringify({ diagnostics: [{ severity: 'error', message: 'shape:slide-1/3 overflows' }] }),
+    })
+    expect(((await open()).value as { agentFace?: boolean }).agentFace).toBe(true)
+    expect((await handle({ method: 'check', agent: true })).value).toEqual([{ severity: 'error', message: 'shape:slide-1/3 overflows' }])
+    expect((await handle({ method: 'check' })).value).toEqual([{ severity: 'error', message: 'shape 3 overflows' }])
+  })
 })

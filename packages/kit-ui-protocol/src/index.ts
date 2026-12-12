@@ -1083,8 +1083,11 @@ export type HostToKit = {
   'ui/initialize': [InitializeParams, InitializeResult]
   'document/state': [Record<string, never>, DocumentState]
   'document/save': [Record<string, never>, { saved: boolean; version: string | null }]
-  /** The engine's diagnostics on the document (capability `check`), errors first; `draft: true` checks the agent's draft. */
-  'document/check': [{ draft?: boolean }, { diagnostics: KitDiagnostic[] }]
+  /**
+   * The engine's diagnostics on the document (capability `check`), errors first; `draft: true` checks the agent's draft.
+   * An agent's check is the kit's agent face (`agentCheck()`), naming objects as `ai/inspect` does for it; `origin: 'system'` is the host's own check, the person's (`check()`).
+   */
+  'document/check': [{ draft?: boolean; origin?: 'system' }, { diagnostics: KitDiagnostic[] }]
   /**
    * `draft: true` (capability `draft`) inspects, runs on, and previews the agent's draft instead of the live document; `ai/run` opens one if there is none.
    * `ai/inspect` with `origin: 'system'` is the host's own read: `details` is the person's editor state (the engine's `inspect()`), not the kit's agent face (`agentInspect()`).

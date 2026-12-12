@@ -361,7 +361,7 @@ export type KitConnection = {
    * The engine's diagnostics on the document (`document/check`, capability `check`), errors first;
    * `draft` checks the agent's draft. A kit without the capability answers no diagnostics here.
    */
-  check: (options?: { draft?: boolean }) => Promise<KitDiagnostic[]>
+  check: (options?: { draft?: boolean; origin?: 'system' }) => Promise<KitDiagnostic[]>
   /**
    * The Kit AI bridge; `draft` (capability `draft`) works on the agent's draft instead of the live
    * document. `run`'s steps are the agent's, or with `origin: 'system'` the host's
@@ -807,7 +807,7 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
         if (presence) listener(presence)
       }),
     elements: () => peer.request('ui/elements', {}),
-    check: async (options) => (info.capabilities.includes('check') ? (await peer.request('document/check', options?.draft ? { draft: true } : {})).diagnostics : []),
+    check: async (options) => (info.capabilities.includes('check') ? (await peer.request('document/check', { ...(options?.draft ? { draft: true } : {}), ...(options?.origin ? { origin: options.origin } : {}) })).diagnostics : []),
     ai: {
       inspect: (options) => peer.request('ai/inspect', options ?? {}),
       commands: (query) => peer.request('ai/commands', { query }),

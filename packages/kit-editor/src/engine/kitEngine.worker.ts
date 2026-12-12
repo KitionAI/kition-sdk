@@ -219,7 +219,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'agentCheck', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
 /** The replica's version when followed and made: asking an engine without one would make it. */
 function replicaVersion(open: KitModuleDocument) {
@@ -352,7 +352,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     inspected,
     model: modelSupport(open),
     ...(typeof open.executeAs === 'function' ? { origins: true } : {}),
-    ...(typeof open.agentInspect === 'function' || typeof open.agentCommands === 'function' ? { agentFace: true } : {}),
+    ...(typeof open.agentInspect === 'function' || typeof open.agentCommands === 'function' || typeof open.agentCheck === 'function' ? { agentFace: true } : {}),
     ...(contextHooks ? { context: true } : {}),
     ...(keepsChanges(open) ? { changes: true } : {}),
     ...(typeof open.premiseRead === 'function' ? { premises: true } : {}),
@@ -789,7 +789,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const open = opened()
       if (!contextHooks) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the kit cannot isolate the inspection context')
       return { value: inAgentState(open, { state: null, set: request.context }, () => {
-        const details = JSON.parse(open.inspect()) as Record<string, unknown>
+        // An agent's read is its face (`agentInspect`), the host's the person's (`inspect`).
+        const details = JSON.parse(request.agent === true && typeof open.agentInspect === 'function' ? open.agentInspect() : open.inspect()) as Record<string, unknown>
         const command = request.part === undefined ? undefined : kitModuleCommands(open.commands()).find((command) =>
           ['slide.inspect', 'page.inspect'].includes(command.id) && command.mutates === false)
         const part = command ? JSON.parse(open.execute(command.id, JSON.stringify({ index: request.part! - 1 }))) as unknown : undefined
@@ -805,7 +806,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'check': {
       const open = opened()
       if (typeof open.check !== 'function') return { value: [] }
-      const answer = JSON.parse(open.check()) as { diagnostics?: unknown }
+      // An agent's check is in its face (`agentCheck`) when the engine has one.
+      const answer = JSON.parse(request.agent === true && typeof open.agentCheck === 'function' ? open.agentCheck() : open.check()) as { diagnostics?: unknown }
       return { value: Array.isArray(answer.diagnostics) ? answer.diagnostics : [] }
     }
     case 'lendHandle': {

@@ -198,7 +198,7 @@ kit-editor's `useKitDocument` takes it (`holdFile`); no SDK host sends it.
 
 ### `document/check` (request)
 
-`{ "draft"?: bool }` answers `{ "diagnostics": [...] }`:
+`{ "draft"?: bool, "origin"?: "system" }` answers `{ "diagnostics": [...] }`:
 what the kit's engine finds wrong with the document ([`KitAgent 1.4`](../sets/agent.md) A21),
 each `{ code, severity, target, message, fix? }`, errors first. A kit that
 serves it lists the capability `check`; a host MUST NOT send it to a kit
@@ -206,6 +206,16 @@ that does not. It changes nothing, so a read-only document answers it, and
 with `draft: true` (capability `draft`, section 7d) it checks the agent's
 draft. kit-editor's `useKitSession` serves it from the engine's `check()`
 (none from an engine without one).
+
+An agent's check is the kit's agent face: the engine's `agentCheck()`
+(`KitDocument::agent_check`, which is `check()` unless the kit overrides it),
+whose diagnostics name objects as an agent reads them in `ai/inspect` (by
+their tool ids, `shape:<slide>/<n>`, never by the numbers or positions the
+person's view shows), as the kit's headless executable answers Kition's
+agent. A kit whose `check()` names objects in the person's words overrides
+`agent_check` to name them in the agent's. The host's own check (`origin:
+"system"`, a problems panel the person reads) gets `check()`. `origin` is
+refused as for `ai/inspect` (section 2).
 
 ### `ui/theme`, `ui/locale` (notifications)
 
@@ -253,7 +263,9 @@ agent's `ai/inspect` with it: `details` is what its headless executable serves
 to Kition's agent, not the editor's state. The host's own read sends `origin:
 "system"`: `details` is then the engine's `inspect()`, the person's editor
 state (the selection, the tool in hand, the current part), whatever face the
-kit has. It is how a host feature or a test reads what the person sees, as
+kit has. The same holds for a read in a call context (`context`, `part`):
+an agent's is the engine's `agentInspect()` with that context set, the
+host's its `inspect()`. It is how a host feature or a test reads what the person sees, as
 `ai/run` with `origin: "system"` changes it for them (below); the other
 members of the answer are the same for both reads. `origin` is `"system"` or
 absent; any other value, and `origin: "system"` with `draft: true` (the

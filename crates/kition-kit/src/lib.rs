@@ -768,6 +768,15 @@ pub trait KitDocument: Sized {
     fn check(&self) -> Vec<diagnostics::Diagnostic> {
         Vec::new()
     }
+    /// What is wrong with the document as an agent reads it (`document/check` through the
+    /// person's editor; the page's engine as `agentCheck()`): [`KitDocument::check`] in the kit's
+    /// agent face, naming objects as [`KitDocument::agent_inspect`] does (by their tool ids, not
+    /// by the numbers the person's view shows), as its headless executable's check answers
+    /// Kition's agent. [`KitDocument::check`] by default. A kit with an agent face of its own
+    /// answers that face here for this one call, as `agent_inspect` does.
+    fn agent_check(&self) -> Vec<diagnostics::Diagnostic> {
+        self.check()
+    }
     /// The next chunk of a file a command produced (engine contract E16), at most `max` bytes (all that is
     /// left when `None`). A command that makes files answers their [`outputs::OutputInfo`]s and
     /// keeps the bytes until the host takes them; the call that takes the last byte forgets the
@@ -1241,6 +1250,12 @@ macro_rules! __export_kit_document_paste {
                 /// `{ "diagnostics": [...] }` as JSON (standard 2.0 A21).
                 pub fn check(&self) -> String {
                     $crate::diagnostics::report(&$crate::KitDocument::check(&self.0)).to_string()
+                }
+
+                /// `{ "diagnostics": [...] }` as an agent reads it (`KitDocument::agent_check`), as JSON.
+                #[wasm_bindgen(js_name = agentCheck)]
+                pub fn agent_check(&self) -> String {
+                    $crate::diagnostics::report(&$crate::KitDocument::agent_check(&self.0)).to_string()
                 }
 
                 /// The next chunk of output `id`, at most `max` bytes (engine contract E16).

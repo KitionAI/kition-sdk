@@ -249,6 +249,18 @@ describe('useKitSession', () => {
     expect(person.details).toEqual({ layers: ['layer:1'], selection: ['layer:1'], tool: 'pen' })
     expect(agentInspect).toHaveBeenCalledTimes(1)
     expect(person).toMatchObject({ kit: agent.kit, revision: agent.revision, dirty: agent.dirty })
+    // In a call context too: the agent's read is its face, the host's the person's.
+    const inspectAt = vi.fn(async () => ({ details: {} }))
+    Object.assign(doc, { inspectAt })
+    await hostPeer.request('ai/inspect', { context: { part: { page: 2 } } })
+    await hostPeer.request('ai/inspect', { context: { part: { page: 2 } }, origin: 'system' })
+    expect(inspectAt.mock.calls).toEqual([[{ part: { page: 2 } }, undefined, true], [{ part: { page: 2 } }, undefined, false]])
+    // document/check likewise: the agent's check is in its face, the host's the person's.
+    const check = vi.fn(async () => [])
+    Object.assign(doc, { check })
+    await hostPeer.request('document/check', {})
+    await hostPeer.request('document/check', { origin: 'system' })
+    expect(check.mock.calls).toEqual([[true], [false]])
     // Only `system` is a host's read, and it reads the person's document, not the agent's draft.
     await expect(hostPeer.request('ai/inspect', { origin: 'agent' } as never)).rejects.toMatchObject({ code: -32602 })
     await expect(hostPeer.request('ai/inspect', { origin: 'system', draft: true })).rejects.toMatchObject({ code: -32602 })

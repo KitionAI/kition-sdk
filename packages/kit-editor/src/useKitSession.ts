@@ -491,12 +491,16 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const { width, height, dirty, canUndo, canRedo, inspected } = open.info
       const summary = `${width} × ${height}${isDraft ? ', draft' : dirty ? ', unsaved' : ''}`
       // The kit's agent face (`agentInspect`) when it has one: what its headless executable serves.
-      const at = params.context ? await open.inspectAt(params.context, params.part) : { details: !hostRead && open.info.agentFace === true ? await open.agentInspect() : inspected }
+      const at = params.context
+        ? await open.inspectAt(params.context, params.part, !hostRead)
+        : { details: !hostRead && open.info.agentFace === true ? await open.agentInspect() : inspected }
       return open.agentReply({ path, kit: manifest.kitId, revision: open.info.revision, summary, dirty: isDraft ? false : dirty, canUndo, canRedo, ...at, ...(isDraft ? { draft: draft.info() } : {}) })
     })
     peer.handle('document/check', async (params) => {
+      // The host's own check (`origin: "system"`) is the person's; an agent's is in its face (`agentCheck`).
+      const hostRead = readAs(params ?? {})
       const open = params?.draft === true ? await draftEngine(false) : opened()
-      return open.agentReply({ diagnostics: await open.check() })
+      return open.agentReply({ diagnostics: await open.check(!hostRead) })
     })
     peer.handle('ai/commands', async ({ query }) => {
       const open = opened()

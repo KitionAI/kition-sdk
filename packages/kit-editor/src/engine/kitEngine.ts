@@ -96,7 +96,7 @@ export type KitEngineRequest =
   | { method: 'agentInspect' }
   | { method: 'agentCommands' }
   | { method: 'disabledCommands' }
-  | { method: 'check' }
+  | { method: 'check'; agent?: boolean }
   | { method: 'lendHandle'; handle: string; bytes: ArrayBuffer | null }
   | { method: 'takeOutput'; id: string; max?: number }
   | { method: 'save' }
@@ -124,7 +124,7 @@ export type KitEngineRequest =
   | { method: 'modelBatch'; request: Record<string, unknown> }
   | { method: 'modelReply'; value: unknown }
   | { method: 'premiseRead'; name: string; params: Record<string, unknown> }
-  | { method: 'inspectAt'; context: KitCallContext; part?: number }
+  | { method: 'inspectAt'; context: KitCallContext; part?: number; agent?: boolean }
 
 /** The engine-tools capability's methods (kit editors U8b), each answering JSON. */
 /**
@@ -312,9 +312,12 @@ export class KitEngine {
     return (await this.call({ method: 'disabledCommands' })) as string[]
   }
 
-  /** The engine's diagnostics on the document (KHP A21), errors first; none from an engine without `check`. */
-  async check() {
-    return (await this.call({ method: 'check' })) as KitDiagnostic[]
+  /**
+   * The engine's diagnostics on the document (KHP A21), errors first; none from an engine without
+   * `check`. `agent`: as an agent reads them, the engine's `agentCheck()` (else `check()`).
+   */
+  async check(agent = false) {
+    return (await this.call({ method: 'check', ...(agent ? { agent: true } : {}) })) as KitDiagnostic[]
   }
 
   /**
@@ -431,8 +434,12 @@ export class KitEngine {
     return this.call({ method: 'premiseRead', name, params })
   }
 
-  async inspectAt(context: KitCallContext, part?: number) {
-    return (await this.call({ method: 'inspectAt', context, part })) as { details: Record<string, unknown>; part?: unknown }
+  /**
+   * The document in the call context `context` (and at `part`); `agent`: as an agent reads it, the
+   * engine's `agentInspect()` (else `inspect()`), never the person's face for an agent.
+   */
+  async inspectAt(context: KitCallContext, part?: number, agent = false) {
+    return (await this.call({ method: 'inspectAt', context, part, ...(agent ? { agent: true } : {}) })) as { details: Record<string, unknown>; part?: unknown }
   }
 
   /**

@@ -125,6 +125,11 @@ export interface KitModuleDocument {
    * forms. Optional: absent, an agent is offered `commands()`, the person's.
    */
   agentCommands?(): string
+  /**
+   * The document's diagnostics as an agent reads them (`document/check` for an agent), as `check()`
+   * answers them, naming objects in the agent's face. Optional: absent, an agent reads `check()`.
+   */
+  agentCheck?(): string
   /** The ids of the commands that cannot run now, as JSON; optional in contract 1. */
   disabledCommands?(): string
   /** The document's diagnostics as JSON `{ diagnostics: [...] }` (KHP A21); optional, engines before it have none. */
