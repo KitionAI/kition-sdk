@@ -1814,14 +1814,17 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     } else {
         Default::default()
     };
+    // A batch the kit does not offer the caller is refused as such by the call, before any of its
+    // values is read.
+    let offered = action != Action::Batch || kit.agent.batch || environment;
     // A batch's operations are converted by the kit's description: read it now in a process where
     // nothing has yet (the batch reads its document before anything runs anyway).
-    if action == Action::Batch {
+    if action == Action::Batch && offered {
         described_now(kits, kit, input).await;
     }
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
     let mut input = input.clone();
-    if let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
+    if offered && let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
         return Some(Err(refused));
     }
     if let Err(refused) = timed_view_input(kit, &commands, action, &mut input) {
