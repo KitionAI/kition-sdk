@@ -1040,7 +1040,9 @@ impl KitManager {
                     ("name".into(), Value::String(source.name)),
                     ("cover".into(), Value::Bool(true)),
                 ]);
-                self.execute(caller, kit.id, &saved.document_id, "file.placeEmbedded", params).await?;
+                // The host initializes the new image from its checked file grant. Direct calls to
+                // file.placeEmbedded stay closed to agents, and undo cannot remove the source.
+                self.execute_as(Caller::User, Origin::System, Some("photo-create"), kit.id, &saved.document_id, "file.placeEmbedded", params).await?;
             }
             self.call::<methods::DocumentSave>(kit, caller, &saved).await
         }

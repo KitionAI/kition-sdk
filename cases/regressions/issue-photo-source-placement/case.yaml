@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-photo-source-placement
+feature: sdk.agent.headless-runs
+intent: >-
+  Creating a Photo file from a workspace image embeds the source before saving, even when
+  file.placeEmbedded is closed to agents. The tool checks and lends the file and the host
+  performs the placement. Run with KITION_KIT_PHOTO_BINARY set to the Photo executable.
+layer: gate
+source: { kind: issue, from: crates/kition-kits/tests/photo.rs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, photo, photo_create_source] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-12"
+timeout_s: 600
