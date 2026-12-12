@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentCatalogue, guideExamples, writingFormat } from './writing-format.mjs'
+import { agentCatalogue, guideExamples, secondsOfTicks, writingFormat } from './writing-format.mjs'
 
 const manifest = { id: 'kit.demo', name: 'Demo', version: '1.2.3', agent: { prefix: 'demo' } }
 const commands = [
@@ -129,5 +129,35 @@ describe('agentCatalogue', () => {
     expect(text).toContain('`range.setValues` (writes)')
     expect(text).toContain("agent's command catalogue of the Demo engine 1.0.0")
     expect(text).toContain('agent.editorOnly')
+  })
+})
+
+describe('times in the writing format', () => {
+  const SECOND = 254_016_000_000
+  const commands = [
+    {
+      id: 'marker.add',
+      title: 'Add marker',
+      description: 'Adds a marker.',
+      menu: ['Marker'],
+      schema: { start: { type: 'integer', required: true, unit: 'tick' }, length: { type: 'integer', default: SECOND / 2 }, range: { type: 'object' }, name: { type: 'string' } },
+      paramsSchema: { type: 'object', properties: { length: { type: 'integer', unit: 'tick' }, range: { type: 'object', 'x-khp-type': 'kdm.TimeRange' } } },
+      mutates: true,
+    },
+  ]
+  const text = writingFormat({ manifest: { id: 'kit.demo', name: 'Demo', agent: { prefix: 'demo' } }, commands, engineVersion: '1.0.0' })
+
+  it('writes a `unit: tick` parameter as the agent writes it: a number of seconds, its default in seconds', () => {
+    expect(text).toContain('`start` number, seconds, required')
+    expect(text).toContain('`length` number, seconds, default `0.5`')
+    expect(text).toContain('| `marker.add` | `length` | `0.5` |')
+    expect(text).not.toContain(String(SECOND / 2))
+  })
+
+  it('says where a parameter holds times inside it, and leaves the others as they are', () => {
+    expect(text).toContain('`range` object, its times in seconds')
+    expect(text).toContain('`name` string')
+    expect(secondsOfTicks(8_475_667_200)).toBe(0.033366666667)
+    expect(secondsOfTicks(-2 * SECOND)).toBe(-2)
   })
 })

@@ -92,8 +92,70 @@ function typeOf(node) {
   return 'value'
 }
 
+/** Ticks in a second (`kition_kdm::tick::TICKS_PER_SECOND`). */
+const TICKS_PER_SECOND = 254_016_000_000n
+
+/** Whether a parameter is one time (`unit: tick`, `x-khp-type: kdm.Tick`): an agent writes it in seconds. */
+export const isTime = (node) => node?.unit === 'tick' || node?.['x-khp-type'] === 'kdm.Tick' || node?.type === 'kdm.Tick'
+
+/** Whether a parameter holds times inside it (`kdm.TimeRange`, `kdm.Keys`, a member marked as a time). */
+const holdsTime = (node) => {
+  if (!node || typeof node !== 'object') return false
+  if (isTime(node) || ['kdm.TimeRange', 'kdm.Keys'].includes(node['x-khp-type'])) return true
+  return Object.entries(node).some(([key, inner]) => key !== 'description' && holdsTime(inner))
+}
+
+/** The seconds an agent reads for `ticks`: the shortest decimal (at most 12 places) that is the same tick, as kition_kdm::tick writes it. */
+export function secondsOfTicks(ticks) {
+  if (!Number.isSafeInteger(ticks)) return ticks
+  const t = BigInt(ticks)
+  const nearest = (seconds) => {
+    const [, sign, whole, fraction = ''] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(seconds) ?? []
+    const twice = (2n * BigInt(`${whole}${fraction}`) * TICKS_PER_SECOND) / 10n ** BigInt(fraction.length)
+    const magnitude = (twice + 1n) / 2n
+    return sign === '-' ? -magnitude : magnitude
+  }
+  for (let places = 0; places <= 12; places += 1) {
+    const scaled = t * 10n ** BigInt(places)
+    let units = scaled / TICKS_PER_SECOND
+    const remainder = scaled % TICKS_PER_SECOND
+    if (2n * (remainder < 0n ? -remainder : remainder) >= TICKS_PER_SECOND) units += scaled < 0n ? -1n : 1n
+    const negative = units < 0n
+    const digits = (negative ? -units : units).toString().padStart(places + 1, '0')
+    const whole = places ? digits.slice(0, -places) : digits
+    const fraction = places ? digits.slice(-places).replace(/0+$/, '') : ''
+    const text = `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`
+    if (nearest(text) === t) return Number(text)
+  }
+  return Number(t) / Number(TICKS_PER_SECOND)
+}
+
+/**
+ * A command's parameters as `[name, node]`, each with the time marks its JSON Schema
+ * (`paramsSchema`) gives it (`unit`, `x-khp-type`) where the catalogue's own entry has none.
+ */
+function paramsOf(command) {
+  const properties = command.paramsSchema?.properties ?? {}
+  return Object.entries(command.schema ?? {})
+    .filter(([, node]) => node)
+    .map(([name, node]) => {
+      const full = properties[name] ?? {}
+      const marks = Object.fromEntries(['unit', 'x-khp-type'].filter((key) => full[key] !== undefined && node[key] === undefined).map((key) => [key, full[key]]))
+      return [name, { ...node, ...marks }]
+    })
+}
+
 function describeParam(name, node) {
+  // A time is written as the agent writes it: a number of seconds (Kition converts it to ticks).
+  if (isTime(node)) {
+    const parts = [`${code(name)} number, seconds`]
+    if (node.required) parts.push('required')
+    if ('default' in node) parts.push(`default ${code(JSON.stringify(secondsOfTicks(node.default)))}`)
+    if (node.description) parts.push(node.description.replace(/\s+/g, ' ').trim())
+    return parts.join(', ')
+  }
   const parts = [`${code(name)} ${typeOf(node)}`]
+  if (holdsTime(node)) parts.push('its times in seconds')
   if (node.required) parts.push('required')
   if ('default' in node) parts.push(`default ${code(JSON.stringify(node.default))}`)
   if (Array.isArray(node.enum)) parts.push(`one of ${node.enum.map((value) => code(value)).join(' | ')}`)
@@ -130,14 +192,15 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
     `A run is one step in the document's history. ${code(`${prefix}_commands`)} finds commands by words; the`,
     'lists below are the whole catalogue. A parameter marked required must be given; a parameter left out',
     "takes the engine's default (listed where the engine states one). Commands marked (reads) answer",
-    'without changing the document.',
+    'without changing the document. Every time and duration is a number of seconds (`1.5`), as the',
+    'parameters marked seconds below say; Kition converts it to the kit\'s own ticks.',
     '',
   ]
 
   const enums = new Map()
   const defaults = []
   for (const command of commands) {
-    for (const [name, node] of Object.entries(command.schema ?? {})) {
+    for (const [name, node] of paramsOf(command)) {
       if (!node) continue
       if (Array.isArray(node.enum)) {
         const key = `${name}\u0000${JSON.stringify(node.enum)}`
@@ -145,7 +208,7 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
         entry.commands.push(command.id)
         enums.set(key, entry)
       }
-      if ('default' in node) defaults.push({ command: command.id, name, value: node.default })
+      if ('default' in node) defaults.push({ command: command.id, name, value: isTime(node) ? secondsOfTicks(node.default) : node.default })
     }
   }
 
@@ -179,7 +242,7 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
     for (const command of list) {
       const kind = command.mutates === false ? 'reads' : 'writes'
       const description = (command.description ?? command.title ?? '').replace(/\s+/g, ' ').trim()
-      const params = Object.entries(command.schema ?? {}).filter(([, node]) => node)
+      const params = paramsOf(command)
       lines.push(`- ${code(command.id)} (${kind}): ${description}${params.length ? '' : ' No parameters.'}`)
       for (const [name, node] of params) lines.push(`  - ${describeParam(name, node)}`)
     }
