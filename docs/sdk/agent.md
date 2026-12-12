@@ -86,11 +86,11 @@ With npx instead, the command is `npx` and the arguments start with `-y`, `@kiti
 
 Options for every form:
 
-- `--unified`: one set of ten tools for every kit (`kit_inspect`, `kit_run`, `kit_check`, ...),
-  routed by the file's extension, instead of ten `<prefix>_<action>` tools per kit
-  (`note_inspect`, `note_run`, ...). Use it when several kits are installed or the client limits
-  tools or tool-definition tokens; with Note alone, both give ten tools.
-- `--drafts`: the agent's edits go to drafts the person reviews ([Drafts](#drafts)).
+- `--unified` gives all kits a shared set of tools such as `kit_inspect`, `kit_run` and
+  `kit_check`. The file extension selects the kit. This keeps the tool list short for clients
+  with many kits or a limit on tools or tool-definition tokens.
+- `--drafts` sends edits to drafts by default. A call with `draft: false` edits the file directly
+  ([Drafts](#drafts)).
 - `--sandbox`: run every kit process in the operating system's sandbox.
 - `--no-install`: install no kit on first use; `--index <address or file>`: another kit index
   ([cli.md](cli.md#kits-installed-on-first-use)).

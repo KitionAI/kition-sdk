@@ -9,13 +9,19 @@ The same script runs in three places:
 | --- | --- |
 | A page with an embedded editor | `editor.document()` on an editor mounted with `model: true` (`@kition/sdk/embed`; the editor's own engine and undo history) |
 | Node, in process | `@kition/sdk/script/node`: the kit's WebAssembly engine loaded in Node |
-| Node, headless executable | `openHeadless(binary, file)`: the kit's native engine, through the Kits Service ([headless.md](headless.md), [hosts.md](hosts.md)); it starts the `kition-kits` program (`KITION_KITS`, else `kition-kits` on the `PATH`), or the one its `executable` option names |
+| Node, headless executable | `openHeadless(binary, file, options)` runs the kit's native engine through the [Kits Service](hosts.md) |
+
+With the [CLI](cli.md#installing-it) on your `PATH`, pass `executable: 'kition'` to start
+`kition serve`. Set `KITION_KIT_NOTE_BINARY` to the executable path shown by
+`kition kit info note` after `kition kit install note`. If you omit `executable`, the helper
+uses `KITION_KITS` or looks for the [SDK bundle](distribution.md)'s standalone `kition-kits`
+program on your `PATH`.
 
 ```ts
 import { openHeadless } from '@kition/sdk/script/node'
 import '@kition/sdk/script/kits/note'
 
-const file = await openHeadless(process.env.KITION_KIT_NOTE_BINARY!, 'Review.md')
+const file = await openHeadless(process.env.KITION_KIT_NOTE_BINARY!, 'Review.md', { executable: 'kition' })
 const note = await file.model()
 // ... edit through typed proxies, then:
 await file.save()

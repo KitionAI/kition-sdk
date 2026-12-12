@@ -2,9 +2,9 @@
 
 `kition` is one small program with no kit inside. Kits are listed in a kit index, downloaded into
 a kit store under `~/.kition` when you ask for them (or when your agent first opens a file of
-theirs), and upgraded in place. `kition mcp` and `kition serve` are the kits' MCP server and the
-Kits Service, the same programs as `kition-kits-mcp` and `kition-kits serve` with the same flags,
-running the kits in the store.
+theirs), and upgraded in place. Run `kition mcp` for an MCP client or `kition gateway` for a
+workspace with editors and agents. Both can install kits on first use. For a program that uses
+the Kits Service, install its kits with `kition kit install` before starting `kition serve`.
 
 It is free on any machine, servers included, and needs no licence key.
 
@@ -41,10 +41,11 @@ npx -y @kition/cli mcp --workspace <folder>
 ```sh
 # without Node.js, macOS and Linux (glibc): the latest kition from npm, into ~/.kition/bin/kition
 curl -fsSL https://unpkg.com/@kition/cli/dist/install.sh | sh
-# a given version
-curl -fsSL https://unpkg.com/@kition/cli/dist/install.sh | sh -s -- 0.1.0
-# the same script from a registry or mirror, out of @kition/cli's tarball (a version is needed)
-curl -fsSL https://registry.npmmirror.com/@kition/cli/-/cli-0.1.0.tgz | tar -xzO package/dist/install.sh | sh
+# To pin the installer and the command line to the same release, choose one source.
+v=0.2.1
+curl -fsSL "https://unpkg.com/@kition/cli@$v/dist/install.sh" | sh -s -- "$v"
+# Or extract the installer from that release's npm tarball on a mirror.
+curl -fsSL "https://registry.npmmirror.com/@kition/cli/-/cli-$v.tgz" | tar -xzO package/dist/install.sh | sh -s -- "$v"
 ```
 
 ```powershell
@@ -75,7 +76,7 @@ so; `kition` is built for glibc 2.17 or later. Both read `KITION_HOME`, `KITION_
 argument) and `KITION_NPM_REGISTRY`. By hand:
 
 ```sh
-v=0.1.0 p=darwin-arm64 r=https://registry.npmjs.org/      # or https://registry.npmmirror.com/
+v=0.2.1 p=darwin-arm64 r=https://registry.npmjs.org/      # or https://registry.npmmirror.com/
 curl -fsSL "$r@kition%2fcli-$p/$v" | grep -o '"integrity":"[^"]*"'
 curl -fsSLO "$r@kition/cli-$p/-/cli-$p-$v.tgz"
 printf 'sha512-%s\n' "$(openssl dgst -sha512 -binary "cli-$p-$v.tgz" | openssl base64 -A)"   # the same
@@ -101,6 +102,8 @@ kition kit pack <kit> [--out <folder>]    # write the kit in use as an archive f
 kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope user|project]
 kition agent remove <agent> [--workspace <folder>] [--scope user|project]
 kition agent list [--workspace <folder>]
+# media
+kition media <operation> FILE             # inspect or transform a media file with Motion
 # servers
 kition mcp [--workspace <folder>] [options]   # the kits' MCP server on stdio
 kition serve --workspace <folder> [...]       # the Kits Service API on stdio (hosts.md)
@@ -125,9 +128,9 @@ run `kition --help` for the commands
 ```text
 $ kition kit list
 KIT    NAME   INSTALLED  LATEST  FILES
-note   Note   0.1.0      0.1.0   .md .markdown
-table  Table  -          0.1.0   .ktable
-html   HTML   -          0.1.0   .html .htm
+note   Note   0.2.0      0.2.0   .md .markdown
+table  Table  -          0.2.0   .ktable
+html   HTML   -          0.2.0   .html .htm
 ```
 
 `(upgrade)` after a version means a newer one is in the index; `(pinned)` means the version was
@@ -159,11 +162,11 @@ several kits, as `install` does. `<kit>` is the short name (`note`) or the kit i
 $ kition kit info note
 note (kit.note): Note
 files:       .md .markdown
-installed:   0.1.0 (in use)
-in index:    0.1.0
-newest here: 0.1.0
-folder:      /Users/me/.kition/kits/note/0.1.0
-executable:  /Users/me/.kition/kits/note/0.1.0/kition-note
+installed:   0.2.0 (in use)
+in index:    0.2.0
+newest here: 0.2.0
+folder:      /Users/me/.kition/kits/note/0.2.0
+executable:  /Users/me/.kition/kits/note/0.2.0/kition-note
 protocol:    kition-kit/1
 agent:       prefix note
 tools:       note_inspect note_commands note_run note_query note_batch ...
@@ -256,7 +259,7 @@ or, in an `mcpServers` file:
 
 `kition mcp` without `--workspace` serves the folder it starts in, and names the workspace it
 serves on stderr when it starts (`kition mcp: workspace /path (the current folder; --workspace
-names another)`). `kition-kits-mcp` still needs `--workspace`.
+names another)`).
 
 With no `--kit` and no `--kits-dir`, the server's kits are the store's: the version in use of each
 installed kit. A kit the environment names (`KITION_KIT_<KIT>_BINARY`, a development build) is used
@@ -332,7 +335,7 @@ On start it prints one JSON line on stdout, then serves:
 
 ```text
 $ kition gateway --workspace ~/notes
-{"apiPrefix":"/api/v1","kition":"gateway-ready","lockfile":"/Users/me/.kition/run/f35a82c17e3c034a0f3ea7e8bf34423c.json","pid":32783,"port":51512,"protocol":"kition-gateway/1","url":"http://127.0.0.1:51512","version":"0.1.0","workspace":"/Users/me/notes"}
+{"apiPrefix":"/api/v1","kition":"gateway-ready","lockfile":"/Users/me/.kition/run/f35a82c17e3c034a0f3ea7e8bf34423c.json","pid":32783,"port":51512,"protocol":"kition-gateway/1","url":"http://127.0.0.1:51512","version":"0.2.1","workspace":"/Users/me/notes"}
 ```
 
 The token every request needs is not on stdout, which supervisors and terminals tend to keep: it
@@ -435,13 +438,13 @@ or the newest the index offers when none is installed. `kition kit list` shows i
 
 ```text
 $ kition doctor
-kition 0.1.0 (kit protocol kition-kit/1, index format 1) on darwin-arm64
+kition 0.2.1 (kit protocol kition-kit/1, index format 1) on darwin-arm64
 ok    home          /Users/me/.kition (writable)
 fail  PATH          /Users/me/.kition/bin (this kition's folder) is not on the PATH
                     fix: export PATH="/Users/me/.kition/bin:$PATH"   (add the line to your shell's profile, ~/.zshrc or ~/.bashrc)
 info  registries    kits and the index come from https://registry.npmjs.org/, https://registry.npmmirror.com/
 ok    index         npm:@kition/kits: read now, 16 kits
-ok    kit note      0.1.0 answers kit.initialize (/Users/me/.kition/kits/note/0.1.0/kition-note)
+ok    kit note      0.2.0 answers kit.initialize (/Users/me/.kition/kits/note/0.2.0/kition-note)
 ok    agent claude  Claude Code: kition registered: ...
 info  agent codex   Codex: not here (no `codex` on the PATH)
 info  agent cursor  Cursor: kition is not registered (kition agent add cursor)
@@ -491,18 +494,19 @@ it to `kits/<kit>/<version>/`. `kition` sees it at once: `kit list`, and the nex
 
 ## The kit index
 
-The index is one JSON file, [`schemas/kits-index.schema.json`](../../schemas/kits-index.schema.json):
+The index is one JSON file described by [`schemas/kits-index.schema.json`](../../schemas/kits-index.schema.json).
+This example uses illustrative sizes and omits the integrity hashes.
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "kits": {
     "note": {
       "id": "kit.note",
       "name": "Note",
       "extensions": ["md", "markdown"],
       "versions": {
-        "0.1.0": {
+        "0.2.0": {
           "protocol": "kition-kit/1",
           "platforms": {
             "darwin-arm64": { "package": "@kition/note-darwin-arm64", "size": 11534336, "integrity": "sha512-<88 base64 characters>" },

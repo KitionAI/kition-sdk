@@ -246,7 +246,7 @@ beside it; kit packages are refused too.
 ## Getting one
 
 ```sh
-v=0.1.0 p=darwin-arm64
+v=0.2.1 p=darwin-arm64
 base=https://github.com/KitionAI/kition-sdk/releases/download/sdk-v$v
 curl -fsSLO "$base/SHA256SUMS"
 curl -fsSLO "$base/kition-sdk-$v.json"
@@ -259,13 +259,22 @@ cd "kition-sdk-$v-$p" && shasum -a 256 -c SHA256SUMS
 To pin a version, record the SHA-256 of the bundle, or of each executable you use, from
 `kition-sdk-<version>.json` (`platforms.<platform>.binaries`).
 
-Using it:
+After unpacking the bundle, install the SDK and extract the Note editor. The kit has its own
+version, so its archive name can differ from the SDK's.
 
 ```sh
-npm install ./npm/kition-sdk-<v>.tgz                # or the same version from npm
-mkdir -p public/kits && tar -xzf kits/kition-note-<v>.tgz -C public/kits   # → public/kits/note-ui/
-bin/<platform>/kition-kits-mcp --workspace <folder> --kits-dir kits         # the kits' tools over MCP
-bin/<platform>/kition-kits serve --kits-dir kits                            # headless.md
+npm install "./npm/kition-sdk-$v.tgz"
+mkdir -p public/kits
+tar -xzf kits/kition-note-*.tgz -C public/kits --strip-components=1 package/note-ui
+```
+
+For the usual CLI setup, run [`kition mcp` or `kition serve`](cli.md#commands). To run the
+bundle's standalone executables directly, choose one of these commands from the bundle folder.
+
+```sh
+mkdir -p workspace
+"bin/$p/kition-kits-mcp" --workspace "$PWD/workspace" --kits-dir kits
+"bin/$p/kition-kits" serve --workspace "$PWD/workspace" --kits-dir kits
 ```
 
 `kition-kits` and `kition-kits-mcp` find each kit's executable in `bin/<platform>/` beside the
@@ -294,7 +303,7 @@ npm scope, so what is rehearsed is what ships. It is started by hand. Its inputs
 | `scope` | `@kitionstage`, the default | `@kition`, given explicitly |
 | `version` | `<sdk.json version>-stage.<run number>` when empty | `sdk.json`'s; given or empty. `sdk.json`, `crates/kition-cli/Cargo.toml`, `packages/kition/package.json`, `packages/sdk/package.json` and `plugins/deepseek-harness/kition-kits/package.json` (its version and its dependency on `@kition/cli`) must all name it, else nothing starts |
 | `platforms` | `darwin-arm64` when empty (the organization runs at most 5 macOS jobs at once) | every platform; naming fewer stops the run |
-| `tessera` | the published `<scope>/tessera@<version>`, such as `@kitionstage/tessera@0.1.0-stage.2`; `<scope>/sdk` names its peer `@kition/tessera` at exactly that version | `@kition/tessera` at a published version in `^0.1.0`; `@kition/sdk` names its peer at `^0.1.0` |
+| `tessera` | the published `<scope>/tessera@<version>`, such as `@kitionstage/tessera@0.2.0-stage.2`; `<scope>/sdk` names its peer `@kition/tessera` at exactly that version | `@kition/tessera` at a published version in `^0.2.0`; `@kition/sdk` names its peer at `^0.2.0` |
 | `kition_commit` | empty: `kition`, `kition-kits` and `kition-kits-mcp` only, no kits, bundles or release files; given: as the real release builds them (the release files are an artifact of the run), from a lock that pins every published kit on npm in the rehearsal's scope | the KitionAI/kition commit whose `kits/kits.lock.json` pins every published kit on npm in `@kition` (below), the kits built for the SDK bundles |
 | `kit` | `note`: each platform's copy of `kition` installs it from the scope before anything is published | the same |
 | `kit_executables` | `build`, the default: each platform builds every kit's headless executable from the commit the lock pins; `published`: it takes them from the lock's packages `<scope>/<kit>-<platform>` instead (above), which needs `kition_commit` | the same |
@@ -303,7 +312,7 @@ npm scope, so what is rehearsed is what ships. It is started by hand. Its inputs
 
 ```sh
 # A rehearsal
-gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kitionstage -f tessera=@kitionstage/tessera@0.1.0-stage.2
+gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kitionstage -f tessera=@kitionstage/tessera@0.2.0-stage.2
 # The real release
 gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.2.1 \
   -f tessera=@kition/tessera@0.2.0 -f kition_commit=<KitionAI/kition commit>
@@ -397,7 +406,7 @@ archives from a folder of `bin-<platform>/` folders, each holding `kition`; `--v
 rehearsal's own version:
 
 ```sh
-node tools/release-archives.mjs --bin <folder> --out <release folder> --version 0.1.0
+node tools/release-archives.mjs --bin <folder> --out <release folder> --version 0.2.1
 ```
 
 `install.sh` installs from any registry named with `KITION_NPM_REGISTRY` (a local one such as

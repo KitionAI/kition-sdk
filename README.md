@@ -14,7 +14,7 @@ Your storage, your users; agents edit the same files with the same engine.
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-5645d4)](LICENSE)
 [![npm: @kition/sdk](https://img.shields.io/npm/v/@kition/sdk?label=%40kition%2Fsdk&color=5645d4)](https://www.npmjs.com/package/@kition/sdk)
 [![npm: @kition/cli](https://img.shields.io/npm/v/@kition/cli?label=%40kition%2Fcli&color=5645d4)](https://www.npmjs.com/package/@kition/cli)
-[![KHP 1.0](https://img.shields.io/badge/KHP-1.0-5645d4)](https://github.com/kitharness/kitharness)
+[![KHP draft](https://img.shields.io/badge/KHP-draft-5645d4)](https://github.com/kitharness/kitharness)
 
 </div>
 
@@ -23,9 +23,10 @@ Kition is 16 professional editors, called kits. The same kit and the same engine
 document needs: an engine that opens, edits, renders and saves it, the editor people work in, and
 the commands agents and programs call. The Kition SDK puts kits in your product: embed a kit's
 editor in your app, let your agents work on the same files, run kits on your servers, or build a
-kit of your own. The [SDK guide](docs/sdk/README.md) lays out the ways in. [Kition](https://kition.ai) is built on it. Kits follow the
-[Kit Harness Protocol (KHP)](https://github.com/kitharness/kitharness), so any host that speaks it can run
-them.
+kit of your own. The [SDK guide](docs/sdk/README.md) lays out the ways in.
+[Kition](https://kition.ai) is built on it. The
+[Kit Harness Protocol (KHP)](https://github.com/kitharness/kitharness) defines how agents
+inspect, edit and check files through a kit's MCP tools.
 
 ## Embed a kit's editor in your app
 
@@ -36,12 +37,13 @@ them.
 </tr>
 </table>
 
-Two ways in, both free and with no license key:
+Both embedding options are free and need no license key. Each serves one person per document.
+[Kition One](https://one.kition.ai) provides [real-time co-editing](docs/sdk/collab.md) for teams.
 
 - **In your page: `@kition/sdk/embed`.** Mount a kit's editor in an element of your page. It runs
   from its own origin in a sandboxed frame; files stay in your storage, people come from your
-  identity system, and you decide who may edit, comment or view. A write carries the version it
-  read, so an edit made elsewhere is never written over.
+  identity system, and you decide who may edit, comment or view. Each save includes the version
+  the editor read. Your storage provider checks it and rejects stale saves.
 - **By URL: `@kition/sdk/embed/server`.** For pages that cannot run a module: your server signs a
   URL for one person and one file, your page frames it, and the embed server shows the editor and
   reads and writes the file through HTTP callbacks to your server
@@ -73,7 +75,7 @@ Every kit embeds the same way. Each picture below is the kit's editor running em
 <img src="assets/readme/kit-motion.jpg" alt="The Motion editor embedded in a page: a 1920 by 1080 title composition, Launch Day over a purple gradient with a glow, a timeline with three layers, and the title layer selected with its text settings." width="100%" />
 
 Motion graphics and video: compositions, layers, keyframes, effects, text animation presets and
-MP4 rendering, with checks that point out what makes a frame look flat. Kition's most used kit.
+MP4 rendering, with checks that point out what makes a frame look flat.
 Published: [Kition Motion](https://github.com/KitionAI/kition-motion); its self-contained editor
 package is `@kition/motion` on npm (the folder `motion-ui/`).
 
@@ -136,9 +138,10 @@ rendering.
 
 <img src="assets/readme/agent-mcp.png" alt="The agent example's output: it edits Notes.md over MCP, adding a section with a task, and note_check finds nothing wrong; then the file as saved." width="70%" />
 
-`kition mcp` serves every kit in a folder as MCP tools (`note_inspect`, `note_run`,
-`note_check`, ...) for any MCP client. Agents edit the same files people do, with the same engine,
-and can ask the kit to check their own work. Edits can go to a draft that the person reviews and
+`kition mcp` gives any MCP client tools to work on files in a workspace folder. For example,
+an agent can read a note with `note_inspect`, find commands and their parameters with
+`note_commands`, apply edits with `note_run` and verify the result with `note_check`.
+The agent uses the same engine as the editor. Edits can go to a draft that the person reviews and
 merges. [`examples/agent-mcp`](examples/agent-mcp) is the agent's side, in a few dozen lines.
 Connecting Claude Code, Claude Desktop, Cursor or Codex: [docs/sdk/agent.md](docs/sdk/agent.md#connect-your-agent).
 
@@ -173,25 +176,28 @@ all three: [`examples/sdk-scripts`](examples/sdk-scripts). Extensions (`@kition/
 commands and panels to a kit, each in a sandbox with only the permissions it declares;
 [`examples/extensions/title-case`](examples/extensions/title-case) title-cases a note's headings.
 
-## Safe concurrent edits
+## How agents handle conflicting edits
 
 <img src="assets/readme/concurrent.png" alt="An agent reads a note, the person changes a table date, the agent's write to that cell is refused as a conflict, and its write to a property goes through." width="100%" />
 
-People and agents edit the same file at the same time. Every write says which version it read.
-When someone else has since changed the thing a write is about, the write is refused, nothing is
-lost, and the writer is told what changed so it can decide again. A write about something else
-goes through. Above: the person moves a date while an agent is working; the agent's edit to that
-date is refused, and its edit to the note's status is applied.
+An agent can pass the revision it read as `basis` when it writes. With the default
+[conflict checks](docs/sdk/agent.md#what-others-changed), the kit rejects edits that depend on
+a value someone else has changed. In the example above, a person changes a date after the
+agent reads it. The kit rejects the agent's change to that date and accepts its independent
+change to the note's status.
 
 ## Packages
 
-The packages share one version, the SDK's (`sdk.json`), and are published under the [`@kition` scope on npm](https://www.npmjs.com/org/kition), and the command line as [`@kition/cli`](https://www.npmjs.com/package/@kition/cli).
+Install [`@kition/sdk`](https://www.npmjs.com/package/@kition/sdk) to import the libraries
+below. The [`@kition/cli`](https://www.npmjs.com/package/@kition/cli) command line and the
+[`@kition/dsh-kits`](plugins/deepseek-harness/kition-kits) plugin share its release version.
 
-| Package | What |
+| Package or import path | What |
 | --- | --- |
 | [`@kition/sdk/embed`](packages/embed) | Embed kit editors in any web page, over your storage and identity |
 | [`@kition/sdk/embed/server`](packages/embed-server) | Serve single-user kit editor pages for embedding by URL |
 | [`@kition/cli`](packages/kition) | The `kition` command line from npm: `npm install -g @kition/cli`, or `npx -y @kition/cli mcp --workspace <folder>` for agents; it installs each kit on first use |
+| [`@kition/dsh-kits`](plugins/deepseek-harness/kition-kits) | Open kit editors in DeepSeek Harness and give its agents the kit tools |
 | [`@kition/sdk/script`](packages/script) | The object model for scripts and extensions, in browsers and Node |
 | [`@kition/sdk/extensions`](packages/extensions) | The extension host: manifests, sandboxed workers, declared permissions |
 | [`@kition/sdk/sync`](packages/sync) | Client for the open sync protocol `kition-sync/1` |
@@ -228,9 +234,9 @@ The Note kit's editor package (editor, engine and fonts, self-contained) is `@ki
 on npm. Put its `note-ui/` folder where your kit origin serves it:
 
 ```sh
-npm pack @kition/note                # kition-note-<version>.tgz
-tar -xzf kition-note-<version>.tgz   # package/note-ui/
-mv package/note-ui <kits>/           # <kits>/note-ui/
+archive=$(npm pack @kition/note --silent)
+mkdir -p public/kits
+tar -xzf "$archive" -C public/kits --strip-components=1 package/note-ui
 ```
 
 Run kits on a server, from any language (JSON lines on stdin and stdout,
@@ -239,13 +245,14 @@ Run kits on a server, from any language (JSON lines on stdin and stdout,
 ```sh
 npm install -g @kition/cli
 kition kit install note
-kition serve --workspace <folder>
+kition serve --workspace "$PWD"
 ```
 
-Run the examples from a clone. The workspace links Kition Tessera, so clone it beside this
-repository:
+To run the examples, start in the folder where you unpacked Note above. The workspace
+links Kition Tessera, so clone it beside this repository.
 
 ```sh
+export KITION_KITS_DIR="$PWD/public/kits"
 git clone https://github.com/KitionAI/kition-tessera
 git clone https://github.com/KitionAI/kition-sdk && cd kition-sdk
 pnpm install
@@ -254,15 +261,17 @@ pnpm install
 cargo test -p grid-kit --test contract
 cargo build -p grid-kit-headless
 
-# The embed example, with the Note kit package unpacked into <kits>/note-ui/
-KITION_KITS_DIR=<kits> pnpm example:embed              # http://127.0.0.1:5310
+# The embed example serves Note at http://127.0.0.1:5310. Stop it before continuing.
+pnpm example:embed
 
 # Scripts on the Note kit package, in Node
-KITION_KITS_DIR=<kits> pnpm test:sdk:example
+pnpm test:sdk:example
 
-# The agent example: kition-kits-mcp here, kition-note from a kition-note checkout
+# The agent example starts the standalone MCP server built from this checkout.
 cargo build -p kition-kits --bin kition-kits-mcp
-KITION_KIT_NOTE_BINARY=<kition-note>/target/debug/kition-note node examples/agent-mcp/run.mjs
+kition kit install note
+export KITION_KIT_NOTE_BINARY=$(kition kit info note --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).executable')
+node examples/agent-mcp/run.mjs
 ```
 
 The pictures in this README are made by [`tools/readme-shots.mjs`](tools/readme-shots.mjs) from
@@ -270,9 +279,8 @@ these examples, running; it is a tool, not a test.
 
 ## Documentation
 
-- **[SDK guide](docs/sdk/README.md)**: the Command API and the Script API; the ways in (embed,
-  URL, server, the `kition` command line, collaboration); agents beside people; environments and
-  distribution.
+- The **[SDK guide](docs/sdk/README.md)** covers the Command and Script APIs, embedding,
+  server use, the `kition` command line, agents, environments and distribution.
 - **[Platform contracts](docs/platform/index.md)**: the engine contract, the Kit UI and Kit
   Process protocols, the Kit Data Model, capability sets, and conformance levels. Start with the
   [engine contract](docs/platform/kits/engine.md) to write a kit.

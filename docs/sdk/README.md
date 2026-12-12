@@ -22,9 +22,9 @@ contracts behind this guide.
   (`kition serve`: `command.list`, `command.execute`; [hosts.md](hosts.md)). An editor embedded
   in your page serves the same tools to your agent (`editor.agentPort`, [embed.md](embed.md)).
 - **Script API**: the typed object model for TypeScript, `@kition/sdk/script` ([script.md](script.md)):
-  the same script runs in a page on an embedded editor, in Node on the kit's WebAssembly engine,
-  on a headless kit, or on a co-edited room. Agents reach the same objects with `<kit>_query`
-  and `<kit>_batch`.
+  the same script runs on an embedded editor in a web page or in Node with either the kit's
+  WebAssembly engine or its native executable. When the kit provides them, agents can use
+  `<kit>_query` and `<kit>_batch` to work with the same objects.
 
 ## Ways in
 
@@ -38,7 +38,9 @@ next to people in the ways in below (see [People and agents together](#people-an
 | **URL** (server-rendered page) | your server mints a signed iframe URL for one person and one file; the embed server shows the editor and reads and writes the file through HTTP callbacks to your server | `@kition/sdk/embed/server` | [url.md](url.md) |
 | **Server / headless** | no page: open, edit, render and save on your servers, from any language as JSON lines or from Node with the Script API | `kition serve`, `@kition/sdk/script/node` | [headless.md](headless.md), [hosts.md](hosts.md), [script.md](script.md) |
 | **Command line** (local runtime) | `kition`, a small program that installs kits on demand and runs them for agents and host applications | `kition kit install`, `kition mcp`, `kition serve`, `kition gateway`, `kition agent add` | [cli.md](cli.md), [agent.md](agent.md), [gateway-page.md](gateway-page.md) |
-| **Collaboration** | several people on one document: part of Kition One, not in the SDK until its collaboration is redesigned | — | [collab.md](collab.md) |
+
+The SDK's editors, URL embeds and scripts are single-user. Kition One provides
+[real-time co-editing](collab.md) for teams.
 
 **Host integration.** A host application (an agent tool, a desktop app) integrates through the
 command line: it starts `kition gateway --workspace <folder>` and shows the gateway's editor page
@@ -73,8 +75,9 @@ The kits come from npm: each kit's engine as `@kition/<kit>-<platform>`, its edi
 ```sh
 npm install -g @kition/cli          # or, without Node.js: curl -fsSL https://unpkg.com/@kition/cli/dist/install.sh | sh
 kition kit install note table       # into the kit store, ~/.kition/kits; --all for every kit
-kition serve --workspace <folder>   # the installed kits, for a host in any language
-kition mcp --workspace <folder>     # the kits as MCP tools; a kit not installed is installed on first use
+# From your workspace folder, choose the server your client uses.
+kition serve --workspace "$PWD"    # the installed kits for a host in any language
+kition mcp --workspace "$PWD"      # tools for an MCP client, with kit downloads on first use
 ```
 
 ## Connecting an agent
@@ -100,12 +103,13 @@ the number of tools.
 A person and an agent work on one document in three ways:
 
 1. **Taking turns on the file.** The agent edits the file with `kition mcp`; the person's editor
-   sees the save as a new version. Every write carries the version it read, so a save over a
-   change it did not see is refused and nothing is lost (`file_conflict` in
+   sees the save as a new version. The Kits Service and your embed storage provider check the
+   version on save and reject stale writes (`file_conflict` in
    [hosts.md](hosts.md#errors), `EmbedConflictError` in [embed.md](embed.md), `basis` and `others`
    in [agent.md](agent.md#what-others-changed)).
-2. **Drafts the person reviews.** With `--drafts` (or `draft: true`) the agent's edits go to a
-   draft, and the file stays as it is until the person merges it: with `kition mcp drafts`
+2. **Drafts the person reviews.** For kits that support drafts, `draft: true` sends edits to a
+   draft. The `--drafts` option makes this the default, and a call can still request a direct edit
+   with `draft: false`. A person reviews and merges the draft with `kition mcp drafts`
    ([agent.md](agent.md#drafts)), on the gateway's review page
    ([gateway-page.md](gateway-page.md)), or in your page (`editor.draft`, [embed.md](embed.md)).
 3. **Live in the open editor.** The agent's edits happen in the editor the person has open, as
@@ -132,8 +136,8 @@ pnpm test:sdk:exit                                   # both, end to end
 
 ## Versions
 
-- The SDK has one version for the whole project (`sdk.json` `version`): every public `@kition/*`
-  package and `kition` are released at it. A release moves only its last digit.
+- The SDK (`@kition/sdk`), the command line (`@kition/cli` and its platform packages) and the
+  DeepSeek Harness plugin (`@kition/dsh-kits`) share the release version in `sdk.json`.
 - Each kit has its own version (its `kit.json`), published on npm by the kit's repository;
   `kition` installs the newest version it can run, or the one you name
   ([cli.md](cli.md#the-kit-index)).
@@ -147,5 +151,3 @@ production: editors embedded in a web page (`@kition/sdk/embed`) and single-user
 `@kition/sdk/script` scripts, and `kition` with the kits it runs (`kition serve`, `kition mcp`,
 `kition gateway`) on any machine, your servers included. Nothing shows a mark or prints a
 warning.
-
-Co-editing is part of Kition One, not of the SDK ([collab.md](collab.md)).
