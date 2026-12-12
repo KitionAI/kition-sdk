@@ -499,7 +499,11 @@ impl AgentNames {
         for side in ["before", "after"] {
             self.values_out(ty, &field, &mut edit[side]);
         }
-        if self.names(ty).iter().all(|name| name.stored.iter().all(|(_, path)| !under(path, &field) && !under(&field, path))) {
+        let touches = |name: &Name| name.stored.iter().any(|(_, path)| under(path, &field) || under(&field, path));
+        // An edit of a path inside a field does not say the object's word (`kind.kind`): only the
+        // names every object has apply, so a leaf edit a scoped name touches (`kind.a.y` of a
+        // line) keeps its stored path, as the change's `fields` do ([`AgentNames::paths_out`]).
+        if field.contains('.') && !self.unscoped(ty).any(touches) || !self.names(ty).iter().any(touches) {
             return vec![edit];
         }
         if field.contains('.') {
@@ -539,7 +543,10 @@ impl AgentNames {
 
     /// The kit's description as an agent reads it: each type's fields with its agent names in
     /// place of the stored fields they take whole (a json value of the name's members), and the
-    /// declaration left out.
+    /// declaration left out. A name scoped by a word (`agentNamesBy`) is added beside the stored
+    /// fields, which stay for the objects of every other word: a description lists one set of
+    /// fields per type, so it says the name's word in the name's description, and a stored field
+    /// of the name's own name is left as it is.
     pub(crate) fn described_out(&self, described: &mut Value) {
         for (ty, names) in &self.types {
             let Some(def) = described["types"].get_mut(ty).and_then(Value::as_object_mut) else { continue };
@@ -562,6 +569,15 @@ impl AgentNames {
                 if name.stored.len() > 1 {
                     def["description"] = json!(format!("{} ({})", if name.items { "A list" } else { "An object" }, members.join(", ")));
                 }
+                if let Some((member, word)) = &name.when {
+                    if !fields.contains_key(&name.agent) {
+                        let said = def.get("description").and_then(Value::as_str).map(|said| format!("{said}. ")).unwrap_or_default();
+                        def["description"] =
+                            json!(format!("{said}On an object whose `{member}` is `{word}`, in place of `{}`.", stands.join("`, `")));
+                        fields.insert(name.agent.clone(), def);
+                    }
+                    continue;
+                }
                 for path in &whole {
                     fields.remove(path.as_str());
                 }
@@ -569,7 +585,12 @@ impl AgentNames {
                 // member path in it is the name's.
                 for path in stands.iter().filter(|path| path.contains('.')) {
                     let root = path.split('.').next().unwrap_or(path);
-                    let others = names.iter().flat_map(|other| other.stored.iter()).filter(|(_, stored)| under(stored, root)).count();
+                    let others = names
+                        .iter()
+                        .filter(|other| other.when.is_none())
+                        .flat_map(|other| other.stored.iter())
+                        .filter(|(_, stored)| under(stored, root))
+                        .count();
                     let named_members = fields.get(root).and_then(|def| def["members"].as_object()).map_or(0, Map::len);
                     if others >= named_members {
                         fields.remove(root);
@@ -700,6 +721,50 @@ mod tests {
         ] }] });
         names.changes(&mut set);
         assert_eq!(set["changed"][0]["edits"][0]["keys"], json!(["defpt", "p1", "p2"]), "{set}");
+    }
+
+    /// regressions (kition-cad): a leaf edit of a member a scoped name stands for came back as
+    /// the whole field (`{field: "kind", before: {a: {y: 0}}}`) while `fields` said `kind.a.y`;
+    /// and a scoped name that takes a whole stored field (a dimension's `textOverride`, its
+    /// `text`) took that field out of the type for every kind.
+    #[test]
+    fn a_scoped_names_leaf_edit_and_description_keep_the_stored_member_of_every_other_word() {
+        let names = AgentNames::of(Some(&json!({ "types": { "Entity": {
+            "fields": { "kind": { "kind": "json" }, "text": { "kind": "text" }, "layer": { "kind": "string" } },
+            "agentNames": { "kind.p1": "kind.p13" },
+            "agentNamesBy": { "member": "kind.kind", "names": {
+                "line": { "kind.start": "kind.a" },
+                "dimension": { "textOverride": "text" }
+            } }
+        } } })));
+        let mut set = json!({ "changed": [{ "id": "entity:1", "type": "Entity", "fields": ["kind.a.y"], "edits": [
+            { "field": "kind.a.y", "before": 0, "after": 5 },
+            { "field": "kind.p13.x", "before": 1, "after": 2 }
+        ] }] });
+        names.changes(&mut set);
+        assert_eq!(set["changed"][0]["fields"], json!(["kind.a.y"]), "{set}");
+        assert_eq!(
+            set["changed"][0]["edits"],
+            json!([{ "field": "kind.a.y", "before": 0, "after": 5 }, { "field": "kind.p1.x", "before": 1, "after": 2 }]),
+            "a scoped leaf keeps its stored path; an unscoped one reads the agent's: {set}"
+        );
+        // A whole field still reads by the word it holds.
+        let mut whole = json!({ "changed": [{ "id": "entity:1", "type": "Entity", "fields": ["kind"], "edits": [
+            { "field": "kind", "before": { "kind": "line", "a": [0, 0, 0] }, "after": { "kind": "line", "a": [0, 5, 0] } }
+        ] }] });
+        names.changes(&mut whole);
+        assert_eq!(whole["changed"][0]["edits"][0]["after"], json!({ "kind": "line", "start": [0, 5, 0] }), "{whole}");
+
+        let mut described = json!({ "types": { "Entity": {
+            "fields": { "kind": { "kind": "json" }, "text": { "kind": "text" }, "layer": { "kind": "string" } },
+            "agentNamesBy": {}
+        } } });
+        names.described_out(&mut described);
+        let fields = &described["types"]["Entity"]["fields"];
+        assert_eq!(fields["text"], json!({ "kind": "text" }), "every other kind keeps its `text`: {described}");
+        assert_eq!(fields["textOverride"]["kind"], "text", "{described}");
+        assert!(fields["textOverride"]["description"].as_str().unwrap().contains("`kind.kind` is `dimension`, in place of `text`"), "{described}");
+        assert!(fields.get("kind").is_some() && fields.get("layer").is_some(), "{described}");
     }
 
     #[test]
