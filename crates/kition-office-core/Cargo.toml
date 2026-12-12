@@ -17,5 +17,5 @@ kition-kdm = { path = "../kition-kdm" }
 kurbo = { version = "0.13", features = ["serde"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-zip = { version = "3", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 

@@ -185,7 +185,8 @@ impl Format {
         if zip.len() > MAX_ENTRIES {
             return Err(damaged(format!("{} entries (at most {MAX_ENTRIES})", zip.len())));
         }
-        if zip.zip64_comment().is_some() || uses_zip64(bytes) {
+        // A ZIP64 archive has a ZIP64 end record, found by its locator before the end record.
+        if uses_zip64(bytes) {
             return Err(damaged("ZIP64 archives are not read"));
         }
         let mut names = HashSet::new();
@@ -193,7 +194,7 @@ impl Format {
         let mut entries: Vec<(String, Vec<u8>)> = Vec::with_capacity(zip.len());
         for index in 0..zip.len() {
             let file = zip.by_index_raw(index).map_err(|error| damaged(error.to_string()))?;
-            let name = file.name().to_owned();
+            let name = file.name().map_err(|error| damaged(error.to_string()))?.into_owned();
             if !safe_name(&name) {
                 return Err(damaged(format!("unsafe entry name {name:?}")));
             }

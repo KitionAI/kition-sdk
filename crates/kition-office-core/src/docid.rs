@@ -125,7 +125,7 @@ impl DocIdPart {
         let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for i in 0..zip.len() {
             let raw = zip.by_index_raw(i).map_err(zip_err)?;
-            let name = raw.name().to_owned();
+            let name = raw.name().map_err(zip_err)?.into_owned();
             if name == part {
                 drop(raw);
                 let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -177,12 +177,12 @@ fn norm(name: &str) -> String {
 /// `limit` bytes of it; `None` when it is missing or larger.
 fn entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, part: &str, limit: u64) -> Option<(String, Vec<u8>)> {
     let want = norm(part);
-    let index = (0..zip.len()).find(|&i| zip.name_for_index(i).is_some_and(|n| norm(n) == want))?;
+    let index = (0..zip.len()).find(|&i| zip.name_for_index(i).is_some_and(|n| n.is_ok_and(|n| norm(&n) == want)))?;
     let file = zip.by_index(index).ok()?;
     if file.size() > limit {
         return None;
     }
-    let name = file.name().to_owned();
+    let name = file.name().ok()?.into_owned();
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= limit).then_some((name, bytes))

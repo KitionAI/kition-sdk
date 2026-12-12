@@ -104,7 +104,7 @@ fn the_content_is_content_json_deflated_and_nothing_else_is_read_as_content() {
     for f in FORMATS {
         let bytes = f.write(&sample()).unwrap();
         let mut zip = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
-        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_owned()).collect();
+        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned()).collect();
         assert_eq!(names, ["mimetype", "meta.json", "content.json", "later/thing.json"]);
         assert_eq!(zip.by_name("content.json").unwrap().compression(), zip::CompressionMethod::Deflated);
         assert_eq!(zip.by_name("meta.json").unwrap().compression(), zip::CompressionMethod::Deflated);
@@ -131,7 +131,7 @@ fn meta_json_names_the_document_and_nothing_a_save_changes() {
             f.name, f.kit
         );
         assert_eq!(json, expected);
-        let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+        let names: Vec<String> = zip.file_names().map(|name| name.unwrap().into_owned()).collect();
         assert!(names.iter().all(|name| !name.starts_with("changes/") && name != "snapshot.bin"), "{names:?}");
     }
 }

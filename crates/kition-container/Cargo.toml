@@ -16,4 +16,4 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 # The same version and features as the kits' copies used, so a file keeps its bytes.
-zip = { version = "3", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
