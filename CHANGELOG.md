@@ -5,6 +5,16 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.2
+
+- Editors can apply the kit's agent rules to commands, inspection and drafts. Steps can name
+  a result with `as` and refer to it later in the run. Agents can use seconds for timeline values.
+- The SDK reads model schemas with object IDs, per-writer maps, agent field names, numeric
+  precision and shared timeline types. Conflict checks follow the stored fields behind a
+  command's parameters so a stale edit cannot silently overwrite another writer's change.
+- Creating a Photo document from an image places the source before saving. The gateway
+  includes the updated editor page, and both plugins carry the revised kit guides.
+
 ## 0.2.1
 
 - Released again as 0.2.1: the tag sdk-v0.2.0 could not be created on GitHub. No change from 0.2.0.

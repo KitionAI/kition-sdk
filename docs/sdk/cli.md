@@ -42,7 +42,7 @@ npx -y @kition/cli mcp --workspace <folder>
 # without Node.js, macOS and Linux (glibc): the latest kition from npm, into ~/.kition/bin/kition
 curl -fsSL https://unpkg.com/@kition/cli/dist/install.sh | sh
 # To pin the installer and the command line to the same release, choose one source.
-v=0.2.1
+v=0.2.2
 curl -fsSL "https://unpkg.com/@kition/cli@$v/dist/install.sh" | sh -s -- "$v"
 # Or extract the installer from that release's npm tarball on a mirror.
 curl -fsSL "https://registry.npmmirror.com/@kition/cli/-/cli-$v.tgz" | tar -xzO package/dist/install.sh | sh -s -- "$v"
@@ -76,7 +76,7 @@ so; `kition` is built for glibc 2.17 or later. Both read `KITION_HOME`, `KITION_
 argument) and `KITION_NPM_REGISTRY`. By hand:
 
 ```sh
-v=0.2.1 p=darwin-arm64 r=https://registry.npmjs.org/      # or https://registry.npmmirror.com/
+v=0.2.2 p=darwin-arm64 r=https://registry.npmjs.org/      # or https://registry.npmmirror.com/
 curl -fsSL "$r@kition%2fcli-$p/$v" | grep -o '"integrity":"[^"]*"'
 curl -fsSLO "$r@kition/cli-$p/-/cli-$p-$v.tgz"
 printf 'sha512-%s\n' "$(openssl dgst -sha512 -binary "cli-$p-$v.tgz" | openssl base64 -A)"   # the same
@@ -335,7 +335,7 @@ On start it prints one JSON line on stdout, then serves:
 
 ```text
 $ kition gateway --workspace ~/notes
-{"apiPrefix":"/api/v1","kition":"gateway-ready","lockfile":"/Users/me/.kition/run/f35a82c17e3c034a0f3ea7e8bf34423c.json","pid":32783,"port":51512,"protocol":"kition-gateway/1","url":"http://127.0.0.1:51512","version":"0.2.1","workspace":"/Users/me/notes"}
+{"apiPrefix":"/api/v1","kition":"gateway-ready","lockfile":"/Users/me/.kition/run/f35a82c17e3c034a0f3ea7e8bf34423c.json","pid":32783,"port":51512,"protocol":"kition-gateway/1","url":"http://127.0.0.1:51512","version":"0.2.2","workspace":"/Users/me/notes"}
 ```
 
 The token every request needs is not on stdout, which supervisors and terminals tend to keep: it
@@ -438,7 +438,7 @@ or the newest the index offers when none is installed. `kition kit list` shows i
 
 ```text
 $ kition doctor
-kition 0.2.1 (kit protocol kition-kit/1, index format 1) on darwin-arm64
+kition 0.2.2 (kit protocol kition-kit/1, index format 1) on darwin-arm64
 ok    home          /Users/me/.kition (writable)
 fail  PATH          /Users/me/.kition/bin (this kition's folder) is not on the PATH
                     fix: export PATH="/Users/me/.kition/bin:$PATH"   (add the line to your shell's profile, ~/.zshrc or ~/.bashrc)
