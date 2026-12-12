@@ -27,7 +27,7 @@ fn a_gradient_stop_refused_names_the_position_member() {
         "drawing.format",
         &serde_json::json!({ "ids": ["7"], "fill": { "gradient": { "stops": [{ "pos": 0, "color": { "rgb": "#204080" } }, { "pos": 1, "color": { "rgb": "#FFFFFF" } }] } } }),
     );
-    let error = refused.err().expect("a stop without `position` is refused");
+    let error = refused.expect_err("a stop without `position` is refused");
     assert!(error.message.contains("{position, color}"), "{}", error.message);
     assert!(!error.message.contains("{pos,"), "{}", error.message);
 }
