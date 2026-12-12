@@ -90,7 +90,7 @@ const click = async (id: string) => {
  * render), and answers the calls of the shared drawing commands it sent.
  */
 async function sweep(node: React.ReactNode) {
-  const run = vi.fn(async () => null)
+  const run = vi.fn(async (_command: string, _params?: Record<string, unknown>) => null)
   const editor = fakeEditor(run)
   await render(editor, node)
   const top = testIds()
@@ -104,7 +104,7 @@ async function sweep(node: React.ReactNode) {
       await click(item)
     }
   }
-  return run.mock.calls.filter(([command]) => SHARED.has(command as string)).map(([command, params]) => ({ command, params }))
+  return run.mock.calls.filter(([command]) => SHARED.has(command)).map(([command, params]) => ({ command, params: params ?? {} }))
 }
 
 describe('the shared controls send what kition-office-core takes', () => {
@@ -118,7 +118,7 @@ describe('the shared controls send what kition-office-core takes', () => {
     const unique = [...new Map(sent.map((call) => [JSON.stringify(call), call])).values()].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
     // The controls name their objects in `ids` and a gradient's stops by `position`.
     expect(unique.some((call) => call.command === 'drawing.chart')).toBe(true)
-    expect(unique.filter((call) => call.command === 'drawing.chart' || call.command === 'drawing.text').every((call) => Array.isArray((call.params as { ids?: unknown }).ids) && !('id' in (call.params as object)))).toBe(true)
+    expect(unique.filter((call) => call.command === 'drawing.chart' || call.command === 'drawing.text').every((call) => Array.isArray(call.params.ids) && !('id' in call.params))).toBe(true)
     expect(JSON.stringify(unique)).toContain('"position":0')
     expect(JSON.stringify(unique)).not.toContain('"pos":')
     expect(unique).toEqual(JSON.parse(readFileSync(CALLS, 'utf8')))
