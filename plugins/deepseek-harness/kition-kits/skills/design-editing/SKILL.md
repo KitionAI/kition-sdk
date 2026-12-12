@@ -19,343 +19,117 @@ person the file, its pictures and its state.
 
 # Design kit
 
-The Design kit opens, edits and checks interface designs (`.kdesign`), and imports `.fig` and `.sketch`
-files. A design is pages of layers: frames, rectangles, ellipses, text, vectors, components and
-their instances. An agent can create and change layers, set up auto layout, styles, variables and
-prototype flows, check the design for overflowing text, off-pixel layers, low contrast and missing
-components, images, styles or variables, and export PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML) or .fig.
+The Design kit makes and changes interface designs (`.kdesign`): pages of layers (frames,
+rectangles, ellipses, text, vectors, components and their instances), with auto layout, styles
+and comments. It checks a design for text that does not fit, off-pixel layers, low contrast and
+broken references, and exports PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML) or .fig.
+
+<!-- agent-start -->
+## Start here
+
+One way for each thing. Name a page or a layer by the `id` an answer gave (`"page:…"`,
+`"shape:…"`); a number, a name or the selection names nothing. Write each value as
+`design_query` reads it in the layer's stored fields; a layer's box is `frame`
+`{x, y, width, height, rotation?}` in px in its parent, as `design_inspect` lists it.
+A command's members: `design_commands {"path": …, "query": "<command id>"}`.
+
+### Make a design
+
+1. `design_create {"path": "Card.kdesign"}`, then `design_inspect {"path": …}`: each page's `id`
+   (below, `"page:…"` is the one it lists).
+2. One `design_run`: `node.add {kind, parent, frame, props}` makes a layer with its look;
+   `"as": "card"` names it and a later step writes `"$card"`. Then `text.style`, `node.set`.
+3. Look: `design_inspect {"path": …, "target": {"id": "page:…"}, "preview": true}` lists the
+   page's layers and draws it; then `design_check`.
+
+```json
+design_run {"path": "Card.kdesign", "steps": [
+  {"command": "node.add", "as": "card", "params": {"kind": "frame", "parent": "page:…",
+    "frame": {"x": 0, "y": 0, "width": 360, "height": 200},
+    "props": {"name": "Card", "fills": [{"kind": "solid", "color": {"rgb": "#FFFFFF"}}], "corners": 16,
+      "layout": {"mode": "vertical", "gap": 12, "padding": [24, 24, 24, 24]}}}},
+  {"command": "node.add", "as": "title", "params": {"kind": "text", "parent": "$card", "frame": {"x": 0, "y": 0},
+    "props": {"text": "Weekly report"}}},
+  {"command": "text.style", "params": {"id": "$title", "fontSize": 24, "fontStyle": "Bold"}},
+  {"command": "node.add", "params": {"kind": "rectangle", "parent": "$card", "frame": {"x": 0, "y": 0, "width": 312, "height": 8},
+    "props": {"fills": [{"kind": "gradient", "shape": "linear", "stops": [
+      {"position": 0, "color": {"rgb": "#1F6F54"}}, {"position": 1, "color": {"rgb": "#9AD1B9"}}]}]}}}
+]}
+```
+
+### Change a design
+
+`design_inspect` with `"target": {"id": "page:…"}` lists a page's layers with their `frame`;
+`design_query` reads a layer's other values. Send them back changed in
+`node.set {"ids": ["shape:…"], "props": {…}}`; a member left out stays.
+
+### When something is wrong
+
+| You see | Do |
+|---|---|
+| `holds the number` | name it by its id from an answer, `"shape:12"` |
+| `is not a member of node.set: use …` | write the member it names |
+| `is the editor's, not an agent's command` | use the command it names |
+| a paint refused | `{"kind": "solid", "color": {"rgb": "#1F6F54"}}` |
+| `conflict` | read `others`; run again with the new `revision` as `basis` |
+<!-- /agent-start -->
 
 ## Tools
 
-The kit's prefix is `design`. Its tools are:
-
 | Tool | Does |
 |---|---|
-| `design_inspect` | The design as JSON: its pages (`id`, `index`, `name`, layer count) and the layer count. `target: {"pageId": id}` (or `{"page": n}`) lists that page's layers (`part.layers`) and, with `preview: true`, draws it; `{"objectId": "12"}` or a diagnostic's `{"path": "layer:12"}` draws one layer |
-| `design_query` | Reads objects of the design's object model; `{follow: "nodes", fields}` lists the layers, each named by its layer id (`id`, the same number as the field `key`), with `name`, `kind`, `frame`, `fills`, `layout` … |
-| `design_commands` | Finds commands by keywords (`rectangle`, `text`, `auto layout`, `component`, `frame`, `style`), each with its parameter schema; at most 12 answers |
-| `design_run` | Runs 1 to 50 command steps in order (below) |
-| `design_batch` | Runs one batch of object-model operations on objects named by the ids `design_query` answers |
-| `design_check` | What is wrong with the design, as diagnostics |
-| `design_create` | Makes a new `.kdesign` design |
-| `design_export` | Writes the design to a new PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML) or .fig file (`{path, to, format?}`) |
-| `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
+| `design_inspect` | The design: its pages, each with its `id`, `name` and layer count. `target: {"id": "page:…"}` lists that page's layers (`part.layers`: `id`, `name`, `kind`, `frame`, children, topmost first); with `preview: true` it draws the page, or a layer given as `{"id": "shape:…"}` |
+| `design_query` | Reads a layer's stored fields by its id: `fills`, `strokes`, `stroke`, `effects`, `corners`, `layout`, `childLayout`, `constraints`, `kind`, `props`, `text` |
+| `design_commands` | The commands, each with its members |
+| `design_run` | Runs 1 to 50 steps in order; one failing step rolls the whole run back |
+| `design_check` | What is wrong with the design: each diagnostic names its layer (`target.path`, `shape:…`) and page (`target.part`) |
+| `design_create`, `design_export` | A new design; the design written as another format |
+| `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back |
 
-Every tool takes `path`, the design's path in the workspace. With `draft: true` your edits go to
-your draft of the design and leave the file as it is; only the person merges or discards a draft.
+## Commands
 
-## Ids
-
-- **One id space.** Every layer and every page has a numeric id (`12`, `6368281153765377`): the
-  `id` inspect lists, the `id`/`ids`/`parent` commands take, the `id` a command such as
-  [`node.add`](/kits/design/commands/node.add/) answers, the id `design_query` and `design_batch` answer
-  and take, and the id receipts, `others` and `conflicts` name (JSON integers there too).
-  Ids stay the same when layers are renamed, moved or reordered, when pages are moved, and
-  when the file is saved and opened again. Never guess one: an unknown id fails with `no such node`.
-- Styles, collections, modes, variables, library links and images keep their string keys as tool
-  ids (`"S:…"`, `"VariableCollectionId:…"`, image hashes). Comment threads keep their integer
-  keys. Use these in the parameter whose `object_types` declares that type; `on` is for a
-  command's declared targets. Imported thread/layer number collisions are repaired
-  deterministically before exposing tool ids; inspect again after an import. Individual
-  messages are held through their thread; category and preset records through settings
-  selectors. A saved version is passed as its snapshot (a base64 string, as the host's checkpoint
-  carries it), never a layer id; the host keeps saved versions, so an agent restores one only with
-  a snapshot it was given.
-- An integer is an object address only in the command's marked `objects` or `targets` paths.
-  Indexes, dimensions and point coordinates are numbers, not object ids. A connector's endpoint
-  may be either an object or coordinates; the call resolves which one it is. Marked name
-  parameters resolve names within their declared object type, rather than across all types.
-- A page is named by its id: `{"pageId": 7}`. `{"page": n}` names the page at place `n`, counted
-  from **1**, as diagnostics give it; it names another page after pages are added or moved.
-
-## Where a step acts: `target`, `at` and `on`
-
-Name what each step acts on. Commands publish the editor state they read in `reads`; the host
-restores the person's page, selection, view, tool, modes and other saved editor inputs after
-the call. A command that falls back to those inputs needs the corresponding context.
-
-- A `design_run` step is `{command, params?, on?, at?}`. The run's `target` (`{"pageId": id}`) is the
-  page every step acts on; a step's `at.part` (`{"pageId": id}`) overrides it for that step. A
-  command given no parent and no page (a new layer, `select.byName`) acts on that page; without
-  one, on the page the person is on.
-- `on` names the layers a step acts on, by id. It goes into the command's own parameter for them
-  (`ids` or `id`: `design_commands` marks it as the command's `targets`; then do not give that
-  parameter too), or, for a command that acts on the selection, they are selected for that step
-  only. A layer's id names its page, so `on` needs no `at`. Layers of two pages need two steps
-  when they go through the selection; `ids` takes layers of any pages.
-- A command given what it acts on (`id`, `ids`, `parent`, `page`, `frame`) acts there and leaves
-  the person's page, selection, view, tool and edit modes as they were, also when it fails. What
-  it creates on the step's page becomes the selection, so the next step of the same run can act on
-  it without an id. Only commands whose work is moving the editor (`edit.selectAll`,
-  `edit.deselectAll`, `select.*` except the selection's colors (`select.colors`, `select.setPaint`,
-  `select.applyColorStyle`, `select.bindColorVariable`, `select.detachColor`, `select.selectColor`),
-  `page.select`, `page.go`, `view.*`, `tool.*`, `text.edit.*`, `vector.edit.*`) move it, and the
-  editor is put back after the call: a later call starts again from the person's page.
-- Some commands read an edit mode (text or vector editing, the tool): set it with the kit's own
-  command (`text.edit.begin`, `vector.edit.begin`) in an earlier step of the same run.
-- The file saves the person's page, never where the run worked.
-
-## Inspecting and previewing a named page or layer
-
-- `design_inspect` without `target` lists the pages: `{id, index, name, layers}` each.
-- `design_inspect {target: {"pageId": id}}` lists that page's layers without going to it, in
-  `part.layers`: each `{id, name, kind, index, z, children?}`. To list one layer and what is in it,
-  run [`page.inspect`](/kits/design/commands/page.inspect/) `{id: <layer id>}`.
-- With `preview: true` it draws `target`: a page (`pageId` or `page`), a layer (`objectId`, or a
-  diagnostic's `path`), a frame (`frame`), or an `area` `{x, y, width, height}` of a page in page
-  coordinates. Without `target` it draws the first page, never the one the person is on. `scale`
-  (at most 2) and `maxSize` (the longest side in pixels) set its size. `preview` in the answer says
-  what was drawn (`page`, `pageId`, `pageName`, `drew`, `objectId`, `area`: the area drawn, which `target.area` takes). The same call
-  answers the same picture.
-
-## Conventions
-
-- **Pages** count from **1** in `target.page` and in diagnostics, and from **0** in `index`
-  (`pages[].index`, [`page.select`](/kits/design/commands/page.select/) and `page.go` `{index}`). `pageId`
-  never changes.
-- **Coordinates** are pixels, `x` growing right and `y` growing down. `x` and `y` of
-  [`node.add`](/kits/design/commands/node.add/), [`text.add`](/kits/design/commands/text.add/) and
-  [`node.set`](/kits/design/commands/node.set/) are **relative to the parent frame** (groups don't count).
-  [`select.area`](/kits/design/commands/select.area/), and a preview's `area` (in `target` and in the answer) are in **page
-  coordinates**. `rotation` (and `transform.rotate`'s `degrees`) is in degrees, clockwise on the canvas (the x axis turning toward the y axis is positive; the editor's Rotation field shows the opposite sign), `opacity` runs from 0 to 1.
-- **Stacking.** A parent stores its children bottom first: `index` 0 (as
-  [`node.reorder`](/kits/design/commands/node.reorder/) and [`node.reparent`](/kits/design/commands/node.reparent/)
-  take it) is the bottom, except in an auto layout frame with `reverseZ` (canvas stacking: first on
-  top), where the first child paints on top. A listing of layers (`part.layers`, `page.inspect`)
-  shows the topmost first, as the Layers panel does, and gives each layer's `index` and `z`, its
-  place in paint order counted from 0 at the bottom: trust `z` for what covers what.
-- A colour is the shared colour object, the form the file stores, answers give and commands take:
-  `{"rgb": "#RRGGBB"}`, with `"alpha"` from 0 to 1 when it is not opaque
-  (`{"rgb": "#000000", "alpha": 0.25}`). A colour between the 8-bit steps is
-  `{"rgbFloat": [r, g, b]}` (channels 0 to 1); `{"gray": 0.5}` and a named colour
-  (`{"preset": "red"}`) are taken too. A bare `"#RRGGBB"` string is not a colour.
-  `fill: "none"` removes the fill.
-
-## What a call changed, and what others changed
-
-- **Receipts.** A successful `design_run` or `design_batch` answers `changes`: `created`, `changed`
-  (with `edits`, each field `before` and `after`), `moved` and `deleted`, naming layers by their
-  ids. Edits use leaf paths: text is `text` (the characters, with a final paragraph break),
-  a colour can be `fills.0.paint.color.rgb` (a paint is an object of the layer's `fills`),
-  and translation can be `frame.transform.4`. A move to another parent or place is in `moved` (`from` and `to`: the parent's id and the index);
-  deleting a frame lists it and every layer in it; an edit of a component's layer lists that layer
-  and each instance's copy of it. `diagnostics: {new, resolved}` says what the check found new.
-  Large sets can use `footprint` to list ids sharing the same delta; it is not truncation.
-  Moving a parent reports `carried` descendants because their world positions change without
-  changing their local registers; a parent rename or sibling reorder does not report a carry.
-- **Pass the latest `revision` as `basis`.** Every answer of inspect, query, run and batch has a
-  short `revision`. Pass the last one you were given as `basis` on your next call: the answer then
-  says what others (people, other agents) changed since, in `others` (with `by`).
-- **A `conflict`** (retryable) means others changed a fact your write holds since your `basis`: it
-  was `deleted`, `relocated` (moved to another parent or place) or `changed`, or the change cannot
-  be told object by object (`unknown`). Nothing was run. Read `others` and `conflicts`, inspect
-  again if you need to, decide again, and send the call with the `revision` the refusal gives as
-  `basis`. Do not undo others' changes. Your own earlier edits never refuse your write. The guard
-  knows a step's objects from `on`, `targets`, `objects`, typed name parameters and per-call
-  premises. A marked scalar `id` works as well as `ids`.
-
-## What each write holds
-
-The default guard is `premise`. `epoch` refuses any intervening outside change; `off` disables
-these refusals. A successful unrelated edit is still reported in `others`. Do not treat a
-successful write as proof that the entire document stayed unchanged.
-
-| Write | Facts held against the observed file |
+| Thing | Command |
 |---|---|
-| `node.set` with recognised property keys | The written registers or leaf paths, including bindings when the setter changes them. Name alone holds only `name`; geometry also holds transforms, constraints and layout dependencies. Unknown properties keep the SDK's conservative target-wide default. |
-| `object.rename`, `object.batchRename`, `object.toggleLock` | Name or lock; batch rename also holds ordering. |
-| `transform.move` | Local transform, ancestor transforms and hierarchy; group/auto-layout geometry when recomputation reads it. |
-| Move-to, rotate, resize, scale, align, distribute, tidy, spacing and packing | Target geometry, constraints, layout and ancestors; group/auto-layout descendants. Resize holds the subtree; scale holds its style data too. |
-| Indexed fill/stroke/effect set or remove | Selected list item and bindings; removal conservatively holds the list. |
-| `node.reparent`, `node.reorder`, `page.move` | Source/destination placement and the index window, including current occupants. Reparent also remembers destination prefix children so insertion before the address is detected. |
-| Component/variant and instance operations | Source/target dependency graphs, nested mains, variant sets, instance-swap defaults (including deleted defaults) and supplied preferred references. Property rename/delete also holds instance property values and bindings. |
-| `instance.place`, `instance.swapAt`, `library.place`, `library.swapAt` | The engine's actual drop/pick, consumed source/target subtrees and parent placement. `covers` replays the shared resolver against known previous facts, including a library placement's default view point and reused local main. |
-| `tool.place` with `tool` or coordinates | The pointer-down parent pick (the click-sized shape's top-left corner), parent geometry/layout and the geometry/order of siblings a frame or section encloses. Unrelated opacity edits apply. |
-| Connector creation/reattachment | Object endpoints and their transforms, including existing endpoints on reattachment. Coordinate endpoints remain coordinates. |
-| `style.set` | Written style fields, with typed name resolution. |
-| Prototype/variable values | Referenced destinations, aliases and parsed expression variable/mode objects; resource alias chains and default-mode order. Dynamic expression names are replayed against previous names. |
-| Text formatting, search/replace, layout, boolean/flatten/outline and page duplicate/delete | Traversed text or layer subtrees, membership and consumed geometry. Text ranges conservatively hold whole text records. |
-| Annotation categories and image presets | The saved record selected by id/name; category creation/removal conservatively holds the category list. Comment message indexes hold their thread's body/order. |
-| Version restore | The current design it replaces (every node, resource and setting); the version's content is the snapshot its checkpoint carries and never changes. File comments are retained. |
-| `library.publish` | Publishable identities, previous publication manifest and content fingerprint, component dependency graphs, styles, collections and variables. |
-| `library.acceptUpdates`, `library.swap`, `library.remove` | Local copy records, library links, component copies and instance inputs, style/variable definitions and the reference/alias membership query used by pruning. This is conservative across libraries. |
-| Paste, repeated `edit.duplicate` | Copied mains and instance mains, clipboard style/variable ids and the paste parent; foreign pastes also adopt library records. A repeat without `dx`/`dy` holds the last sources and copies. |
-| `command.batch` | Each step's resolved inputs in execution order, selection and clipboard prefixes, nested reference scopes and query fields consumed by a later write. Unknown query-result provenance conservatively holds the document. Replay has no filesystem or live replica. |
-| `data.fill`, `variable.import` | The source subtree and its component graph (layers are matched by name); import name/type eligibility, matching collections/modes/variables, aliases and default values copied into new modes. The import name-membership hold remains broader than necessary. |
-| Ready for dev, `dev.resolveChange`, code connect | The subtree a mark or resolution blesses; the owning component set or main of a link; name-keyed owner membership for `codeConnect.import`. |
-| `board.tableEdit`, `board.vote`, `board.timer` | Table dimensions, row/cell addresses and retained row appearance; deleting a row or column does not read its text. Vote and timer settings. |
-| `board.reattach` | The connector record and endpoint geometry, including when addressed through its label. |
-| Vector edit mode, shape builder, widgets | Conversion holds source geometry including boolean operands. Network edits hold the network and only consumed geometry; empty-layer cleanup tests the network and holds reflow/comment inputs. Shape builder holds expanded group membership, arrangement geometry and the actual appearance sources, including stroke remainders. Widget handlers remain unexercised without an installed plugin. |
-| Tool switches | While pen or vector editing is active, switches declare writes and hold the layers consumed by cleanup. An inactive switch only changes the tool. |
-| `variable.update`, `variable.bind`, dev resources, `text.refit` | Variable metadata holds written fields and validation inputs. Binding holds evaluated values/alias definitions and the destination field/modes. Dev resources hold the link list and instance-validity inputs. A refit without `ids` holds text across the document, rather than the selection. |
+| Make a layer | `node.add {kind, parent, frame, props?}` → `{id}`; kinds rectangle, ellipse, polygon, star, line, arrow, vector, text, frame, section, slice |
+| Change a layer | `node.set {ids, props}`; `frame` for one layer only |
+| Style text | `text.style {id, start?, end?, fontFamily?, fontStyle?, fontSize?, lineHeight?, letterSpacing?, decoration?, decorationLook?, case?, fills?, link?, variations?}`; `start`, `end` count Unicode characters from 0 |
+| Move, turn, scale, mirror by an amount | `node.transform {ids, dx?, dy?, rotate?, scale?, flip?}` |
+| Move into another parent or page | `node.reparent {ids, parent, before?}` |
+| Restack | `arrange.bringToFront`, `arrange.bringForward`, `arrange.sendBackward`, `arrange.sendToBack` `{ids}` |
+| Group, frame | `arrange.group {ids}` → `{id}`, `arrange.ungroup {ids}` → `{ids}`, `arrange.frame {ids}` → `{id}` |
+| Align, distribute | `arrange.align {ids, edge}`, `arrange.distribute {ids, axis, spacing?}` |
+| Combine shapes | `bool.combine {ids, operation: union|subtract|intersect|exclude}` → `{id}` |
+| Delete, duplicate | `edit.delete {ids}`, `edit.duplicate {ids, dx?, dy?}` → `{ids}` |
+| Pages | `page.add {name?, before?}` → `{id}`, `page.rename {id, name}`, `page.move {id, before?}`, `page.duplicate {id}` → `{id}`, `page.delete {id}` |
+| Components | `component.add {ids}` → `{id}`, `component.combineVariants {ids}` → `{id}`, `component.addProperty {id, name, kind, default?, layer?}`, `instance.add {component, parent, frame}` → `{id}`, `instance.swap {ids, component}`, `component.detach {ids}` |
+| Styles | `style.add {kind, name, from}` → `{id}`, `style.apply {ids, style, target?}` |
+| A picture | `image.place {path, parent, frame, mode?}` → `{id}` from a workspace file |
+| Replace words | `edit.replace {ids, text, replacement, matchCase?, wholeWord?}` → `{count}` |
+| Comments | `comment.list`, `comment.add {anchor, body}` → `{id}`, `comment.reply {id, body}` → `{id}`, `comment.edit {id, body}`, `comment.resolve {id}`, `comment.react {id, emoji}`, `comment.markRead {id}`, `comment.link {id}`, `comment.people` |
+| Undo | `edit.undo`, `edit.redo`: your own steps |
+| The file's name | `file.properties {set: {name}}` |
 
-`~area` is derived local painted geometry, including stroke/effects but before ancestor
-transforms. `~hierarchy` is derived parent, sibling index and child count. These are facts for
-the guard, not stored fields to set. Auto layout and group geometry hold the affected subtree,
-not every layer of the page. Lent library contents are outside this document's revision.
+## Values
 
-**Propagation.** A write the engine propagates (a style or variable value to its users, a
-component's layer to its instances' copies, an auto layout child's size to its siblings and
-parent, a frame's size to constrained children) holds what it reads to compute the result: the
-style or variable and its alias chain, the main's layer, the parent's layout, the children's
-constraints. The layers it updates are consequences, not premises: others' unrelated edits on them
-do not refuse the write, and the receipt's `changed` names each one with its edits.
+| Value | Form |
+|---|---|
+| `frame` | `{x, y, width, height, rotation?, flipH?, flipV?}`: px in the parent's space (the frame it is in; a group has none of its own), the unturned box turned clockwise about its centre; a read gives `flipV` for a mirror and `shear` (read only) for a skewed layer |
+| A paint (`fills`, `strokes`, `text.style` `fills`) | `{kind: "solid", color, opacity?, blend?, hidden?}`, `{kind: "gradient", shape: linear|radial|angular|diamond, stops: [{position (0-1), color}], from?, to?, width?}` (handles as `[x, y]` in the layer's box, 0-1), `{kind: "image", image, scaleMode?: fill|fit|crop|tile}`, `{kind: "pattern", source: "shape:…", tile?: grid|horizontalHex|verticalHex, scale?, spacing?: [x, y], align?: start|center|end}` (the layer drawn as the tile); a list bottom first, `[]` for none |
+| A colour | `{"rgb": "#RRGGBB", "alpha"?: 0-1}` |
+| `stroke` | `{weight, align: inside|center|outside, sides?: [top, right, bottom, left], capStart, capEnd: none|round|square|lineArrow|triangleArrow|reversedTriangle|circleFilled|diamondFilled, join: miter|bevel|round, miterLimit, dashes: [px], widthProfile?, brush?}` |
+| `effects` | `[{kind: dropShadow|innerShadow, color, offset: [x, y], radius, spread, blend?, showBehind?}, {kind: layerBlur|backgroundBlur, radius}, …]` |
+| `corners` | `{radii: [topLeft, topRight, bottomRight, bottomLeft], smoothing?}` in px, or one number for all four |
+| `layout` | `{mode: horizontal|vertical|grid, gap, crossGap, padding: [top, right, bottom, left], mainAlign: min|center|max|spaceBetween|spaceAround|spaceEvenly, crossAlign: min|center|max|baseline, contentAlign: auto|spaceBetween, wrap, gridColumns, gridRows, columnTracks, rowTracks, strokesIncluded, reverseZ}`; `null` for none |
+| `childLayout` | `{sizingH, sizingV: fixed|hug|fill, absolute, minWidth, maxWidth, minHeight, maxHeight, gridColumn, gridRow, gridColumnSpan, gridRowSpan, gridAlignH, gridAlignV}` |
+| `constraints` | `{horizontal: left|right|leftRight|center|scale, vertical: top|bottom|topBottom|center|scale}` |
+| `kind` | the kind's own members: polygon `{count}`, star `{count, innerRatio}`, ellipse `{start, sweep, inner}` (degrees, ratio), text `{align, verticalAlign, autoResize, paragraphSpacing, paragraphIndent, listSpacing, hangingPunctuation, hangingList, leadingTrim, maxLines, features}`, section `{contentsHidden}`, component `{description}`, instance `{props}` |
+| `props` | `{blend, clip, isMask, maskType, grids, exports, boolOp, constrainProportions, pluginData}` |
+| `text`, `d` | a text layer's characters; a vector's SVG path data |
+| `opacity` | 0 to 1 |
+| A comment's `anchor` | `{page: "page:…", point: {x, y}}`, or `{ids: ["shape:…"], point: {x, y}}` on a layer |
 
-The independent handler reading covers 372/372 write handlers: edit/object/data/batch 42,
-layout/create/transform 46, text 44, vector/boolean 42, components/libraries 38,
-paint/resources 57, file/prototype/dev 60 and tools/board 43. Four paths are pinned explicitly:
-text creation, nested batch, batch selection prefix and batch query-result dataflow. Four widget
-commands cannot execute without a plugin the kit cannot install; 368 commands are compared. One
-colour profile conversion path is compared statically because library copies disable it on the
-fixture. The comparison gate is 0 held-less and at most 12 held-more commands. The excess holds
-are import name membership, page-window occupant positions, prototype literal-mode reference
-replay, painted-bound facts in five spatial commands, reflow inputs three text commands hold even
-when they change no text, and the unread current subtree in Dev Mode resolution. Prototype replay
-retains conservative reference fields.
-This comparison does not prove all combinations or SDK behavior. Propagation is scenario-tested
-for styles, variables and component copies. A 300-cell constraint
-matrix covers all 25 horizontal/vertical pairs, outside parent growth or adding horizontal auto
-layout, and resizing through `node.set` by id, `node.set` with `on`, or `transform.resize`, each
-with an unrelated-parent control. It has no wrong writes or false refusals.
-Other normalisation combinations are not proven. Vector edit begin/end are declared as
-writes, including conversion and removal of empty layers. A `tool.place` call with none of
-`tool`, `x`, `y` does not activate spatial replay; the guard plans a run's prefix on an isolated
-copy of the design, so `waiting_for_sdk_tool_place_without_place_parameters` (an outside writer
-and a tool-setting prefix) is refused as `relocated` and nothing is written.
-The 288-cell address matrix covers eight forms, twelve outside changes, and the target plus
-preceding/following siblings. At the pinned SDK `waiting_for_sdk_address_matrix` has no missed
-refusals, six false refusals and three reason mismatches. The false refusals involve tree
-insertion windows (deletion or removal of the occupant at the insertion index, which leaves the
-insertion between the same survivors, and a main component change), a main component's unused
-page translation and adding a style binding when the previous bindings register was null. The
-reason mismatches are point swaps whose instance was deleted, detached or swapped to a smaller
-main that still covers the point: `relocated` is reported instead of `deleted`, `changed`,
-`changed`. **Linked library files are outside this file's revision:** when only a
-library file changed between your `basis` and your write, the guard has no change to weigh and
-answers nothing; a write that reads the library (`library.acceptUpdates`, `library.swap`,
-`library.place`, `library.import`, applying or binding a library style or variable) applies
-the library as it is at write time, even updates you never saw. Read `library.updates` in the
-same run as the write, and check the receipt, which names every copy and layer it changed.
-A deleted subtree or unknown prior geometry at a pick is refused conservatively. JSON list
-changes can refuse more than the selected item needs, and the SDK's nested position matching currently makes parent-transform
-holds include the whole `frame`, so a parent size change can refuse a child move. Reinspect and
-decide again after such a refusal. Do not rely on the guard to validate intent in these gaps.
+## What an agent does not do here
 
-## Workflow
-
-1. `design_inspect` for the pages, then `design_inspect {target: {"pageId": id}}` for a page's layers
-   (or `design_query {follow: "nodes", fields: ["key", "name", "kind", "frame"]}` for every layer).
-2. Find the command: `design_commands {path, query}` with keywords. Use the exact id it returns and
-   follow its parameter schema; never guess a command id.
-3. `design_run` a few steps at a time, naming pages with `target`/`at` and layers with `on` or `ids`;
-   pass the last `revision` as `basis`. Read `changes`.
-4. `design_check`, then fix what it reports. Preview a diagnostic's `target` with `design_inspect` to see
-   what it is about.
-5. `design_inspect` with `preview: true` and a `target` to look at the result, and `design_export` when
-   the person wants an image or a PDF.
-
-## Common tasks
-
-- [`node.set`](/kits/design/commands/node.set/) `{ids, props}` changes any property: name, position,
-  size, fills, strokes, corner radius, opacity, padding …
-- [`layout.add`](/kits/design/commands/layout.add/) `{ids, direction}` gives a frame auto layout; the
-  frame then arranges its children.
-- [`arrange.roundToPixels`](/kits/design/commands/arrange.roundToPixels/) `{ids}` puts layers on whole
-  pixels.
-
-## Example 1: a button with auto layout
-
-`design_inspect {target: {"pageId": 1}}` lists `Frame 1` with id 2. Make the button frame inside it,
-then its label:
-
-```json
-design_run {"path": "app.kdesign", "basis": "qx7a", "steps": [
-  {"command": "node.add", "params": {"kind": "frame", "parent": 2, "x": 40, "y": 280, "width": 160, "height": 44,
-    "name": "Button", "props": {"fill": {"rgb": "#5645D4"}, "cornerRadius": 8}}}
-]}
-```
-
-It answers `{"id": 6368281153765377}`, a receipt whose `created` lists it, and a new `revision`.
-Then, by its id:
-
-```json
-design_run {"path": "app.kdesign", "basis": "r2kd", "steps": [
-  {"command": "text.add", "params": {"text": "Get started", "x": 0, "y": 0, "parent": 6368281153765377,
-    "props": {"fontSize": 16, "fill": {"rgb": "#FFFFFF"}}}},
-  {"command": "layout.add", "on": [6368281153765377], "params": {"direction": "horizontal"}},
-  {"command": "node.set", "on": [6368281153765377],
-    "params": {"props": {"paddingLeft": 24, "paddingRight": 24, "paddingTop": 12, "paddingBottom": 12}}}
-]}
-design_check {"path": "app.kdesign"}
-```
-
-All three steps answer `"changed": true`, and the check finds nothing wrong.
-
-## Example 2: two pages in one run, without going to either
-
-The design opens on `Home` (id 1). `design_inspect` lists the page `Pricing` with id 7, and
-`design_inspect {target: {"pageId": 7}}` lists its frame `Plan` with id 9. Fill `Plan`, add a badge
-to it, and rename the rectangle `Box` (id 3) on `Home`:
-
-```json
-design_run {"path": "app.kdesign", "basis": "m4c1", "target": {"pageId": 7}, "steps": [
-  {"command": "node.set", "on": [9], "params": {"props": {"fill": {"rgb": "#FF0000"}}}},
-  {"command": "node.add", "params": {"kind": "ellipse", "parent": 9, "x": 280, "y": 8, "width": 24, "height": 24, "name": "Badge"}},
-  {"command": "arrange.roundToPixels"},
-  {"command": "node.set", "at": {"part": {"pageId": 1}}, "params": {"ids": [3], "props": {"name": "Hero"}}}
-]}
-design_inspect {"path": "app.kdesign", "target": {"pageId": 7}, "preview": true}
-```
-
-The second step's badge is the selection for the third, which acts on it. The receipt names `9`,
-the new badge and `3`; the person is still on `Home` when the call ends, and the saved file opens
-there. The preview draws `Pricing`.
-
-## Example 3: fix what the check reports, restyle, export
-
-```json
-design_check {"path": "icons.kdesign"}
-```
-
-It answers a note: `"Rectangle" is at 40.5, 40.25 and 120 x 80.5, not on whole pixels`, with target
-`{"page": 1, "path": "layer:3"}` and fix `{"command": "arrange.roundToPixels", "params": {"ids": [3]}}`.
-
-```json
-design_run {"path": "icons.kdesign", "steps": [
-  {"command": "arrange.roundToPixels", "params": {"ids": [3]}},
-  {"command": "node.set", "params": {"ids": [3], "props": {"fill": {"rgb": "#5645D4"}, "cornerRadius": 12}}}
-]}
-design_check {"path": "icons.kdesign"}
-design_export {"path": "icons.kdesign", "to": "icons.png", "format": "png"}
-```
-
-The check then finds nothing wrong, and the export answers the new file it wrote
-(`{"files": [{"created": true, "path": "icons.png"}]}`).
-
-## Pitfalls
-
-- **Navigation is for the person.** `edit.selectAll`, `select.*`, `page.select`, `page.go` and `view.*` move the
-  editor; an agent names pages with `target`/`at` and layers with `on` or `ids` instead.
-- **Auto layout arranges the children.** After [`layout.add`](/kits/design/commands/layout.add/), set
-  padding and gap on the frame ([`node.set`](/kits/design/commands/node.set/)
-  `{props: {padding, gap, mainAlign, crossAlign}}`, where `padding` is a number or
-  `[top, right, bottom, left]`) rather than moving the children.
-- **Flattening makes a new layer.** [`vector.flatten`](/kits/design/commands/vector.flatten/) answers
-  the new layer's id; the old id is gone.
-- **Many commands answer only `{"ok": true}`**: read the receipt (`changes`) for what they did.
-
-## Checks
-
-`design_check` lists what is wrong with the design. Each diagnostic has a stable `code`, a `severity`
-(`error`, `warning` or `info`), a `message`, a `target` and, for some, a `fix`: a command step to
-run as it is. Act on the code, not on the message. A `fix` is a suggestion: run it only when it is
-what the person asked for. Every code the kit reports is on the [checks page](/kits/design/checks/).
-
-The check reports text that overflows or is cut, layers off whole pixels or outside their clip, low
-contrast, missing components, images, styles or variables, empty frames, and broken prototype
-links.
-
-- `design.text-overflow` (warning) and `design.text-ellipsis` (info): text in a fixed-size box that is too
-  small. Give the box room, or put it in an auto-layout frame that hugs its content.
-- `design.off-pixel` (info): a layer at a fractional position. Its `fix` is
-  [`arrange.roundToPixels`](/kits/design/commands/arrange.roundToPixels/) `{ids}`.
+The person's editor keeps the selection, the current page, the view, the tools, the clipboard,
+the per-property menu commands, vector point editing, prototyping, variables, libraries and the
+whiteboard commands. Each one a step names is refused, naming the command an agent uses instead.
