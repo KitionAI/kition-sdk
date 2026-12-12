@@ -419,6 +419,16 @@ impl Snapshot {
         self.described["types"].as_object().is_some_and(|types| types.values().any(|def| def["toolId"].is_object()))
     }
 
+    /// Whether every type that declares a tool id names its objects by their own object id (`$id`).
+    fn own_ids_only(&self) -> bool {
+        self.described["types"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, def)| def["toolId"].is_object())
+            .all(|(_, def)| def["toolId"]["field"] == kition_kdm::OWN_ID)
+    }
+
     /// Whether `id` is a name that survives saving and reopening the file: the root (tasks name it
     /// `root`), an object that has a tool id (its type declares one and the object has a value in
     /// its field: a shape on a layout may have none), or any object of a kit that declares none
@@ -428,8 +438,15 @@ impl Snapshot {
             return true;
         }
         let Some(ty) = self.type_of(id) else { return false };
+        // A kit whose every tool id is an object's own id (`$id`) keeps its object ids across
+        // reads, so an object without a tool id keeps its object id too (the reopen check of
+        // `generate` says so when it does not).
+        if !self.type_def(ty)["toolId"].is_object() && self.own_ids_only() {
+            return true;
+        }
         let field = self.type_def(ty)["toolId"]["field"].as_str();
-        field.is_some_and(|field| !self.value(id, field).is_null())
+        // `$id`: the object's own id is its tool id (KitObjectModel OM9), which every object has.
+        field.is_some_and(|field| field == kition_kdm::OWN_ID || !self.value(id, field).is_null())
     }
 
     /// The ids tasks and receipts name objects by, which must survive a reopen: the tool ids of a
@@ -491,7 +508,7 @@ impl Snapshot {
         let mut renamed = pairing.renamed(schema, &self.canonical());
         for id in theirs {
             let Some(ty) = other.type_of(id) else { return false };
-            if let Some(field) = self.type_def(ty)["toolId"]["field"].as_str()
+            if let Some(field) = self.type_def(ty)["toolId"]["field"].as_str().filter(|field| *field != kition_kdm::OWN_ID)
                 && let Some(object) = renamed["objects"].get_mut(id)
             {
                 object[field] = other.value(id, field);

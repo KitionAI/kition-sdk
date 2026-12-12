@@ -1842,10 +1842,14 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
         }
         // The document's details (`view.describe` `state`) as the kit declares them
         // (`agent.details`): its times in seconds.
-        if let Some(schema) = &details
-            && let Some(state) = out.output.get_mut("document").and_then(|document| document.get_mut("details"))
-        {
-            time::seconds_out(schema, state);
+        // The details sit in the answer's `document`, or at its top (an inspect answer's own).
+        if let Some(schema) = &details {
+            if let Some(state) = out.output.get_mut("document").and_then(|document| document.get_mut("details")) {
+                time::seconds_out(schema, state);
+            }
+            if let Some(state) = out.output.get_mut("details") {
+                time::seconds_out(schema, state);
+            }
         }
         out
     }))

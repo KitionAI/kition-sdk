@@ -146,8 +146,12 @@ pub(crate) fn replay_for(changes: &Value, snapshot: &Snapshot) -> Result<(Vec<Va
 /// still gets a new id. An id the document already holds fails the batch.
 fn with_id(create: &mut Value, created: &Value, snapshot: &Snapshot) {
     let ty = created["type"].as_str().unwrap_or_default();
-    let declares_tool_id = snapshot.type_def(ty)["toolId"].is_object();
-    if let Some(id) = created["id"].as_str().filter(|id| !declares_tool_id || crate::snapshot::minted_form(id)) {
+    let tool = &snapshot.type_def(ty)["toolId"];
+    let declares_tool_id = tool.is_object();
+    // A type named by its own object id (`$id`): its typed id is the object id the replay gives it
+    // again, so the created object keeps the id its receipt named.
+    let own_id = tool["field"] == kition_kdm::OWN_ID;
+    if let Some(id) = created["id"].as_str().filter(|id| !declares_tool_id || own_id || crate::snapshot::minted_form(id)) {
         create["id"] = json!(id);
     }
 }

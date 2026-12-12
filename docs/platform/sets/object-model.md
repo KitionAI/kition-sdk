@@ -341,6 +341,19 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   `model/describe` gives it (`agentNames`); `TypeDef::agent_names`,
   `@kition/sdk/kdm`'s `TypeDef.agentNames`.
 
+  Names may hold for only some objects of a type: `"agentNamesBy": { "member":
+  "kind.kind", "names": { "line": { "kind.start": "kind.a" }, "arc": {
+  "kind.startAngle": "kind.start" } } }` gives a line's stored `a` as
+  `kind.start` while an arc keeps its own `start` (read as `kind.startAngle`).
+  Every name reads the object as stored, so no name reads what another one
+  wrote; a stored null is no value (a member left out, never null). An object's
+  reads and created values, and an edit of a whole field, use the names of the
+  object's word; an edit of a path inside it keeps the stored path, since a
+  change set does not say the object's word. A kit's premise on a name holds the
+  name beside the stored paths it stands for, so a name scoped to one kind never
+  drops another kind's protection; a shift of many members
+  (`{ field: "kind.*.x", keys }`) names its keys as the agent does.
+
   A type may also say the precision a stored number keeps, by its stored path
   (a `number` field, or a `json` field or member path, whose every fractional
   number keeps it): `"agentPrecision": { "opacity": "byte", "adjustment": "f32" }`.

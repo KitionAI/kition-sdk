@@ -999,7 +999,11 @@ pub(crate) fn names_steps(steps: &[Value]) -> bool {
 fn references_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     match value {
         Value::Array(items) => items.iter().for_each(|item| references_in(item, out)),
-        Value::Object(fields) => fields.values().for_each(|field| references_in(field, out)),
+        Value::Object(fields) => {
+            // A key may name the object too (`values: {"$field": 3}`, a record's cell by its field).
+            out.extend(fields.keys().filter_map(|key| key.strip_prefix('$').filter(|name| is_name(name))));
+            fields.values().for_each(|field| references_in(field, out));
+        }
         other => out.extend(reference(other)),
     }
 }
@@ -1152,7 +1156,27 @@ impl Bound {
     fn replace(&self, value: &mut Value, failed: &mut Option<String>) {
         match value {
             Value::Array(items) => items.iter_mut().for_each(|item| self.replace(item, failed)),
-            Value::Object(fields) => fields.values_mut().for_each(|field| self.replace(field, failed)),
+            Value::Object(fields) => {
+                // A key that names a step's object (`"$field"`) becomes its id, as a value does.
+                let keys: Vec<String> = fields.keys().filter(|key| reference(&Value::String((*key).clone())).is_some()).cloned().collect();
+                for key in keys {
+                    let name = &key[1..];
+                    match self.names.get(name) {
+                        Some(Ok(id)) => {
+                            if let (Some(id), Some(member)) =
+                                (id.as_str().map(str::to_owned).or_else(|| id.as_u64().map(|n| n.to_string())), fields.remove(&key))
+                            {
+                                fields.insert(id, member);
+                            }
+                        }
+                        Some(Err(why)) => {
+                            failed.get_or_insert_with(|| why.clone());
+                        }
+                        None => {}
+                    }
+                }
+                fields.values_mut().for_each(|field| self.replace(field, failed));
+            }
             other => {
                 if let Some(bound) = reference(other).and_then(|name| self.names.get(name)) {
                     match bound {
@@ -1426,6 +1450,27 @@ mod tests {
     /// a name used before its step, and a malformed name are `invalid-params` at the step, with
     /// the names defined so far; a name whose step created several objects or none refuses the
     /// step that uses it.
+    #[test]
+    /// kition-table: a key may name an earlier step's object too (a record's cell by its field,
+    /// `values: {"$field": 3}`): it becomes the object's id, as a value does, and a key naming no
+    /// step before it is refused as a value would be.
+    fn a_key_names_an_earlier_steps_object_too() {
+        let steps = [
+            json!({ "command": "text.append", "as": "field", "params": { "text": "x" } }),
+            json!({ "command": "shape.text", "params": { "id": "shape:1", "values": { "$field": 3, "plain": 4 } } }),
+        ];
+        let planned = plan(&steps, None, &acts(), true, None).unwrap_or_else(|error| panic!("{}", error.message));
+        let mut bound = Bound::default();
+        bound.bind(0, &planned[0], Some(&json!({ "id": "field:7" })), None);
+        let resolved = bound.resolve(1, &planned[1]).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(resolved.params["values"], json!({ "field:7": 3, "plain": 4 }));
+        let unknown =
+            plan(&[json!({ "command": "shape.text", "params": { "values": { "$nothing": 1 } } }), steps[0].clone()], None, &acts(), true, None)
+                .err()
+                .unwrap_or_else(|| panic!("refused"));
+        assert!(unknown.message.contains("no step before it is named `nothing`"), "{}", unknown.message);
+    }
+
     #[test]
     fn a_step_uses_the_object_an_earlier_step_of_the_run_created_by_its_name() {
         let steps = [

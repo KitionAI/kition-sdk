@@ -48,7 +48,7 @@ pub use merge::{MergeAt, MergeConflict};
 pub use origin::{Origin, OriginKind, UndoScope};
 pub use replica::{DraftMerge, Replica, TreeEntry, UndoOutcome, UndoTouch, Version};
 pub use schema::{
-    AgentName, AgentNamesBy, Expand, FieldDef, FieldKind, KDM_VERSION, MarkDef, NumberLimits, Precision, PrefixBy, ProjectedCommand, ReadOnlyWhen,
-    SHARED_TYPES, Schema, StructuralConsequence, ToolIdDef, TypeDef, UNITS, UnitDef, ValueFormat, ValueKind, is_shared_type_name,
+    AgentName, AgentNamesBy, Expand, FieldDef, FieldKind, KDM_VERSION, MarkDef, NumberLimits, OWN_ID, Precision, PrefixBy, ProjectedCommand,
+    ReadOnlyWhen, SHARED_TYPES, Schema, StructuralConsequence, ToolIdDef, TypeDef, UNITS, UnitDef, ValueFormat, ValueKind, is_shared_type_name,
 };
 pub use tx::Tx;

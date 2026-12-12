@@ -3083,7 +3083,26 @@ impl NamedInPlan {
             fn walk(value: &mut Value, names: &HashMap<String, Option<Value>>, unbound: &mut Option<String>) {
                 match value {
                     Value::Array(items) => items.iter_mut().for_each(|item| walk(item, names, unbound)),
-                    Value::Object(fields) => fields.values_mut().for_each(|field| walk(field, names, unbound)),
+                    Value::Object(fields) => {
+                        // A key that names a step's object (`"$field"`), as a value does.
+                        let keys: Vec<String> =
+                            fields.keys().filter(|key| super::context::reference(&Value::String((*key).clone())).is_some()).cloned().collect();
+                        for key in keys {
+                            match names.get(&key[1..]) {
+                                Some(Some(id)) => {
+                                    let id = id.as_str().map(str::to_owned).unwrap_or_else(|| id.to_string());
+                                    if let Some(member) = fields.remove(&key) {
+                                        fields.insert(id, member);
+                                    }
+                                }
+                                Some(None) => {
+                                    unbound.get_or_insert(key[1..].to_owned());
+                                }
+                                None => {}
+                            }
+                        }
+                        fields.values_mut().for_each(|field| walk(field, names, unbound));
+                    }
                     other => {
                         if let Some(name) = super::context::reference(other).map(str::to_owned)
                             && let Some(bound) = names.get(&name)
@@ -3787,6 +3806,31 @@ async fn conflicts_at(
                 }
             }
         }
+    }
+    // An object named by its own object id (`toolId.field` `$id`) may be given by that id
+    // (`<id>`) where others' changes name it by its typed id (`record:<id>`): the target and the
+    // mentioned id are that typed id, so another writer's deletion or change of it is found.
+    let own_prefixes: Vec<String> = described
+        .0
+        .as_ref()
+        .and_then(|described| described["types"].as_object())
+        .into_iter()
+        .flatten()
+        .filter(|(_, def)| def["toolId"]["field"] == kition_kdm::OWN_ID)
+        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
+        .collect();
+    let typed_own = |id: &str| -> Option<String> {
+        if named.contains_key(id) || own_prefixes.iter().any(|prefix| id.starts_with(prefix.as_str())) {
+            return None;
+        }
+        own_prefixes.iter().map(|prefix| format!("{prefix}{id}")).find(|typed| named.contains_key(typed.as_str()))
+    };
+    if !own_prefixes.is_empty() {
+        for (id, need) in std::mem::take(&mut targets) {
+            let id = typed_own(&id).unwrap_or(id);
+            add_need(&mut targets, id, need);
+        }
+        mentioned = mentioned.into_iter().map(|text| typed_own(&text).unwrap_or(text)).collect();
     }
     for text in &mentioned {
         if targets.contains_key(text) {
@@ -4605,7 +4649,15 @@ async fn conflicts_at(
         // An object with a tool id of its own the target holds (a text body with an id inside a
         // shape): its change is the target's, through the field it is held by. What holds what is
         // the schema's to say: without the kit's description, nothing is taken as held.
-        let inside: Vec<&str> = named.keys().copied().filter(|other| *other != id).collect();
+        // Only objects with tool ids of their own: an object without one (a property node) is told
+        // already as a change of its holder, at its path, which the target's own check read.
+        let inside: Vec<&str> = named
+            .iter()
+            .filter(|(other, changes)| {
+                **other != id && changes.iter().any(|(_, change)| change["type"].as_str().is_some_and(|ty| described.has_tool_id(ty)))
+            })
+            .map(|(other, _)| *other)
+            .collect();
         if !inside.is_empty() && described.is_known() && need.fields.as_ref().is_none_or(|fields| !fields.is_empty()) && may_hold(id) {
             if !held_cache.contains_key(id) {
                 let held = held_by(kits, view, &described, id, &mut budget).await;
@@ -5228,6 +5280,8 @@ fn strings_in(value: &Value, out: &mut BTreeSet<String>) {
 fn renamed_inside(value: &Value, names: &HashMap<String, String>) -> Value {
     let key = |key: &str| match names.get(key) {
         Some(name) => name.clone(),
+        // A key named already (`field:<id>`): its segments are never named again.
+        None if names.values().any(|name| name == key) => key.to_owned(),
         None if key.contains(':') => key.split(':').map(|segment| names.get(segment).map_or(segment, String::as_str)).collect::<Vec<_>>().join(":"),
         None => key.to_owned(),
     };
@@ -5256,7 +5310,39 @@ async fn named_inside(kits: &KitManager, reader: Reader<'_>, described: &Describ
             }
         }
     }
-    wanted.retain(|text| minted_form(text) && !found.contains_key(text));
+    // An object named by its own object id (`toolId.field` `$id`) keeps that id on every read: a
+    // key or value naming it by its object id stays as stored, as the kit's receipts and premises
+    // name it (`values.<field id>`), never as its typed id.
+    let own_prefixes: Vec<String> = described
+        .0
+        .as_ref()
+        .and_then(|described| described["types"].as_object())
+        .into_iter()
+        .flatten()
+        .filter(|(_, def)| def["toolId"]["field"] == kition_kdm::OWN_ID)
+        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
+        .collect();
+    wanted.retain(|text| {
+        minted_form(text) && !found.contains_key(text) && !own_prefixes.iter().any(|prefix| found.contains_key(&format!("{prefix}{text}")))
+    });
+    // A load names a map's key that is such an object's id by its typed id (`field:<id>`), where
+    // change sets, receipts and premises name it as stored (`values.<id>`): the key as stored, so
+    // another writer's change of a cell is told at the path the guard holds.
+    if !own_prefixes.is_empty() {
+        let stored_key =
+            |key: &str| own_prefixes.iter().find_map(|prefix| key.strip_prefix(prefix.as_str()).filter(|rest| minted_form(rest)).map(str::to_owned));
+        for object in found.values_mut() {
+            let ty = object["$type"].as_str().unwrap_or_default().to_owned();
+            let Some(fields) = object.as_object_mut() else { continue };
+            for (field, value) in fields.iter_mut() {
+                if described.field(&ty, field).is_some_and(|def| def["kind"] == "map")
+                    && let Some(entries) = value.as_object_mut()
+                {
+                    *entries = std::mem::take(entries).into_iter().map(|(key, entry)| (stored_key(&key).unwrap_or(key), entry)).collect();
+                }
+            }
+        }
+    }
     if wanted.is_empty() {
         return;
     }
@@ -5434,6 +5520,16 @@ pub(crate) fn is_nothing(changes: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// regressions (kition-table): a map key named by its typed id on one read (`field:<id>`) was
+    /// named again segment by segment on the next (`field:field:<id>`), so another process's
+    /// change of a cell matched no premise: a lost update. A key named already stays.
+    #[test]
+    fn a_key_named_already_is_never_named_again() {
+        let names: HashMap<String, String> = HashMap::from([("0a1b".to_owned(), "field:0a1b".to_owned())]);
+        let value = json!({ "0a1b": 1, "field:0a1b": 2, "row:0a1b": 3 });
+        assert_eq!(renamed_inside(&value, &names), json!({ "field:0a1b": 2, "row:field:0a1b": 3 }));
+    }
     use super::*;
 
     /// A step on its part (no object named) holds the part's own stored fields only: a map that
