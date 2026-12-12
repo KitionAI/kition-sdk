@@ -3446,6 +3446,26 @@ async fn a_cold_process_converts_an_agents_seconds_on_its_first_batch() {
     f.shutdown().await;
 }
 
+/// regressions (kition-film, third pass): what others changed was told in ticks in a refusal
+/// (`others` of a conflict), where an answer that ran told it in seconds. Both read seconds now.
+#[tokio::test]
+async fn others_times_read_seconds_in_a_refusal_as_in_an_answer() {
+    let file =
+        json!({"items":[{"key":"A","name":"First","data":{},"extra":0},{"key":"B","name":"Second","data":{},"extra":0}],"other":[]}).to_string();
+    let Some(f) = Fixture::new("gotherticks", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_TICKS=1", &file) else { return };
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"A","field":"at","value":2.5}] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"A","field":"at","value":1}] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(refused["others"]["changed"][0]["edits"][0]["after"], json!(2.5), "a refusal's others read seconds: {refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    let ran = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"B","field":"at","value":1}] })).await;
+    assert_eq!(ran["others"]["changed"][0]["edits"][0]["after"], json!(2.5), "an answer's others read seconds: {ran}");
+    assert_eq!(ran["changes"]["changed"][0]["edits"][0]["after"], json!(1), "{ran}");
+    f.shutdown().await;
+}
+
 /// regressions (kition-board): an agent wrote back a value as it read it, with a member null
 /// (`frame.rotation: null` on an unturned box). The null broke the member's declared type, so the
 /// guard stood aside as for a malformed parameter, and the write went over another writer's

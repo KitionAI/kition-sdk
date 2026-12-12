@@ -240,6 +240,26 @@ fn describe_lists_types_and_the_root() {
     assert_eq!(described["types"]["Shape"]["fields"]["kind"], json!({ "kind": "enum", "values": ["rect", "ellipse"] }));
 }
 
+/// A `json` field's shape (`items`, `tuple`, `oneOf`, `variants`, `prefixes`) and the schema's own
+/// definitions are described as the schema writes them: a reader of the description (Kition's
+/// agent boundary converting times) finds a time in a definition a field's `items` names.
+#[test]
+fn describe_gives_a_values_shape_and_the_schemas_own_definitions() {
+    let schema = json!({ "kdm": 1, "kit": "kit.k", "schemaVersion": 1, "root": "Param", "types": { "Param": { "fields": {
+        "keyframes": { "kind": "json", "optional": true, "items": { "type": "Keyframe" } },
+        "pair": { "kind": "json", "optional": true, "tuple": [{ "kind": "number" }, { "kind": "number" }] },
+        "name": { "kind": "string" }
+    } } }, "definitions": { "Keyframe": { "members": { "time": { "type": "kdm.Tick" }, "value": { "kind": "number" } } } } });
+    let replica = replica_of(&schema.to_string());
+    let described = batch::describe(&replica);
+    assert_eq!(described["types"]["Param"]["fields"]["keyframes"], json!({ "kind": "json", "optional": true, "items": { "type": "Keyframe" } }));
+    assert_eq!(described["types"]["Param"]["fields"]["pair"]["tuple"], json!([{ "kind": "number" }, { "kind": "number" }]));
+    assert_eq!(described["types"]["Param"]["fields"]["name"], json!({ "kind": "string" }));
+    assert_eq!(described["definitions"], schema["definitions"]);
+    let plain = replica_of(include_str!("fixtures/test-schema.json"));
+    assert!(batch::describe(&plain).get("definitions").is_none(), "a schema without definitions describes none");
+}
+
 /// `fixtures/derived.json`, which `@kition/kdm` runs too: a type's derived values are
 /// described; a bad derived name, member, or a field named `~…` is refused.
 #[test]

@@ -301,22 +301,186 @@ fn def_seconds_out(def: &Value, value: &mut Value) {
 }
 
 /// The fields of each type of the kit's object model (`model.describe`) that hold times: a
-/// field's description (`kind`, `unit`, `type`, its `members`).
+/// field's description (`kind`, `unit`, `type`, its `members`, `items`), the schema's own value
+/// shapes (`definitions`) a `type` names written out in place. Beside them, the fields that lead to
+/// objects holding times (a `ref`, `list` or `map` of such a type, `{kind, of}`): a receipt names
+/// a change of an owned object by a path through them (`sequence.duration`,
+/// `effects.1.params.opacity.keyframes`).
 pub(crate) fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
-    let mut out = HashMap::new();
+    let definitions = described.get("definitions").and_then(Value::as_object);
+    let mut out: HashMap<String, Map<String, Value>> = HashMap::new();
     for (ty, def) in described["types"].as_object().into_iter().flatten() {
         let fields: Map<String, Value> = def["fields"]
             .as_object()
             .into_iter()
             .flatten()
+            .map(|(name, field)| (name, definitions.map_or_else(|| field.clone(), |definitions| written_out(field, definitions, 0))))
             .filter(|(_, field)| def_holds_time(field))
-            .map(|(name, field)| (name.clone(), field.clone()))
+            .map(|(name, field)| (name.clone(), field))
             .collect();
         if !fields.is_empty() {
             out.insert(ty.clone(), fields);
         }
     }
-    out
+    // The fields that lead to a type holding times, until no more do.
+    loop {
+        let mut links: Vec<(String, String, Value)> = Vec::new();
+        for (ty, def) in described["types"].as_object().into_iter().flatten() {
+            for (name, field) in def["fields"].as_object().into_iter().flatten() {
+                let kind = field["kind"].as_str().filter(|kind| matches!(*kind, "ref" | "list" | "map"));
+                let of = field["of"].as_str().filter(|of| out.contains_key(*of));
+                if let (Some(kind), Some(of)) = (kind, of)
+                    && out.get(ty).is_none_or(|fields| !fields.contains_key(name))
+                {
+                    links.push((ty.clone(), name.clone(), serde_json::json!({ "kind": kind, "of": of })));
+                }
+            }
+        }
+        if links.is_empty() {
+            return out;
+        }
+        for (ty, name, link) in links {
+            out.entry(ty).or_default().insert(name, link);
+        }
+    }
+}
+
+/// `def` with every `type` that names one of the schema's own `definitions` written out in place
+/// (its description's members beside the node's own), a few deep: a definition may name itself.
+fn written_out(def: &Value, definitions: &Map<String, Value>, depth: usize) -> Value {
+    match def {
+        Value::Object(node) => {
+            let mut out = Map::new();
+            if depth < 4
+                && let Some(named) = node.get("type").and_then(Value::as_str).and_then(|name| definitions.get(name)).and_then(Value::as_object)
+            {
+                for (key, inner) in named {
+                    if key != "description" {
+                        out.insert(key.clone(), written_out(inner, definitions, depth + 1));
+                    }
+                }
+            }
+            for (key, inner) in node {
+                let local = key == "type" && inner.as_str().is_some_and(|name| definitions.contains_key(name));
+                if !local && !out.contains_key(key) {
+                    out.insert(key.clone(), if key == "description" { inner.clone() } else { written_out(inner, definitions, depth) });
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|item| written_out(item, definitions, depth)).collect()),
+        other => other.clone(),
+    }
+}
+
+/// A field that leads to objects (`{kind: ref | list | map, of}` in [`timed_fields`]): the type
+/// of the objects it holds.
+fn link_of(def: &Value) -> Option<(&str, &str)> {
+    Some((def["kind"].as_str()?, def["of"].as_str()?))
+}
+
+/// Where a path of a receipt (`sequence.markers.0`, `keys.*.time`) ends: at a value a description
+/// describes, or at an object of a type (an item of a list of objects, a map's object).
+#[derive(Clone, Debug, PartialEq)]
+enum At {
+    Value(Value),
+    Object(String),
+}
+
+/// Where `path` ends from an object of type `ty`, by the kit's `timed` fields: through its fields,
+/// the objects a `ref`, `list` or `map` holds, and a value's members, items (an index or `*`) and
+/// shared types. `None` where the path leaves what holds times.
+fn path_at(timed: &HashMap<String, Map<String, Value>>, ty: &str, path: &str) -> Option<At> {
+    let mut at = At::Object(ty.to_owned());
+    for part in path.split('.') {
+        at = match at {
+            At::Object(ty) => At::Value(timed.get(&ty)?.get(part)?.clone()),
+            At::Value(def) => match link_of(&def) {
+                Some(("ref", of)) => At::Value(timed.get(of)?.get(part)?.clone()),
+                Some((_, of)) => At::Object(of.to_owned()),
+                None => At::Value(member_def(&def, Some(part))?),
+            },
+        };
+    }
+    Some(at)
+}
+
+/// The ticks in `value`, at `at`, as seconds: a value by its description; an object (its fields
+/// by name) by its type's fields, and the objects a link holds written out in place likewise.
+fn at_seconds_out(timed: &HashMap<String, Map<String, Value>>, at: &At, value: &mut Value) {
+    match at {
+        At::Object(ty) => {
+            let (Some(fields), Value::Object(values)) = (timed.get(ty), value) else { return };
+            for (name, field) in fields {
+                if let Some(value) = values.get_mut(name) {
+                    at_seconds_out(timed, &At::Value(field.clone()), value);
+                }
+            }
+        }
+        At::Value(def) => match link_of(def) {
+            Some((kind, of)) => {
+                let object = At::Object(of.to_owned());
+                match value {
+                    Value::Object(_) if kind == "ref" => at_seconds_out(timed, &object, value),
+                    Value::Object(entries) => entries.values_mut().for_each(|value| at_seconds_out(timed, &object, value)),
+                    Value::Array(items) => items.iter_mut().for_each(|value| at_seconds_out(timed, &object, value)),
+                    _ => {}
+                }
+            }
+            None => def_seconds_out(def, value),
+        },
+    }
+}
+
+/// Where `path` ends from an object of any type that has it: `None` unless every type where
+/// it leads to a time agrees (a footprint names no type).
+fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path: &str) -> Option<At> {
+    // One time is one time, whatever else its description says (its limits, its display).
+    let same = |a: &At, b: &At| match (a, b) {
+        (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => def_is_time(a) && def_is_time(b),
+        _ => a == b,
+    };
+    let mut found = types.iter().filter_map(|ty| path_at(timed, ty, path));
+    let first = found.next()?;
+    found.all(|other| same(&other, &first)).then_some(first)
+}
+
+/// Whether a description in the description language is one time.
+fn def_is_time(def: &Value) -> bool {
+    def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick")
+}
+
+/// Ticks as seconds in a change set's footprint (`footprint[]`): a shift of the items of a
+/// list (`{parent, field, shift: {field, by}}`) by the list's item type, and the same edits of
+/// many objects (`{ids, edits: [{field, by | after}]}`) by the field where every type agrees.
+fn footprint_out(timed: &HashMap<String, Map<String, Value>>, prints: &mut [Value]) {
+    let all: Vec<&str> = timed.keys().map(String::as_str).collect();
+    for print in prints {
+        if let Some(list) = print["field"].as_str().map(str::to_owned)
+            && let Some(field) = print["shift"]["field"].as_str().map(str::to_owned)
+        {
+            // The types of the lists of that name, and the shifted field of their items.
+            let items: Vec<&str> = timed
+                .values()
+                .filter_map(|fields| fields.get(&list).and_then(link_of))
+                .filter(|(kind, _)| *kind != "ref")
+                .map(|(_, of)| of)
+                .collect();
+            if let Some(at) = path_agreed(timed, &items, &field)
+                && let Some(by) = print["shift"].get_mut("by")
+            {
+                at_seconds_out(timed, &at, by);
+            }
+        }
+        for edit in print.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(at) = edit["field"].as_str().and_then(|field| path_agreed(timed, &all, field)) else { continue };
+            for side in ["by", "after"] {
+                if let Some(value) = edit.get_mut(side) {
+                    at_seconds_out(timed, &at, value);
+                }
+            }
+        }
+    }
 }
 
 /// Ticks as seconds in every object of `value` the object model names (`{type, fields}`: what
@@ -339,29 +503,36 @@ pub(crate) fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &m
                             Value::Object(change) if change.contains_key("from") || change.contains_key("to") => {
                                 for side in ["from", "to"] {
                                     if let Some(side) = change.get_mut(side) {
-                                        def_seconds_out(field, side);
+                                        at_seconds_out(timed, &At::Value(field.clone()), side);
                                     }
                                 }
                             }
-                            _ => def_seconds_out(field, value),
+                            _ => at_seconds_out(timed, &At::Value(field.clone()), value),
                         }
                     }
                 }
                 // A changed object's `edits`: `{field, before, after}`, the field a path into
-                // a field (`range.start`).
+                // a field (`range.start`) or through the objects it owns (`sequence.duration`,
+                // `effects.1.params.opacity.keyframes`); a run of one leaf's edits stated once
+                // (`keys.*.time`) shifted `by`.
+                let ty = ty.unwrap_or_default();
                 for edit in members.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten() {
-                    let Some(path) = edit["field"].as_str().map(str::to_owned) else { continue };
-                    let (name, rest) = path.split_once('.').map_or((path.as_str(), None), |(name, rest)| (name, Some(rest)));
-                    let Some(def) = fields.get(name).and_then(|field| member_def(field, rest)) else { continue };
+                    let Some(at) = edit["field"].as_str().and_then(|path| path_at(timed, &ty, path)) else { continue };
                     for side in ["before", "after"] {
                         if let Some(value) = edit.get_mut(side) {
-                            def_seconds_out(&def, value);
+                            at_seconds_out(timed, &at, value);
                         }
+                    }
+                    if let Some(by) = edit.get_mut("shift").and_then(|shift| shift.get_mut("by")) {
+                        at_seconds_out(timed, &at, by);
                     }
                 }
             }
+            if let Some(prints) = members.get_mut("footprint").and_then(Value::as_array_mut) {
+                footprint_out(timed, prints);
+            }
             for (key, inner) in members.iter_mut() {
-                if !matches!(key.as_str(), "fields" | "values" | "edits") {
+                if !matches!(key.as_str(), "fields" | "values" | "edits" | "footprint") {
                     objects_out(timed, inner);
                 }
             }
@@ -371,15 +542,22 @@ pub(crate) fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &m
     }
 }
 
-/// The description of the member at `path` (`start`, `keys.0.time`) inside a field described by
-/// `def`, through its `members`, `items` and shared types; the field's own for no path.
+/// The description of the member at `path` (`start`, `keys.0.time`, `keys.*.time`) inside a
+/// field described by `def`, through its `members`, `items` (an index or `*`), map entries and
+/// shared types; the field's own for no path.
 fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
     let mut at = def.clone();
     for part in path.into_iter().flat_map(|path| path.split('.')) {
         if let Some(shared) = at.get("type").and_then(Value::as_str).and_then(shared_definition) {
             at = shared;
         }
-        at = if part.parse::<usize>().is_ok() { at.get("items")?.clone() } else { at.get("members")?.get(part)?.clone() };
+        at = if part == "*" || part.parse::<usize>().is_ok() {
+            at.get("items")?.clone()
+        } else if let Some(member) = at.get("members").and_then(|members| members.get(part)) {
+            member.clone()
+        } else {
+            described_member(&at, part)?
+        };
     }
     Some(at)
 }
@@ -406,7 +584,7 @@ pub(crate) fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Valu
             }
             Some("set") => {
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
-                let mut found = timed.values().filter_map(|fields| fields.get(&name));
+                let mut found = timed.values().filter_map(|fields| fields.get(&name)).filter(|field| link_of(field).is_none());
                 if let Some(field) = found.next().cloned()
                     && let Some(value) = op.get_mut("value")
                 {
@@ -766,6 +944,94 @@ mod tests {
         let mut refused = json!({ "conflicts": [{ "reason": "relocated", "place": { "within": [{ "parent": "track:1", "time": { "from": TICKS.to_string(), "to": 2 * TICKS } }] } }] });
         places_out(&mut refused);
         assert_eq!(refused["conflicts"][0]["place"]["within"][0]["time"], json!({ "from": 1, "to": 2 }));
+    }
+
+    /// A description shaped as kition-film's: an item owns its sequence (`ref`), which lists
+    /// markers (objects); a clip lists effects, whose parameters (a `map` of objects) keep
+    /// keyframes described by the schema's own definition; a track lists clips.
+    fn owned_objects() -> Value {
+        json!({
+            "types": {
+                "Item": { "fields": { "name": { "kind": "string" }, "sequence": { "kind": "ref", "of": "Sequence", "owns": true, "optional": true } } },
+                "Sequence": { "fields": {
+                    "duration": { "kind": "integer", "unit": "tick", "readOnly": true, "position": true },
+                    "markers": { "kind": "list", "of": "Marker" },
+                    "tracks": { "kind": "list", "of": "Track" }
+                } },
+                "Marker": { "fields": { "start": { "kind": "integer", "unit": "tick" }, "name": { "kind": "string" } } },
+                "Track": { "fields": { "clips": { "kind": "list", "of": "Clip" }, "name": { "kind": "string" } } },
+                "Clip": { "fields": {
+                    "start": { "kind": "integer", "unit": "tick" },
+                    "duration": { "kind": "integer", "unit": "tick" },
+                    "effects": { "kind": "list", "of": "Effect" },
+                    "props": { "kind": "json", "type": "ClipProps" },
+                    "speed": { "kind": "number" }
+                } },
+                "Effect": { "fields": { "params": { "kind": "map", "of": "Param", "owns": true, "entries": { "*": { "kind": "string" } } } } },
+                "Param": { "fields": { "value": { "kind": "json" }, "keyframes": { "kind": "json", "optional": true, "items": { "type": "Keyframe" } } } },
+                "Note": { "fields": { "text": { "kind": "string" } } }
+            },
+            "definitions": {
+                "Keyframe": { "members": { "time": { "type": "kdm.Tick" }, "value": { "kind": "number" } } },
+                "ClipProps": { "members": { "name": { "kind": "string" }, "frameHold": { "type": "kdm.Tick", "optional": true } } }
+            }
+        })
+    }
+
+    /// regressions (kition-film, third pass): a receipt's edit of a field reached through an owned
+    /// `ref` (`sequence.duration`, a marker of `sequence.markers`), keyframes in an effect's
+    /// parameters (the schema's own definition, through a `list` and a `map` of objects), a
+    /// footprint's `shift.by` and a run of one leaf's edits stated once were left in ticks.
+    #[test]
+    fn edits_through_owned_objects_keyframes_and_footprints_read_seconds() {
+        let timed = timed_fields(&owned_objects());
+        assert!(!timed.contains_key("Note") && !timed["Item"].contains_key("name"), "{timed:?}");
+        let mut receipt = json!({
+            "changed": [
+                { "id": "sequence:7", "type": "Item", "fields": ["sequence.duration", "sequence.markers.0", "name"], "edits": [
+                    { "field": "sequence.duration", "before": 0, "after": 4 * TICKS },
+                    { "field": "sequence.markers.0", "before": null, "after": { "start": 2 * TICKS, "name": "Beat" } },
+                    { "field": "sequence.markers.1.start", "before": TICKS, "after": TICKS / 2 },
+                    { "field": "name", "before": "A", "after": "B" }
+                ] },
+                { "id": "clip:9", "type": "Clip", "fields": ["effects.1.params.opacity.keyframes", "props", "speed"], "edits": [
+                    { "field": "effects.1.params.opacity.keyframes", "before": null, "after": [{ "time": 0, "value": 0 }, { "time": TICKS, "value": 1 }] },
+                    { "field": "effects.1.params.opacity.keyframes.1.time", "before": TICKS, "after": 3 * TICKS },
+                    { "field": "props", "before": { "name": "A" }, "after": { "name": "A", "frameHold": TICKS / 4 } },
+                    { "field": "speed", "before": 1, "after": 2 },
+                    { "field": "effects.1.params.opacity.keyframes.*.time", "count": 8, "shift": { "by": TICKS / 2 } }
+                ] }
+            ],
+            "created": [{ "id": "clip:12", "type": "Clip", "values": { "start": TICKS, "props": { "frameHold": TICKS }, "effects": ["e1"] } }],
+            "footprint": [
+                { "parent": "track:1", "field": "clips", "from": 1, "count": 4, "shift": { "field": "start", "by": TICKS } },
+                { "ids": ["clip:1", "clip:2", "clip:3"], "edits": [{ "field": "duration", "by": -TICKS / 2 }, { "field": "start", "after": 2 * TICKS }] },
+                { "parent": "track:1", "field": "clips", "from": 1, "count": 4, "shift": { "index": 1 } }
+            ]
+        });
+        objects_out(&timed, &mut receipt);
+        let sequence = &receipt["changed"][0]["edits"];
+        assert_eq!(
+            (sequence[0]["after"].clone(), sequence[1]["after"].clone(), sequence[2]["after"].clone(), sequence[3]["after"].clone()),
+            (json!(4), json!({ "start": 2, "name": "Beat" }), json!(0.5), json!("B")),
+            "{receipt}"
+        );
+        let clip = &receipt["changed"][1]["edits"];
+        assert_eq!(clip[0]["after"], json!([{ "time": 0, "value": 0 }, { "time": 1, "value": 1 }]), "{receipt}");
+        assert_eq!((clip[1]["before"].clone(), clip[1]["after"].clone()), (json!(1), json!(3)), "{receipt}");
+        assert_eq!(clip[2]["after"], json!({ "name": "A", "frameHold": 0.25 }), "{receipt}");
+        assert_eq!(clip[3]["after"], json!(2), "a number that is no time stays: {receipt}");
+        assert_eq!(clip[4]["shift"]["by"], json!(0.5), "{receipt}");
+        assert_eq!(receipt["created"][0]["values"], json!({ "start": 1, "props": { "frameHold": 1 }, "effects": ["e1"] }), "{receipt}");
+        let prints = &receipt["footprint"];
+        assert_eq!(prints[0]["shift"], json!({ "field": "start", "by": 1 }), "{receipt}");
+        assert_eq!(prints[1]["edits"], json!([{ "field": "duration", "by": -0.5 }, { "field": "start", "after": 2 }]), "{receipt}");
+        assert_eq!(prints[2]["shift"], json!({ "index": 1 }), "an index shift is no time: {receipt}");
+
+        // A batch's `set` of a field that leads to objects is no time.
+        let mut ops = json!([{ "op": "set", "target": "clip:9", "field": "effects", "value": ["e1"] }]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!(ops[0]["value"], json!(["e1"]));
     }
 
     /// Past 2^50 ticks a float no longer holds every tick: the server reads the agent's decimal as

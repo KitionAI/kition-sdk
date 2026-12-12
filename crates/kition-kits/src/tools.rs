@@ -1833,6 +1833,17 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
     let details = crate::definitions::details_schema(kit.id);
+    // A refusal tells its times in seconds too: what others changed (`others`), the objects it
+    // names and a conflict's place in time.
+    let answer = answer.map_err(|mut failure| {
+        if let Some(output) = failure.output.as_mut() {
+            timed_output(&commands, &fields, action, &input, output);
+            if !fields.is_empty() {
+                time::places_out(output);
+            }
+        }
+        failure
+    });
     Some(answer.map(|mut out| {
         timed_output(&commands, &fields, action, &input, &mut out.output);
         // What a preview shows (`preview`), by the render command's output schema.

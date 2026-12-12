@@ -1545,8 +1545,9 @@ fn kind_name(kind: FieldKind) -> &'static str {
 }
 
 /// The schema as `model/describe` answers it, without the commands (the kit adds them):
-/// `{ capability, kit, schemaVersion, root, rootId, types }`; a type's `toolId` says how its
-/// objects are named (rule OM9).
+/// `{ capability, kit, schemaVersion, root, rootId, types, definitions? }`; a type's `toolId`
+/// says how its objects are named (rule OM9); `definitions`, the schema's own value shapes (M31)
+/// that a field's `type` may name, when it has any.
 pub fn describe(replica: &Replica) -> Value {
     let schema = replica.schema();
     let types: Map<String, Value> = schema
@@ -1581,6 +1582,29 @@ pub fn describe(replica: &Replica) -> Value {
                     }
                     if !field.entries.is_empty() {
                         out.insert("entries".into(), json!(field.entries));
+                    }
+                    // The shape of a `json` value (M31), as the schema writes it: where its times
+                    // and other typed members are, beside `members` and `type`.
+                    if !field.prefixes.is_empty() {
+                        out.insert("prefixes".into(), json!(field.prefixes));
+                    }
+                    if let Some(entries_type) = &field.entries_type {
+                        out.insert("entriesType".into(), json!(entries_type));
+                    }
+                    if let Some(items) = &field.items {
+                        out.insert("items".into(), json!(items));
+                    }
+                    if !field.tuple.is_empty() {
+                        out.insert("tuple".into(), json!(field.tuple));
+                    }
+                    if !field.one_of.is_empty() {
+                        out.insert("oneOf".into(), json!(field.one_of));
+                    }
+                    if let Some(tag) = &field.tag {
+                        out.insert("tag".into(), json!(tag));
+                    }
+                    if !field.variants.is_empty() {
+                        out.insert("variants".into(), json!(field.variants));
                     }
                     if !field.values.is_empty() {
                         out.insert("values".into(), json!(field.values));
@@ -1700,12 +1724,18 @@ pub fn describe(replica: &Replica) -> Value {
             (ty.clone(), Value::Object(out))
         })
         .collect();
-    json!({
+    let mut out = json!({
         "capability": CAPABILITY,
         "kit": schema.kit,
         "schemaVersion": schema.schema_version,
         "root": schema.root,
         "rootId": root_id(replica).map(|id| if schema.has_tool_ids() { replica.tool_ids_of(&std::collections::BTreeSet::from([id.clone()])).show(&id) } else { id.to_string() }),
         "types": types,
-    })
+    });
+    if !schema.definitions.is_empty()
+        && let Some(described) = out.as_object_mut()
+    {
+        described.insert("definitions".into(), json!(schema.definitions));
+    }
+    out
 }

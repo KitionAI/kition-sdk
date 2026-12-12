@@ -35,6 +35,21 @@ it('reads the schema a model description describes, its marks expanding after', 
   expect(read.types.Board.fields.elements).toMatchObject({ kind: 'list', of: 'Element' })
 })
 
+// A field's `type` or `items` may name one of the schema's own definitions, which the
+// description gives beside its types.
+it('reads the schema\'s own definitions a field names', () => {
+  const described = {
+    kit: 'kit.mock',
+    schemaVersion: 1,
+    root: 'Param',
+    types: { Param: { fields: { keyframes: { kind: 'json', optional: true, items: { type: 'Keyframe' } } } } },
+    definitions: { Keyframe: { members: { time: { type: 'kdm.Tick' }, value: { kind: 'number' } } } },
+  }
+  const read = schemaOfDescription(described)
+  expect(read.definitions?.Keyframe).toBeDefined()
+  expect(read.types.Param.fields.keyframes.items).toMatchObject({ type: 'Keyframe' })
+})
+
 it('refuses a description without the schema\'s own members', () => {
   expect(() => schemaOfDescription({ kit: 'kit.mock', schemaVersion: 1, types: {} })).toThrow(/root/)
 })
