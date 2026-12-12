@@ -1344,7 +1344,8 @@ fn mismatch(at: &str, node: &Value, value: &Value) -> String {
 }
 
 /// What a node takes, for an error: its type, enum or constant, and an example.
-fn expected(node: &Value) -> String {
+#[must_use]
+pub fn expected(node: &Value) -> String {
     let Some(object) = node.as_object() else { return "a value".into() };
     if let Some(branches) = object.get("oneOf").and_then(Value::as_array) {
         return branches.iter().map(expected).collect::<Vec<_>>().join(" or ");

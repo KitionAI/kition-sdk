@@ -589,7 +589,14 @@ impl Acts {
                 (Some(form), _) => format!("; it takes a {form} id, as the inspect tool lists it"),
                 (None, _) => String::new(),
             };
-            return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {}{form}", type_words(schema))));
+            // The one form, as the kit's own check words it: the type, the parameter's
+            // description and an example to copy (R11).
+            let wanted = if schema.get("description").is_some() || schema.get("examples").is_some() || schema.get("default").is_some() {
+                kition_kit::schema::expected(schema)
+            } else {
+                type_words(schema)
+            };
+            return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {wanted}{form}")));
         }
         Ok(())
     }
@@ -1469,6 +1476,24 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("refused"));
         assert!(unknown.message.contains("no step before it is named `nothing`"), "{}", unknown.message);
+    }
+
+    /// kition-cad (R11): a parameter of the wrong JSON type is refused with its one form to copy:
+    /// the type, the parameter's description and an example, as the kit's own check words it.
+    #[test]
+    fn a_value_of_the_wrong_type_is_refused_with_the_form_to_copy() {
+        let acts = Acts::of(&json!({ "type": "object", "properties": {
+            "center": { "type": "object", "description": "The centre point, in drawing units", "examples": [{ "x": 0, "y": 0 }] },
+            "radius": { "type": "number" }
+        } }));
+        let refused = acts.refuse_unknown("circle.add", Some(&json!({ "center": [0, 0] })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(
+            refused.message.contains("`center` is [0,0]: expected an object (The centre point, in drawing units), for example {\"x\":0,\"y\":0}"),
+            "{}",
+            refused.message
+        );
+        let plain = acts.refuse_unknown("circle.add", Some(&json!({ "radius": "5" })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(plain.message.ends_with("expected a number"), "{}", plain.message);
     }
 
     #[test]
