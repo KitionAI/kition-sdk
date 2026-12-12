@@ -118,13 +118,13 @@ describe("chart controls", () => {
     expect(byTestId("c-title")?.getAttribute("aria-pressed")).toBe("true");
     click(byTestId("c-title"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       title: null,
     });
     click(byTestId("c-type"));
     click(byTestId("c-type-bar"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       kind: "bar",
       grouping: "clustered",
     });
@@ -132,24 +132,24 @@ describe("chart controls", () => {
     click(byTestId("c-type"));
     click(byTestId("c-type-pie"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       kind: "pie",
       series: [{ name: "East", values: [1, 2] }],
     });
     click(byTestId("c-legend"));
     click(byTestId("c-legend-none"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       legend: null,
     });
     click(byTestId("c-data-labels"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       labels: { value: true },
     });
     click(byTestId("c-axis-titles"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       axes: [
         { id: 1, title: "Axis Title" },
         { id: 2, title: "Axis Title" },
@@ -163,7 +163,7 @@ describe("chart controls", () => {
     click(byTestId("c-trendline"));
     click(byTestId("c-trendline-forecast"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [
         { index: 0, trendline: { kind: "linear", forward: 2 } },
         { index: 1, trendline: { kind: "linear", forward: 2 } },
@@ -174,7 +174,7 @@ describe("chart controls", () => {
     expect(byTestId("c-trendline-movingAvg")).toBeNull();
     click(byTestId("c-trendline-movingAverage"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [
         { index: 0, trendline: { kind: "movingAverage", period: 2 } },
         { index: 1, trendline: { kind: "movingAverage", period: 2 } },
@@ -184,7 +184,7 @@ describe("chart controls", () => {
     expect(byTestId("c-error-bars-stdErr")).toBeNull();
     click(byTestId("c-error-bars-standardError"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [
         { index: 0, errorBars: { kind: "standardError" } },
         { index: 1, errorBars: { kind: "standardError" } },
@@ -193,7 +193,7 @@ describe("chart controls", () => {
     click(byTestId("c-error-bars"));
     click(byTestId("c-error-bars-none"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [
         { index: 0, errorBars: null },
         { index: 1, errorBars: null },
@@ -220,7 +220,7 @@ describe("chart controls", () => {
     type(byTestId("c-data-cell-1-2"), "7");
     click(byTestId("c-data-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       categories: ["Q1", "Q2", "Category 3"],
       series: [
         { name: "East", values: [1, 2.5, null] },
@@ -252,7 +252,7 @@ describe("chart controls", () => {
     type(byTestId("c-axis-numberFormat"), "0.0");
     click(byTestId("c-axis-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       axes: [{ id: 2, min: 0, max: 10, major: 2.5, numberFormat: "0.0", hidden: false }],
     });
     // A column chart's category axis has no scale: it only shows or hides.
@@ -266,7 +266,7 @@ describe("chart controls", () => {
     click(byTestId("c-axis-shown"));
     click(byTestId("c-axis-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       axes: [{ id: 1, numberFormat: null, hidden: true }],
     });
   });
@@ -278,7 +278,7 @@ describe("chart controls", () => {
     expect(byTestId("c-label-position-top")).toBeNull();
     click(byTestId("c-label-position-outsideEnd"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       labels: { value: true, position: "outsideEnd" },
     });
   });
@@ -300,7 +300,7 @@ describe("chart controls", () => {
     click(byTestId("c-series-smooth"));
     click(byTestId("c-series-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [{ index: 1, lineWidth: null, marker: "circle", smooth: true, kind: null, grouping: null, secondary: false }],
     });
 
@@ -315,7 +315,7 @@ describe("chart controls", () => {
     click(byTestId("s-series-smooth"));
     click(byTestId("s-series-ok"));
     expect(sheet.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [{ index: 0, smooth: true }],
     });
   });
@@ -337,7 +337,7 @@ describe("chart controls", () => {
     click(byTestId("c-series-secondary"));
     click(byTestId("c-series-ok"));
     expect(editor.run).toHaveBeenLastCalledWith("drawing.chart", {
-      id: "c1",
+      ids: ["c1"],
       seriesFormat: [{ index: 1, lineWidth: null, kind: "line", grouping: null, secondary: true }],
     });
   });

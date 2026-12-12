@@ -131,13 +131,13 @@ describe('drawing controls', () => {
     click(byTestId('d-gradient-down'))
     expect(editor.run).toHaveBeenLastCalledWith('drawing.format', {
       ids: ['7'],
-      fill: { gradient: { stops: [{ pos: 0, color: { rgb: '#204080' } }, { pos: 1, color: { rgb: '#C7CFDF' } }], angle: 90 } },
+      fill: { gradient: { stops: [{ position: 0, color: { rgb: '#204080' } }, { position: 1, color: { rgb: '#C7CFDF' } }], angle: 90 } },
     })
     click(byTestId('d-fill'))
     click(byTestId('d-gradient-center'))
     expect(editor.run).toHaveBeenLastCalledWith('drawing.format', {
       ids: ['7'],
-      fill: { gradient: { stops: [{ pos: 0, color: { rgb: '#C7CFDF' } }, { pos: 1, color: { rgb: '#204080' } }], angle: 0, path: 'circle' } },
+      fill: { gradient: { stops: [{ position: 0, color: { rgb: '#C7CFDF' } }, { position: 1, color: { rgb: '#204080' } }], angle: 0, path: 'circle' } },
     })
   })
 
@@ -165,11 +165,11 @@ describe('drawing controls', () => {
     render(editor, <DrawingFormatGroup ids={['7', '9']} testId="d" />)
     click(byTestId('d-transform'))
     click(byTestId('d-warp-textArchUp'))
-    expect(editor.run).toHaveBeenCalledWith('drawing.text', { id: '7', warp: 'textArchUp' })
-    expect(editor.run).toHaveBeenLastCalledWith('drawing.text', { id: '9', warp: 'textArchUp' })
+    expect(editor.run).toHaveBeenCalledWith('drawing.text', { ids: ['7', '9'], warp: 'textArchUp' })
+    expect(editor.run).toHaveBeenLastCalledWith('drawing.text', { ids: ['7', '9'], warp: 'textArchUp' })
     click(byTestId('d-transform'))
     click(byTestId('d-no-warp'))
-    expect(editor.run).toHaveBeenLastCalledWith('drawing.text', { id: '9', warp: null })
+    expect(editor.run).toHaveBeenLastCalledWith('drawing.text', { ids: ['7', '9'], warp: null })
     document.body.innerHTML = ''
     render(fakeEditor('en-US', (id) => id !== 'drawing.text'), <DrawingFormatGroup ids={['7']} testId="o" />)
     expect((byTestId('o-transform') as HTMLButtonElement).disabled).toBe(true)
