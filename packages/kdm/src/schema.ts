@@ -173,10 +173,16 @@ export interface MemberDef {
 /** The shared type names a `type` annotation may give (M31); the same list as kition-kdm's `SHARED_TYPES`. */
 export const SHARED_TYPES: readonly string[] = [
   'kdm.AssetRef',
+  'kdm.BlendMode',
   'kdm.Color',
+  'kdm.ColorSpace',
   'kdm.CommentAnchor',
+  'kdm.Easing',
+  'kdm.FrameRate',
+  'kdm.Keys',
   'kdm.Link',
   'kdm.Tick',
+  'kdm.TimeRange',
   'office.Chart',
   'office.ColorMap',
   'office.Crop',
@@ -241,11 +247,11 @@ export interface TypeDef {
    * The names an agent reads and writes for stored members (OM10, as the Rust
    * `TypeDef::agent_names`): a stored path, an object of stored paths, or a list of them.
    */
-  agentNames?: Record<string, string | Record<string, string> | string[]>
+  agentNames?: Record<string, AgentName>
   /** The precision a stored number keeps, by stored path (OM10, as the Rust `TypeDef::agent_precision`). */
   agentPrecision?: Record<string, 'f32' | 'byte'>
   /** Agent names for the objects whose `member` holds a word (OM10, as the Rust `TypeDef::agent_names_by`). */
-  agentNamesBy?: { member: string; names: Record<string, Record<string, string | Record<string, string> | string[]>> }
+  agentNamesBy?: { member: string; names: Record<string, Record<string, AgentName>> }
   /**
    * Values the kit computes for an object of the type on request and never stores: a
    * mesh's topology, its local bounds; change sets name one `~<name>` (as the Rust
@@ -256,6 +262,82 @@ export interface TypeDef {
   text?: string
   /** Raw field writes depend only on identity and the written fields, not placement. */
   batchIndependent?: boolean
+}
+
+/**
+ * What one agent name of a type stands for (as the Rust `AgentName`): one stored path, an object
+ * whose members are stored paths, or a list whose items are stored paths.
+ */
+export type AgentName = string | Record<string, string> | string[]
+
+/** The stored paths an agent name stands for (as the Rust `AgentName::stored`). */
+function agentNameStored(agent: AgentName): string[] {
+  if (typeof agent === 'string') return [agent]
+  if (Array.isArray(agent)) return [...agent]
+  return sortedKeys(agent).map((member) => agent[member])
+}
+
+/** One agent name as written: a string, an object of strings, or a list of strings. */
+function readAgentName(ty: string, name: string, raw: unknown): AgentName {
+  if (typeof raw === 'string') return raw
+  if (Array.isArray(raw) && raw.every((path) => typeof path === 'string')) return [...raw] as string[]
+  if (isRecord(raw) && Object.values(raw).every((path) => typeof path === 'string')) {
+    const members: Record<string, string> = {}
+    for (const member of sortedKeys(raw)) setKey(members, member, raw[member] as string)
+    return members
+  }
+  throw errors.schema(`type \`${ty}\`: agent name \`${name}\` stands for stored paths of the type's fields`)
+}
+
+/**
+ * Checks one of a type's agent names, as the Rust `check_agent_name`: each stored path is a field
+ * of the type, or a member path inside one of its `json` fields, no stored path is named twice,
+ * and the name is no field of the type unless it is a member path inside that field whose stored
+ * paths are all in the same field (`kind.start` for `kind.a`).
+ */
+function checkAgentName(ty: string, def: TypeDef, name: string, agent: AgentName): void {
+  const bad = (reason: string) => errors.schema(`type \`${ty}\`: agent name \`${name}\` ${reason}`)
+  const stored = agentNameStored(agent)
+  if (stored.length === 0) throw bad('stands for no stored member')
+  const word = (text: string) => text !== '' && text.split('.').every((part) => part !== '' && !part.startsWith('$') && !part.startsWith('~'))
+  if (!word(name)) throw bad('is no path of names')
+  const seen = new Set<string>()
+  for (const path of stored) {
+    const dot = path.indexOf('.')
+    const field = dot < 0 ? path : path.slice(0, dot)
+    if (!Object.hasOwn(def.fields, field)) throw bad(`names \`${path}\`, and the type has no field \`${field}\``)
+    if (!word(path) || (dot >= 0 && def.fields[field].kind !== 'json')) throw bad(`names \`${path}\`: a field of the type, or a member path inside one of its json fields`)
+    if (seen.has(path)) throw bad(`names \`${path}\` twice`)
+    seen.add(path)
+  }
+  const root = name.split('.')[0]
+  if (Object.hasOwn(def.fields, root)) {
+    const inside = name.includes('.') && stored.every((path) => path.split('.')[0] === root && path.includes('.'))
+    if (!inside) throw bad(`is the type's field \`${root}\`: an agent name is a name of its own, or a member path inside the field it renames in`)
+  }
+}
+
+/** Checks a type's agent names, `agentNamesBy` and `agentPrecision`, as the Rust `Schema::check`. */
+function checkAgentNames(ty: string, def: TypeDef): void {
+  for (const name of sortedKeys(def.agentNames ?? {})) checkAgentName(ty, def, name, (def.agentNames ?? {})[name])
+  const by = def.agentNamesBy
+  if (by !== undefined) {
+    const dot = by.member.indexOf('.')
+    const name = dot < 0 ? by.member : by.member.slice(0, dot)
+    const field = Object.hasOwn(def.fields, name) ? def.fields[name] : undefined
+    const fits = field !== undefined && (dot >= 0 ? field.kind === 'json' : field.kind === 'enum' || field.kind === 'string')
+    if (!fits || Object.keys(by.names).length === 0) {
+      throw errors.schema(`type \`${ty}\`: \`agentNamesBy.member\` \`${by.member}\` names no enum or string field of the type, nor a member of one of its json fields, or it gives no names`)
+    }
+    for (const word of sortedKeys(by.names)) for (const name of sortedKeys(by.names[word])) checkAgentName(ty, def, name, by.names[word][name])
+  }
+  for (const path of sortedKeys(def.agentPrecision ?? {})) {
+    const dot = path.indexOf('.')
+    const name = dot < 0 ? path : path.slice(0, dot)
+    const field = Object.hasOwn(def.fields, name) ? def.fields[name] : undefined
+    const fits = field !== undefined && (dot < 0 ? field.kind === 'number' || field.kind === 'json' : field.kind === 'json' && path.slice(dot + 1).split('.').every((part) => part !== ''))
+    if (!fits) throw errors.schema(`type \`${ty}\`: \`agentPrecision\` \`${path}\` names no number or json field of the type, nor a member path inside a json field`)
+  }
 }
 
 /** One derived value a type declares: what it says, for the agent (as the Rust `DerivedDef`). */
@@ -269,7 +351,9 @@ export interface DerivedDef {
  * `{ field, prefix?, parent? }`: an object of the type is named at the tool interface by `prefix`
  * and the value of its read-only `integer` or `string` `field` (`item:` and `10` give `item:10`),
  * after its `parent`'s tool id and a `/` when the type's values are unique only within a parent
- * (`story:11/table:2`). As the Rust `ToolIdDef`.
+ * (`story:11/table:2`). `field` {@link OWN_ID} (`"$id"`) names the object by its own object id
+ * (`thread:` and the thread's id), for a type whose objects have no number of their own. As the
+ * Rust `ToolIdDef`.
  */
 export interface ToolIdDef {
   field: string
@@ -282,6 +366,9 @@ export interface ToolIdDef {
    */
   prefixBy?: { member: string; prefixes: Record<string, string> }
 }
+
+/** The `toolId` field that is the object's own object id, not a field of its type (as the Rust `OWN_ID`). */
+export const OWN_ID = '$id'
 
 /** The longest tool-id prefix a schema declares. */
 const MAX_PREFIX = 32
@@ -873,29 +960,30 @@ function readSchema(raw: unknown): Schema {
     if (def.agentNames !== undefined && def.agentNames !== null) {
       if (!isRecord(def.agentNames)) throw errors.schema(`type \`${ty}\`: \`agentNames\` is an object of names`)
       const names: NonNullable<TypeDef['agentNames']> = {}
-      for (const name of sortedKeys(def.agentNames)) {
-        const agent = def.agentNames[name]
-        const stored = typeof agent === 'string' ? [agent] : Array.isArray(agent) ? agent : isRecord(agent) ? Object.values(agent) : null
-        if (stored === null || stored.length === 0 || !stored.every((path) => typeof path === 'string' && Object.hasOwn(fields, path.split('.')[0]))) {
-          throw errors.schema(`type \`${ty}\`: agent name \`${name}\` stands for stored paths of the type's fields`)
-        }
-        names[name] = agent as string | Record<string, string> | string[]
-      }
+      for (const name of sortedKeys(def.agentNames)) setKey(names, name, readAgentName(ty, name, def.agentNames[name]))
       out.agentNames = names
     }
     if (def.agentNamesBy !== undefined && def.agentNamesBy !== null) {
       const by = def.agentNamesBy
-      if (!isRecord(by) || typeof by.member !== 'string' || !isRecord(by.names) || !Object.hasOwn(fields, by.member.split('.')[0])) {
-        throw errors.schema(`type \`${ty}\`: \`agentNamesBy\` is { member, names: { <word>: { <name>: <stored path(s)> } } }`)
+      const shape = `type \`${ty}\`: \`agentNamesBy\` is { member, names: { <word>: { <name>: <stored path(s)> } } }`
+      if (!isRecord(by) || typeof by.member !== 'string' || !isRecord(by.names)) throw errors.schema(shape)
+      onlyKeys(`type \`${ty}\` agentNamesBy`, by, ['member', 'names'])
+      const words: Record<string, Record<string, AgentName>> = {}
+      for (const word of sortedKeys(by.names)) {
+        const names = by.names[word]
+        if (!isRecord(names)) throw errors.schema(shape)
+        const read: Record<string, AgentName> = {}
+        for (const name of sortedKeys(names)) setKey(read, name, readAgentName(ty, name, names[name]))
+        setKey(words, word, read)
       }
-      out.agentNamesBy = by as NonNullable<TypeDef['agentNamesBy']>
+      out.agentNamesBy = { member: by.member, names: words }
     }
     if (def.agentPrecision !== undefined && def.agentPrecision !== null) {
       const precision = def.agentPrecision
-      if (!isRecord(precision) || !Object.entries(precision).every(([path, kind]) => (kind === 'f32' || kind === 'byte') && Object.hasOwn(fields, path.split('.')[0]))) {
+      if (!isRecord(precision) || !Object.values(precision).every((kind) => kind === 'f32' || kind === 'byte')) {
         throw errors.schema(`type \`${ty}\`: \`agentPrecision\` is { <stored path>: "f32" | "byte" }`)
       }
-      out.agentPrecision = precision as Record<string, 'f32' | 'byte'>
+      out.agentPrecision = { ...precision } as Record<string, 'f32' | 'byte'>
     }
     if (def.derived !== undefined && def.derived !== null) {
       if (!isRecord(def.derived)) throw errors.schema(`type \`${ty}\`: \`derived\` is an object of names`)
@@ -938,6 +1026,7 @@ function checkSchema(schema: Schema): void {
       if (stray !== undefined) throw errors.schema(`type \`${ty}\`: \`readOnlyWhen\` value \`${stray}\` is not a value of \`${ty}.${when.field}\``)
     }
     if (def.toolId !== undefined) checkToolId(schema, ty, def.toolId)
+    checkAgentNames(ty, def)
     for (const name of sortedKeys(def.fields)) {
       const field = def.fields[name]
       if (name.startsWith('$') || name.startsWith('~')) throw errors.schema(`\`${ty}.${name}\`: names starting with \`$\` or \`~\` are reserved`)
@@ -983,10 +1072,13 @@ function checkSchema(schema: Schema): void {
 function checkToolId(schema: Schema, ty: string, tool: ToolIdDef): void {
   const bad = (reason: string) => errors.schema(`type \`${ty}\`: \`toolId\` ${reason}`)
   const fields = schema.types[ty].fields
-  if (!Object.hasOwn(fields, tool.field)) throw bad(`names undeclared field \`${tool.field}\``)
-  const field = fields[tool.field]
-  if (field.kind !== 'integer' && field.kind !== 'string') throw bad(`names \`${tool.field}\`, which is not an integer or a string`)
-  if (!field.readOnly) throw bad(`names \`${tool.field}\`, which is not \`readOnly\`: only the kit writes an object's tool id`)
+  // `$id`: the object's own id, which no one writes.
+  if (tool.field !== OWN_ID) {
+    if (!Object.hasOwn(fields, tool.field)) throw bad(`names undeclared field \`${tool.field}\``)
+    const field = fields[tool.field]
+    if (field.kind !== 'integer' && field.kind !== 'string') throw bad(`names \`${tool.field}\`, which is not an integer or a string`)
+    if (!field.readOnly) throw bad(`names \`${tool.field}\`, which is not \`readOnly\`: only the kit writes an object's tool id`)
+  }
   const reason = badPrefix(tool.prefix)
   if (reason !== null) throw bad(`prefix \`${tool.prefix}\`: ${reason}`)
   if (tool.prefixBy !== undefined) {
