@@ -309,7 +309,15 @@ export type AiRunResult = { completed: Array<{ command: string; changed: boolean
  * `command.execute` runs them. Only the host sends it, never for a model's call, and never with
  * `draft`.
  */
-export type AiRunParams = { steps: AiStep[]; save: boolean; draft?: boolean; origin?: 'system'; originLabel?: string }
+/**
+ * `times: "seconds"`: the agent's times are the agent's seconds, and the editor converts them at its
+ * agent boundary by the kit's declarations (`unit: tick`, `kdm.Tick`, `agent.details`), as Kition's
+ * agent tools convert them for a headless kit. Absent, the times are the kit's own ticks: Kition's
+ * tools convert before they reach the editor (ui-protocol section 2).
+ */
+export type AiTimes = 'seconds'
+
+export type AiRunParams = { steps: AiStep[]; save: boolean; draft?: boolean; origin?: 'system'; originLabel?: string; times?: AiTimes }
 
 /** A host feature's name for a change it makes (`originLabel`): 1 to 64 letters, digits, `.`, `_`, `-`. */
 export const ORIGIN_LABEL = /^[A-Za-z0-9._-]{1,64}$/
@@ -1087,12 +1095,12 @@ export type HostToKit = {
    * The engine's diagnostics on the document (capability `check`), errors first; `draft: true` checks the agent's draft.
    * An agent's check is the kit's agent face (`agentCheck()`), naming objects as `ai/inspect` does for it; `origin: 'system'` is the host's own check, the person's (`check()`).
    */
-  'document/check': [{ draft?: boolean; origin?: 'system' }, { diagnostics: KitDiagnostic[] }]
+  'document/check': [{ draft?: boolean; origin?: 'system'; times?: AiTimes }, { diagnostics: KitDiagnostic[] }]
   /**
    * `draft: true` (capability `draft`) inspects, runs on, and previews the agent's draft instead of the live document; `ai/run` opens one if there is none.
    * `ai/inspect` with `origin: 'system'` is the host's own read: `details` is the person's editor state (the engine's `inspect()`), not the kit's agent face (`agentInspect()`).
    */
-  'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system' }, Record<string, unknown>]
+  'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }, Record<string, unknown>]
   'ai/commands': [{ query: string }, Array<Record<string, unknown>>]
   'ai/run': [AiRunParams, AiRunResult]
   /** (2.9, capability `changes`) The replica's version, base64, as Kit Process Protocol's `model.version`. */

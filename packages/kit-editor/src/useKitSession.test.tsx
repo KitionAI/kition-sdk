@@ -79,7 +79,7 @@ function fakeSession(hold: boolean) {
 }
 
 /** Opens the handshake and sends `ui/initialize`, as a host embedding a kit would (as in host.test.ts). */
-async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown> }) {
+async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown>; details?: Record<string, unknown> }) {
   const channel = new MessageChannel()
   const hostPeer = new KitPeer(channel.port1, 'h') as HostPeer
   const connection = connectHost({ id: 'kit.test', version: '1', ui: { panels: [] }, ...(agent ? { agent } : {}) })
@@ -103,7 +103,7 @@ afterEach(() => {
 })
 
 /** Mounts `useKitSession` over the fake document and returns the session it answers. */
-async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: KitSessionOptions = {}, commenter: { canComment: boolean; commentCommands: string[] } | null = null, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown> }) {
+async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: KitSessionOptions = {}, commenter: { canComment: boolean; commentCommands: string[] } | null = null, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown>; details?: Record<string, unknown> }) {
   const fakes = fakeSession(hold)
   const { hostPeer, initialized, host } = await connect(ui, readOnly, commenter?.canComment ?? false, capabilities, agent)
   const manifest = { kitId: 'kit.test', ...(commenter ? { commentCommands: commenter.commentCommands } : {}) } as KitModuleManifest
@@ -355,6 +355,36 @@ describe('useKitSession', () => {
     expect(session.run).toHaveBeenCalledTimes(1)
     expect(session.save).not.toHaveBeenCalled()
     expect(reply).not.toHaveBeenCalled()
+  })
+
+  it("converts an agent's seconds to the kit's ticks and back when it speaks seconds (`times: 'seconds'`), and leaves the kit's ticks alone otherwise", async () => {
+    const SECOND = 254_016_000_000
+    const details = { type: 'object', properties: { playhead: { type: 'integer', unit: 'tick' } } }
+    const { hostPeer, session, pending, doc } = await mount(undefined, true, false, {}, null, [], { details })
+    const tick = { type: 'integer', unit: 'tick' }
+    const marker = { ...command('marker.add', ['Marker']), paramsSchema: { type: 'object', properties: { start: tick, name: { type: 'string' } } }, outputSchema: { type: 'object', properties: { start: tick } } }
+    await act(async () => {
+      for (const waiting of pending.splice(0)) waiting.resolve([...COMMANDS, marker])
+    })
+    session.run.mockImplementation(async (_id: string, ...rest: unknown[]) => JSON.stringify({ start: (rest[0] as { start: number }).start }))
+    const answer = await hostPeer.request('ai/run', { steps: [{ command: 'marker.add', params: { start: 2, name: 'Intro' } }], save: false, times: 'seconds' })
+    expect(session.run).toHaveBeenLastCalledWith('marker.add', { start: 2 * SECOND, name: 'Intro' }, null, expect.anything())
+    expect(answer.completed[0].result).toEqual({ start: 2 })
+    // Kition's tools convert before: without `times`, the kit's ticks pass as they are.
+    const raw = await hostPeer.request('ai/run', { steps: [{ command: 'marker.add', params: { start: 2 * SECOND } }], save: false })
+    expect(session.run).toHaveBeenLastCalledWith('marker.add', { start: 2 * SECOND }, null, expect.anything())
+    expect(raw.completed[0].result).toEqual({ start: 2 * SECOND })
+    // A time in another form is refused before anything runs.
+    const runs = session.run.mock.calls.length
+    await expect(hostPeer.request('ai/run', { steps: [{ command: 'marker.add', params: { start: '2' } }], save: false, times: 'seconds' })).rejects.toMatchObject({ code: -32000, data: { reason: 'invalid-params', step: 0 } })
+    expect(session.run.mock.calls.length).toBe(runs)
+    // The details' times (kit.json agent.details) and a diagnostic's time read in seconds.
+    Object.assign(doc.info, { inspected: { playhead: 3 * SECOND } })
+    expect((await hostPeer.request('ai/inspect', { times: 'seconds' })).details).toEqual({ playhead: 3 })
+    expect((await hostPeer.request('ai/inspect', {})).details).toEqual({ playhead: 3 * SECOND })
+    doc.check.mockImplementation(async () => [{ code: 'gap', severity: 'warning', target: { time: SECOND / 2 }, message: 'A gap.' }])
+    expect((await hostPeer.request('document/check', { times: 'seconds' })).diagnostics[0].target).toEqual({ time: 0.5 })
+    expect((await hostPeer.request('document/check', {})).diagnostics[0].target).toEqual({ time: SECOND / 2 })
   })
 
   it('runs an ai/run step whose command only reads (mutates: false) as a read, so a read that changes nothing refreshes nothing (Stage S of PDF usable by hand)', async () => {

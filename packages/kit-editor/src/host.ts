@@ -116,6 +116,11 @@ export type HostConnection = {
    */
   editorOnly?: KitEditorOnly
   /**
+   * What the kit's details hold (kit.json `agent.details`, a JSON Schema object): the members it
+   * marks as times are shown to an agent in seconds (`ai/inspect`), as Kition's tools show them.
+   */
+  agentDetails?: Record<string, unknown>
+  /**
    * Tells the host the kit opened the document; answers `ui/initialize`. `extra` are capabilities
    * known only once the document's engine runs (`model`).
    */
@@ -197,7 +202,7 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * honors UI configuration).
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
-export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly } }): Promise<HostConnection> {
+export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> } }): Promise<HostConnection> {
   return new Promise((resolve) => {
     // This document's id: the host answers our `ready` with a handshake naming it.
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -324,6 +329,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             exportData: kit.exportData ?? null,
             declaration: kit.ui ?? null,
             ...(kit.agent?.editorOnly ? { editorOnly: kit.agent.editorOnly } : {}),
+            ...(kit.agent?.details && typeof kit.agent.details === 'object' ? { agentDetails: kit.agent.details } : {}),
             opened: (extra = []) => {
               const declared = [...(kit.capabilities ?? ['ai']).filter(name => name !== 'history-authors' || connection.historyAuthors), ...(kit.ui ? ['ui-config'] : [])]
               answer({ kit: { id: kit.id, version: kit.version }, capabilities: [...declared, ...extra.filter((name) => !declared.includes(name))] })

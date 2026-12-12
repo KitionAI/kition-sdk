@@ -23,6 +23,7 @@ import {
   type AxisMove,
   type LiveExport,
   type AiRunParams,
+  type AiTimes,
   type AiRunResult,
   type AiStep,
   type DocumentState,
@@ -361,7 +362,7 @@ export type KitConnection = {
    * The engine's diagnostics on the document (`document/check`, capability `check`), errors first;
    * `draft` checks the agent's draft. A kit without the capability answers no diagnostics here.
    */
-  check: (options?: { draft?: boolean; origin?: 'system' }) => Promise<KitDiagnostic[]>
+  check: (options?: { draft?: boolean; origin?: 'system'; times?: AiTimes }) => Promise<KitDiagnostic[]>
   /**
    * The Kit AI bridge; `draft` (capability `draft`) works on the agent's draft instead of the live
    * document. `run`'s steps are the agent's, or with `origin: 'system'` the host's
@@ -370,9 +371,9 @@ export type KitConnection = {
    * `origin: 'system'` is the host's own read: the person's editor state, not the kit's agent face.
    */
   ai: {
-    inspect: (options?: { draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system' }) => Promise<Record<string, unknown>>
+    inspect: (options?: { draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }) => Promise<Record<string, unknown>>
     commands: (query: string) => Promise<Array<Record<string, unknown>>>
-    run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel'>) => Promise<AiRunResult>
+    run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'times'>) => Promise<AiRunResult>
     preview: (maxSize: number, options?: { draft?: boolean }) => Promise<{ png: string }>
     /** (2.9, capability `changes`) The replica's version, base64: what `changes` takes back. */
     version: () => Promise<string>
@@ -807,7 +808,7 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
         if (presence) listener(presence)
       }),
     elements: () => peer.request('ui/elements', {}),
-    check: async (options) => (info.capabilities.includes('check') ? (await peer.request('document/check', { ...(options?.draft ? { draft: true } : {}), ...(options?.origin ? { origin: options.origin } : {}) })).diagnostics : []),
+    check: async (options) => (info.capabilities.includes('check') ? (await peer.request('document/check', { ...(options?.draft ? { draft: true } : {}), ...(options?.origin ? { origin: options.origin } : {}), ...(options?.times ? { times: options.times } : {}) })).diagnostics : []),
     ai: {
       inspect: (options) => peer.request('ai/inspect', options ?? {}),
       commands: (query) => peer.request('ai/commands', { query }),
@@ -818,6 +819,7 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
           ...(options?.draft ? { draft: true } : {}),
           ...(options?.origin ? { origin: options.origin } : {}),
           ...(options?.originLabel != null ? { originLabel: options.originLabel } : {}),
+          ...(options?.times ? { times: options.times } : {}),
         }),
       preview: (maxSize, options) => peer.request('ai/preview', options?.draft ? { maxSize, draft: true } : { maxSize }),
       version: async () => (await peer.request('ai/version', {})).version,

@@ -23,6 +23,7 @@ import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type 
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
 import { refusedParam } from './editorOnly'
+import { diagnosticsOut, holdsTime, paramsInTicks, secondsOut } from './agentTimes'
 import { answersId, BoundNames, StepNameError, STEP_NAMES_CAPABILITY, stepNames, topCreated } from './stepNames'
 
 /** Each command's menu path, by command id. */
@@ -63,6 +64,35 @@ function readAs(params: { origin?: unknown; draft?: boolean }): boolean {
   if (origin !== 'system') throw new KitRpcError(-32602, `\`origin\` is "system" or absent, not ${JSON.stringify(origin)}`)
   if (draft === true) throw new KitRpcError(-32602, "the host's read (`origin: \"system\"`) reads the person's document, not the agent's draft")
   return true
+}
+
+/** The commands of `open` whose parameters or answer hold times, as an agent is offered them (its face). */
+const timedCatalogues = new WeakMap<KitEngine, Promise<Map<string, KitCommand>>>()
+function timedCommands(open: KitEngine, catalogue: () => Promise<KitCommand[]>): Promise<Map<string, KitCommand>> {
+  let known = timedCatalogues.get(open)
+  if (!known) {
+    const list = open.info.agentFace === true && typeof open.agentCommands === 'function' ? () => open.agentCommands() : catalogue
+    known = Promise.resolve()
+      .then(list)
+      .then((commands) => new Map((commands ?? []).filter((command) => holdsTime(command.paramsSchema) || holdsTime(command.outputSchema)).map((command) => [command.id, command])))
+      // An engine that cannot list its commands has no times to convert.
+      .catch(() => new Map<string, KitCommand>())
+    timedCatalogues.set(open, known)
+  }
+  return known
+}
+
+/** A run's answer with each step's result in seconds, by its command's output schema. */
+function resultsInSeconds<T>(answer: T, timed: Map<string, KitCommand>): T {
+  const completed = (answer as { completed?: unknown }).completed
+  if (!Array.isArray(completed)) return answer
+  return {
+    ...answer,
+    completed: completed.map((step: { command?: string; result?: unknown }) => {
+      const schema = step?.command ? timed.get(step.command)?.outputSchema : null
+      return schema && step.result !== undefined ? { ...step, result: secondsOut(schema, step.result) } : step
+    }),
+  }
 }
 
 function runAs(params: Pick<AiRunParams, 'origin' | 'originLabel' | 'draft'>): KitEditedBy {
@@ -480,6 +510,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       if (readOnly) throw new KitRpcError(-32000, 'a draft is not allowed: the document is read-only', { reason: READ_ONLY_REASON })
       return draft.engine(create)
     }
+    /** The person's catalogue as the menus hold it (loaded once per engine). */
+    const personCatalogue = async () => {
+      await menusFor(opened())
+      return [...(menus.current.commands?.values() ?? [])]
+    }
     /** An agent's step: the agent's origin, so the kit runs it in its agent face (`executeAs`), on the document or the draft alike. */
     const agentOrigin = (): Origin => ({ kind: 'agent', principal: host.init.document.comments?.me ?? 'agent', label: 'ai/run' })
     peer.handle('ai/inspect', async (params) => {
@@ -494,13 +529,19 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const at = params.context
         ? await open.inspectAt(params.context, params.part, !hostRead)
         : { details: !hostRead && open.info.agentFace === true ? await open.agentInspect() : inspected }
+      // An agent that speaks seconds (`times: "seconds"`) reads the details' times in seconds (kit.json `agent.details`).
+      if (!hostRead && params.times === 'seconds' && host.agentDetails && at.details != null) at.details = secondsOut(host.agentDetails, at.details) as Record<string, unknown>
       return open.agentReply({ path, kit: manifest.kitId, revision: open.info.revision, summary, dirty: isDraft ? false : dirty, canUndo, canRedo, ...at, ...(isDraft ? { draft: draft.info() } : {}) })
     })
     peer.handle('document/check', async (params) => {
       // The host's own check (`origin: "system"`) is the person's; an agent's is in its face (`agentCheck`).
       const hostRead = readAs(params ?? {})
       const open = params?.draft === true ? await draftEngine(false) : opened()
-      return open.agentReply({ diagnostics: await open.check(!hostRead) })
+      const diagnostics = await open.check(!hostRead)
+      // An agent that speaks seconds (`times: "seconds"`) reads a diagnostic's time in seconds.
+      if (hostRead || params?.times !== 'seconds') return open.agentReply({ diagnostics })
+      const timed = await timedCommands(opened(), personCatalogue)
+      return open.agentReply({ diagnostics: diagnosticsOut(diagnostics, (command) => timed.get(command)?.paramsSchema) })
     })
     peer.handle('ai/commands', async ({ query }) => {
       const open = opened()
@@ -530,12 +571,28 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         if (error instanceof StepNameError) throw nameRefusal(error, steps[error.step].command)
         throw error
       }
+      // An agent that speaks seconds (`times: "seconds"`, as Kition's tools take them) has them
+      // converted to the kit's ticks here, by the kit's schemas; Kition's tools convert before.
+      const timed = by.by === 'agent' && params.times === 'seconds' ? await timedCommands(open, personCatalogue) : null
+      let given = steps
+      if (timed?.size) {
+        given = steps.map((step, index) => {
+          const schema = timed.get(step.command)?.paramsSchema
+          if (!schema || !step.params) return step
+          try {
+            return { ...step, params: paramsInTicks(schema, step.params) }
+          } catch (error) {
+            throw new KitRpcError(-32000, `step ${index}: ${errorText(error)}. Nothing was run.`, { reason: INVALID_PARAMS_REASON, command: step.command, step: index })
+          }
+        })
+      }
+      const inSeconds = <T,>(answer: T) => (timed?.size ? resultsInSeconds(answer, timed) : answer)
       // On the draft: the live document, its undo history, and its file are left alone.
-      if (onDraft === true) return runOnDraft(await draftEngine(true), steps, agentOrigin(), names)
+      if (onDraft === true) return inSeconds(await runOnDraft(await draftEngine(true), given, agentOrigin(), names))
       // A context the engine cannot set apart from the person's state is refused, never ignored.
-      const contextless = open.info.context === true ? -1 : steps.findIndex((step) => step.context != null)
-      if (contextless >= 0) throw noAgentState(steps[contextless].command, contextless)
-      return oneAgentRun(() => runLive(open, steps, save, by, names))
+      const contextless = open.info.context === true ? -1 : given.findIndex((step) => step.context != null)
+      if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
+      return inSeconds(await oneAgentRun(() => runLive(open, given, save, by, names)))
     })
     /**
      * Runs `steps` on the live document as `by`. A failed run is atomic (KHP A53): the steps before
