@@ -111,3 +111,23 @@ describe('the engine worker running a command as an origin', () => {
     expect(((await open()).value as { origins?: boolean }).origins).toBeUndefined()
   })
 })
+
+describe('the engine worker serving an agent through the editor', () => {
+  it('reads and lists through the engine’s agent face (agentInspect, agentCommands), and the person’s without one', async () => {
+    fakeDocument(true)
+    const opened = (await open()).value as { agentFace?: boolean }
+    expect(opened.agentFace).toBeUndefined()
+    expect((await handle({ method: 'agentInspect' })).value).toEqual({})
+    expect(((await handle({ method: 'agentCommands' })).value as Array<{ id: string }>).map((command) => command.id)).toEqual(['edit.thing'])
+
+    fakeDocument(true)
+    Object.assign(fake.doc as object, {
+      agentInspect: () => '{"layers":["layer:1"],"canUndo":false,"canRedo":false}',
+      agentCommands: () => JSON.stringify([{ id: 'layer.add', title: 'Add layer', menu: [], shortcut: null, enabled: true, mutates: true }]),
+    })
+    const faced = (await open()).value as { agentFace?: boolean }
+    expect(faced.agentFace).toBe(true)
+    expect((await handle({ method: 'agentInspect' })).value).toEqual({ layers: ['layer:1'], canUndo: false, canRedo: false })
+    expect(((await handle({ method: 'agentCommands' })).value as Array<{ id: string }>).map((command) => command.id)).toEqual(['layer.add'])
+  })
+})

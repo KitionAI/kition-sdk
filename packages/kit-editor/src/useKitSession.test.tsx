@@ -225,6 +225,18 @@ describe('useKitSession', () => {
     ])
   })
 
+  it("reads and lists through the kit's agent face (agentInspect, agentCommands) when the engine has one, as its headless executable serves", async () => {
+    const plain = await mount()
+    expect((await plain.hostPeer.request('ai/inspect', {})).details).toBeNull()
+    const { doc, hostPeer } = await mount()
+    const agentInspect = vi.fn(async () => ({ layers: ['layer:1'], canUndo: false, canRedo: false }))
+    const agentCommands = vi.fn(async () => [command('layer.add', ['Layer'])])
+    Object.assign(doc, { agentInspect, agentCommands })
+    Object.assign(doc.info, { agentFace: true })
+    expect((await hostPeer.request('ai/inspect', {})).details).toEqual({ layers: ['layer:1'], canUndo: false, canRedo: false })
+    expect((await hostPeer.request('ai/commands', { query: '' })).map((item) => item.id)).toEqual(['layer.add'])
+  })
+
   describe('read-only (document.readOnly)', () => {
     it('refuses editing commands with the reason read-only and runs viewing ones', async () => {
       const { kit, ran } = await mount(undefined, false, true)
@@ -493,6 +505,14 @@ describe('useKitSession', () => {
       expect(draftEngine.dispose).toHaveBeenCalled()
       await vi.waitFor(() => expect(heard.map((info) => (info as { state: string }).state)).toEqual(['open', 'open', 'ready', 'none']))
       expect(await hostPeer.request('draft/state', {})).toEqual({ state: 'none', revision: null })
+    })
+
+    // regressions (kition-motion, 2026-12-11): an agent's run on the draft ran with no origin, so
+    // the kit served it the person's editor commands and refused the agent's forms.
+    it("runs an agent's steps on the draft as the agent, as on the document", async () => {
+      const { hostPeer, draftEngine } = await mount()
+      await hostPeer.request('ai/run', { steps: [{ command: 'image.crop', params: { x: 1 } }], save: false, draft: true })
+      expect(draftEngine.execute).toHaveBeenCalledWith('image.crop', { x: 1 }, expect.objectContaining({ kind: 'agent', label: 'ai/run' }))
     })
 
     it('tells the kit of a merged draft (draftMerged), and of none when the merge is refused', async () => {

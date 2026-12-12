@@ -721,6 +721,23 @@ pub trait KitDocument: Sized {
     fn inspect(&self) -> Result<Value, String>;
     /// Every command, including `edit.undo` and `edit.redo`.
     fn commands(&self) -> Vec<KitCommand>;
+    /// The document as an agent reads it through the person's editor (`ai/inspect` of the Kit UI
+    /// protocol; the page's engine as `agentInspect()`): the kit's agent face, the reads its
+    /// headless executable serves to Kition's agent. A kit with an agent face of its own (a switch
+    /// its headless `main` turns on for the whole process) answers that face here for this one
+    /// call, whatever the switch says, since the page serves the person and the agent at once.
+    /// [`KitDocument::inspect`] by default.
+    fn agent_inspect(&self) -> Result<Value, String> {
+        self.inspect()
+    }
+    /// The commands an agent is offered through the person's editor (`ai/commands`; the page's
+    /// engine as `agentCommands()`), in the agent's forms, as its headless executable lists them.
+    /// [`KitDocument::commands`] by default. An agent's steps reach the engine as
+    /// `executeAs(command, params, origin)` with an `agent` origin, on the document and on the
+    /// agent's draft alike: the kit runs them in its agent face there.
+    fn agent_commands(&self) -> Vec<KitCommand> {
+        self.commands()
+    }
     /// The ids of the commands that cannot run now. Hosts ask after every change to keep menus
     /// and shortcuts current, so engines whose [`KitDocument::commands`] is heavy (it carries
     /// parameter schemas) should answer this directly; the default derives it from `commands()`.
@@ -1192,6 +1209,18 @@ macro_rules! __export_kit_document_paste {
 
                 pub fn commands(&self) -> String {
                     $crate::commands_json(&$crate::KitDocument::commands(&self.0))
+                }
+
+                /// The document as an agent reads it (`KitDocument::agent_inspect`), as JSON.
+                #[wasm_bindgen(js_name = agentInspect)]
+                pub fn agent_inspect(&self) -> Result<String, JsError> {
+                    $crate::KitDocument::agent_inspect(&self.0).map(|value| value.to_string()).map_err(error)
+                }
+
+                /// The commands an agent is offered (`KitDocument::agent_commands`), as JSON.
+                #[wasm_bindgen(js_name = agentCommands)]
+                pub fn agent_commands(&self) -> String {
+                    $crate::commands_json(&$crate::KitDocument::agent_commands(&self.0))
                 }
 
                 /// The ids of the commands that cannot run now, as a JSON array.

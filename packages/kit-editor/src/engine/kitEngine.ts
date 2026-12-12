@@ -30,6 +30,13 @@ export type KitEngineInfo = {
    */
   origins?: boolean
   /**
+   * Whether the engine has an agent face of its own (`agentInspect`, `agentCommands`): what an
+   * agent reads and is offered through the editor is what the kit's headless executable serves.
+   * Its agent's steps run through `executeAs` with an `agent` origin. Absent: an agent reads the
+   * person's `inspect()` and `commands()`.
+   */
+  agentFace?: boolean
+  /**
    * Whether the engine keeps editor state and takes a call context (`editorState`,
    * `restoreEditorState`, `setContext`), so an agent's step can run in an editor state of the
    * agent's own (`KitAgentStep`) without moving the person's; absent: it does not.
@@ -86,6 +93,8 @@ export type KitEngineRequest =
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
   | { method: 'commands' }
+  | { method: 'agentInspect' }
+  | { method: 'agentCommands' }
   | { method: 'disabledCommands' }
   | { method: 'check' }
   | { method: 'lendHandle'; handle: string; bytes: ArrayBuffer | null }
@@ -283,6 +292,19 @@ export class KitEngine {
 
   async commands() {
     return (await this.call({ method: 'commands' })) as KitCommand[]
+  }
+
+  /**
+   * The document as an agent reads it (`ai/inspect`): the engine's `agentInspect()`, its agent
+   * face, or `inspect()` when it has none (`info.agentFace`).
+   */
+  async agentInspect() {
+    return (await this.call({ method: 'agentInspect' })) as Record<string, unknown>
+  }
+
+  /** The commands an agent is offered (`ai/commands`): the engine's `agentCommands()`, or `commands()` when it has none. */
+  async agentCommands() {
+    return (await this.call({ method: 'agentCommands' })) as KitCommand[]
   }
 
   /** The ids of the commands that cannot run now: the cheap call for menu and shortcut states. */

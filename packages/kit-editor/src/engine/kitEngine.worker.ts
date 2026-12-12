@@ -219,7 +219,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
 /** The replica's version when followed and made: asking an engine without one would make it. */
 function replicaVersion(open: KitModuleDocument) {
@@ -352,6 +352,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     inspected,
     model: modelSupport(open),
     ...(typeof open.executeAs === 'function' ? { origins: true } : {}),
+    ...(typeof open.agentInspect === 'function' || typeof open.agentCommands === 'function' ? { agentFace: true } : {}),
     ...(contextHooks ? { context: true } : {}),
     ...(keepsChanges(open) ? { changes: true } : {}),
     ...(typeof open.premiseRead === 'function' ? { premises: true } : {}),
@@ -762,6 +763,15 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     }
     case 'commands':
       return { value: kitModuleCommands(opened().commands()) }
+    case 'agentInspect': {
+      // The kit's agent face (what its headless executable serves), else the person's.
+      const open = opened()
+      return { value: JSON.parse(typeof open.agentInspect === 'function' ? open.agentInspect() : open.inspect()) as Record<string, unknown> }
+    }
+    case 'agentCommands': {
+      const open = opened()
+      return { value: kitModuleCommands(typeof open.agentCommands === 'function' ? open.agentCommands() : open.commands()) }
+    }
     case 'premiseRead': {
       if (request.name === 'plan') return { value: await premisePlan(request.params) }
       const open = opened()

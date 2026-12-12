@@ -114,6 +114,17 @@ export interface KitModuleDocument {
   inspect(): string
   /** Every command as JSON: id, title, menu path, shortcut, mutates, enabled. */
   commands(): string
+  /**
+   * The document as an agent reads it (`ai/inspect`), as JSON with `canUndo` and `canRedo`: the
+   * kit's agent face, which its headless executable serves (one way per thing). Optional: absent,
+   * an agent reads `inspect()`, the person's.
+   */
+  agentInspect?(): string
+  /**
+   * The commands an agent is offered (`ai/commands`), as `commands()` answers them, in the agent's
+   * forms. Optional: absent, an agent is offered `commands()`, the person's.
+   */
+  agentCommands?(): string
   /** The ids of the commands that cannot run now, as JSON; optional in contract 1. */
   disabledCommands?(): string
   /** The document's diagnostics as JSON `{ diagnostics: [...] }` (KHP A21); optional, engines before it have none. */

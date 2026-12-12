@@ -427,12 +427,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       if (readOnly) throw new KitRpcError(-32000, 'a draft is not allowed: the document is read-only', { reason: READ_ONLY_REASON })
       return draft.engine(create)
     }
+    /** An agent's step: the agent's origin, so the kit runs it in its agent face (`executeAs`), on the document or the draft alike. */
+    const agentOrigin = (): Origin => ({ kind: 'agent', principal: host.init.document.comments?.me ?? 'agent', label: 'ai/run' })
     peer.handle('ai/inspect', async (params) => {
       const isDraft = params?.draft === true
       const open = isDraft ? await draftEngine(false) : opened()
       const { width, height, dirty, canUndo, canRedo, inspected } = open.info
       const summary = `${width} × ${height}${isDraft ? ', draft' : dirty ? ', unsaved' : ''}`
-      const at = params.context ? await open.inspectAt(params.context, params.part) : { details: inspected }
+      // The kit's agent face (`agentInspect`) when it has one: what its headless executable serves.
+      const at = params.context ? await open.inspectAt(params.context, params.part) : { details: open.info.agentFace === true ? await open.agentInspect() : inspected }
       return open.agentReply({ path, kit: manifest.kitId, revision: open.info.revision, summary, dirty: isDraft ? false : dirty, canUndo, canRedo, ...at, ...(isDraft ? { draft: draft.info() } : {}) })
     })
     peer.handle('document/check', async (params) => {
@@ -440,7 +443,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       return open.agentReply({ diagnostics: await open.check() })
     })
     peer.handle('ai/commands', async ({ query }) => {
-      const listed = agentCommands(host.ui.get(), await opened().commands())
+      const open = opened()
+      // The commands in the agent's forms (`agentCommands`) when the kit has an agent face.
+      const listed = agentCommands(host.ui.get(), open.info.agentFace === true ? await open.agentCommands() : await open.commands())
       // A read-only document lists its editing commands as not enabled.
       return matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, query)
     })
@@ -454,7 +459,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const editing = readOnly ? steps.findIndex((step) => edits(step.command, step.params)) : -1
       if (editing >= 0) throw readOnlyRefusal(steps[editing].command, editing)
       // On the draft: the live document, its undo history, and its file are left alone.
-      if (onDraft === true) return runOnDraft(await draftEngine(true), steps)
+      if (onDraft === true) return runOnDraft(await draftEngine(true), steps, agentOrigin())
       // A context the engine cannot set apart from the person's state is refused, never ignored.
       const contextless = open.info.context === true ? -1 : steps.findIndex((step) => step.context != null)
       if (contextless >= 0) throw noAgentState(steps[contextless].command, contextless)
@@ -470,7 +475,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // The steps are the agent's, for the person who started it (KitModel M12a): the person's
       // Undo keeps them, and the agent's own `edit.undo` takes back only the agent's steps. A
       // host's change is KDM's `system(label)`: a step of no history.
-      const origin: Origin = by.by === 'system' ? { kind: 'system', principal: 'kdm', label: by.originLabel } : { kind: 'agent', principal: host.init.document.comments?.me ?? 'agent', label: 'ai/run' }
+      const origin: Origin = by.by === 'system' ? { kind: 'system', principal: 'kdm', label: by.originLabel } : agentOrigin()
       /** The revision the agent's last step left, to tell another's edit between steps. */
       const track = { last: null as number | null, meanwhile: false }
       // The agent's own editor state through the run (C3b), on an engine that can hold one: each
@@ -620,7 +625,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     }
     peer.handle('ai/preview', async ({ maxSize, draft: onDraft }) => ({ png: await previewPng(onDraft === true ? await draftEngine(false) : opened(), maxSize) }))
     /** Runs the agent's steps on the draft's engine, as `ai/run` runs them on the document. */
-    const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown> }>) => {
+    const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown> }>, origin: Origin) => {
       const completed: Array<{ command: string; changed: boolean; result: unknown }> = []
       let closed = false
       try {
@@ -628,7 +633,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           const before = engine.info.revision
           let result: string | null
           try {
-            result = await engine.execute(step.command, step.params ?? {})
+            result = await engine.execute(step.command, step.params ?? {}, origin)
           } catch (error) {
             if (error instanceof KitParamsError) throw new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${error.message}`, { reason: INVALID_PARAMS_REASON, command: step.command, step: index, errors: error.errors })
             throw new Error(`step ${index} (\`${step.command}\`) failed on the draft: ${errorText(error)}`)
