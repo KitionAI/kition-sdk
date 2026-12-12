@@ -237,6 +237,23 @@ describe('useKitSession', () => {
     expect((await hostPeer.request('ai/commands', { query: '' })).map((item) => item.id)).toEqual(['layer.add'])
   })
 
+  it("answers the host's own read (`origin: 'system'`) with the person's editor state, and an agent's with the agent face", async () => {
+    const { doc, hostPeer } = await mount()
+    const agentInspect = vi.fn(async () => ({ layers: ['layer:1'], canUndo: false, canRedo: false }))
+    Object.assign(doc, { agentInspect })
+    Object.assign(doc.info, { agentFace: true, inspected: { layers: ['layer:1'], selection: ['layer:1'], tool: 'pen' } })
+    const agent = await hostPeer.request('ai/inspect', {})
+    expect(agent.details).toEqual({ layers: ['layer:1'], canUndo: false, canRedo: false })
+    expect(agentInspect).toHaveBeenCalledTimes(1)
+    const person = await hostPeer.request('ai/inspect', { origin: 'system' })
+    expect(person.details).toEqual({ layers: ['layer:1'], selection: ['layer:1'], tool: 'pen' })
+    expect(agentInspect).toHaveBeenCalledTimes(1)
+    expect(person).toMatchObject({ kit: agent.kit, revision: agent.revision, dirty: agent.dirty })
+    // Only `system` is a host's read, and it reads the person's document, not the agent's draft.
+    await expect(hostPeer.request('ai/inspect', { origin: 'agent' } as never)).rejects.toMatchObject({ code: -32602 })
+    await expect(hostPeer.request('ai/inspect', { origin: 'system', draft: true })).rejects.toMatchObject({ code: -32602 })
+  })
+
   describe('read-only (document.readOnly)', () => {
     it('refuses editing commands with the reason read-only and runs viewing ones', async () => {
       const { kit, ran } = await mount(undefined, false, true)

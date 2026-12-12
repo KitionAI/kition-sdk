@@ -1085,8 +1085,11 @@ export type HostToKit = {
   'document/save': [Record<string, never>, { saved: boolean; version: string | null }]
   /** The engine's diagnostics on the document (capability `check`), errors first; `draft: true` checks the agent's draft. */
   'document/check': [{ draft?: boolean }, { diagnostics: KitDiagnostic[] }]
-  /** `draft: true` (capability `draft`) inspects, runs on, and previews the agent's draft instead of the live document; `ai/run` opens one if there is none. */
-  'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number }, Record<string, unknown>]
+  /**
+   * `draft: true` (capability `draft`) inspects, runs on, and previews the agent's draft instead of the live document; `ai/run` opens one if there is none.
+   * `ai/inspect` with `origin: 'system'` is the host's own read: `details` is the person's editor state (the engine's `inspect()`), not the kit's agent face (`agentInspect()`).
+   */
+  'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system' }, Record<string, unknown>]
   'ai/commands': [{ query: string }, Array<Record<string, unknown>>]
   'ai/run': [AiRunParams, AiRunResult]
   /** (2.9, capability `changes`) The replica's version, base64, as Kit Process Protocol's `model.version`. */

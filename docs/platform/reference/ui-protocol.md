@@ -223,7 +223,7 @@ so an agent edits the live document the person sees:
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `ai/inspect` | `{ draft? }` | `{ path, kit, dirty, revision, summary, details }` |
+| `ai/inspect` | `{ draft?, context?, part?, origin? }` | `{ path, kit, dirty, revision, summary, details }` |
 | `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
@@ -246,6 +246,20 @@ whose manifest declares no `engine.editorState` has all of `details` read as
 the document. The person's selection reaches an agent through
 `ai/selection` (section 7h), and an agent's step acts in an editor state of
 its own (below), so the agent needs none of it in the document.
+
+**The agent's read and the host's read.** A kit with an agent face of its own
+(`agentInspect()` in its engine, `KitDocument::agent_inspect`) answers an
+agent's `ai/inspect` with it: `details` is what its headless executable serves
+to Kition's agent, not the editor's state. The host's own read sends `origin:
+"system"`: `details` is then the engine's `inspect()`, the person's editor
+state (the selection, the tool in hand, the current part), whatever face the
+kit has. It is how a host feature or a test reads what the person sees, as
+`ai/run` with `origin: "system"` changes it for them (below); the other
+members of the answer are the same for both reads. `origin` is `"system"` or
+absent; any other value, and `origin: "system"` with `draft: true` (the
+host's read is of the person's document, not the agent's draft), are refused
+with `-32602`. As for `ai/run`, only the host sends it, never for a model's
+or an agent's call (UI-H5).
 
 With `draft: true` (capability `draft`, section 7d) they work on the agent's
 draft instead of the live document. `ai/selection`,

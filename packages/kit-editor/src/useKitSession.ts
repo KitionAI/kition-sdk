@@ -52,6 +52,19 @@ export type KitEditedBy = Exclude<DocumentChangeBy, { by: 'person' }>
  * Who an `ai/run` runs as: the agent, or the host's own change with `origin:
  * "system"` and its `originLabel`. A malformed origin is refused (`-32602`) before any step runs.
  */
+/**
+ * Whether an `ai/inspect` is the host's own read (`origin: "system"`), which answers the person's
+ * editor state, rather than an agent's, which answers the kit's agent face. A malformed origin,
+ * and the host's read of the agent's draft, are refused (`-32602`).
+ */
+function readAs(params: { origin?: unknown; draft?: boolean }): boolean {
+  const { origin, draft } = params
+  if (origin === undefined) return false
+  if (origin !== 'system') throw new KitRpcError(-32602, `\`origin\` is "system" or absent, not ${JSON.stringify(origin)}`)
+  if (draft === true) throw new KitRpcError(-32602, "the host's read (`origin: \"system\"`) reads the person's document, not the agent's draft")
+  return true
+}
+
 function runAs(params: Pick<AiRunParams, 'origin' | 'originLabel' | 'draft'>): KitEditedBy {
   const { origin, originLabel, draft } = params
   if (origin === undefined) {
@@ -471,11 +484,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const agentOrigin = (): Origin => ({ kind: 'agent', principal: host.init.document.comments?.me ?? 'agent', label: 'ai/run' })
     peer.handle('ai/inspect', async (params) => {
       const isDraft = params?.draft === true
+      // The host's own read (`origin: "system"`, a host feature or a test setting a scene up)
+      // reads the person's editor state; an agent's reads the kit's agent face.
+      const hostRead = readAs(params)
       const open = isDraft ? await draftEngine(false) : opened()
       const { width, height, dirty, canUndo, canRedo, inspected } = open.info
       const summary = `${width} × ${height}${isDraft ? ', draft' : dirty ? ', unsaved' : ''}`
       // The kit's agent face (`agentInspect`) when it has one: what its headless executable serves.
-      const at = params.context ? await open.inspectAt(params.context, params.part) : { details: open.info.agentFace === true ? await open.agentInspect() : inspected }
+      const at = params.context ? await open.inspectAt(params.context, params.part) : { details: !hostRead && open.info.agentFace === true ? await open.agentInspect() : inspected }
       return open.agentReply({ path, kit: manifest.kitId, revision: open.info.revision, summary, dirty: isDraft ? false : dirty, canUndo, canRedo, ...at, ...(isDraft ? { draft: draft.info() } : {}) })
     })
     peer.handle('document/check', async (params) => {
