@@ -4649,15 +4649,20 @@ async fn conflicts_at(
         // An object with a tool id of its own the target holds (a text body with an id inside a
         // shape): its change is the target's, through the field it is held by. What holds what is
         // the schema's to say: without the kit's description, nothing is taken as held.
-        // Only objects with tool ids of their own: an object without one (a property node) is told
-        // already as a change of its holder, at its path, which the target's own check read.
-        let inside: Vec<&str> = named
-            .iter()
-            .filter(|(other, changes)| {
-                **other != id && changes.iter().any(|(_, change)| change["type"].as_str().is_some_and(|ty| described.has_tool_id(ty)))
+        let inside: Vec<&str> = named.keys().copied().filter(|other| *other != id).collect();
+        // A held object without a tool id of its own (a property node) whose change the target's
+        // own change set also tells at its path (`properties.3`): the target's own check above read
+        // that already, so it is not read again here, where a premise in the kit's words would
+        // take any change of it as touched. One whose change is told only by its own id (a
+        // picture's file, `Media.asset`, held at the root's `media.<key>`) is read here: the
+        // target's own check never saw it.
+        let typed = |other: &str| named[other].iter().any(|(_, change)| change["type"].as_str().is_some_and(|ty| described.has_tool_id(ty)));
+        let told_at = |through: &str| {
+            named.get(id.as_str()).into_iter().flatten().any(|(list, change)| {
+                *list == "changed"
+                    && change["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| overlaps(field, through))
             })
-            .map(|(other, _)| *other)
-            .collect();
+        };
         if !inside.is_empty() && described.is_known() && need.fields.as_ref().is_none_or(|fields| !fields.is_empty()) && may_hold(id) {
             if !held_cache.contains_key(id) {
                 let held = held_by(kits, view, &described, id, &mut budget).await;
@@ -4668,7 +4673,7 @@ async fn conflicts_at(
             // a clip at `sequence.videoTracks.0.items.3`) is not touched; one in the kit's words
             // (`transform/opacity`) cannot be compared with a path and is.
             let changed = inside.iter().any(|other| {
-                held.get(*other).is_some_and(|through| {
+                held.get(*other).filter(|through| typed(other) || !told_at(through)).is_some_and(|through| {
                     named[*other].iter().any(|(list, change)| match &need.fields {
                         None => true,
                         Some(fields) if *list != "changed" => fields.iter().any(|field| overlaps(through, field) || field.contains(['/', '#'])),

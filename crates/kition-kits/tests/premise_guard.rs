@@ -4058,6 +4058,28 @@ async fn reread_a_shared_object_changed_in_the_file_is_counted_and_refuses_no_wr
     f.shutdown().await;
 }
 
+/// g2. A write that rests on the deck's media (a picture command resting on the picture's file,
+/// `{ id: deck, fields: ["media"] }`) is refused after another program replaced a medium: the
+/// medium has no tool id and its change is told by its own id (`Media.data`), not at the deck's
+/// `media`, so the guard reads it as held by the deck at `media.<i>`. Before, a held object
+/// without a tool id was left out there, and the write applied over a picture the agent never saw
+/// (lost update; kition-doc `a_picture_command_rests_on_the_picture_by_its_number`).
+#[tokio::test]
+async fn reread_a_medium_replaced_in_the_file_refuses_a_write_resting_on_the_decks_media() {
+    let Some(f) = Fixture::new("rrg2", &format!("{NESTED_ENV} KITION_KIT_MOCK_MEDIA_PREMISE=1"), &talk()) else { return };
+    let color = |color: &str| json!({ "command": "shape.color", "on": ["shape:20/4"], "params": { "color": color } });
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [color("blue")] })).await;
+    let basis = f.revision(ME).await;
+    f.colleague(|text| replaced(text, "media logo=PNG1", "media logo=PNG9"));
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [color("red")] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(refused["conflicts"][0]["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing was written over the new medium");
+    f.shutdown().await;
+}
+
 /// h. The file is written again with the same deck (re-saved, byte-different): nothing changed,
 /// so `others` is empty and nothing is refused, with `basis` or without.
 #[tokio::test]

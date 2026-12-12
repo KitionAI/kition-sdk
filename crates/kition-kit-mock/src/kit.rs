@@ -1237,6 +1237,18 @@ impl Kit {
                     }
                     return Ok(json!({ "objects": [], "premises": named }));
                 }
+                // `KITION_KIT_MOCK_MEDIA_PREMISE=1`: a shape's colour rests on the shape and on the
+                // deck's media (`media`), as a picture command rests on the picture's file, which
+                // the root holds without a tool id.
+                if std::env::var("KITION_KIT_MOCK_MEDIA_PREMISE").is_ok_and(|value| value.trim() == "1") && params["command"] == "shape.color" {
+                    let shape = params["on"].get(0).or_else(|| params["params"].get("id")).cloned().unwrap_or(Value::Null);
+                    return self.with_document(&id, |document| {
+                        let replica = document.model()?;
+                        let root = replica.root_id().ok_or_else(|| RpcError::internal("no root"))?;
+                        let ids = kition_kdm::tool_ids::ToolIds::of_replica(replica);
+                        Ok(json!({ "objects": [], "premises": [{ "id": shape, "fields": ["color"] }, { "id": ids.show(&root), "fields": ["media"] }] }))
+                    });
+                }
                 if params["command"] != "slide.insert" {
                     return Ok(Value::Null);
                 }
