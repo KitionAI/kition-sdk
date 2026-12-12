@@ -65,8 +65,8 @@
   <rect class="soft" x="626" y="198" width="60" height="6" rx="3" />
   <text class="title" x="728" y="184">Embed in your app</text>
   <text class="sub" x="728" y="208">The kit's editor in your page, over your storage and users.</text>
-  <rect class="chip" x="728" y="220" width="126" height="22" rx="6" /><text class="mono" x="738" y="236">@kition/embed</text>
-  <rect class="chip" x="862" y="220" width="180" height="22" rx="6" /><text class="mono" x="872" y="236">@kition/embed-server</text>
+  <rect class="chip" x="728" y="220" width="158" height="22" rx="6" /><text class="mono" x="738" y="236">@kition/sdk/embed</text>
+  <rect class="chip" x="894" y="220" width="216" height="22" rx="6" /><text class="mono" x="904" y="236">@kition/sdk/embed/server</text>
 
   <!-- Headless for agents -->
   <g filter="url(#shadow)"><rect class="card" x="552" y="280" width="664" height="104" rx="12" /></g>
@@ -76,10 +76,10 @@
   <text class="term-dim" x="586" y="356">$ note_check</text>
   <text class="title" x="728" y="318">Agents on the same file</text>
   <text class="sub" x="728" y="342">The same engine as a program: MCP tools, scripts, servers, tests.</text>
-  <rect class="chip" x="728" y="354" width="142" height="22" rx="6" /><text class="mono" x="738" y="370">kition-kits-mcp</text>
-  <rect class="chip" x="878" y="354" width="134" height="22" rx="6" /><text class="mono" x="888" y="370">@kition/script</text>
+  <rect class="chip" x="728" y="354" width="102" height="22" rx="6" /><text class="mono" x="738" y="370">kition mcp</text>
+  <rect class="chip" x="838" y="354" width="166" height="22" rx="6" /><text class="mono" x="848" y="370">@kition/sdk/script</text>
 
-  <!-- Embedded in any app -->
+  <!-- Build your own kit -->
   <g filter="url(#shadow)"><rect class="card" x="552" y="414" width="664" height="104" rx="12" /></g>
   <rect class="window" x="576" y="434" width="128" height="64" rx="8" />
   <circle class="dot" cx="588" cy="444" r="3" /><circle class="dot" cx="598" cy="444" r="3" /><circle class="dot" cx="608" cy="444" r="3" />
@@ -88,7 +88,7 @@
   <rect class="soft" x="586" y="482" width="88" height="6" rx="3" />
   <text class="title" x="728" y="452">Build your own kit</text>
   <text class="sub" x="728" y="476">Your engine draws its own editor and runs in a Web Worker.</text>
-  <rect class="chip" x="728" y="488" width="168" height="22" rx="6" /><text class="mono" x="738" y="504">@kition/kit-editor</text>
-  <rect class="chip" x="904" y="488" width="96" height="22" rx="6" /><text class="mono" x="914" y="504">kition-kit</text>
-  <text class="muted" x="64" y="560">Motion, Note and Table are kits built this way. A person and an agent open the same file with the same engine.</text>
+  <rect class="chip" x="728" y="488" width="166" height="22" rx="6" /><text class="mono" x="738" y="504">@kition/sdk/editor</text>
+  <rect class="chip" x="902" y="488" width="102" height="22" rx="6" /><text class="mono" x="912" y="504">kition-kit</text>
+  <text class="muted" x="64" y="560">All 16 Kition kits are built this way. A person and an agent open the same file with the same engine.</text>
 </svg>

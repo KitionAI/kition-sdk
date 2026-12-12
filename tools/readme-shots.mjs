@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes the README's pictures (assets/readme/) from the SDK's examples, running for real: the
 // embed example with the Note editor, the kits showcase (Motion, Note and Table embedded with
-// @kition/embed), the grid kit headless over MCP, the agent and script examples, the title-case
+// @kition/sdk/embed), the grid kit headless over MCP, the agent and script examples, the title-case
 // extension, and two writes against a note another writer changed.
 // Every terminal picture shows the output of the run it was made from. Not a test, and not part
 // of any suite or CI; re-run it by hand when the examples change:
@@ -138,15 +138,15 @@ async function kitSamples() {
     return typeof answer === 'string' ? JSON.parse(answer) : answer
   }
   const motion = (await openKitPackage(path.join(kitsDir, 'motion-ui'))).create('Launch title.kmotion')
-  run(motion, 'comp.settings', { width: 1920, height: 1080, duration: 4 })
-  const background = run(motion, 'layer.newSolid', { name: 'Background', color: '#1b1640' }).layer
-  const title = run(motion, 'layer.newText', { text: 'Launch Day', position: [960, 500], size: 150, style: 'Bold', fill: '#ffffff' }).layer
-  const subtitle = run(motion, 'layer.newText', { text: 'December 1 · Live for every team', position: [960, 640], size: 52, style: 'Medium', fill: '#d6d0fa' }).layer
-  run(motion, 'effect.apply', { effect: 'Gradient Ramp', layers: [background], params: { shape: 1, start: [960, 430], startColor: '#5645d4', end: [2208, 430], endColor: '#0b0920' } })
-  run(motion, 'layer.style.add', { style: 'outerGlow', layers: [title], params: { size: 38, opacity: 60, color: '#b9aefc' } })
-  run(motion, 'layer.style.add', { style: 'dropShadow', layers: [subtitle], params: { distance: 8, size: 24, opacity: 50 } })
-  run(motion, 'layer.applyTextPreset', { layer: title, preset: 'blurSlide', start: 0.2 })
-  run(motion, 'layer.applyTextPreset', { layer: subtitle, preset: 'blurSlide', variant: 'subtitle', start: 0.8 })
+  run(motion, 'comp.settings', { width: 1920, height: 1080, duration: { seconds: 4 } })
+  const background = run(motion, 'layer.newSolid', { name: 'Background', color: { rgb: '#1b1640' } }).layer
+  const title = run(motion, 'layer.newText', { text: 'Launch Day', position: [960, 500], fontSize: 150, style: 'Bold', fill: { rgb: '#ffffff' } }).layer
+  const subtitle = run(motion, 'layer.newText', { text: 'December 1 · Live for every team', position: [960, 640], fontSize: 52, style: 'Medium', fill: { rgb: '#d6d0fa' } }).layer
+  run(motion, 'effect.apply', { effect: 'Gradient Ramp', layers: [background], params: { shape: 'radialRamp', start: [960, 430], startColor: { rgb: '#5645d4' }, end: [2208, 430], endColor: { rgb: '#0b0920' } } })
+  run(motion, 'layer.style.add', { style: 'outerGlow', layers: [title], params: { size: 38, opacity: 0.6, color: { rgb: '#b9aefc' } } })
+  run(motion, 'layer.style.add', { style: 'dropShadow', layers: [subtitle], params: { distance: 8, size: 24, opacity: 0.5 } })
+  run(motion, 'layer.applyTextPreset', { layer: title, preset: 'blurSlide', start: { seconds: 0.2 } })
+  run(motion, 'layer.applyTextPreset', { layer: subtitle, preset: 'blurSlide', variant: 'subtitle', start: { seconds: 0.8 } })
 
   const table = (await openKitPackage(path.join(kitsDir, 'table-ui'))).create('Launch tracker.ktable')
   // A new file holds a starter table; this one has its own schema instead.
@@ -154,11 +154,11 @@ async function kitSamples() {
   const tableId = run(table, 'table.add', {
     title: 'Launch tracker',
     fields: [
-      { title: 'Task', name: 'task', type: 'text', primary: true },
-      { title: 'Status', name: 'status', type: 'single_select', options: { choices: ['To do', 'In progress', 'Done'] } },
-      { title: 'Owner', name: 'owner', type: 'text' },
-      { title: 'Due', name: 'due', type: 'date' },
-      { title: 'Shipped', name: 'shipped', type: 'checkbox' },
+      { title: 'Task', name: 'task', kind: 'text', primary: true },
+      { title: 'Status', name: 'status', kind: 'singleSelect', options: { choices: ['To do', 'In progress', 'Done'], choiceTones: { 'To do': { preset: 'gray' }, 'In progress': { preset: 'yellow' }, Done: { preset: 'green' } } } },
+      { title: 'Owner', name: 'owner', kind: 'text' },
+      { title: 'Due', name: 'due', kind: 'date' },
+      { title: 'Shipped', name: 'shipped', kind: 'checkbox' },
     ],
   }).result.id
   const rows = [
@@ -195,7 +195,7 @@ function serve(dir, port, headers = {}, pages = {}, prefix = '/') {
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)))
 }
 
-/** A page of "your app" that embeds one kit's editor with @kition/embed, its files in memory. */
+/** A page of "your app" that embeds one kit's editor with @kition/sdk/embed, its files in memory. */
 const APP_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Your app</title>
 <style>
   html, body { height: 100%; margin: 0; font: 14px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1a1a1a; background: #f6f5f4; }
@@ -299,7 +299,7 @@ try {
         })
       })
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
-      await page.goto('http://127.0.0.1:5396/?user=alice&mode=edit&collab=0')
+      await page.goto('http://127.0.0.1:5396/?user=alice&mode=edit')
       await page.waitForFunction(() => Boolean(window.__EMBED_TEST__))
       await page.getByTestId('upload').setInputFiles({ name: 'Launch plan.md', mimeType: 'text/markdown', buffer: Buffer.from(NOTE) })
       await page.locator('[data-file="Launch plan.md"]').getByTestId('file-open').click()
@@ -325,11 +325,11 @@ try {
 
   if (wanted('kits')) {
     // The kits showcase: Motion, Note and Table, each embedded in a page of "your app" with
-    // @kition/embed, served from a kit origin of its own, on a sample made with its engine.
+    // @kition/sdk/embed, served from a kit origin of its own, on a sample made with its engine.
     for (const kit of ['motion-ui', 'note-ui', 'table-ui']) need(path.join(kitsDir, kit, 'kit-ui.json'), `set KITION_KITS_DIR to a folder holding ${kit}/`)
     const samples = await kitSamples()
     const appOrigin = 'http://127.0.0.1:5398'
-    // The page, and @kition/embed's build under /embed/.
+    // The page, and @kition/sdk/embed's build (packages/embed) under /embed/.
     const app = await serve(path.join(root, 'packages', 'embed', 'dist'), 5398, {}, { '/': APP_PAGE }, '/embed/')
     const kits = await serve(kitsDir, 5399, { 'content-security-policy': kitPolicy(appOrigin) })
     try {
@@ -409,7 +409,7 @@ try {
     const file = path.join(workspace, 'launch.md')
     writeFileSync(file, readFileSync(file, 'utf8').replace('| Preview | Paid teams    | Nov 20 |', '| Preview | Paid teams    | Nov 18 |'))
     lines.push(comment('# meanwhile the person moves the preview to Nov 18 and saves'))
-    const cell = { command: 'table.setCell', params: { table: 0, row: 2, column: 2, text: 'Nov 22' } }
+    const cell = { command: 'table.setCell', params: { id: 'table:1', row: 2, column: 2, text: 'Nov 22' } }
     await call('note_run', { path: 'launch.md', basis, steps: [cell] }, { basis, steps: [cell] })
     const status = { command: 'property.set', params: { key: 'status', value: 'ready' } }
     await call('note_run', { path: 'launch.md', basis, steps: [status] }, { basis, steps: [status] })

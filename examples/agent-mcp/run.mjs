@@ -54,7 +54,7 @@ try {
 
   // The note: one more section, with a task under it.
   const before = inspected(await call('note_inspect', { path: file, preview: false })).details.headings
-  await call('note_run', { path: file, steps: [{ command: 'block.append', params: { markdown: `## Agent review ${before + 1}\n\n- [ ] Check the numbers` } }] })
+  await call('note_run', { path: file, steps: [{ command: 'section.insert', params: { markdown: `## Agent review ${before + 1}\n\n- [ ] Check the numbers` } }] })
   const after = inspected(await call('note_inspect', { path: file, preview: false })).details
   result.edits.note = { headings: after.headings, tasks: after.tasks.open }
 

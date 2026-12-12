@@ -16,7 +16,7 @@ and its drafts may work in file mode.
 These contracts define how kits, hosts, embedding applications and SDK packages
 exchange documents, commands and changes.
 
-![Kition's layered architecture: consumers, the kit session, the kit layer, the Kit Data Model, and storage and sync](layers.svg)
+![Kition's layered architecture: consumers, the kit session, the kit layer, the Kit Data Model, and the host's store](layers.svg)
 
 *Kition's implementation architecture, not a KHP requirement. Every consumer
 goes through the same session; every kit shares the same data model.*

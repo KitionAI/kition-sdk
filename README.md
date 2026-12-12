@@ -70,7 +70,7 @@ Every kit embeds the same way. Each picture below is the kit's editor running em
 
 ### Motion: available now
 
-<img src="assets/readme/kit-motion.jpg" alt="The Motion editor embedded in a page: a 1920 by 1080 title composition, Launch Day over a purple gradient with a glow, a timeline with three layers, and the title layer's transform." width="100%" />
+<img src="assets/readme/kit-motion.jpg" alt="The Motion editor embedded in a page: a 1920 by 1080 title composition, Launch Day over a purple gradient with a glow, a timeline with three layers, and the title layer selected with its text settings." width="100%" />
 
 Motion graphics and video: compositions, layers, keyframes, effects, text animation presets and
 MP4 rendering, with checks that point out what makes a frame look flat. Kition's most used kit.
