@@ -3277,7 +3277,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         }
     };
     context::refuse_in_editor(input, steps, &path, short(kit))?;
-    refuse_names_in_editor(steps, &path, short(kit))?;
+    refuse_names_in_editor(kit, &document, steps, &path)?;
     let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
@@ -4484,7 +4484,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     if let Some(document) = live(kits, kit, &path).await {
         // An editor that runs each step in an editor state of the agent's own takes the run's
         // call context, planned as headless (C3b); another refuses it, never ignores it.
-        refuse_names_in_editor(steps, &path, short(kit))?;
+        refuse_names_in_editor(kit, &document, steps, &path)?;
         if context::any_path(steps) {
             let given: Vec<context::Planned> = steps
                 .iter()
@@ -4792,14 +4792,25 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
     Ok(())
 }
 
-/// A run that names its steps (`as`) on a document open in its editor: the editor runs every step
-/// in one request, so the server cannot put an earlier step's id into a later one. Refused, never
-/// run with `$name` left in.
-fn refuse_names_in_editor(steps: &[Value], path: &str, editor: &str) -> Result<(), KitToolError> {
+/// The capability of an editor whose `ai/run` honours a step's `as` and a later step's `$name` as
+/// the headless run does (Kit UI protocol, `@kition/sdk/editor`).
+const STEP_NAMES: &str = "step-names";
+
+/// A run that names its steps (`as`) on a document open in its editor: the steps' names are checked
+/// as on the headless path, and the editor that lists `step-names` puts each named step's id into
+/// the later steps itself. Another editor runs every step in one request, so the server cannot put
+/// an earlier step's id into a later one: refused, never run with `$name` left in. So is a Motion
+/// run that also has a step the server runs natively, which the editor never sees.
+fn refuse_names_in_editor(kit: &KitDefinition, document: &LiveDocument, steps: &[Value], path: &str) -> Result<(), KitToolError> {
     context::step_names(steps)?;
     if !context::names_steps(steps) {
         return Ok(());
     }
+    let native = kit.id == "kit.motion" && steps.iter().any(|step| media::native(step["command"].as_str().unwrap_or_default()));
+    if document.can(STEP_NAMES) && !native {
+        return Ok(());
+    }
+    let editor = short(kit);
     Err(KitToolError::new(
         ErrorCode::Unsupported,
         format!(
@@ -4833,6 +4844,10 @@ async fn live_steps(
             let mut sent = json!({ "command": step.command, "params": step.params });
             if let Some(set) = step.set {
                 sent["context"] = Value::Object(set);
+            }
+            // The editor that names steps (`step-names`) binds the name itself.
+            if let Some(name) = step.name {
+                sent["as"] = Value::String(name);
             }
             sent
         })
@@ -5195,7 +5210,14 @@ fn lean_completed(answer: &mut Value) {
         for step in steps.iter_mut() {
             let command = step["command"].as_str().unwrap_or_default().to_owned();
             let changed = step["changed"].as_bool() != Some(false);
-            *step = step_entry(&command, changed, step.get("result").cloned());
+            let mut entry = step_entry(&command, changed, step.get("result").cloned());
+            // A named step's name and the id it stands for, as the editor answered them.
+            for key in ["as", "id"] {
+                if let Some(value) = step.get(key).filter(|value| !value.is_null()) {
+                    entry[key] = value.clone();
+                }
+            }
+            *step = entry;
         }
     }
 }

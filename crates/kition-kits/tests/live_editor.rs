@@ -434,6 +434,80 @@ async fn context_a_run_on_the_agent_s_draft_in_the_editor_still_refuses_a_contex
     editor.close().await;
 }
 
+// ---- Step names ----
+
+/// An editor listing `capabilities` whose run answers `completed` as the editor's `ai/run` names it.
+fn naming_editor(name: &str, capabilities: &[&str]) -> Editor {
+    Editor::open(
+        name,
+        capabilities,
+        Box::new(|tool, arguments| match tool {
+            "run" => {
+                let completed: Vec<Value> = arguments["steps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|step| {
+                        let mut entry = json!({ "command": step["command"], "changed": true, "result": { "id": "shape:4" } });
+                        if let Some(name) = step.get("as") {
+                            entry["as"] = name.clone();
+                            entry["id"] = json!("shape:4");
+                        }
+                        entry
+                    })
+                    .collect();
+                json!({ "result": { "completed": completed, "saved": false, "document": { "summary": "1 shape" } } })
+            }
+            _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+        }),
+    )
+}
+
+/// An editor that lists `step-names` binds a step's `as` and a later step's `$name` itself (SDK
+/// round 7): the steps reach it as the agent wrote them, and the answer keeps each named step's
+/// `as` and `id`. One that does not list it refuses the run, and nothing reaches it.
+#[tokio::test]
+async fn names_an_editor_that_names_steps_gets_them_and_answers_the_names() {
+    let steps = json!([
+        { "command": "shape.add", "params": { "kind": "rect" }, "as": "card" },
+        { "command": "shape.text", "params": { "id": "$card", "text": "Hi" } }
+    ]);
+    let editor = naming_editor("lvnames", &["step-names"]);
+    let answer = editor.call("run", json!({ "steps": steps, "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(editor.got("run"), [json!({ "steps": steps, "save": false })]);
+    assert_eq!(answer["completed"][0]["as"], "card", "{answer}");
+    assert_eq!(answer["completed"][0]["id"], "shape:4", "{answer}");
+    assert!(answer["completed"][1].get("as").is_none(), "{answer}");
+    // A `$name` only a later step defines is refused as on the headless path, before the editor sees it.
+    let later = json!([{ "command": "shape.text", "params": { "id": "$card" } }, { "command": "shape.add", "as": "card" }]);
+    let refused = editor.refused("run", json!({ "steps": later, "save": false })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+    assert_eq!(editor.got("run").len(), 1);
+    editor.close().await;
+
+    let old = naming_editor("lvnonames", &[]);
+    let refused = old.refused("run", json!({ "steps": steps, "save": false })).await;
+    assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap_or_default().contains("the editor runs all steps at once"), "{refused}");
+    assert!(old.got("run").is_empty());
+    old.close().await;
+}
+
+/// With `context`, the planned steps reach the editor with their names too.
+#[tokio::test]
+async fn names_reach_an_editor_that_takes_a_call_context() {
+    let editor = naming_editor("lvnamesctx", &["step-names", "context"]);
+    let steps = json!([
+        { "command": "shape.add", "params": { "kind": "rect" }, "as": "card" },
+        { "command": "shape.text", "params": { "id": "$card", "text": "Hi" } }
+    ]);
+    editor.call("run", json!({ "steps": steps, "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
+    let sent = editor.got("run");
+    assert_eq!(sent[0]["steps"][0]["as"], "card", "{sent:?}");
+    assert_eq!(sent[0]["steps"][1]["params"]["id"], "$card", "{sent:?}");
+    editor.close().await;
+}
+
 // ---- Receipts ----
 
 /// An editor that lists `changes`: its replica is at `v<n>` after `n - 1` writes; `changes`
