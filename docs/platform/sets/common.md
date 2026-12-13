@@ -255,7 +255,11 @@ author, a time, a text, replies, and whether it is resolved.
   `resolve`, `move`, `delete`): a kit gives its anchor (`Anchors`: the anchor parameter's schema,
   its notation, and the check of an anchor against the document) and lists `commands(&anchors)`
   in its catalogue. Kits move to it one by one; until a kit has, its catalogue states the forms it
-  takes. Navigation (`comment.goto`, `next`, `previous`) stays the kit's.
+  takes. The kit locates the anchor. A kit whose editor positions the canvas can list
+  `navigation_commands()` and pass its full `comment.list` answer to `navigate`. The editor
+  reveals the returned `{ id, anchor }`. Next and Previous cycle through open threads with
+  live anchors, starting at either end without an id. They answer `{}` when none remain.
+  Go to accepts a resolved thread too. Agents use `comment.list` to read the same anchors.
 - **CM-C3** An anchor is one structure in every kit and in the host:
 
 | Field | Type | Meaning |

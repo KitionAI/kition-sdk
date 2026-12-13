@@ -5,6 +5,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Canvas editors can navigate comment threads by id and reveal the latest anchor without changing the document.
 - Kit manifests use the six-digit KHP specification month. The common command check accepts the frame’s own comments panel and still checks all three navigation commands.
 - The script API uses the model schemas and command types of all 16 pinned editors.
 - Selecting a thread in the comments panel takes the editor to its anchor when the editor

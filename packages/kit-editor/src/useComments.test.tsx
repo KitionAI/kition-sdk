@@ -499,6 +499,28 @@ describe('comment panel navigation', () => {
     expect(fake.run).not.toHaveBeenCalled()
   })
 
+  it('uses the live anchor the engine returns and ignores superseded visits', async () => {
+    const fake = fakeEditor()
+    const onActivate = vi.fn()
+    let answer!: (value: string) => void
+    fake.run.mockImplementationOnce(() => new Promise<string>((resolve) => { answer = resolve }))
+    fake.run.mockResolvedValueOnce(JSON.stringify({ id: 't2', anchor: { page: 'live' } }))
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} commentOptions={{ onActivate }}><Markers /></EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    click(byTestId('k-comments'))
+    click(byTestId('k-comments-panel-next'))
+    click(byTestId('k-comments-panel-next'))
+    await flush()
+    expect(onActivate).toHaveBeenCalledWith(expect.objectContaining({ id: 't2', anchor: { page: 'live' } }))
+    answer(JSON.stringify({ id: 't1', anchor: { page: 'old' } }))
+    await flush()
+    expect(onActivate).toHaveBeenCalledTimes(1)
+  })
+
   it('lets the engine navigate without invoking the local activation a second time', async () => {
     const fake = fakeEditor()
     const onActivate = vi.fn()

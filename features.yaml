@@ -2937,7 +2937,7 @@ features:
     priority: P1
     status: partial
     paths: [crates/kition-kit/src/comments.rs, docs/platform/sets/common.md, tools/check-common.mjs]
-    cases: [sdk.kit.comments/one-way]
+    cases: [sdk.kit.comments/one-way, regressions/issue-comment-navigation]
     since: "2026-12-11"
 
   - id: sdk.agent.own-undo

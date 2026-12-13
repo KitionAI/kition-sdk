@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-comment-navigation
+feature: sdk.kit.comments
+intent: >-
+  Navigation uses live anchors in list order. It visits a resolved thread explicitly, skips
+  orphaned and resolved threads when cycling and ignores late replies after another selection.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kit/src/comments.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, features: [session], filter: "comments::tests::navigation_returns_live_anchors" }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 120

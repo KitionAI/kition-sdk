@@ -70,7 +70,7 @@ export type CommentsOptions = {
   renderReactions?: CommentsPanelProps['renderReactions']
   /** The kit's own mention control beside a comment field, in place of the frame's suggestions. */
   renderMentions?: CommentsPanelProps['renderMentions']
-  /** Go to a row on activation. Without comment.goto this also locates a new panel selection. */
+  /** Reveal a panel selection when comment.goto returns its id and anchor or the editor owns navigation. */
   onActivate?: CommentsPanelProps['onActivate']
   /**
    * Who shows a thread when its marker is pressed: `panel` (the default) selects it and opens the
@@ -251,12 +251,26 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     [access?.name, editor, me, session, t],
   )
 
+  // A slow engine reply must not pull the canvas back to an earlier selection.
+  const visit = useRef(0)
+  useEffect(() => () => { visit.current++ }, [doc])
   const select = useCallback(
-    (thread: string | null) => {
+    (thread: string | null, reveal?: CommentThreadData) => {
+      const token = ++visit.current
       setSelected(thread)
       if (thread === null) return
-      if (hostThreads.some((item) => item.id === thread)) host.activateComment(thread)
-      else if (editor.byId.has('comment.goto')) void session.run('comment.goto', { id: thread }).catch(() => undefined)
+      if (hostThreads.some((item) => item.id === thread)) {
+        host.activateComment(thread)
+      } else if (editor.byId.has('comment.goto')) {
+        void session.run('comment.goto', { id: thread }).then((answer) => {
+          if (!reveal || !answer || token !== visit.current || !latest.current.onActivate) return
+          // An engine that moves the view itself has a different answer (e.g. a text selection).
+          const place = JSON.parse(answer) as { id?: string; anchor?: PanelAnchor } | null
+          if (place?.id === thread && place.anchor && typeof place.anchor === 'object' && !Array.isArray(place.anchor)) {
+            latest.current.onActivate({ ...reveal, anchor: place.anchor })
+          }
+        }).catch(() => undefined)
+      } else if (reveal) latest.current.onActivate?.(reveal)
     },
     [editor.byId, host, hostThreads, session],
   )
@@ -334,12 +348,9 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       canComment,
       selected,
       onSelect: (id) => {
-        select(id)
-        // Previous and Next select rows, as a click does. Some canvases locate
-        // anchors in the editor only. Pressing a pin already starts at its location.
-        if (!options.onActivate || selected === id || editor.byId.has('comment.goto') || hostThreads.some((item) => item.id === id)) return
-        const thread = threads.find((item) => item.id === id)
-        if (thread && !orphaned(thread)) options.onActivate(thread)
+        // Pin presses already start at the anchor. Only a change from the panel needs to reveal it.
+        const thread = selected !== id && options.onActivate ? threads.find((item) => item.id === id) : undefined
+        select(id, thread && !orphaned(thread) ? thread : undefined)
       },
       ...(canStart && !newDisabledReason ? { onNew: startNew } : {}),
       ...(options.canEdit ? { canEdit: options.canEdit } : {}),
@@ -371,7 +382,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, hostThreads, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -388,7 +399,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string) => void edit(id, comment, body) } : {}),
         onDelete: (comment) => void remove(id, comment),
         onResolve: (resolved) => void resolve(id, resolved),
-        onClose: () => setSelected(null),
+        onClose: () => select(null),
         orphaned: orphaned(thread),
         ...(options.canEdit ? { canEdit: options.canEdit } : {}),
         ...(options.canDelete ? { canDelete: options.canDelete } : {}),

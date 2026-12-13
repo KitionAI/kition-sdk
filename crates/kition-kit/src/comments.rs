@@ -445,6 +445,81 @@ fn required(mut node: Value) -> Value {
     node
 }
 
+/// Editor navigation for kits whose canvas is positioned by the editor. These are reads,
+/// separate from the seven commands that work with the replica.
+pub const NAVIGATION: [&str; 3] = ["comment.goto", "comment.next", "comment.previous"];
+
+/// The editor selects the returned thread and shows its live anchor. An agent already has
+/// those anchors in comment.list, so kits keep these commands in agent.editorOnly.
+pub fn navigation_commands() -> Vec<KitCommand> {
+    let descriptions = [
+        ("Go to Comment", "Show the thread named by id, including a resolved thread."),
+        ("Next Comment", "Show the next open thread after id, or the first if omitted. Wraps at the end."),
+        ("Previous Comment", "Show the previous open thread before id, or the last if omitted. Wraps at the start."),
+    ];
+    NAVIGATION
+        .into_iter()
+        .zip(descriptions)
+        .map(|(id, (title, action))| {
+            let direct = id == "comment.goto";
+            let thread = string("The thread id from comment.list");
+            KitCommand {
+                id: id.into(),
+                title: title.into(),
+                description: format!(
+                    "{action} Returns its id and anchor in comment.list order, skipping missing anchors. An empty traversal returns {{}}."
+                ),
+                params: Some(if direct { "{ id: string }" } else { "{ id?: string }" }.into()),
+                schema: Some(json!({"id": if direct { required(thread) } else { thread }})),
+                output_schema: Some(json!({"type":"object", "additionalProperties":false, "properties":{
+                    "id": {"type":"string", "description":"The selected thread's id"},
+                    "anchor": {"type":"json", "description":"The selected thread's current anchor"}
+                }})),
+                enabled: true,
+                mutates: false,
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+/// Resolve a visit against the kit's full comment.list answer, including its own orphan
+/// check and relocated anchors. The editor keeps the selection. No history or shared state
+/// changes. A known resolved or orphaned thread is still a valid starting point.
+pub fn navigate(command: &str, params: &Value, listed: &Value) -> Result<Value> {
+    only(command, params, &["id"])?;
+    let threads = listed.get("threads").and_then(Value::as_array).ok_or_else(|| invalid("comment.list must answer with threads"))?;
+    let start = text(params, "id")?
+        .map(|id| {
+            threads
+                .iter()
+                .position(|thread| thread.get("id").and_then(Value::as_str) == Some(id))
+                .ok_or_else(|| not_found(format!("no thread {id}; comment.list gives the ids")))
+        })
+        .transpose()?;
+    let live = |thread: &Value| thread.get("orphaned") != Some(&Value::Bool(true)) && thread.get("anchor").is_some_and(Value::is_object);
+    let open = |thread: &&Value| live(thread) && thread.get("resolved") != Some(&Value::Bool(true));
+    let selected = match command {
+        "comment.goto" => {
+            let index = start.ok_or_else(|| invalid("comment.goto needs the thread's `id` from comment.list"))?;
+            Some(threads.get(index).filter(|t| live(t)).ok_or_else(|| not_found("the thread's anchor is gone"))?)
+        }
+        "comment.next" => {
+            let (before, after) = threads.split_at(start.map_or(0, |index| index + 1));
+            after.iter().chain(before).find(open)
+        }
+        "comment.previous" => {
+            let (before, after) = threads.split_at(start.unwrap_or(threads.len()));
+            before.iter().rev().chain(after.iter().rev()).find(open)
+        }
+        _ => return Err(invalid(format!("unknown comment navigation command {command}"))),
+    };
+    Ok(match selected {
+        Some(thread) => json!({"id": thread.get("id"), "anchor": thread.get("anchor")}),
+        None => json!({}),
+    })
+}
+
 /// The comment commands as a kit's catalogue lists them ([`COMMANDS`]): what each does, its
 /// parameters (the anchor's from `anchors`) and its answer.
 pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
@@ -734,6 +809,40 @@ mod tests {
 
     /// The catalogue lists the seven commands with the kit's anchor, the one form of each id, and
     /// answers of `{id}` for the two that make an object.
+    #[test]
+    fn navigation_returns_live_anchors_and_wraps_between_open_threads() {
+        let listed = json!({"threads": [
+            {"id":"first","anchor":{"page":"a"}},
+            {"id":"gone","anchor":{"page":"old"},"orphaned":true},
+            {"id":"done","anchor":{"page":"b"},"resolved":true},
+            {"id":"last","anchor":{"page":"c"}}
+        ]});
+        let run = |cmd, params: Value| navigate(cmd, &params, &listed);
+        assert_eq!(run("comment.goto", json!({"id":"done"})).unwrap(), json!({"id":"done","anchor":{"page":"b"}}));
+        assert_eq!(run("comment.next", json!({})).unwrap()["id"], "first");
+        assert_eq!(run("comment.previous", json!({})).unwrap()["id"], "last");
+        for (from, to) in [("first", "last"), ("last", "first")] {
+            for cmd in ["comment.next", "comment.previous"] {
+                assert_eq!(run(cmd, json!({"id":from})).unwrap()["id"], to);
+            }
+        }
+        assert_eq!(run("comment.previous", json!({"id":"gone"})).unwrap()["id"], "first");
+        assert_eq!(run("comment.next", json!({"id":"done"})).unwrap()["id"], "last");
+        assert_eq!(navigate("comment.previous", &json!({}), &json!({"threads":[]})).unwrap(), json!({}));
+        assert_eq!(navigate("comment.next", &json!({}), &json!({"threads":[{"id":"done","anchor":{},"resolved":true}]})).unwrap(), json!({}));
+        for params in [json!({}), json!({"id":"gone"}), json!({"id":"missing"}), json!({"id":true}), json!({"id":"last","extra":0})] {
+            assert!(run("comment.goto", params).is_err());
+        }
+        assert!(run("comment.next", json!({"id":"missing"})).is_err());
+        let catalogue = navigation_commands();
+        assert_eq!(catalogue.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), NAVIGATION);
+        for cmd in catalogue {
+            assert!(!cmd.mutates && cmd.enabled);
+            assert_eq!(cmd.schema.unwrap()["id"]["required"] == true, cmd.id == "comment.goto");
+            assert_eq!(cmd.output_schema.unwrap()["properties"]["anchor"]["type"], "json");
+        }
+    }
+
     #[test]
     fn the_catalogue_lists_the_seven_commands_with_the_kits_anchor() {
         let listed = commands(&Page);
