@@ -65,6 +65,9 @@
     "export": { "command": "file.export", "data": "base64" },
     "values": { "kdm.Color": ["preset", "rgb"] },
     "editorOnly": {
+      "comment.goto": "comment.list (each thread with its id and anchor)",
+      "comment.next": "comment.list (each thread with its id and anchor)",
+      "comment.previous": "comment.list (each thread with its id and anchor)",
       "edit.copy": "edit.duplicate {ids, page?}: copies on the elements' own page, or on the page `page` names",
       "edit.paste": "edit.duplicate {ids, page?}: copies on the elements' own page, or on the page `page` names",
       "element.move": "element.transform {ids, dx, dy}; element.reparent {ids, parent} puts elements into a frame",

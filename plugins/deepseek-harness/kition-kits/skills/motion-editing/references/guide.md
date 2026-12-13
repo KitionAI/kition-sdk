@@ -130,7 +130,7 @@ rebuilds only the generated scenes.
 
 Use Kition for video work. Never run ffmpeg, ffprobe, PyAV, Swift or Python media scripts. Use the
 `motion_media` tool on a workspace file without creating a project (probe, a frame, a contact
-sheet, an audio report, transcode, trim, concat, remux). Inside a project, `file.import {paths}`
+sheet, an audio report, transcode, trim, concat, remux). Inside a project, `file.import {path}` for one file or `file.import {paths}` for a batch
 brings files in and answers their item `ids`; `layer.add {comp, kind: "item", item}` places one.
 
 ## Tools
@@ -172,7 +172,7 @@ taken. A member the command does not list is refused, saying the ones it takes.
 | Text animators | `text.addAnimator {id, properties, selectors?, name?}` → `{id, path}` |
 | Shape items | `layer.addShapeItem {id, kind, in?, before?}` → `{id, path}` |
 | Markers | `marker.add {id, start, duration?, comment?, label?, chapter?, url?, frameTarget?, protected?, cuePoint?}` → `{id}`; `marker.set {id, …the same}` |
-| Files | `file.import {paths}` → `{ids}` |
+| Files | `file.import {path}` or `file.import {paths}` → `{ids}` |
 | Undo | `edit.undo`, `edit.redo`: your own steps only |
 | Comments | `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`, `comment.list` |
 

@@ -113,9 +113,19 @@ fn read_meta(dir: &Path) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
+// Shutdown and idle reclaim can flush an already reviewed draft. Keep the previous
+// file readable if the process exits in the middle of that write.
+fn replace_part(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut staged = tempfile::NamedTempFile::new_in(dir)?;
+    staged.write_all(bytes)?;
+    staged.persist(dir.join(name)).map_err(|error| error.error)?;
+    Ok(())
+}
+
 fn write_meta(dir: &Path, path: &str, meta: &Value) -> Result<(), KitToolError> {
     let text = serde_json::to_string_pretty(meta).unwrap_or_default();
-    std::fs::write(dir.join(META), text).map_err(|error| io(path, &error))
+    replace_part(dir, META, text.as_bytes()).map_err(|error| io(path, &error))
 }
 
 fn is_file_mode(meta: &Value) -> bool {
@@ -235,7 +245,7 @@ async fn fork_replica(kits: &KitManager, kit: &'static KitDefinition, path: &str
     };
     let id = open_replica(kits, kit, path, &base, Some(&blobs)).await?;
     for (name, content) in [(BASE, &base), (DRAFT, &base), (BLOBS, &blobs)] {
-        std::fs::write(dir.join(name), content).map_err(|error| io(path, &error))?;
+        replace_part(dir, name, content).map_err(|error| io(path, &error))?;
     }
     Ok(id)
 }
@@ -263,11 +273,11 @@ pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: 
     } else {
         let exported = kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?;
         let draft = decode(&exported["changes"], "replica")?;
-        std::fs::write(dir.join(DRAFT), &draft).map_err(|error| io(path, &error))?;
         if let Some(blobs) = exported.get("blobs").filter(|blobs| blobs.is_string()) {
             let blobs = decode(blobs, "blobs")?;
-            std::fs::write(dir.join(BLOBS), blobs).map_err(|error| io(path, &error))?;
+            replace_part(&dir, BLOBS, &blobs).map_err(|error| io(path, &error))?;
         }
+        replace_part(&dir, DRAFT, &draft).map_err(|error| io(path, &error))?;
     }
     Ok(())
 }
@@ -674,6 +684,24 @@ mod tests {
     use kition_kdm::batch::{self, ReplicaTarget};
     use kition_kdm::{ActorId, DocId, Replica, Schema};
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_reader_keeps_the_complete_previous_draft_during_replacement() -> std::io::Result<()> {
+        use std::io::Read;
+        let dir = tempfile::tempdir()?;
+        for name in [super::DRAFT, super::BLOBS, super::META] {
+            let file = dir.path().join(name);
+            super::replace_part(dir.path(), name, b"previous state")?;
+            let mut reviewing = std::fs::File::open(&file)?;
+            super::replace_part(dir.path(), name, b"new")?;
+            let mut previous = Vec::new();
+            reviewing.read_to_end(&mut previous)?;
+            assert_eq!(previous, b"previous state");
+            assert_eq!(std::fs::read(file)?, b"new");
+        }
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 3);
+        Ok(())
+    }
 
     #[test]
     fn review_omits_oversized_addresses_and_bounds_created_members() {

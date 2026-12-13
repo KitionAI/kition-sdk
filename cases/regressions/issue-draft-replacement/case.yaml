@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-draft-replacement
+feature: sdk.agent.headless-drafts
+intent: >-
+  Saving a replica draft during shutdown keeps the old file intact for an active reader.
+  A reader opening the same path after replacement sees the complete new file.
+layer: gate
+source:
+  kind: issue
+  from: a headless draft comparison after the server stopped
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_reader_keeps_the_complete_previous_draft_during_replacement }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

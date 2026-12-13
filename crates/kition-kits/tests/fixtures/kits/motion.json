@@ -169,6 +169,9 @@
       "kdm.BlendMode": ["normal", "dissolve", "dancingDissolve", "darken", "multiply", "colorBurn", "classicColorBurn", "linearBurn", "darkerColor", "add", "lighten", "screen", "colorDodge", "classicColorDodge", "linearDodge", "lighterColor", "overlay", "softLight", "hardLight", "linearLight", "vividLight", "pinLight", "hardMix", "difference", "classicDifference", "exclusion", "subtract", "divide", "hue", "saturation", "color", "luminosity", "stencilAlpha", "stencilLuma", "silhouetteAlpha", "silhouetteLuma", "alphaAdd", "luminescentPremultiplied"]
     },
     "editorOnly": {
+      "comment.goto": "comment.list (each thread with its id and anchor)",
+      "comment.next": "comment.list (each thread with its id and anchor)",
+      "comment.previous": "comment.list (each thread with its id and anchor)",
       "animation.*": "prop.set {id, property, keys: [{time, value, easing?}]}: a property's whole keyframe list, times in seconds",
       "app.*": "nothing: the person's editor (views, windows, preferences, help)",
       "cache.*": "nothing: the person's editor (views, windows, preferences, help)",

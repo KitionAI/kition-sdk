@@ -114,6 +114,9 @@
     "createSize": false,
     "on": "none",
     "editorOnly": {
+      "comment.goto": "comment.list (each thread with its id and anchor)",
+      "comment.next": "comment.list (each thread with its id and anchor)",
+      "comment.previous": "comment.list (each thread with its id and anchor)",
       "file.inspect": "html_inspect {path}: details.source is the page's whole HTML source",
       "file.properties": "html_inspect {path}: details.source is the page's whole HTML source (its title is the <title> in it)",
       "file.render": "html_inspect {path, preview: true} (scale? up to 2, maxSize?): the page as a 640 x 480 picture",
