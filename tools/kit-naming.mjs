@@ -1,4 +1,6 @@
 // Kition product naming, separate from the neutral KHP manifest contract.
+import { lockPin } from './kit-lock.mjs'
+
 export const KIT_NAMES = Object.freeze({
   note: 'Note', doc: 'Doc', slide: 'Slide', sheet: 'Sheet', table: 'Table', board: 'Board',
   photo: 'Photo', film: 'Film', pdf: 'PDF', vector: 'Vector', layout: 'Layout',
@@ -59,10 +61,16 @@ export function checkKitNaming(manifest, { schema, packageManifest, pin, key } =
   }
   if (key !== undefined) equal('registry key', key, name)
   if (pin) {
-    equal('lock.repository', pin.repository, `KitionAI/kition-${name}`)
+    try {
+      lockPin(name, pin)
+    } catch (error) {
+      failures.push(`lock: ${error.message}`)
+    }
     equal('lock.version', pin.version, manifest.version)
-    equal('lock.asset', pin.asset, `kition-${name}-${manifest.version}.tgz`)
-    if (packageManifest) equal('lock.commit', packageManifest.commit, pin.commit)
+    if (packageManifest) {
+      if (!/^[0-9a-f]{40}$/.test(packageManifest.commit)) failures.push('package.commit: expected a full build commit')
+      equal('lock.commit', packageManifest.commit, pin.commit)
+    }
   }
   return failures
 }

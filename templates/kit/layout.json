@@ -47,6 +47,9 @@
       "extra": {
         "apps": "the native executable; it moves to bindings/ with a CI run",
         "model": "the table model's JSON Schema"
+      },
+      "absent": {
+        ".cargo": "no xtask or custom Cargo build settings since Table moved to its in-memory index"
       }
     }
   }

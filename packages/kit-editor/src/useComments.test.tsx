@@ -471,3 +471,46 @@ describe('the form of comment.edit and comment.delete', () => {
     expect(fake.run).toHaveBeenCalledWith('comment.delete', { id: 't1', comment: 'c1' })
   })
 })
+
+describe('comment panel navigation', () => {
+  it('visits local anchors with Next and Previous when there is no engine navigation', async () => {
+    const fake = fakeEditor({ commands: COMMENT_COMMANDS.filter(({ id }) => id !== 'comment.goto'), commentAnchors: true })
+    const onActivate = vi.fn()
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} commentOptions={{ onActivate }}><Markers /></EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    click(byTestId('k-comments'))
+    click(byTestId('k-comments-panel-next'))
+    click(byTestId('k-comments-panel-next'))
+    click(byTestId('k-comments-panel-previous'))
+    expect(onActivate.mock.calls.map(([thread]) => thread.id)).toEqual(['t1', 't2', 't1'])
+    expect(onActivate.mock.calls[1][0].anchor).toEqual(LIST[1].anchor)
+    click(byTestId('k-comments-panel-previous'))
+    // A thread with no surviving anchor stays selectable.
+    expect(document.querySelector('[data-thread="t3"][data-selected]')).not.toBeNull()
+    expect(onActivate).toHaveBeenCalledTimes(3)
+    fake.show([{ id: 'h1', anchor: { ids: ['p1'] }, resolved: false, count: 1 }])
+    click(byTestId('k-comment-marker-h1'))
+    expect(fake.activateComment).toHaveBeenCalledWith('h1')
+    expect(onActivate).toHaveBeenCalledTimes(3)
+    expect(fake.run).not.toHaveBeenCalled()
+  })
+
+  it('lets the engine navigate without invoking the local activation a second time', async () => {
+    const fake = fakeEditor()
+    const onActivate = vi.fn()
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} commentOptions={{ onActivate }}><Markers /></EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    click(byTestId('k-comments'))
+    click(byTestId('k-comments-panel-next'))
+    expect(fake.run).toHaveBeenCalledWith('comment.goto', { id: 't1' })
+    expect(onActivate).not.toHaveBeenCalled()
+  })
+})

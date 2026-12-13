@@ -453,3 +453,49 @@ describe('the command line', () => {
     }
   })
 })
+
+describe('release checks across kits', () => {
+  it('reads a six-digit KHP month from the specification and reports mismatches', () => {
+    const matrix = matrixOf(workspace({
+      'kition-note': note,
+      'kition-slide': { 'kit.json': { id: 'kit.slide', khp: '202612' } },
+      khp: { 'spec/index.md': '| Version | KHP 202612, draft |\n' },
+    }, { requirements: `version: 0.4
+kits: [note, slide]
+requirements:
+  - { id: K2, title: "Declare KHP 1.0", check_id: manifest.khp-version, appliesTo: all, automation: static }
+` }))
+    expect(matrix.khpVersion).toBe('202612')
+    expect(renderMarkdown(matrix)).toContain('Declare KHP 202612')
+    expect(cell(matrix, 'K2', 'note')).toEqual({ state: 'fail', value: '1.0' })
+    expect(cell(matrix, 'K2', 'slide')).toEqual({ state: 'pass' })
+  })
+
+  const locales = (en, zh) => {
+    const requirements = `version: 0.4
+kits: [table]
+requirements:
+  - { id: L1, check_id: i18n.english, automation: static }
+  - { id: L2, check_id: i18n.launch-locales, automation: static }
+`
+    return matrixOf(workspace({
+      'kition-table': { 'kit.json': { id: 'kit.table' }, 'web/locales/en-US/table.json': en, 'web/locales/zh-CN/table.json': zh },
+    }, { requirements }))
+  }
+
+  it('checks the count forms the Chinese locale actually uses', () => {
+    const en = { counts: { files_one: '{{count}} file', files_other: '{{count}} files' }, new: 'New' }
+    for (const counts of [{ files: '{{count}} 个文件' }, { files_other: '{{count}} 个文件' }]) {
+      expect(cell(locales(en, { counts, new: '新建' }), 'L2', 'table').state).toBe('pass')
+    }
+    expect(cell(locales(en, { counts: { files_one: '一个文件' }, new: '新建' }), 'L2', 'table').state).toBe('fail')
+    expect(cell(locales(en, { counts: { files: '文件' }, new: ' ' }), 'L2', 'table').state).toBe('fail')
+    expect(cell(locales({ pick_one: 'Pick one' }, { pick: '选择' }), 'L2', 'table').state).toBe('fail')
+  })
+
+  it('reports unreadable catalogues instead of counting zero missing keys', () => {
+    expect(cell(locales('{', {}), 'L1', 'table').state).toBe('fail')
+    expect(cell(locales('{', {}), 'L2', 'table').state).toBe('fail')
+    expect(cell(locales({ new: 'New' }, '{'), 'L2', 'table').state).toBe('fail')
+  })
+})

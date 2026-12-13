@@ -135,19 +135,38 @@ function applies(row, source) {
   return null
 }
 
-/** Flattened keys of a JSON catalog. */
+/** Flattened string keys of a JSON catalog. Invalid or empty catalogs cannot prove coverage. */
 function catalogKeys(text) {
-  const keys = []
+  const keys = new Set()
   const walk = (value, prefix) => {
-    if (value && typeof value === 'object' && !Array.isArray(value)) for (const [key, inner] of Object.entries(value)) walk(inner, prefix ? `${prefix}.${key}` : key)
-    else keys.push(prefix)
+    if (typeof value === 'string' && prefix && value.trim()) keys.add(prefix)
+    else if (value && typeof value === 'object') {
+      for (const [key, inner] of Object.entries(value)) walk(inner, prefix ? `${prefix}.${key}` : key)
+    } else throw new Error('invalid translation')
   }
   try {
     walk(JSON.parse(text), '')
   } catch {
     return null
   }
-  return keys
+  return keys.size ? keys : null
+}
+
+const englishCatalogs = (source) => source.find(/(^|\/)locales\/(en|en-US)(\/[^/]+\.json|\.json)$/)
+
+/** i18next uses only "other" in Chinese and also resolves a count to its unsuffixed key. */
+function missingChinese(keys, translated) {
+  let missing = 0
+  for (const key of keys) {
+    if (key.endsWith('_one') && keys.has(key.slice(0, -4) + '_other')) continue
+    if (translated.has(key)) continue
+    if (key.endsWith('_other')) {
+      const base = key.slice(0, -6)
+      if (keys.has(base + '_one') && translated.has(base)) continue
+    }
+    missing++
+  }
+  return missing
 }
 
 /** Each static row's check, by `check_id`: a kit's source in, a cell out. */
@@ -303,18 +322,20 @@ export const CHECKS = {
     return missing.length ? fail(`missing ${missing.join(', ')}`) : pass()
   },
   'i18n.english': (source) => {
-    const english = source.find(/(^|\/)locales\/(en|en-US)(\/[^/]+\.json|\.json)$/)
+    const english = englishCatalogs(source)
+    for (const file of english) if (!catalogKeys(source.text(file))) return fail(`invalid or empty catalog: ${file}`)
     return english.length ? pass(english[0].replace(/\/[^/]+$/, '/')) : unchecked('no locale catalogs (strings may be inline)')
   },
   'i18n.launch-locales': (source) => {
-    const english = source.find(/(^|\/)locales\/(en|en-US)(\/[^/]+\.json|\.json)$/)
+    const english = englishCatalogs(source)
     if (!english.length) return unchecked('no JSON locale catalogs; coverage of other formats is unavailable')
     let missing = 0
     for (const file of english) {
       const zh = file.replace(/locales\/(en|en-US)(\/|\.json)/, 'locales/zh-CN$2')
-      const keys = catalogKeys(source.text(file) ?? '') ?? []
-      const translated = new Set(catalogKeys(source.text(zh) ?? '') ?? [])
-      missing += keys.filter((key) => !translated.has(key)).length
+      const keys = catalogKeys(source.text(file))
+      const translated = source.has(zh) && catalogKeys(source.text(zh))
+      if (!keys || !translated) return fail(`missing, invalid or empty catalog: ${!keys ? file : zh}`)
+      missing += missingChinese(keys, translated)
     }
     return missing ? fail(`${missing} strings without zh-CN`) : pass()
   },
@@ -541,7 +562,9 @@ function specKhpVersion(reposDir, reads) {
   const index = path.join(reposDir, 'khp', 'spec', 'index.md')
   if (!fs.existsSync(index)) return DEFAULT_KHP_VERSION
   reads.push(path.resolve(index))
-  return /^\|\s*Version\s*\|\s*KHP\s+(\d+\.\d+)/m.exec(fs.readFileSync(index, 'utf8'))?.[1] ?? DEFAULT_KHP_VERSION
+  const version = /^\|\s*Version\s*\|\s*KHP\s+([^,|\s]+)/m.exec(fs.readFileSync(index, 'utf8'))?.[1]
+  if (!version || !/^(?:\d{4}(?:0[1-9]|1[0-2])|\d+\.\d+)$/.test(version)) throw new Error(`Invalid KHP version in ${index}`)
+  return version
 }
 
 /** The matrix: one cell per static row and kit. */
@@ -604,7 +627,11 @@ export function buildMatrix({
       }
       cells[kit] = withWaiver(cell, row, byKit[kit] ?? [], date, warnings, kit)
     }
-    return { id: row.id, title: row.title, tier: row.tier, check_id: row.check_id, automation: row.automation, cells }
+    // A version quoted in the requirements table can lag the specification used above.
+    const title = row.check_id === 'manifest.khp-version'
+      ? row.title?.replace(/KHP\s+(?:\d+\.\d+|\d{6})(?![\d.])/, `KHP ${khpVersion}`)
+      : row.title
+    return { id: row.id, title, tier: row.tier, check_id: row.check_id, automation: row.automation, cells }
   })
   // Relative to the repositories' folder, so a matrix kept in a repository names no host path.
   const relative = [...new Set(reads.map((file) => path.relative(path.resolve(reposDir), file).split(path.sep).join('/')))]

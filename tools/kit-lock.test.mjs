@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { checkKitNaming } from './kit-naming.mjs'
 import { lockPin, lockPins, PIN_FIELDS } from './kit-lock.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -111,5 +112,22 @@ describe("Kition's kit lock: an npm pin per kit, its packages named from the kit
     const all = run(good)
     expect(all.status).toBe(1)
     expect(all.stderr).toMatch(/board: the lock pins no board/)
+  })
+})
+
+describe('kit naming against the release lock', () => {
+  const manifest = { id: 'kit.note', name: 'Note', version: '0.1.0' }
+  const editor = { kitId: manifest.id, version: manifest.version, commit: commit('a') }
+
+  it('checks the npm pin and the shipped editor together', () => {
+    const pin = npmPin('@kition')
+    const check = (changes) => checkKitNaming(manifest, { pin, key: 'note', packageManifest: editor, ...changes })
+    expect(check()).toEqual([])
+    expect(check({ pin: npmPin('@kitionstage') })).toEqual([])
+    expect(check({ key: 'doc' }).join()).toContain('registry key')
+    expect(check({ pin: { ...pin, version: '0.0.1' } }).join()).toContain('lock.version')
+    expect(check({ packageManifest: { ...editor, commit: commit('b') } }).join()).toContain('lock.commit')
+    expect(check({ pin: npmPin('@kition', { editor: { size: 1, integrity: 'broken' } }) }).join()).toContain('editor.integrity')
+    expect(check({ pin: releasePin }).join()).toContain('GitHub Release pin')
   })
 })

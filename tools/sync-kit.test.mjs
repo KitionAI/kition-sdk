@@ -150,3 +150,11 @@ describe('sync-kit', () => {
     expect(result.err).toContain('has no kit.json')
   })
 })
+
+it('requires a Cargo alias in Table only when it has an xtask', () => {
+  const dir = kitRepo('kition-table', { ...synced, 'apps/kition-table/Cargo.toml': '', 'model/schema.json': '{}', 'tools/fetch.sh': '' })
+  fs.rmSync(path.join(dir, '.cargo'), { recursive: true })
+  expect(checkLayout(dir, { layout, toolchain }).findings).toContain(`xtask: .cargo/config.toml needs the alias ${XTASK_ALIAS}`)
+  fs.rmSync(path.join(dir, 'tools', 'xtask'), { recursive: true })
+  expect(checkLayout(dir, { layout, toolchain }).findings).toEqual([])
+})

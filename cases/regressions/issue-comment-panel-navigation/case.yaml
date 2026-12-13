@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-comment-panel-navigation
+feature: sdk.editor.comments
+intent: >-
+  In editors with a local anchor handler, moving through the panel visits the selected anchor. Engine and host navigation keep their own routes.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/useComments.test.tsx
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

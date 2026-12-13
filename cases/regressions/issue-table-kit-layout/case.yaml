@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-table-kit-layout
+feature: sdk.quality.kit-template
+intent: >-
+  Table needs no Cargo configuration without an xtask or custom build settings. A kit that has an xtask still needs its alias.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/sync-kit.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/sync-kit.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

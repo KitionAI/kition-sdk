@@ -3,7 +3,7 @@
   "level": "basic",
   "id": "kit.html",
   "name": "HTML",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "capabilities": [

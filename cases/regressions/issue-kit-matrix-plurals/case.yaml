@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-kit-matrix-plurals
+feature: sdk.quality.kit-matrix
+intent: >-
+  For a pair of English count forms, Chinese needs a usable count string. A missing or empty translation and unreadable catalogues fail the check.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/kit-matrix.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/kit-matrix.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

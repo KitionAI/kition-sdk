@@ -606,11 +606,14 @@ features:
       - tools/sdk-bundle.mjs
       - tools/kit-lock.mjs
       - tools/kit-lock.test.mjs
+      - tools/kit-naming.mjs
+      - tools/check-kit-naming.mjs
       - tools/kit-executables.mjs
       - tools/kit-executables.test.mjs
       - tools/kits-index.mjs
       - docs/sdk/distribution.md
     cases:
+      - regressions/issue-kit-lock-naming
       - sdk.distribution.release/manifest
       - sdk.distribution.release/index-snapshot
       - sdk.distribution.release/published-executables
@@ -1799,6 +1802,7 @@ features:
       - tools/sync-kit.test.mjs
       - templates/kit/**
     cases:
+      - regressions/issue-table-kit-layout
       - sdk.quality.kit-template/sync
     since: "2026-11-30"
   - id: sdk.quality.kit-matrix
@@ -1810,6 +1814,8 @@ features:
       - tools/kit-matrix.mjs
       - tools/kit-matrix.test.mjs
     cases:
+      - regressions/issue-kit-matrix-plurals
+      - regressions/issue-kit-matrix-month
       - regressions/issue-kit-matrix-layout
     since: "2026-11-16"
   - id: sdk.community.sync
@@ -2764,7 +2770,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/useComments.tsx, packages/kit-editor/src/mentions.tsx, packages/kit-editor/src/useCommentAnchors.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-ui-protocol/src/index.ts, packages/kdm/src/comment.ts, crates/kition-kdm/src/comment.rs]
-    cases: [sdk.editor.comments/one-anchor-and-panel, regressions/issue-comment-list-per-click, sdk.editor.comments/mention-suggestions]
+    cases: [sdk.editor.comments/one-anchor-and-panel, regressions/issue-comment-list-per-click, sdk.editor.comments/mention-suggestions, regressions/issue-comment-panel-navigation]
     since: "2026-12-01"
   - id: sdk.editor.shell-habits
     title: "Zoom, context menu clipboard rows, find and replace, properties, command palette, shortcut list and the shared editor test of KitCommon CM-S"

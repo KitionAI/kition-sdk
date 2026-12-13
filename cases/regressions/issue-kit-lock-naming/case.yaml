@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-kit-lock-naming
+feature: sdk.distribution.release
+intent: >-
+  The naming check accepts the npm pin used by the release and rejects a wrong key, a stale editor, a damaged pin and retired release assets.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/kit-lock.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/kit-lock.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

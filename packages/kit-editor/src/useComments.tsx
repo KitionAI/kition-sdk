@@ -70,7 +70,7 @@ export type CommentsOptions = {
   renderReactions?: CommentsPanelProps['renderReactions']
   /** The kit's own mention control beside a comment field, in place of the frame's suggestions. */
   renderMentions?: CommentsPanelProps['renderMentions']
-  /** A thread's (or comment's) row double-clicked in the panel or a thread: the kit goes to it. */
+  /** Go to a row on activation. Without comment.goto this also locates a new panel selection. */
   onActivate?: CommentsPanelProps['onActivate']
   /**
    * Who shows a thread when its marker is pressed: `panel` (the default) selects it and opens the
@@ -333,7 +333,14 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       me,
       canComment,
       selected,
-      onSelect: (thread) => select(thread),
+      onSelect: (id) => {
+        select(id)
+        // Previous and Next select rows, as a click does. Some canvases locate
+        // anchors in the editor only. Pressing a pin already starts at its location.
+        if (!options.onActivate || selected === id || editor.byId.has('comment.goto') || hostThreads.some((item) => item.id === id)) return
+        const thread = threads.find((item) => item.id === id)
+        if (thread && !orphaned(thread)) options.onActivate(thread)
+      },
       ...(canStart && !newDisabledReason ? { onNew: startNew } : {}),
       ...(options.canEdit ? { canEdit: options.canEdit } : {}),
       ...(options.canDelete ? { canDelete: options.canDelete } : {}),
@@ -364,7 +371,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.byId, editor.testId, formatTime, hostThreads, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(

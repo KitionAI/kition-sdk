@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The script API uses the model schemas and command types of all 16 pinned editors.
+- Selecting a thread in the comments panel takes the editor to its anchor when the editor
+  provides navigation. Host-managed threads and detached anchors stay in the panel.
+- The kit checks read the KHP specification month and the npm lock file, account for
+  language-specific plural forms and recognize Table's workspace layout.
+
 ## 0.2.2
 
 - Editors can apply the kit's agent rules to commands, inspection and drafts. Steps can name
