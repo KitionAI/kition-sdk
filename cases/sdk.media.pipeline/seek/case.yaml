@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.pipeline/seek
+feature: sdk.media.pipeline
+intent: Concurrent intra-frame requests share a decode, recover after a failure and avoid waiting on a worker.
+layer: gate
+dimension: robustness
+source: { kind: synthetic, from: Generated media samples and bitstreams, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-codecs, filter: "gop::tests::intra_frame" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

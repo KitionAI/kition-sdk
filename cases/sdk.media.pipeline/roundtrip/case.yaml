@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/roundtrip
+feature: sdk.media.pipeline
+intent: Encoded DNx and AV1 samples round-trip through the SDK decoders.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated media samples and bitstreams, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-dnx, test: roundtrip }
+  - cargo-test: { package: kition-media-av1enc, test: roundtrip }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

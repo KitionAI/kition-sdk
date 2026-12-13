@@ -55,7 +55,7 @@ let key: bool = kition_media_vp9::is_keyframe(chunk);
 let info: Option<kition_media_vp9::KeyframeInfo> = kition_media_vp9::keyframe_info(chunk);
 ```
 
-Kition Film's `kition-film-codecs` wires the decoder into Matroska / WebM (`V_VP9`, profile / bit depth from
+`kition-media-codecs` wires the decoder into Matroska / WebM (`V_VP9`, profile / bit depth from
 `CodecPrivate`, colour from `Colour`) and MP4 (`vp09` + `vpcC`) import; its GOP cache asks
 `is_keyframe` before starting a decode at a container sync sample, so wrongly flagged samples
 (e.g. an MP4 without `stss`) still seek correctly.

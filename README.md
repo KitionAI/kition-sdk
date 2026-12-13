@@ -214,7 +214,10 @@ The Rust crates are used as git dependencies of this repository, pinned by commi
 | --- | --- |
 | [`kition-kit`](crates/kition-kit) | The `KitDocument` contract, WebAssembly exports, and contract checks |
 | [`kition-kdm`](crates/kition-kdm) | The Kit Data Model |
-| `kition-media-*` | Pure Rust audio and video codecs, bitstream tools and containers built from public specifications |
+| [`kition-media-codecs`](crates/kition-media-codecs) | Open media, inspect streams, seek and decode video frames and audio samples |
+| [`kition-media-time`](crates/kition-media-time), [`kition-media-frame`](crates/kition-media-frame), [`kition-media-source`](crates/kition-media-source) | Frame rates, timecodes, colour, frame buffers and shared media sources |
+| [`kition-media-audio-dsp`](crates/kition-media-audio-dsp) | Audio effects, channel routing and loudness measurement |
+| Other `kition-media-*` crates | Rust codecs, encoders, container readers and writers usable individually |
 | [`kition-headless`](crates/kition-headless), [`kition-kit-server`](crates/kition-kit-server) | Serve a `KitDocument` headless over the Kit Process Protocol |
 | [`kition-kits`](crates/kition-kits) | The servers behind `kition mcp` and `kition serve`: kits as agent tools, drafts, guarded writes |
 | [`kition-kit-host`](crates/kition-kit-host), [`kition-kit-process-protocol`](crates/kition-kit-process-protocol) | Launch kit processes and speak their protocol |
@@ -335,5 +338,5 @@ Kition is the open pro suite for AI: 16 kits, editors that people and AI agents 
 Apache-2.0; see [LICENSE](LICENSE). Every part of the SDK is free to use, in development and in
 production, with no license key.
 
-Portions of the media crates are derived from a project dual-licensed under MIT or Apache-2.0,
+Portions of the media crates are derived from projects dual-licensed under MIT or Apache-2.0,
 used here under the MIT License and credited in [NOTICE](NOTICE).

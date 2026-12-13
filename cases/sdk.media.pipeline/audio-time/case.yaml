@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/audio-time
+feature: sdk.media.pipeline
+intent: Stereo loudness follows the calibration signal and frame counts survive conversion to timecode.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated media samples and bitstreams, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-audio-dsp, filter: tech3341_case1_and_2_stereo_sine }
+  - cargo-test: { package: kition-media-time, filter: timecode }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

@@ -1,0 +1,27 @@
+[package]
+name = "kition-media-source"
+description = "Media sources: probing, decoding traits, frame cache, generators, stills"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[dependencies]
+kition-media-time = { path = "../kition-media-time" }
+kition-media-color = { path = "../kition-media-color" }
+kition-media-frame = { path = "../kition-media-frame" }
+rayon = "1"
+serde = { workspace = true, features = ["rc"] }
+thiserror = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff", "bmp"] }

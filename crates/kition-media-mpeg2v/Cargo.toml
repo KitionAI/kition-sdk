@@ -1,0 +1,29 @@
+[package]
+name = "kition-media-mpeg2v"
+description = "MPEG-2 video and MPEG-1 video decoder, written from the public specifications (ITU-T H.262 | ISO/IEC 13818-2, ISO/IEC 11172-2)"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[features]
+default = ["threads"]
+threads = ["dep:rayon"]
+
+[dependencies]
+thiserror = { workspace = true }
+rayon = { version = "1", optional = true }
+
+[dev-dependencies]
+kition-media-testkit = { path = "../kition-media-testkit" }
