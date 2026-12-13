@@ -1,8 +1,16 @@
 format: 1
 kit: sdk
-updated: "2026-12-11"
+updated: "2026-12-13"
 gate_budget_s: 600
 features:
+  - id: sdk.media.codecs
+    title: Shared bitstream readers, codecs and media containers
+    dimension: [conversion, robustness]
+    priority: P1
+    status: has
+    paths: [crates/kition-media-*/**]
+    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow]
+    since: "2026-12-13"
   - id: sdk.agent.close-completion
     title: Closing commands complete without querying the closed document
     dimension: [ai, data-safety]

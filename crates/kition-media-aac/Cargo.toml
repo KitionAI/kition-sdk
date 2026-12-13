@@ -1,0 +1,30 @@
+[package]
+name = "kition-media-aac"
+description = "AAC-LC encoder and decoder, written from the public specification (ISO/IEC 14496-3)"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[features]
+default = []
+rayon = ["dep:rayon"]
+
+[dependencies]
+kition-media-bitstream = { path = "../kition-media-bitstream" }
+thiserror = "2"
+rayon = { version = "1", optional = true }
+
+[dev-dependencies]
+kition-media-testkit = { path = "../kition-media-testkit" }

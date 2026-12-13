@@ -1,0 +1,15 @@
+format: 1
+id: sdk.media.codecs/overflow
+feature: sdk.media.codecs
+intent: Out-of-range bitstream fields return errors when decoding Exp-Golomb values and video parameter sets.
+layer: gate
+dimension: robustness
+source: { kind: synthetic, from: Generated media samples and bitstreams, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-bitstream, filter: read_ue_plus_rejects_overflow }
+  - cargo-test: { package: kition-media-h264, filter: hostile_sps_values_are_errors_not_overflows }
+  - cargo-test: { package: kition-media-hevc, filter: hostile_ }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

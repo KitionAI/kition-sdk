@@ -18,6 +18,29 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
+# Codec hot loops: the media crates' debug-build tests (specification and oracle vectors) are
+# minutes slower below opt-level 3.
+[profile.dev.package.kition-media-h264]
+opt-level = 3
+
+[profile.dev.package.kition-media-h264enc]
+opt-level = 3
+
+[profile.dev.package.kition-media-hevc]
+opt-level = 3
+
+[profile.dev.package.kition-media-vp9]
+opt-level = 3
+
+[profile.dev.package.kition-media-av1]
+opt-level = 3
+
+[profile.dev.package.kition-media-aac]
+opt-level = 3
+
+[profile.dev.package.kition-media-opus]
+opt-level = 3
+
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

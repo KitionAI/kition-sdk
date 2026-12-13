@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.codecs/roundtrip
+feature: sdk.media.codecs
+intent: Progressive and fragmented MP4 files preserve sample payloads and timing through mux and demux.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated media samples and bitstreams, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-isobmff, test: roundtrip }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"
