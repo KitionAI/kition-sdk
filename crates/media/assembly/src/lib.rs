@@ -3,11 +3,15 @@
 //! All paths are supplied by the host. No child processes are started.
 
 mod audio;
+mod captions;
+pub use captions::{Captions, Cue};
 mod frames;
+mod master;
+pub use master::{Levels, Master, master};
 mod samples;
 pub use samples::{Filter, Format, SampleOptions, SampleReport, recording, samples, texture};
 
-pub use frames::{RawFrames, encode_frames, encode_still};
+pub use frames::{RawFrames, encode_frames, encode_images, encode_still};
 use kition_media_isobmff::{
     self as mp4, Brand, ByteSource, CodecConfig, Edit, Mp4Writer, SampleEntry, Track, TrackConfig, TrackKind, WriteSample, WriterOptions,
 };
@@ -59,6 +63,7 @@ struct Shot<S> {
     video: Track,
     track_count: usize,
     metadata: mp4::Metadata,
+    captions: Option<Captions>,
     clock: Clock,
 }
 
@@ -119,8 +124,9 @@ impl<S: ByteSource> Shot<S> {
             }
         }
         let track_count = movie.tracks.len();
+        let captions = Captions::read(&data, &movie)?;
         let video = movie.tracks.into_iter().find(|t| t.kind == TrackKind::Video).ok_or(Invalid("missing video"))?;
-        Ok(Self { data, video, clock, track_count, metadata: movie.metadata })
+        Ok(Self { data, video, clock, track_count, captions, metadata: movie.metadata })
     }
 }
 
@@ -137,6 +143,12 @@ pub enum Mix {
 #[derive(Default)]
 pub struct Assembly {
     pub mix: Option<Mix>,
+    pub audio_language: Option<String>,
+    pub captions: Option<Captions>,
+    pub cover_png: Option<Vec<u8>>,
+    pub level: Option<u8>,
+    pub max_kbps: Option<u32>,
+    pub key_interval: Option<u32>,
     /// Encode a new AVC picture at this size. None means exact packet copy.
     pub size: Option<[u32; 2]>,
     pub quality: Option<u8>,
@@ -180,13 +192,31 @@ impl<W: Write + Seek + Read> Output<W> {
             return Err(Invalid("metadata field exceeds the MP4 text length limit"));
         }
         opts.metadata = options.metadata;
+        if let Some(png) = options.cover_png {
+            if png.len() > 16 * 1024 * 1024 || image::guess_format(&png)? != image::ImageFormat::Png {
+                return Err(Invalid("expected a PNG cover up to 16 MiB"));
+            }
+            let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&png), image::ImageFormat::Png).into_dimensions()?;
+            frames::dimensions([w, h])?;
+            image::load_from_memory_with_format(&png, image::ImageFormat::Png)?;
+            opts.cover_png = Some(png);
+        }
+        if let Some(lang) = &options.audio_language {
+            captions::language(lang)?;
+            if options.mix.is_none() {
+                return Err(Invalid("audioLanguage requires audio"));
+            }
+        }
         let mut mux = Mp4Writer::new(dest, opts)?;
         let mut config = TrackConfig::new(entry, clock.scale);
         if delay != 0 {
             config.edits.push(Edit { segment_duration: duration, media_time: delay, media_rate: 65536 });
         }
         let video = mux.add_track(config)?;
-        let audio = options.mix.map(|mix| audio::Soundtrack::new(&mut mux, clock, frames, mix)).transpose()?;
+        let audio = options.mix.map(|mix| audio::Soundtrack::new(&mut mux, clock, frames, mix, options.audio_language)).transpose()?;
+        if let Some(sub) = options.captions {
+            sub.write(&mut mux, clock.audio_frames(frames, 1000)?)?;
+        }
         if let Some(sound) = &audio {
             report.audio_frames = sound.total;
         }
@@ -258,8 +288,8 @@ pub fn assemble<S: ByteSource, W: Read + Write + Seek>(inputs: Vec<S>, dest: W, 
     if let Some(size) = options.size {
         return frames::resize(shots, dest, options, clock, total, size);
     }
-    if options.quality.is_some() {
-        return Err(Invalid("quality requires a target size"));
+    if options.quality.is_some() || options.level.is_some() || options.max_kbps.is_some() || options.key_interval.is_some() {
+        return Err(Invalid("encoder settings require a target size"));
     }
     let delay = first.video.edit_offset.checked_neg().ok_or(Invalid("invalid edit offset"))?;
     let mut out = Output::new(dest, entry, clock, total, delay, options, true)?;

@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/finishing
+feature: sdk.media.pipeline
+intent: Preserve subtitle timing and cover bytes, finish audio at a new tempo and verify the decoded pitch and sample count.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated RGB frames and audio samples, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-assembly, test: assembly }
+  - cargo-test: { package: kition-cli, test: media_native }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

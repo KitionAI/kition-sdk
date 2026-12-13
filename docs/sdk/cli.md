@@ -200,11 +200,12 @@ machine of the same platform, `kition kit add <that file>` installs it there, wi
 
 ## Local media
 
-Three operations run directly in the CLI. They use the SDK media crates
+Four operations run directly in the CLI. They use the SDK media crates
 and work without an installed editor or external media executables. The other media
 operations use the installed Motion kit. See `kition media --help` for the full list.
 
 ```sh
+kition media master mix.f32 --params '{"sampleRate":48000,"channels":2,"targetLufs":-14,"peakDbtp":-1.5}' --output mastered.wav
 kition media assemble first.mp4 --params '{"files":["last.mp4"],"audio":"mix.wav","audioBitrate":256000}' --output cut.mp4
 kition media assemble cut.mp4 --params '{"audioFrom":"cut.mp4","size":[1280,720],"quality":18}' --output preview.mp4
 kition media encode-frames frames.rgba --params '{"size":[1920,1080],"frames":90,"fps":30,"pixelFormat":"rgba"}' --output render.mp4
@@ -214,6 +215,14 @@ kition media samples cut.mp4 --params '{"format":"f32le"}' --output mix.f32
 kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"channels":2}' --output sound.f32
 ```
 
+- `master` reads interleaved finite float32 little-endian PCM from a file or stdin
+  (up to 256 MiB). Supply `sampleRate` (8000–192000) and `channels` (1 or 2).
+  The WAV output uses 24 bits by default, or set `bits` to 16. Optional `tempo`
+  (0.5–2) changes duration while preserving pitch. Optional `targetLufs` sets a
+  constant gain from integrated loudness before linked peak limiting. `limit` is
+  a linear amplitude ceiling. `attackMs` and `releaseMs` default to 5 and 80.
+  `peakDbtp` caps measured true peak by reducing gain if necessary. The report
+  measures the final quantized samples, including any gain reduction.
 - `assemble` uses the first file and then `files` in order. Supply complete, unrotated,
   constant-rate H.264 shots with matching codec configuration and display properties.
   It copies video packets, converts track clocks and replaces all source audio. Supply
@@ -223,8 +232,18 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   priming. For video only, set `silent` to true. Optional `title` and `comment` set MP4
   metadata. Setting `size` re-encodes a limited-range BT.709 preview. The two dimensions
   must be even. Lower `quality` values in the range 0–51 request higher quality.
+  Alternatively, `maxKbps` selects variable bitrate with a target of 75% of the maximum.
+  Use `keyInterval` for the maximum GOP length and `level` for the AVC level number
+  (41 for 4.1, raised if needed). `audioLanguage` and `captions.language` are three
+  lowercase letters. `captions` accepts a single ordered UTF-8 timed text track,
+  e.g. `{"language":"eng","cues":[{"startMs":0,"endMs":500,"text":"Hello"}]}`.
+  Cues cannot overlap or extend beyond the video. `coverPng` embeds a PNG file
+  up to 16 MiB as cover art. `samples` reads the cues and the cover SHA-256 digest.
 - `encode-frames` reads exactly `frames` tightly packed `rgb24` or `rgba` pictures from a
   file or stdin (`-`). MP4 requires an integer frame rate of 1–240 and ignores alpha.
+  For MP4, `pixelFormat` may also be `image`. Prepend each PNG or JPEG with a
+  four-byte big-endian byte count (up to 64 MiB). The encoder resizes each image
+  to `size` as needed.
   For a PNG, set `frames` to 1, omit `fps` and `quality`, and optionally set `resize`
   to a width and height. PNG retains alpha.
 - `samples` reports MP4 timing. Add `audio: true` for AAC or `hashes: true` for

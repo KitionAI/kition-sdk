@@ -35,3 +35,30 @@ fn frame_pipe_and_assembly_work_without_an_editor_or_external_executables() {
     assert_eq!(raw.stdout.len(), 32 * 32 * 4 * 2);
     assert_eq!(serde_json::from_slice::<Value>(&raw.stderr).unwrap()["frames"], 2);
 }
+
+#[test]
+fn finish_a_stereo_mix_with_an_empty_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let pcm: Vec<u8> = (0..48000).flat_map(|i| ((i as f32 * 0.04).sin() * 0.1).to_le_bytes().repeat(2)).collect();
+    fs::write(dir.path().join("input.f32"), pcm).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_kition"))
+        .current_dir(dir.path())
+        .env("PATH", "")
+        .env("KITION_HOME", dir.path())
+        .args([
+            "media",
+            "master",
+            "input.f32",
+            "--params",
+            r#"{"sampleRate":48000,"channels":2,"targetLufs":-16,"peakDbtp":-1.5}"#,
+            "--output",
+            "mix.wav",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["frames"], 48000);
+    assert!((report["integratedLufs"].as_f64().unwrap() + 16.).abs() < 0.1);
+    assert_eq!(fs::read(dir.path().join("mix.wav")).unwrap().len(), 44 + 48000 * 6);
+}

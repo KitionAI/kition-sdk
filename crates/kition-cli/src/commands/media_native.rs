@@ -20,6 +20,12 @@ struct Assemble {
     quality: Option<u8>,
     title: Option<String>,
     comment: Option<String>,
+    captions: Option<media::Captions>,
+    cover_png: Option<String>,
+    audio_language: Option<String>,
+    level: Option<u8>,
+    max_kbps: Option<u32>,
+    key_interval: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -56,7 +62,18 @@ fn mp4(input: &str, params: Value, dest: &mut File) -> Result<Value> {
         None
     };
     let metadata = [("©nam", options.title), ("©cmt", options.comment)].into_iter().filter_map(|(k, v)| v.map(|v| (k.to_owned(), v))).collect();
-    let assembly = Assembly { mix, metadata, size: options.size, quality: options.quality };
+    let assembly = Assembly {
+        mix,
+        metadata,
+        captions: options.captions,
+        cover_png: options.cover_png.map(std::fs::read).transpose()?,
+        audio_language: options.audio_language,
+        level: options.level,
+        max_kbps: options.max_kbps,
+        key_interval: options.key_interval,
+        size: options.size,
+        quality: options.quality,
+    };
     Ok(serde_json::to_value(media::assemble(files, dest, assembly)?)?)
 }
 
@@ -64,8 +81,9 @@ fn encode(input: &str, params: Value, dest: &mut File, png: bool) -> Result<Valu
     let p: Encode = serde_json::from_value(params)?;
     let rgba = match p.pixel_format.as_str() {
         "rgb24" => false,
+        "image" if !png => false,
         "rgba" => true,
-        _ => return Err("pixelFormat must be rgba or rgb24".into()),
+        _ => return Err("pixelFormat must be rgba, rgb24 or image (MP4 only)".into()),
     };
     if png {
         if p.frames != 1 || p.fps.is_some() || p.quality.is_some() {
@@ -82,7 +100,9 @@ fn encode(input: &str, params: Value, dest: &mut File, png: bool) -> Result<Valu
         return Err("resize is for PNG stills".into());
     }
     let raw = RawFrames { size: p.size, fps: p.fps.ok_or("MP4 requires fps")?, count: p.frames, rgba, quality: p.quality.unwrap_or(18) };
-    let report = if input == "-" { media::encode_frames(io::stdin().lock(), dest, raw)? } else { media::encode_frames(open(input)?, dest, raw)? };
+    let mut source: Box<dyn io::Read> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(open(input)?) };
+    let report =
+        if p.pixel_format == "image" { media::encode_images(&mut source, dest, raw)? } else { media::encode_frames(&mut source, dest, raw)? };
     Ok(serde_json::to_value(report)?)
 }
 
@@ -119,9 +139,16 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
     create(output, |path, file| {
         let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
         match (operation, ext.as_str()) {
+            ("master", "wav") => {
+                let settings: media::Master = serde_json::from_value(params)?;
+                let dest = io::BufWriter::new(file);
+                let report =
+                    if input == "-" { media::master(io::stdin().lock(), dest, settings)? } else { media::master(open(input)?, dest, settings)? };
+                Ok(serde_json::to_value(report)?)
+            }
             ("assemble", "mp4") => mp4(input, params, file),
             ("encode-frames", "mp4" | "png") => encode(input, params, file, ext == "png"),
-            _ => Err("expected .mp4 output or a single .png for encode-frames".into()),
+            _ => Err("expected .wav for master, .mp4 output or a single .png for encode-frames".into()),
         }
     })
 }

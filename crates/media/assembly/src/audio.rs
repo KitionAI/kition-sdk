@@ -24,9 +24,9 @@ struct Encoding {
 }
 
 impl Soundtrack {
-    pub fn new<W: Write + Seek>(mux: &mut Mp4Writer<W>, clock: Clock, frames: u64, mix: Mix) -> Result<Self> {
+    pub fn new<W: Write + Seek>(mux: &mut Mp4Writer<W>, clock: Clock, frames: u64, mix: Mix, language: Option<String>) -> Result<Self> {
         let (wav, bitrate) = match mix {
-            Mix::Aac(data) => return Self::copy(mux, clock, frames, data),
+            Mix::Aac(data) => return Self::copy(mux, clock, frames, data, language),
             Mix::Wav { wav, bitrate } => (wav, bitrate),
         };
         if !kition_media_source::wav::sniff(&wav) {
@@ -44,6 +44,9 @@ impl Soundtrack {
         }
         let encoder = Encoder::new(EncoderConfig::cbr(rate, channels as usize, bitrate.unwrap_or(128_000 * channels)))?;
         let mut config = TrackConfig::new(SampleEntry::aac(encoder.audio_specific_config(), channels, rate), rate);
+        if let Some(lang) = language {
+            config.language = lang;
+        }
         let priming = encoder.priming_samples();
         config.edits.push(Edit { segment_duration: clock.duration(frames)?, media_time: priming.into(), media_rate: 65536 });
         let track = mux.add_track(config)?;
@@ -51,7 +54,13 @@ impl Soundtrack {
         Ok(Self { rate, total, mode: Mode::Encode(Box::new(enc)) })
     }
 
-    fn copy<W: Write + Seek>(mux: &mut Mp4Writer<W>, clock: Clock, frames: u64, data: Box<dyn ByteSource + Send + Sync>) -> Result<Self> {
+    fn copy<W: Write + Seek>(
+        mux: &mut Mp4Writer<W>,
+        clock: Clock,
+        frames: u64,
+        data: Box<dyn ByteSource + Send + Sync>,
+        language: Option<String>,
+    ) -> Result<Self> {
         let movie = mp4::open(&data)?;
         let src = track(&movie, TrackKind::Audio)?;
         let report = samples::audio_info(&movie, src)?.0;
@@ -62,6 +71,7 @@ impl Soundtrack {
             return Err(Invalid("expected a complete AAC track matching the picture duration"));
         }
         let mut config = TrackConfig::new(src.entries[0].clone(), rate);
+        config.language = language.unwrap_or_else(|| src.language.clone());
         config.edits.push(Edit { segment_duration: clock.duration(frames)?, media_time: skip as i64, media_rate: 65536 });
         let track = mux.add_track(config)?;
         let samples = movie.tracks.into_iter().find(|t| t.kind == TrackKind::Audio).ok_or(Invalid("missing audio"))?.samples.into_iter();

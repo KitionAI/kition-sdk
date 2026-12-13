@@ -96,8 +96,18 @@ impl<W: Write + Read + Seek> Video<W> {
         let mut cfg = EncoderConfig::new(w, h, clock.scale, clock.step);
         cfg.format = PacketFormat::LengthPrefixed;
         cfg.preset = Preset::Speed;
-        cfg.rate = RateControl::Crf(quality.into());
-        cfg.keyint = clock.scale.div_ceil(clock.step).div_ceil(2);
+        cfg.level = options.level;
+        cfg.rate = match options.max_kbps {
+            Some(max_kbps) if (100..=500000).contains(&max_kbps) && options.quality.is_none() => {
+                RateControl::Vbr { target_kbps: max_kbps * 3 / 4, max_kbps }
+            }
+            Some(_) => return Err(Invalid("use maxKbps in 100..500000 without quality")),
+            None => RateControl::Crf(quality.into()),
+        };
+        cfg.keyint = options.key_interval.unwrap_or_else(|| clock.scale.div_ceil(clock.step).div_ceil(2));
+        if cfg.keyint == 0 || cfg.keyint > 10000 {
+            return Err(Invalid("invalid key interval"));
+        }
         cfg.bframes = 0;
         cfg.aud = false;
         let encoder = Encoder::new(cfg)?;
@@ -128,7 +138,18 @@ impl<W: Write + Read + Seek> Video<W> {
 }
 
 /// Consume exactly the declared number of frames. Reject short and overlong pipes.
-pub fn encode_frames(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames) -> Result<Report> {
+pub fn encode_frames(input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames) -> Result<Report> {
+    encode_stream(input, dest, raw, false)
+}
+
+/// Each PNG or JPEG is preceded by its big-endian byte count. Decode one at
+/// a time, resampling to the requested picture dimensions if needed.
+pub fn encode_images(input: impl Read, dest: impl Read + Write + Seek, mut raw: RawFrames) -> Result<Report> {
+    raw.rgba = false;
+    encode_stream(input, dest, raw, true)
+}
+
+fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames, images: bool) -> Result<Report> {
     let clock = Clock { scale: raw.fps, step: 1 };
     let count = u64::from(raw.count);
     let mut video = Video::new(dest, raw.size, clock, count, Assembly { quality: Some(raw.quality), ..Default::default() })?;
@@ -137,7 +158,26 @@ pub fn encode_frames(mut input: impl Read, dest: impl Read + Write + Seek, raw: 
     let mut pixels = vec![0; w * h * stride];
     let (mut y, mut u, mut v) = (vec![0; w * h], vec![0; w * h / 4], vec![0; w * h / 4]);
     for _ in 0..count {
-        input.read_exact(&mut pixels)?;
+        if images {
+            let mut header = [0; 4];
+            input.read_exact(&mut header)?;
+            let n = u32::from_be_bytes(header);
+            if !(1..=64 * 1024 * 1024).contains(&n) {
+                return Err(Invalid("expected an image up to 64 MiB"));
+            }
+            let mut data = vec![0; n as usize];
+            input.read_exact(&mut data)?;
+            let format = image::guess_format(&data)?;
+            if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
+                return Err(Invalid("expected a PNG or JPEG frame"));
+            }
+            let (iw, ih) = image::ImageReader::with_format(std::io::Cursor::new(&data), format).into_dimensions()?;
+            dimensions([iw, ih])?;
+            let pic = image::load_from_memory_with_format(&data, format)?.into_rgb8();
+            pixels = if [iw, ih] == raw.size { pic.into_raw() } else { scale(&pic, raw.size[0], raw.size[1], FilterType::Lanczos3).into_raw() };
+        } else {
+            input.read_exact(&mut pixels)?;
+        }
         // Rec.709 Y'CbCr. Average chroma over each 2x2 block before rounding.
         for row in (0..h).step_by(2) {
             for col in (0..w).step_by(2) {

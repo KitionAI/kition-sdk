@@ -166,6 +166,7 @@ impl Track {
 /// Text metadata from `udta` (QuickTime `©xxx` atoms and iTunes-style `meta/ilst`, incl. `keys`).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Metadata {
+    pub cover_png: Option<Vec<u8>>,
     pub entries: Vec<(String, String)>,
 }
 
@@ -908,7 +909,9 @@ fn parse_meta(p: &[u8], md: &mut Metadata) {
             && d.len() >= 8
         {
             let ty = u32::from_be_bytes([d[0], d[1], d[2], d[3]]) & 0xFF_FFFF;
-            if ty == 1 || ty == 0 {
+            if key == "covr" && ty == 14 && d[8..].starts_with(b"\x89PNG\r\n\x1a\n") {
+                md.cover_png = Some(d[8..].to_vec());
+            } else if ty == 1 || ty == 0 {
                 md.entries.push((key, String::from_utf8_lossy(&d[8..]).into_owned()));
             }
         }

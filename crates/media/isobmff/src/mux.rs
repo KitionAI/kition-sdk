@@ -23,11 +23,12 @@ pub struct WriterOptions {
     pub movie_timescale: u32,
     /// Text metadata written to `moov/udta` (keys like `©nam`, `©ART`, `©cmt`, `©too`).
     pub metadata: Vec<(String, String)>,
+    pub cover_png: Option<Vec<u8>>,
 }
 
 impl WriterOptions {
     pub fn new(brand: Brand) -> Self {
-        WriterOptions { brand, movie_timescale: 1000, metadata: Vec::new() }
+        WriterOptions { brand, movie_timescale: 1000, metadata: Vec::new(), cover_png: None }
     }
 }
 
@@ -70,12 +71,15 @@ enum Handler {
     Video,
     Audio,
     Timecode,
+    Subtitle,
     Other,
 }
 
 fn handler_of(e: &SampleEntry) -> Handler {
     if matches!(e.codec, CodecConfig::Timecode(_)) {
         Handler::Timecode
+    } else if e.format.0 == *b"tx3g" {
+        Handler::Subtitle
     } else if e.video.is_some() {
         Handler::Video
     } else if e.audio.is_some() {
@@ -221,7 +225,7 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
     let trak = b.start(b"trak");
     let dur = presentation_duration(t, movie_ts);
     let v1 = dur > u32::MAX as u64;
-    let m = b.start_full(b"tkhd", v1 as u8, 3);
+    let m = b.start_full(b"tkhd", v1 as u8, if t.handler == Handler::Subtitle { 2 } else { 3 });
     if v1 {
         b.u64(0);
         b.u64(0);
@@ -303,6 +307,7 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
         Handler::Video => (b"vide", "VideoHandler"),
         Handler::Audio => (b"soun", "SoundHandler"),
         Handler::Timecode => (b"tmcd", "TimeCodeHandler"),
+        Handler::Subtitle => (b"sbtl", "SubtitleHandler"),
         Handler::Other => (b"meta", "MetaHandler"),
     };
     let name = t.cfg.handler_name.clone().unwrap_or_else(|| default_name.into());
@@ -354,7 +359,7 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
             b.end(tm);
             b.end(g);
         }
-        Handler::Other => {
+        Handler::Other | Handler::Subtitle => {
             let m = b.start_full(b"nmhd", 0, 0);
             b.end(m);
         }
@@ -461,7 +466,7 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
     Ok(())
 }
 
-fn write_udta(b: &mut BoxBuf, md: &[(String, String)]) {
+fn write_udta(b: &mut BoxBuf, md: &[(String, String)], cover: Option<&[u8]>) {
     let items: Vec<([u8; 4], &str)> = md
         .iter()
         .filter_map(|(k, v)| {
@@ -473,7 +478,7 @@ fn write_udta(b: &mut BoxBuf, md: &[(String, String)]) {
             (rest.len() == 3).then(|| ([0xA9, rest[0], rest[1], rest[2]], v.as_str()))
         })
         .collect();
-    if items.is_empty() {
+    if items.is_empty() && cover.is_none() {
         return;
     }
     let u = b.start(b"udta");
@@ -483,6 +488,23 @@ fn write_udta(b: &mut BoxBuf, md: &[(String, String)]) {
         b.u16(0x55C4);
         b.bytes(v.as_bytes());
         b.end(m);
+    }
+    if let Some(png) = cover {
+        let meta = b.start_full(b"meta", 0, 0);
+        let h = b.start_full(b"hdlr", 0, 0);
+        b.u32(0);
+        b.bytes(b"mdir");
+        b.zeros(13);
+        b.end(h);
+        let list = b.start(b"ilst");
+        let covr = b.start(b"covr");
+        let data = b.start_full(b"data", 0, 14);
+        b.u32(0);
+        b.bytes(png);
+        b.end(data);
+        b.end(covr);
+        b.end(list);
+        b.end(meta);
     }
     b.end(u);
 }
@@ -668,7 +690,7 @@ impl<W: Write + Seek> Mp4Writer<W> {
         for t in &self.tracks {
             write_trak(&mut b, t, ts, qt, shift, force_co64)?;
         }
-        write_udta(&mut b, &self.opts.metadata);
+        write_udta(&mut b, &self.opts.metadata, self.opts.cover_png.as_deref());
         b.end(m);
         Ok(b.buf)
     }
@@ -785,7 +807,7 @@ impl<W: Write> FragmentedWriter<W> {
             b.end(x);
         }
         b.end(mv);
-        write_udta(&mut b, &self.opts.metadata);
+        write_udta(&mut b, &self.opts.metadata, self.opts.cover_png.as_deref());
         b.end(m);
         self.w.write_all(&b.buf)?;
         self.init_written = true;

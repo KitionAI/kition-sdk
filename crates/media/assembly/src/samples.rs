@@ -71,6 +71,11 @@ pub struct SampleReport {
     pub pixel_aspect: Option<(u32, u32)>,
     pub matrix: Option<u16>,
     pub pixel_format: Option<&'static str>,
+    pub profile_idc: Option<u8>,
+    pub level: Option<u8>,
+    pub language: Option<String>,
+    pub captions: Option<Captions>,
+    pub cover_png_sha256: Option<String>,
     pub title: Option<String>,
     pub comment: Option<String>,
     pub frame_duration: Option<u32>,
@@ -110,8 +115,28 @@ pub(super) fn audio_info(movie: &mp4::Mp4File, t: &Track) -> Result<(SampleRepor
         let exact = (u128::from(edit.segment_duration) * u128::from(rate) + u128::from(movie.timescale / 2)) / u128::from(movie.timescale);
         frames = frames.min(u64::try_from(exact).map_err(|_| Invalid("AAC duration overflow"))?);
     }
+    let mut dts = 0i64;
+    for s in &t.samples {
+        if s.dts != dts || s.pts != dts || s.description_index != 1 || !(1..=1024).contains(&s.duration) {
+            return Err(Invalid("discontinuous AAC samples"));
+        }
+        dts += i64::from(s.duration);
+    }
+    if dts as u64 != t.duration {
+        // Some audio-only movies store the edited duration in mdhd. Accept
+        // that layout only when the edit accounts for every priming sample.
+        let edited = t
+            .edits
+            .first()
+            .is_some_and(|e| u128::from(e.segment_duration) * u128::from(rate) == u128::from(t.duration) * u128::from(movie.timescale));
+        if !edited || t.duration.checked_add(skip) != Some(dts as u64) {
+            return Err(Invalid("AAC track duration does not match the sample table"));
+        }
+        frames = t.duration;
+    }
     let result = SampleReport {
         codec: "aac",
+        language: Some(t.language.clone()),
         // An edit removes the negative-time part of the first access units.
         start_time: t.presentation_pts(0).ok_or(Invalid("missing AAC timestamp"))?.max(0) as f64 / rate as f64,
         track_count: movie.tracks.len(),
@@ -122,16 +147,6 @@ pub(super) fn audio_info(movie: &mp4::Mp4File, t: &Track) -> Result<(SampleRepor
         frames,
         ..Default::default()
     };
-    let mut dts = 0i64;
-    for s in &t.samples {
-        if s.dts != dts || s.pts != dts || s.description_index != 1 || !(1..=1024).contains(&s.duration) {
-            return Err(Invalid("discontinuous AAC samples"));
-        }
-        dts += i64::from(s.duration);
-    }
-    if dts as u64 != t.duration {
-        return Err(Invalid("AAC track duration does not match the sample table"));
-    }
     Ok((result, dec))
 }
 
@@ -240,7 +255,7 @@ pub fn samples(data: impl ByteSource, opts: SampleOptions, mut dest: impl Write)
     if opts.audio || opts.format == Format::F32le {
         return soundtrack(&data, &opts, dest);
     }
-    let shot = Shot::open(data)?;
+    let mut shot = Shot::open(data)?;
     let t = &shot.video;
     let v = t.video().ok_or(Invalid("missing video dimensions"))?;
     let frames = t.samples.len() as u64;
@@ -258,9 +273,13 @@ pub fn samples(data: impl ByteSource, opts: SampleOptions, mut dest: impl Write)
         Some(mp4::ColorInfo::Nclx { matrix, .. } | mp4::ColorInfo::Nclc { matrix, .. }) => Some(matrix),
         _ => vui.map(|v| u16::from(v.matrix_coefficients)),
     };
-    let pixel_format = sps.filter(|s| s.chroma_format_idc == 1 && s.bit_depth_luma == 8 && s.bit_depth_chroma == 8).map(|_| "yuv420p");
+    let pixel_format = sps.as_ref().filter(|s| s.chroma_format_idc == 1 && s.bit_depth_luma == 8 && s.bit_depth_chroma == 8).map(|_| "yuv420p");
     let mut result = SampleReport {
         codec: "h264",
+        profile_idc: sps.as_ref().map(|s| s.profile_idc),
+        level: sps.as_ref().map(|s| s.level_idc),
+        captions: shot.captions.take(),
+        cover_png_sha256: shot.metadata.cover_png.as_ref().map(|p| format!("{:x}", Sha256::digest(p))),
         start_time: t.presentation_pts(0).ok_or(Invalid("missing picture timestamp"))? as f64 / t.timescale as f64,
         track_count: shot.track_count,
         timescale: t.timescale,
@@ -310,27 +329,31 @@ pub fn recording(name: &str, bytes: std::sync::Arc<[u8]>, opts: SampleOptions, m
     if frames == 0 {
         return Err(Invalid("empty recording"));
     }
+    let mut meter = LoudnessMeter::new(rate.into(), channels);
     for start in (0..frames).step_by(8192) {
         let count = (frames - start).min(8192);
         let block = source.audio(start as i64, count, rate)?;
         if block.channels.len() != info.channels as usize || block.channels.iter().any(|c| c.len() != count) {
             return Err(Invalid("short recording"));
         }
-        let mut bytes = Vec::with_capacity(count * channels * 4);
+        let mut pcm = Vec::with_capacity(count * channels);
         for i in 0..count {
             let left = block.channels[0][i];
             let right = block.channels.last().ok_or(Invalid("missing samples"))?[i];
             if channels == 1 {
-                bytes.extend_from_slice(&((left + right) * 0.5).to_le_bytes());
+                pcm.push((left + right) * 0.5);
             } else {
                 let gain = if info.channels == 1 { std::f32::consts::FRAC_1_SQRT_2 } else { 1.0 };
-                bytes.extend_from_slice(&(left * gain).to_le_bytes());
-                bytes.extend_from_slice(&(right * gain).to_le_bytes());
+                pcm.push(left * gain);
+                pcm.push(right * gain);
             }
         }
-        out.write_all(&bytes)?;
+        meter.process_interleaved(&pcm);
+        out.write_all(&pcm.into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>())?;
     }
     Ok(SampleReport {
+        integrated_lufs: Some(meter.integrated()),
+        true_peak_dbtp: Some(meter.true_peak_dbtp()),
         codec: "f32le",
         track_count: 1,
         timescale: rate,

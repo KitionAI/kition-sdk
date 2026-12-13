@@ -173,3 +173,85 @@ fn resize_filter_selects_the_requested_luma_kernel() {
     assert!(cubic[3] < linear[3] && cubic[4] > linear[4]);
     assert!(decode(Some(Filter::Bicubic), None).is_err());
 }
+
+#[test]
+fn captions_gaps_language_and_cover_survive_faststart() {
+    use kition_media_assembly::{Captions, Cue};
+    let input = shot(raw());
+    let mut cover = Vec::new();
+    encode_still([255; 12].as_slice(), &mut cover, [2, 2], false, None).unwrap();
+    let caption = |at| Captions {
+        language: "zho".into(),
+        cues: vec![Cue { start_ms: 2, end_ms: 25, text: "第一行\n第二行".into() }, Cue { start_ms: at, end_ms: 99, text: "Another cue".into() }],
+    };
+    let config = |at| Assembly {
+        mix: Some(mix(4800)),
+        audio_language: Some("eng".into()),
+        captions: Some(caption(at)),
+        cover_png: Some(cover.clone()),
+        ..Default::default()
+    };
+    let mut out = Cursor::new(Vec::new());
+    assemble(vec![&input], &mut out, config(40)).unwrap();
+    let data = out.into_inner();
+    let file = mp4::open(&data).unwrap();
+    assert_eq!(file.metadata.cover_png, Some(cover.clone()));
+    assert_eq!(file.tracks[1].language, "eng");
+    assert_eq!(file.tracks[2].kind, mp4::TrackKind::Subtitle);
+    assert!(!file.tracks[2].enabled);
+    assert_eq!(file.tracks[2].samples.iter().map(|s| s.duration).collect::<Vec<_>>(), [2, 23, 15, 59]);
+    let video = samples(&data, SampleOptions::default(), sink()).unwrap();
+    assert_eq!(video.captions, Some(caption(40)));
+    assert!(assemble(vec![&input], Cursor::new(Vec::new()), config(24)).is_err());
+}
+
+#[test]
+fn tempo_retains_pitch_and_master_is_sample_aligned() {
+    use kition_media_assembly::{Master, master};
+    let frames = 48000;
+    let data: Vec<_> = (0..frames).flat_map(|i| (0.1 * (std::f32::consts::TAU * 440. * i as f32 / 48000.).sin()).to_le_bytes()).collect();
+    for speed in [0.8, 1.2] {
+        let mut out = Vec::new();
+        let cfg = Master { channels: 1, sample_rate: 48000, tempo: Some(speed), target_lufs: Some(-16.), peak_dbtp: Some(-2.), ..Default::default() };
+        let m = master(&*data, &mut out, cfg).unwrap();
+        assert_eq!(m.frames, (frames as f64 / speed) as usize);
+        assert!((m.integrated_lufs + 16.).abs() < 0.15);
+        assert!(m.true_peak_dbtp <= -2.);
+        let mut pcm = Vec::new();
+        let decoded = recording("out.wav", out.into(), SampleOptions { format: Format::F32le, ..Default::default() }, &mut pcm).unwrap();
+        assert_eq!(decoded.frames as usize, m.frames);
+        let x: Vec<_> = pcm.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
+        let crossings = x.windows(2).filter(|v| v[0] <= 0. && v[1] > 0.).count();
+        assert!((crossings as f64 * 48000. / m.frames as f64 - 440.).abs() < 3.);
+    }
+    let cfg = || Master { channels: 2, sample_rate: 48000, ..Default::default() };
+    assert!(master(&data[..5], sink(), cfg()).is_err());
+    assert!(master(&[255; 8][..], sink(), cfg()).is_err());
+}
+
+#[test]
+fn edited_audio_header_must_exactly_account_for_priming() {
+    let input = shot(raw());
+    let mut out = Cursor::new(Vec::new());
+    assemble(vec![&input], &mut out, Assembly { mix: Some(mix(4800)), ..Default::default() }).unwrap();
+    let mut file = out.into_inner();
+    let offset = file.windows(4).rposition(|s| s == b"mdhd").unwrap() + 20;
+    let decode = |data: &[u8]| samples(data, SampleOptions { format: Format::F32le, ..Default::default() }, sink());
+    file[offset..offset + 4].copy_from_slice(&4800u32.to_be_bytes());
+    assert_eq!(decode(&file).unwrap().frames, 4800);
+    file[offset..offset + 4].copy_from_slice(&4799u32.to_be_bytes());
+    assert!(decode(&file).is_err());
+}
+
+#[test]
+fn image_pipe_scales_and_rejects_incomplete_pictures() {
+    let mut png = Vec::new();
+    encode_still([120; 12].as_slice(), &mut png, [2, 2], false, None).unwrap();
+    let packet = [(png.len() as u32).to_be_bytes().as_slice(), png.as_slice()].concat();
+    let data = packet.repeat(3);
+    let encode = |input: &[u8]| kition_media_assembly::encode_images(input, Cursor::new(Vec::new()), raw());
+    let r = encode(&data).unwrap();
+    assert_eq!((r.frames, r.width, r.height), (3, 32, 32));
+    assert!(encode(&data[..data.len() - 1]).is_err());
+    assert!(encode(&packet.repeat(4)).is_err());
+}
