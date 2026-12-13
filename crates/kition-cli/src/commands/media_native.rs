@@ -12,6 +12,7 @@ struct Assemble {
     #[serde(default)]
     files: Vec<String>,
     audio: Option<String>,
+    audio_from: Option<String>,
     #[serde(default)]
     silent: bool,
     audio_bitrate: Option<u32>,
@@ -40,13 +41,17 @@ fn open(path: &str) -> Result<File> {
 
 fn mp4(input: &str, params: Value, dest: &mut File) -> Result<Value> {
     let options: Assemble = serde_json::from_value(params)?;
-    if options.silent == options.audio.is_some() || options.silent && options.audio_bitrate.is_some() {
-        return Err("provide a full WAV mix in audio or explicitly set silent to true".into());
+    if [options.silent, options.audio.is_some(), options.audio_from.is_some()].into_iter().filter(|v| *v).count() != 1
+        || (options.audio.is_none() && options.audio_bitrate.is_some())
+    {
+        return Err("choose audio (WAV), audioFrom (MP4) or silent=true. audioBitrate applies only to WAV".into());
     }
     let files = std::iter::once(input).chain(options.files.iter().map(String::as_str)).map(open).collect::<Result<Vec<_>>>()?;
     let mix = if let Some(path) = options.audio {
         let wav = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-        Some(Mix { wav: wav.into(), bitrate: options.audio_bitrate })
+        Some(Mix::Wav { wav: wav.into(), bitrate: options.audio_bitrate })
+    } else if let Some(path) = options.audio_from {
+        Some(Mix::Aac(Box::new(open(&path)?)))
     } else {
         None
     };

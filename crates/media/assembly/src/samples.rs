@@ -45,8 +45,14 @@ pub struct SampleReport {
     pub track_count: usize,
     pub timescale: u32,
     pub duration: f64,
+    pub start_time: f64,
     pub frames: u64,
     pub size: Option<[u32; 2]>,
+    pub pixel_aspect: Option<(u32, u32)>,
+    pub matrix: Option<u16>,
+    pub pixel_format: Option<&'static str>,
+    pub title: Option<String>,
+    pub comment: Option<String>,
     pub frame_duration: Option<u32>,
     pub channels: Option<usize>,
     pub sample_rate: Option<u32>,
@@ -69,6 +75,46 @@ fn hash(data: &impl ByteSource, t: &Track, r: &mut SampleReport) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn audio_info(movie: &mp4::Mp4File, t: &Track) -> Result<(SampleReport, kition_media_aac::Decoder)> {
+    let Some(CodecConfig::Aac(config)) = t.codec() else {
+        return Err(Invalid("expected an AAC audio track"));
+    };
+    let dec = kition_media_aac::Decoder::new(&config.asc)?;
+    let (rate, n) = (dec.sample_rate(), dec.channels());
+    if rate != t.timescale || dec.sbr() || !(1..=2).contains(&n) {
+        return Err(Invalid("expected mono or stereo AAC-LC at its native clock"));
+    }
+    let skip = t.edit_offset.unsigned_abs();
+    let mut frames = t.duration.checked_sub(skip).ok_or(Invalid("invalid AAC priming"))?;
+    if let Some(edit) = t.edits.first() {
+        let exact = (u128::from(edit.segment_duration) * u128::from(rate) + u128::from(movie.timescale / 2)) / u128::from(movie.timescale);
+        frames = frames.min(u64::try_from(exact).map_err(|_| Invalid("AAC duration overflow"))?);
+    }
+    let result = SampleReport {
+        codec: "aac",
+        // An edit removes the negative-time part of the first access units.
+        start_time: t.presentation_pts(0).ok_or(Invalid("missing AAC timestamp"))?.max(0) as f64 / rate as f64,
+        track_count: movie.tracks.len(),
+        timescale: rate,
+        channels: Some(n),
+        sample_rate: Some(rate),
+        duration: frames as f64 / rate as f64,
+        frames,
+        ..Default::default()
+    };
+    let mut dts = 0i64;
+    for s in &t.samples {
+        if s.dts != dts || s.pts != dts || s.description_index != 1 || !(1..=1024).contains(&s.duration) {
+            return Err(Invalid("discontinuous AAC samples"));
+        }
+        dts += i64::from(s.duration);
+    }
+    if dts as u64 != t.duration {
+        return Err(Invalid("AAC track duration does not match the sample table"));
+    }
+    Ok((result, dec))
+}
+
 fn soundtrack(data: &impl ByteSource, opts: &SampleOptions, mut dest: impl Write) -> Result<SampleReport> {
     if !matches!(opts.format, Format::F32le | Format::Packets)
         || opts.crop.is_some()
@@ -80,42 +126,17 @@ fn soundtrack(data: &impl ByteSource, opts: &SampleOptions, mut dest: impl Write
     }
     let movie = mp4::open(data)?;
     let t = track(&movie, TrackKind::Audio)?;
-    let Some(CodecConfig::Aac(config)) = t.codec() else {
-        return Err(Invalid("expected an AAC audio track"));
-    };
-    let mut dec = kition_media_aac::Decoder::new(&config.asc)?;
+    let (mut result, mut dec) = audio_info(&movie, t)?;
     let (rate, n) = (dec.sample_rate(), dec.channels());
-    if rate != t.timescale || dec.sbr() || !(1..=2).contains(&n) {
-        return Err(Invalid("expected mono or stereo AAC-LC at its native clock"));
-    }
     let mut skip = t.edit_offset.unsigned_abs();
-    let mut frames = t.duration.checked_sub(skip).ok_or(Invalid("invalid AAC priming"))?;
-    if let Some(edit) = t.edits.first() {
-        let exact = (u128::from(edit.segment_duration) * u128::from(rate) + u128::from(movie.timescale / 2)) / u128::from(movie.timescale);
-        frames = frames.min(u64::try_from(exact).map_err(|_| Invalid("AAC duration overflow"))?);
-    }
-    let mut result = SampleReport {
-        codec: "aac",
-        track_count: movie.tracks.len(),
-        timescale: rate,
-        channels: Some(n),
-        sample_rate: Some(rate),
-        duration: frames as f64 / rate as f64,
-        frames,
-        ..Default::default()
-    };
+    let frames = result.frames;
     if opts.hashes {
         hash(data, t, &mut result)?;
     }
     if opts.format == Format::F32le {
         let mut meter = LoudnessMeter::new(rate.into(), n);
         let mut remaining = frames;
-        let mut dts = 0i64;
         for s in &t.samples {
-            if s.dts != dts || s.pts != dts || s.description_index != 1 || !(1..=1024).contains(&s.duration) {
-                return Err(Invalid("discontinuous AAC samples"));
-            }
-            dts += i64::from(s.duration);
             let block = dec.decode(&packet(data, s)?)?;
             if block.len() != n || block.iter().any(|ch| ch.len() < s.duration as usize) {
                 return Err(Invalid("short AAC access unit"));
@@ -199,12 +220,33 @@ pub fn samples(data: impl ByteSource, opts: SampleOptions, mut dest: impl Write)
     let t = &shot.video;
     let v = t.video().ok_or(Invalid("missing video dimensions"))?;
     let frames = t.samples.len() as u64;
+    let Some(CodecConfig::Avc(avc)) = t.codec() else {
+        return Err(Invalid("missing AVC configuration"));
+    };
+    let sps = avc
+        .sps
+        .first()
+        .and_then(|s| s.get(1..))
+        .and_then(|bytes| kition_media_h264::params::Sps::parse(&kition_media_bitstream::unescape_rbsp(bytes)).ok());
+    let vui = sps.as_ref().and_then(|s| s.vui.as_ref());
+    let pixel_aspect = v.pixel_aspect.or_else(|| vui.map(|v| (u32::from(v.sar.0), u32::from(v.sar.1))).filter(|&(w, h)| w > 0 && h > 0));
+    let matrix = match v.color {
+        Some(mp4::ColorInfo::Nclx { matrix, .. } | mp4::ColorInfo::Nclc { matrix, .. }) => Some(matrix),
+        _ => vui.map(|v| u16::from(v.matrix_coefficients)),
+    };
+    let pixel_format = sps.filter(|s| s.chroma_format_idc == 1 && s.bit_depth_luma == 8 && s.bit_depth_chroma == 8).map(|_| "yuv420p");
     let mut result = SampleReport {
         codec: "h264",
+        start_time: t.presentation_pts(0).ok_or(Invalid("missing picture timestamp"))? as f64 / t.timescale as f64,
         track_count: shot.track_count,
         timescale: t.timescale,
         frames,
         size: Some([v.width.into(), v.height.into()]),
+        pixel_aspect,
+        matrix,
+        pixel_format,
+        title: shot.metadata.title().map(String::from),
+        comment: shot.metadata.get("©cmt").map(String::from),
         frame_duration: Some(shot.clock.step),
         duration: shot.clock.duration(frames)? as f64 / t.timescale as f64,
         ..Default::default()

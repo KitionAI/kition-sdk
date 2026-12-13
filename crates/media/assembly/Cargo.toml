@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+kition-media-bitstream = { path = "../bitstream" }
 kition-media-codecs = { path = "../codecs" }
 kition-media-isobmff = { path = "../isobmff" }
 kition-media-source = { path = "../source" }

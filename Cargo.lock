@@ -1340,6 +1340,7 @@ dependencies = [
  "image",
  "kition-media-aac",
  "kition-media-audio-dsp",
+ "kition-media-bitstream",
  "kition-media-codecs",
  "kition-media-h264",
  "kition-media-h264enc",

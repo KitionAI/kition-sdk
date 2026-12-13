@@ -3,21 +3,36 @@ use kition_media_aac::{Encoder, EncoderConfig};
 use kition_media_source::{MediaSource, wav::WavSource};
 
 pub(super) struct Soundtrack {
+    pub rate: u32,
+    pub total: u64,
+    mode: Mode,
+}
+
+enum Mode {
+    Encode(Box<Encoding>),
+    Copy { data: Box<dyn ByteSource + Send + Sync>, track: usize, samples: std::vec::IntoIter<mp4::Sample>, skip: u64 },
+}
+
+struct Encoding {
     wav: WavSource,
     encoder: Encoder,
     track: usize,
-    pub rate: u32,
-    pub total: u64,
+    rate: u32,
+    total: u64,
     read: u64,
     remaining: u64,
 }
 
 impl Soundtrack {
     pub fn new<W: Write + Seek>(mux: &mut Mp4Writer<W>, clock: Clock, frames: u64, mix: Mix) -> Result<Self> {
-        if !kition_media_source::wav::sniff(&mix.wav) {
+        let (wav, bitrate) = match mix {
+            Mix::Aac(data) => return Self::copy(mux, clock, frames, data),
+            Mix::Wav { wav, bitrate } => (wav, bitrate),
+        };
+        if !kition_media_source::wav::sniff(&wav) {
             return Err(Invalid("expected a WAV mix"));
         }
-        let wav = WavSource::parse("soundtrack", mix.wav)?;
+        let wav = WavSource::parse("soundtrack", wav)?;
         let info = &wav.info().audio_streams[0];
         let (rate, channels) = (info.sample_rate, info.channels);
         if !(1..=2).contains(&channels) || !matches!(rate, 32000 | 44100 | 48000) {
@@ -27,13 +42,58 @@ impl Soundtrack {
         if total == 0 || wav.info().duration.to_units_floor(i64::from(rate)) as u64 != total {
             return Err(Invalid("WAV length does not match the picture duration to the nearest sample"));
         }
-        let encoder = Encoder::new(EncoderConfig::cbr(rate, channels as usize, mix.bitrate.unwrap_or(128_000 * channels)))?;
+        let encoder = Encoder::new(EncoderConfig::cbr(rate, channels as usize, bitrate.unwrap_or(128_000 * channels)))?;
         let mut config = TrackConfig::new(SampleEntry::aac(encoder.audio_specific_config(), channels, rate), rate);
         let priming = encoder.priming_samples();
         config.edits.push(Edit { segment_duration: clock.duration(frames)?, media_time: priming.into(), media_rate: 65536 });
         let track = mux.add_track(config)?;
-        Ok(Self { wav, encoder, track, rate, total, read: 0, remaining: total + u64::from(priming) })
+        let enc = Encoding { wav, encoder, track, rate, total, read: 0, remaining: total + u64::from(priming) };
+        Ok(Self { rate, total, mode: Mode::Encode(Box::new(enc)) })
     }
+
+    fn copy<W: Write + Seek>(mux: &mut Mp4Writer<W>, clock: Clock, frames: u64, data: Box<dyn ByteSource + Send + Sync>) -> Result<Self> {
+        let movie = mp4::open(&data)?;
+        let src = track(&movie, TrackKind::Audio)?;
+        let report = samples::audio_info(&movie, src)?.0;
+        let rate = report.timescale;
+        let total = clock.audio_frames(frames, rate)?;
+        let skip = src.edit_offset.unsigned_abs();
+        if total == 0 || total != report.frames || src.duration != skip + total {
+            return Err(Invalid("expected a complete AAC track matching the picture duration"));
+        }
+        let mut config = TrackConfig::new(src.entries[0].clone(), rate);
+        config.edits.push(Edit { segment_duration: clock.duration(frames)?, media_time: skip as i64, media_rate: 65536 });
+        let track = mux.add_track(config)?;
+        let samples = movie.tracks.into_iter().find(|t| t.kind == TrackKind::Audio).ok_or(Invalid("missing audio"))?.samples.into_iter();
+        Ok(Self { rate, total, mode: Mode::Copy { data, track, samples, skip } })
+    }
+
+    pub fn write_until<W: Write + Seek>(&mut self, mux: &mut Mp4Writer<W>, end: u64) -> Result<()> {
+        match &mut self.mode {
+            Mode::Encode(encoder) => encoder.write_until(mux, end),
+            Mode::Copy { data, track, samples, skip } => {
+                while samples.as_slice().first().is_some_and(|s| (s.dts as u64) < *skip + end) {
+                    let s = samples.next().ok_or(Invalid("missing AAC sample"))?;
+                    mux.write_sample(
+                        *track,
+                        WriteSample { data: &packet(data, &s)?, duration: s.duration, composition_offset: 0, is_sync: s.is_sync },
+                    )?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    pub fn finish<W: Write + Seek>(self, mux: &mut Mp4Writer<W>) -> Result<()> {
+        match self.mode {
+            Mode::Encode(enc) => enc.finish(mux),
+            Mode::Copy { samples, .. } if samples.len() != 0 => Err(Invalid("incomplete AAC copy")),
+            Mode::Copy { .. } => Ok(()),
+        }
+    }
+}
+
+impl Encoding {
     fn write<W: Write + Seek>(&mut self, mux: &mut Mp4Writer<W>, units: Vec<Vec<u8>>) -> Result<()> {
         for data in units {
             let duration = self.remaining.min(1024) as u32;

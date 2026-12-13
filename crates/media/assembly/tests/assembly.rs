@@ -18,7 +18,7 @@ fn shot(spec: RawFrames) -> Vec<u8> {
 
 fn mix(n: usize) -> Mix {
     let pcm: Vec<f32> = (0..n).map(|i| 0.4 * (i as f32 * 0.13).sin()).collect();
-    Mix { wav: write_wav16(&pcm, 1, 48000).into(), bitrate: None }
+    Mix::Wav { wav: write_wav16(&pcm, 1, 48000).into(), bitrate: None }
 }
 
 #[test]
@@ -128,4 +128,28 @@ fn still_alpha_and_recording_resampling() {
     assert_eq!(report.frames, 480);
     assert_eq!(pcm.len(), 480 * 8);
     assert!(pcm.as_chunks::<4>().0.iter().all(|&b| (f32::from_le_bytes(b) - 0.35355).abs() < 0.0001));
+}
+
+#[test]
+fn keep_aac_payloads_and_priming_across_picture_versions() {
+    let source = shot(raw());
+    let mut first = Cursor::new(Vec::new());
+    assemble(vec![&source], &mut first, Assembly { mix: Some(mix(4800)), ..Default::default() }).unwrap();
+    let first = first.into_inner();
+    let audio = || Some(Mix::Aac(Box::new(first.clone())));
+    let mut second = Cursor::new(Vec::new());
+    let opts = Assembly { mix: audio(), size: Some([16, 16]), metadata: vec![("©cmt".into(), "credits".into())], ..Default::default() };
+    assemble(vec![&source], &mut second, opts).unwrap();
+    let second = second.into_inner();
+    let picture = samples(&second, SampleOptions::default(), sink()).unwrap();
+    assert_eq!(picture.comment.as_deref(), Some("credits"));
+    assert_eq!(picture.matrix, Some(1));
+    assert_eq!(picture.pixel_format, Some("yuv420p"));
+    let audible = |data: &Vec<u8>| {
+        let mut pcm = Vec::new();
+        let r = samples(data, SampleOptions { format: Format::F32le, hashes: true, ..Default::default() }, &mut pcm).unwrap();
+        (r.packets.into_iter().map(|p| (p.pts, p.sha256)).collect::<Vec<_>>(), pcm)
+    };
+    assert_eq!(audible(&first), audible(&second));
+    assert!(assemble(vec![&source, &source], Cursor::new(Vec::new()), Assembly { mix: audio(), ..Default::default() }).is_err());
 }

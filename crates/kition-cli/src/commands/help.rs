@@ -251,7 +251,8 @@ Built into the CLI: assemble, encode-frames, samples
   kition media encode-frames - --params '{\"size\":[640,360],\"pixelFormat\":\"rgba\",\"fps\":30,\"frames\":90}' --output shot.mp4
   kition media samples cut.mp4 --params '{\"format\":\"png\",\"startFrame\":12,\"count\":1}' --output still.png
 
-Assemble complete H.264 shots at one frame rate with a full WAV mix or silent=true.
+Assemble complete H.264 shots at one frame rate. Set audio to a WAV file,
+audioFrom to an MP4 with a matching AAC track, or silent to true.
 Use size to encode a preview. Output files must be new. samples --output - streams
 binary data to stdout and prints the JSON report on stderr.
 

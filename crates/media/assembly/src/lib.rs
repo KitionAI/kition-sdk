@@ -1,4 +1,4 @@
-//! Assemble complete, constant-rate AVC shots with one sample-aligned WAV mix.
+//! Assemble complete, constant-rate AVC shots with a sample-aligned WAV or AAC mix.
 //! Elementary video bytes are copied unless the caller requests a different size.
 //! All paths are supplied by the host. No child processes are started.
 
@@ -58,6 +58,7 @@ struct Shot<S> {
     data: S,
     video: Track,
     track_count: usize,
+    metadata: mp4::Metadata,
     clock: Clock,
 }
 
@@ -119,14 +120,18 @@ impl<S: ByteSource> Shot<S> {
         }
         let track_count = movie.tracks.len();
         let video = movie.tracks.into_iter().find(|t| t.kind == TrackKind::Video).ok_or(Invalid("missing video"))?;
-        Ok(Self { data, video, clock, track_count })
+        Ok(Self { data, video, clock, track_count, metadata: movie.metadata })
     }
 }
 
 /// Optional replacement mix. Original shot audio is intentionally discarded.
-pub struct Mix {
-    pub wav: std::sync::Arc<[u8]>,
-    pub bitrate: Option<u32>,
+pub enum Mix {
+    Wav {
+        wav: std::sync::Arc<[u8]>,
+        bitrate: Option<u32>,
+    },
+    /// Copy one complete AAC-LC track from an MP4, including its priming.
+    Aac(Box<dyn ByteSource + Send + Sync>),
 }
 
 #[derive(Default)]

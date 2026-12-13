@@ -206,7 +206,7 @@ operations use the installed Motion kit. See `kition media --help` for the full 
 
 ```sh
 kition media assemble first.mp4 --params '{"files":["last.mp4"],"audio":"mix.wav","audioBitrate":256000}' --output cut.mp4
-kition media assemble cut.mp4 --params '{"audio":"mix.wav","size":[1280,720],"quality":18}' --output preview.mp4
+kition media assemble cut.mp4 --params '{"audioFrom":"cut.mp4","size":[1280,720],"quality":18}' --output preview.mp4
 kition media encode-frames frames.rgba --params '{"size":[1920,1080],"frames":90,"fps":30,"pixelFormat":"rgba"}' --output render.mp4
 kition media samples cut.mp4 --params '{"hashes":true}'
 kition media samples cut.mp4 --params '{"format":"png","startFrame":24,"count":1}' --output cover.png
@@ -218,7 +218,9 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   constant-rate H.264 shots with matching codec configuration and display properties.
   It copies video packets, converts track clocks and replaces all source audio. Supply
   a mono or stereo WAV at 32, 44.1 or 48 kHz matching the total length to the nearest
-  sample, or explicitly set `silent` to true. Optional `title` and `comment` set MP4
+  sample. To copy a complete matching AAC-LC track from an MP4, set `audioFrom`
+  to its path in place of `audio`. The CLI preserves the encoded packets and
+  priming. For video only, set `silent` to true. Optional `title` and `comment` set MP4
   metadata. Setting `size` re-encodes a limited-range BT.709 preview. The two dimensions
   must be even. Lower `quality` values in the range 0–51 request higher quality.
 - `encode-frames` reads exactly `frames` tightly packed `rgb24` or `rgba` pictures from a
