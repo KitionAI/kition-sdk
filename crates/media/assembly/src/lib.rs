@@ -5,7 +5,7 @@
 mod audio;
 mod frames;
 mod samples;
-pub use samples::{Format, SampleOptions, SampleReport, recording, samples, texture};
+pub use samples::{Filter, Format, SampleOptions, SampleReport, recording, samples, texture};
 
 pub use frames::{RawFrames, encode_frames, encode_still};
 use kition_media_isobmff::{

@@ -230,7 +230,9 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
 - `samples` reports MP4 timing. Add `audio: true` for AAC or `hashes: true` for
   SHA-256 hashes and presentation ticks in decode order. For decoded frames choose
   `gray8`, `rgb24`, `rgba` or single-frame `png`. Use zero-based `startFrame`, `count`,
-  `crop` as [x, y, width, height] and `size` as [width, height]. Output follows
+  `crop` as [x, y, width, height] and `size` as [width, height]. For resized frames, choose a
+  `filter` of `bilinear`, `bicubic` (Catmull–Rom) or `lanczos3`. The defaults are
+  bilinear for gray and Lanczos3 for color. Output follows
   presentation order. `f32le` emits interleaved AAC-LC audio after priming and
   reports integrated loudness and true peak. For standalone WAV, MP3, FLAC or AIFF
   recordings, `f32le` accepts an output `sampleRate`, one or two `channels` and an

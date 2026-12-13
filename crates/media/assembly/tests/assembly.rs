@@ -153,3 +153,23 @@ fn keep_aac_payloads_and_priming_across_picture_versions() {
     assert_eq!(audible(&first), audible(&second));
     assert!(assemble(vec![&source, &source], Cursor::new(Vec::new()), Assembly { mix: audio(), ..Default::default() }).is_err());
 }
+
+#[test]
+fn resize_filter_selects_the_requested_luma_kernel() {
+    use kition_media_assembly::Filter;
+    let pixels: Vec<u8> = (0..32 * 32).flat_map(|i| [if (i % 32) < 16 { 48 } else { 192 }; 3]).collect();
+    let mut out = Cursor::new(Vec::new());
+    encode_frames(pixels.as_slice(), &mut out, RawFrames { count: 1, ..raw() }).unwrap();
+    let video = out.into_inner();
+    let decode = |filter, size| {
+        let opts = SampleOptions { format: Format::Gray8, filter, size, ..Default::default() };
+        let mut data = vec![];
+        samples(&video, opts, &mut data).map(|_| data)
+    };
+    let size = Some([8, 8]);
+    let linear = decode(Some(Filter::Bilinear), size).unwrap();
+    assert_eq!(linear, decode(None, size).unwrap());
+    let cubic = decode(Some(Filter::Bicubic), size).unwrap();
+    assert!(cubic[3] < linear[3] && cubic[4] > linear[4]);
+    assert!(decode(Some(Filter::Bicubic), None).is_err());
+}

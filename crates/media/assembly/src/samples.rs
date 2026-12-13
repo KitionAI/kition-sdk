@@ -17,10 +17,30 @@ pub enum Format {
     F32le,
 }
 
+/// Reconstruction kernel for a resized video frame.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Filter {
+    Bilinear,
+    Bicubic,
+    Lanczos3,
+}
+
+impl From<Filter> for FilterType {
+    fn from(value: Filter) -> Self {
+        match value {
+            Filter::Bilinear => Self::Triangle,
+            Filter::Bicubic => Self::CatmullRom,
+            Filter::Lanczos3 => Self::Lanczos3,
+        }
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SampleOptions {
     pub format: Format,
+    pub filter: Option<Filter>,
     /// Select the AAC track for a packet-only report. PCM implies audio.
     pub audio: bool,
     pub sample_rate: Option<u32>,
@@ -118,6 +138,7 @@ pub(super) fn audio_info(movie: &mp4::Mp4File, t: &Track) -> Result<(SampleRepor
 fn soundtrack(data: &impl ByteSource, opts: &SampleOptions, mut dest: impl Write) -> Result<SampleReport> {
     if !matches!(opts.format, Format::F32le | Format::Packets)
         || opts.crop.is_some()
+        || opts.filter.is_some()
         || opts.size.is_some()
         || opts.start_frame != 0
         || opts.count.is_some()
@@ -178,7 +199,7 @@ fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Wri
     };
     if opts.format == Format::Gray8 {
         let gray = GrayImage::from_fn(w, h, |i, j| image::Luma([y_at(i, j).round() as u8]));
-        let gray = image::imageops::resize(&gray, tw, th, FilterType::Triangle);
+        let gray = image::imageops::resize(&gray, tw, th, opts.filter.unwrap_or(Filter::Bilinear).into());
         out.write_all(gray.as_raw())?;
     } else {
         let (kr, kb) = match p.color.matrix {
@@ -195,7 +216,7 @@ fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Wri
             let g = (l - kr * r - kb * b) / (1. - kr - kb);
             image::Rgb([r.round() as u8, g.round() as u8, b.round() as u8])
         });
-        let rgb = if (tw, th) == (w, h) { rgb } else { image::imageops::resize(&rgb, tw, th, FilterType::Lanczos3) };
+        let rgb = if (tw, th) == (w, h) { rgb } else { image::imageops::resize(&rgb, tw, th, opts.filter.unwrap_or(Filter::Lanczos3).into()) };
         if opts.format == Format::Png {
             image::codecs::png::PngEncoder::new(out).write_image(rgb.as_raw(), tw, th, image::ExtendedColorType::Rgb8)?;
         } else if opts.format == Format::Rgba {
@@ -210,6 +231,9 @@ fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Wri
 /// Report on one track. Timestamps are in presentation ticks, hashes follow decode order.
 /// Optional raw output is tightly packed and follows presentation order.
 pub fn samples(data: impl ByteSource, opts: SampleOptions, mut dest: impl Write) -> Result<SampleReport> {
+    if opts.filter.is_some() && opts.size.is_none() {
+        return Err(Invalid("a resize filter requires a target size"));
+    }
     if opts.sample_rate.is_some() || opts.channels.is_some() {
         return Err(Invalid("sampleRate and channels are for stand-alone recordings"));
     }
@@ -271,7 +295,7 @@ pub fn samples(data: impl ByteSource, opts: SampleOptions, mut dest: impl Write)
 /// Decode a stand-alone sound for the mixer. The optional count caps the
 /// recording at that many output frames, without padding shorter sources.
 pub fn recording(name: &str, bytes: std::sync::Arc<[u8]>, opts: SampleOptions, mut out: impl Write) -> Result<SampleReport> {
-    if opts.format != Format::F32le || opts.hashes || opts.start_frame != 0 || opts.crop.is_some() || opts.size.is_some() {
+    if opts.filter.is_some() || opts.format != Format::F32le || opts.hashes || opts.start_frame != 0 || opts.crop.is_some() || opts.size.is_some() {
         return Err(Invalid("recordings require f32le, with optional sampleRate, channels and count"));
     }
     let source = kition_media_codecs::open_bytes(name, bytes)?;
@@ -326,6 +350,7 @@ pub fn texture(bytes: &[u8], opts: SampleOptions, mut out: impl Write) -> Result
         || opts.start_frame != 0
         || opts.count.is_some()
         || opts.crop.is_some()
+        || opts.filter.is_some()
         || opts.size.is_some()
         || opts.sample_rate.is_some()
         || opts.channels.is_some()
