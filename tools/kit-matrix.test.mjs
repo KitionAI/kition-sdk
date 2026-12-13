@@ -64,8 +64,8 @@ requirements:
   return root
 }
 
-const note = { 'kit.json': { id: 'kit.note', khp: '1.0', name: 'Note', formats: [{ id: 'md', extensions: ['md'], mime: 'text/markdown' }] } }
-const slide = { 'kit.json': { id: 'kit.slide', khp: '1.0' } }
+const note = { 'kit.json': { id: 'kit.note', khp: '202612', name: 'Note', formats: [{ id: 'md', extensions: ['md'], mime: 'text/markdown' }] } }
+const slide = { 'kit.json': { id: 'kit.slide', khp: '202612' } }
 const waiver = (requirement, { expires = '2026-12-01', approved = true, kind = 'interim', checkId } = {}) => `  - requirement: "${requirement}"
     kind: ${kind}
     reason: deferred on purpose for the test
@@ -109,7 +109,7 @@ requirements:
 `
     const sqlite = 'SQLite format 3\u0000' + 'x'.repeat(84)
     const kit = (name, suffix, sample) => ({
-      'kit.json': { id: `kit.${name}`, khp: '1.0', formats: [{ id: name, extensions: [`k${name}`], mime: `application/vnd.kition.${name}+${suffix}` }] },
+      'kit.json': { id: `kit.${name}`, khp: '202612', formats: [{ id: name, extensions: [`k${name}`], mime: `application/vnd.kition.${name}+${suffix}` }] },
       [`conformance/basic.k${name}`]: sample,
     })
     const matrix = matrixOf(workspace({ 'kition-table': kit('table', 'sqlite3', sqlite), 'kition-board': kit('board', 'zip', sqlite), 'kition-film': kit('film', 'sqlite3', '{"a":1}') }, { requirements: n7 }))
@@ -153,19 +153,19 @@ requirements:
     const root = workspace({
       'kition-note': note,
       'kition-slide': slide,
-      'khp': { 'spec/index.md': '# KHP\n\n| | |\n| --- | --- |\n| Version | KHP 1.2, edition 2027.01, draft: the version a kit names in its manifest\'s `khp` (K2) |\n' },
+      'khp': { 'spec/index.md': '# KHP\n\n| | |\n| --- | --- |\n| Version | KHP 202701, draft: the version a kit names in its manifest\'s `khp` (K2) |\n' },
     })
     const matrix = matrixOf(root)
-    expect(matrix.khpVersion).toBe('1.2')
-    expect(cell(matrix, 'K2', 'note')).toEqual({ state: 'fail', value: '1.0' })
-    expect(matrixOf(workspace({ 'kition-note': note, 'kition-slide': slide })).khpVersion).toBe('1.0')
-    // The current specification is KHP 1.0, so a kit that names 1.0 passes.
+    expect(matrix.khpVersion).toBe('202701')
+    expect(cell(matrix, 'K2', 'note')).toEqual({ state: 'fail', value: '202612' })
+    expect(matrixOf(workspace({ 'kition-note': note, 'kition-slide': slide })).khpVersion).toBe('202612')
+    // The current specification is KHP 202612, so a kit that names 202612 passes.
     const current = matrixOf(workspace({
       'kition-note': note,
       'kition-slide': slide,
-      'khp': { 'spec/index.md': '# KHP\n\n| | |\n| --- | --- |\n| Version | KHP 1.0, edition 2026.11, draft: the version a kit names in its manifest\'s `khp` (K2) |\n' },
+      'khp': { 'spec/index.md': '# KHP\n\n| | |\n| --- | --- |\n| Version | KHP 202612, draft: the version a kit names in its manifest\'s `khp` (K2) |\n' },
     }))
-    expect(current.khpVersion).toBe('1.0')
+    expect(current.khpVersion).toBe('202612')
     expect(cell(current, 'K2', 'note')).toEqual({ state: 'pass' })
   })
 
@@ -178,7 +178,7 @@ requirements:
   })
 
   it('does not read a kit-waivers.yaml left at the old location, and says where it goes', () => {
-    const wrongId = { 'kit.json': { id: 'kit.slides', khp: '1.0' } }
+    const wrongId = { 'kit.json': { id: 'kit.slides', khp: '202612' } }
     const old = matrixOf(workspace({ 'kition-note': note, 'kition-slide': { ...wrongId, 'kit-waivers.yaml': waiverFile('slide', waiver('N2')) } }))
     expect(old.warnings).toContain('kition-slide/kit-waivers.yaml: not read; move it to cases/waivers.yaml')
     expect(old.reads).not.toContain('kition-slide/kit-waivers.yaml')
@@ -210,7 +210,7 @@ requirements:
         'kition-note': { ...note, ...legal, 'docs/attribution.md': '# Attribution\n', 'docs/gaps.md': '# Gaps\n', 'docs/parity/target-app-parity.md': '# Parity\n', 'docs/roadmap.md': '# Roadmap\n' },
         // The old locations: a root ATTRIBUTION.md or ATTRIBUTION.toml, docs/target-app-parity.md, a root GAPS.md or ROADMAP.md.
         'kition-table': {
-          'kit.json': { id: 'kit.table', khp: '1.0' },
+          'kit.json': { id: 'kit.table', khp: '202612' },
           ...legal,
           'ATTRIBUTION.md': '# Attribution\n',
           'ATTRIBUTION.toml': '[[upstream]]\n',
@@ -245,7 +245,7 @@ requirements:
       {
         'kition-note': { ...note, 'docs/quality.md': block, '.github/CODEOWNERS': '**/expected/ @owners\n' },
         // An AGENTS.md with the old quality block counts for nothing.
-        'kition-table': { 'kit.json': { id: 'kit.table', khp: '1.0' }, 'docs/quality.md': '# Quality\n', 'AGENTS.md': block },
+        'kition-table': { 'kit.json': { id: 'kit.table', khp: '202612' }, 'docs/quality.md': '# Quality\n', 'AGENTS.md': block },
       },
       { requirements: rows },
     )
@@ -311,7 +311,7 @@ requirements:
           'bindings/headless/tests/agent_ready.rs': 'kition_headless::agent_ready::check(MANIFEST, repo(), kit)',
         },
         'kition-table': {
-          'kit.json': { id: 'kit.table', khp: '1.0', level: 'agent-ready' },
+          'kit.json': { id: 'kit.table', khp: '202612', level: 'agent-ready' },
           'agent/checks.json': [{ code: 'table.x', fixture: 'check-x.ktable' }],
         },
         'kition-slide': slide,
@@ -367,7 +367,7 @@ requirements:
     const root = workspace(
       {
         'kition-note': { ...note, 'bindings/wasm/src/lib.rs': 'kition_kit::testing::check_commands(&doc.commands(), NO_OUTPUT)' },
-        'kition-table': { 'kit.json': { id: 'kit.table', khp: '1.0', level: 'basic' } },
+        'kition-table': { 'kit.json': { id: 'kit.table', khp: '202612', level: 'basic' } },
       },
       { requirements },
     )
@@ -419,7 +419,7 @@ requirements:
   })
 
   it('checks the kits --kits names instead of the table\'s', () => {
-    const root = workspace({ 'kition-note': note, 'kition-design': { 'kit.json': { id: 'kit.design', khp: '1.0' } } })
+    const root = workspace({ 'kition-note': note, 'kition-design': { 'kit.json': { id: 'kit.design', khp: '202612' } } })
     const matrix = buildMatrix({ requirementsFile: path.join(root, 'plan/kit-requirements.yaml'), reposDir: root, kits: ['note', 'design'] })
     expect(matrix.kits).toEqual(['note', 'design'])
     expect(cell(matrix, 'N2', 'design')).toEqual({ state: 'pass' })
@@ -455,10 +455,17 @@ describe('the command line', () => {
 })
 
 describe('release checks across kits', () => {
+  it('rejects invalid KHP specification months', () => {
+    for (const version of ['1.0', '202600', '202613', '2026123']) {
+      const root = workspace({ khp: { 'spec/index.md': `| Version | KHP ${version}, draft |` } })
+      expect(() => matrixOf(root)).toThrow('Invalid KHP version')
+    }
+  })
+
   it('reads a six-digit KHP month from the specification and reports mismatches', () => {
     const matrix = matrixOf(workspace({
-      'kition-note': note,
-      'kition-slide': { 'kit.json': { id: 'kit.slide', khp: '202612' } },
+      'kition-note': { 'kit.json': { ...note['kit.json'], khp: '1.0' } },
+      'kition-slide': slide,
       khp: { 'spec/index.md': '| Version | KHP 202612, draft |\n' },
     }, { requirements: `version: 0.4
 kits: [note, slide]

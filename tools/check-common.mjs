@@ -53,7 +53,7 @@ export const COMMON_COMMANDS = {
 
 /** Functions whose commands come together: a kit that has one of them has all (section 3, "Who"). */
 export const COMMAND_GROUPS = [
-  { rule: 'CM-C2', when: 'comment.add', ids: ['comment.add', 'comment.reply', 'comment.edit', 'comment.resolve', 'comment.delete', 'comment.move', 'comment.list', 'comment.goto', 'comment.next', 'comment.previous', 'view.comments'] },
+  { rule: 'CM-C2', when: 'comment.add', ids: ['comment.add', 'comment.reply', 'comment.edit', 'comment.resolve', 'comment.delete', 'comment.move', 'comment.list', 'comment.goto', 'comment.next', 'comment.previous'] },
   { rule: 'CM-S2', when: /^view\.zoom/, ids: ['view.zoomIn', 'view.zoomOut', 'view.zoomToFit', 'view.zoomToActual', 'view.zoom'] },
   // Replace is there when the kit has `edit.replace`; a kit that only finds conforms (CM-S7).
   { rule: 'CM-S7', when: /^edit\.(find|replace)$/, ids: ['edit.find'] },

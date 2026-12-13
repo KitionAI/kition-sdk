@@ -1,6 +1,6 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
-  "khp": "1.0",
+  "khp": "202612",
   "common": "1.0",
   "commonOwn": [
     { "command": "renderQueue.add", "reason": "Adds a persistent job with its own render settings, output modules and destination to the project queue." },

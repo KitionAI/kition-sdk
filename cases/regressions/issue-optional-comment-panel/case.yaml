@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-optional-comment-panel
+feature: sdk.common.checker
+intent: >-
+  The frame can own the comments panel. The engine still needs all three comment navigation commands.
+layer: gate
+source: { kind: synthetic, from: tools/check-common.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/check-common.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

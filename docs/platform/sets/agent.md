@@ -1,6 +1,6 @@
 # `KitAgent 1.4`: AI on real files
 
-> **Kition kit platform, not KHP.** This is the text of `KitAgent 1.4`. KHP 1.0
+> **Kition kit platform, not KHP.** This is the text of `KitAgent 1.4`. KHP 202612
 > holds the protocol: the tools, results, rules, the MCP binding, and
 > the tiers basic, Agent-ready, and Agent-ready complete, with no reference
 > to the Kit Data Model, the Kit UI protocol, the Kit Process Protocol, the
@@ -10,7 +10,7 @@
 > and DeepSeek Harness (8.5, 8.6, D1 to D4), `kition-kits-mcp` (8.1), drafts
 > on the data model (A13 to A15, A17), the agent in presence (A20), the
 > transports of diagnostics (A23), and the Kit Process Protocol form of the
-> Agent-ready rules (A34, A35). Where the two texts differ, KHP 1.0 is the
+> Agent-ready rules (A34, A35). Where the two texts differ, KHP 202612 is the
 > protocol and this page is Kition's implementation.
 
 For integrators who let an AI agent work on files through Kition's kits, in

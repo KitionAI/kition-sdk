@@ -28,7 +28,7 @@ import { KIT_NAMES, NATIVE_SUFFIXES } from './kit-naming.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** The KHP version a manifest declares (KHP K2) when no KHP specification checkout says otherwise. */
-const DEFAULT_KHP_VERSION = '1.0'
+const DEFAULT_KHP_VERSION = '202612'
 
 /** The kits that always have a native format, before their manifests are read (appliesTo native-format). */
 const NATIVE_FORMAT_KITS = ['table', 'board', 'film', 'slide', 'vector', 'layout', 'motion']
@@ -563,7 +563,7 @@ function specKhpVersion(reposDir, reads) {
   if (!fs.existsSync(index)) return DEFAULT_KHP_VERSION
   reads.push(path.resolve(index))
   const version = /^\|\s*Version\s*\|\s*KHP\s+([^,|\s]+)/m.exec(fs.readFileSync(index, 'utf8'))?.[1]
-  if (!version || !/^(?:\d{4}(?:0[1-9]|1[0-2])|\d+\.\d+)$/.test(version)) throw new Error(`Invalid KHP version in ${index}`)
+  if (!version || !/^\d{4}(?:0[1-9]|1[0-2])$/.test(version)) throw new Error(`Invalid KHP version in ${index}`)
   return version
 }
 

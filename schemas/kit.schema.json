@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
-  "title": "Kition kit manifest (kit.json): KHP 1.0's manifest plus the Kition kit platform's fields",
+  "title": "Kition kit manifest (kit.json): KHP 202612's manifest plus the Kition kit platform's fields",
   "description": "KHP's fields (khp, id, name, version, formats, creates, exports, agent, level) follow KHP spec/manifest.md, rules K1, K2, K4, K5, K16, K17, K19, K21; the other fields are the Kition kit platform's (docs/platform/kits/manifest.md, rules K3, K6 to K15, K18). tools/check-manifest.mjs checks both and names the rules as KHP or platform rules.",
   "type": "object",
   "additionalProperties": false,
@@ -20,8 +20,8 @@
     },
     "khp": {
       "type": "string",
-      "pattern": "^1\\.[0-9]+$",
-      "description": "The KHP version the kit conforms to, as major.minor (KHP K2): 1.0. It says nothing about the Kition platform fields (engine.contract, model, ui), which carry their own versions."
+      "pattern": "^[0-9]{4}(0[1-9]|1[0-2])$",
+      "description": "The KHP version the kit conforms to, as a six-digit year and month (YYYYMM, KHP K2). It says nothing about the Kition platform fields (engine.contract, model, ui), which carry their own versions."
     },
     "level": {
       "enum": [

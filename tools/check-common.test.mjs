@@ -40,6 +40,17 @@ const run = (dir, ...args) => spawnSync(process.execPath, [path.join(root, 'tool
 const status = (report, rule) => report.rules.find((result) => result.rule === rule)?.status
 
 describe('check-common', () => {
+  it('allows the frame to own the comments panel but still requires every navigation command', async () => {
+    const comments = ['add', 'reply', 'edit', 'resolve', 'delete', 'move', 'list', 'goto', 'next', 'previous']
+    for (const missing of [null, 'goto', 'next', 'previous']) {
+      const dir = kit({ commands: [...BASE, EXPORT, ...comments.filter((name) => name !== missing).map((name) => command('comment.' + name))] })
+      const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+      const rule = report.rules.find((item) => item.rule === 'CM-C2')
+      expect(rule.status).toBe(missing ? 'fail' : 'pass')
+      if (missing) expect(rule.messages).toEqual([`has comment.add but not comment.${missing}`])
+    }
+  })
+
   it('passes a kit that declares the set and meets it', async () => {
     const dir = kit({ manifest: { common: '1.0' } })
     const report = await checkCommon(dir, { commands: path.join(dir, 'commands.json') })

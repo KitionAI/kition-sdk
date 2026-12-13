@@ -209,7 +209,7 @@ features:
     priority: P0
     status: has
     paths: [tools/check-manifest.mjs, tools/check-manifest.test.mjs, schemas/kit.schema.json, docs/platform/kits/manifest.md, docs/platform/kits/engine.md]
-    cases: [sdk.platform.engine-session-members/check-manifest, regressions/issue-manifest-merge-optional]
+    cases: [sdk.platform.engine-session-members/check-manifest, regressions/issue-manifest-merge-optional, regressions/issue-manifest-month]
     since: "2026-11-24"
   - id: sdk.model.content-encoding
     title: A person's file holds the document's content as one deterministic JSON encoding (content.json), the same bytes for the same state
@@ -2754,7 +2754,7 @@ features:
     priority: P1
     status: has
     paths: [tools/check-common.mjs, tools/check-common.test.mjs, tools/check-manifest.mjs, schemas/kit.schema.json, docs/platform/sets/common.md]
-    cases: [sdk.common.checker/kits-report, regressions/issue-palette-menu-entry]
+    cases: [sdk.common.checker/kits-report, regressions/issue-palette-menu-entry, regressions/issue-optional-comment-panel]
     since: "2026-12-01"
   - id: sdk.editor.export
     title: "One export dialog, export button, File menu and print for every kit editor (KitCommon CM-F, CM-S1)"

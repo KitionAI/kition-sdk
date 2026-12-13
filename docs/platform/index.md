@@ -102,8 +102,7 @@ set, never for a product version.
   released with the SDK. Edition 2026.11: `KitModel 1.0`, `KitAgent 1.4`,
   `KitFiles 1.2`, `KitHostActions 1.0`, `KitLinks 1.0`, `KitPointer 1.0`, `KitEmbed 1.5`,
   `KitObjectModel 1.0`, `KitCollab 1.3`, `KitExtensions 1.0`; the Kit UI
-  protocol version 1 (`kition-kit-ui/1`) and the Kit Process Protocol version 1. Its
-  kits conform to KHP 1.0.
+  protocol version 1 (`kition-kit-ui/1`) and the Kit Process Protocol version 1.
 - A kit's manifest names the KHP version in `khp` (`1.0`) and the tier it
   claims in `level`; the platform's own versions are in its platform fields
   (`engine.contract` 2 for kits on the Kit Data Model, K10); see
@@ -150,7 +149,7 @@ A web application embeds Kition's Sheet and Slide kits
 | IDs | Page |
 | --- | --- |
 | M, P | [sets/model.md](sets/model.md), performance rules P1 to P5 in [kits/engine.md](kits/engine.md#performance-rules) |
-| A8, A17, A20, A23, D1–D4; Kition's form of A1–A44 | [sets/agent.md](sets/agent.md) (KHP 1.0 holds the protocol's A rules) |
+| A8, A17, A20, A23, D1–D4; Kition's form of A1–A44 | [sets/agent.md](sets/agent.md) (KHP 202612 holds the protocol's A rules) |
 | FA | [sets/files.md](sets/files.md) |
 | HC-P, LR1, LR3–LR6, PV, OP, LK | [sets/links.md](sets/links.md) |
 | PT | [sets/pointer.md](sets/pointer.md) |

@@ -2,7 +2,7 @@
 // Checks a Kition kit manifest (kit.json): the shape in schemas/kit.schema.json, then the rules a
 // schema cannot express. Two texts set them, and every message names its rule as one of them:
 //
-// - KHP rules (KHP 1.0, KHP spec/manifest.md): the fields khp, id, name, version,
+// - KHP rules (KHP 202612, KHP spec/manifest.md): the fields khp, id, name, version,
 //   formats, creates, exports, agent, and level; K1, K2, K4, K5, K16, K17, K19, K21 (agent.links).
 // - Platform rules (the Kition kit platform, docs/platform/kits/manifest.md): engine, model, ui,
 //   headless, collaboration, files, and the rest; K3, K6 to K15, K18, K21 (agent.describe, render,

@@ -5,8 +5,8 @@
 > `creates`, `exports`, `agent`, and `level`) is in KHP's `spec/manifest.md`;
 > this page is the full `kit.json` of Kition's kits, which adds the engine,
 > editor, headless, files, links, and data model fields. Where K1, K2, K4,
-> K5, K16, and K17 differ, KHP 1.0 has the protocol's form and this page
-> Kition's. `khp` names only the KHP version (`1.0`); the platform rules
+> K5, K16, and K17 differ, KHP 202612 has the protocol's form and this page
+> Kition's. `khp` names only the KHP version (`202612`); the platform rules
 > below key off the platform fields themselves (`engine.contract`, `model`,
 > `ui`), never off `khp`. `tools/check-manifest.mjs` labels each failure
 > `(KHP Kn)` or `(platform Kn)`.
@@ -47,7 +47,7 @@ optional native executables. The manifest is validated by
 
 ```json
 {
-  "khp": "1.0",
+  "khp": "202612",
   "level": "basic",
   "id": "example.video",
   "name": "Example Video",
@@ -101,7 +101,7 @@ Requirements:
 
 - **K1** `id` MUST be a reverse-domain-style identifier unique to the kit
   (`kit.<name>` is reserved for kits published by the protocol's maintainer).
-- **K2** `khp` MUST name the KHP version the kit conforms to, `1.0`
+- **K2** `khp` MUST name the KHP version the kit conforms to as a six-digit year and month (`YYYYMM`), currently `202612`
   (KHP K2). It says nothing about the platform: a kit on the Kit Data Model
   says so with engine contract 2 (K10). A manifest with a `standard` field is invalid. `level` is the KHP tier the kit claims (KHP K19), and
   `agent.drafts`, `agent.objectModel`, and `agent.layout` are KHP's (KHP
@@ -204,7 +204,7 @@ Requirements:
   | `agent/commands.json` | SHOULD, at every tier | The agent-facing command catalogue, below |
   | `agent/guide.md` | SHOULD; at Agent-ready complete (K17) | The guide for models |
 
-  `agent/commands.json` is `{ "khp": "1.0", "kit": "<kit id>", "commands":
+  `agent/commands.json` is `{ "khp": "202612", "kit": "<kit id>", "commands":
   [{ command, tool, title, mutates, inputSchema, outputSchema }] }`: one entry
   per command the engine's `commands()` lists with a `schema` (A6), in that
   order. `tool` is the A2 name (`<prefix>_<command>`); `inputSchema` is the
@@ -496,7 +496,7 @@ A kit on the Kit Data Model (engine contract 2) adds these fields to the fields 
 
 ```json
 {
-  "khp": "1.0",
+  "khp": "202612",
   "id": "example.database",
   "distribution": "default",
   "engine": { "runtime": "rust-wasm", "module": "example_database", "class": "DatabaseDocument", "contract": 2 },

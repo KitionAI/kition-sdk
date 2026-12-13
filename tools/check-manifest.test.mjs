@@ -126,9 +126,9 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
     objectModel: { namespace: 'Note' },
   }
 
-  it('accepts a contract 2 manifest under KHP 1.0 and reports platform level L5', () => {
+  it('accepts a contract 2 manifest under KHP 202612 and reports platform level L5', () => {
     const result = checkFolder(v2, { 'model/schema.json': schema })
-    expect(result.out).toContain('PASS example.grid 0.1.0: KHP 1.0 manifest, tier basic claimed')
+    expect(result.out).toContain('PASS example.grid 0.1.0: KHP 202612 manifest, tier basic claimed')
     expect(result.code).toBe(0)
     expect(result.out).toMatch(/PLATFORM LEVELS L1 .*L5\b/)
     expect(result.out.match(/LEVELS ([L0-9 ]+)/)?.[1].trim().split(' ')).toEqual(['L1', 'L2', 'L3', 'L5'])
@@ -153,8 +153,16 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
     expect(result.out).toContain('FAIL standard: is not a manifest field')
   })
 
-  it('refuses a khp that is not a KHP 1.x version (K2)', () => {
-    for (const khp of ['2.0', '1', 'KHP 1.0']) {
+  it('accepts six-digit KHP months at both ends of the year (K2)', () => {
+    for (const khp of ['202601', '202612']) {
+      const result = checkFolder({ ...v2, khp }, { 'model/schema.json': schema })
+      expect(result.code).toBe(0)
+      expect(result.out).toContain(`KHP ${khp} manifest`)
+    }
+  })
+
+  it('refuses invalid months and non-month KHP versions (K2)', () => {
+    for (const khp of ['2.0', '1', 'KHP 1.0', '1.0', '202600', '202613', '20261', '2026120', 202612]) {
       const result = checkFolder({ ...v2, khp }, { 'model/schema.json': schema })
       expect(result.code).toBe(1)
       expect(result.out).toContain('FAIL khp:')
@@ -244,7 +252,7 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
 
   it('accepts collaboration without merge classes, as the manifest reference writes it, and still checks listed ones (platform K13)', () => {
     const leasesOnly = checkFolder({ ...v2, collaboration: { leases: [] } }, { 'model/schema.json': schema })
-    expect(leasesOnly.out).toContain('PASS example.grid 0.1.0: KHP 1.0 manifest, tier basic claimed')
+    expect(leasesOnly.out).toContain('PASS example.grid 0.1.0: KHP 202612 manifest, tier basic claimed')
     expect(leasesOnly.out).not.toContain('collaboration')
     expect(leasesOnly.code).toBe(0)
     const listed = checkFolder({ ...v2, collaboration: { merge: ['structured', 'overlay'], leases: [] } }, { 'model/schema.json': schema })
@@ -258,7 +266,7 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
   })
 })
 
-describe('check-manifest KHP 1.0 fields', () => {
+describe('check-manifest KHP 202612 fields', () => {
   const agentReady = {
     ...example,
     level: 'agent-ready',
@@ -449,7 +457,7 @@ describe('check-manifest export commands (platform K21)', () => {
     const none = checkFolder(exporting([png()], { editorOnly: { 'filter.*': 'effect.apply {ids, effect}' } }), commands, ['--commands', '$DIR/commands.json'])
     expect(none.code).not.toBe(0)
     expect(none.out).toContain('agent.editorOnly.filter.*: names no command of the kit: none begins with "filter."')
-    const offered = checkFolder(exporting([png()], family), { 'agent/commands.json': { khp: '1.0', kit: example.id, commands: [{ command: 'effect.blur' }] } })
+    const offered = checkFolder(exporting([png()], family), { 'agent/commands.json': { khp: '202612', kit: example.id, commands: [{ command: 'effect.blur' }] } })
     expect(offered.code).not.toBe(0)
     expect(offered.out).toContain('agent.editorOnly.effect.*: closes "effect.blur", which agent/commands.json offers the agent')
     const malformed = checkManifest(exporting([png()], { editorOnly: { 'effect*': 'x' } }))
@@ -466,7 +474,7 @@ describe('check-manifest export commands (platform K21)', () => {
       expect(refused.code).not.toBe(0)
       expect(refused.out).toContain(Object.keys(gone)[0])
     }
-    const unlisted = checkFolder(exporting([png('file.render')]), { 'agent/commands.json': { khp: '1.0', kit: example.id, commands: [{ command: 'file.export' }] } })
+    const unlisted = checkFolder(exporting([png('file.render')]), { 'agent/commands.json': { khp: '202612', kit: example.id, commands: [{ command: 'file.export' }] } })
     expect(unlisted.out).toContain('WARN exports.png.command: "file.render" is not an agent-facing command: agent/commands.json does not list it (platform K21)')
     expect(unlisted.code).toBe(0)
   })

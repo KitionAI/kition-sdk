@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-manifest-month
+feature: sdk.platform.engine-session-members
+intent: >-
+  The manifest accepts a six-digit KHP month and refuses invalid months, numeric values and the old dotted version.
+layer: gate
+source: { kind: synthetic, from: tools/check-manifest.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60
