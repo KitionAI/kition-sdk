@@ -20,6 +20,22 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(params) => params,
         Err(error) => return help::mistake(&["media"], format!("--params needs a JSON object: {error}")),
     };
+    if matches!(command.as_str(), "assemble" | "encode-frames" | "samples") {
+        return match super::media_native::run(command, file, args.value("--output"), serde_json::Value::Object(params)) {
+            Ok(answer) => {
+                if command == "samples" && args.value("--output") == Some("-") {
+                    eprintln!("{answer}");
+                } else {
+                    println!("{answer}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("kition media: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let input = json!({"command":command,"file":file,"output":args.value("--output"),"params":params});
     let result = kit::store().and_then(|store| {
         let kits = KitManager::new(None, kition_cli::supply::installed(&store));

@@ -17,6 +17,8 @@ name = "kition"
 path = "src/main.rs"
 
 [dependencies]
+kition-media-assembly = { path = "../media/assembly" }
+tempfile = "3"
 kition-http-guard = { path = "../kition-http-guard" }
 kition-kits = { path = "../kition-kits" }
 kition-kits-http = { path = "../kition-kits-http" }
@@ -43,7 +45,6 @@ url = "2"
 
 [dev-dependencies]
 jsonschema = { version = "0.58", default-features = false }
-tempfile = "3"
 
 [build-dependencies]
 serde = { workspace = true }

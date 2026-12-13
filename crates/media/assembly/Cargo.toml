@@ -1,0 +1,24 @@
+[package]
+name = "kition-media-assembly"
+description = "H.264 shot assembly, AAC soundtrack replacement and frame streams"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kition-media-codecs = { path = "../codecs" }
+kition-media-isobmff = { path = "../isobmff" }
+kition-media-source = { path = "../source" }
+kition-media-aac = { path = "../aac" }
+kition-media-audio-dsp = { path = "../audio-dsp" }
+kition-media-h264 = { path = "../h264" }
+kition-media-h264enc = { path = "../h264enc" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+sha2 = "0.10"
+thiserror = { workspace = true }
+serde = { workspace = true }

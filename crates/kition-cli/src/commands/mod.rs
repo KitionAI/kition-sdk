@@ -6,6 +6,7 @@ pub mod gateway;
 pub mod help;
 pub mod kit;
 pub mod media;
+mod media_native;
 pub mod progress;
 
 use std::collections::BTreeMap;

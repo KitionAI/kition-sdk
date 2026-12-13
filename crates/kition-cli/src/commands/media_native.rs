@@ -1,0 +1,134 @@
+//! File-oriented SDK operations. These do not require an installed editor.
+use kition_media_assembly::{self as media, Assembly, Mix, RawFrames};
+use serde::Deserialize;
+use serde_json::Value;
+use std::fs::File;
+use std::io;
+use std::path::Path;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Assemble {
+    #[serde(default)]
+    files: Vec<String>,
+    audio: Option<String>,
+    #[serde(default)]
+    silent: bool,
+    audio_bitrate: Option<u32>,
+    size: Option<[u32; 2]>,
+    quality: Option<u8>,
+    title: Option<String>,
+    comment: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Encode {
+    size: [u32; 2],
+    fps: Option<u32>,
+    resize: Option<[u32; 2]>,
+    frames: u32,
+    pixel_format: String,
+    quality: Option<u8>,
+}
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn open(path: &str) -> Result<File> {
+    File::open(path).map_err(|e| format!("{path}: {e}").into())
+}
+
+fn mp4(input: &str, params: Value, dest: &mut File) -> Result<Value> {
+    let options: Assemble = serde_json::from_value(params)?;
+    if options.silent == options.audio.is_some() || options.silent && options.audio_bitrate.is_some() {
+        return Err("provide a full WAV mix in audio or explicitly set silent to true".into());
+    }
+    let files = std::iter::once(input).chain(options.files.iter().map(String::as_str)).map(open).collect::<Result<Vec<_>>>()?;
+    let mix = if let Some(path) = options.audio {
+        let wav = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+        Some(Mix { wav: wav.into(), bitrate: options.audio_bitrate })
+    } else {
+        None
+    };
+    let metadata = [("©nam", options.title), ("©cmt", options.comment)].into_iter().filter_map(|(k, v)| v.map(|v| (k.to_owned(), v))).collect();
+    let assembly = Assembly { mix, metadata, size: options.size, quality: options.quality };
+    Ok(serde_json::to_value(media::assemble(files, dest, assembly)?)?)
+}
+
+fn encode(input: &str, params: Value, dest: &mut File, png: bool) -> Result<Value> {
+    let p: Encode = serde_json::from_value(params)?;
+    let rgba = match p.pixel_format.as_str() {
+        "rgb24" => false,
+        "rgba" => true,
+        _ => return Err("pixelFormat must be rgba or rgb24".into()),
+    };
+    if png {
+        if p.frames != 1 || p.fps.is_some() || p.quality.is_some() {
+            return Err("PNG needs one frame without fps or quality".into());
+        }
+        if input == "-" {
+            media::encode_still(io::stdin().lock(), dest, p.size, rgba, p.resize)?;
+        } else {
+            media::encode_still(open(input)?, dest, p.size, rgba, p.resize)?;
+        }
+        return Ok(serde_json::json!({"size":p.resize.unwrap_or(p.size),"frames":1}));
+    }
+    if p.resize.is_some() {
+        return Err("resize is for PNG stills".into());
+    }
+    let raw = RawFrames { size: p.size, fps: p.fps.ok_or("MP4 requires fps")?, count: p.frames, rgba, quality: p.quality.unwrap_or(18) };
+    let report = if input == "-" { media::encode_frames(io::stdin().lock(), dest, raw)? } else { media::encode_frames(open(input)?, dest, raw)? };
+    Ok(serde_json::to_value(report)?)
+}
+
+pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Value) -> Result<Value> {
+    if operation == "samples" {
+        let opts: media::SampleOptions = serde_json::from_value(params)?;
+        if opts.format == media::Format::Packets {
+            if output.is_some() {
+                return Err("packet reports go to stdout, omit --output".into());
+            }
+            return Ok(serde_json::to_value(media::samples(open(input)?, opts, io::sink())?)?);
+        }
+        let extract = |out: &mut dyn io::Write| {
+            let ext = Path::new(input).extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+            match ext.as_str() {
+                "mp3" | "flac" | "wav" | "aiff" => media::recording(input, std::fs::read(input)?.into(), opts, out),
+                "png" | "jpg" | "jpeg" => media::texture(&std::fs::read(input)?, opts, out),
+                _ => media::samples(File::open(input)?, opts, out),
+            }
+        };
+        if output == Some("-") {
+            let mut stream = io::BufWriter::new(io::stdout().lock());
+            let report = extract(&mut stream)?;
+            io::Write::flush(&mut stream)?;
+            return Ok(serde_json::to_value(report)?);
+        }
+        return create(output, |_, file| {
+            let mut dest = io::BufWriter::new(file);
+            let report = extract(&mut dest)?;
+            io::Write::flush(&mut dest)?;
+            Ok(serde_json::to_value(report)?)
+        });
+    }
+    create(output, |path, file| {
+        let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+        match (operation, ext.as_str()) {
+            ("assemble", "mp4") => mp4(input, params, file),
+            ("encode-frames", "mp4" | "png") => encode(input, params, file, ext == "png"),
+            _ => Err("expected .mp4 output or a single .png for encode-frames".into()),
+        }
+    })
+}
+
+fn create(output: Option<&str>, write: impl FnOnce(&Path, &mut File) -> Result<Value>) -> Result<Value> {
+    let path = Path::new(output.ok_or("give a new file with --output")?);
+    if path.try_exists()? {
+        return Err(format!("output already exists: {}", path.display()).into());
+    }
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    let value = write(path, temp.as_file_mut())?;
+    temp.persist_noclobber(path)?;
+    Ok(value)
+}

@@ -8,8 +8,8 @@ features:
     dimension: [conversion, robustness]
     priority: P1
     status: has
-    paths: [crates/media/codecs/**, crates/media/time/**, crates/media/audio-dsp/**, crates/media/dnx/**, crates/media/av1enc/**]
-    cases: [sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time]
+    paths: [crates/media/assembly/**, crates/kition-cli/src/commands/media_native.rs, crates/media/codecs/**, crates/media/time/**, crates/media/audio-dsp/**, crates/media/dnx/**, crates/media/av1enc/**]
+    cases: [sdk.media.pipeline/assembly, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time]
     since: "2026-12-13"
   - id: sdk.media.codecs
     title: Shared bitstream readers, codecs and media containers

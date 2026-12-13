@@ -7,6 +7,7 @@ and decoding. Editors own their timelines, rendering and export settings.
 
 | Area | Crates |
 |---|---|
+| Shot assembly, frame streams and sample inspection | [assembly](assembly) |
 | Sources and playback | [codecs](codecs), [source](source) |
 | Shared types and calculations | [time](time), [frame](frame), [color](color), [bitstream](bitstream) |
 | Containers | [isobmff](isobmff), [matroska](matroska), [mpegts](mpegts), [mxf](mxf), [ogg](ogg) |

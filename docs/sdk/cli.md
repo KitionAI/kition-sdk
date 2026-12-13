@@ -103,7 +103,7 @@ kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope user|proj
 kition agent remove <agent> [--workspace <folder>] [--scope user|project]
 kition agent list [--workspace <folder>]
 # media
-kition media <operation> FILE             # inspect or transform a media file with Motion
+kition media <operation> FILE             # inspect, encode or assemble local media
 # servers
 kition mcp [--workspace <folder>] [options]   # the kits' MCP server on stdio
 kition serve --workspace <folder> [...]       # the Kits Service API on stdio (hosts.md)
@@ -197,6 +197,45 @@ A version installed already is left as it is: remove the kit first to replace it
 `kit pack <kit> [--out <folder>]` writes the version of the kit in use as
 `kition-<kit>-<version>-<platform>.tar.gz` (default: in the current folder). Copied to another
 machine of the same platform, `kition kit add <that file>` installs it there, with no network.
+
+## Local media
+
+Three operations run directly in the CLI. They use the SDK media crates
+and work without an installed editor or external media executables. The other media
+operations use the installed Motion kit. See `kition media --help` for the full list.
+
+```sh
+kition media assemble first.mp4 --params '{"files":["last.mp4"],"audio":"mix.wav","audioBitrate":256000}' --output cut.mp4
+kition media assemble cut.mp4 --params '{"audio":"mix.wav","size":[1280,720],"quality":18}' --output preview.mp4
+kition media encode-frames frames.rgba --params '{"size":[1920,1080],"frames":90,"fps":30,"pixelFormat":"rgba"}' --output render.mp4
+kition media samples cut.mp4 --params '{"hashes":true}'
+kition media samples cut.mp4 --params '{"format":"png","startFrame":24,"count":1}' --output cover.png
+kition media samples cut.mp4 --params '{"format":"f32le"}' --output mix.f32
+kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"channels":2}' --output sound.f32
+```
+
+- `assemble` uses the first file and then `files` in order. Supply complete, unrotated,
+  constant-rate H.264 shots with matching codec configuration and display properties.
+  It copies video packets, converts track clocks and replaces all source audio. Supply
+  a mono or stereo WAV at 32, 44.1 or 48 kHz matching the total length to the nearest
+  sample, or explicitly set `silent` to true. Optional `title` and `comment` set MP4
+  metadata. Setting `size` re-encodes a limited-range BT.709 preview. The two dimensions
+  must be even. Lower `quality` values in the range 0–51 request higher quality.
+- `encode-frames` reads exactly `frames` tightly packed `rgb24` or `rgba` pictures from a
+  file or stdin (`-`). MP4 requires an integer frame rate of 1–240 and ignores alpha.
+  For a PNG, set `frames` to 1, omit `fps` and `quality`, and optionally set `resize`
+  to a width and height. PNG retains alpha.
+- `samples` reports MP4 timing. Add `audio: true` for AAC or `hashes: true` for
+  SHA-256 hashes and presentation ticks in decode order. For decoded frames choose
+  `gray8`, `rgb24`, `rgba` or single-frame `png`. Use zero-based `startFrame`, `count`,
+  `crop` as [x, y, width, height] and `size` as [width, height]. Output follows
+  presentation order. `f32le` emits interleaved AAC-LC audio after priming and
+  reports integrated loudness and true peak. For standalone WAV, MP3, FLAC or AIFF
+  recordings, `f32le` accepts an output `sampleRate`, one or two `channels` and an
+  optional maximum `count` of sample frames. PNG and JPEG accept `rgba` at original size.
+
+Use a fresh output path. A failed conversion leaves no partial file. Reports go to stdout
+as JSON. For binary `samples` output, `--output -` sends bytes to stdout and JSON to stderr.
 
 ## Your agent
 

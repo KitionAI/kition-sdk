@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/assembly
+feature: sdk.media.pipeline
+intent: Assemble complete shots without altering packets, align the replacement mix and reject partial or conflicting output.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated RGB frames and audio samples, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-assembly, test: assembly }
+  - cargo-test: { package: kition-cli, test: media_native }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

@@ -23,7 +23,7 @@ agents:
   kition agent list                        the agents that have kition registered
 
 media:
-  kition media <operation> FILE            inspect or transform a media file with Motion
+  kition media <operation> FILE            inspect, encode or assemble local media
 
 servers:
   kition mcp [--workspace <folder>]        the kits' MCP server on stdio (default: this folder)
@@ -246,7 +246,16 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["media"] => {
             "usage: kition media <operation> FILE [--output PATH] [--params JSON]
 
-Operations: analyze, probe, frame, contact-sheet, audio-report, decode-audio, cuts-on-beat,
+Built into the CLI: assemble, encode-frames, samples
+  kition media assemble first.mp4 --params '{\"files\":[\"last.mp4\"],\"audio\":\"mix.wav\"}' --output cut.mp4
+  kition media encode-frames - --params '{\"size\":[640,360],\"pixelFormat\":\"rgba\",\"fps\":30,\"frames\":90}' --output shot.mp4
+  kition media samples cut.mp4 --params '{\"format\":\"png\",\"startFrame\":12,\"count\":1}' --output still.png
+
+Assemble complete H.264 shots at one frame rate with a full WAV mix or silent=true.
+Use size to encode a preview. Output files must be new. samples --output - streams
+binary data to stdout and prints the JSON report on stderr.
+
+Motion operations: analyze, probe, frame, contact-sheet, audio-report, decode-audio, cuts-on-beat,
             transcode, remux, trim, concat
 
 Reads local files with the installed Motion kit. The result on stdout is JSON.

@@ -1090,6 +1090,7 @@ dependencies = [
  "kition-kit-process-protocol",
  "kition-kits",
  "kition-kits-http",
+ "kition-media-assembly",
  "rand 0.9.5",
  "semver",
  "serde",
@@ -1329,6 +1330,23 @@ dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
  "rayon",
+ "thiserror",
+]
+
+[[package]]
+name = "kition-media-assembly"
+version = "0.2.2"
+dependencies = [
+ "image",
+ "kition-media-aac",
+ "kition-media-audio-dsp",
+ "kition-media-codecs",
+ "kition-media-h264",
+ "kition-media-h264enc",
+ "kition-media-isobmff",
+ "kition-media-source",
+ "serde",
+ "sha2",
  "thiserror",
 ]
 
