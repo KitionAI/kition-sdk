@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-writing-format-units
+feature: sdk.docs.integration
+intent: >-
+  The generated writing guide describes seconds only for time parameters converted to ticks.
+  File properties describe a conditional write only when the agent can set them.
+layer: gate
+source:
+  kind: issue
+  from: HTML preview clock and CAD drawing settings
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/writing-format.test.mjs] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

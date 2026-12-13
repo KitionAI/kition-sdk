@@ -168,6 +168,7 @@ const cell = (text) => String(text).replaceAll('|', '\\|')
 /** The reference as Markdown. */
 export function writingFormat({ manifest, commands, guide = '', engineVersion }) {
   const prefix = manifest.agent?.prefix ?? manifest.id.replace(/^kit\./, '')
+  const usesTicks = commands.some((command) => paramsOf(command).some(([, node]) => holdsTime(node)))
   const lines = [
     `# ${manifest.name} writing format`,
     '',
@@ -192,8 +193,8 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
     `A run is one step in the document's history. ${code(`${prefix}_commands`)} finds commands by words; the`,
     'lists below are the whole catalogue. A parameter marked required must be given; a parameter left out',
     "takes the engine's default (listed where the engine states one). Commands marked (reads) answer",
-    'without changing the document. Every time and duration is a number of seconds (`1.5`), as the',
-    'parameters marked seconds below say; Kition converts it to the kit\'s own ticks.',
+    'without changing the document.',
+    ...(usesTicks ? ['For parameters marked seconds, enter a number such as `1.5`. Kition converts it to ticks.'] : []),
     '',
   ]
 
@@ -240,9 +241,12 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
   for (const [menu, list] of menus) {
     lines.push(`### ${menu}`, '')
     for (const command of list) {
-      const kind = command.mutates === false ? 'reads' : 'writes'
-      const description = (command.description ?? command.title ?? '').replace(/\s+/g, ' ').trim()
       const params = paramsOf(command)
+      // file.properties defaults to a read in some catalogues. Only an agent offered
+      // the set parameter can change settings through that command.
+      const withSet = command.id === 'file.properties' && params.some(([name]) => name === 'set')
+      const kind = withSet ? 'reads, writes with `set`' : command.mutates === false ? 'reads' : 'writes'
+      const description = (command.description ?? command.title ?? '').replace(/\s+/g, ' ').trim()
       lines.push(`- ${code(command.id)} (${kind}): ${description}${params.length ? '' : ' No parameters.'}`)
       for (const [name, node] of params) lines.push(`  - ${describeParam(name, node)}`)
     }

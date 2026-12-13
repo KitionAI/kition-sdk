@@ -68,6 +68,23 @@ describe('writingFormat', () => {
     expect(text).toContain('| `theme` | `light`, `dark` | `theme.apply` |')
   })
 
+  it('keeps the units of a preview clock that advances in milliseconds', () => {
+    const preview = { id: 'preview.advance', schema: { duration: { type: 'integer', description: 'Milliseconds to advance' } }, mutates: false }
+    const reference = writingFormat({ manifest, commands: [preview] })
+    expect(reference).toContain('Milliseconds to advance')
+    expect(reference).not.toMatch(/seconds\b.*ticks|every time and duration/i)
+  })
+
+  it('distinguishes a conditional settings write from read-only file properties', () => {
+    const properties = { id: 'file.properties', mutates: false, schema: {} }
+    const reference = (command) => writingFormat({ manifest, commands: [command] })
+    expect(reference(properties)).toContain('`file.properties` (reads)')
+    for (const mutates of [false, true]) {
+      const writable = { ...properties, mutates, schema: { set: { type: 'object' } } }
+      expect(reference(writable)).toContain('`file.properties` (reads, writes with `set`)')
+    }
+  })
+
   it('lists the parameters that state a default', () => {
     expect(text).toContain('| `page.rotate` | `subset` | `"all"` |')
   })
@@ -148,6 +165,7 @@ describe('times in the writing format', () => {
   const text = writingFormat({ manifest: { id: 'kit.demo', name: 'Demo', agent: { prefix: 'demo' } }, commands, engineVersion: '1.0.0' })
 
   it('writes a `unit: tick` parameter as the agent writes it: a number of seconds, its default in seconds', () => {
+    expect(text).toContain('For parameters marked seconds')
     expect(text).toContain('`start` number, seconds, required')
     expect(text).toContain('`length` number, seconds, default `0.5`')
     expect(text).toContain('| `marker.add` | `length` | `0.5` |')

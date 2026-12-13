@@ -732,10 +732,13 @@ features:
       - tools/docs-gen/build.mjs
       - tools/docs-gen/docs-gen.test.mjs
       - tools/docs-gen/README.md
+      - tools/writing-format.mjs
+      - tools/writing-format.test.mjs
       - docs/sdk/integration-reference.md
       - packages/script/kits/*.ts
     cases:
       - sdk.docs.integration/catalogues
+      - regressions/issue-writing-format-units
       - regressions/issue-docs-inline-comments
     since: "2026-11-16"
   - id: sdk.env.readable-tasks
