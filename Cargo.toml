@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/grid-kit", "examples/grid-kit-headless"]
+members = ["crates/kition-*", "crates/media/*", "examples/grid-kit", "examples/grid-kit-headless"]
 
 [workspace.package]
 version = "0.2.2"

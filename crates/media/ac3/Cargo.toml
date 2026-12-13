@@ -1,0 +1,24 @@
+[package]
+name = "kition-media-ac3"
+description = "AC-3 (Dolby Digital) audio decoder, written from the public specification (ATSC A/52)"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[dependencies]
+thiserror = { workspace = true }
+
+[dev-dependencies]
+kition-media-testkit = { path = "../testkit" }

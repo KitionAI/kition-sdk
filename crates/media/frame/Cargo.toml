@@ -1,0 +1,24 @@
+[package]
+name = "kition-media-frame"
+description = "Video frames and audio buffers with explicit colour metadata"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[dependencies]
+kition-media-color = { path = "../color" }
+kition-media-time = { path = "../time" }
+rayon = "1"
+serde = { workspace = true, features = ["rc"] }

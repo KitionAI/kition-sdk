@@ -1,0 +1,30 @@
+[package]
+name = "kition-media-vp9"
+description = "Pure-Rust VP9 decoder, written from the public specification (VP9 Bitstream & Decoding Process Specification)"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[features]
+default = ["threads"]
+threads = ["dep:rayon"]
+
+[dependencies]
+kition-media-bitstream = { path = "../bitstream" }
+thiserror = "2"
+rayon = { version = "1", optional = true }
+
+[dev-dependencies]
+kition-media-testkit = { path = "../testkit" }

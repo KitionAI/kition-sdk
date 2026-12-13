@@ -214,10 +214,10 @@ The Rust crates are used as git dependencies of this repository, pinned by commi
 | --- | --- |
 | [`kition-kit`](crates/kition-kit) | The `KitDocument` contract, WebAssembly exports, and contract checks |
 | [`kition-kdm`](crates/kition-kdm) | The Kit Data Model |
-| [`kition-media-codecs`](crates/kition-media-codecs) | Open media, inspect streams, seek and decode video frames and audio samples |
-| [`kition-media-time`](crates/kition-media-time), [`kition-media-frame`](crates/kition-media-frame), [`kition-media-source`](crates/kition-media-source) | Frame rates, timecodes, colour, frame buffers and shared media sources |
-| [`kition-media-audio-dsp`](crates/kition-media-audio-dsp) | Audio effects, channel routing and loudness measurement |
-| Other `kition-media-*` crates | Rust codecs, encoders, container readers and writers usable individually |
+| [`kition-media-codecs`](crates/media/codecs) | Open media, inspect streams, seek and decode video frames and audio samples |
+| [`kition-media-time`](crates/media/time), [`kition-media-frame`](crates/media/frame), [`kition-media-source`](crates/media/source) | Frame rates, timecodes, colour, frame buffers and shared media sources |
+| [`kition-media-audio-dsp`](crates/media/audio-dsp) | Audio effects, channel routing and loudness measurement |
+| [Other `kition-media-*` crates](crates/media) | Rust codecs, encoders, container readers and writers usable individually |
 | [`kition-headless`](crates/kition-headless), [`kition-kit-server`](crates/kition-kit-server) | Serve a `KitDocument` headless over the Kit Process Protocol |
 | [`kition-kits`](crates/kition-kits) | The servers behind `kition mcp` and `kition serve`: kits as agent tools, drafts, guarded writes |
 | [`kition-kit-host`](crates/kition-kit-host), [`kition-kit-process-protocol`](crates/kition-kit-process-protocol) | Launch kit processes and speak their protocol |

@@ -1,0 +1,29 @@
+# Media
+
+Each directory builds a separate Rust crate named `kition-media-<directory>`. A kit that
+only needs a container reader can depend on that crate alone. For playback, start with
+[`codecs`](codecs/src/lib.rs). It selects the source, opens streams and manages seeking
+and decoding. Editors own their timelines, rendering and export settings.
+
+| Area | Crates |
+|---|---|
+| Sources and playback | [codecs](codecs), [source](source) |
+| Shared types and calculations | [time](time), [frame](frame), [color](color), [bitstream](bitstream) |
+| Containers | [isobmff](isobmff), [matroska](matroska), [mpegts](mpegts), [mxf](mxf), [ogg](ogg) |
+| Video codecs | [h264](h264), [hevc](hevc), [av1](av1), [vp9](vp9), [mpeg2v](mpeg2v), [apv](apv), [dnx](dnx), [prores](prores) |
+| Additional video encoders | [h264enc](h264enc), [hevcenc](hevcenc), [av1enc](av1enc), [vp9enc](vp9enc) |
+| Audio codecs and effects | [aac](aac), [ac3](ac3), [opus](opus), [opusenc](opusenc), [audio-dsp](audio-dsp) |
+| Test utilities | [testkit](testkit) |
+
+Pin all SDK dependencies to the same commit, including those reached through another kit.
+Each Rust type then has one definition throughout the dependency graph.
+
+## Checks
+
+Run `cargo check -p 'kition-media-*' --all-targets` or select a single package with
+`-p kition-media-<directory>`. Run the media tests with
+`cargo test --release -p 'kition-media-*' --no-fail-fast`.
+
+The Rust runtime works without the FFmpeg executable. Some tests use FFmpeg and ffprobe
+to create fixtures and compare decoded samples. The shared test helpers accept
+`KITION_MEDIA_FFMPEG`, `KITION_MEDIA_FFPROBE` and `KITION_MEDIA_FIXTURES_DIR`.
