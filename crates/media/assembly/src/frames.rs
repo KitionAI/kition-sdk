@@ -149,35 +149,22 @@ pub fn encode_images(input: impl Read, dest: impl Read + Write + Seek, mut raw: 
     encode_stream(input, dest, raw, true)
 }
 
-fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames, images: bool) -> Result<Report> {
-    let clock = Clock { scale: raw.fps, step: 1 };
-    let count = u64::from(raw.count);
-    let mut video = Video::new(dest, raw.size, clock, count, Assembly { quality: Some(raw.quality), ..Default::default() })?;
-    let [w, h] = raw.size.map(|v| v as usize);
-    let stride = if raw.rgba { 4 } else { 3 };
-    let mut pixels = vec![0; w * h * stride];
-    let (mut y, mut u, mut v) = (vec![0; w * h], vec![0; w * h / 4], vec![0; w * h / 4]);
-    for _ in 0..count {
-        if images {
-            let mut header = [0; 4];
-            input.read_exact(&mut header)?;
-            let n = u32::from_be_bytes(header);
-            if !(1..=64 * 1024 * 1024).contains(&n) {
-                return Err(Invalid("expected an image up to 64 MiB"));
-            }
-            let mut data = vec![0; n as usize];
-            input.read_exact(&mut data)?;
-            let format = image::guess_format(&data)?;
-            if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
-                return Err(Invalid("expected a PNG or JPEG frame"));
-            }
-            let (iw, ih) = image::ImageReader::with_format(std::io::Cursor::new(&data), format).into_dimensions()?;
-            dimensions([iw, ih])?;
-            let pic = image::load_from_memory_with_format(&data, format)?.into_rgb8();
-            pixels = if [iw, ih] == raw.size { pic.into_raw() } else { scale(&pic, raw.size[0], raw.size[1], FilterType::Lanczos3).into_raw() };
-        } else {
-            input.read_exact(&mut pixels)?;
+struct Planes {
+    y: Vec<u8>,
+    u: Vec<u8>,
+    v: Vec<u8>,
+}
+
+impl Planes {
+    fn new(w: usize, h: usize) -> Self {
+        Self { y: vec![0; w * h], u: vec![0; w * h / 4], v: vec![0; w * h / 4] }
+    }
+    fn push<W: Read + Write + Seek>(&mut self, video: &mut Video<W>, pixels: &[u8], stride: usize) -> Result<()> {
+        let (w, h) = (usize::from(video.output.report.width), usize::from(video.output.report.height));
+        if pixels.len() != w * h * stride {
+            return Err(Invalid("invalid RGB frame length"));
         }
+        let Self { y, u, v } = self;
         // Rec.709 Y'CbCr. Average chroma over each 2x2 block before rounding.
         for row in (0..h).step_by(2) {
             for col in (0..w).step_by(2) {
@@ -197,7 +184,44 @@ fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawF
                 v[j] = (128. + cr * (56. / (255. * 1.5748))).round() as u8;
             }
         }
-        video.frame(&y, &u, &v)?;
+        video.frame(y, u, v)
+    }
+}
+
+fn still(data: &[u8], size: [u32; 2]) -> Result<Vec<u8>> {
+    let format = image::guess_format(data)?;
+    if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
+        return Err(Invalid("expected a PNG or JPEG frame"));
+    }
+    let (iw, ih) = image::ImageReader::with_format(std::io::Cursor::new(data), format).into_dimensions()?;
+    dimensions([iw, ih])?;
+    let pic = image::load_from_memory_with_format(data, format)?.into_rgb8();
+    Ok(if [iw, ih] == size { pic.into_raw() } else { scale(&pic, size[0], size[1], FilterType::Lanczos3).into_raw() })
+}
+
+fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames, images: bool) -> Result<Report> {
+    let clock = Clock { scale: raw.fps, step: 1 };
+    let count = u64::from(raw.count);
+    let mut video = Video::new(dest, raw.size, clock, count, Assembly { quality: Some(raw.quality), ..Default::default() })?;
+    let [w, h] = raw.size.map(|v| v as usize);
+    let stride = if raw.rgba { 4 } else { 3 };
+    let mut pixels = vec![0; w * h * stride];
+    let mut planes = Planes::new(w, h);
+    for _ in 0..count {
+        if images {
+            let mut header = [0; 4];
+            input.read_exact(&mut header)?;
+            let n = u32::from_be_bytes(header);
+            if !(1..=64 * 1024 * 1024).contains(&n) {
+                return Err(Invalid("expected an image up to 64 MiB"));
+            }
+            let mut data = vec![0; n as usize];
+            input.read_exact(&mut data)?;
+            pixels = still(&data, raw.size)?;
+        } else {
+            input.read_exact(&mut pixels)?;
+        }
+        planes.push(&mut video, &pixels, stride)?;
     }
     if input.read(&mut [0])? != 0 {
         return Err(Invalid("extra data after the final frame"));
@@ -221,13 +245,7 @@ pub(super) fn resize<S: ByteSource, W: Read + Write + Seek>(
     size: [u32; 2],
 ) -> Result<Report> {
     let [w, h] = size;
-    // Remove the container's clock multiplier before writing the SPS frame rate.
-    let (mut a, mut b) = (clock.scale, clock.step);
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    clock.scale /= a;
-    clock.step /= a;
+    clock = reduced(clock);
     let mut video = Video::new(dest, size, clock, total, options)?;
     for shot in shots {
         shot.pictures(0, shot.video.samples.len(), |p| {
@@ -264,4 +282,118 @@ pub fn encode_still(mut input: impl Read, dest: impl Write, size: [u32; 2], rgba
     use image::ImageEncoder;
     image::codecs::png::PngEncoder::new(dest).write_image(img.as_bytes(), img.width(), img.height(), img.color().into())?;
     Ok(())
+}
+
+fn reduced(mut clock: Clock) -> Clock {
+    // Remove the container's clock multiplier before writing the SPS frame rate.
+    let (mut a, mut b) = (clock.scale, clock.step);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    clock.scale /= a;
+    clock.step /= a;
+    clock
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Card {
+    pub file: String,
+    pub frames: u32,
+    #[serde(default)]
+    pub fade_in: u32,
+    #[serde(default)]
+    pub fade_out: u32,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Cut {
+    /// Ordered [first frame, count] pairs, including repeats. Omit for the whole movie.
+    pub sections: Option<Vec<[usize; 2]>>,
+    pub size: Option<[u32; 2]>,
+    pub quality: Option<u8>,
+    pub intro: Option<Card>,
+    pub outro: Option<Card>,
+    pub fade_in: u32,
+    pub fade_out: u32,
+}
+
+fn fade(pixels: &mut [u8], i: u64, count: u64, start: u32, end: u32) {
+    let mut weight = 1f64;
+    if start > 0 {
+        weight = weight.min(i as f64 / f64::from(start));
+    }
+    if end > 0 {
+        weight = weight.min((count - i) as f64 / f64::from(end));
+    }
+    if weight < 1. {
+        let lut: [u8; 256] = std::array::from_fn(|n| (n as f64 * weight).round_ties_even() as u8);
+        for v in pixels {
+            *v = lut[*v as usize];
+        }
+    }
+}
+
+/// Select frame ranges on the presentation clock. Audio is supplied separately at assembly.
+pub fn cut(
+    input: impl ByteSource,
+    dest: impl Write + Read + Seek,
+    spec: Cut,
+    mut load: impl FnMut(&str) -> std::io::Result<Vec<u8>>,
+) -> Result<Report> {
+    let shot = Shot::open(input)?;
+    let source = shot.video.video().ok_or(Invalid("missing video dimensions"))?;
+    let size = spec.size.unwrap_or([source.width.into(), source.height.into()]);
+    let len = shot.video.samples.len();
+    let sections = spec.sections.unwrap_or_else(|| vec![[0, len]]);
+    let mut main = 0u64;
+    for &[start, n] in &sections {
+        if n == 0 || start >= len || n > len - start {
+            return Err(Invalid("section outside the movie"));
+        }
+        main = main.checked_add(n as u64).ok_or(Invalid("too many frames"))?;
+    }
+    let mut total = main;
+    for card in [&spec.intro, &spec.outro].into_iter().flatten() {
+        if card.frames == 0 {
+            return Err(Invalid("a card needs at least one frame"));
+        }
+        total = total.checked_add(u64::from(card.frames)).ok_or(Invalid("too many frames"))?;
+    }
+    if main == 0 || total > u64::from(u32::MAX) {
+        return Err(Invalid("invalid cut duration"));
+    }
+    let mut video = Video::new(dest, size, reduced(shot.clock), total, Assembly { quality: spec.quality, ..Default::default() })?;
+    let mut planes = Planes::new(size[0] as usize, size[1] as usize);
+    let mut write_card = |card: &Card, planes: &mut Planes, video: &mut Video<_>| -> Result<()> {
+        let bytes = load(&card.file)?;
+        let image = still(&bytes, size)?;
+        let mut pixels = Vec::with_capacity(image.len());
+        for i in 0..card.frames {
+            pixels.clone_from(&image);
+            fade(&mut pixels, u64::from(i), u64::from(card.frames), card.fade_in, card.fade_out);
+            planes.push(video, &pixels, 3)?;
+        }
+        Ok(())
+    };
+    if let Some(card) = spec.intro {
+        write_card(&card, &mut planes, &mut video)?;
+    }
+    let opts = SampleOptions { format: Format::Rgb24, size: Some(size), ..Default::default() };
+    let mut index = 0;
+    let mut pixels = Vec::new();
+    for [start, count] in sections {
+        shot.pictures(start, count, |p| {
+            pixels.clear();
+            samples::image(p, &opts, &mut pixels)?;
+            fade(&mut pixels, index, main, spec.fade_in, spec.fade_out);
+            index += 1;
+            planes.push(&mut video, &pixels, 3)
+        })?;
+    }
+    if let Some(card) = spec.outro {
+        write_card(&card, &mut planes, &mut video)?;
+    }
+    video.finish(total)
 }

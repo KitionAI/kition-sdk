@@ -246,7 +246,7 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["media"] => {
             "usage: kition media <operation> FILE [--output PATH] [--params JSON]
 
-Built into the CLI: assemble, encode-frames, samples, master, mix, black
+Built into the CLI: assemble, encode-frames, samples, master, mix, black, levels, cut, sheet
   kition media assemble first.mp4 --params '{\"files\":[\"last.mp4\"],\"audio\":\"mix.wav\"}' --output cut.mp4
   kition media encode-frames - --params '{\"size\":[640,360],\"pixelFormat\":\"rgba\",\"fps\":30,\"frames\":90}' --output shot.mp4
   kition media samples cut.mp4 --params '{\"format\":\"png\",\"startFrame\":12,\"count\":1}' --output still.png

@@ -355,3 +355,53 @@ fn silent_aac_roundtrip_outputs_zero_pcm_bytes() {
     assert_eq!(pcm.len(), 9600 * 4);
     assert!(pcm.iter().all(|&v| v == 0));
 }
+
+#[test]
+fn cut_reorders_ranges_and_keeps_the_picture_clock_across_cards() {
+    use kition_media_assembly::{Card, Cut, cut};
+    let input = shot(raw());
+    let mut png = Vec::new();
+    encode_still([255; 32 * 32 * 3].as_slice(), &mut png, [32, 32], false, None).unwrap();
+    let spec = Cut {
+        sections: Some(vec![[2, 1], [0, 2]]),
+        intro: Some(Card { file: "first".into(), frames: 2, fade_in: 2, fade_out: 0 }),
+        outro: Some(Card { file: "last".into(), frames: 1, fade_in: 0, fade_out: 1 }),
+        ..Default::default()
+    };
+    let mut file = Cursor::new(Vec::new());
+    let report = cut(&input, &mut file, spec, |_| Ok(png.clone())).unwrap();
+    assert_eq!(report.frames, 6);
+    assert_eq!(report.duration, 0.2);
+    let mut images = Vec::new();
+    samples(file.into_inner(), SampleOptions { format: Format::Gray8, ..Default::default() }, &mut images).unwrap();
+    assert_eq!(images.len(), 6 * 32 * 32);
+    for (frame, want) in images.as_chunks::<1024>().0.iter().zip([0, 128, 224, 32, 128, 255]) {
+        assert!(frame.iter().all(|v| v.abs_diff(want) < 4), "{}, expected {want}", frame[0]);
+    }
+    let bad = Cut { sections: Some(vec![[2, 2]]), ..Default::default() };
+    assert!(cut(&input, Cursor::new(Vec::new()), bad, |_| Ok(Vec::new())).is_err());
+}
+
+#[test]
+fn review_grid_honors_order_gaps_and_short_or_partial_raw_input() {
+    use kition_media_assembly::{Sheet, raw_sheet, sheet};
+    let spec =
+        || Sheet { size: Some([8, 6]), cols: 2, rows: 2, padding: 2, margin: 1, background: [20, 30, 40], frames: Some(vec![2, 0, 2]), source: None };
+    let input = shot(raw());
+    let mut png = Vec::new();
+    assert_eq!(sheet(&input, spec(), false, &mut png).unwrap(), [20, 16]);
+    let image = image::load_from_memory(&png).unwrap().into_rgb8();
+    assert_eq!(image.get_pixel(0, 0).0, [20, 30, 40]);
+    assert_eq!(image.get_pixel(9, 3).0, [20, 30, 40]);
+    assert_eq!(image.get_pixel(14, 12).0, [20, 30, 40]);
+    assert_eq!(image.get_pixel(2, 3), image.get_pixel(2, 11));
+    assert!(image.get_pixel(2, 3).0[0] > 200 && image.get_pixel(12, 3).0[0] < 50);
+    let raw = || Sheet { source: Some([2, 2]), frames: None, ..spec() };
+    let mut jpeg = Vec::new();
+    raw_sheet([220; 16].as_slice(), raw(), true, &mut jpeg).unwrap();
+    assert_eq!(image::guess_format(&jpeg).unwrap(), image::ImageFormat::Jpeg);
+    assert_eq!(image::load_from_memory(&jpeg).unwrap().into_rgb8().dimensions(), (20, 16));
+    for n in [0, 15, 17, 80] {
+        assert!(raw_sheet(vec![0; n].as_slice(), raw(), false, sink()).is_err());
+    }
+}

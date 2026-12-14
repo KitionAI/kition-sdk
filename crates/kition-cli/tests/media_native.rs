@@ -116,3 +116,51 @@ fn native_mix_and_black_reports_with_no_helpers() {
     assert!(out.status.success());
     assert_eq!(serde_json::from_slice::<Vec<[f64; 2]>>(&out.stdout).unwrap(), vec![[0., 0.1]]);
 }
+
+#[test]
+fn frame_ranges_and_review_images_use_the_cli_with_no_external_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kition"))
+            .current_dir(dir.path())
+            .env("PATH", "")
+            .env("KITION_HOME", dir.path())
+            .arg("media")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(dir.path().join("frames.rgb"), [64; 32 * 32 * 3 * 3]).unwrap();
+    assert!(
+        run(&["encode-frames", "frames.rgb", "--params", r#"{"size":[32,32],"frames":3,"fps":30,"pixelFormat":"rgb24"}"#, "--output", "in.mp4"])
+            .status
+            .success()
+    );
+    let cover = ["sheet", "in.mp4", "--params", r#"{"cols":1,"rows":1,"frames":[1]}"#, "--output", "still.png"];
+    assert!(run(&cover).status.success());
+    assert!(!run(&cover).status.success());
+    assert!(fs::read(dir.path().join("still.png")).unwrap().starts_with(b"\x89PNG"));
+    let bad = ["cut", "in.mp4", "--params", r#"{"sections":[[2,2]]}"#, "--output", "out.mp4"];
+    assert!(!run(&bad).status.success());
+    assert!(!dir.path().join("out.mp4").exists());
+    let result = run(&[
+        "cut",
+        "in.mp4",
+        "--params",
+        r#"{"sections":[[1,2],[0,1]],"intro":{"file":"still.png","frames":2,"fadeIn":1}}"#,
+        "--output",
+        "out.mp4",
+    ]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(serde_json::from_slice::<Value>(&result.stdout).unwrap()["frames"], 5);
+    let pcm: Vec<u8> = (0..8000).flat_map(|i| ((i as f32 * 0.05).sin() * 0.1).to_le_bytes()).collect();
+    fs::write(dir.path().join("mix.f32"), pcm).unwrap();
+    let out = run(&["master", "mix.f32", "--params", r#"{"sampleRate":8000,"channels":1}"#, "--output", "mix.wav"]);
+    assert!(out.status.success());
+    let levels = run(&["levels", "mix.wav"]);
+    assert!(levels.status.success());
+    let report: Value = serde_json::from_slice(&levels.stdout).unwrap();
+    assert_eq!(report["frames"], 8000);
+    assert!(report["integratedLufs"].as_f64().unwrap().is_finite());
+    assert!(report["truePeakDbtp"].as_f64().unwrap() < -19.);
+}

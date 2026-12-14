@@ -200,12 +200,15 @@ machine of the same platform, `kition kit add <that file>` installs it there, wi
 
 ## Local media
 
-Six operations run directly in the CLI. They use the SDK media crates
+Nine operations run directly in the CLI. They use the SDK media crates
 and work without an installed editor or external media executables. The other media
 operations use the installed Motion kit. See `kition media --help` for the full list.
 
 ```sh
 kition media mix score.json --params '{"sampleRate":48000,"channels":2,"peakDbtp":-1.5}' --output score.wav
+kition media levels mastered.wav
+kition media cut first.mp4 --params '{"sections":[[60,24],[12,12]],"quality":15}' --output edit.mp4
+kition media sheet edit.mp4 --params '{"frames":[0,12,24],"size":[320,180],"cols":3,"rows":1}' --output frames.jpg
 kition media black cut.mp4 --params '{"seconds":0.1,"threshold":0.06}'
 kition media master mix.f32 --params '{"sampleRate":48000,"channels":2,"targetLufs":-14,"peakDbtp":-1.5}' --output mastered.wav
 kition media assemble first.mp4 --params '{"files":["last.mp4"],"audio":"mix.wav","audioBitrate":256000}' --output cut.mp4
@@ -240,6 +243,19 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   [center, width, depth] from the linear `gain` (default 1). An `envelope` of
   increasing [time, multiplier] pairs interpolates linearly in cue time.
   `fadeIn` and `fadeOut` apply linear ramps over the requested output interval.
+- `levels` measures a recording or an MP4 AAC track. It returns the sample frame count,
+  integrated LUFS and true peak in dBTP. Silence has null levels.
+- `cut` re-encodes a picture-only AVC movie at its source frame rate. Each entry in
+  `sections` is a zero-based [start frame, frame count] pair. Ranges play in list
+  order and may repeat. Omit the list for the entire track. Optional `size` gives the
+  output dimensions. `intro` and `outro` each accept a PNG or JPEG `file` and a positive
+  number of `frames`. Each card and the edited track accept `fadeIn` and `fadeOut` in
+  frames. Use `assemble` to attach the final soundtrack.
+- `sheet` lays out video `frames` in list order across `cols` columns and `rows` rows.
+  Set the tile `size` in pixels or keep the movie dimensions. A single tile makes a
+  cover. For raw RGBA input, supply the `source` dimensions in place of frame numbers.
+  Use `padding` between tiles and `margin` at the edges. The `background` takes three
+  8-bit RGB values. Output is PNG or JPEG according to the file extension.
 - `black` reports [start, end) intervals in seconds for constant-rate AVC video.
   Set the minimum `seconds`, maximum normalized luma `threshold` and optional
   dark pixel `fraction` (default 0.98). The last interval may end at the movie boundary.

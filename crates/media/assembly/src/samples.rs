@@ -297,7 +297,7 @@ pub fn black(data: impl ByteSource, options: BlackOptions) -> Result<Vec<[f64; 2
     Ok(spans)
 }
 
-fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Write) -> Result<()> {
+pub(super) fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Write) -> Result<()> {
     let [x, y, w, h] = opts.crop.unwrap_or([0, 0, p.width, p.height]);
     frames::dimensions([w, h])?;
     if x > p.width || y > p.height || w > p.width - x || h > p.height - y {

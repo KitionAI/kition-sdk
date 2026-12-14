@@ -140,6 +140,14 @@ fn cue(name: &str, hz: u32, channels: usize) -> std::result::Result<Vec<f32>, me
 }
 
 pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Value) -> Result<Value> {
+    if operation == "levels" {
+        if output.is_some() || params != serde_json::json!({}) {
+            return Err("levels accepts a source file only".into());
+        }
+        let opts = media::SampleOptions { format: media::Format::F32le, ..Default::default() };
+        let report = extract(input, opts, &mut io::sink())?;
+        return Ok(serde_json::json!({"integratedLufs":report.integrated_lufs,"truePeakDbtp":report.true_peak_dbtp,"frames":report.frames}));
+    }
     if operation == "black" {
         if output.is_some() {
             return Err("black intervals go to stdout, omit --output".into());
@@ -171,6 +179,30 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
     create(output, |path, file| {
         let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
         match (operation, ext.as_str()) {
+            ("cut", "mp4") => {
+                let spec: media::Cut = serde_json::from_value(params)?;
+                let report = media::cut(open(input)?, file, spec, |path| {
+                    use io::Read;
+                    let mut bytes = Vec::new();
+                    const MAX: u64 = 64 * 1024 * 1024;
+                    File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
+                    if bytes.len() as u64 > MAX {
+                        return Err(io::Error::other("card exceeds 64 MiB"));
+                    }
+                    Ok(bytes)
+                })?;
+                Ok(serde_json::to_value(report)?)
+            }
+            ("sheet", "png" | "jpg" | "jpeg") => {
+                let spec: media::Sheet = serde_json::from_value(params)?;
+                let jpeg = ext != "png";
+                let size = if spec.source.is_some() {
+                    media::raw_sheet(open(input)?, spec, jpeg, file)?
+                } else {
+                    media::sheet(open(input)?, spec, jpeg, file)?
+                };
+                Ok(serde_json::json!({"size":size}))
+            }
             ("mix", "wav") => {
                 use io::Read;
                 let source: Box<dyn Read> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(open(input)?) };
@@ -193,7 +225,7 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
             }
             ("assemble", "mp4") => mp4(input, params, file),
             ("encode-frames", "mp4" | "png") => encode(input, params, file, ext == "png"),
-            _ => Err("expected .wav for master or mix, .mp4 output or a single .png for encode-frames".into()),
+            _ => Err("expected WAV for master or mix, PNG or JPEG for sheet, MP4 for assemble or cut, MP4 or PNG for encode-frames".into()),
         }
     })
 }

@@ -20,7 +20,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(params) => params,
         Err(error) => return help::mistake(&["media"], format!("--params needs a JSON object: {error}")),
     };
-    if matches!(command.as_str(), "master" | "mix" | "black" | "assemble" | "encode-frames" | "samples") {
+    if matches!(command.as_str(), "master" | "mix" | "black" | "levels" | "cut" | "sheet" | "assemble" | "encode-frames" | "samples") {
         return match super::media_native::run(command, file, args.value("--output"), serde_json::Value::Object(params)) {
             Ok(answer) => {
                 if command == "samples" && args.value("--output") == Some("-") {
