@@ -19,7 +19,7 @@ pub use rate::MAX_SAMPLES;
 mod samples;
 pub use samples::{BlackOptions, Filter, Format, SampleOptions, SampleReport, black, recording, samples, texture};
 
-pub use frames::{Card, Cut, RawFrames, composite_rgba, cut, encode_frames, encode_images, encode_layers, encode_still};
+pub use frames::{Card, Cut, MovieWriter, RawFrames, composite_rgba, cut, encode_frames, encode_images, encode_layers, encode_still};
 use kition_media_isobmff::{
     self as mp4, Brand, ByteSource, CodecConfig, Edit, Mp4Writer, SampleEntry, Track, TrackConfig, TrackKind, WriteSample, WriterOptions,
 };

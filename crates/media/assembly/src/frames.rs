@@ -137,6 +137,39 @@ impl<W: Write + Read + Seek> Video<W> {
     }
 }
 
+/// Write a renderer's frames in display order. A supplied mix is interleaved as
+/// the pictures arrive, on the same clock. No frame is retained by the caller.
+pub struct MovieWriter<W: Write + Seek> {
+    video: Video<W>,
+    planes: Planes,
+    count: u64,
+    stride: usize,
+}
+
+impl<W: Read + Write + Seek> MovieWriter<W> {
+    /// The mix must span exactly the declared picture duration to the nearest sample.
+    pub fn new(dest: W, raw: &RawFrames, mix: Option<Mix>) -> Result<Self> {
+        let clock = Clock { scale: raw.fps, step: 1 };
+        let count = u64::from(raw.count);
+        let video = Video::new(dest, raw.size, clock, count, Assembly { quality: Some(raw.quality), mix, ..Default::default() })?;
+        let [w, h] = raw.size.map(|v| v as usize);
+        Ok(Self { video, planes: Planes::new(w, h), count, stride: if raw.rgba { 4 } else { 3 } })
+    }
+
+    /// Encode one tightly packed RGB or RGBA frame.
+    pub fn push(&mut self, pixels: &[u8]) -> Result<()> {
+        if self.video.index >= self.count {
+            return Err(Invalid("extra frame after the final frame"));
+        }
+        self.planes.push(&mut self.video, pixels, self.stride)
+    }
+
+    /// Flush the encoders and write the movie index. An incomplete stream fails.
+    pub fn finish(self) -> Result<Report> {
+        self.video.finish(self.count)
+    }
+}
+
 /// Consume exactly the declared number of frames. Reject short and overlong pipes.
 pub fn encode_frames(input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames) -> Result<Report> {
     encode_stream(input, dest, raw, Input::Packed)
@@ -237,13 +270,9 @@ fn still(data: &[u8], size: [u32; 2]) -> Result<Vec<u8>> {
 }
 
 fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames, kind: Input) -> Result<Report> {
-    let clock = Clock { scale: raw.fps, step: 1 };
-    let count = u64::from(raw.count);
-    let mut video = Video::new(dest, raw.size, clock, count, Assembly { quality: Some(raw.quality), ..Default::default() })?;
+    let mut writer = MovieWriter::new(dest, &raw, None)?;
     let [w, h] = raw.size.map(|v| v as usize);
-    let stride = if raw.rgba { 4 } else { 3 };
-    let mut pixels = vec![0; w * h * stride];
-    let mut planes = Planes::new(w, h);
+    let mut pixels = vec![0; w * h * writer.stride];
     let background = if matches!(kind, Input::Layers) {
         let mut back = vec![0; pixels.len()];
         input.read_exact(&mut back)?;
@@ -251,7 +280,7 @@ fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawF
     } else {
         None
     };
-    for _ in 0..count {
+    for _ in 0..raw.count {
         if matches!(kind, Input::Images) {
             let mut header = [0; 4];
             input.read_exact(&mut header)?;
@@ -268,12 +297,12 @@ fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawF
                 composite_rgba(bg, &mut pixels)?;
             }
         }
-        planes.push(&mut video, &pixels, stride)?;
+        writer.push(&pixels)?;
     }
     if input.read(&mut [0])? != 0 {
         return Err(Invalid("extra data after the final frame"));
     }
-    video.finish(count)
+    writer.finish()
 }
 
 fn plane(data: &[u8], stride: usize, w: u32, h: u32, tw: u32, th: u32) -> Result<Vec<u8>> {

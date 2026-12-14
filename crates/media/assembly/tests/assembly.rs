@@ -405,3 +405,26 @@ fn review_grid_honors_order_gaps_and_short_or_partial_raw_input() {
         assert!(raw_sheet(vec![0; n].as_slice(), raw(), false, sink()).is_err());
     }
 }
+
+#[test]
+fn movie_writer_interleaves_audio_and_checks_the_frame_count() {
+    use kition_media_assembly::MovieWriter;
+    let spec = RawFrames { rgba: true, ..raw() };
+    let mut out = Cursor::new(Vec::new());
+    let mut writer = MovieWriter::new(&mut out, &spec, Some(mix(4800))).unwrap();
+    assert!(writer.push(&[0; 4]).is_err());
+    for luma in [32, 128, 224] {
+        writer.push(&[luma; 32 * 32 * 4]).unwrap();
+    }
+    assert!(writer.push(&[0; 32 * 32 * 4]).is_err());
+    let report = writer.finish().unwrap();
+    assert_eq!((report.frames, report.audio_frames), (3, 4800));
+    let data = out.into_inner();
+    let audio = samples(&data, SampleOptions { format: Format::F32le, ..Default::default() }, sink()).unwrap();
+    assert_eq!((audio.frames, audio.track_count), (4800, 2));
+    assert!(audio.true_peak_dbtp.unwrap() > -15.);
+    let mut short = MovieWriter::new(Cursor::new(Vec::new()), &spec, None).unwrap();
+    short.push(&[0; 32 * 32 * 4]).unwrap();
+    assert!(short.finish().is_err());
+    assert!(MovieWriter::new(Cursor::new(Vec::new()), &spec, Some(mix(4799))).is_err());
+}

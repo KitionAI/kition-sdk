@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.pipeline/movie-writer
+feature: sdk.media.pipeline
+intent: Stream rendered frames to a movie with sample-aligned audio and reject incomplete or oversized streams.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated RGBA frames and audio samples, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-assembly, test: assembly, filter: movie_writer }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"
