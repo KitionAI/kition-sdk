@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import type { HostNotifications, HostToKit, KitNotifications, KitToHost } from './index'
 import { HOST_SERVICES, serviceAllowed, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
@@ -9,6 +10,11 @@ function peers() {
   const kit: KitSidePeer = new KitPeer(channel.port2, 'k')
   return { host, kit }
 }
+
+it('keeps request and notification names distinct in each direction', () => {
+  expectTypeOf<keyof HostToKit & keyof HostNotifications>().toBeNever()
+  expectTypeOf<keyof KitToHost & keyof KitNotifications>().toBeNever()
+})
 
 describe('replica/info and replica/changed', () => {
   it('answers replica/info with the replica\'s own id, or null when it has none', async () => {

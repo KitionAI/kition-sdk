@@ -209,6 +209,12 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * `editorOnly` the agent's `ai/run` honours), and `ui` its declared elements (with it, the kit
  * honors UI configuration).
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
+ *
+ * Pass `hostComments` only if the kit can keep file comments readable and read-only when
+ * the returned connection's `hostComments` is true. The SDK filters `comment.*` commands.
+ * The engine must enforce the same restriction on all local writes, including paste, clear,
+ * deletion of anchored content, object model edits, draft merges, version restores and
+ * undo or redo of earlier comment edits.
  */
 export function connectHost(kit: { id: string; version: string; capabilities?: string[]; hostComments?: { reveal?: boolean; pick?: boolean }; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> } }): Promise<HostConnection> {
   // Keep negotiated operations out of the static capability list on older editors.
@@ -256,16 +262,12 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             })
           }
           if (picking) {
-            const setPicking = async (params: { active: boolean }) => {
+            peer.handle('comments/setPicking', async (params) => {
               const active = params?.active
               if (typeof active !== 'boolean' || !pick) return { accepted: false }
               const accepted = (await pick(active)) !== false
               peer.notify('comments/pickingChanged', { active: accepted && active })
               return { accepted }
-            }
-            peer.handle('comments/setPicking', setPicking)
-            peer.on('comments/setPicking', (params) => {
-              void setPicking(params).catch(() => peer.notify('comments/pickingChanged', { active: false }))
             })
           }
           const files: KitHost = {

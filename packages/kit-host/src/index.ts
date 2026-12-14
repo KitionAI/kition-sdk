@@ -328,8 +328,11 @@ export type MountOptions = {
 /** Controls negotiated for the current document. A missing operation is unavailable on this kit. */
 export type HostCommentControls = {
   readonly canCreate: boolean
+  /** Read the current selection as a comment anchor, or null if it cannot be anchored. */
   captureSelection: () => Promise<KitCommentAnchor | null>
+  /** Reveal an anchor without activating a thread. Returns false if the anchor cannot be found. */
   reveal?: (anchor: KitCommentAnchor, threadId?: string) => Promise<boolean>
+  /** Start or cancel picking an anchor and report whether the kit accepted the request. */
   setPicking?: (active: boolean) => Promise<boolean>
 }
 
@@ -365,12 +368,6 @@ export type KitConnection = {
   locateComments: (anchors: KitCommentAnchor[]) => Promise<boolean[]>
   /** Present only after both sides agree to host-managed threads. */
   readonly hostComments?: HostCommentControls
-  /** Read the selected anchor without running a kit-specific command. */
-  captureComment?: HostCommentControls['captureSelection']
-  /** Reveal a host thread without activating it. False for an unsupported or detached anchor. */
-  revealComment?: HostCommentControls['reveal']
-  /** Start or cancel selection of an anchor for a new host thread. */
-  setCommentPicking?: (active: boolean) => void
   /**
    * Hears every `presence/set` the kit sends (what the person selected, where their caret is),
    * checked; answers an unsubscribe. The object model's `selection` event follows it.
@@ -861,11 +858,6 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
       return anchors.map((_, index) => found?.[index] === true)
     },
     hostComments,
-    captureComment: async () => hostComments?.captureSelection() ?? null,
-    revealComment: async (value, id) => hostComments?.reveal?.(value, id) ?? false,
-    setCommentPicking: (active) => {
-      if (hostComments?.setPicking) peer.notify('comments/setPicking', { active })
-    },
     onPresence: (listener) =>
       peer.on('presence/set', (params) => {
         const presence = parsePresence(params)

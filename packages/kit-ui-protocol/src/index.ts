@@ -1197,7 +1197,6 @@ export type HostNotifications = {
   'files/revoked': { handles: string[] }
   /** Shows `view` in the open document (section 7i; OP3), as `document.view` does for a new editor. */
   'document/reveal': { view: KitView }
-  'comments/setPicking': { active: boolean }
   /** The host's comment threads the kit marks (capability `comment-anchors`, section 7k): the whole list. */
   'comments/show': { threads: KitShownThread[] }
 }

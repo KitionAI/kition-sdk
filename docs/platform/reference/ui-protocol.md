@@ -1396,7 +1396,7 @@ permissions, so the same kit behaves as a native part of every host.
 | `comments/locate` | host to kit, `comment-anchors` | `{ anchors }` | `{ found: [bool] }` |
 | `comments/capture` | host to kit, `host-comments` | `{}` | `{ anchor: KitCommentAnchor \| null }` |
 | `comments/reveal` | host to kit, `comment-reveal` | `{ anchor, id? }` | `{ found: boolean }` |
-| `comments/setPicking` | host to kit, `comment-pick` | `{ active: boolean }` | `{ accepted: boolean }` (or no reply for a notification) |
+| `comments/setPicking` | host to kit, `comment-pick` | `{ active: boolean }` | `{ accepted: boolean }` |
 | `comments/pickingChanged` | kit to host (notification), `comment-pick` | `{ active: boolean }` | |
 | `comments/activated` | kit to host (notification), `comment-anchors` | `{ id }` | |
 
@@ -1471,6 +1471,10 @@ permissions, so the same kit behaves as a native part of every host.
   `unsupported-host-comments`, so new threads cannot silently go into the file.
   Omitting the mode keeps the existing anchor protocol. Explicit `'document'`
   disables host threads and the `comment.create` service.
+- An editor offering `hostComments` must protect the file's own threads in its
+  engine whenever `host.hostComments` is true. The SDK filters `comment.*`
+  commands only. The [kit author guide](../kits/ui.md) covers edits that can
+  change a thread indirectly.
 - In host mode the editor displays file threads read-only. A file thread and a
   host thread can have the same id. Use `hostMarkerProps` for the latter.
   The editor frame uses `selectionAnchor` for both capturing and creating, and
@@ -1497,7 +1501,8 @@ permissions, so the same kit behaves as a native part of every host.
   `parseCommentAnchor`, `serviceAllowed`); `@kition/sdk/host`'s `mountKit` routes
   `host/service` to the handlers `services` (one per id, refusing the rest and
   malformed params before they run) and `comments.activated`, and its
-  connection has `showComments` and `locateComments`; `@kition/sdk/editor`'s
+  connection exposes `showComments`, `locateComments` and the optional
+  `hostComments` controls. In `@kition/sdk/editor`, the kit's
   `HostConnection` has `hasService`, `service`, `commentAnchors`,
   `onComments`, `activateComment`, and `locateComments`.
 

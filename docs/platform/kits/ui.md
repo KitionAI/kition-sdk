@@ -249,12 +249,33 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   }}>
   ```
 
-  `commentOptions` on the frame gives the selection's anchor (for the new thread's label and for
-  a host that keeps threads itself) and the markers' variant by anchor (`pin`, `range`, `cell`). A
-  host that keeps threads (`comment-anchors`) has its threads in `hostThreads`, marked the same
-  way; a new thread goes to it as `comment.create`, and a press on its marker sends
-  `comments/activated`. A kit without the frame calls `useComments(options)` and renders
+  `commentOptions` on the frame gives the selection's anchor and the markers' variant
+  (`pin`, `range`, `cell`). Draw file markers from `threads` with `markerProps(id)` and host
+  markers from `hostThreads` with `hostMarkerProps(id)`. A file thread and a host thread
+  can share an id. Pressing a host marker sends `comments/activated`. A kit without the
+  frame calls `useComments(options)` and renders
   `<CommentsPanel {...comments.panelProps} />` and `CommentsButton` itself.
+
+  A file editor can offer host-managed discussions with
+  `connectHost({ id, version, hostComments: { reveal: true, pick: true } })`.
+  Omit either flag for a feature the kit lacks. Use `hostComments: {}` to offer capture
+  alone. Check the returned connection's `hostComments` before switching modes.
+
+  **Protect file threads in the engine.** When `host.hostComments` is true, keep file
+  comments readable and prevent local changes to them even in an editable document.
+  The SDK filters writes named `comment.*`. The kit must also cover paste, clear,
+  deletion of an anchor, object-model edits, merging drafts, restoring versions and
+  undo or redo of earlier changes. Apply the protection before accepting edits.
+
+  - The frame uses `selectionAnchor` for capture and for new discussions. It calls
+    `comment.create` when permitted unless the kit supplies `onNew`. A custom UI can
+    register `host.onCaptureComment` with an async function returning an anchor or `null`.
+  - Register `host.onRevealComment` to navigate to an anchor without activating it.
+    Return `false` when the target is missing. The optional thread id identifies the marker.
+  - Register `host.onCommentPicking` to start or cancel a pick. Return `false` if the
+    current view cannot accept the request. A successful pick uses `comment.create`.
+    Call `host.endCommentPicking()` when the person completes or cancels the pick.
+    Each registration returns a function to remove the handler.
 
 - **U13** *Shell habits.* The frame draws the rest of `KitCommon`'s shell (CM-S) from the kit's
   commands:

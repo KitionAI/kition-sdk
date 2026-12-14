@@ -1277,13 +1277,12 @@ describe('mountKit with files', () => {
     kit!.handle('comments/capture', () => ({ anchor }))
     expect(connection.hostComments?.canCreate).toBe(canCreate)
     expect(await connection.hostComments?.captureSelection()).toEqual(anchor)
-    expect(await connection.captureComment!()).toEqual(anchor)
     kit!.handle('comments/setPicking', ({ active }) => ({ accepted: active }))
     expect(await connection.hostComments?.setPicking?.(true)).toBe(canCreate ? true : undefined)
     expect(await connection.hostComments?.setPicking?.(false)).toBe(canCreate ? false : undefined)
     kit!.handle('comments/reveal', (params) => ({ found: params.id === 't' && params.anchor.page === '1' }))
-    expect(await connection.revealComment!({}, 't')).toBe(false)
-    expect(await connection.revealComment!(anchor, 't')).toBe(true)
+    expect(await connection.hostComments?.reveal?.({}, 't')).toBe(false)
+    expect(await connection.hostComments?.reveal?.(anchor, 't')).toBe(true)
     const params = { anchor, position: { x: 0, y: 14 } }
     const request = kit!.request('host/service', { service: 'comment.create', params })
     if (canCreate) {

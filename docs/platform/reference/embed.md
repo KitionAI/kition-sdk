@@ -118,8 +118,8 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 | `timeoutMs` | `number`, optional | How long the kit may take to open the document; two minutes by default |
 | `model` | `boolean`, optional | Lets the page edit the document through the object model (`editor.modelPort()`, `@kition/sdk/script`): the kit keeps a replica, in memory when `storage` has no `replica` store |
 | `shortcuts` | `string[]`, optional (1.6) | The page's own shortcuts, as `Cmd+S`: the kit forwards them instead of handling them, heard as the `shortcut` event (EM28). Listing `Cmd+S` leaves saving to the page (`editor.save()`). None by default |
-| `services` | `EmbedServices`, optional (1.7) | The page's host services by id (Kit UI protocol section 7k, `KitEmbed 1.7` EM29): `{ 'people.mention': ({ query, limit }) => ({ people }), 'comment.create': ({ anchor, text }) => ({ thread }), … }`. Each is offered to the kit only when the document's permissions allow it (UI-V4); params arrive checked. Refuse by throwing an error with a `reason` of `SERVICE_ERROR_REASONS`; any other error answers `failed` |
-| `comments` | `{ activated(threadId: string): void }`, optional (1.7) | The page keeps comment threads itself and the kit anchors them (capability `comment-anchors`, EM30): a new thread arrives as `comment.create` (`services`), `editor.comments.show` marks them, and `activated` hears the person click a marker |
+| `services` | `EmbedServices`, optional (1.7) | The page's host services by id (Kit UI protocol section 7k, EM29), e.g. `{ 'comment.create': ({ anchor, text, position }) => ({ thread }) }`. The page receives checked params for permitted services (UI-V4). Refuse by throwing an error with a `reason` from `SERVICE_ERROR_REASONS`. Other errors answer `failed` |
+| `comments` | `{ activated(threadId: string): void, mode?: 'document' \| 'host', canCreate?: boolean, pickingChanged?(active: boolean): void }`, optional | `activated` opens the thread whose marker was clicked. Omit `mode` for the original anchor protocol (1.7, EM30). Use `'document'` for file comments alone or `'host'` to require host-managed threads. `pickingChanged` reports when the kit starts or stops picking a location |
 
 - **`EmbedKit`** `{ id, url, entry? }`: `id` is the kit's id (`kit.json`
   `id`, for example `kit.note`); `url` the kit package's base URL
@@ -261,9 +261,23 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 | `check({ draft? }?): Promise<KitDiagnostic[]>` | The kit's diagnostics on the open document, or on the agent's draft with `draft: true` (`KitEmbed 1.2`, EM13; 1.3, EM16; A21), errors first; none from a kit that does not check |
 | `draft` | (1.3) Reviewing the agent's draft: `state`, `compare`, `merge`, `discard` ([below](#drafts-and-agents-kitembed-13)) |
 | `agentPort(options?): AgentPort` | (1.3) An MCP server over this editor for the page's agent ([below](#drafts-and-agents-kitembed-13)) |
-| `comments.show(threads): void` | (1.7) With the `comments` option: the threads the kit marks, the whole list each time, `[{ id, anchor, resolved, count }]` (EM30); sent again to a kit opened again. Ignored by a kit without `comment-anchors` |
-| `comments.locate(anchors): Promise<boolean[]>` | (1.7) Whether the kit finds each anchor now; all `false` from a kit without `comment-anchors` |
+| `comments.show(threads): void` | (1.7) Replace the host markers with the complete list of `{ id, anchor, resolved, count }` entries (EM30). Embed sends the list again on reopen. Without `comment-anchors` the kit ignores it |
+| `comments.locate(anchors): Promise<boolean[]>` | (1.7) Whether the kit finds each anchor, in order. Without `comment-anchors` all entries are `false` |
+| `comments.host` | Read the negotiated controls after `await editor.ready()` and again after each reopen. Undefined outside host mode |
 | `destroy(): void` | Closes the editor and its frame. Unsaved edits are dropped |
+
+With `comments.mode: 'host'`, opening fails with `unsupported-host-comments` if the kit
+does not agree to keep discussions outside the file. Existing file threads stay readable.
+To let a person start a discussion, pass `comments.canCreate: true` and a
+`services['comment.create']` handler. The effective role must allow commenting or editing.
+The handler receives an anchor and may receive text and a viewport position for the composer.
+Keep the anchor with the thread. The position is only for the current view.
+
+On `editor.comments.host`, `canCreate` reflects the granted permission. Await
+`captureSelection()` for an anchor or `null`. When available, `reveal(anchor, threadId?)`
+returns whether the kit found the target without activating a thread. A kit that supports
+picking can also expose `setPicking(active)`. Await its boolean result to check whether
+the kit accepted the request.
 
 `commands` is the quick automation surface; the object model (`document`,
 `modelPort`) and the agent port (`agentPort`, below) are the full ones.
