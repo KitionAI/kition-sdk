@@ -13,6 +13,7 @@ pub mod cache;
 pub mod cancel;
 pub mod digits;
 pub mod generators;
+pub mod pcm;
 pub mod pending;
 pub mod reader;
 pub mod sequence;

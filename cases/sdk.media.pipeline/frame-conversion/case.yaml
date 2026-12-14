@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/frame-conversion
+feature: sdk.media.pipeline
+intent: Preserve video range, odd chroma edges, alpha and sample layout through frame conversion, resizing and audio export.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated waveform and pixel planes, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-frame }
+  - cargo-test: { package: kition-media-source }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"
