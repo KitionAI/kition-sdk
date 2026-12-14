@@ -1,0 +1,23 @@
+[package]
+name = "kition-media-videotoolbox"
+description = "Native AV1 thumbnail decoding with Apple's VideoToolbox"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cxx = "1"
+kition-media-codecs = { path = "../codecs" }
+kition-media-color = { path = "../color" }
+kition-media-frame = { path = "../frame" }
+kition-media-isobmff = { path = "../isobmff" }
+kition-media-time = { path = "../time" }
+rayon = "1"
+
+[build-dependencies]
+cxx-build = "1"
+
+[lints.rust]
+unsafe_code = "deny"

@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.pipeline/embedded
+feature: sdk.media.pipeline
+intent: Inspect and decode an embedded waveform without changing its channels, rate or samples, and verify resampling and picture conversion.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated waveform and pixel planes, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"
