@@ -10,6 +10,10 @@ pub struct Master {
     pub channels: usize,
     pub sample_rate: u32,
     pub bits: Option<u8>,
+    pub highpass: Option<f64>,
+    pub eq: Option<[f64; 3]>,
+    #[serde(default)]
+    pub compressor: bool,
     pub tempo: Option<f64>,
     pub target_lufs: Option<f64>,
     pub peak_dbtp: Option<f64>,
@@ -95,7 +99,69 @@ fn limit(x: &mut [f32], n: usize, ceiling: f32, attack: f32, release: f32) {
     }
 }
 
-pub fn master(input: impl Read, mut out: impl Write, cfg: Master) -> Result<Levels> {
+fn tone(x: &mut [f32], cfg: &Master) -> Result<()> {
+    use kition_media_audio_dsp::biquad::{Biquad, Coeffs, FilterType};
+    use std::f64::consts::{FRAC_1_SQRT_2, LN_2, TAU};
+    let hz = f64::from(cfg.sample_rate);
+    let valid = |f: f64| (1. ..=hz * 0.49).contains(&f);
+    let mut sections = Vec::new();
+    if let Some(f) = cfg.highpass {
+        if !valid(f) {
+            return Err(Invalid("invalid highpass frequency"));
+        }
+        sections.push(Coeffs::design(FilterType::HighPass, hz, f, FRAC_1_SQRT_2, 0.));
+    }
+    if let Some([f, octaves, gain]) = cfg.eq {
+        if !valid(f) || !(0.01..=8.).contains(&octaves) || !(-48. ..=48.).contains(&gain) {
+            return Err(Invalid("invalid EQ frequency, width or gain"));
+        }
+        let w = TAU * f / hz;
+        let q = 0.5 / (LN_2 * octaves * 0.5 * w / w.sin()).sinh();
+        if q < 1e-3 {
+            return Err(Invalid("EQ bandwidth is too wide for this frequency"));
+        }
+        sections.push(Coeffs::design(FilterType::Peaking, hz, f, q, gain));
+    }
+    for coeffs in sections {
+        let mut filters = [Biquad::new(); 2];
+        for frame in x.chunks_exact_mut(cfg.channels) {
+            for (state, v) in filters.iter_mut().zip(frame) {
+                *v = state.tick(&coeffs, f64::from(*v)) as f32;
+            }
+        }
+    }
+    if cfg.compressor {
+        // A shared peak follower keeps the stereo image stable. Attack 10 ms, release 110 ms.
+        let mut env = 0.;
+        for frame in x.chunks_exact_mut(cfg.channels) {
+            let peak = frame.iter().map(|v| f64::from(v.abs())).fold(0., f64::max);
+            env += (peak - env) / (hz * if peak > env { 0.01 } else { 0.11 });
+            let gain = (1.45 * (env / 0.1).max(1.).powf(-0.6)) as f32;
+            for v in frame {
+                *v *= gain;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn master(input: impl Read, out: impl Write, cfg: Master) -> Result<Levels> {
+    let n = cfg.channels;
+    if !(1..=2).contains(&n) {
+        return Err(Invalid("invalid channel count"));
+    }
+    let mut bytes = Vec::new();
+    const MAX: u64 = rate::MAX_SAMPLES as u64 * 4;
+    input.take(MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX || !bytes.len().is_multiple_of(n * 4) {
+        return Err(Invalid("expected complete f32le frames up to 256 MiB"));
+    }
+    let x: Vec<_> = bytes.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
+    drop(bytes);
+    finish(x, out, cfg)
+}
+
+pub(super) fn finish(x: Vec<f32>, mut out: impl Write, cfg: Master) -> Result<Levels> {
     let n = cfg.channels;
     let hz = cfg.sample_rate;
     let bits = cfg.bits.unwrap_or(24);
@@ -115,18 +181,11 @@ pub fn master(input: impl Read, mut out: impl Write, cfg: Master) -> Result<Leve
     {
         return Err(Invalid("invalid mastering parameters"));
     }
-    let mut bytes = Vec::new();
-    const MAX: u64 = 256 * 1024 * 1024;
-    input.take(MAX + 1).read_to_end(&mut bytes)?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX || !bytes.len().is_multiple_of(n * 4) {
-        return Err(Invalid("expected complete f32le frames up to 256 MiB"));
-    }
-    let x: Vec<_> = bytes.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
-    drop(bytes);
     if x.iter().any(|v| !v.is_finite() || v.abs() > 1024.) {
         return Err(Invalid("invalid PCM sample"));
     }
     let mut x = stretch(x, n, hz as usize, tempo);
+    tone(&mut x, &cfg)?;
     if let Some(target) = cfg.target_lufs {
         let level = measure(&x, &cfg).integrated_lufs;
         if !level.is_finite() || level < -70. {

@@ -255,3 +255,103 @@ fn image_pipe_scales_and_rejects_incomplete_pictures() {
     assert!(encode(&data[..data.len() - 1]).is_err());
     assert!(encode(&packet.repeat(4)).is_err());
 }
+
+#[test]
+fn black_intervals_are_bounded_by_picture_transitions_and_end_of_movie() {
+    use kition_media_assembly::{BlackOptions, black};
+    let mut out = Cursor::new(Vec::new());
+    let frames: Vec<u8> = [0u8, 0, 225, 0].into_iter().flat_map(|v| [v; 32 * 32 * 3]).collect();
+    encode_frames(frames.as_slice(), &mut out, RawFrames { fps: 10, count: 4, ..raw() }).unwrap();
+    let bytes = out.into_inner();
+    let find = |seconds, threshold| black(&bytes, BlackOptions { seconds, threshold, fraction: None });
+    assert_eq!(find(0.1, 0.06).unwrap(), vec![[0., 0.2], [0.3, 0.4]]);
+    assert_eq!(find(0.2, 0.06).unwrap(), vec![[0., 0.2]]);
+    assert!(find(0., -0.1).is_err());
+}
+
+#[test]
+fn conversion_preserves_aac_edit_and_rejects_aliased_high_frequencies() {
+    let input = shot(raw());
+    let pcm: Vec<_> = (0..4800).map(|i| 0.4 * (i as f32 * std::f32::consts::FRAC_PI_2).sin()).collect();
+    let wav = write_wav16(&pcm, 1, 48000);
+    let mut out = Cursor::new(Vec::new());
+    let mix = Mix::Wav { wav: wav.into(), bitrate: None };
+    assemble(vec![&input], &mut out, Assembly { mix: Some(mix), ..Default::default() }).unwrap();
+    let bytes = out.into_inner();
+    let mut pcm = Vec::new();
+    let report =
+        samples(&bytes, SampleOptions { format: Format::F32le, sample_rate: Some(16000), channels: Some(2), ..Default::default() }, &mut pcm)
+            .unwrap();
+    assert_eq!((report.sample_rate, report.channels, report.frames), (Some(16000), Some(2), 1600));
+    assert_eq!(pcm.len(), 1600 * 8);
+    for frame in pcm.as_chunks::<8>().0.iter().skip(150).take(1250) {
+        assert_eq!(&frame[..4], &frame[4..]);
+        assert!(f32::from_le_bytes(frame[..4].try_into().unwrap()).abs() < 0.015);
+    }
+}
+
+#[test]
+fn timeline_curves_share_the_output_clock_and_reused_sources_decode_once() {
+    use kition_media_assembly::{AudioCue, Master, MixPlan, mix};
+    let cfg = Master { sample_rate: 8000, channels: 1, bits: Some(16), ..Default::default() };
+    let a = AudioCue {
+        file: "a".into(),
+        at: 0.1,
+        offset: 0.1,
+        duration: Some(0.4),
+        rate: Some(2.),
+        fade_in: 0.1,
+        fade_out: 0.1,
+        envelope: vec![[0., 0.], [0.2, 1.]],
+        dips: vec![[0.2, 0.01, 0.5]],
+        ..Default::default()
+    };
+    let b = AudioCue { file: "a".into(), at: 0.25, duration: Some(0.2), offset: 0.1, gain: Some(0.25), ..Default::default() };
+    let mut calls = 0;
+    let mut wav = Vec::new();
+    let report = mix(
+        MixPlan { duration: 0.6, cues: vec![a, b] },
+        |name, hz, ch| {
+            calls += 1;
+            assert_eq!((name, hz, ch), ("a", 8000, 1));
+            let mut src = vec![0.5; 8000];
+            src[..800].fill(0.);
+            Ok(src)
+        },
+        &mut wav,
+        cfg,
+    )
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(report.frames, 4800);
+    for (ms, want) in [(0, 0.), (150, 0.0625), (200, 0.25), (300, 0.375), (400, 0.625), (450, 0.25), (500, 0.)] {
+        let at = 44 + ms * 8 * 2;
+        let value = i16::from_le_bytes([wav[at], wav[at + 1]]) as f32 / 32768.;
+        assert!((value - want).abs() < 0.0001, "{ms} ms: {value}");
+    }
+}
+
+#[test]
+fn an_explicit_empty_cue_list_makes_a_timed_silent_stereo_track() {
+    use kition_media_assembly::{Master, MixPlan, mix};
+    let mut wav = Vec::new();
+    let cfg = Master { sample_rate: 48000, channels: 2, ..Default::default() };
+    let report = mix(MixPlan { duration: 1. / 30., cues: vec![] }, |_, _, _| panic!("silent timeline has no sources"), &mut wav, cfg).unwrap();
+    assert_eq!(report.frames, 1600);
+    assert_eq!(wav.len(), 44 + 1600 * 2 * 3);
+    assert!(wav[44..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn silent_aac_roundtrip_outputs_zero_pcm_bytes() {
+    let input = shot(raw());
+    let wav = write_wav16(&vec![0.; 9600], 2, 48000);
+    let mix = Mix::Wav { wav: wav.into(), bitrate: Some(96000) };
+    let mut out = Cursor::new(Vec::new());
+    assemble(vec![&input], &mut out, Assembly { mix: Some(mix), ..Default::default() }).unwrap();
+    let mut pcm = Vec::new();
+    let report = samples(out.into_inner(), SampleOptions { format: Format::F32le, ..Default::default() }, &mut pcm).unwrap();
+    assert_eq!(report.frames, 4800);
+    assert_eq!(pcm.len(), 9600 * 4);
+    assert!(pcm.iter().all(|&v| v == 0));
+}

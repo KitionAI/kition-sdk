@@ -200,11 +200,13 @@ machine of the same platform, `kition kit add <that file>` installs it there, wi
 
 ## Local media
 
-Four operations run directly in the CLI. They use the SDK media crates
+Six operations run directly in the CLI. They use the SDK media crates
 and work without an installed editor or external media executables. The other media
 operations use the installed Motion kit. See `kition media --help` for the full list.
 
 ```sh
+kition media mix score.json --params '{"sampleRate":48000,"channels":2,"peakDbtp":-1.5}' --output score.wav
+kition media black cut.mp4 --params '{"seconds":0.1,"threshold":0.06}'
 kition media master mix.f32 --params '{"sampleRate":48000,"channels":2,"targetLufs":-14,"peakDbtp":-1.5}' --output mastered.wav
 kition media assemble first.mp4 --params '{"files":["last.mp4"],"audio":"mix.wav","audioBitrate":256000}' --output cut.mp4
 kition media assemble cut.mp4 --params '{"audioFrom":"cut.mp4","size":[1280,720],"quality":18}' --output preview.mp4
@@ -223,6 +225,24 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   a linear amplitude ceiling. `attackMs` and `releaseMs` default to 5 and 80.
   `peakDbtp` caps measured true peak by reducing gain if necessary. The report
   measures the final quantized samples, including any gain reduction.
+  For speech, `highpass` sets a cutoff in Hz, `eq` takes [frequency in Hz, bandwidth
+  in octaves, gain in dB], and `compressor: true` applies linked compression.
+  Processing follows tempo adjustment and precedes normalization and peak limiting.
+- `mix` takes the same mastering parameters and a JSON plan of up to 16 MiB from a file
+  or stdin (`-`). For example, `{"duration":3,"cues":[{"file":"voice.wav","at":0.5,"fadeOut":0.2}]}`
+  places a recording half a second into a three-second WAV. Paths resolve from the
+  working directory. Sources can be standalone recordings or AAC-LC tracks in MP4.
+  The output clock uses `sampleRate` and `channels`. An explicit empty cue list yields
+  silence. The unmastered bus and each decoded source have a 256 MiB float32 limit.
+  Cue times are in seconds. Use `at` on the timeline, `offset` in the source,
+  `duration` for the maximum playback length, and `rate` (1/32–32) for a speed
+  change that also changes pitch. Optional `dips` subtract Gaussian pulses
+  [center, width, depth] from the linear `gain` (default 1). An `envelope` of
+  increasing [time, multiplier] pairs interpolates linearly in cue time.
+  `fadeIn` and `fadeOut` apply linear ramps over the requested output interval.
+- `black` reports [start, end) intervals in seconds for constant-rate AVC video.
+  Set the minimum `seconds`, maximum normalized luma `threshold` and optional
+  dark pixel `fraction` (default 0.98). The last interval may end at the movie boundary.
 - `assemble` uses the first file and then `files` in order. Supply complete, unrotated,
   constant-rate H.264 shots with matching codec configuration and display properties.
   It copies video packets, converts track clocks and replaces all source audio. Supply
@@ -253,7 +273,9 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   `filter` of `bilinear`, `bicubic` (Catmull–Rom) or `lanczos3`. The defaults are
   bilinear for gray and Lanczos3 for color. Output follows
   presentation order. `f32le` emits interleaved AAC-LC audio after priming and
-  reports integrated loudness and true peak. For standalone WAV, MP3, FLAC or AIFF
+  reports integrated loudness and true peak. Select `sampleRate` and `channels` to
+  convert the output PCM. Packet timestamps keep their source timescale.
+  For standalone WAV, MP3, FLAC or AIFF
   recordings, `f32le` accepts an output `sampleRate`, one or two `channels` and an
   optional maximum `count` of sample frames. PNG and JPEG accept `rgba` at original size.
 

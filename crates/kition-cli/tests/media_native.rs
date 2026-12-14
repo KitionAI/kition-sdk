@@ -62,3 +62,57 @@ fn finish_a_stereo_mix_with_an_empty_path() {
     assert!((report["integratedLufs"].as_f64().unwrap() + 16.).abs() < 0.1);
     assert_eq!(fs::read(dir.path().join("mix.wav")).unwrap().len(), 44 + 48000 * 6);
 }
+
+#[test]
+fn native_mix_and_black_reports_with_no_helpers() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kition"))
+            .current_dir(dir.path())
+            .env("PATH", "")
+            .env("KITION_HOME", dir.path())
+            .arg("media")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let recipe = dir.path().join("plan.json");
+    let pcm: Vec<u8> = (0..8000).flat_map(|i| (0.3 * (i as f32 * 0.4).sin()).to_le_bytes()).collect();
+    fs::write(dir.path().join("tone.f32"), pcm).unwrap();
+    let params = r#"{"sampleRate":8000,"channels":1}"#;
+    assert!(run(&["master", "tone.f32", "--params", params, "--output", "tone.wav"]).status.success());
+    let mix = [
+        "mix",
+        "plan.json",
+        "--params",
+        r#"{"sampleRate":8000,"channels":2,"compressor":true,"eq":[1000,1,2],"highpass":75}"#,
+        "--output",
+        "mix.wav",
+    ];
+    for plan in [
+        r#"{"duration":1,"cues":[{"file":"tone.wav","rate":0}]}"#,
+        r#"{"duration":1,"cues":[{"file":"tone.wav","offset":2}]}"#,
+        r#"{"duration":1,"cues":[{"file":"tone.wav","dips":[[0.5,0,0.3]]}]}"#,
+        r#"{"duration":1,"cues":[{"file":"tone.wav","envelope":[[1,1],[0,1]]}]}"#,
+    ] {
+        fs::write(&recipe, plan).unwrap();
+        assert!(!run(&mix).status.success());
+        assert!(!dir.path().join("mix.wav").exists());
+    }
+    fs::write(&recipe, r#"{"duration":0.5,"cues":[{"file":"tone.wav","fadeIn":0.01,"rate":1.25}]}"#).unwrap();
+    let out = run(&mix);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["frames"], 4000);
+    assert!(report["integratedLufs"].as_f64().unwrap() > -30.);
+    assert!(!run(&mix).status.success());
+    fs::write(dir.path().join("black.rgb"), [0; 32 * 32 * 3]).unwrap();
+    assert!(
+        run(&["encode-frames", "black.rgb", "--params", r#"{"size":[32,32],"frames":1,"fps":10,"pixelFormat":"rgb24"}"#, "--output", "b.mp4"])
+            .status
+            .success()
+    );
+    let out = run(&["black", "b.mp4", "--params", r#"{"seconds":0.1,"threshold":0.06}"#]);
+    assert!(out.status.success());
+    assert_eq!(serde_json::from_slice::<Vec<[f64; 2]>>(&out.stdout).unwrap(), vec![[0., 0.1]]);
+}

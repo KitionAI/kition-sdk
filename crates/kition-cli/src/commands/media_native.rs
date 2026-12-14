@@ -106,7 +106,46 @@ fn encode(input: &str, params: Value, dest: &mut File, png: bool) -> Result<Valu
     Ok(serde_json::to_value(report)?)
 }
 
+fn extract(input: &str, opts: media::SampleOptions, out: &mut dyn io::Write) -> std::result::Result<media::SampleReport, media::Error> {
+    let ext = Path::new(input).extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "mp3" | "flac" | "wav" | "aiff" => media::recording(input, std::fs::read(input)?.into(), opts, out),
+        "png" | "jpg" | "jpeg" => media::texture(&std::fs::read(input)?, opts, out),
+        _ => media::samples(File::open(input)?, opts, out),
+    }
+}
+
+#[derive(Default)]
+struct Pcm(Vec<f32>);
+
+impl io::Write for Pcm {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let (samples, rest) = bytes.as_chunks::<4>();
+        if !rest.is_empty() || self.0.len() + samples.len() > media::MAX_SAMPLES {
+            return Err(io::Error::other("expected complete PCM up to 256 MiB"));
+        }
+        self.0.extend(samples.iter().copied().map(f32::from_le_bytes));
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn cue(name: &str, hz: u32, channels: usize) -> std::result::Result<Vec<f32>, media::Error> {
+    let opts = media::SampleOptions { format: media::Format::F32le, sample_rate: Some(hz), channels: Some(channels), ..Default::default() };
+    let mut pcm = Pcm::default();
+    extract(name, opts, &mut pcm).map_err(|e| io::Error::other(format!("{name}: {e}")))?;
+    Ok(pcm.0)
+}
+
 pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Value) -> Result<Value> {
+    if operation == "black" {
+        if output.is_some() {
+            return Err("black intervals go to stdout, omit --output".into());
+        }
+        return Ok(serde_json::to_value(media::black(open(input)?, serde_json::from_value(params)?)?)?);
+    }
     if operation == "samples" {
         let opts: media::SampleOptions = serde_json::from_value(params)?;
         if opts.format == media::Format::Packets {
@@ -115,14 +154,7 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
             }
             return Ok(serde_json::to_value(media::samples(open(input)?, opts, io::sink())?)?);
         }
-        let extract = |out: &mut dyn io::Write| {
-            let ext = Path::new(input).extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
-            match ext.as_str() {
-                "mp3" | "flac" | "wav" | "aiff" => media::recording(input, std::fs::read(input)?.into(), opts, out),
-                "png" | "jpg" | "jpeg" => media::texture(&std::fs::read(input)?, opts, out),
-                _ => media::samples(File::open(input)?, opts, out),
-            }
-        };
+        let extract = |out: &mut dyn io::Write| extract(input, opts, out);
         if output == Some("-") {
             let mut stream = io::BufWriter::new(io::stdout().lock());
             let report = extract(&mut stream)?;
@@ -139,6 +171,19 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
     create(output, |path, file| {
         let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
         match (operation, ext.as_str()) {
+            ("mix", "wav") => {
+                use io::Read;
+                let source: Box<dyn Read> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(open(input)?) };
+                let mut recipe = Vec::new();
+                const MAX: u64 = 16 * 1024 * 1024;
+                source.take(MAX + 1).read_to_end(&mut recipe)?;
+                if recipe.len() as u64 > MAX {
+                    return Err("mix plan exceeds 16 MiB".into());
+                }
+                let plan: media::MixPlan = serde_json::from_slice(&recipe)?;
+                let settings: media::Master = serde_json::from_value(params)?;
+                Ok(serde_json::to_value(media::mix(plan, cue, io::BufWriter::new(file), settings)?)?)
+            }
             ("master", "wav") => {
                 let settings: media::Master = serde_json::from_value(params)?;
                 let dest = io::BufWriter::new(file);
@@ -148,7 +193,7 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
             }
             ("assemble", "mp4") => mp4(input, params, file),
             ("encode-frames", "mp4" | "png") => encode(input, params, file, ext == "png"),
-            _ => Err("expected .wav for master, .mp4 output or a single .png for encode-frames".into()),
+            _ => Err("expected .wav for master or mix, .mp4 output or a single .png for encode-frames".into()),
         }
     })
 }

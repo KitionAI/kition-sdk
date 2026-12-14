@@ -7,7 +7,7 @@ and decoding. Editors own their timelines, rendering and export settings.
 
 | Area | Crates |
 |---|---|
-| Shot assembly, frame streams and sample inspection | [assembly](assembly) |
+| Shot assembly, frame streams, mixing and sample inspection | [assembly](assembly) |
 | Embedded playback and posters | [playback](playback) |
 | macOS AV1 thumbnails | [videotoolbox](videotoolbox) |
 | Sources and playback | [codecs](codecs), [source](source) |

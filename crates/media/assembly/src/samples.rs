@@ -150,6 +150,24 @@ pub(super) fn audio_info(movie: &mp4::Mp4File, t: &Track) -> Result<(SampleRepor
     Ok((result, dec))
 }
 
+fn append_frame(pcm: &mut Vec<f32>, left: f32, right: f32, from: usize, to: usize) {
+    if to == 1 {
+        pcm.push((left + right) * 0.5);
+    } else {
+        let gain = if from == 1 { std::f32::consts::FRAC_1_SQRT_2 } else { 1. };
+        pcm.extend([left * gain, right * gain]);
+    }
+}
+
+fn write_pcm(pcm: &[f32], meter: &mut LoudnessMeter, dest: &mut impl Write) -> Result<()> {
+    meter.process_interleaved(pcm);
+    // AAC synthesis can produce signed zero. Emit a consistent all-zero byte
+    // sequence for digital silence so identical silent tracks hash identically.
+    let bytes = pcm.iter().flat_map(|&v| if v == 0. { [0; 4] } else { v.to_le_bytes() }).collect::<Vec<_>>();
+    dest.write_all(&bytes)?;
+    Ok(())
+}
+
 fn soundtrack(data: &impl ByteSource, opts: &SampleOptions, mut dest: impl Write) -> Result<SampleReport> {
     if !matches!(opts.format, Format::F32le | Format::Packets)
         || opts.crop.is_some()
@@ -170,7 +188,16 @@ fn soundtrack(data: &impl ByteSource, opts: &SampleOptions, mut dest: impl Write
         hash(data, t, &mut result)?;
     }
     if opts.format == Format::F32le {
-        let mut meter = LoudnessMeter::new(rate.into(), n);
+        let hz = opts.sample_rate.unwrap_or(rate);
+        let out_n = opts.channels.unwrap_or(n);
+        if !(8000..=192000).contains(&hz) || !(1..=2).contains(&out_n) {
+            return Err(Invalid("expected mono or stereo audio and 8–192 kHz output"));
+        }
+        if hz != rate && frames > (rate::MAX_SAMPLES / out_n) as u64 {
+            return Err(Invalid("AAC rate conversion exceeds 256 MiB"));
+        }
+        let mut meter = LoudnessMeter::new(hz.into(), out_n);
+        let mut pcm = Vec::new();
         let mut remaining = frames;
         for s in &t.samples {
             let block = dec.decode(&packet(data, s)?)?;
@@ -180,24 +207,94 @@ fn soundtrack(data: &impl ByteSource, opts: &SampleOptions, mut dest: impl Write
             let drop = skip.min(u64::from(s.duration));
             skip -= drop;
             let len = remaining.min(u64::from(s.duration) - drop);
-            let channels = block.iter().map(|ch| &ch[drop as usize..(drop + len) as usize]).collect::<Vec<_>>();
-            meter.process(&channels);
-            let mut bytes = Vec::with_capacity(len as usize * n * 4);
-            for i in 0..len as usize {
-                for ch in &channels {
-                    bytes.extend_from_slice(&ch[i].to_le_bytes());
-                }
+            for i in drop as usize..(drop + len) as usize {
+                append_frame(&mut pcm, block[0][i], block[n - 1][i], n, out_n);
             }
-            dest.write_all(&bytes)?;
+            if hz == rate {
+                write_pcm(&pcm, &mut meter, &mut dest)?;
+                pcm.clear();
+            }
             remaining -= len;
         }
         if skip != 0 || remaining != 0 {
             return Err(Invalid("incomplete audio"));
         }
+        if hz != rate {
+            let converted = rate::convert(&pcm, out_n, f64::from(rate) / f64::from(hz), usize::MAX)?;
+            result.frames = (converted.len() / out_n) as u64;
+            result.duration = result.frames as f64 / f64::from(hz);
+            for chunk in converted.chunks(8192 * out_n) {
+                write_pcm(chunk, &mut meter, &mut dest)?;
+            }
+        }
+        result.channels = Some(out_n);
+        result.sample_rate = Some(hz);
         result.integrated_lufs = Some(meter.integrated());
         result.true_peak_dbtp = Some(meter.true_peak_dbtp());
     }
     Ok(result)
+}
+
+fn luma(p: &kition_media_h264::Picture, x: u32, y: u32) -> f32 {
+    let l = p.y[y as usize * p.y_stride + x as usize];
+    if p.color.full_range { l as f32 } else { (l as f32 - 16.) * (255. / 219.) }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlackOptions {
+    pub seconds: f64,
+    pub threshold: f64,
+    pub fraction: Option<f64>,
+}
+
+/// Return half-open black intervals in seconds. Visit pictures in presentation
+/// order and examine only visible luma samples, excluding stride padding.
+pub fn black(data: impl ByteSource, options: BlackOptions) -> Result<Vec<[f64; 2]>> {
+    let fraction = options.fraction.unwrap_or(0.98);
+    if !options.seconds.is_finite()
+        || options.seconds < 0.
+        || !(0. ..=1.).contains(&options.threshold)
+        || !(0. ..=1.).contains(&fraction)
+        || fraction == 0.
+    {
+        return Err(Invalid("invalid black interval, threshold or fraction"));
+    }
+    let shot = Shot::open(data)?;
+    let fps = f64::from(shot.clock.scale) / f64::from(shot.clock.step);
+    let mut spans = Vec::new();
+    let mut start = None;
+    let mut index = 0;
+    let threshold = (options.threshold * 255.).floor() as u8;
+    let mut visit = |dark: bool, i: usize| {
+        if dark {
+            start.get_or_insert(i);
+        } else if let Some(first) = start.take()
+            && (i - first) as f64 >= options.seconds * fps
+        {
+            spans.push([first as f64 / fps, i as f64 / fps]);
+        }
+    };
+    shot.pictures(0, shot.video.samples.len(), |p| {
+        let pixels = u64::from(p.width) * u64::from(p.height);
+        let allowed = pixels - (pixels as f64 * fraction).ceil() as u64;
+        let mut bright = 0;
+        'rows: for y in 0..p.height {
+            for x in 0..p.width {
+                if luma(p, x, y).round() as u8 > threshold {
+                    bright += 1;
+                    if bright > allowed {
+                        break 'rows;
+                    }
+                }
+            }
+        }
+        visit(bright <= allowed, index);
+        index += 1;
+        Ok(())
+    })?;
+    visit(false, index);
+    Ok(spans)
 }
 
 fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Write) -> Result<()> {
@@ -208,10 +305,7 @@ fn image(p: &kition_media_h264::Picture, opts: &SampleOptions, mut out: impl Wri
     }
     let [tw, th] = opts.size.unwrap_or([w, h]);
     frames::dimensions([tw, th])?;
-    let y_at = |i: u32, j: u32| {
-        let l = p.y[(y + j) as usize * p.y_stride + (x + i) as usize];
-        if p.color.full_range { l as f32 } else { (l as f32 - 16.) * (255. / 219.) }
-    };
+    let y_at = |i: u32, j: u32| luma(p, x + i, y + j);
     if opts.format == Format::Gray8 {
         let gray = GrayImage::from_fn(w, h, |i, j| image::Luma([y_at(i, j).round() as u8]));
         let gray = image::imageops::resize(&gray, tw, th, opts.filter.unwrap_or(Filter::Bilinear).into());
@@ -249,8 +343,8 @@ pub fn samples(data: impl ByteSource, opts: SampleOptions, mut dest: impl Write)
     if opts.filter.is_some() && opts.size.is_none() {
         return Err(Invalid("a resize filter requires a target size"));
     }
-    if opts.sample_rate.is_some() || opts.channels.is_some() {
-        return Err(Invalid("sampleRate and channels are for stand-alone recordings"));
+    if opts.format != Format::F32le && (opts.sample_rate.is_some() || opts.channels.is_some()) {
+        return Err(Invalid("sampleRate and channels require f32le"));
     }
     if opts.audio || opts.format == Format::F32le {
         return soundtrack(&data, &opts, dest);
@@ -340,16 +434,9 @@ pub fn recording(name: &str, bytes: std::sync::Arc<[u8]>, opts: SampleOptions, m
         for i in 0..count {
             let left = block.channels[0][i];
             let right = block.channels.last().ok_or(Invalid("missing samples"))?[i];
-            if channels == 1 {
-                pcm.push((left + right) * 0.5);
-            } else {
-                let gain = if info.channels == 1 { std::f32::consts::FRAC_1_SQRT_2 } else { 1.0 };
-                pcm.push(left * gain);
-                pcm.push(right * gain);
-            }
+            append_frame(&mut pcm, left, right, info.channels as usize, channels);
         }
-        meter.process_interleaved(&pcm);
-        out.write_all(&pcm.into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>())?;
+        write_pcm(&pcm, &mut meter, &mut out)?;
     }
     Ok(SampleReport {
         integrated_lufs: Some(meter.integrated()),

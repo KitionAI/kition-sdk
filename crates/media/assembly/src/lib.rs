@@ -8,8 +8,12 @@ pub use captions::{Captions, Cue};
 mod frames;
 mod master;
 pub use master::{Levels, Master, master};
+mod mix;
+mod rate;
+pub use mix::{AudioCue, MixPlan, mix};
+pub use rate::MAX_SAMPLES;
 mod samples;
-pub use samples::{Filter, Format, SampleOptions, SampleReport, recording, samples, texture};
+pub use samples::{BlackOptions, Filter, Format, SampleOptions, SampleReport, black, recording, samples, texture};
 
 pub use frames::{RawFrames, encode_frames, encode_images, encode_still};
 use kition_media_isobmff::{
