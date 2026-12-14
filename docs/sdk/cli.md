@@ -200,11 +200,14 @@ machine of the same platform, `kition kit add <that file>` installs it there, wi
 
 ## Local media
 
-Nine operations run directly in the CLI. They use the SDK media crates
+Twelve operations run directly in the CLI. They use the SDK media crates
 and work without an installed editor or external media executables. The other media
 operations use the installed Motion kit. See `kition media --help` for the full list.
 
 ```sh
+kition media wave bus.f64 --params '{"sampleRate":48000,"channels":2,"bits":32}' --output bus.wav
+kition media dsp mono.f64 --params '{"operation":"filter","kind":"bandpass","frequency":[80,350],"order":2,"sampleRate":48000,"channels":1}' --output - > band.f64
+kition media dsp band.f64 --params '{"operation":"rms","frame":2048,"hop":512}' --output - > rms.f64
 kition media mix score.json --params '{"sampleRate":48000,"channels":2,"peakDbtp":-1.5}' --output score.wav
 kition media levels mastered.wav
 kition media cut first.mp4 --params '{"sections":[[60,24],[12,12]],"quality":15}' --output edit.mp4
@@ -220,6 +223,13 @@ kition media samples cut.mp4 --params '{"format":"f32le"}' --output mix.f32
 kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"channels":2}' --output sound.f32
 ```
 
+- `wave` stores interleaved little-endian float64 samples from a file or stdin.
+  Supply `sampleRate` (8000–192000), `channels` (1 or 2) and `bits`. Choose
+  16 or 24 for signed PCM, or 32 for floating-point WAV with headroom above
+  full scale. The samples bypass normalization, compression and limiting.
+- `dsp` reads the same input format. Set `operation` to a signal operation
+  from the table below. Use `--output -` for binary float64 results. Each
+  invocation processes one buffer of up to 67,108,864 input samples.
 - `master` reads interleaved finite float32 little-endian PCM from a file or stdin
   (up to 256 MiB). Supply `sampleRate` (8000–192000) and `channels` (1 or 2).
   The WAV output uses 24 bits by default, or set `bits` to 16. Optional `tempo`
@@ -277,11 +287,17 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   up to 16 MiB as cover art. `samples` reads the cues and the cover SHA-256 digest.
 - `encode-frames` reads exactly `frames` tightly packed `rgb24` or `rgba` pictures from a
   file or stdin (`-`). MP4 requires an integer frame rate of 1–240 and ignores alpha.
+  Choose `rgba-over` for a reusable background. Prepend one background RGBA
+  picture to the stream of `frames` foreground pictures. The encoder composites
+  each pair in display space before converting the result to video planes.
   For MP4, `pixelFormat` may also be `image`. Prepend each PNG or JPEG with a
   four-byte big-endian byte count (up to 64 MiB). The encoder resizes each image
   to `size` as needed.
   For a PNG, set `frames` to 1, omit `fps` and `quality`, and optionally set `resize`
   to a width and height. PNG retains alpha.
+- `composite - --output -` takes two equally sized straight RGBA8 layers
+  on stdin, background first, and writes one straight RGBA8 layer. Both layers
+  use the same dimensions and can contain up to 33,554,432 pixels each.
 - `samples` reports MP4 timing. Add `audio: true` for AAC or `hashes: true` for
   SHA-256 hashes and presentation ticks in decode order. For decoded frames choose
   `gray8`, `rgb24`, `rgba` or single-frame `png`. Use zero-based `startFrame`, `count`,
@@ -296,7 +312,33 @@ kition media samples sound.mp3 --params '{"format":"f32le","sampleRate":48000,"c
   optional maximum `count` of sample frames. PNG and JPEG accept `rgba` at original size.
 
 Use a fresh output path. A failed conversion leaves no partial file. Reports go to stdout
-as JSON. For binary `samples` output, `--output -` sends bytes to stdout and JSON to stderr.
+as JSON. For `samples`, `dsp` and `composite`, `--output -` sends bytes to stdout and JSON to stderr.
+
+### Signal operations
+
+The table lists the required parameters in addition to `operation`. Pass a mono signal
+unless `channels` is listed. Rates and frequencies are in Hz. Window lengths and hops
+are sample counts. Choose a power of two from 64 to 8192 for `frame` and a `hop`
+between one thirty-second of the frame and its full length.
+
+| Operation | Parameters | Result |
+| --- | --- | --- |
+| `filter` | `sampleRate`, `channels`, `order` (1–12), `kind`, `frequency` | Butterworth filtered samples. Use one cutoff in an array for `lowpass` or `highpass`, two in ascending order for `bandpass` or `bandstop`. |
+| `convolve` | `kernel` | Full linear convolution. Append the impulse response and specify its sample count. |
+| `correlate` | `kernel`, `valid` | Append the reference. For full correlation subtract `kernel - 1` from the peak index to get the lag. Set `valid` to true for complete overlaps only. |
+| `rate` | `sampleRate`, `targetRate`, `channels` | Band-limited conversion to a new rate, rounding fractional output length up. |
+| `resample` | `frames`, `channels` | Fourier resampling of periodic material to an exact length, up to 4,194,304 frames on either side. |
+| `window` | `width`, `maximum` | Running mean, or maximum when true, with reflected edges. |
+| `peaks` | `distance`, `prominence` | Indices of local maxima. |
+| `rms` | `frame`, `hop` | Centred RMS per window. |
+| `activeRms` | `frame`, `hop`, `gateDb` | One RMS level in dBFS for windows above the gate relative to the loudest window. |
+| `centroid` | `frame`, `hop`, `sampleRate` | Spectral centroid per window in Hz. |
+| `pitch` | `frame`, `hop`, `sampleRate`, `low`, `high` | Pitch per window in Hz, with zero for unvoiced windows. The lowest period must fit in the frame. |
+| `bounds` | `thresholdDb` | First active sample and exclusive end at an absolute level in dBFS. |
+| `trim` | `frame`, `hop`, `topDb` | First active sample and exclusive end relative to the loudest window. |
+| `shortenPauses` | `threshold`, `minimum`, `keep` | Shorten runs below the linear amplitude threshold when they reach the specified minimum length. |
+| `beats` | `sampleRate` | Tempo in BPM followed by beat times in seconds, or a single zero if no steady beat is found. |
+| `onsets` | `sampleRate` | Alternating time in seconds and normalized spectral flux. |
 
 ## Your agent
 

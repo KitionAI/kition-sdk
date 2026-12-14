@@ -3,6 +3,8 @@
 //! All paths are supplied by the host. No child processes are started.
 
 mod audio;
+mod dsp;
+pub use dsp::{Dsp, Wave, process_signal, wave};
 mod captions;
 pub use captions::{Captions, Cue};
 mod frames;
@@ -17,7 +19,7 @@ pub use rate::MAX_SAMPLES;
 mod samples;
 pub use samples::{BlackOptions, Filter, Format, SampleOptions, SampleReport, black, recording, samples, texture};
 
-pub use frames::{Card, Cut, RawFrames, cut, encode_frames, encode_images, encode_still};
+pub use frames::{Card, Cut, RawFrames, composite_rgba, cut, encode_frames, encode_images, encode_layers, encode_still};
 use kition_media_isobmff::{
     self as mp4, Brand, ByteSource, CodecConfig, Edit, Mp4Writer, SampleEntry, Track, TrackConfig, TrackKind, WriteSample, WriterOptions,
 };

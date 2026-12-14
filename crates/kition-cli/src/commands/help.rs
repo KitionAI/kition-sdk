@@ -246,13 +246,22 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["media"] => {
             "usage: kition media <operation> FILE [--output PATH] [--params JSON]
 
-Built into the CLI: assemble, encode-frames, samples, master, mix, black, levels, cut, sheet
+Built into the CLI: assemble, encode-frames, samples, composite, wave, dsp, master, mix, black, levels, cut, sheet
   kition media assemble first.mp4 --params '{\"files\":[\"last.mp4\"],\"audio\":\"mix.wav\"}' --output cut.mp4
   kition media encode-frames - --params '{\"size\":[640,360],\"pixelFormat\":\"rgba\",\"fps\":30,\"frames\":90}' --output shot.mp4
   kition media samples cut.mp4 --params '{\"format\":\"png\",\"startFrame\":12,\"count\":1}' --output still.png
 
 Assemble complete H.264 shots at one frame rate. Set audio to a WAV file,
 audioFrom to an MP4 with a matching AAC track, or silent to true.
+  kition media wave - --params '{\"sampleRate\":48000,\"channels\":2,\"bits\":32}' --output bus.wav
+  kition media dsp - --params '{\"operation\":\"rms\",\"frame\":2048,\"hop\":512}' --output -
+composite - --output - reads a straight RGBA background followed by a matching
+foreground and writes one RGBA picture. For MP4, encode-frames accepts pixelFormat
+rgba-over with one background followed by all foreground frames.
+wave and dsp read interleaved little-endian f64 samples. wave stores a 16/24-bit
+PCM or 32-bit float recording. dsp streams f64le values to stdout and a report to
+stderr. Operations include filter, convolve, correlate, resample, rate, window, peaks,
+rms, activeRms, bounds, shortenPauses, centroid, pitch, trim, beats and onsets.
 Use size to encode a preview. Output files must be new. samples --output - streams
 binary data to stdout and prints the JSON report on stderr.
 

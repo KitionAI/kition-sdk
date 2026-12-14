@@ -5,29 +5,47 @@
 
 use std::f64::consts::PI;
 
+pub type Fft = Plan<f32>;
+/// Double precision for offline processing and long impulse responses.
+pub type Fft64 = Plan<f64>;
+
 /// A planned FFT of fixed power-of-two size.
 #[derive(Clone, Debug)]
-pub struct Fft {
+pub struct Plan<T> {
     n: usize,
     /// e^{-2πik/n} for k in 0..n/2.
-    tw_re: Vec<f32>,
-    tw_im: Vec<f32>,
+    tw_re: Vec<T>,
+    tw_im: Vec<T>,
     rev: Vec<u32>,
 }
 
 impl Fft {
     /// Plan an FFT of size `n` (must be a power of two ≥ 2).
-    pub fn new(n: usize) -> Fft {
+    pub fn new(n: usize) -> Self {
+        Self::with_precision(n, |x| x as f32)
+    }
+}
+impl Fft64 {
+    pub fn new(n: usize) -> Self {
+        Self::with_precision(n, |x| x)
+    }
+}
+
+impl<T> Plan<T>
+where
+    T: Copy + std::ops::Mul<Output = T> + std::ops::Add<Output = T> + std::ops::Sub<Output = T> + std::ops::AddAssign + std::ops::Neg<Output = T>,
+{
+    fn with_precision(n: usize, cast: impl Fn(f64) -> T) -> Self {
         assert!(n >= 2 && n.is_power_of_two(), "FFT size must be a power of two");
         let bits = n.trailing_zeros();
         let rev = (0..n as u32).map(|i| i.reverse_bits() >> (32 - bits)).collect();
         let (tw_re, tw_im) = (0..n / 2)
             .map(|k| {
                 let a = -2.0 * PI * k as f64 / n as f64;
-                (a.cos() as f32, a.sin() as f32)
+                (cast(a.cos()), cast(a.sin()))
             })
             .unzip();
-        Fft { n, tw_re, tw_im, rev }
+        Self { n, tw_re, tw_im, rev }
     }
 
     pub fn len(&self) -> usize {
@@ -39,16 +57,16 @@ impl Fft {
     }
 
     /// Forward transform (e^{-iωt}), unscaled.
-    pub fn forward(&self, re: &mut [f32], im: &mut [f32]) {
+    pub fn forward(&self, re: &mut [T], im: &mut [T]) {
         self.run(re, im, false);
     }
 
     /// Inverse transform (e^{+iωt}), unscaled (divide by `n` yourself).
-    pub fn inverse(&self, re: &mut [f32], im: &mut [f32]) {
+    pub fn inverse(&self, re: &mut [T], im: &mut [T]) {
         self.run(re, im, true);
     }
 
-    fn run(&self, re: &mut [f32], im: &mut [f32], inverse: bool) {
+    fn run(&self, re: &mut [T], im: &mut [T], inverse: bool) {
         let n = self.n;
         assert!(re.len() >= n && im.len() >= n);
         for i in 0..n {
@@ -58,7 +76,6 @@ impl Fft {
                 im.swap(i, j);
             }
         }
-        let sign = if inverse { -1.0 } else { 1.0 };
         let mut len = 2;
         while len <= n {
             let half = len / 2;
@@ -67,7 +84,8 @@ impl Fft {
             while start < n {
                 for k in 0..half {
                     let wr = self.tw_re[k * stride];
-                    let wi = sign * self.tw_im[k * stride];
+                    let wi = self.tw_im[k * stride];
+                    let wi = if inverse { -wi } else { wi };
                     let a = start + k;
                     let b = a + half;
                     let xr = re[b] * wr - im[b] * wi;

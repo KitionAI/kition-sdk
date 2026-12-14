@@ -164,3 +164,40 @@ fn frame_ranges_and_review_images_use_the_cli_with_no_external_commands() {
     assert!(report["integratedLufs"].as_f64().unwrap().is_finite());
     assert!(report["truePeakDbtp"].as_f64().unwrap() < -19.);
 }
+
+#[test]
+fn offline_signals_and_float_wave_without_external_executables() {
+    use std::{io::Write, process::Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = |cmd: &str, options: &str, samples: &[f64], dest: &str| {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_kition"))
+            .current_dir(dir.path())
+            .env("PATH", "")
+            .env("KITION_HOME", dir.path())
+            .args(["media", cmd, "-", "--params", options, "--output", dest])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = run.stdin.take().unwrap();
+        for x in samples {
+            stdin.write_all(&x.to_le_bytes()).unwrap();
+        }
+        drop(stdin);
+        run.wait_with_output().unwrap()
+    };
+    let corr = pipe("dsp", r#"{"operation":"correlate","kernel":2,"valid":true}"#, &[0., 1., 2., 0., 1., 2.], "-");
+    assert!(corr.status.success(), "{}", String::from_utf8_lossy(&corr.stderr));
+    assert_eq!(corr.stdout, [2f64, 5., 2.].into_iter().flat_map(f64::to_le_bytes).collect::<Vec<_>>());
+    assert!(!pipe("dsp", r#"{"operation":"convolve","kernel":3}"#, &[1., 2.], "-").status.success());
+    assert!(!pipe("dsp", r#"{"operation":"rms","frame":1024,"hop":0}"#, &[1.], "-").status.success());
+    let options = r#"{"channels":1,"sampleRate":24000,"bits":32}"#;
+    let wav = pipe("wave", options, &[1.5, -0.25], "bus.wav");
+    assert!(wav.status.success(), "{}", String::from_utf8_lossy(&wav.stderr));
+    let bytes = fs::read(dir.path().join("bus.wav")).unwrap();
+    assert_eq!(&bytes[20..22], &3u16.to_le_bytes());
+    assert_eq!(&bytes[44..48], &1.5f32.to_le_bytes());
+    assert!(!pipe("wave", options, &[f64::NAN], "bad.wav").status.success());
+    assert!(!dir.path().join("bad.wav").exists());
+}

@@ -18,6 +18,10 @@ pub const MAX_SAMPLES: usize = 64 * 1024 * 1024;
 
 /// Interleaved mono or stereo. Step is the number of input frames per output frame.
 pub(super) fn convert(src: &[f32], channels: usize, step: f64, limit: usize) -> Result<Vec<f32>> {
+    convert_samples(src, channels, step, limit, |x| x as f32)
+}
+
+pub(super) fn convert_samples<T: Copy + Into<f64>>(src: &[T], channels: usize, step: f64, limit: usize, sample: impl Fn(f64) -> T) -> Result<Vec<T>> {
     if !(1..=2).contains(&channels) || !(1. / 32. ..=32.).contains(&step) || !src.len().is_multiple_of(channels) {
         return Err(Invalid("invalid audio conversion"));
     }
@@ -67,11 +71,11 @@ pub(super) fn convert(src: &[f32], channels: usize, step: f64, limit: usize) -> 
             let k = (start + j as isize) as usize;
             if k < frames {
                 for c in 0..channels {
-                    value[c] += *tap * f64::from(src[k * channels + c]);
+                    value[c] += *tap * src[k * channels + c].into();
                 }
             }
         }
-        result.extend(value[..channels].iter().map(|v| *v as f32));
+        result.extend(value[..channels].iter().map(|v| sample(*v)));
     }
     Ok(result)
 }

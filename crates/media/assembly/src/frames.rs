@@ -139,14 +139,51 @@ impl<W: Write + Read + Seek> Video<W> {
 
 /// Consume exactly the declared number of frames. Reject short and overlong pipes.
 pub fn encode_frames(input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames) -> Result<Report> {
-    encode_stream(input, dest, raw, false)
+    encode_stream(input, dest, raw, Input::Packed)
 }
 
 /// Each PNG or JPEG is preceded by its big-endian byte count. Decode one at
 /// a time, resampling to the requested picture dimensions if needed.
 pub fn encode_images(input: impl Read, dest: impl Read + Write + Seek, mut raw: RawFrames) -> Result<Report> {
     raw.rgba = false;
-    encode_stream(input, dest, raw, true)
+    encode_stream(input, dest, raw, Input::Images)
+}
+
+/// Combine straight RGBA layers in display space. A fully transparent
+/// result retains the foreground RGB, including its hidden colour.
+pub fn composite_rgba(background: &[u8], foreground: &mut [u8]) -> Result<()> {
+    if background.len() != foreground.len() || !foreground.len().is_multiple_of(4) {
+        return Err(Invalid("expected two matching RGBA layers"));
+    }
+    for (bg, fg) in background.as_chunks::<4>().0.iter().zip(foreground.as_chunks_mut::<4>().0) {
+        if fg[3] == 255 {
+            continue;
+        }
+        let front = f64::from(fg[3]) / 255.;
+        let back = f64::from(bg[3]) / 255. * (1. - front);
+        let alpha = front + back;
+        if alpha == 0. {
+            continue;
+        }
+        for i in 0..3 {
+            fg[i] = ((f64::from(fg[i]) * front + f64::from(bg[i]) * back) / alpha).round() as u8;
+        }
+        fg[3] = (alpha * 255.).round() as u8;
+    }
+    Ok(())
+}
+
+/// The first RGBA image on the pipe is a reusable background. Each
+/// following image contributes one foreground, with no intermediate file.
+pub fn encode_layers(input: impl Read, dest: impl Read + Write + Seek, mut raw: RawFrames) -> Result<Report> {
+    raw.rgba = true;
+    encode_stream(input, dest, raw, Input::Layers)
+}
+
+enum Input {
+    Packed,
+    Images,
+    Layers,
 }
 
 struct Planes {
@@ -199,7 +236,7 @@ fn still(data: &[u8], size: [u32; 2]) -> Result<Vec<u8>> {
     Ok(if [iw, ih] == size { pic.into_raw() } else { scale(&pic, size[0], size[1], FilterType::Lanczos3).into_raw() })
 }
 
-fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames, images: bool) -> Result<Report> {
+fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawFrames, kind: Input) -> Result<Report> {
     let clock = Clock { scale: raw.fps, step: 1 };
     let count = u64::from(raw.count);
     let mut video = Video::new(dest, raw.size, clock, count, Assembly { quality: Some(raw.quality), ..Default::default() })?;
@@ -207,8 +244,15 @@ fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawF
     let stride = if raw.rgba { 4 } else { 3 };
     let mut pixels = vec![0; w * h * stride];
     let mut planes = Planes::new(w, h);
+    let background = if matches!(kind, Input::Layers) {
+        let mut back = vec![0; pixels.len()];
+        input.read_exact(&mut back)?;
+        Some(back)
+    } else {
+        None
+    };
     for _ in 0..count {
-        if images {
+        if matches!(kind, Input::Images) {
             let mut header = [0; 4];
             input.read_exact(&mut header)?;
             let n = u32::from_be_bytes(header);
@@ -220,6 +264,9 @@ fn encode_stream(mut input: impl Read, dest: impl Read + Write + Seek, raw: RawF
             pixels = still(&data, raw.size)?;
         } else {
             input.read_exact(&mut pixels)?;
+            if let Some(bg) = &background {
+                composite_rgba(bg, &mut pixels)?;
+            }
         }
         planes.push(&mut video, &pixels, stride)?;
     }
@@ -396,4 +443,17 @@ pub fn cut(
         write_card(&card, &mut planes, &mut video)?;
     }
     video.finish(total)
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    #[test]
+    fn composite_over_a_shared_rgba_background() {
+        let bg = [0, 10, 20, 255, 4, 3, 2, 0, 9, 10, 11, 254];
+        let mut fg = [200, 10, 220, 128, 5, 6, 7, 0, 13, 14, 15, 255];
+        composite_rgba(&bg, &mut fg).expect("matching layers");
+        assert_eq!(fg, [100, 10, 120, 255, 5, 6, 7, 0, 13, 14, 15, 255]);
+        assert!(composite_rgba(&bg, &mut fg[..4]).is_err());
+    }
 }

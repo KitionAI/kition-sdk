@@ -1,0 +1,15 @@
+format: 1
+id: sdk.media.pipeline/offline-audio
+feature: sdk.media.pipeline
+intent: Process recordings and measure timing, level and pitch without loading an editor or invoking external executables.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated tones and impulses, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-audio-dsp }
+  - cargo-test: { package: kition-media-assembly }
+  - cargo-test: { package: kition-cli, test: media_native }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-13"

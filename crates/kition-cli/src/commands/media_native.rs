@@ -83,7 +83,8 @@ fn encode(input: &str, params: Value, dest: &mut File, png: bool) -> Result<Valu
         "rgb24" => false,
         "image" if !png => false,
         "rgba" => true,
-        _ => return Err("pixelFormat must be rgba, rgb24 or image (MP4 only)".into()),
+        "rgba-over" if !png => true,
+        _ => return Err("pixelFormat must be rgba, rgb24 or (MP4 only) image or rgba-over".into()),
     };
     if png {
         if p.frames != 1 || p.fps.is_some() || p.quality.is_some() {
@@ -101,8 +102,11 @@ fn encode(input: &str, params: Value, dest: &mut File, png: bool) -> Result<Valu
     }
     let raw = RawFrames { size: p.size, fps: p.fps.ok_or("MP4 requires fps")?, count: p.frames, rgba, quality: p.quality.unwrap_or(18) };
     let mut source: Box<dyn io::Read> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(open(input)?) };
-    let report =
-        if p.pixel_format == "image" { media::encode_images(&mut source, dest, raw)? } else { media::encode_frames(&mut source, dest, raw)? };
+    let report = match p.pixel_format.as_str() {
+        "image" => media::encode_images(&mut source, dest, raw)?,
+        "rgba-over" => media::encode_layers(&mut source, dest, raw)?,
+        _ => media::encode_frames(&mut source, dest, raw)?,
+    };
     Ok(serde_json::to_value(report)?)
 }
 
@@ -140,6 +144,32 @@ fn cue(name: &str, hz: u32, channels: usize) -> std::result::Result<Vec<f32>, me
 }
 
 pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Value) -> Result<Value> {
+    if operation == "composite" {
+        use std::io::{Read, Write};
+        if input != "-" || output != Some("-") || params != serde_json::json!({}) {
+            return Err("composite reads two RGBA planes from stdin and requires --output -".into());
+        }
+        const MAX: usize = 2 * 4 * 33_554_432;
+        let mut data = Vec::new();
+        io::stdin().lock().take(MAX as u64 + 1).read_to_end(&mut data)?;
+        if data.is_empty() || data.len() > MAX || !data.len().is_multiple_of(8) {
+            return Err("expected two RGBA layers of up to 32 megapixels".into());
+        }
+        let n = data.len() / 2;
+        let (bg, fg) = data.split_at_mut(n);
+        media::composite_rgba(bg, fg)?;
+        io::stdout().lock().write_all(fg)?;
+        return Ok(serde_json::json!({"pixels":n/4}));
+    }
+    if operation == "dsp" {
+        if output != Some("-") {
+            return Err("dsp requires --output -".into());
+        }
+        let settings: media::Dsp = serde_json::from_value(params)?;
+        let source: Box<dyn io::Read> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(open(input)?) };
+        let count = media::process_signal(source, io::BufWriter::new(io::stdout().lock()), settings)?;
+        return Ok(serde_json::json!({"samples":count,"format":"f64le"}));
+    }
     if operation == "levels" {
         if output.is_some() || params != serde_json::json!({}) {
             return Err("levels accepts a source file only".into());
@@ -202,6 +232,12 @@ pub(super) fn run(operation: &str, input: &str, output: Option<&str>, params: Va
                     media::sheet(open(input)?, spec, jpeg, file)?
                 };
                 Ok(serde_json::json!({"size":size}))
+            }
+            ("wave", "wav") => {
+                let settings: media::Wave = serde_json::from_value(params)?;
+                let source: Box<dyn io::Read> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(open(input)?) };
+                let frames = media::wave(source, io::BufWriter::new(file), settings)?;
+                Ok(serde_json::json!({"frames":frames}))
             }
             ("mix", "wav") => {
                 use io::Read;
