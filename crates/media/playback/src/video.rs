@@ -9,7 +9,7 @@ use kition_media_matroska::Codec as MkvCodec;
 use crate::yuv::{self, Matrix, Planes};
 use crate::{Bytes, Container, MediaError, Result};
 
-/// A decoded picture, RGBA8 (straight alpha, always opaque), with its slide time.
+/// A decoded picture, RGBA8 (straight alpha, always opaque), with its presentation time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// Presentation time in seconds from the start of the media.
