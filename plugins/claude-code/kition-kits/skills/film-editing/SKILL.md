@@ -1,6 +1,6 @@
 ---
 name: film-editing
-description: "Create, inspect, edit and check a video project (.kfilm) with the Kition Film kit's tools: clips, the timeline, trimming, transitions, titles, audio, and more. Use when the user asks to make, read, change, review or fix .kfilm files in this project."
+description: "Create, inspect, edit and check a video project (.kfilm) with the Kition Film kit's tools: clips, the timeline, trimming, transitions, titles, audio, and more. Use when the user asks to make, read, change, review or fix .kfilm files in this project. Export a finished MP4 with kit_export."
 ---
 
 <!-- Generated from kition-film agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->

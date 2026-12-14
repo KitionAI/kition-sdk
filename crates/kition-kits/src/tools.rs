@@ -6052,6 +6052,24 @@ mod tests {
     }
 
     #[test]
+    fn unified_movie_export_routes_by_source_and_keeps_the_destination_in_the_host() {
+        crate::definitions::fixture_kits();
+        for (ext, id) in [("kfilm", "kit.film"), ("kmotion", "kit.motion"), ("kslide", "kit.slide"), ("pptx", "kit.slide")] {
+            let input = json!({"path": format!("Edit.{ext}"), "to": "Cut.mp4", "options": {"path":"Other.mp4"}});
+            let Some((owner, Action::Export)) = unified_route("kit_export", &input) else {
+                panic!("no movie export for {ext}");
+            };
+            assert_eq!(owner.id, id);
+            let Some(spec) = &owner.agent.export else { panic!("missing export for {id}") };
+            assert_eq!((spec.command, spec.data), ("file.export", "data"));
+            let (format, to) = export::target(&input, spec).unwrap_or_else(|e| panic!("{}", e.message));
+            assert_eq!((format.as_str(), to.as_str()), ("mp4", "Cut.mp4"));
+            let params = export::params(spec, &format, input.get("options")).unwrap_or_else(|e| panic!("{}", e.message));
+            assert_eq!(Value::Object(params), json!({"format":"mp4"}));
+        }
+    }
+
+    #[test]
     fn run_refuses_the_export_command() {
         crate::definitions::fixture_kits();
         let motion = kit("kit.motion");

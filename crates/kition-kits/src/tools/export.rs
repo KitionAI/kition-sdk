@@ -71,6 +71,12 @@ pub(super) fn params(export: &KitExport, format: &str, options: Option<&Value>) 
     Ok(params)
 }
 
+/// Rendering a saved movie in the native kit leaves the editor responsive.
+/// Unsaved work must be read where it lives. Drafts have their own route.
+fn native_movie(id: &str, format: &str, dirty: bool) -> bool {
+    !dirty && matches!((id, format), ("kit.motion", "webm" | "mp4") | ("kit.film" | "kit.slide", "mp4"))
+}
+
 /// The export parameters aimed at `comp`. (Indexing a `Map` by a key it lacks panics, which
 /// dropped the gateway's connection mid-call: insert instead.)
 fn on_comp(mut params: Map<String, Value>, comp: Value) -> Map<String, Value> {
@@ -135,10 +141,13 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     } else if let Some(document) = live(kits, kit, &path).await {
         // A saved movie can be encoded by the native kit. Preserve the composition selected in the
         // editor, including when the file contains several. Drafts and unsaved edits stay live.
-        let native = if kit.id == "kit.motion" && matches!(format.as_str(), "mp4" | "webm") && !document.dirty {
+        let native = if native_movie(kit.id, &format, document.dirty) {
             let view = kits.open(Caller::Agent, &path).await?;
             if view.dirty || view.conflict {
                 None
+            } else if kit.id != "kit.motion" {
+                // The deck and the main sequence are independent of the editor's selection.
+                Some((view, params.clone()))
             } else {
                 let comp = if let Some(comp) = params.get("comp") {
                     Some(comp.clone())
@@ -146,14 +155,13 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
                     let inspect_comp = json!({"steps":[{"command":"comp.info","params":{}}],"save":false});
                     kits.bridge().call(&document, "run", inspect_comp).await.ok().and_then(|answer| first_result(&answer)?.get("id").cloned())
                 };
-                comp.map(|comp| (view, comp))
+                comp.map(|comp| (view, on_comp(params.clone(), comp)))
             }
         } else {
             None
         };
-        if let Some((view, comp)) = native {
-            let executed = kits.execute(Caller::User, view.kit_id, &view.document_id, export.command, on_comp(params.clone(), comp)).await?;
-            (Exported::One(decode(export, executed.result.as_ref())?), false, false)
+        if let Some((view, movie_params)) = native {
+            (headless(kits, view.kit_id, &view.document_id, export, movie_params).await?, false, false)
         } else {
             let answer = kits
                 .bridge()
@@ -448,6 +456,17 @@ mod tests {
 #[cfg(test)]
 mod comp_tests {
     use super::*;
+
+    #[test]
+    fn unified_movie_export_keeps_unsaved_edits_live() {
+        for id in ["kit.film", "kit.motion", "kit.slide"] {
+            assert!(native_movie(id, "mp4", false));
+            assert!(!native_movie(id, "mp4", true));
+            assert!(!native_movie(id, "png", false));
+        }
+        assert!(native_movie("kit.motion", "webm", false));
+        assert!(!native_movie("kit.slide", "webm", false));
+    }
 
     #[test]
     fn a_native_movie_export_names_the_editors_composition() {

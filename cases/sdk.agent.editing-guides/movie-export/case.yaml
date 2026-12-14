@@ -1,0 +1,15 @@
+format: 1
+id: sdk.agent.editing-guides/movie-export
+feature: sdk.agent.editing-guides
+intent: >-
+  A request for an MP4 reaches the kit that owns the editable source and returns
+  bytes to the host. Both plugins explain the movie export tool.
+layer: gate
+source: { kind: synthetic, from: Committed kit manifests and generated guides, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: unified_movie_export }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/agent-plugin.test.mjs, -t, movie-export] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"

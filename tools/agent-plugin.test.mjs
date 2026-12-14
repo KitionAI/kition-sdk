@@ -197,3 +197,18 @@ describe('the launcher', () => {
     expect(run(['drafts', 'list', '--workspace', '/w'], env)).toEqual(['-y', '@kition/cli', 'mcp', 'drafts', 'list', '--workspace', '/w', 'env=unset'])
   })
 })
+
+describe('movie-export', () => {
+  it.each(['film', 'motion', 'slide'])('routes a movie from %s through the kit export tool', (kit) => {
+    for (const { plugin: folder } of Object.values(TARGETS)) {
+      const text = fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
+      expect(JSON.parse(frontmatter(text.split('---')[1]).description)).toContain('MP4')
+      expect(text).toContain(kit + '_export')
+      expect(text).toContain('.mp4')
+      if (folder === TARGETS['deepseek-harness'].plugin) {
+        expect(text).toContain('mcp__kition__kit_export')
+        expect(text).toContain('present')
+      }
+    }
+  })
+})
