@@ -251,3 +251,8 @@ export class ReadOnlyError extends Error {
 export function isReadOnlyError(error: unknown): error is ReadOnlyError {
   return error instanceof ReadOnlyError || (error instanceof Error && (error as { reason?: unknown }).reason === READ_ONLY_REASON)
 }
+
+/** In host mode only read commands may access file comments, even in an editable file. */
+export function writesFileComment(id: string, mutates?: boolean | null) {
+  return id.startsWith('comment.') && mutates !== false
+}

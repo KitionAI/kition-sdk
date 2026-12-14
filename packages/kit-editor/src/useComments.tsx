@@ -127,6 +127,8 @@ export type CommentsController = {
    * and the host's; `extra` adds the kit's own props (`rects`, `style`).
    */
   markerProps: (thread: string, extra?: Partial<CommentMarkerProps>) => CommentMarkerProps | null
+  /** A host thread may have the same id as a file thread. */
+  hostMarkerProps?: CommentsController['markerProps']
 }
 
 function cancelled(error: unknown) {
@@ -187,11 +189,15 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const listed = editor.byId.has('comment.list')
   const access = host.init?.document?.comments
   const me = access?.me ?? null
-  const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
+  const canWriteFile = !host.hostComments && (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
+  const newState = ui.state('command:comment.add')
+  const canComment = host.hostComments ? host.hasService('comment.create') && !newState.hidden && !newState.denied : canWriteFile
+  useEffect(() => {
+    if (host.hostComments) return host.onCaptureComment?.(async () => (await latest.current.selectionAnchor?.()) ?? null)
+  }, [host])
   // `comment.add` that needs a place it cannot take from the selection (CM-C7).
   const addSchema = (editor.byId.get('comment.add')?.schema ?? {}) as Record<string, { required?: boolean }>
-  const newDisabledReason = canComment && (options.onNew || addSchema.anchor?.required === true) && !options.selectionAnchor ? t('commentNeedsPlace') : null
-  const newState = ui.state('command:comment.add')
+  const newDisabledReason = canComment && (host.hostComments || options.onNew || addSchema.anchor?.required === true) && !options.selectionAnchor ? t('commentNeedsPlace') : null
   const canStart = canComment && !newState.hidden && !newState.denied
 
   const [threads, setThreads] = useState<readonly CommentThreadData[]>(NO_THREADS)
@@ -228,8 +234,8 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
 
   // A host that keeps threads itself: its threads to mark, the whole list each time.
   const [hostThreads, setHostThreads] = useState<readonly KitShownThread[]>(NO_HOST_THREADS)
-  const keeps = host.commentAnchors === true
-  useEffect(() => (keeps ? host.onComments((shown) => setHostThreads(shown)) : undefined), [host, keeps])
+  const acceptsHostThreads = host.commentAnchors === true
+  useEffect(() => (acceptsHostThreads ? host.onComments((shown) => setHostThreads(shown)) : undefined), [host, acceptsHostThreads])
 
   const [shown, setShown] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
@@ -238,6 +244,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   /** Runs a comment command with the host's identity where its schema takes it (CM-C5); a failure is reported. */
   const run = useCallback(
     async (id: string, params: Record<string, unknown>) => {
+      if (host.hostComments) return
       const schema = (editor.byId.get(id)?.schema ?? {}) as Record<string, unknown>
       const who = { ...('author' in schema && me ? { author: me } : {}), ...('name' in schema && access?.name ? { name: access.name } : {}) }
       try {
@@ -248,7 +255,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       }
       setTick((value) => value + 1)
     },
-    [access?.name, editor, me, session, t],
+    [access?.name, editor, host, me, session, t],
   )
 
   // A slow engine reply must not pull the canvas back to an earlier selection.
@@ -259,7 +266,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       const token = ++visit.current
       setSelected(thread)
       if (thread === null) return
-      if (hostThreads.some((item) => item.id === thread)) {
+      if (!threads.some((item) => item.id === thread) && hostThreads.some((item) => item.id === thread)) {
         host.activateComment(thread)
       } else if (editor.byId.has('comment.goto')) {
         void session.run('comment.goto', { id: thread }).then((answer) => {
@@ -272,14 +279,15 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         }).catch(() => undefined)
       } else if (reveal) latest.current.onActivate?.(reveal)
     },
-    [editor.byId, host, hostThreads, session],
+    [editor.byId, host, hostThreads, session, threads],
   )
 
   const add = useCallback(
     async (body: string, anchor?: CommentAnchor) => {
       setNewThread(null)
+      if (host.hostComments && !canStart) return
       // A host that keeps threads takes new ones as its `comment.create` service, at an anchor.
-      if (keeps && host.hasService('comment.create')) {
+      if (acceptsHostThreads && host.hasService('comment.create')) {
         const at = anchor ?? (await latest.current.selectionAnchor?.()) ?? null
         if (!at) return
         try {
@@ -291,20 +299,26 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       }
       await run('comment.add', { body, ...(anchor && (anchor.ids?.length || anchor.page !== undefined) ? { anchor } : {}) })
     },
-    [editor, host, keeps, run, t],
+    [acceptsHostThreads, canStart, editor, host, run, t],
   )
 
+  const creating = useRef(false)
   const startNew = useCallback(async () => {
-    if (!canStart) return
+    if (!canStart || creating.current) return
     if (newDisabledReason) {
       toast.info(newDisabledReason)
       return
     }
     const { onNew, selectionAnchor } = latest.current
     try {
-      if (onNew) {
-        const anchor = await selectionAnchor?.()
-        if (anchor) await onNew(anchor)
+      if (onNew || host.hostComments) {
+        creating.current = true
+        try {
+          const anchor = await selectionAnchor?.()
+          if (anchor) await (onNew ? onNew(anchor) : host.service('comment.create', { anchor }))
+        } finally {
+          creating.current = false
+        }
         return
       }
       setShown(true)
@@ -315,7 +329,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     } catch (error) {
       if (!cancelled(error)) editor.report(t('commandFailed'), error)
     }
-  }, [canStart, editor, newDisabledReason, t])
+  }, [canStart, editor, host, newDisabledReason, t])
 
   // The shared comment commands (`KitModuleManifest.sharedComments`) take one id per object: the
   // comment's for an edit, the comment's or the thread's for a delete. A kit that has not moved to
@@ -345,7 +359,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     () => ({
       threads: shownThreads,
       me,
-      canComment,
+      canComment: canWriteFile,
       selected,
       onSelect: (id) => {
         // Pin presses already start at the anchor. Only a change from the panel needs to reveal it.
@@ -382,7 +396,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canWriteFile, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -392,7 +406,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       return {
         thread,
         me,
-        canComment,
+        canComment: canWriteFile,
         selected: selected === id,
         autoFocus: true,
         onReply: (body) => void reply(id, body),
@@ -413,21 +427,39 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+    [canWriteFile, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+  )
+
+  const hostMarkerProps = useCallback(
+    (id: string, extra: Partial<CommentMarkerProps> = {}): CommentMarkerProps | null => {
+      const thread = hostThreads.find((item) => item.id === id)
+      if (!thread) return null
+      return {
+        variant: latest.current.markerVariant?.(thread.anchor) ?? 'pin',
+        ...(thread.count > 1 ? { count: thread.count } : {}),
+        resolved: thread.resolved,
+        onPress: () => host.activateComment(id),
+        testId: `${editor.testId}-host-comment-marker-${id}`,
+        ...extra,
+      }
+    },
+    [editor.testId, host, hostThreads],
   )
 
   const markerProps = useCallback(
     (id: string, extra: Partial<CommentMarkerProps> = {}): CommentMarkerProps | null => {
       const own = threads.find((item) => item.id === id)
-      const kept = own ? null : hostThreads.find((item) => item.id === id)
-      if (!own && !kept) return null
-      const anchor = (own?.anchor ?? kept?.anchor ?? {}) as CommentAnchor
+      if (!own && host.hostComments) return hostMarkerProps(id, { testId: `${editor.testId}-comment-marker-${id}`, ...extra })
+      const hostThread = own ? undefined : hostThreads.find((thread) => thread.id === id)
+      const thread = own ?? hostThread
+      if (!thread) return null
+      const anchor = (thread.anchor ?? {}) as CommentAnchor
       const first = own?.comments[0]
       return {
         variant: latest.current.markerVariant?.(anchor) ?? 'pin',
         ...(first ? { name: first.name ?? first.author } : {}),
-        ...(kept && kept.count > 1 ? { count: kept.count } : {}),
-        resolved: own ? own.resolved : kept!.resolved,
+        ...(hostThread && hostThread.count > 1 ? { count: hostThread.count } : {}),
+        resolved: thread.resolved,
         selected: selected === id,
         onPress: () => {
           // With `markers: 'kit'` the marker shows the thread itself; the panel stays as it is.
@@ -446,13 +478,13 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...extra,
       }
     },
-    [editor.testId, hostThreads, select, selected, threadProps, threads],
+    [editor.testId, host.hostComments, hostMarkerProps, hostThreads, select, selected, threadProps, threads],
   )
 
   const openCount = threads.filter((thread) => !thread.resolved).length
   const toggle = useCallback(() => setShown((value) => !value), [])
-  const available = options.panel !== false && !ui.state('panel:comments').hidden && listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
-  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
+  const available = options.panel !== false && !ui.state('panel:comments').hidden && listed && !state.hidden && (threads.length > 0 || (!host.hostComments && (canComment || hostThreads.length > 0)))
+  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps, hostMarkerProps }
 }
 
 export const FrameCommentsContext = createContext<CommentsController | null>(null)

@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Hosts can opt into managed comment threads on supporting editors and read the
+  negotiated controls from `connection.hostComments` or `editor.comments.host`.
+  Existing file comments remain readable. The default behavior is unchanged.
+- On any failed initial open, `mountEmbed` removes the frame. If `ui/initialize` fails,
+  `mountKit` closes the peer as well as ending the file session.
+
 - Headless draft saves replace each replica, media and metadata file atomically so an interrupted write preserves its previous contents.
 - Canvas editors can navigate comment threads by id and reveal the latest anchor without changing the document.
 - Kit manifests use the six-digit KHP specification month. The common command check accepts the frame’s own comments panel and still checks all three navigation commands.

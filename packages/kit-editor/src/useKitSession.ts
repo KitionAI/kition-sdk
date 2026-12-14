@@ -14,7 +14,7 @@ import type { KitCommand, KitModuleManifest } from './engine/kitModule'
 import { useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
 import { agentCommands, notAllowed, refusedStep, uiState } from './uiConfig'
-import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
+import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly, writesFileComment } from './engine/readOnly'
 import { KitModelError, type ModelErrorData } from './engine/kitModel'
 import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
@@ -296,7 +296,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   const path = host.init.document.path
   const readOnly = host.readOnly === true
   // A commenter (`document.comments.canComment` on a read-only document) runs the kit's comment commands.
-  const canComment = readOnly && host.init.document.comments?.canComment === true
+  const canComment = !host.hostComments && readOnly && host.init.document.comments?.canComment === true
   const commentList = manifest.commentCommands
   const declaredComments = useMemo(() => commentCommands(commentList, true), [commentList])
   const comments = useMemo(() => canComment ? declaredComments : new Set<string>(), [canComment, declaredComments])
@@ -365,6 +365,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // rejects: a command whose menus are unknown is not run (fail closed).
       const map = held.doc === open && held.map ? held.map : await menusFor(open)
       if (uiState(host.ui.get(), `command:${command}`, map.get(command) ?? []).denied) throw notAllowed(command)
+      if (host.hostComments && writesFileComment(command, menus.current.commands?.get(command)?.mutates)) throw notAllowed(command)
       if (readOnly && edits(command, params)) throw readOnlyRefusal(command)
       try {
         return await session.run(command, params, damage, options)
@@ -433,7 +434,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // `check`: `document/check` answers the engine's diagnostics (none from an engine without them).
       // `context`: agent steps run in an editor state of the agent's own, with their call context.
       // `changes`: the replica's version and what changed since one (`ai/version`, `ai/changes`).
-      host.opened([
+      const ready = () => host.opened([
         ...(host.replica && doc.info.touchedObjects ? ['touched-objects'] : []),
         ...(host.replica && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
         ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']),
@@ -443,11 +444,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         // `step-names`: an agent's `ai/run` honours a step's `as` and a later step's `$name`.
         STEP_NAMES_CAPABILITY,
       ])
+      // Host requests may follow the handshake immediately. Never classify an unknown
+      // comment command as a read while the first engine catalogue is loading.
+      if (host.hostComments) void menusFor(doc).then(ready, (error) => host.failed(error))
+      else ready()
     } else if (failure) {
       answered.current = true
       host.failed(new Error(failure))
     }
-  }, [doc, failure, host])
+  }, [doc, failure, host, menusFor])
 
   // Every change goes to the host: the tab's unsaved mark, and the agent's `kit.changed`.
   useEffect(() => {
@@ -548,7 +553,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // The commands in the agent's forms (`agentCommands`) when the kit has an agent face.
       const listed = agentCommands(host.ui.get(), open.info.agentFace === true ? await open.agentCommands() : await open.commands())
       // A read-only document lists its editing commands as not enabled.
-      return matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, query)
+      return matching(listed.map((command) => {
+        if (host.hostComments && writesFileComment(command.id, command.mutates)) return { ...command, enabled: false }
+        return readOnly && refusedReadOnly(command, comments) ? { ...command, enabled: false } : command
+      }), query)
     })
     peer.handle('ai/run', async (params) => {
       const { steps, save, draft: onDraft } = params
@@ -561,6 +569,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       if (kept) throw new KitRpcError(-32000, kept.message, { reason: INVALID_PARAMS_REASON, command: kept.command, step: kept.step })
       const refused = refusedStep(host.ui.get(), steps, (id) => map.get(id) ?? [])
       if (refused >= 0) throw notAllowed(steps[refused].command, refused)
+      if (host.hostComments) {
+        const write = steps.findIndex(({ command }) => writesFileComment(command, menus.current.commands?.get(command)?.mutates))
+        if (write >= 0) throw notAllowed(steps[write].command, write)
+      }
       const editing = readOnly ? steps.findIndex((step) => edits(step.command, step.params)) : -1
       if (editing >= 0) throw readOnlyRefusal(steps[editing].command, editing)
       // The steps' names (`as`, and `$name` in a later step), checked before anything runs.
@@ -872,7 +884,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         if (readOnly && ops.length) throw new KitModelError({ code: READ_ONLY_REASON, index: null, message: 'the document is read-only' })
         const map = await menusFor(opened())
         ops.forEach((op, index) => {
-          if (op?.op === 'command' && typeof op.id === 'string' && uiState(host.ui.get(), `command:${op.id}`, map.get(op.id) ?? []).denied) {
+          if (op?.op !== 'command' || typeof op.id !== 'string') return
+          const blocked = host.hostComments && writesFileComment(op.id, menus.current.commands?.get(op.id)?.mutates)
+          if (blocked || uiState(host.ui.get(), `command:${op.id}`, map.get(op.id) ?? []).denied) {
             throw new KitModelError({ code: 'command-failed', index, message: notAllowed(op.id).message })
           }
         })

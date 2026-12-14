@@ -685,7 +685,7 @@ export type KitHostServices = {
   'file.saveAs': [{ name?: string; format?: string; bytes: ArrayBuffer }, { path: string | null }]
   'access.request': [{ perm: 'edit' | 'comment' }, { requested: boolean }]
   'editor.close': [Record<string, never>, { closed: boolean }]
-  'comment.create': [{ anchor: KitCommentAnchor; text?: string }, { thread: string | null }]
+  'comment.create': [{ anchor: KitCommentAnchor; text?: string; position?: { x: number; y: number } }, { thread: string | null }]
   /** File ▸ New: the host's new-document flow (CM-S1); `done` is false when the person cancelled. */
   'file.new': [Record<string, never>, { done: boolean }]
   /** File ▸ Open…: the host's open dialog or quick open (CM-S1). */
@@ -735,18 +735,30 @@ export function assetHashOf(ref: string): string | null {
 export const SERVICE_ERROR_REASONS = ['not-allowed', 'no-gesture', 'cancelled', 'not-found', 'failed'] as const
 export type KitServiceErrorReason = (typeof SERVICE_ERROR_REASONS)[number]
 
+/** Omit mode for kits that negotiate anchors without changing who owns file comments. */
+export type KitCommentPolicy = {
+  mode?: 'document' | 'host'
+  /** A host-owned discussion may be writable on a read-only file. */
+  canCreate?: boolean
+}
+
 /**
  * Which services a document's permissions allow (UI-V4): comments, mentions and notices need
  * comment rights, inserting and renaming need edit rights, save-as needs download or export,
  * sharing needs share; moving and deleting the file need edit rights; requesting access,
  * closing, and the host's new, open, reveal and history need nothing.
  */
-export function serviceAllowed(service: KitHostService, document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown }) {
+export function serviceAllowed(
+  service: KitHostService,
+  document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown },
+  policy?: KitCommentPolicy,
+) {
   const edit = document.readOnly !== true
   const comment = edit || document.comments?.canComment === true
   const take = parseDocumentPermissions(document.permissions)
   switch (service) {
     case 'comment.create':
+      return policy?.mode ? policy.mode === 'host' && policy.canCreate === true : comment
     case 'people.mention':
     case 'people.notify':
       return comment
@@ -904,6 +916,9 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
       return typeof params.hash === 'string' && ASSET_HASH.test(params.hash) ? ({ service, params: { hash: params.hash } } as KitServiceParams) : null
     case 'comment.create': {
       const anchor = parseCommentAnchor(params.anchor)
+      // The composer position is local to the frame's viewport, never part of the saved anchor.
+      const position = params.position as { x: number; y: number } | undefined
+      if (position !== undefined && (!Number.isFinite(position?.x) || !Number.isFinite(position?.y) || position.x < 0 || position.y < 0)) return null
       return anchor && optionalString('text', SERVICE_MESSAGE_LIMIT, true) ? ({ service, params: { ...params, anchor } } as KitServiceParams) : null
     }
   }
@@ -1150,6 +1165,12 @@ export type HostToKit = {
   'replica/restore': [{ snapshot: ArrayBuffer; blobs: ArrayBuffer; origin: RestoreOrigin }, { damage: unknown }]
   'model/describe': [{ schema?: object }, Record<string, unknown>]
   'model/batch': [ModelBatchParams, ModelBatchResult]
+  /** The current selection, in the same coordinate space as comment.create. */
+  'comments/capture': [Record<string, never>, { anchor: KitCommentAnchor | null }]
+  /** Reveal an anchor without editing the document or activating a thread. */
+  'comments/reveal': [{ anchor: KitCommentAnchor; id?: string }, { found: boolean }]
+  /** A point picker can decline while its canvas is unavailable. */
+  'comments/setPicking': [{ active: boolean }, { accepted: boolean }]
   /** Whether the kit finds each anchor in the document now (capability `comment-anchors`, section 7k). */
   'comments/locate': [{ anchors: KitCommentAnchor[] }, { found: boolean[] }]
 }
@@ -1273,6 +1294,7 @@ export type KitNotifications = {
   'draft/changed': DraftInfo
   /** What this session shares with the other people in the document changed (capability `presence`, section 7e). */
   'presence/set': KitPresence
+  'comments/pickingChanged': { active: boolean }
   /** The person clicked a host thread's marker (capability `comment-anchors`, section 7k): the host opens the thread. */
   'comments/activated': { id: string }
   /** The document's outgoing links, after it opens and after a change altered them (capability `links`, section 7i; KitLinks LK4). */

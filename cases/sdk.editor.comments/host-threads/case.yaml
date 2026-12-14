@@ -1,0 +1,22 @@
+format: 1
+id: sdk.editor.comments/host-threads
+feature: sdk.editor.comments
+intent: >-
+  Both sides opt in to host-managed threads. File threads stay readable, matching ids
+  stay separate, and only creators can pick a new anchor. Detached reveals return false.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: Editor and host protocol tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, packages/kit-editor/src/host.test.ts, packages/kit-host/src/index.test.ts, packages/kit-editor/src/useKitSession.test.tsx]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-14"

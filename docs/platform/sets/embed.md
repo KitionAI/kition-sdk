@@ -223,7 +223,7 @@ unchanged with a newer embed.
   `no-gesture`, `cancelled`, `not-found`, `failed`); the embed answers the kit
   with that reason, and with `failed` for any other error.
 - **EM30** (1.7) *Comment threads the page keeps.* With the mount option
-  `comments` (`{ activated(threadId) }`) the page keeps the document's comment
+  `comments` and no `mode`, the page can keep the document's comment
   threads itself (its own store, people, notifications) and the kit only
   anchors them (capability `comment-anchors`): a kit that lists it too sends
   `comment.create` (EM29) for a new thread instead of writing one into its
@@ -236,6 +236,19 @@ unchanged with a newer embed.
   protocol's (section 7k), checked on both sides. Kits that keep threads in
   their document (`KitModel 1.0` M23) keep doing so when the page passes no
   `comments`, and their threads stay the `comments` event's.
+
+  An explicit `comments.mode` chooses who keeps new threads. With `'document'`
+  the page offers neither anchors nor `comment.create`. With `'host'` the kit
+  must acknowledge both `host-comments` and `comment-anchors` or opening fails
+  with `unsupported-host-comments`. File threads remain readable and the page
+  stores new discussions separately. Creation requires `comments.canCreate`,
+  the `comment.create` service and an effective role of `comment` or `edit`.
+
+  After each open, `editor.comments.host` exposes the granted `canCreate` and
+  `captureSelection()` in host mode. The kit may also offer `reveal(anchor, id?)`
+  and, for people who can create threads, `setPicking(active)`. Both return
+  promises of booleans. The page can follow the picker's state through
+  `comments.pickingChanged(active)`, including cancellation by the person.
 
 - **EM31** (1.8) *The page's own change.* `editor.commands.run(id, params,
   { save?, origin: 'system', originLabel? })` runs the command as a change

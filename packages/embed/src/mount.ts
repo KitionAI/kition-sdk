@@ -162,6 +162,10 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const sentUi = ui
     // Who comments, for a kit that keeps comment threads, once the page names the person.
     const comments = options.identity || openMode === 'comment' ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view', othersReadOnly: true } : undefined
+    // A read-only file can have reviewers, but an effective view-only identity cannot create.
+    const hostComments = options.comments?.mode === 'host' && openMode === 'view'
+      ? { ...options.comments, canCreate: false }
+      : options.comments
     const mounted = await dependencies.mountKit(next, {
       signal: abandon.signal,
       origin,
@@ -199,7 +203,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         }),
         // The page's services and the comment threads it keeps (KitEmbed 1.7, EM29 and EM30).
         ...(options.services ? { services: pageServices(options.services) } : {}),
-        ...(options.comments ? { comments: { activated: (id: string) => options.comments?.activated(id) } } : {}),
+        ...(hostComments ? { comments: hostComments } : {}),
         schema: (report) => emit('newerKit', report),
         draftChanged: (info) => emit('draft', info),
         action: (action) => emit('action', action),
@@ -293,7 +297,13 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     if (options.identity?.permissions) mode = strictestMode(mode, (await options.identity.permissions(file.id))?.mode)
     if (options.identity?.user) user = await options.identity.user()
     if (storage.lend) lend = lendLocation(await storage.lend(file.id))
-    await open(mode)
+    try {
+      await open(mode)
+    } catch (error) {
+      // An editor that declined the requested mode must not remain interactive.
+      dropFrame()
+      throw error
+    }
   })()
   // `ready()` reports a failure; nothing else needs to hear it.
   ready.catch(() => undefined)
@@ -353,6 +363,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         connection?.showComments(shownThreads)
       },
       locate: async (anchors) => (await opened()).locateComments(anchors),
+      get host() { return connection?.hostComments },
     },
     commands: {
       list: async (query = '') => (await (await opened()).ai.commands(query)) as EmbedCommand[],

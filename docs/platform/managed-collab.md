@@ -360,7 +360,7 @@ dialogs or permissions, so every kit behaves like a native part of the host.
 | `file.saveAs` | `{ name?, format?, bytes }` | `{ path \| null }` |
 | `access.request` | `{ perm: "edit" \| "comment" }` | `{ requested }` |
 | `editor.close` | `{}` | `{ closed }` |
-| `comment.create` | `{ anchor, text? }` | `{ thread \| null }`, the host's thread id |
+| `comment.create` | `{ anchor, text?, position? }` | `{ thread \| null }`, the host's thread id |
 
 - **UI-V1** A kit sends `host/service` only for a service the host lists as
   `service:<id>` and only from a person's gesture (`people.mention` also while
@@ -377,27 +377,34 @@ dialogs or permissions, so every kit behaves like a native part of the host.
   (their own dialog for rename and save-as, notices only confirmed or with a
   posted comment, mentions and notices rate-limited); anchors and text are
   plain text without control or bidirectional formatting characters (Kit UI
-  protocol section 7k).
+  protocol section 7k). For host-managed threads, `comment.create` requires
+  the host's explicit `canCreate` grant, which can apply to a read-only file.
 
 ### 4.2 Comment anchors
 
-An **anchor** is `{ ids, range?, quote?, page?, label? }`: the selection's
-object ids (`KitPointer 1.0` PT7, at most 256), an optional text range in the
-first id's text, the quoted text, the page, and a short label the host shows
-in its comment list. Kits produce anchors from their selection; hosts store
-them with their own comment threads.
+An **anchor** names objects (`ids`, up to 256), a `page` or both. It can also
+carry a `field`, a text `range` and `quote`, a `point` or a short `label`.
+The kit produces the anchor and the host stores it with the thread. The optional
+`position` in `comment.create` places the composer in the frame's viewport
+in CSS pixels and is separate from the stored anchor.
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
 | `comments/show` | host to kit (notification), `comment-anchors` | `{ threads: [{ id, anchor, resolved, count }] }` | |
 | `comments/locate` | host to kit, `comment-anchors` | `{ anchors: [anchor] }` | `{ found: [bool] }` |
+| `comments/capture` | host to kit, `host-comments` | `{}` | `{ anchor: KitCommentAnchor \| null }` |
+| `comments/reveal` | host to kit, `comment-reveal` | `{ anchor, id? }` | `{ found: boolean }` |
+| `comments/setPicking` | host to kit, `comment-pick` | `{ active: boolean }` | `{ accepted: boolean }` |
+| `comments/pickingChanged` | kit to host (notification), `comment-pick` | `{ active: boolean }` | |
 | `comments/activated` | kit to host (notification), `comment-anchors` | `{ id }` | |
 
 A kit that lists `comment-anchors` draws a marker per shown thread and sends
 `comments/activated` when the person clicks one; the host opens that thread.
-Kits with comments in their own document (M23) keep them; a host that stores
-comments itself lists `comment-anchors` and the kit sends `comment.create`
-instead of writing a thread.
+Kits with comments in their own document (M23) keep them by default. For an
+explicit host review, `mountKit` requires the kit to acknowledge `host-comments`
+and `comment-anchors` together. The kit protects existing file threads and
+sends new discussions to `comment.create` when the host grants creation.
+The host reads the negotiated controls from `connection.hostComments`.
 
 SDK: Kit UI protocol section 7k; `@kition/sdk/protocol` types and checks
 (`HOST_SERVICES`, `KitServiceParams`, `KitCommentAnchor`,

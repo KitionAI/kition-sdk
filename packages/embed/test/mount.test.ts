@@ -25,6 +25,31 @@ afterEach(() => {
 })
 
 describe('mount', () => {
+  it('does not leave an unnegotiated editor in the page after a failed mount', async () => {
+    const kit = fakeKit()
+    kit.mountKit = async () => { throw new Error('unsupported-host-comments') }
+    const { element, editor } = setUp({ comments: { mode: 'host', activated: vi.fn() } }, kit)
+    const opened = await editor
+    await expect(opened.ready()).rejects.toThrow('unsupported-host-comments')
+    expect(opened.comments.host).toBeUndefined()
+    expect(element.querySelector('iframe')).toBeNull()
+    opened.destroy()
+  })
+
+  it.each(['view', 'comment', 'edit'] as const)('limits host creation to the effective %s role', async (mode) => {
+    const { editor, mounted } = setUp({
+      permissions: { mode: 'edit' },
+      identity: { permissions: () => ({ mode }) },
+      comments: { mode: 'host', activated: vi.fn(), canCreate: true },
+      services: { 'comment.create': () => ({ thread: 't' }) },
+    })
+    const opened = await editor
+    await opened.ready()
+    expect(mounted().handlers.comments?.canCreate).toBe(mode !== 'view')
+    expect(mounted().document.readOnly === true).toBe(mode !== 'edit')
+    opened.destroy()
+  })
+
   it('shows the kit from its own origin in a sandboxed frame, bound to that origin', async () => {
     const { element, editor, mounted } = setUp({ locale: 'de', theme: { colorScheme: 'dark', tokens: { '--kit-primary': '#ff0000' } } })
     await (await editor).ready()

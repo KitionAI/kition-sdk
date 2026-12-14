@@ -27,7 +27,7 @@ import { HAND_TOOL, type KitTool } from './engine/kitTools'
 import { stackDecorations } from './engine/decorations'
 import type { useEngineTools } from './engine/engineTools'
 import { uiState } from './uiConfig'
-import { commenterHistory, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
+import { commenterHistory, hiddenInReadOnly, isReadOnlyError, refusedReadOnly, writesFileComment } from './engine/readOnly'
 import { buildCatalog, declaredIds, readOnlyElements } from './uiCatalog'
 import { UiContext, UiProvider, useUi, warnUndeclared, type UiContextValue } from './uiContext'
 import { HostButtons } from './HostButtons'
@@ -825,8 +825,10 @@ export function useKitEditorState<T>(
    */
   const readOnly = host.readOnly === true
   const comments = session.comments ?? NO_COMMENTS
-  /** Whether the read-only rules refuse `command` here (never in an editable document). */
-  const refused = useCallback((command: KitCommand) => readOnly && refusedReadOnly(command, comments), [comments, readOnly])
+  const hostComposer = host.hostComments && host.hasService('comment.create')
+  const refused = useCallback((command: KitCommand) =>
+    (host.hostComments && writesFileComment(command.id, command.mutates)) || (readOnly && refusedReadOnly(command, comments)),
+    [comments, host.hostComments, readOnly])
 
   useEffect(() => {
     if (doc) void doc.commands().then(setCommands)
@@ -894,8 +896,14 @@ export function useKitEditorState<T>(
     if (!latest.current.doc && !latest.current.failure) await new Promise<void>((go) => opening.current.push(go))
     const open = latest.current.doc
     if (!open) return null
-    const known = latestById.current.get(id)
+    let known = latestById.current.get(id)
+    // Initial host queries can arrive before the editor renders the command catalogue.
+    if (!known && host.hostComments && id.startsWith('comment.')) {
+      known = (await latest.current.commands()).find((command) => command.id === id)
+      if (open !== latest.current.doc) return null
+    }
     if (known?.mutates && uiState(host.ui.get(), `command:${id}`, known.menu).denied) return null
+    if (host.hostComments && writesFileComment(id, known?.mutates)) return null
     if (known && refused(known)) return null
     try {
       return JSON.parse(await open.execute(id, params)) as R
@@ -1010,11 +1018,12 @@ export function useKitEditorState<T>(
       if (!command || withheldCommand(id, host.permissions) || uiState(ui, `command:${id}`, command.menu).denied) return false
       const own = history ? HISTORY_COMMANDS[id] : undefined
       if (own) return own === 'undo' ? canUndo : canRedo
+      if (id === 'comment.add' && hostComposer) return true
       if (off.has(id) || refused(command)) return false
       const step = readOnly ? commenterHistory(id, comments) : null
       return step === null || (step === 'undo' ? canUndo : canRedo)
     },
-    [byId, canRedo, canUndo, comments, history, host, readOnly, refused, ui],
+    [byId, canRedo, canUndo, comments, history, host, hostComposer, readOnly, refused, ui],
   )
   const enabled = useCallback((id: string) => enabledWith(id, disabled), [disabled, enabledWith])
   /**
@@ -1110,7 +1119,11 @@ export function KitEditorProvider({ editor, tools = null, children }: { editor: 
       renderButtons: (place, as) => <HostButtons place={place} as={as} />,
       // A commenter sees what they can run, not a document of disabled edits; no read-only
       // session sees Undo or Redo but a commenter's (UI-K7).
-      sessionHidden: (id) => withheldCommand(id, host.permissions) || (readOnly && hiddenInReadOnly(byId.get(id) ?? { id }, comments)),
+      sessionHidden: (id) => {
+        if (id === 'comment.add' && host.hostComments && host.hasService('comment.create')) return false
+        if (host.hostComments && writesFileComment(id, byId.get(id)?.mutates)) return true
+        return withheldCommand(id, host.permissions) || (readOnly && hiddenInReadOnly(byId.get(id) ?? { id }, comments))
+      },
     }),
     [byId, comments, declared, host, readOnly],
   )
