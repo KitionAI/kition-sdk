@@ -1,4 +1,6 @@
 //! Interleaved and planar audio, signed PCM, RIFF/WAVE and AIFF(-C).
+pub mod interchange;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AudioFormat {
     S16,
@@ -28,12 +30,12 @@ pub fn pcm_bytes(buf: &[f32], fmt: AudioFormat, big_endian: bool) -> Vec<u8> {
     encode(buf.iter().copied(), buf.len(), fmt, big_endian)
 }
 /// Interleave equal-length channels and quantise in one pass.
-pub fn planar_bytes(channels: &[Vec<f32>], fmt: AudioFormat, big_endian: bool) -> Option<Vec<u8>> {
-    let n = channels.first()?.len();
-    if channels.iter().any(|c| c.len() != n) {
+pub fn planar_bytes<C: AsRef<[f32]>>(channels: &[C], fmt: AudioFormat, big_endian: bool) -> Option<Vec<u8>> {
+    let n = channels.first()?.as_ref().len();
+    if channels.iter().any(|c| c.as_ref().len() != n) {
         return None;
     }
-    let iter = (0..n).flat_map(|i| channels.iter().map(move |c| c[i]));
+    let iter = (0..n).flat_map(|i| channels.iter().map(move |c| c.as_ref()[i]));
     Some(encode(iter, n * channels.len(), fmt, big_endian))
 }
 fn encode(samples: impl Iterator<Item = f32>, len: usize, fmt: AudioFormat, big_endian: bool) -> Vec<u8> {
@@ -83,6 +85,95 @@ pub fn write_aiff(samples: &[f32], channels: u16, rate: u32, bits: u16) -> Vec<u
     let fmt = AudioFormat::signed(bits);
     file_bytes(&pcm_bytes(samples, fmt, true), channels, rate, fmt, true, true)
 }
+fn wave_prefix(data_len: u32, channels: u16, sr: u32, bits: u16, tag: u16, extended: bool, pad: bool) -> Vec<u8> {
+    let block_align = channels.saturating_mul(bits.div_ceil(8));
+    let mut out = Vec::with_capacity(if extended { 68 } else { 44 });
+    let fmt_len: u32 = if extended { 40 } else { 16 };
+    let code = if extended { 0xfffe } else { tag };
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(20 + fmt_len).saturating_add(data_len).saturating_add(u32::from(pad)).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&fmt_len.to_le_bytes());
+    out.extend_from_slice(&code.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sr.to_le_bytes());
+    out.extend_from_slice(&sr.saturating_mul(u32::from(block_align)).to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits.to_le_bytes());
+    if extended {
+        out.extend_from_slice(&22u16.to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
+        let mask: u32 = if channels == 6 { 0x3f } else { 0 };
+        out.extend_from_slice(&mask.to_le_bytes());
+        out.extend_from_slice(&u32::from(tag).to_le_bytes());
+        out.extend_from_slice(&[0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71]);
+    }
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out
+}
+/// Write interleaved float audio without clamping working levels.
+pub fn write_wav_f32(samples: &[f32], channels: u16, rate: u32) -> Vec<u8> {
+    if channels == 0 || channels > 2 || samples.len() > (u32::MAX as usize - 36) / 4 || rate.checked_mul(4 * u32::from(channels)).is_none() {
+        return Vec::new();
+    }
+    let mut out = wave_prefix((samples.len() * 4) as u32, channels, rate, 32, 3, false, false);
+    out.reserve(samples.len() * 4);
+    for value in samples {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
+}
+
+/// The first channel sets the length. Fill missing samples with silence.
+pub fn interleave(planar: &[Vec<f32>]) -> Vec<f32> {
+    let n = planar.first().map_or(0, Vec::len);
+    let mut out = Vec::with_capacity(n * planar.len());
+    for i in 0..n {
+        for c in planar {
+            out.push(c.get(i).copied().unwrap_or_default());
+        }
+    }
+    out
+}
+
+/// Use the first two channels for stereo preview. Duplicate mono.
+pub fn append_stereo(dst: &mut Vec<f32>, planar: &[Vec<f32>], frames: usize) {
+    let left = planar.first();
+    let right = planar.get(1).or(left);
+    for i in 0..frames {
+        for side in [left, right] {
+            dst.push(side.and_then(|c| c.get(i)).copied().unwrap_or_default());
+        }
+    }
+}
+
+pub(super) fn integer_le(sample: &[u8]) -> f32 {
+    match *sample {
+        [a] => (a as f32 - 128.) / 128.,
+        [a, b] => i16::from_le_bytes([a, b]) as f32 / 32768.,
+        [a, b, c] => (i32::from_le_bytes([0, a, b, c]) >> 8) as f32 / 8388608.,
+        [a, b, c, d] => i32::from_le_bytes([a, b, c, d]) as f32 / 2147483648.,
+        _ => 0.,
+    }
+}
+
+/// Decode complete integer PCM frames into separate channels.
+pub fn integer_planes(pcm: &[u8], channels: usize, bits: u16) -> Option<Vec<Vec<f32>>> {
+    let bps = bits.div_ceil(8) as usize;
+    if !(1..=4).contains(&bps) || !(1..=u16::MAX as usize).contains(&channels) {
+        return None;
+    }
+    let width = channels * bps;
+    let mut out: Vec<_> = (0..channels).map(|_| Vec::with_capacity(pcm.len() / width)).collect();
+    for frame in pcm.chunks_exact(width) {
+        for (ch, sample) in out.iter_mut().zip(frame.chunks_exact(bps)) {
+            ch.push(integer_le(sample));
+        }
+    }
+    Some(out)
+}
+
 /// Wrap PCM in the matching byte order. AIFF always pads odd chunks. For
 /// WAVE the caller may request an even file length independently of data size.
 pub fn file_bytes(pcm: &[u8], channels: u16, sr: u32, fmt: AudioFormat, aiff: bool, pad_wave: bool) -> Vec<u8> {
@@ -136,33 +227,11 @@ pub fn file_bytes(pcm: &[u8], channels: u16, sr: u32, fmt: AudioFormat, aiff: bo
             out.push(0);
         }
     } else {
-        let fmt_len: u32 = if channels > 2 { 40 } else { 16 };
-        let bits = bytes_per_sample * 8;
-        let tag: u16 = if fmt == AudioFormat::F32 { 3 } else { 1 };
-        let code = if channels > 2 { 0xfffe } else { tag };
-        let pad = usize::from(pad_wave && !pcm.len().is_multiple_of(2));
-        out.extend_from_slice(b"RIFF");
-        out.extend_from_slice(&(20 + fmt_len + (pcm.len() + pad) as u32).to_le_bytes());
-        out.extend_from_slice(b"WAVEfmt ");
-        out.extend_from_slice(&fmt_len.to_le_bytes());
-        out.extend_from_slice(&code.to_le_bytes());
-        out.extend_from_slice(&channels.to_le_bytes());
-        out.extend_from_slice(&sr.to_le_bytes());
-        out.extend_from_slice(&(sr * u32::from(block_align)).to_le_bytes());
-        out.extend_from_slice(&block_align.to_le_bytes());
-        out.extend_from_slice(&bits.to_le_bytes());
-        if channels > 2 {
-            out.extend_from_slice(&22u16.to_le_bytes());
-            out.extend_from_slice(&bits.to_le_bytes());
-            let mask: u32 = if channels == 6 { 0x3f } else { 0 };
-            out.extend_from_slice(&mask.to_le_bytes());
-            out.extend_from_slice(&u32::from(tag).to_le_bytes());
-            out.extend_from_slice(&[0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71]);
-        }
-        out.extend_from_slice(b"data");
-        out.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+        let pad = pad_wave && !pcm.len().is_multiple_of(2);
+        let tag = if fmt == AudioFormat::F32 { 3 } else { 1 };
+        out = wave_prefix(pcm.len() as u32, channels, sr, bytes_per_sample * 8, tag, channels > 2, pad);
         out.extend_from_slice(pcm);
-        if pad != 0 {
+        if pad {
             out.push(0);
         }
     }

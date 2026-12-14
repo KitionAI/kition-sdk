@@ -114,10 +114,7 @@ impl WavSource {
         let o = self.data_off + (frame * self.channels + ch) * bps;
         let b = &self.bytes;
         match (self.bits, self.float) {
-            (8, _) => (b[o] as f32 - 128.0) / 128.0,
-            (16, _) => i16::from_le_bytes([b[o], b[o + 1]]) as f32 / 32768.0,
-            (24, _) => ((i32::from_le_bytes([0, b[o], b[o + 1], b[o + 2]]) >> 8) as f32) / 8_388_608.0,
-            (32, false) => i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) as f32 / 2_147_483_648.0,
+            (8 | 16 | 24, _) | (32, false) => super::pcm::integer_le(&b[o..o + bps]),
             (32, true) => f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]),
             (64, true) => f64::from_le_bytes(b[o..o + 8].try_into().unwrap_or([0; 8])) as f32,
             _ => 0.0,
