@@ -285,6 +285,27 @@ describe('connectHost', () => {
     }
   })
 
+  it('negotiates the picker only after explicit opt-in and reports a declined pick', async () => {
+    for (const enabled of [false, true]) {
+      const { hostPeer, connectionPromise, initPromise } = connectForTest({
+        id: 'kit.slide', version: '2', capabilities: ['ai'], hostComments: { reveal: true, pick: true },
+      }, enabled ? ['comment-anchors', 'host-comments', 'service:comment.create'] : ['comment-anchors'])
+      const connection = await connectionPromise
+      connection.opened()
+      const { capabilities } = await initPromise
+      expect(capabilities.includes('host-comments')).toBe(enabled)
+      expect(capabilities.includes('comment-pick')).toBe(enabled)
+      expect(capabilities.includes('comment-reveal')).toBe(enabled)
+      if (enabled) {
+        connection.onCommentPicking!(async (active) => !active)
+        expect(await hostPeer.request('comments/setPicking', { active: true })).toEqual({ accepted: false })
+        expect(await hostPeer.request('comments/setPicking', { active: false })).toEqual({ accepted: true })
+      }
+      connection.close()
+      hostPeer.close()
+    }
+  })
+
   it('marks host comment threads only when both the host and the kit list comment-anchors (D4)', async () => {
     const cases: Array<[string[] | undefined, string[], boolean]> = [
       [['ai', 'comment-anchors'], ['comment-anchors'], true],

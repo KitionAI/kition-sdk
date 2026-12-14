@@ -735,18 +735,30 @@ export function assetHashOf(ref: string): string | null {
 export const SERVICE_ERROR_REASONS = ['not-allowed', 'no-gesture', 'cancelled', 'not-found', 'failed'] as const
 export type KitServiceErrorReason = (typeof SERVICE_ERROR_REASONS)[number]
 
+/** Omit mode for kits that negotiate anchors without changing who owns file comments. */
+export type KitCommentPolicy = {
+  mode?: 'document' | 'host'
+  /** A host-owned discussion may be writable on a read-only file. */
+  canCreate?: boolean
+}
+
 /**
  * Which services a document's permissions allow (UI-V4): comments, mentions and notices need
  * comment rights, inserting and renaming need edit rights, save-as needs download or export,
  * sharing needs share; moving and deleting the file need edit rights; requesting access,
  * closing, and the host's new, open, reveal and history need nothing.
  */
-export function serviceAllowed(service: KitHostService, document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown }) {
+export function serviceAllowed(
+  service: KitHostService,
+  document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown },
+  policy?: KitCommentPolicy,
+) {
   const edit = document.readOnly !== true
   const comment = edit || document.comments?.canComment === true
   const take = parseDocumentPermissions(document.permissions)
   switch (service) {
     case 'comment.create':
+      return policy?.mode ? policy.mode === 'host' && policy.canCreate === true : comment
     case 'people.mention':
     case 'people.notify':
       return comment
@@ -1157,6 +1169,8 @@ export type HostToKit = {
   'comments/capture': [Record<string, never>, { anchor: KitCommentAnchor | null }]
   /** Reveal an anchor without editing the document or activating a thread. */
   'comments/reveal': [{ anchor: KitCommentAnchor; id?: string }, { found: boolean }]
+  /** A point picker can decline while its canvas is unavailable. */
+  'comments/setPicking': [{ active: boolean }, { accepted: boolean }]
   /** Whether the kit finds each anchor in the document now (capability `comment-anchors`, section 7k). */
   'comments/locate': [{ anchors: KitCommentAnchor[] }, { found: boolean[] }]
 }

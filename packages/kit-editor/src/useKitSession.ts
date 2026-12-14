@@ -434,7 +434,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // `check`: `document/check` answers the engine's diagnostics (none from an engine without them).
       // `context`: agent steps run in an editor state of the agent's own, with their call context.
       // `changes`: the replica's version and what changed since one (`ai/version`, `ai/changes`).
-      host.opened([
+      const ready = () => host.opened([
         ...(host.replica && doc.info.touchedObjects ? ['touched-objects'] : []),
         ...(host.replica && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
         ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']),
@@ -444,11 +444,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         // `step-names`: an agent's `ai/run` honours a step's `as` and a later step's `$name`.
         STEP_NAMES_CAPABILITY,
       ])
+      // Host requests may follow the handshake immediately. Never classify an unknown
+      // comment command as a read while the first engine catalogue is loading.
+      if (host.hostComments) void menusFor(doc).then(ready, (error) => host.failed(error))
+      else ready()
     } else if (failure) {
       answered.current = true
       host.failed(new Error(failure))
     }
-  }, [doc, failure, host])
+  }, [doc, failure, host, menusFor])
 
   // Every change goes to the host: the tab's unsaved mark, and the agent's `kit.changed`.
   useEffect(() => {

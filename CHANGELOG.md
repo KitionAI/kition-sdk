@@ -5,8 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
-- Hosts can opt into external comment threads on supporting editors. They can reveal an
-  anchor and ask the editor to pick one, leaving existing file comments read-only.
+- Hosts can opt into managed comment threads on supporting editors and read the
+  negotiated controls from `connection.hostComments` or `editor.comments.host`.
+  Existing file comments remain readable. The default behavior is unchanged.
 
 - Headless draft saves replace each replica, media and metadata file atomically so an interrupted write preserves its previous contents.
 - Canvas editors can navigate comment threads by id and reveal the latest anchor without changing the document.

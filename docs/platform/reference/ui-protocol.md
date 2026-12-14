@@ -1396,7 +1396,7 @@ permissions, so the same kit behaves as a native part of every host.
 | `comments/locate` | host to kit, `comment-anchors` | `{ anchors }` | `{ found: [bool] }` |
 | `comments/capture` | host to kit, `host-comments` | `{}` | `{ anchor: KitCommentAnchor \| null }` |
 | `comments/reveal` | host to kit, `comment-reveal` | `{ anchor, id? }` | `{ found: boolean }` |
-| `comments/setPicking` | host to kit (notification), `comment-pick` | `{ active: boolean }` | |
+| `comments/setPicking` | host to kit, `comment-pick` | `{ active: boolean }` | `{ accepted: boolean }` (or no reply for a notification) |
 | `comments/pickingChanged` | kit to host (notification), `comment-pick` | `{ active: boolean }` | |
 | `comments/activated` | kit to host (notification), `comment-anchors` | `{ id }` | |
 
@@ -1432,7 +1432,8 @@ permissions, so the same kit behaves as a native part of every host.
 - **UI-V4** A host offers (`service:<id>`) and serves a service only when the
   document's permissions allow it: `comment.create`, `people.mention` and
   `people.notify` need comment rights (not `readOnly`, or
-  `document.comments.canComment`); `file.pick`, `image.insert`,
+  `document.comments.canComment`). For explicit host ownership, the policy
+  below supplies the right to create a host thread. `file.pick`, `image.insert`,
   `file.rename`, `file.move` and `file.delete` need edit rights; `file.saveAs`
   needs `download` or `export`; `share.open` needs `share`; `access.request`,
   `editor.close`, `file.new`, `file.open`, `file.reveal` and `file.history`
@@ -1463,24 +1464,33 @@ permissions, so the same kit behaves as a native part of every host.
   `comments/locate`, and sends `comments/activated` when the person clicks a
   marker. Kits that keep threads in their document (M23) keep doing so with
   hosts that do not list it.
-- A kit that normally writes comments into files can declare `host-comments` in
-  `connectHost`. It switches only when the host explicitly requests
-  `handlers.comments.mode = 'host'` in `mountKit` (or `comments.mode` in Embed).
-  Check for `host-comments` in the opened capabilities before relying on this mode.
-  The kit then advertises `comment-anchors`, keeps existing file threads readable
-  and refuses file comment commands that write. This mode grants `comment.create`
-  only with both `comments.canCreate: true` and a service handler, independently
-  of content edit rights. `captureComment()` (Embed's `editor.comments.capture()`)
-  reads the same selection anchor the kit uses for new threads, or null if none.
-  Optional `position` is a pair of finite non-negative
-  coordinates `{ x, y }` in frame viewport CSS pixels for a composer.
-- A kit that also declares `comment-reveal` can register `onRevealComment`.
-  `revealComment(anchor, id?)` scrolls to a known anchor without activating it,
-  returning false for unsupported or missing locations. With `comment-pick`
-  and creation rights, `setCommentPicking(true)` asks the kit to pick a location.
-  A selection calls `comment.create`. On completion or cancellation the kit
-  calls `endCommentPicking()` and the host receives `pickingChanged(false)`.
-  Embed exposes these operations as `editor.comments.reveal` and `setPicking`.
+- File editors can opt in with `connectHost({ ..., hostComments: { reveal: true } })`.
+  A host requests this mode with `handlers.comments.mode = 'host'` in `mountKit`
+  or `comments.mode` in Embed. The editor must acknowledge both `host-comments`
+  and `comment-anchors`. An incompatible kit fails to open with reason
+  `unsupported-host-comments`, so new threads cannot silently go into the file.
+  Omitting the mode keeps the existing anchor protocol. Explicit `'document'`
+  disables host threads and the `comment.create` service.
+- In host mode the editor displays file threads read-only. A file thread and a
+  host thread can have the same id. Use `hostMarkerProps` for the latter.
+  The editor frame uses `selectionAnchor` for both capturing and creating, and
+  calls `comment.create` once unless the kit supplies its own `onNew`.
+  Creation requires `comments.canCreate: true` and a service handler. The
+  low-level host can give a reviewer this right on a read-only file. Embed
+  also requires the effective role to be `comment` or `edit`.
+- Read `connection.hostComments` or, after Embed's `ready()`, `editor.comments.host`.
+  The controls exist only for host-managed threads. `canCreate` is the granted
+  permission. `captureSelection()` returns an anchor or null for no selection.
+  When available, `reveal(anchor, threadId?)` scrolls to an anchor without
+  activating the thread and returns false for an unsupported or missing target.
+- Editors that support point picking also declare `pick: true` and register
+  `onCommentPicking`. The host can await `setPicking(true)` to begin or
+  `setPicking(false)` to cancel. The result is false if the editor cannot
+  accept the request in its current view. The kit signals a state change with
+  `comments/pickingChanged` and calls `endCommentPicking()` on completion or
+  cancellation. A successful pick uses `comment.create`. Its optional `position`
+  is a pair of finite non-negative frame viewport coordinates in CSS pixels,
+  used to place the composer and kept separate from the stored anchor.
 - `@kition/sdk/protocol` types them (`HOST_SERVICES`, `KitHostServices`,
   `KitServiceParams`, `KitCommentAnchor`, `KitShownThread`,
   `SERVICE_ERROR_REASONS`) and checks them (`parseServiceParams`,

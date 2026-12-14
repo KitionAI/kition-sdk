@@ -48,6 +48,8 @@ export type { InitializeParams, KitTheme }
 /** A format the kit writes as a new file: an entry of its manifest's `exports` (KitCommon CM-F4). */
 export type KitManifestExport = { extension: string; mime?: string; command?: string }
 
+type CommentPicker = (active: boolean) => boolean | void | Promise<boolean | void>
+
 /** The kit's connection to its host. */
 export type HostConnection = {
   historyAuthors?: ReturnType<typeof historyAuthors>
@@ -158,7 +160,7 @@ export type HostConnection = {
   hostComments?: boolean
   onCaptureComment?: (listener: () => Promise<KitCommentAnchor | null>) => () => void
   onRevealComment?: (listener: (anchor: KitCommentAnchor, id?: string) => boolean | Promise<boolean>) => () => void
-  onCommentPicking?: (listener: (active: boolean) => void) => () => void
+  onCommentPicking?: (listener: CommentPicker) => () => void
   endCommentPicking?: () => void
   /** Hears the host's threads to mark (`comments/show`), checked: the whole list each time. Answers an unsubscribe. */
   onComments: (listener: (threads: KitShownThread[]) => void) => () => void
@@ -208,7 +210,14 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * honors UI configuration).
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
-export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> } }): Promise<HostConnection> {
+export function connectHost(kit: { id: string; version: string; capabilities?: string[]; hostComments?: { reveal?: boolean; pick?: boolean }; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> } }): Promise<HostConnection> {
+  // Keep negotiated operations out of the static capability list on older editors.
+  const capabilities = new Set(kit.capabilities ?? ['ai'])
+  if (kit.hostComments) {
+    capabilities.add('host-comments')
+    if (kit.hostComments.reveal) capabilities.add('comment-reveal')
+    if (kit.hostComments.pick) capabilities.add('comment-pick')
+  }
   return new Promise((resolve) => {
     // This document's id: the host answers our `ready` with a handshake naming it.
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -231,13 +240,13 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           const replica = init.capabilities.includes('replica') && (kit.capabilities ?? []).includes('replica')
           // Checkpoints name versions of the stored replica: only for a kit that keeps one there.
           const checkpoints = replica && init.capabilities.includes('checkpoints')
-          const supports = (name: string) => kit.capabilities?.includes(name) === true
+          const supports = (name: string) => capabilities.has(name)
           const hostComments = supports('host-comments') && init.capabilities.includes('host-comments') && init.capabilities.includes('comment-anchors')
           const picking = hostComments && supports('comment-pick') && init.capabilities.includes('service:comment.create')
           let capture: (() => Promise<KitCommentAnchor | null>) | undefined
           let reveal: ((anchor: KitCommentAnchor, id?: string) => boolean | Promise<boolean>) | undefined
           if (hostComments) peer.handle('comments/capture', async () => ({ anchor: parseCommentAnchor(await capture?.()) }))
-          let pick: ((active: boolean) => void) | undefined
+          let pick: CommentPicker | undefined
           if (hostComments && supports('comment-reveal')) {
             peer.handle('comments/reveal', async (params) => {
               const anchor = parseCommentAnchor(params?.anchor)
@@ -246,9 +255,19 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
               return { found: await reveal(anchor, id) === true }
             })
           }
-          if (picking) peer.on('comments/setPicking', (params) => {
-            if (typeof params?.active === 'boolean') pick?.(params.active)
-          })
+          if (picking) {
+            const setPicking = async (params: { active: boolean }) => {
+              const active = params?.active
+              if (typeof active !== 'boolean' || !pick) return { accepted: false }
+              const accepted = (await pick(active)) !== false
+              peer.notify('comments/pickingChanged', { active: accepted && active })
+              return { accepted }
+            }
+            peer.handle('comments/setPicking', setPicking)
+            peer.on('comments/setPicking', (params) => {
+              void setPicking(params).catch(() => peer.notify('comments/pickingChanged', { active: false }))
+            })
+          }
           const files: KitHost = {
             read: async (path) => {
               if (initial && path === init.document.path) {
@@ -355,7 +374,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             ...(kit.agent?.editorOnly ? { editorOnly: kit.agent.editorOnly } : {}),
             ...(kit.agent?.details && typeof kit.agent.details === 'object' ? { agentDetails: kit.agent.details } : {}),
             opened: (extra = []) => {
-              const declared = (kit.capabilities ?? ['ai']).filter((name) => {
+              const declared = [...capabilities].filter((name) => {
                 if (name === 'history-authors') return connection.historyAuthors
                 if (name === 'host-comments' || name === 'comment-reveal') return hostComments
                 if (name === 'comment-pick') return picking

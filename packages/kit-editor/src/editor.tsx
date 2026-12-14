@@ -896,7 +896,12 @@ export function useKitEditorState<T>(
     if (!latest.current.doc && !latest.current.failure) await new Promise<void>((go) => opening.current.push(go))
     const open = latest.current.doc
     if (!open) return null
-    const known = latestById.current.get(id)
+    let known = latestById.current.get(id)
+    // Initial host queries can arrive before the editor renders the command catalogue.
+    if (!known && host.hostComments && id.startsWith('comment.')) {
+      known = (await latest.current.commands()).find((command) => command.id === id)
+      if (open !== latest.current.doc) return null
+    }
     if (known?.mutates && uiState(host.ui.get(), `command:${id}`, known.menu).denied) return null
     if (host.hostComments && writesFileComment(id, known?.mutates)) return null
     if (known && refused(known)) return null

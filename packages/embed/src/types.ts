@@ -3,7 +3,7 @@
  * integrator passes to `KitionEmbed.mount`, the providers it implements, and the editor it gets
  * back. Every member a later version added is optional, so a `KitEmbed 1.0` page works unchanged.
  */
-import type { KitHostHandlers } from '@kition/kit-host'
+import type { HostCommentControls, KitHostHandlers } from '@kition/kit-host'
 import type { CommentAnchor, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
 import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredReplica } from '@kition/kit-ui-protocol'
@@ -225,6 +225,8 @@ export type EmbedOptions = {
    * The page keeps the document's comment threads itself and the kit anchors them (`KitEmbed 1.7`,
    * EM30, capability `comment-anchors`): new threads arrive as the `comment.create` service,
    * `editor.comments.show` marks them, and `activated` hears the person click a marker.
+   * Set mode to 'host' to require host-managed threads on a file editor. A view-only identity
+   * cannot create threads. Use `editor.comments.host` after `ready()` for the negotiated controls.
    */
   comments?: KitHostHandlers['comments']
 }
@@ -414,9 +416,8 @@ export type EmbedEditor = {
   comments: {
     show: (threads: EmbedShownThread[]) => void
     locate: (anchors: EmbedCommentAnchor[]) => Promise<boolean[]>
-    capture: () => Promise<EmbedCommentAnchor | null>
-    reveal: (anchor: EmbedCommentAnchor, id?: string) => Promise<boolean>
-    setPicking: (active: boolean) => void
+    /** Access after ready(). Reopening the file negotiates a fresh set of controls. */
+    readonly host?: HostCommentControls
   }
   /** Closes the editor and removes its frame; unsaved edits are dropped. */
   destroy: () => void
