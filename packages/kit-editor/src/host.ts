@@ -154,6 +154,12 @@ export type HostConnection = {
   service: <S extends KitHostService>(service: S, params: KitHostServices[S][0]) => Promise<KitHostServices[S][1]>
   /** The host keeps comment threads itself and marks them through the kit: both the host and the kit list the capability `comment-anchors`. */
   commentAnchors: boolean
+  /** Both sides explicitly selected host-managed threads. Existing document threads are read-only. */
+  hostComments?: boolean
+  onCaptureComment?: (listener: () => Promise<KitCommentAnchor | null>) => () => void
+  onRevealComment?: (listener: (anchor: KitCommentAnchor, id?: string) => boolean | Promise<boolean>) => () => void
+  onCommentPicking?: (listener: (active: boolean) => void) => () => void
+  endCommentPicking?: () => void
   /** Hears the host's threads to mark (`comments/show`), checked: the whole list each time. Answers an unsubscribe. */
   onComments: (listener: (threads: KitShownThread[]) => void) => () => void
   /** Tells the host the person clicked a thread's marker (`comments/activated`). */
@@ -225,6 +231,24 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           const replica = init.capabilities.includes('replica') && (kit.capabilities ?? []).includes('replica')
           // Checkpoints name versions of the stored replica: only for a kit that keeps one there.
           const checkpoints = replica && init.capabilities.includes('checkpoints')
+          const supports = (name: string) => kit.capabilities?.includes(name) === true
+          const hostComments = supports('host-comments') && init.capabilities.includes('host-comments') && init.capabilities.includes('comment-anchors')
+          const picking = hostComments && supports('comment-pick') && init.capabilities.includes('service:comment.create')
+          let capture: (() => Promise<KitCommentAnchor | null>) | undefined
+          let reveal: ((anchor: KitCommentAnchor, id?: string) => boolean | Promise<boolean>) | undefined
+          if (hostComments) peer.handle('comments/capture', async () => ({ anchor: parseCommentAnchor(await capture?.()) }))
+          let pick: ((active: boolean) => void) | undefined
+          if (hostComments && supports('comment-reveal')) {
+            peer.handle('comments/reveal', async (params) => {
+              const anchor = parseCommentAnchor(params?.anchor)
+              const id = params?.id
+              if (!anchor || !reveal || (id !== undefined && typeof id !== 'string')) return { found: false }
+              return { found: await reveal(anchor, id) === true }
+            })
+          }
+          if (picking) peer.on('comments/setPicking', (params) => {
+            if (typeof params?.active === 'boolean') pick?.(params.active)
+          })
           const files: KitHost = {
             read: async (path) => {
               if (initial && path === init.document.path) {
@@ -331,7 +355,14 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             ...(kit.agent?.editorOnly ? { editorOnly: kit.agent.editorOnly } : {}),
             ...(kit.agent?.details && typeof kit.agent.details === 'object' ? { agentDetails: kit.agent.details } : {}),
             opened: (extra = []) => {
-              const declared = [...(kit.capabilities ?? ['ai']).filter(name => name !== 'history-authors' || connection.historyAuthors), ...(kit.ui ? ['ui-config'] : [])]
+              const declared = (kit.capabilities ?? ['ai']).filter((name) => {
+                if (name === 'history-authors') return connection.historyAuthors
+                if (name === 'host-comments' || name === 'comment-reveal') return hostComments
+                if (name === 'comment-pick') return picking
+                return true
+              })
+              if (hostComments && !supports('comment-anchors')) declared.push('comment-anchors')
+              if (kit.ui) declared.push('ui-config')
               answer({ kit: { id: kit.id, version: kit.version }, capabilities: [...declared, ...extra.filter((name) => !declared.includes(name))] })
             },
             failed: (error) => refuse(error),
@@ -358,9 +389,23 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
               const transfer = service === 'file.saveAs'
               return (await peer.request('host/service', { service, params } as never, transfer ? { transfer: true } : undefined)) as never
             },
-            // Both sides: the host keeps threads itself and the kit declares it anchors them; a kit
-            // that keeps threads in its document (M23) keeps doing so with such a host.
-            commentAnchors: init.capabilities.includes('comment-anchors') && (kit.capabilities ?? []).includes('comment-anchors'),
+            hostComments,
+            commentAnchors: hostComments || (init.capabilities.includes('comment-anchors') && supports('comment-anchors')),
+            onCaptureComment: (listener) => {
+              capture = listener
+              return () => { if (capture === listener) capture = undefined }
+            },
+            onRevealComment: (listener) => {
+              reveal = listener
+              return () => { if (reveal === listener) reveal = undefined }
+            },
+            onCommentPicking: (listener) => {
+              pick = listener
+              return () => { if (pick === listener) pick = undefined }
+            },
+            endCommentPicking: () => {
+              if (picking) peer.notify('comments/pickingChanged', { active: false })
+            },
             onComments: (listener) =>
               peer.on('comments/show', (params) => {
                 const threads = Array.isArray(params?.threads) ? params.threads : []

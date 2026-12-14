@@ -199,7 +199,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         }),
         // The page's services and the comment threads it keeps (KitEmbed 1.7, EM29 and EM30).
         ...(options.services ? { services: pageServices(options.services) } : {}),
-        ...(options.comments ? { comments: { activated: (id: string) => options.comments?.activated(id) } } : {}),
+        ...(options.comments ? { comments: options.comments } : {}),
         schema: (report) => emit('newerKit', report),
         draftChanged: (info) => emit('draft', info),
         action: (action) => emit('action', action),
@@ -353,6 +353,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         connection?.showComments(shownThreads)
       },
       locate: async (anchors) => (await opened()).locateComments(anchors),
+      capture: async () => (await opened()).captureComment(),
+      reveal: async (anchor, id) => (await opened()).revealComment(anchor, id),
+      setPicking: (active) => connection?.setCommentPicking(active),
     },
     commands: {
       list: async (query = '') => (await (await opened()).ai.commands(query)) as EmbedCommand[],

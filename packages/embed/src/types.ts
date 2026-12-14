@@ -3,6 +3,7 @@
  * integrator passes to `KitionEmbed.mount`, the providers it implements, and the editor it gets
  * back. Every member a later version added is optional, so a `KitEmbed 1.0` page works unchanged.
  */
+import type { KitHostHandlers } from '@kition/kit-host'
 import type { CommentAnchor, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
 import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredReplica } from '@kition/kit-ui-protocol'
@@ -225,7 +226,7 @@ export type EmbedOptions = {
    * EM30, capability `comment-anchors`): new threads arrive as the `comment.create` service,
    * `editor.comments.show` marks them, and `activated` hears the person click a marker.
    */
-  comments?: { activated: (threadId: string) => void }
+  comments?: KitHostHandlers['comments']
 }
 
 /** `EmbedOptions.services`: one handler per host service the page serves. */
@@ -413,6 +414,9 @@ export type EmbedEditor = {
   comments: {
     show: (threads: EmbedShownThread[]) => void
     locate: (anchors: EmbedCommentAnchor[]) => Promise<boolean[]>
+    capture: () => Promise<EmbedCommentAnchor | null>
+    reveal: (anchor: EmbedCommentAnchor, id?: string) => Promise<boolean>
+    setPicking: (active: boolean) => void
   }
   /** Closes the editor and removes its frame; unsaved edits are dropped. */
   destroy: () => void

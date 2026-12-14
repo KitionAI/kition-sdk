@@ -229,6 +229,35 @@ describe('comments in the editor frame (CM-C)', () => {
 })
 
 describe('comment options of the kit', () => {
+  it.each([true, false])('keeps native threads read-only and separates equal host ids (canCreate=%s)', async (canCreate) => {
+    const fake = fakeEditor({ commentAnchors: true, services: canCreate ? ['comment.create'] : [] })
+    Object.assign(fake.editor.host, { hostComments: true, readOnly: canCreate })
+    let current!: NonNullable<ReturnType<typeof useFrameComments>>
+    function Capture() {
+      current = useFrameComments()!
+      return null
+    }
+    render(<KitEditorProvider editor={fake.editor}><EditorFrame tabs={[]}><Capture /></EditorFrame></KitEditorProvider>)
+    await flush()
+    fake.show([{ id: 't1', anchor: { page: '1' }, resolved: false, count: 1 }])
+    expect(current.canComment).toBe(canCreate)
+    expect(current.threadProps('t1')?.canComment).toBe(false)
+    expect(current.panelProps.canComment).toBe(false)
+    await act(async () => {
+      await current.reply('t1', 'reply')
+      await current.remove('t1')
+      await current.resolve('t1', true)
+      await current.add('text', { page: '1' })
+    })
+    expect(fake.run).not.toHaveBeenCalled()
+    expect(fake.hostService).toHaveBeenCalledTimes(canCreate ? 1 : 0)
+    act(() => current.hostMarkerProps('t1')?.onPress?.({} as never))
+    expect(fake.activateComment).toHaveBeenCalledWith('t1')
+    act(() => current.markerProps('t1')?.onPress?.({} as never))
+    expect(fake.run).toHaveBeenCalledWith('comment.goto', { id: 't1' })
+    expect(fake.activateComment).toHaveBeenCalledTimes(1)
+  })
+
   it.each([true, false])('opens a host composer on the current selection with panel=%s', async (panel) => {
     const fake = fakeEditor({ commentAnchors: true, services: ['comment.create'] })
     const selectionAnchor = vi.fn().mockResolvedValueOnce({ ids: ['p1'] }).mockResolvedValueOnce({ page: 's2' }).mockResolvedValueOnce(null)

@@ -685,7 +685,7 @@ export type KitHostServices = {
   'file.saveAs': [{ name?: string; format?: string; bytes: ArrayBuffer }, { path: string | null }]
   'access.request': [{ perm: 'edit' | 'comment' }, { requested: boolean }]
   'editor.close': [Record<string, never>, { closed: boolean }]
-  'comment.create': [{ anchor: KitCommentAnchor; text?: string }, { thread: string | null }]
+  'comment.create': [{ anchor: KitCommentAnchor; text?: string; position?: { x: number; y: number } }, { thread: string | null }]
   /** File ▸ New: the host's new-document flow (CM-S1); `done` is false when the person cancelled. */
   'file.new': [Record<string, never>, { done: boolean }]
   /** File ▸ Open…: the host's open dialog or quick open (CM-S1). */
@@ -904,6 +904,9 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
       return typeof params.hash === 'string' && ASSET_HASH.test(params.hash) ? ({ service, params: { hash: params.hash } } as KitServiceParams) : null
     case 'comment.create': {
       const anchor = parseCommentAnchor(params.anchor)
+      // The composer position is local to the frame's viewport, never part of the saved anchor.
+      const position = params.position as { x: number; y: number } | undefined
+      if (position !== undefined && (!Number.isFinite(position?.x) || !Number.isFinite(position?.y) || position.x < 0 || position.y < 0)) return null
       return anchor && optionalString('text', SERVICE_MESSAGE_LIMIT, true) ? ({ service, params: { ...params, anchor } } as KitServiceParams) : null
     }
   }
@@ -1150,6 +1153,10 @@ export type HostToKit = {
   'replica/restore': [{ snapshot: ArrayBuffer; blobs: ArrayBuffer; origin: RestoreOrigin }, { damage: unknown }]
   'model/describe': [{ schema?: object }, Record<string, unknown>]
   'model/batch': [ModelBatchParams, ModelBatchResult]
+  /** The current selection, in the same coordinate space as comment.create. */
+  'comments/capture': [Record<string, never>, { anchor: KitCommentAnchor | null }]
+  /** Reveal an anchor without editing the document or activating a thread. */
+  'comments/reveal': [{ anchor: KitCommentAnchor; id?: string }, { found: boolean }]
   /** Whether the kit finds each anchor in the document now (capability `comment-anchors`, section 7k). */
   'comments/locate': [{ anchors: KitCommentAnchor[] }, { found: boolean[] }]
 }
@@ -1176,6 +1183,7 @@ export type HostNotifications = {
   'files/revoked': { handles: string[] }
   /** Shows `view` in the open document (section 7i; OP3), as `document.view` does for a new editor. */
   'document/reveal': { view: KitView }
+  'comments/setPicking': { active: boolean }
   /** The host's comment threads the kit marks (capability `comment-anchors`, section 7k): the whole list. */
   'comments/show': { threads: KitShownThread[] }
 }
@@ -1273,6 +1281,7 @@ export type KitNotifications = {
   'draft/changed': DraftInfo
   /** What this session shares with the other people in the document changed (capability `presence`, section 7e). */
   'presence/set': KitPresence
+  'comments/pickingChanged': { active: boolean }
   /** The person clicked a host thread's marker (capability `comment-anchors`, section 7k): the host opens the thread. */
   'comments/activated': { id: string }
   /** The document's outgoing links, after it opens and after a change altered them (capability `links`, section 7i; KitLinks LK4). */

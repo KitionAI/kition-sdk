@@ -1204,6 +1204,68 @@ describe('mountKit with files', () => {
     connection.close()
   })
 
+  it('does not activate a static declaration without negotiated anchors', async () => {
+    let kit: KitSidePeer | null = null
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', () => ({
+        kit: { id: 'kit.doc', version: '1' },
+        capabilities: ['host-comments', 'comment-reveal', 'comment-pick'],
+      }))
+    })
+    const connection = await mountKit(frame, {
+      origin: '*', host: { name: 'One', version: '1' },
+      document: { path: 'a.docx', name: 'a.docx' },
+      theme, locale: 'en-US', shortcuts: [],
+      handlers: handlers({ comments: { mode: 'host', canCreate: true, activated: vi.fn() }, services: { 'comment.create': vi.fn() } }),
+    })
+    expect(connection.capabilities).toEqual([])
+    expect(await connection.captureComment()).toBeNull()
+    expect(await connection.revealComment({ page: '1' })).toBe(false)
+    await expect(kit!.request('host/service', { service: 'comment.create', params: { anchor: { page: '1' } } })).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+    connection.close()
+  })
+
+  it.each([true, false])('keeps external creation independent of file edit rights (canCreate=%s)', async (canCreate) => {
+    let kit: KitSidePeer | null = null
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', (init) => {
+        expect(init.capabilities).toContain('host-comments')
+        expect(init.capabilities.includes('service:comment.create')).toBe(canCreate)
+        expect(init.document.comments?.canComment).toBe(false)
+        return { kit: { id: 'kit.doc', version: '2' }, capabilities: ['comment-anchors', 'host-comments', 'comment-reveal', 'comment-pick'] }
+      })
+    })
+    const create = vi.fn(() => ({ thread: 't' }))
+    const connection = await mountKit(frame, {
+      origin: '*', host: { name: 'One', version: '1' },
+      document: { path: 'a.docx', name: 'a.docx', readOnly: canCreate },
+      theme, locale: 'en-US', shortcuts: [],
+      handlers: handlers({ comments: { mode: 'host', canCreate, activated: vi.fn() }, services: { 'comment.create': create } }),
+    })
+    const anchor = { page: '1' }
+    kit!.handle('comments/capture', () => ({ anchor }))
+    expect(await connection.captureComment()).toEqual(anchor)
+    kit!.handle('comments/reveal', (params) => ({ found: params.id === 't' && params.anchor.page === '1' }))
+    expect(await connection.revealComment({}, 't')).toBe(false)
+    expect(await connection.revealComment(anchor, 't')).toBe(true)
+    const params = { anchor, position: { x: 0, y: 14 } }
+    const request = kit!.request('host/service', { service: 'comment.create', params })
+    if (canCreate) {
+      expect(await request).toEqual({ thread: 't' })
+      expect(create).toHaveBeenCalledWith(params)
+      for (const x of [-1, NaN, Infinity]) {
+        await expect(kit!.request('host/service', { service: 'comment.create', params: { anchor, position: { x, y: 2 } } })).rejects.toMatchObject({ code: -32602 })
+      }
+      expect(create).toHaveBeenCalledTimes(1)
+    } else {
+      await expect(request).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+      expect(create).not.toHaveBeenCalled()
+    }
+    connection.close()
+  })
+
   it('serves the host services it lists and refuses the others, and relays comment anchors (D4)', async () => {
     let offered: string[] = []
     let kit: KitSidePeer | null = null

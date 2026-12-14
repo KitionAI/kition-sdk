@@ -82,7 +82,7 @@ function fakeSession(hold: boolean) {
 async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, capabilities: string[] = [], agent?: { editorOnly?: Record<string, unknown>; details?: Record<string, unknown> }) {
   const channel = new MessageChannel()
   const hostPeer = new KitPeer(channel.port1, 'h') as HostPeer
-  const connection = connectHost({ id: 'kit.test', version: '1', ui: { panels: [] }, ...(agent ? { agent } : {}) })
+  const connection = connectHost({ id: 'kit.test', version: '1', ui: { panels: [] }, ...(capabilities.includes('host-comments') ? { capabilities: ['host-comments'] } : {}), ...(agent ? { agent } : {}) })
   window.dispatchEvent(new MessageEvent('message', { source: window, data: { kitionKitUi: 1, protocol: KIT_UI_PROTOCOL }, ports: [channel.port2] }))
   const initialized = hostPeer.request('ui/initialize', {
     protocol: KIT_UI_PROTOCOL,
@@ -127,6 +127,22 @@ async function mount(ui?: KitUiConfig, hold = false, readOnly = false, options: 
 }
 
 describe('useKitSession', () => {
+  it('refuses file comment writes in an editable host session before any live or draft step runs', async () => {
+    const { hostPeer, kit, session, draftEngine } = await mount(undefined, false, false, {}, null, ['host-comments', 'comment-anchors'])
+    Object.assign(session.doc.info, { model: { schema: null } })
+    await expect(kit().run('comment.add', { body: 'text' })).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+    for (const draft of [false, true]) {
+      await expect(hostPeer.request('ai/run', {
+        steps: [{ command: 'image.crop' }, { command: 'comment.delete', params: { id: '1' } }], save: false, draft,
+      })).rejects.toMatchObject({ data: { reason: 'not-allowed', step: 1 } })
+      await expect(hostPeer.request('model/batch', {
+        ops: [{ op: 'command', id: 'comment.reply' }], draft,
+      })).rejects.toMatchObject({ data: { code: 'command-failed', index: 0 } })
+    }
+    expect(session.run).not.toHaveBeenCalled()
+    expect(draftEngine.execute).not.toHaveBeenCalled()
+  })
+
   it("tells the host of the engine's changes only: a refresh without a new revision or dirty state sends no document/changed", async () => {
     const { hostPeer, rerender, session, doc } = await mount()
     const heard: Array<{ revision: number; dirty: boolean }> = []

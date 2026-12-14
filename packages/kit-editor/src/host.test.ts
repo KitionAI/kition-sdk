@@ -244,6 +244,47 @@ describe('connectHost', () => {
     await vi.waitFor(() => expect(activated).toEqual([{ id: 't1' }]))
   })
 
+  it('requires explicit opt-in and only offers picking to a creator', async () => {
+    const capabilities = ['host-comments', 'comment-reveal', 'comment-pick']
+    for (const offered of [['comment-anchors'], ['comment-anchors', 'host-comments'], ['comment-anchors', 'host-comments', 'service:comment.create']]) {
+      const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.doc', version: '2', capabilities }, offered)
+      const connection = await connectionPromise
+      connection.opened()
+      const ready = (await initPromise).capabilities
+      expect(connection.commentAnchors).toBe(offered.includes('host-comments'))
+      expect(ready.includes('comment-anchors')).toBe(connection.commentAnchors)
+      expect(ready.includes('comment-reveal')).toBe(connection.commentAnchors)
+      expect(ready.includes('comment-pick')).toBe(offered.includes('service:comment.create'))
+      if (connection.commentAnchors) {
+        const stop = connection.onCaptureComment!(async () => ({ page: '1' }))
+        expect(await hostPeer.request('comments/capture', {})).toEqual({ anchor: { page: '1' } })
+        stop()
+        expect(await hostPeer.request('comments/capture', {})).toEqual({ anchor: null })
+        const reveal = vi.fn(() => true)
+        const remove = connection.onRevealComment!(reveal)
+        const request = { anchor: { page: '1' }, id: 't1' }
+        expect(await hostPeer.request('comments/reveal', { anchor: {} })).toEqual({ found: false })
+        expect(reveal).not.toHaveBeenCalled()
+        expect(await hostPeer.request('comments/reveal', request)).toEqual({ found: true })
+        expect(reveal).toHaveBeenCalledWith(request.anchor, request.id)
+        remove()
+        expect(await hostPeer.request('comments/reveal', request)).toEqual({ found: false })
+      }
+      if (ready.includes('comment-pick')) {
+        const pick = vi.fn()
+        const changed = vi.fn()
+        connection.onCommentPicking!(pick)
+        hostPeer.on('comments/pickingChanged', changed)
+        hostPeer.notify('comments/setPicking', { active: true })
+        await vi.waitFor(() => expect(pick).toHaveBeenCalledWith(true))
+        connection.endCommentPicking!()
+        await vi.waitFor(() => expect(changed).toHaveBeenCalledWith({ active: false }))
+      }
+      connection.close()
+      hostPeer.close()
+    }
+  })
+
   it('marks host comment threads only when both the host and the kit list comment-anchors (D4)', async () => {
     const cases: Array<[string[] | undefined, string[], boolean]> = [
       [['ai', 'comment-anchors'], ['comment-anchors'], true],

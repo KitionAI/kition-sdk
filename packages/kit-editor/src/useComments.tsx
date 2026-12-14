@@ -126,6 +126,8 @@ export type CommentsController = {
    * `<CommentMarker {...markerProps(id)} />` at the thread's anchor (CM-C8), for the kit's threads
    * and the host's; `extra` adds the kit's own props (`rects`, `style`).
    */
+  /** Host and file ids are independent. Always use the host namespace for external threads. */
+  hostMarkerProps: (thread: string, extra?: Partial<CommentMarkerProps>) => CommentMarkerProps | null
   markerProps: (thread: string, extra?: Partial<CommentMarkerProps>) => CommentMarkerProps | null
 }
 
@@ -187,7 +189,11 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const listed = editor.byId.has('comment.list')
   const access = host.init?.document?.comments
   const me = access?.me ?? null
-  const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
+  const canWriteFile = !host.hostComments && (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
+  const canComment = host.hostComments ? host.hasService('comment.create') : canWriteFile
+  useEffect(() => {
+    if (host.hostComments) return host.onCaptureComment?.(async () => (await latest.current.selectionAnchor?.()) ?? null)
+  }, [host])
   // `comment.add` that needs a place it cannot take from the selection (CM-C7).
   const addSchema = (editor.byId.get('comment.add')?.schema ?? {}) as Record<string, { required?: boolean }>
   const newDisabledReason = canComment && (options.onNew || addSchema.anchor?.required === true) && !options.selectionAnchor ? t('commentNeedsPlace') : null
@@ -238,6 +244,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   /** Runs a comment command with the host's identity where its schema takes it (CM-C5); a failure is reported. */
   const run = useCallback(
     async (id: string, params: Record<string, unknown>) => {
+      if (host.hostComments) return
       const schema = (editor.byId.get(id)?.schema ?? {}) as Record<string, unknown>
       const who = { ...('author' in schema && me ? { author: me } : {}), ...('name' in schema && access?.name ? { name: access.name } : {}) }
       try {
@@ -248,7 +255,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       }
       setTick((value) => value + 1)
     },
-    [access?.name, editor, me, session, t],
+    [access?.name, editor, host, me, session, t],
   )
 
   // A slow engine reply must not pull the canvas back to an earlier selection.
@@ -259,7 +266,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       const token = ++visit.current
       setSelected(thread)
       if (thread === null) return
-      if (hostThreads.some((item) => item.id === thread)) {
+      if (!threads.some((item) => item.id === thread) && hostThreads.some((item) => item.id === thread)) {
         host.activateComment(thread)
       } else if (editor.byId.has('comment.goto')) {
         void session.run('comment.goto', { id: thread }).then((answer) => {
@@ -272,7 +279,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         }).catch(() => undefined)
       } else if (reveal) latest.current.onActivate?.(reveal)
     },
-    [editor.byId, host, hostThreads, session],
+    [editor.byId, host, hostThreads, session, threads],
   )
 
   const add = useCallback(
@@ -345,7 +352,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     () => ({
       threads: shownThreads,
       me,
-      canComment,
+      canComment: canWriteFile,
       selected,
       onSelect: (id) => {
         // Pin presses already start at the anchor. Only a change from the panel needs to reveal it.
@@ -382,7 +389,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canWriteFile, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -392,7 +399,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       return {
         thread,
         me,
-        canComment,
+        canComment: canWriteFile,
         selected: selected === id,
         autoFocus: true,
         onReply: (body) => void reply(id, body),
@@ -413,21 +420,35 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+    [canWriteFile, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+  )
+
+  const hostMarkerProps = useCallback(
+    (id: string, extra: Partial<CommentMarkerProps> = {}): CommentMarkerProps | null => {
+      const thread = hostThreads.find((item) => item.id === id)
+      if (!thread) return null
+      return {
+        variant: latest.current.markerVariant?.(thread.anchor) ?? 'pin',
+        ...(thread.count > 1 ? { count: thread.count } : {}),
+        resolved: thread.resolved,
+        onPress: () => host.activateComment(id),
+        testId: `${editor.testId}-host-comment-marker-${id}`,
+        ...extra,
+      }
+    },
+    [editor.testId, host, hostThreads],
   )
 
   const markerProps = useCallback(
     (id: string, extra: Partial<CommentMarkerProps> = {}): CommentMarkerProps | null => {
       const own = threads.find((item) => item.id === id)
-      const kept = own ? null : hostThreads.find((item) => item.id === id)
-      if (!own && !kept) return null
-      const anchor = (own?.anchor ?? kept?.anchor ?? {}) as CommentAnchor
+      if (!own) return hostMarkerProps(id, { testId: `${editor.testId}-comment-marker-${id}`, ...extra })
+      const anchor = own.anchor as CommentAnchor
       const first = own?.comments[0]
       return {
         variant: latest.current.markerVariant?.(anchor) ?? 'pin',
         ...(first ? { name: first.name ?? first.author } : {}),
-        ...(kept && kept.count > 1 ? { count: kept.count } : {}),
-        resolved: own ? own.resolved : kept!.resolved,
+        resolved: own.resolved,
         selected: selected === id,
         onPress: () => {
           // With `markers: 'kit'` the marker shows the thread itself; the panel stays as it is.
@@ -446,13 +467,13 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...extra,
       }
     },
-    [editor.testId, hostThreads, select, selected, threadProps, threads],
+    [editor.testId, hostMarkerProps, select, selected, threadProps, threads],
   )
 
   const openCount = threads.filter((thread) => !thread.resolved).length
   const toggle = useCallback(() => setShown((value) => !value), [])
   const available = options.panel !== false && !ui.state('panel:comments').hidden && listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
-  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
+  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps, hostMarkerProps }
 }
 
 export const FrameCommentsContext = createContext<CommentsController | null>(null)

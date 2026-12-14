@@ -221,7 +221,14 @@ export type KitHostHandlers = {
    * `activated` hears the person click a thread's marker in the kit. Show threads with
    * `KitConnection.showComments`.
    */
-  comments?: { activated: (id: string) => void }
+  comments?: {
+    activated: (id: string) => void
+    /** Opt in to external threads on kits which normally write comments to the document. */
+    mode?: 'host' | 'document'
+    /** In host mode, allow the comment.create service independently of content edit rights. */
+    canCreate?: boolean
+    pickingChanged?: (active: boolean) => void
+  }
   /**
    * `host/open`: open a workspace file in the host (capability `open-file`, section 7i; KitLinks
    * 1.0 OP1 to OP5), with its `view` (OP3), creating a missing one when asked (OP4). The params
@@ -351,6 +358,12 @@ export type KitConnection = {
   showComments: (threads: KitShownThread[]) => void
   /** Whether the kit finds each anchor now (`comments/locate`); all `false` from a kit without `comment-anchors`. */
   locateComments: (anchors: KitCommentAnchor[]) => Promise<boolean[]>
+  /** Read the selected anchor without running a kit-specific command. */
+  captureComment: () => Promise<KitCommentAnchor | null>
+  /** Reveal a host thread without activating it. False for an unsupported or detached anchor. */
+  revealComment: (anchor: KitCommentAnchor, id?: string) => Promise<boolean>
+  /** Start or cancel selection of an anchor for a new host thread. */
+  setCommentPicking: (active: boolean) => void
   /**
    * Hears every `presence/set` the kit sends (what the person selected, where their caret is),
    * checked; answers an unsubscribe. The object model's `selection` event follows it.
@@ -495,9 +508,15 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   const actions = Object.entries(handlers.actions ?? {}).filter(([id, run]) => typeof run === 'function' && (permissions.export || !id.startsWith('print.')))
   capabilities.push(...actions.map(([id]) => `${HOST_ACTION_CAPABILITY_PREFIX}${id}`))
   // Only what the document's permissions allow is offered and served (UI-V4).
-  const services = Object.entries(handlers.services ?? {}).filter(([id, run]) => typeof run === 'function' && (HOST_SERVICES as readonly string[]).includes(id) && serviceAllowed(id as KitHostService, options.document))
+  const hostComments = handlers.comments?.mode === 'host'
+  const services = Object.entries(handlers.services ?? {}).filter(([id, run]) => {
+    if (typeof run !== 'function' || !(HOST_SERVICES as readonly string[]).includes(id)) return false
+    if (hostComments && id === 'comment.create') return handlers.comments?.canCreate === true
+    return serviceAllowed(id as KitHostService, options.document)
+  })
+  if (hostComments) capabilities.push('host-comments')
   capabilities.push(...services.map(([id]) => `${HOST_SERVICE_CAPABILITY_PREFIX}${id}`))
-  if (handlers.comments) capabilities.push('comment-anchors')
+  if (handlers.comments && handlers.comments.mode !== 'document') capabilities.push('comment-anchors')
   if (options.files) capabilities.push(...filesCapabilities(options.files).filter((cap) => permissions.export || cap !== 'print'))
   else if (handlers.revealExport) capabilities.push('files-reveal')
   const timeout = options.timeoutMs ?? 120_000
@@ -691,33 +710,46 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
     peer.on('host/notify', (notice) => handlers.notify?.(notice))
     peer.on('host/shortcut', (key) => handlers.shortcut?.(key))
     peer.on('ui/action', (params) => handlers.action?.(params))
+    let acceptedComments = false
+    let acceptedPicking = false
     peer.handle('host/service', (params) => {
       const service = (params as { service?: unknown } | null)?.service
       const run = services.find(([id]) => id === service)?.[1] as ((params: unknown) => unknown) | undefined
-      if (!run) throw new KitRpcError(-32000, `this host does not serve ${String(service)}`, { reason: 'not-allowed' })
+      if (!run || (service === 'comment.create' && hostComments && !acceptedComments)) throw new KitRpcError(-32000, `this host does not serve ${String(service)}`, { reason: 'not-allowed' })
       const checked = parseServiceParams(params)
       if (!checked) throw new KitRpcError(-32602, `bad params for ${String(service)}`)
       return run(checked.params) as never
     })
+    if (hostComments) peer.on('comments/pickingChanged', (params) => {
+      if (acceptedPicking && typeof params?.active === 'boolean') handlers.comments?.pickingChanged?.(params.active)
+    })
     peer.on('comments/activated', (params) => {
-      if (typeof params?.id === 'string' && params.id) handlers.comments?.activated(params.id)
+      if ((!hostComments || acceptedComments) && typeof params?.id === 'string' && params.id) handlers.comments?.activated(params.id)
     })
     target.postMessage({ kitionKitUi: 1, protocol: KIT_UI_PROTOCOL, id }, options.origin, [channel.port2])
     // Each attempt sends the document's bytes; the transfer leaves this copy intact for the next.
     const document = { ...options.document, bytes: options.document.bytes?.slice(0) }
+    // Granting creation in the host never grants permission to write file comments.
+    if (hostComments) document.comments = { me: null, ...document.comments, canComment: false, othersReadOnly: true }
     const initialized = peer.request(
       'ui/initialize',
       { protocol: KIT_UI_PROTOCOL, host: options.host, document, theme: options.theme, locale: options.locale, shortcuts: options.shortcuts, capabilities, capabilitySets: options.capabilitySets ?? [], ui: options.ui },
       { transfer: true },
     )
-    // The kit's own generation purposes are known once it named itself (before that, the defined ones).
-    void initialized.then(
-      (answer) => {
-        kitId = typeof answer?.kit?.id === 'string' ? answer.kit.id : null
-      },
-      () => undefined,
-    )
-    return { peer, files, initialized }
+    const ready = initialized.then((answer) => {
+      kitId = typeof answer?.kit?.id === 'string' ? answer.kit.id : null
+      // A static kit declaration alone cannot enable host ownership. The kit must also
+      // acknowledge the negotiated anchor protocol when it opens the document.
+      const advertised = answer.capabilities
+      acceptedComments = hostComments && advertised.includes('host-comments') && advertised.includes('comment-anchors')
+      acceptedPicking = acceptedComments && advertised.includes('comment-pick') && capabilities.includes('service:comment.create')
+      return { ...answer, capabilities: advertised.filter((name) => {
+        if (name === 'host-comments' || name === 'comment-reveal') return acceptedComments
+        if (name === 'comment-pick') return acceptedPicking
+        return true
+      }) }
+    })
+    return { peer, files, initialized: ready }
   }
 
   return new Promise((resolve, reject) => {
@@ -801,6 +833,20 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
       if (!info.capabilities.includes('comment-anchors')) return anchors.map(() => false)
       const { found } = await peer.request('comments/locate', { anchors })
       return anchors.map((_, index) => found?.[index] === true)
+    },
+    captureComment: async () => {
+      if (!info.capabilities.includes('host-comments')) return null
+      return parseCommentAnchor((await peer.request('comments/capture', {})).anchor)
+    },
+    revealComment: async (value, id) => {
+      const anchor = parseCommentAnchor(value)
+      if (!anchor || !info.capabilities.includes('comment-reveal')) return false
+      return (await peer.request('comments/reveal', { anchor, id })).found === true
+    },
+    setCommentPicking: (active) => {
+      if (info.capabilities.includes('comment-pick')) {
+        peer.notify('comments/setPicking', { active })
+      }
     },
     onPresence: (listener) =>
       peer.on('presence/set', (params) => {
