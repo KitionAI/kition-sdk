@@ -77,8 +77,7 @@ fn scene_audio(kits: &KitManager, params: &mut Map<String, Value>) -> Result<(),
     resolve_audio(kits, params, true)
 }
 
-fn resolve_audio(kits: &KitManager, params: &mut Map<String, Value>, wav_only: bool) -> Result<(), KitToolError> {
-    let field = if wav_only { "wav" } else { "data" };
+fn resolve_audio(kits: &KitManager, params: &mut Map<String, Value>, scene: bool) -> Result<(), KitToolError> {
     use std::io::Read;
     let Some(audio) = params.get_mut("audio") else {
         return Ok(());
@@ -89,7 +88,7 @@ fn resolve_audio(kits: &KitManager, params: &mut Map<String, Value>, wav_only: b
     for cue in cues {
         let cue = cue.as_object_mut().ok_or_else(|| KitToolError::invalid("expected a sound cue"))?;
         if let Some(path) = cue.remove("path") {
-            if cue.contains_key(field) || cue.contains_key("name") {
+            if cue.contains_key("wav") || cue.contains_key("data") || cue.contains_key("name") {
                 return Err(KitToolError::invalid("give one recording per cue"));
             }
             let name = path.as_str().filter(|n| !n.is_empty()).ok_or_else(|| KitToolError::invalid("a cue path names a workspace recording"))?;
@@ -104,15 +103,26 @@ fn resolve_audio(kits: &KitManager, params: &mut Map<String, Value>, wav_only: b
             if bytes.len() > limit {
                 return Err(too_large());
             }
-            if wav_only && (!bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(b"WAVE")) {
-                return Err(KitToolError::invalid("expected a WAV recording"));
-            }
-            if !wav_only {
-                let ext = std::path::Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or_default();
+            let ext = std::path::Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or_default();
+            let field = if scene && ext.eq_ignore_ascii_case("wav") {
+                if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+                    return Err(KitToolError::invalid("expected a WAV recording"));
+                }
+                "wav"
+            } else {
                 cue.insert("name".into(), Value::String(format!("audio.{ext}")));
-            }
+                "data"
+            };
             cue.insert(field.into(), Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)));
         }
+        let field = if scene && cue.contains_key("wav") {
+            if cue.contains_key("data") || cue.contains_key("name") {
+                return Err(KitToolError::invalid("give one recording per cue"));
+            }
+            "wav"
+        } else {
+            "data"
+        };
         let data = cue.get(field).and_then(Value::as_str).ok_or_else(|| KitToolError::invalid("a cue needs a recording path or data"))?;
         remaining = remaining.checked_sub(data.len()).ok_or_else(too_large)?;
     }
@@ -550,6 +560,22 @@ mod comp_tests {
         ] {
             options.insert("audio".into(), json!([cue]));
             assert!(resolve_audio(&kits, &mut options, false).is_err());
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn soundtrack_paths_preserve_absolute_frames_and_strip_private_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let kits = KitManager::new(Some(folder.clone()), Vec::new());
+        std::fs::write(folder.join("take.flac"), b"fLaC").unwrap();
+        let mut params = Map::from_iter([("audio".into(), json!([{"frame":-7,"path":"take.flac","fadeIn":0.1}]))]);
+        scene_audio(&kits, &mut params).unwrap();
+        assert_eq!(params.get("audio"), Some(&json!([{"frame":-7,"name":"audio.flac","data":"ZkxhQw==","fadeIn":0.1}])));
+        for cue in [json!({"path":"take.flac","data":"a"}), json!({"wav":"a","data":"b"}), json!({"path":"../take.flac"})] {
+            params.insert("audio".into(), json!([cue]));
+            assert!(scene_audio(&kits, &mut params).is_err());
         }
     }
 

@@ -479,3 +479,40 @@ fn soundtrack_tracks_source_and_repeating_cues_on_the_movie_clock() {
         assert!(Soundtrack::new(3, 30, &json!({"audio":[cue]})).and_then(Soundtrack::finish).is_err());
     }
 }
+
+#[test]
+fn soundtrack_frame_cues_retain_loop_phase_and_gain_in_an_excerpt() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use kition_media_assembly::Soundtrack;
+    use serde_json::json;
+    let Mix::Wav { wav, .. } = mix(1321) else { unreachable!() };
+    let data = STANDARD.encode(wav);
+    let options = json!({"audio":[
+        {"frame":10,"data":data,"name":"a.wav","offset":0.005,"duration":0.25,"fadeIn":0.1,"fadeOut":0.14,"loop":true},
+        {"frame":13,"wav":data,"gain":0.25},
+        {"frame":30,"wav":data}
+    ]});
+    let render = |first, count| {
+        let track = Soundtrack::from_frames(count, 24, first, &options).unwrap();
+        let Mix::Wav { wav, .. } = track.finish().unwrap().unwrap() else { unreachable!() };
+        let mut out = Vec::new();
+        recording("cue.wav", wav, SampleOptions { format: Format::F32le, ..Default::default() }, &mut out).unwrap();
+        out.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect::<Vec<_>>()
+    };
+    let full = render(9, 9);
+    let slice = render(11, 4);
+    assert_eq!(slice.len(), 16000);
+    assert!(slice.iter().any(|s| s.abs() > 0.2));
+    assert!(slice.iter().zip(&full[8000..24000]).all(|(a, b)| (a - b).abs() < 0.0001));
+    assert!(Soundtrack::from_frames(2, 24, 17, &json!({"audio":[{"frame":10,"wav":data,"duration":0.1}]})).unwrap().finish().unwrap().is_none());
+    for cue in [
+        json!({"frame":1,"wav":data,"data":data}),
+        json!({"frame":1,"wav":"AQID"}),
+        json!({"frame":0.5,"wav":data}),
+        json!({"frame":1,"at":0.1,"wav":data}),
+        json!({"data":data}),
+        json!({"frame":7,"wav":data,"duration":-1}),
+    ] {
+        assert!(Soundtrack::from_frames(3, 24, 1, &json!({"audio":[cue]})).and_then(Soundtrack::finish).is_err());
+    }
+}

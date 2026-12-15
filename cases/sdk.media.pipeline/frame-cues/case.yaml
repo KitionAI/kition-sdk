@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/frame-cues
+feature: sdk.media.pipeline
+intent: Trim a recording on an absolute frame clock without restarting loops or gain curves during an excerpt.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: A repeated tone with a volume ramp, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-assembly, test: assembly, filter: soundtrack_frame_cues }
+  - cargo-test: { package: kition-kits, filter: soundtrack_paths_preserve_absolute_frames_and_strip_private_names }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"

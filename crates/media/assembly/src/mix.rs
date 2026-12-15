@@ -26,9 +26,11 @@ pub struct AudioCue {
 }
 
 impl AudioCue {
-    fn valid(&self) -> bool {
+    fn valid(&self, window: bool) -> bool {
         !self.file.is_empty()
-            && [self.at, self.offset, self.fade_in, self.fade_out].into_iter().all(|v| v.is_finite() && v >= 0.)
+            && self.at.is_finite()
+            && (window || self.at >= 0.)
+            && [self.offset, self.fade_in, self.fade_out].into_iter().all(|v| v.is_finite() && v >= 0.)
             && self.duration.is_none_or(|d| d.is_finite() && d > 0.)
             && self.gain.is_none_or(f64::is_finite)
             && (1. / 32. ..=32.).contains(&self.rate.unwrap_or(1.))
@@ -69,7 +71,19 @@ impl AudioCue {
 
 /// The host resolves source names into interleaved PCM at the bus rate and channel count.
 /// Times are in seconds. Offsets refer to source time and curves refer to local output time.
-pub fn mix(plan: MixPlan, mut load: impl FnMut(&str, u32, usize) -> Result<Vec<f32>>, out: impl Write, cfg: Master) -> Result<Levels> {
+pub fn mix(plan: MixPlan, load: impl FnMut(&str, u32, usize) -> Result<Vec<f32>>, out: impl Write, cfg: Master) -> Result<Levels> {
+    render(plan, load, out, cfg, false)
+}
+
+/// In an excerpt, a recording may already be playing at frame zero. Advance
+/// both the source and its gain curves by the same number of output samples.
+pub(super) fn render(
+    plan: MixPlan,
+    mut load: impl FnMut(&str, u32, usize) -> Result<Vec<f32>>,
+    out: impl Write,
+    cfg: Master,
+    window: bool,
+) -> Result<Levels> {
     let hz = f64::from(cfg.sample_rate);
     let channels = cfg.channels;
     let frames = |v: f64| (v * hz).round_ties_even() as usize;
@@ -79,7 +93,7 @@ pub fn mix(plan: MixPlan, mut load: impl FnMut(&str, u32, usize) -> Result<Vec<f
     }
     let mut uses = HashMap::<&str, usize>::new();
     for cue in &plan.cues {
-        if !cue.valid() || frames(cue.at) >= len {
+        if !cue.valid(window) || frames(cue.at) >= len {
             return Err(Invalid("invalid cue time, gain or curve"));
         }
         *uses.entry(&cue.file).or_default() += 1;
@@ -90,9 +104,11 @@ pub fn mix(plan: MixPlan, mut load: impl FnMut(&str, u32, usize) -> Result<Vec<f
     for cue in &plan.cues {
         let file = cue.file.as_str();
         let at = frames(cue.at);
+        let lead = frames(-cue.at);
         // Round both endpoints on the same clock so adjacent cues share a boundary.
         let end = cue.duration.map_or(len, |d| frames(cue.at + d).min(len));
         let count = end.saturating_sub(at);
+        let through = lead.checked_add(count).ok_or(Invalid("cue time overflow"))?;
         let remaining = uses.get_mut(file).ok_or(Invalid("missing cue"))?;
         *remaining -= 1;
         let pcm = if let Some(samples) = cache.remove(file) {
@@ -111,12 +127,14 @@ pub fn mix(plan: MixPlan, mut load: impl FnMut(&str, u32, usize) -> Result<Vec<f
         let track = if speed == 1. {
             source
         } else {
-            converted = rate::convert(source, channels, speed, count)?;
+            converted = rate::convert(source, channels, speed, through)?;
             &converted
         };
+        let duration = through as f64 / hz;
+        let level_duration = if window { cue.duration.unwrap_or(duration) } else { duration };
         let mut next = 0;
-        for (i, samples) in track.chunks_exact(channels).take(count).enumerate() {
-            let level = cue.level(i as f64 / hz, count as f64 / hz, &mut next);
+        for (i, samples) in track.chunks_exact(channels).skip(lead).take(count).enumerate() {
+            let level = cue.level((lead + i) as f64 / hz, level_duration, &mut next);
             for ch in 0..channels {
                 bus[(at + i) * channels + ch] += f64::from(samples[ch]) * level;
             }
