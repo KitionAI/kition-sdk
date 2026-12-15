@@ -275,7 +275,10 @@ pub fn layout_equation<F: MathFonts>(
     };
     let (face, table) = fonts.math_face("Cambria Math");
     let color = text.color;
-    let base = if text.size.is_finite() { text.size.clamp(1.0, 1638.0) } else { 11.0 };
+    // The equation is set at its runs' size when they give one (`m:r`'s `w:sz`, `a:rPr@sz`): its
+    // gaps, shifts and rules scale with its text, not with the text around it.
+    let size = run_size(nodes).unwrap_or(text.size);
+    let base = if size.is_finite() { size.clamp(1.0, 1638.0) } else { 11.0 };
     let mut cx = Ctx {
         fonts,
         faces: RefCell::new(vec![face.clone()]),
@@ -2084,6 +2087,18 @@ fn hcat(parts: Vec<Bx>) -> Bx {
     out
 }
 
+/// The largest size the equation's runs are given (scripts' runs give their nominal size too), or
+/// `None` when no run gives one.
+fn run_size(nodes: &Arg) -> Option<f32> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            MNode::Run(run) => run.size.filter(|size| size.is_finite() && *size > 0.0),
+            node => (0..super::edit::child_count(node)).filter_map(|i| super::edit::child(node, i)).filter_map(run_size).reduce(f32::max),
+        })
+        .reduce(f32::max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2148,6 +2163,36 @@ mod tests {
             .collect();
         assert_eq!(sizes.len(), 2, "{sizes:?}");
         assert!(sizes[1].0 < sizes[0].0 && sizes[1].1 > sizes[0].1, "{sizes:?}");
+    }
+
+    #[test]
+    fn an_equation_is_spaced_at_its_runs_size() {
+        // The same fraction, its runs at 20 pt, inside 12 pt text and inside 20 pt text: the gaps
+        // and the rule follow the runs, so both lay out the same.
+        let sized = |text_size: f32| {
+            let mut nodes = parse_linear("a/b");
+            fn set(nodes: &mut Arg) {
+                for node in nodes.iter_mut() {
+                    match node {
+                        MNode::Run(run) => run.size = Some(20.0),
+                        node => {
+                            for i in 0..super::super::edit::child_count(node) {
+                                if let Some(arg) = super::super::edit::child_mut(node, i) {
+                                    set(arg);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            set(&mut nodes);
+            let text = Base { size: text_size, color: Rgb(0, 0, 0), font: "Body".into() };
+            layout_equation(&Boxes, &Math { nodes, ..Default::default() }, "", &text, true, 400.0, &MathProps::default(), &mut 0)
+        };
+        let (in_small, in_large) = (sized(12.0), sized(20.0));
+        assert_eq!((in_small.ascent, in_small.descent, in_small.width), (in_large.ascent, in_large.descent, in_large.width));
+        // Without sizes of their own, runs take the text's size.
+        assert!(lay("a/b", true).ascent < in_small.ascent);
     }
 
     #[test]
