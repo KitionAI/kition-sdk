@@ -743,7 +743,6 @@
   "S2|layout|storage|Effects|copy|Effects",
   "S2|layout|storage|Fill|copy|Fill",
   "S2|layout|storage|Gradient|copy|Gradient",
-  "S2|layout|storage|SidePriorities|copy|SidePriorities",
   "S2|motion|storage|Gradient|copy|Gradient",
   "S2|photo|storage|Fill|copy|Fill",
   "S2|photo|storage|Glow|copy|Glow",
