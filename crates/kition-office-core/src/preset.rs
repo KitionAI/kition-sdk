@@ -1008,6 +1008,12 @@ pub fn build(name: &str, w: f64, h: f64, adj: &[f64]) -> Option<Geometry> {
                 }
             }
         }
+        // A quarter of an ellipse filling the box, its round side toward the top left and its
+        // centre at the bottom right corner (the segments of a cycle diagram).
+        "pieWedge" => {
+            b.m(0.0, h).arc(w, h, 180.0, 90.0).l(w, h).z();
+            simple(b.take(), Rect::new(w * 0.29289, h * 0.29289, w, h), w, h)
+        }
         "teardrop" => {
             let k = a(0).clamp(0.0, 200000.0) / 100000.0;
             let tip = (w / 2.0 + w / 2.0 * k, h / 2.0 - h / 2.0 * k);
@@ -1990,6 +1996,20 @@ mod tests {
         }
         assert!(build("rect", f64::NAN, 10.0, &[]).is_none());
         assert!(build("noSuchShape", 10.0, 10.0, &[]).is_none());
+    }
+
+    #[test]
+    fn a_pie_wedge_is_a_quarter_ellipse_round_toward_the_top_left() {
+        let g = build("pieWedge", 200.0, 100.0, &[]).unwrap();
+        let path = &g.paths[0].path;
+        let bb = path.bounding_box();
+        assert!(bb.x0.abs() < 1e-6 && bb.y0.abs() < 1e-6 && (bb.x1 - 200.0).abs() < 1e-6 && (bb.y1 - 100.0).abs() < 1e-6, "{bb:?}");
+        // Near the bottom right corner it is filled; at the top left corner it is not.
+        assert_ne!(path.winding(Point::new(190.0, 90.0)), 0);
+        assert_eq!(path.winding(Point::new(10.0, 10.0)), 0);
+        // Its curve passes through the box at 45°, 0.707 of the way out from the corner.
+        assert_ne!(path.winding(Point::new(200.0 - 200.0 * 0.69, 100.0 - 100.0 * 0.69)), 0);
+        assert_eq!(path.winding(Point::new(200.0 - 200.0 * 0.73, 100.0 - 100.0 * 0.73)), 0);
     }
 
     #[test]
