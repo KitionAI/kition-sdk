@@ -428,3 +428,54 @@ fn movie_writer_interleaves_audio_and_checks_the_frame_count() {
     assert!(short.finish().is_err());
     assert!(MovieWriter::new(Cursor::new(Vec::new()), &spec, Some(mix(4799))).is_err());
 }
+
+#[test]
+fn soundtrack_tracks_source_and_repeating_cues_on_the_movie_clock() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use kition_media_assembly::{AudioCue, MovieWriter, Soundtrack, clip_sound};
+    use serde_json::json;
+    let Mix::Wav { wav, .. } = mix(1200) else { unreachable!() };
+    let data = STANDARD.encode(wav);
+    let mut track = Soundtrack::new(3, 30, &json!({"audio":[{"data":data, "at":0.025,"gain":0.5,"duration":0.05,"loop":true}]})).unwrap();
+    assert!(track.source_audio());
+    let decoded = |wav| {
+        let mut out = Vec::new();
+        recording("cue.wav", wav, SampleOptions { format: Format::F32le, ..Default::default() }, &mut out).unwrap();
+        out.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect::<Vec<_>>()
+    };
+    let Mix::Wav { wav, .. } = track.finish().unwrap().unwrap() else { unreachable!() };
+    let pcm = decoded(wav.clone());
+    assert_eq!(pcm.len(), 9600);
+    let peak = |s: &[f32]| s.iter().map(|v| v.abs()).fold(0f32, f32::max);
+    assert!(peak(&pcm[..2400]) < 0.001 && peak(&pcm[7200..]) < 0.001);
+    for block in pcm[2400..7200].as_chunks::<2400>().0 {
+        // Centre-panned mono preserves power across the two output channels.
+        assert!((peak(block) * std::f32::consts::SQRT_2 - 0.2).abs() < 0.0001);
+    }
+    let mut out = Cursor::new(Vec::new());
+    let mut writer = MovieWriter::new(&mut out, &raw(), Some(Mix::Wav { wav, bitrate: None })).unwrap();
+    for n in [12, 56, 126] {
+        writer.push(&[n; 32 * 32 * 3]).unwrap();
+    }
+    assert_eq!(writer.finish().unwrap().audio_frames, 4800);
+    let sound = clip_sound("clip.mp4", out.into_inner().into(), 0.1).unwrap();
+    track = Soundtrack::new(1, 29, &json!({})).unwrap();
+    track.add("clip.wav", sound, AudioCue { offset: 0.03, ..Default::default() }, false).unwrap();
+    let Mix::Wav { wav, .. } = track.finish().unwrap().unwrap() else { unreachable!() };
+    let pcm = decoded(wav);
+    assert_eq!(pcm.len(), 1655 * 2);
+    assert!(peak(&pcm) > 0.08);
+    let muted = Soundtrack::new(3, 30, &json!({"sourceAudio":false})).unwrap();
+    assert!(!muted.source_audio());
+    assert!(muted.finish().unwrap().is_none());
+    for cue in [
+        json!({"data":data,"gain":10}),
+        json!({"data":data,"offset":-1}),
+        json!({"data":data,"at":0.2}),
+        json!({"data":data,"bogus":true}),
+        json!({"path":"a.wav"}),
+        json!({"data":"AA=="}),
+    ] {
+        assert!(Soundtrack::new(3, 30, &json!({"audio":[cue]})).and_then(Soundtrack::finish).is_err());
+    }
+}

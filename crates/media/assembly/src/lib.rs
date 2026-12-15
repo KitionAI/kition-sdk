@@ -13,6 +13,8 @@ pub use sheet::{Sheet, raw_sheet, sheet};
 mod master;
 pub use master::{Levels, Master, master};
 mod mix;
+mod soundtrack;
+pub use soundtrack::{Soundtrack, clip_sound};
 mod rate;
 pub use mix::{AudioCue, MixPlan, mix};
 pub use rate::MAX_SAMPLES;

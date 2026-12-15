@@ -1,0 +1,14 @@
+format: 1
+id: sdk.media.pipeline/soundtrack
+feature: sdk.media.pipeline
+intent: Preserve source sound and place bounded repeating recordings on the movie sample clock.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Generated pictures and a mono tone, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-assembly, test: assembly, filter: soundtrack }
+  - cargo-test: { package: kition-kits, filter: soundtrack_paths_are_local_and_do_not_reach_the_kit }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"

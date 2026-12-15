@@ -1442,6 +1442,7 @@ dependencies = [
 name = "kition-media-assembly"
 version = "0.2.2"
 dependencies = [
+ "base64 0.22.1",
  "image",
  "kition-media-aac",
  "kition-media-audio-dsp",
@@ -1452,6 +1453,7 @@ dependencies = [
  "kition-media-isobmff",
  "kition-media-source",
  "serde",
+ "serde_json",
  "sha2",
  "thiserror",
 ]
