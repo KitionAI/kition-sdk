@@ -213,3 +213,22 @@ describe('movie-export', () => {
     }
   })
 })
+
+describe('movie-export sound options', () => {
+  it.each(['photo', 'design', 'html', 'motion'])('teaches the options supported by %s', (kit) => {
+    for (const { plugin: folder } of Object.values(TARGETS)) {
+      const guide = fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
+      if (kit === 'html') {
+        expect(guide).toContain('<audio autoplay>')
+        expect(guide).toContain('muted')
+      } else if (kit === 'motion') {
+        expect(guide).toContain('"codec":"hevc"')
+        expect(guide).toContain('"codec":"av1"')
+      } else {
+        expect(guide).toContain('options.sourceAudio')
+        expect(guide).toContain('options.audio')
+        expect(guide).toContain('"path":"music.wav"')
+      }
+    }
+  })
+})

@@ -71,7 +71,7 @@ The kit's prefix is `html`. Its tools are:
 | `html_commands` | Finds commands by keywords, each with its parameter schema |
 | `html_run` | Runs a list of command steps |
 | `html_check` | What is wrong with the page, as diagnostics |
-| `html_export` | Render a silent MP4 of the page animation to a new workspace file |
+| `html_export` | Render an MP4 of the page animation to a new workspace file |
 | `html_create` | Makes a new `.html` page (`path` only) |
 | `html_draft_ready`, `html_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
@@ -83,6 +83,12 @@ For a movie, use `html_export {"path":"Page.html","to":"Page.mp4","options":{"du
 Rendering starts at page load. It uses an independent clock, so clicks in the open preview
 are not recorded. Duration is in milliseconds (1 to 60000) and fps is 1 to 60. Large pages
 may require a shorter duration. The export keeps the HTML source unchanged.
+
+For music or narration, use an `<audio autoplay>` element with a recording in a data URL.
+The movie includes the audio tracks of `<video autoplay>` elements too. Playback starts at
+page load and honours `loop` and `muted`. The first nested `<source>` supplies the recording
+when the element has no `src`. The editor can also supply local resources. Remote URLs are
+never fetched and an unavailable automatic recording stops the export.
 
 ## Addressing and coordinates
 

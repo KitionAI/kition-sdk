@@ -22,7 +22,7 @@ person the file, its pictures and its state.
 The Design kit makes and changes interface designs (`.kdesign`): pages of layers (frames,
 rectangles, ellipses, text, vectors, components and their instances), with auto layout, styles
 and comments. It checks a design for text that does not fit, off-pixel layers, low contrast and
-broken references, and exports PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML), .fig or a silent MP4 of a prototype.
+broken references, and exports PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML), .fig or an MP4 of a prototype.
 
 <!-- agent-start -->
 ## Start here
@@ -84,7 +84,7 @@ design_run {"path": "Card.kdesign", "steps": [
 | `design_run` | Runs 1 to 50 steps in order; one failing step rolls the whole run back |
 | `design_check` | What is wrong with the design: each diagnostic names its layer (`target.path`, `shape:…`) and page (`target.part`) |
 | `design_create`, `design_export` | Create a design or export a new file |
-| A prototype movie | `design_export {"path":"Flow.kdesign","to":"Preview.mp4","options":{"duration":3000,"fps":24}}`. Starts at the first flow or first frame. Set `options.ids` to one frame id in an array to choose the start. Video fills, timers and transitions run automatically. The result has no sound or simulated clicks. |
+| A prototype movie | `design_export {"path":"Flow.kdesign","to":"Preview.mp4","options":{"duration":3000,"fps":24}}`. Starts at the first flow or first frame. Set `options.ids` to one frame id in an array to choose the start. Video fills, timers and transitions run automatically. Visible video fills loop with sound. Set `options.sourceAudio` to false to mute them. Add music with `options.audio` such as `[{"path":"music.wav","gain":0.25,"loop":true}]`. Cue times (`at`, `offset`, `duration`, `fadeIn`, `fadeOut`) are seconds. No clicks are simulated. |
 | `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back |
 
 ## Commands

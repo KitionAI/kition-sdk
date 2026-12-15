@@ -29,6 +29,13 @@ Use the export path to present the returned MP4 in this turn. The answer names t
 title, captions and closing line, changing only what was asked (`pace`: `slow`, `medium` or
 `fast`); a caption keeps its timing as `{text, at, duration}` in seconds.
 
+## Choose an MP4 codec
+
+`motion_export` writes H.264 by default. For HEVC use
+`{"path":"Intro.kmotion","to":"Intro.mp4","options":{"codec":"hevc"}}`.
+For AV1 use `"codec":"av1"`. All three keep the composition's audio mix in the movie.
+The editor's Render Queue also writes ProRes MOV with optional alpha, AIFF, TIFF and OpenEXR.
+
 ## One prompt to a short video
 
 A request such as "make a 15-second vertical video about our product" is a complete brief: do not
