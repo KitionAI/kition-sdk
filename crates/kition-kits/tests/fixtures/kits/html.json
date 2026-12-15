@@ -7,8 +7,11 @@
   "license": "Apache-2.0",
   "distribution": "plugin",
   "capabilities": [
-    "kdm"
+    "kdm",
+    "files"
   ],
+  "files": { "create": ["mp4"] },
+  "exports": [{ "extension": "mp4", "mime": "video/mp4" }],
   "common": "1.0",
   "engine": {
     "runtime": "rust-wasm",
@@ -85,6 +88,11 @@
       ],
       "returns": "void",
       "description": "Set the transient CSS viewport and color scheme."
+    },
+    "renderMp4": {
+      "params": ["duration: number", "fps: number"],
+      "returns": "Uint8Array",
+      "description": "Render the page from time zero as a silent MP4. Duration is in milliseconds."
     },
     "renderPng": {
       "params": [],

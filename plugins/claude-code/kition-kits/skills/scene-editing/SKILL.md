@@ -10,6 +10,8 @@ This plugin serves one tool set for every kit by default (its "unified" option):
 (`scene_run` is `kit_run`, `scene_check` is `kit_check`). With "unified" off they are named as
 written. Paths are relative to the project folder.
 
+For a movie with sound, pass workspace recordings directly to `scene_export` with `options.audio`, for example `[{"path":"voice.wav","frame":1,"gain":0.8}]`. The tool reads each WAV and supplies its bytes to the kit.
+
 # Scene kit
 
 The Scene kit opens, edits and checks 3D scenes (`.kscene`): meshes, curves, texts, lattices,

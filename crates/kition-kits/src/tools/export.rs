@@ -71,6 +71,45 @@ pub(super) fn params(export: &KitExport, format: &str, options: Option<&Value>) 
     Ok(params)
 }
 
+/// Resolve sound cues in the calling workspace before choosing the native or live
+/// document. The kit receives only the requested recording, never a path to open.
+fn scene_audio(kits: &KitManager, params: &mut Map<String, Value>) -> Result<(), KitToolError> {
+    use std::io::Read;
+    let Some(audio) = params.get_mut("audio") else {
+        return Ok(());
+    };
+    let cues = audio.as_array_mut().filter(|c| c.len() <= 128).ok_or_else(|| KitToolError::invalid("audio takes up to 128 WAV cues"))?;
+    let mut remaining = 64_usize << 20;
+    let too_large = || KitToolError::invalid("encoded recordings exceed 64 MiB");
+    for cue in cues {
+        let cue = cue.as_object_mut().ok_or_else(|| KitToolError::invalid("expected a sound cue"))?;
+        if let Some(path) = cue.remove("path") {
+            if cue.contains_key("wav") {
+                return Err(KitToolError::invalid("give one recording per cue"));
+            }
+            let name = path.as_str().filter(|n| !n.is_empty()).ok_or_else(|| KitToolError::invalid("a cue path names a workspace WAV file"))?;
+            let source = kits.resolve(name)?;
+            let unreadable = || KitToolError::invalid(format!("cannot read the WAV recording `{name}`"));
+            if !source.is_file() {
+                return Err(unreadable());
+            }
+            let mut bytes = Vec::new();
+            let limit = remaining / 4 * 3;
+            std::fs::File::open(source).map_err(|_| unreadable())?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|_| unreadable())?;
+            if bytes.len() > limit {
+                return Err(too_large());
+            }
+            if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+                return Err(KitToolError::invalid("expected a WAV recording"));
+            }
+            cue.insert("wav".into(), Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)));
+        }
+        let data = cue.get("wav").and_then(Value::as_str).ok_or_else(|| KitToolError::invalid("a cue needs a recording path or WAV data"))?;
+        remaining = remaining.checked_sub(data.len()).ok_or_else(too_large)?;
+    }
+    Ok(())
+}
+
 /// Rendering a saved movie in the native kit leaves the editor responsive.
 /// Unsaved work must be read where it lives. Drafts have their own route.
 fn native_movie(id: &str, format: &str, dirty: bool) -> bool {
@@ -122,7 +161,10 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         return Err(KitToolError::new(ErrorCode::Unsupported, format!("{} cannot export files for the agent", short(kit))));
     };
     let (format, to) = target(input, export)?;
-    let params = params(export, &format, input.get("options"))?;
+    let mut params = params(export, &format, input.get("options"))?;
+    if kit.id == "kit.scene" && format == "mp4" {
+        scene_audio(kits, &mut params)?;
+    }
     let step = json!([{ "command": export.command, "params": params }]);
     // The document a headless export reads, for a picture format's pages ([`headless`]).
     let mut headless_document = None;
@@ -456,6 +498,28 @@ mod tests {
 #[cfg(test)]
 mod comp_tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn workspace_cues_keep_their_timing_and_respect_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let kits = KitManager::new(Some(folder.clone()), Vec::new());
+        let sample = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\x01\0";
+        std::fs::write(folder.join("voice.wav"), sample).unwrap();
+        std::fs::write(folder.join(".hidden.wav"), sample).unwrap();
+        std::fs::write(folder.join("wrong.wav"), b"invalid").unwrap();
+        let encoded = base64::engine::general_purpose::STANDARD.encode(sample);
+        let mut params = Map::from_iter([("audio".into(), json!([{"frame":7,"gain":0.25,"path":"voice.wav"},{"frame":11,"wav":encoded}]))]);
+        scene_audio(&kits, &mut params).unwrap();
+        assert_eq!(params.get("audio"), Some(&json!([{"frame":7,"gain":0.25,"wav":encoded},{"frame":11,"wav":encoded}])));
+        for cue in
+            [json!({"path":"../voice.wav"}), json!({"path":".hidden.wav"}), json!({"path":"wrong.wav"}), json!({"path":"voice.wav","wav":encoded})]
+        {
+            params.insert("audio".into(), json!([cue]));
+            assert!(scene_audio(&kits, &mut params).is_err());
+        }
+    }
 
     #[test]
     fn unified_movie_export_keeps_unsaved_edits_live() {

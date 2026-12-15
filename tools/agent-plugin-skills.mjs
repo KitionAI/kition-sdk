@@ -142,6 +142,7 @@ export function skill(kit, manifest, guide, target = 'claude-code') {
     (conversion ? ` ${conversion}` : '') +
     (conversion && target === 'deepseek-harness' ? ' Use kit_export and present the exported file.' : '')
   let body = guide.trim()
+  if (prefix === 'scene') body = 'For a movie with sound, pass workspace recordings directly to `scene_export` with `options.audio`, for example `[{"path":"voice.wav","frame":1,"gain":0.8}]`. The tool reads each WAV and supplies its bytes to the kit.\n\n' + body
   if (hasGuideReference(kit, target)) {
     const end = body.indexOf('<!-- extended-guide -->')
     if (end < 0) throw new Error(`${manifest.name ?? kit} guide is missing its extended-guide boundary`)

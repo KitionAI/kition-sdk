@@ -13,6 +13,8 @@ workspace folder.
 
 For a requested movie, call `mcp__kition__kit_export` with the project path and an MP4 destination, then call `present` with the returned path. The project card keeps the editable source.
 
+For a movie with sound, pass workspace recordings directly to `scene_export` with `options.audio`, for example `[{"path":"voice.wav","frame":1,"gain":0.8}]`. The tool reads each WAV and supplies its bytes to the kit.
+
 # Scene kit
 
 The Scene kit opens, edits and checks 3D scenes (`.kscene`): meshes, curves, texts, lattices,

@@ -204,6 +204,7 @@ describe('movie-export', () => {
       const text = fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
       expect(JSON.parse(frontmatter(text.split('---')[1]).description)).toContain('MP4')
       expect(text).toContain(kit + '_export')
+      if (kit === 'scene') expect(text).toContain('"path":"voice.wav"')
       expect(text).toContain('.mp4')
       if (folder === TARGETS['deepseek-harness'].plugin) {
         expect(text).toContain('mcp__kition__kit_export')
