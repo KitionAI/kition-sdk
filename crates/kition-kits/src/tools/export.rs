@@ -74,7 +74,7 @@ pub(super) fn params(export: &KitExport, format: &str, options: Option<&Value>) 
 /// Rendering a saved movie in the native kit leaves the editor responsive.
 /// Unsaved work must be read where it lives. Drafts have their own route.
 fn native_movie(id: &str, format: &str, dirty: bool) -> bool {
-    !dirty && matches!((id, format), ("kit.motion", "webm" | "mp4") | ("kit.film" | "kit.slide", "mp4"))
+    !dirty && matches!((id, format), ("kit.motion", "webm" | "mp4") | ("kit.film" | "kit.slide" | "kit.scene" | "kit.photo", "mp4"))
 }
 
 /// The export parameters aimed at `comp`. (Indexing a `Map` by a key it lacks panics, which
@@ -459,7 +459,7 @@ mod comp_tests {
 
     #[test]
     fn unified_movie_export_keeps_unsaved_edits_live() {
-        for id in ["kit.film", "kit.motion", "kit.slide"] {
+        for id in ["kit.film", "kit.motion", "kit.slide", "kit.scene", "kit.photo"] {
             assert!(native_movie(id, "mp4", false));
             assert!(!native_movie(id, "mp4", true));
             assert!(!native_movie(id, "png", false));

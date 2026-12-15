@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.pipeline/playback-clock
+feature: sdk.media.pipeline
+intent: Keep the picture due at a host clock position on forward reads, holds, rewinds and long seeks.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Four generated RGB pictures, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: clock, filter: playback_clock_holds_advances_and_seeks }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"

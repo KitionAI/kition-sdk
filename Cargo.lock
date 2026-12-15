@@ -1657,6 +1657,7 @@ name = "kition-media-playback"
 version = "0.2.2"
 dependencies = [
  "image",
+ "kition-media-assembly",
  "kition-media-av1",
  "kition-media-h264",
  "kition-media-hevc",

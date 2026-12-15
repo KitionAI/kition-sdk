@@ -24,7 +24,7 @@ import { PUBLISHED_KITS } from './published-kits.mjs'
 export const KITS = PUBLISHED_KITS
 
 /** Each harness's plugin folder, and the paragraph that names the tools as it shows them. */
-const photoHandoff = 'The editable image stays in the workspace. For a requested PNG or JPEG, use `mcp__kition__kit_export` and call `present` with the returned path.'
+const photoHandoff = 'The editable image stays in the workspace. For a requested PNG, JPEG or silent MP4 timeline, use `mcp__kition__kit_export` and call `present` with the returned path.'
 
 const filmHandoff = 'For a requested movie, call `mcp__kition__kit_export` with the project path and an MP4 destination, then call `present` with the returned path. The project card keeps the editable source.'
 
@@ -46,7 +46,7 @@ extension (\`${prefix}_run\` is \`mcp__kition__kit_run\`, \`${prefix}_check\` is
 With KITION_KITS_UNIFIED=false they are \`mcp__kition__${prefix}_<action>\`. Paths are relative to the
 workspace folder.
 
-${prefix === 'film' ? filmHandoff : prefix === 'motion' ? motionHandoff : prefix === 'photo' ? photoHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
+${['film', 'scene'].includes(prefix) ? filmHandoff : prefix === 'motion' ? motionHandoff : prefix === 'photo' ? photoHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
 script or \`office_render\` / \`office_convert\` step. Look at it with
 \`mcp__kition__kit_inspect\` (\`preview: true\` returns pictures) and check it with
 \`mcp__kition__kit_check\`. Do not call \`present\` for it: the card at the end of the turn shows the

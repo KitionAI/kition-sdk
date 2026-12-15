@@ -199,7 +199,7 @@ describe('the launcher', () => {
 })
 
 describe('movie-export', () => {
-  it.each(['film', 'motion', 'slide'])('routes a movie from %s through the kit export tool', (kit) => {
+  it.each(['film', 'motion', 'slide', 'scene', 'photo'])('routes a movie from %s through the kit export tool', (kit) => {
     for (const { plugin: folder } of Object.values(TARGETS)) {
       const text = fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
       expect(JSON.parse(frontmatter(text.split('---')[1]).description)).toContain('MP4')

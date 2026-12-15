@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+mod clock;
 pub mod probe;
 pub mod video;
 pub mod yuv;
@@ -14,6 +15,7 @@ pub mod yuv;
 use std::sync::Arc;
 
 pub use audio::Pcm;
+pub use clock::VideoClock;
 pub use probe::{AudioInfo, MediaInfo, VideoInfo, probe};
 pub use video::{Frame, VideoDecoder, poster_frame, poster_png};
 
