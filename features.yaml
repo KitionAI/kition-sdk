@@ -2254,6 +2254,20 @@ features:
     cases:
       - sdk.quality.kit-vocabulary/catalogues
     since: "2026-11-16"
+  - id: sdk.quality.vocabulary-gate
+    title: "The vocabulary gate: the 16 kits' stored fields, command parameters and reads are checked against one vocabulary (one name per concept, one unit per quantity, plain-word enum values), and the check fails only on a finding not in the known list; a film or motion time is declared in ticks and a {seconds} form is a finding"
+    dimension: [ai, platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/vocabulary.mjs
+      - tools/vocabulary.test.mjs
+      - tools/vocabulary-concepts.json
+      - tools/vocabulary-known.json
+      - .github/workflows/vocabulary.yml
+    cases:
+      - sdk.quality.vocabulary-gate/known-findings
+    since: "2026-12-15"
   - id: sdk.cli.kit-store
     title: "kition installs kits from a kit index into a store under ~/.kition (each kit's npm package, its size, integrity, package.json and kit.json checked, atomic, no links, safe when two processes install at once), lists them offline, upgrades and removes them, and kition mcp installs a kit when the agent first names a file of it"
     dimension: [platform, ai, security]

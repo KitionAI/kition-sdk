@@ -30,7 +30,10 @@
 // heuristic: a unit read from a description, a name that is an alias only in some contexts). `--check`
 // exits 1 on a finding whose id is not in the known-findings file (default
 // `tools/vocabulary-known.json`) and, with `--lock`, on a lock file that differs from the one the code
-// gives (X2). Nothing runs it in CI yet.
+// gives (X2). The gate (lock section 6, step 3) is `pnpm vocabulary:check`: every finding of the kits
+// at the time `tools/vocabulary-known.json` was written is known, so it fails only on a new one. The
+// list only gets shorter: when a kit clears a finding, remove its id. The workflow `vocabulary.yml` runs it
+// nightly and on changes to these files, with the 16 kits checked out at `main` beside the SDK.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -728,7 +731,7 @@ export function unitVerdicts(e, kitUnits) {
     } else if (cat === 'time') {
       if (!e.unitDeclared && !(e.kind === 'time' || TIME_NAME.test(e.owner ?? '')) ) continue
       if (RATE_NAME.test(e.owner ?? '')) continue
-      if (u !== kitUnits.time) out.push({ current: u, target: kitUnits.time, severity, check: 'time', note: u === 's' && kitUnits.time === 'tick' && e.side === 'param' ? `${from}; film and motion commands may also take {seconds}, as a value form, not a parameter name` : from })
+      if (u !== kitUnits.time) out.push({ current: u, target: kitUnits.time, severity, check: 'time', note: u === 's' && kitUnits.time === 'tick' && e.side !== 'storage' ? `${from}; a film or motion command declares ticks (unit tick) and Kition shows each time to an agent as one JSON number of seconds; a {seconds} form is refused at that boundary` : from })
     }
   }
   if (e.direction === 'counterClockwise' && !kitUnits.angle3d) {

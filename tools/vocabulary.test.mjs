@@ -75,6 +75,25 @@ describe('units from descriptions', () => {
     expect(unitVerdicts(entry({ hints: ['percent'] }), concepts.kitUnits.vector)[0]).toMatchObject({ current: 'percent', severity: 'review' })
     expect(unitVerdicts(entry({ kind: 'boolean', hints: ['pt'] }), concepts.kitUnits.vector)).toEqual([])
   })
+
+  // An agent's time is one JSON number of seconds (2026-12-11): a film or motion command declares
+  // ticks, Kition converts at the agent boundary, and a {seconds} form is not an agent's.
+  it('takes a film or motion command time in ticks and reports a {seconds} form without offering it', () => {
+    const param = (fields) => entry({ kit: 'motion', side: 'param', path: 'comp.new displayStart', owner: 'displayStart', ...fields })
+    expect(concepts.units.time.agentFilmMotion).toBe('s')
+    expect(unitVerdicts(param({ name: 'displayStart', kind: 'integer', unit: 'tick', unitDeclared: true }), concepts.kitUnits.motion)).toEqual([])
+    const seconds = unitVerdicts(param({ name: 'seconds', owner: 'seconds', unit: 's', unitDeclared: true }), concepts.kitUnits.motion)
+    expect(seconds).toHaveLength(1)
+    expect(seconds[0]).toMatchObject({ current: 's', target: 'tick', severity: 'violation', check: 'time' })
+    expect(seconds[0].note).toContain('one JSON number of seconds')
+    expect(seconds[0].note).not.toContain('may also take')
+    const read = unitVerdicts(entry({ kit: 'film', side: 'output', name: 'seconds', owner: 'seconds', unit: 's', unitDeclared: true }), concepts.kitUnits.film)
+    expect(read[0]).toMatchObject({ current: 's', target: 'tick', severity: 'violation' })
+    expect(read[0].note).not.toContain('may also take')
+    for (const kit of ['motion', 'film', 'slide']) {
+      expect(aliasVerdict(entry({ kit, side: 'param', name: 'seconds', owner: 'seconds', kind: 'number' }), concepts)).toMatchObject({ target: 'duration', severity: 'violation' })
+    }
+  })
 })
 
 describe('enumVerdicts', () => {

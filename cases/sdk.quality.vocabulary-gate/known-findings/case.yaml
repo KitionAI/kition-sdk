@@ -1,0 +1,23 @@
+format: 1
+id: sdk.quality.vocabulary-gate/known-findings
+feature: sdk.quality.vocabulary-gate
+intent: >-
+  tools/vocabulary.mjs exits 0 when it only measures; with --check it exits 1 while a finding is not in
+  the known list and 0 once every finding is known. A film or motion command time declared in ticks
+  is no finding; a {seconds} form is reported against ticks without being offered as a form, and a
+  member named seconds is reported as duration in every kit.
+layer: gate
+source:
+  kind: synthetic
+  from: tools/vocabulary.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/vocabulary.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-15"
+timeout_s: 60

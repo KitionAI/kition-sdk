@@ -87,6 +87,28 @@ the family, the license) after the package's own text; `--check` compares withou
 GitHub, so their links are absolute. The kit packages' READMEs are written by
 `tools/kit-npm-package.mjs` from the same data ([distribution](sdk/distribution.md#kit-packages-and-the-kit-index)).
 
+## The vocabulary gate
+
+`tools/vocabulary.mjs` reads the 16 kits' stored model (`model/schema.json`) and command catalogues
+beside this checkout (`../kition-<kit>`) and the catalogues in `packages/script/kits/`, and checks
+them against the vocabulary in `tools/vocabulary-concepts.json` (one name per concept, one unit per
+quantity, plain-word enum values). `tools/vocabulary-known.json` lists every finding the kits had
+when it was written; `pnpm vocabulary:check` exits 1 on any finding not in it, prints each one with
+the name or unit to use (`--findings <file>` also writes every finding as JSON). Without `--check`
+the tool only measures; `node tools/vocabulary.mjs --find <word>` tells what a concept is called and
+which kits use it.
+
+The workflow `.github/workflows/vocabulary.yml` runs the check every night against each kit's `main`
+(a sparse clone of only the files the tool reads), and on a push or pull request that changes the
+tool, its concepts, the known list, the shared types or the generated catalogues. A kit's commit
+does not start it, so a new finding a kit brings in shows the next night.
+
+The known list only gets shorter: when a kit clears a finding, delete its id. Writing the list again
+(`--write-known`) accepts every current finding, so it is done only with the owner's approval, like
+a change to `schemas/vocabulary.lock.json`. A film or motion time is declared in ticks (`unit: tick`)
+in the kit's command schema; Kition converts it to the agent's one JSON number of seconds, so a
+`{seconds}` form or a member named `seconds` is a finding.
+
 ## Verifying guarded plans in a linked Slide editor
 
 The linked SDK exports compiled files from `packages/sdk/dist`. Build that package

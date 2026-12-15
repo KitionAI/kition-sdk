@@ -1,0 +1,80 @@
+name: vocabulary
+# The vocabulary gate: the 16 kits' stored fields, command parameters and reads against the
+# vocabulary (tools/vocabulary-concepts.json). Every finding the kits had when
+# tools/vocabulary-known.json was written is known; the run fails on a new one, and its log names
+# the kit, the path, the current name or unit and the one to use. It reads each kit's `main` from
+# GitHub, so it runs every night (a kit's own commits do not start it) and on changes here to what
+# it reads.
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/vocabulary.mjs
+      - tools/vocabulary-concepts.json
+      - tools/vocabulary-known.json
+      - schemas/shared-types.json
+      - packages/script/kits/**
+      - published-kits.json
+      - .github/workflows/vocabulary.yml
+  pull_request:
+    paths:
+      - tools/vocabulary.mjs
+      - tools/vocabulary-concepts.json
+      - tools/vocabulary-known.json
+      - schemas/shared-types.json
+      - packages/script/kits/**
+      - published-kits.json
+      - .github/workflows/vocabulary.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kition-sdk
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      # Only the files the tool reads: the stored model (model/schema.json) and the command
+      # catalogues a kit keeps beside its engine. A sparse, blobless clone of `main` skips the
+      # rest of each kit (test corpora, editors).
+      - name: Check out the kits beside the SDK
+        run: |
+          for kit in $(node -p "require('./kition-sdk/published-kits.json').join(' ')"); do
+            for attempt in 1 2 3; do
+              rm -rf "kition-$kit"
+              if git clone --quiet --depth 1 --filter=blob:none --sparse --branch main \
+                  "https://github.com/KitionAI/kition-$kit" "kition-$kit" \
+                && git -C "kition-$kit" sparse-checkout set --no-cone \
+                  '**/model/schema.json' \
+                  '/bindings/wasm/agent-commands.json' \
+                  '/bindings/wasm/src/commands.json' \
+                  '/bindings/wasm/src/param_types.json' \
+                  '/bindings/wasm/src/outputs.json' \
+                  '/agent/commands.json'; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then echo "could not check out kition-$kit"; exit 1; fi
+              sleep 10
+            done
+            echo "kition-$kit $(git -C "kition-$kit" rev-parse --short HEAD)"
+          done
+      # The tool reads the date of the commit a catalogue was generated from; a commit outside the
+      # shallow clone is left undated instead of fetched.
+      - name: No new vocabulary finding
+        env:
+          GIT_NO_LAZY_FETCH: '1'
+        run: node kition-sdk/tools/vocabulary.mjs --root "$GITHUB_WORKSPACE" --check --findings vocabulary-findings.json
+      - name: Keep the findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vocabulary-findings
+          path: vocabulary-findings.json
+          if-no-files-found: ignore
