@@ -46,6 +46,13 @@ pub trait MathFonts {
     fn weight(&self, face: &Self::Face) -> f32;
     /// `text` shaped in `face`; a `script_level` above 0 asks for script-size forms (`ssty`).
     fn shape(&self, face: &Self::Face, text: &str, script_level: u8) -> Vec<Shaped>;
+    /// Whether `family` is missing, so that another face sets its equations. An equation set in a
+    /// missing Cambria Math keeps that font's spacing (see [`stand_in`]): only its glyphs come from
+    /// the face standing in.
+    fn stands_in(&self, family: &str) -> bool {
+        let _ = family;
+        false
+    }
 }
 
 /// A face for normal text and what it must synthesise.
@@ -281,6 +288,7 @@ pub fn layout_equation<F: MathFonts>(
         faces: RefCell::new(vec![face.clone()]),
         face: 0,
         t: table,
+        stand_in: fonts.stands_in("Cambria Math"),
         upem: fonts.upem(&face).max(1.0),
         base,
         color,
@@ -289,7 +297,7 @@ pub fn layout_equation<F: MathFonts>(
         path: Vec::new(),
         node_stack: Vec::new(),
     };
-    let st = St { level: 0, display, cramped: false, upright: false };
+    let st = St { level: 0, display, cramped: false, upright: false, full: display && cx.stand_in, base };
     let avail = if avail.is_finite() { avail.clamp(0.0, 1e5) } else { 0.0 };
     let b = match nodes.as_slice() {
         [] => cx.hint(st),
@@ -320,18 +328,23 @@ struct St {
     cramped: bool,
     /// Letters default to upright (function names).
     upright: bool,
+    /// The text of a display equation set in a missing Cambria Math, where fractions keep the
+    /// text's size however deeply they nest (in text style past the outermost one).
+    full: bool,
+    /// The text size the structure being laid out is spaced by (see [`Ctx::structure_base`]).
+    base: f32,
 }
 
 impl St {
     fn script(self) -> St {
-        St { level: (self.level + 1).min(2), display: false, ..self }
+        St { level: (self.level + 1).min(2), display: false, full: false, ..self }
     }
     fn cramp(self) -> St {
         St { cramped: true, ..self }
     }
     /// Numerator / denominator style.
     fn frac(self) -> St {
-        if self.display { St { display: false, ..self } } else { self.script() }
+        if self.display || self.full { St { display: false, ..self } } else { self.script() }
     }
 }
 
@@ -434,6 +447,8 @@ struct Ctx<'a, F: MathFonts> {
     faces: RefCell<Vec<F::Face>>,
     face: Fi,
     t: Option<Arc<MathTable>>,
+    /// Cambria Math is missing: its constants and glyph boxes stand in for the face's (see [`stand_in`]).
+    stand_in: bool,
     upem: f32,
     base: f32,
     color: Rgb,
@@ -447,6 +462,84 @@ struct Ctx<'a, F: MathFonts> {
 }
 
 const MAX_NODES: usize = 200_000;
+
+/// The constants, in em of the equation's base size, of an equation set in a missing Cambria Math
+/// (`None`: the face standing in has its own). The base is the size of the paragraph's text, not
+/// the equation's runs: the gaps, shifts and rules stay the same when only the equation's text is
+/// enlarged. A fraction without a bar sits where one with a bar would.
+fn stand_in(c: C) -> Option<f32> {
+    Some(match c {
+        C::AxisHeight => 0.286,
+        C::FractionRuleThickness => 0.066,
+        C::FractionNumeratorShiftUp | C::StackTopShiftUp => 0.588,
+        C::FractionNumeratorDisplayStyleShiftUp | C::StackTopDisplayStyleShiftUp => 0.76,
+        C::FractionDenominatorShiftDown | C::StackBottomShiftDown => 0.504,
+        C::FractionDenominatorDisplayStyleShiftDown | C::StackBottomDisplayStyleShiftDown => 0.669,
+        C::FractionNumeratorGapMin | C::FractionDenominatorGapMin => 0.068,
+        C::FractionNumDisplayStyleGapMin | C::FractionDenomDisplayStyleGapMin => 0.125,
+        C::SuperscriptShiftUp => 0.368,
+        C::SuperscriptShiftUpCramped => 0.305,
+        C::SubSuperscriptGapMin => 0.15,
+        C::SubscriptShiftDown => 0.204,
+        C::SubscriptTopMax => 0.373,
+        C::RadicalVerticalGap | C::RadicalDisplayStyleVerticalGap => 0.065,
+        C::RadicalRuleThickness => 0.05,
+        C::RadicalExtraAscender => 0.05,
+        _ => return None,
+    })
+}
+
+/// The box, in em of its size, of each letter of an equation's text set in a missing Cambria Math:
+/// a letter stands 0.99 em above the baseline and 0.21 em below whatever its ink. A digit stands
+/// at least 0.705 em above it; operators and other signs keep their ink.
+const STAND_IN_LETTER_BOX: (f32, f32) = (0.99, 0.21);
+const STAND_IN_DIGIT_HEIGHT: f32 = 0.705;
+
+/// Where the limits of a big operator set in a missing Cambria Math stand, in em of the base size:
+/// the upper limit's baseline 1.27 em above the baseline (plus the limit's depth), the lower
+/// limit's 0.627 em below it (plus the limit's height), whatever the operator's glyph.
+const STAND_IN_LIMITS: (f32, f32) = (1.27, 0.627);
+
+/// Scripts beside a big operator set in a missing Cambria Math, in em of the base size: the
+/// superscript's baseline over the baseline, the subscript's under it at least, and the highest the
+/// subscript's top may stand; in a display equation, then inline.
+const STAND_IN_OP_SCRIPTS: [(f32, f32, f32); 2] = [(0.793, 0.63, 0.16), (0.574, 0.405, 0.385)];
+
+/// The box of a big operator in a display equation set in a missing Cambria Math, in em of the
+/// base size, whatever its glyph: 1.02 em above the baseline and 0.487 em below.
+const STAND_IN_DISPLAY_OPERATOR: (f32, f32) = (1.02, 0.487);
+
+/// The heights of a growing delimiter set in a missing Cambria Math, in em of the base size: the
+/// smallest 0.902 em, each next one 1.19 times the last up to 2.59 em, then exactly as tall as it
+/// must be. A delimiter takes the first height that reaches 0.9 of twice the content's reach from
+/// the math axis, centred on the axis.
+const STAND_IN_DELIMITERS: (f32, f32, f32, f32) = (0.902, 1.19, 2.59, 0.9);
+
+/// The rows of an equation array set in a missing Cambria Math, in em of the base size: a row's
+/// baseline stands 0.314 em plus the rows' depth and height below the last one, and at least
+/// 1.17 em below it.
+const STAND_IN_EQUATION_ROWS: (f32, f32) = (0.314, 1.17);
+
+/// The heights of a radical sign set in a missing Cambria Math, in em of the base size: 0.874 em,
+/// then 1.106 em and 0.352 em more at each step. The sign takes the first that covers its content,
+/// gap and rule; the room left over is shared above and below the content.
+const STAND_IN_RADICALS: (f32, f32, f32) = (0.874, 1.106, 0.352);
+
+/// The height of a radical sign set in a missing Cambria Math at `size` over content, gap and rule
+/// `target` tall (see [`STAND_IN_RADICALS`]).
+fn stand_in_radical(target: f32, size: f32) -> f32 {
+    let (first, second, step) = STAND_IN_RADICALS;
+    if target <= first * size { first * size } else { (second + ((target / size - second) / step).max(0.0).ceil() * step) * size }
+}
+
+/// Limits over and under a base (`m:limUpp`, `m:limLow`) set in a missing Cambria Math, in em of
+/// the base size: the upper limit stands 0.245 em over the base; the lower limit's top stands
+/// 0.06 em under the baseline, its baseline at least 0.6 em under it, whatever the base's depth.
+const STAND_IN_LIMIT_GAPS: (f32, f32, f32) = (0.245, 0.06, 0.6);
+
+/// The script and script-script sizes, in percent of the text size, of an equation set in a
+/// missing Cambria Math.
+const STAND_IN_SCRIPT_PERCENT: (f32, f32) = (71.0, 57.0);
 
 /// Constants as fractions of the em when there's no `MATH` table.
 fn fallback(c: C) -> f32 {
@@ -560,6 +653,7 @@ impl<F: MathFonts> Ctx<'_, F> {
             Some(t) => (t.script_percent, t.script_script_percent),
             None => (70.0, 50.0),
         };
+        let (s1, s2) = if self.stand_in { STAND_IN_SCRIPT_PERCENT } else { (s1, s2) };
         let s1 = if (30.0..=100.0).contains(&s1) { s1 } else { 70.0 };
         let s2 = if (20.0..=100.0).contains(&s2) { s2 } else { 50.0 };
         match level {
@@ -569,11 +663,16 @@ impl<F: MathFonts> Ctx<'_, F> {
         }
     }
     fn size(&self, st: St) -> f32 {
-        self.base * self.scale(st.level)
+        st.base * self.scale(st.level)
     }
     /// A constant in points at the style's size.
     fn k(&self, c: C, st: St) -> f32 {
         let size = self.size(st);
+        if self.stand_in
+            && let Some(v) = stand_in(c)
+        {
+            return v * size;
+        }
         match &self.t {
             Some(t) => t.get(c) * size / self.upem,
             None => fallback(c) * size,
@@ -584,6 +683,25 @@ impl<F: MathFonts> Ctx<'_, F> {
     }
     fn em(&self, st: St) -> f32 {
         self.size(st)
+    }
+
+    /// The text size structure `a[i]` is spaced by. A missing Cambria Math spaces a structure by its
+    /// own text: the size of the run before it in its argument, else of its first run, else the
+    /// size it was given. Another face spaces every structure by the equation's base size.
+    fn structure_base(&self, a: &[MNode], i: usize, st: St) -> f32 {
+        fn first_run(node: &MNode) -> Option<f32> {
+            match node {
+                MNode::Run(run) => run.size,
+                node => {
+                    (0..super::edit::child_count(node)).filter_map(|c| super::edit::child(node, c)).find_map(|arg| arg.iter().find_map(first_run))
+                }
+            }
+        }
+        if !self.stand_in {
+            return st.base;
+        }
+        let before = a.get(..i).and_then(|before| before.iter().rev().find_map(|n| if let MNode::Run(r) = n { r.size } else { None }));
+        before.or_else(|| a.get(i).and_then(first_run)).filter(|size| size.is_finite() && *size > 0.0).map_or(st.base, |size| size.clamp(1.0, 1638.0))
     }
 
     fn arg(&mut self, a: &[MNode], st: St, depth: usize) -> Bx {
@@ -671,6 +789,7 @@ impl<F: MathFonts> Ctx<'_, F> {
                 }
                 MNode::Nary { .. } | MNode::Func { .. } => {
                     self.node_stack.push(i);
+                    let st = St { base: self.structure_base(a, i, st), ..st };
                     let mut atoms = self.op_atoms(n, st, depth + 1);
                     self.node_stack.pop();
                     if let Some(f) = atoms.first_mut() {
@@ -687,6 +806,7 @@ impl<F: MathFonts> Ctx<'_, F> {
                 }
                 _ => {
                     self.node_stack.push(i);
+                    let st = St { base: self.structure_base(a, i, st), ..st };
                     let mut b = self.node(n, st, depth + 1);
                     self.node_stack.pop();
                     let w = b.w;
@@ -779,6 +899,12 @@ impl<F: MathFonts> Ctx<'_, F> {
     #[allow(clippy::too_many_arguments)]
     fn text_atom(&self, face: Fi, text: &str, size: f32, level: u8, color: Rgb, synth: (bool, bool), path: &[(usize, usize)], k0: usize) -> Bx {
         let mut b = self.glyphs(face, text, size, level, color, synth);
+        if self.stand_in && text.chars().any(char::is_alphabetic) {
+            b.a = b.a.max(STAND_IN_LETTER_BOX.0 * size);
+            b.d = b.d.max(STAND_IN_LETTER_BOX.1 * size);
+        } else if self.stand_in && text.chars().any(|c| c.is_ascii_digit()) {
+            b.a = b.a.max(STAND_IN_DIGIT_HEIGHT * size);
+        }
         let cuts = std::mem::take(&mut b.cuts);
         for (j, x) in cuts.iter().enumerate() {
             b.slot(path, k0 + j, *x);
@@ -958,6 +1084,10 @@ impl<F: MathFonts> Ctx<'_, F> {
                 let mut ob = Bx { w: op.w, ..Default::default() };
                 let ic = op.ic;
                 ob.put(op, 0.0, dy);
+                if self.stand_in && st.display && !*grow {
+                    ob.a = STAND_IN_DISPLAY_OPERATOR.0 * size;
+                    ob.d = STAND_IN_DISPLAY_OPERATOR.1 * size;
+                }
                 let sub = if *sub_hide { None } else { Some(self.sub(0, sub, st.script().cramp(), depth)) };
                 let sup = if *sup_hide { None } else { Some(self.sub(1, sup, st.script(), depth)) };
                 let opb = match loc {
@@ -987,8 +1117,12 @@ impl<F: MathFonts> Ctx<'_, F> {
         let bw = base.w;
         out.put(base, (w - bw) / 2.0, 0.0);
         if let Some(o) = over {
-            let rise = if big {
+            let rise = if big && self.stand_in {
+                STAND_IN_LIMITS.0 * self.size(st) + o.d - ba
+            } else if big {
                 self.k(C::UpperLimitBaselineRiseMin, st).max(self.k(C::UpperLimitGapMin, st) + o.d)
+            } else if self.stand_in {
+                STAND_IN_LIMIT_GAPS.0 * self.size(st) + o.d
             } else {
                 self.k(C::UpperLimitGapMin, st) + o.d
             };
@@ -996,8 +1130,12 @@ impl<F: MathFonts> Ctx<'_, F> {
             out.put(o, x, ba + rise);
         }
         if let Some(u) = under {
-            let drop = if big {
+            let drop = if big && self.stand_in {
+                STAND_IN_LIMITS.1 * self.size(st) + u.a - bd
+            } else if big {
                 self.k(C::LowerLimitBaselineDropMin, st).max(self.k(C::LowerLimitGapMin, st) + u.a)
+            } else if self.stand_in {
+                (STAND_IN_LIMIT_GAPS.1 * self.size(st) + u.a).max(STAND_IN_LIMIT_GAPS.2 * self.size(st)) - bd
             } else {
                 self.k(C::LowerLimitGapMin, st) + u.a
             };
@@ -1014,6 +1152,26 @@ impl<F: MathFonts> Ctx<'_, F> {
         let mut b = base;
         b.ic = 0.0;
         let (bw, bd) = (b.w, b.d);
+        if self.stand_in {
+            let (up, down, top) = STAND_IN_OP_SCRIPTS[usize::from(!st.display)];
+            let size = self.size(st);
+            let space = self.k(C::SpaceAfterScript, st);
+            let mut out = Bx { w: bw, first: b.first, last: b.last, ..Default::default() };
+            out.put(b, 0.0, 0.0);
+            let mut w = bw;
+            if let Some(p) = sup {
+                w = w.max(bw + p.w);
+                out.put(p, bw, up * size);
+            }
+            if let Some(s) = sub {
+                let x = (bw - ic).max(0.0);
+                let v = (down * size).max(s.a - top * size);
+                w = w.max(x + s.w);
+                out.put(s, x, -v);
+            }
+            out.w = w + if w > bw { space } else { 0.0 };
+            return out;
+        }
         let mut out = self.attach(b, None, sup, st, false);
         if let Some(s) = sub {
             let v = self.k(C::SubscriptShiftDown, st).max(s.a - self.k(C::SubscriptTopMax, st)).max(bd + self.k(C::SubscriptBaselineDropMin, st));
@@ -1042,14 +1200,19 @@ impl<F: MathFonts> Ctx<'_, F> {
         }
         if let Some(b) = &sub {
             v = self.k(C::SubscriptShiftDown, st).max(b.a - self.k(C::SubscriptTopMax, st));
-            if !char_base {
+            // A missing Cambria Math's subscript keeps its place under a base of several characters.
+            if !char_base && !self.stand_in {
                 v = v.max(bd + self.k(C::SubscriptBaselineDropMin, st));
             }
         }
         if let (Some(p), Some(b)) = (&sup, &sub) {
             let gap = (u - p.d) - (b.a - v);
             let min = self.k(C::SubSuperscriptGapMin, st);
-            if gap < min {
+            if gap < min && self.stand_in {
+                // Both scripts move apart, by half the shortfall each.
+                u += (min - gap) / 2.0;
+                v += (min - gap) / 2.0;
+            } else if gap < min {
                 v += min - gap;
                 let lift = self.k(C::SuperscriptBottomMaxWithSubscript, st) - (u - p.d);
                 if lift > 0.0 {
@@ -1170,6 +1333,25 @@ impl<F: MathFonts> Ctx<'_, F> {
             return glyph;
         }
         let target = if exact { a + d } else { 2.0 * (a - axis).max(d + axis) };
+        if self.stand_in && !exact {
+            let (first, step, last, share) = STAND_IN_DELIMITERS;
+            let mut h = first * size;
+            while h < share * target && h * step <= last * size + 1e-3 {
+                h *= step;
+            }
+            if h < share * target {
+                h = target;
+            }
+            let gid = self.fonts.glyph(&self.f(self.face), c);
+            let big = if gid != 0 && h > glyph.a + glyph.d { self.stretch_v(gid, h, size) } else { None };
+            let g = big.unwrap_or(glyph);
+            let (w, dy) = (g.w, axis - (g.a - g.d) / 2.0);
+            let mut out = Bx { w, ..Default::default() };
+            out.put(g, 0.0, dy);
+            out.a = axis + h / 2.0;
+            out.d = h / 2.0 - axis;
+            return out;
+        }
         // Small content keeps the plain glyph where it sits.
         if glyph.a + glyph.d >= target - size * 0.02 {
             return glyph;
@@ -1403,7 +1585,7 @@ impl<F: MathFonts> Ctx<'_, F> {
                 let n = self.sub(0, num, St { cramped: st.cramped, ..cs }, d);
                 let dn = self.sub(1, den, cs.cramp(), d);
                 let axis = self.axis(st);
-                let (u, v) = if kind == FracKind::Bar {
+                let (u, v) = if kind == FracKind::Bar || self.stand_in {
                     let t = self.k(C::FractionRuleThickness, st);
                     let (su, sd, gn, gd) = if st.display {
                         (
@@ -1460,12 +1642,13 @@ impl<F: MathFonts> Ctx<'_, F> {
         let mut gap = if st.display { self.k(C::RadicalDisplayStyleVerticalGap, st) } else { self.k(C::RadicalVerticalGap, st) };
         let target = b.a + b.d + gap + t;
         let gid = self.fonts.glyph(&self.f(self.face), '√');
-        let g = self.stretch_v(gid, target, size).unwrap_or_else(|| {
+        let g = self.stretch_v(gid, if self.stand_in { stand_in_radical(target, size) } else { target }, size).unwrap_or_else(|| {
             let mut g = self.glyphs(self.face, "√", size, 0, self.color, (false, false));
             g.glyph = None;
             g
         });
-        let extra = (g.a + g.d) - target;
+        let height = if self.stand_in { stand_in_radical(target, size) } else { g.a + g.d };
+        let extra = height - target;
         if extra > 0.0 {
             gap += extra / 2.0;
         }
@@ -1475,11 +1658,25 @@ impl<F: MathFonts> Ctx<'_, F> {
         let (ga, gd, gw) = (g.a, g.d, g.w);
         let mut sign = Bx { w: gw, ..Default::default() };
         sign.put(g, 0.0, dy);
+        // A missing Cambria Math's sign stands as tall as its own heights say, whatever glyph draws it.
+        let (ga, gd) = if self.stand_in {
+            sign.a = top;
+            sign.d = height - top;
+            // In the glyph's own terms: its bottom at the sign's, its height the sign's.
+            (top - dy, dy - top + height)
+        } else {
+            (ga, gd)
+        };
         // Degree.
         let mut x0 = 0.0f32;
         let mut out = Bx::default();
         if !deg_hide {
-            let db = self.sub(0, deg, St { level: (st.level + 2).min(2), display: false, cramped: true, upright: st.upright }, d);
+            let db = self.sub(
+                0,
+                deg,
+                St { level: (st.level + 2).min(2), display: false, cramped: true, upright: st.upright, full: false, base: st.base },
+                d,
+            );
             let kb = self.k(C::RadicalKernBeforeDegree, st);
             let ka = self.k(C::RadicalKernAfterDegree, st);
             let raise = self.t.as_ref().map_or(60.0, |t| t.radical_degree_bottom_raise_percent) / 100.0 * (ga + gd);
@@ -1659,7 +1856,9 @@ impl<F: MathFonts> Ctx<'_, F> {
             finalize(&mut row, &path, em);
             placed.push((row, rx.max(0.0)));
         }
-        let (mut out, bases) = self.stack_rows(placed, st, em * 0.1, em * 1.1);
+        // Rows of a missing Cambria Math stand further apart (see `STAND_IN_EQUATION_ROWS`).
+        let (gap, skip) = if self.stand_in { STAND_IN_EQUATION_ROWS } else { (0.1, 1.1) };
+        let (mut out, bases) = self.stack_rows(placed, st, em * gap, em * skip);
         out.w = out.w.max(total);
         (out, bases)
     }
@@ -2128,6 +2327,183 @@ mod tests {
         fn shape(&self, _: &u8, text: &str, _: u8) -> Vec<Shaped> {
             text.char_indices().map(|(i, c)| Shaped { gid: c as u32, cluster: i, x_advance: 500.0, ..Default::default() }).collect()
         }
+    }
+
+    /// [`Boxes`] standing in for a missing Cambria Math.
+    struct StandIn;
+
+    impl MathFonts for StandIn {
+        type Face = u8;
+        fn math_face(&self, family: &str) -> (u8, Option<Arc<MathTable>>) {
+            Boxes.math_face(family)
+        }
+        fn text_face(&self, family: &str, bold: bool, italic: bool) -> TextFace<u8> {
+            Boxes.text_face(family, bold, italic)
+        }
+        fn fallback(&self, c: char, face: &u8) -> Option<u8> {
+            Boxes.fallback(c, face)
+        }
+        fn same(&self, a: &u8, b: &u8) -> bool {
+            a == b
+        }
+        fn covers(&self, _: &u8, _: char) -> bool {
+            true
+        }
+        fn glyph(&self, face: &u8, c: char) -> u32 {
+            Boxes.glyph(face, c)
+        }
+        fn upem(&self, face: &u8) -> f32 {
+            Boxes.upem(face)
+        }
+        fn advance(&self, face: &u8, gid: u32) -> f32 {
+            Boxes.advance(face, gid)
+        }
+        fn bounds(&self, face: &u8, gid: u32) -> Option<(f32, f32, f32, f32)> {
+            Boxes.bounds(face, gid)
+        }
+        fn weight(&self, face: &u8) -> f32 {
+            Boxes.weight(face)
+        }
+        fn shape(&self, face: &u8, text: &str, level: u8) -> Vec<Shaped> {
+            Boxes.shape(face, text, level)
+        }
+        fn stands_in(&self, family: &str) -> bool {
+            family == "Cambria Math"
+        }
+    }
+
+    /// `linear` with every run set at `size`, laid out in a paragraph of `base`-point text with
+    /// Cambria Math missing.
+    fn stand_in(linear: &str, size: f32, base: f32, display: bool) -> MathLayout<u8> {
+        fn sized(nodes: &mut Arg, size: f32) {
+            for node in nodes.iter_mut() {
+                match node {
+                    MNode::Run(run) => run.size = Some(size),
+                    node => {
+                        for i in 0..super::super::edit::child_count(node) {
+                            if let Some(arg) = super::super::edit::child_mut(node, i) {
+                                sized(arg, size);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut nodes = parse_linear(linear);
+        sized(&mut nodes, size);
+        let text = Base { size: base, color: Rgb(0, 0, 0), font: "Body".into() };
+        layout_equation(&StandIn, &Math { nodes, ..Default::default() }, "", &text, display, 400.0, &MathProps::default(), &mut 0)
+    }
+
+    /// Each glyph run's size and baseline (y up).
+    fn runs(m: &MathLayout<u8>) -> Vec<(String, f32, f32)> {
+        m.items
+            .iter()
+            .filter_map(|i| if let MItem::Glyphs { size, glyphs, text, .. } = i { glyphs.first().map(|g| (text.clone(), *size, g.2)) } else { None })
+            .collect()
+    }
+
+    fn rule(m: &MathLayout<u8>) -> (f32, f32) {
+        m.items.iter().find_map(|i| if let MItem::Rect { y, h, .. } = i { Some((*y, *h)) } else { None }).expect("a fraction rule")
+    }
+
+    /// `nodes` laid out in a paragraph of `base`-point text with Cambria Math missing.
+    fn stand_in_nodes(nodes: Arg, base: f32, display: bool) -> MathLayout<u8> {
+        let text = Base { size: base, color: Rgb(0, 0, 0), font: "Body".into() };
+        layout_equation(&StandIn, &Math { nodes, ..Default::default() }, "", &text, display, 400.0, &MathProps::default(), &mut 0)
+    }
+
+    #[test]
+    fn a_missing_cambria_math_spaces_a_structure_by_its_text() {
+        // Over 20 pt runs in a 10 pt paragraph, the rule is 0.066 em and centred 0.286 em up, of 20 pt.
+        let (y, h) = rule(&stand_in("a/b", 20.0, 10.0, true));
+        assert!((h - 1.32).abs() < 1e-3 && (y + h / 2.0 - 5.72).abs() < 1e-3, "{y} {h}");
+        // Runs without a size of their own: the paragraph's 10 pt.
+        let (_, h) = rule(&stand_in_nodes(parse_linear("a/b"), 10.0, true));
+        assert!((h - 0.66).abs() < 1e-3, "{h}");
+        // The run before a structure sets its spacing: 10 pt `x=` before a fraction of 20 pt runs.
+        let mut nodes = parse_linear("x=a/b");
+        for node in nodes.iter_mut() {
+            match node {
+                MNode::Run(run) => run.size = Some(10.0),
+                MNode::Frac { num, den, .. } => {
+                    for arg in [num, den] {
+                        for n in arg.iter_mut() {
+                            if let MNode::Run(run) = n {
+                                run.size = Some(20.0);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (_, h) = rule(&stand_in_nodes(nodes, 10.0, true));
+        assert!((h - 0.66).abs() < 1e-3, "{h}");
+        // A superscript rises 0.368 em of its base's text.
+        for size in [10.0, 20.0] {
+            let r = runs(&stand_in("x^2", size, 10.0, false));
+            assert!((r[1].2 - r[0].2 - 0.368 * size).abs() < 1e-3, "{size}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_cambria_math_gives_letters_a_full_box_digits_a_height_and_signs_their_ink() {
+        let letter = stand_in("a", 10.0, 10.0, false);
+        assert!((letter.ascent - 9.9).abs() < 1e-3 && (letter.descent - 2.1).abs() < 1e-3, "{} {}", letter.ascent, letter.descent);
+        // A digit stands at least 0.705 em (its 0.7 em ink here); a sign keeps its ink.
+        let digit = stand_in("2", 10.0, 10.0, false);
+        assert!((digit.ascent - 7.05).abs() < 1e-3 && digit.descent.abs() < 1e-3, "{} {}", digit.ascent, digit.descent);
+        let sign = stand_in("+", 10.0, 10.0, false);
+        assert!((sign.ascent - 7.0).abs() < 1e-3 && sign.descent.abs() < 1e-3, "{} {}", sign.ascent, sign.descent);
+        // So a denominator stands below the rule by its box whatever its letters' ink, and a
+        // fraction without a rule sits where one with a rule would.
+        let with_rule = stand_in("a/b", 10.0, 10.0, true);
+        let mut without = parse_linear("a/b");
+        if let Some(MNode::Frac { kind, .. }) = without.first_mut() {
+            *kind = FracKind::NoBar;
+        }
+        let text = Base { size: 10.0, color: Rgb(0, 0, 0), font: "Body".into() };
+        let without =
+            layout_equation(&StandIn, &Math { nodes: without, ..Default::default() }, "", &text, true, 400.0, &MathProps::default(), &mut 0);
+        let baselines = |m: &MathLayout<u8>| runs(m).iter().map(|r| r.2).collect::<Vec<_>>();
+        assert_eq!(baselines(&without), baselines(&with_rule));
+        assert!(!without.items.iter().any(|i| matches!(i, MItem::Rect { .. })));
+    }
+
+    #[test]
+    fn a_missing_cambria_math_places_limits_from_the_baseline() {
+        // Over and under a big operator: 1.27 em over the baseline plus the limit's depth, 0.627 em
+        // under it plus the limit's height, of the operator's text.
+        for size in [10.0, 20.0] {
+            let r = runs(&stand_in("∑_k^n▒a", size, 10.0, true));
+            let at = |t: &str| r.iter().find(|r| r.0 == t).map(|r| (r.1, r.2)).unwrap_or_else(|| panic!("{t} in {r:?}"));
+            let ((ls, over), (_, under), (_, base)) = (at("𝑛"), at("𝑘"), at("𝑎"));
+            assert!((over - base - (1.27 * size + 0.21 * ls)).abs() < 1e-3, "{size}: over {}", over - base);
+            assert!((base - under - (0.627 * size + 0.99 * ls)).abs() < 1e-3, "{size}: under {}", base - under);
+        }
+    }
+
+    #[test]
+    fn scripts_too_close_in_a_missing_cambria_math_move_apart_by_half_each() {
+        // x_i^2 at 20 pt: the subscript's letter box comes closer to the superscript than 0.15 em,
+        // so both move by half the shortfall.
+        let y = |linear: &str, t: &str| runs(&stand_in(linear, 20.0, 10.0, false)).iter().find(|r| r.0 == t).map(|r| r.2).unwrap();
+        let (sub, sup) = (-y("x_i^2", "𝑖"), y("x_i^2", "2"));
+        let (alone_sub, alone_sup) = (-y("x_i", "𝑖"), y("x^2", "2"));
+        // The digit's ink starts at the baseline; the letter stands 0.99 em of its 14.2 pt.
+        let short = 3.0 - (alone_sup - (0.99 * 14.2 - alone_sub));
+        assert!(short > 0.0, "{short}");
+        assert!((sub - alone_sub - short / 2.0).abs() < 1e-3 && (sup - alone_sup - short / 2.0).abs() < 1e-3, "{sub} {sup} {alone_sub} {alone_sup}");
+    }
+
+    #[test]
+    fn fractions_in_a_display_equation_in_a_missing_cambria_math_keep_its_size() {
+        let display = runs(&stand_in("(1/x)/(1+1/y)", 12.0, 12.0, true));
+        assert!(display.iter().all(|r| r.1 == 12.0), "{display:?}");
+        let inline = runs(&stand_in("(1/x)/(1+1/y)", 12.0, 12.0, false));
+        let sizes: Vec<f32> = inline.iter().map(|r| r.1).collect();
+        assert!(sizes.contains(&(12.0 * 0.71)) && sizes.contains(&(12.0 * 0.57)), "{sizes:?}");
     }
 
     fn lay(linear: &str, display: bool) -> MathLayout<u8> {
