@@ -427,12 +427,13 @@ function allowedWorkspace() {
   kit('motion', { types: { TextDocument: { fields: { verticalPosition: { values: ['baseline', 'superscript', 'subscript'] } } } } })
   kit('cad', { types: { DimStyleRecord: { fields: { alt: { kind: 'boolean', description: 'Whether alternate units are shown.' } } } } })
   kit('layout', {
-    types: { Cell: { fields: { span: { kind: 'json', type: 'CellSpan' }, strokes: { type: 'Sides' }, overrides: { type: 'SideFlags' } } } },
+    types: { Cell: { fields: { span: { kind: 'json', type: 'CellSpan' }, strokes: { type: 'Sides' }, overrides: { type: 'SideFlags' }, priorities: { type: 'SidePriorities' } } } },
     definitions: {
       CellSpan: { members: { rowSpan: { kind: 'integer' }, columnSpan: { kind: 'integer' } } },
       CellStroke: { members: { width: { kind: 'number', unit: 'pt' } } },
       Sides: sides({ type: 'CellStroke', optional: true }),
       SideFlags: sides({ kind: 'boolean', optional: true }),
+      SidePriorities: sides({ kind: 'integer', optional: true }),
       Crop: sides(ratio),
     },
   })
@@ -461,12 +462,12 @@ describe('analyze: what the vocabulary allows across kits', () => {
     expect(analyze(buildModel({ root, sdk, kits: ['cad'] }), concepts).some((f) => f.rule === 'S7' && f.check === 'twoNames')).toBe(false)
   })
 
-  // S2: a copy of a shared type has its members with the same kind of value; four strokes or four
-  // flags by side are not office.Crop, a kit's four ratios by side are.
+  // S2: a copy of a shared type has its members with the same kind of value; four strokes, flags or
+  // whole-number priorities by side are not office.Crop, a kit's four ratios by side are.
   it('reports a copy of a shared type only when its members hold the same kind of value', () => {
     const copies = findings.filter((f) => f.rule === 'S2' && f.check === 'copy')
     expect(copies.find((f) => f.current === 'Crop' && f.severity === 'violation')).toMatchObject({ target: 'office.Crop' })
     expect(copies.every((f) => f.current === 'Crop')).toBe(true)
-    expect(copies.some((f) => ['Sides', 'SideFlags'].includes(f.current))).toBe(false)
+    expect(copies.some((f) => ['Sides', 'SideFlags', 'SidePriorities'].includes(f.current))).toBe(false)
   })
 })

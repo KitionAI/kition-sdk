@@ -601,14 +601,16 @@ const valueKind = (e) => {
   if (['string', 'enum'].includes(k)) return 'string'
   return ['boolean', 'object', 'list', 'tuple', 'map'].includes(k) ? k : null
 }
-/** Whether two schema nodes hold the same kind of value (the same type, or the same kind and, where both declare one, unit category); unknown matches. */
+/** Whether two schema nodes hold the same kind of value (the same type, or the same kind, integer or not, and, where both declare one, unit category); unknown matches. */
 const sameValueKind = (a, b) => {
   if (!a || !b) return true
   if (a.type || b.type) return a.type === b.type
   const ka = valueKind(a); const kb = valueKind(b)
   if (!ka || !kb) return true
   const ua = unitCategory(normalizeUnit(a.unit)); const ub = unitCategory(normalizeUnit(b.unit))
-  return ka === kb && (!ua || !ub || ua === ub)
+  // A whole number (a priority, a count) is not a fraction: integer against number differs where both say.
+  const whole = (n) => n.kind === 'integer'
+  return ka === kb && (!ua || !ub || ua === ub) && !(ka === 'number' && a.kind && b.kind && whole(a) !== whole(b))
 }
 // The description of a `target`, `object`, `handle` or `item` parameter that is not an object's id.
 const NOT_AN_ID = /\bnot an (?:object|id)\b|\bpoint\b|\[x, y|\bA1\b|\b[A-Z]{1,3}\d+:[A-Z]{1,3}\d+\b|\bcell range\b/
