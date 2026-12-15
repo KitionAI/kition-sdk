@@ -268,7 +268,9 @@ wrong.
 Put a local attachment on a line by itself, for example `![[clip.mp4]]` or
 `![Interview](audio/interview.wav)`. The editor can show the first video frame or an
 audio waveform for files up to 32 MiB. Waveforms need a known duration of up to two minutes
-and mono or stereo audio. HTML export adds playback controls with relative links. Keep the
+and mono or stereo audio. Open a local embed to play, pause or seek without changing the note.
+Playback takes up to two minutes at up to four megapixels and 8–96 kHz mono or stereo.
+HTML export adds playback controls with relative links. Keep the
 media beside the exported page at the same paths. The Markdown stores only the links.
 
 ## Pitfalls
