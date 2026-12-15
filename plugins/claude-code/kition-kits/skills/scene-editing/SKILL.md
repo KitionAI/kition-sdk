@@ -10,7 +10,7 @@ This plugin serves one tool set for every kit by default (its "unified" option):
 (`scene_run` is `kit_run`, `scene_check` is `kit_check`). With "unified" off they are named as
 written. Paths are relative to the project folder.
 
-For a movie with sound, pass workspace recordings directly to `scene_export` with `options.audio`, for example `[{"path":"voice.wav","frame":1,"gain":0.8}]`. The tool reads each WAV and supplies its bytes to the kit.
+For a movie with sound, pass workspace recordings directly to `scene_export` with `options.audio`, for example `[{"path":"voice.wav","frame":1,"gain":0.8}]`. The tool reads local recordings and supplies their bytes to the kit.
 
 # Scene kit
 
@@ -163,8 +163,13 @@ Previews use the fast rasteriser: no noise, the same call answers the same pictu
 For a movie use `scene_export {"path":"Shot.kscene","to":"Shot.mp4","options":{"start":1,"end":48,"scale":0.5}}`.
 Omit the range for the entire timeline. The active camera renders through the compositor at
 the scene rate. Both end frames are included. Use even output dimensions and up to 120 seconds.
-For music or narration, set `options.audio` to an array of cues. Each takes a scene `frame`,
-a base64 WAV recording in `wav`, and optional linear `gain` (0–8, default 1).
+For music or narration give `options.audio` an array of cues, for example
+`scene_export {"path":"Shot.kscene","to":"Mix.mp4","options":{"audio":[{"frame":1,"path":"music.flac","gain":0.5,"loop":true,"fadeIn":0.3},{"frame":37,"path":"voice.m4a"}]}}`.
+Each cue starts at its absolute scene `frame`, even when exporting an excerpt. Use a workspace
+`path` to a recording or a video with sound. Inline recordings take base64 `data` with a
+filename in `name`, or a base64 WAV in `wav`. Set linear `gain` (0–8, default 1), `loop`, and
+`offset`, `duration`, `fadeIn` and `fadeOut` in seconds. Set `duration` to place the fade at
+the cue end. Otherwise it ends at the export boundary. Cues apply to that export only.
 
 `scene_export {"path", "to", "options"}` writes a new workspace file: `glb`, `gltf`, `obj`, `stl`,
 `fbx`, `usda`, `usdc`, `usdz`, `png` or `mp4`. For a model, `ids` exports only those objects

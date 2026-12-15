@@ -232,3 +232,17 @@ describe('movie-export sound options', () => {
     }
   })
 })
+
+describe('movie-export playback and frame cues', () => {
+  it('describes local playback and timed recordings for both hosts', () => {
+    for (const { plugin: folder } of Object.values(TARGETS)) {
+      const read = (kit) => fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
+      expect(read('note')).toContain('play, pause or seek')
+      const scene = read('scene')
+      expect(scene).toContain('"path":"music.flac"')
+      expect(scene).toContain('"frame":37,"path":"voice.m4a"')
+      expect(scene).toContain('"loop":true')
+      expect(scene).toContain('fadeOut')
+    }
+  })
+})
