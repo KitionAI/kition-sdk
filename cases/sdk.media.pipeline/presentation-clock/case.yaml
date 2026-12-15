@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.pipeline/presentation-clock
+feature: sdk.media.pipeline
+intent: Present the first audible sample at the first frame and omit codec delay and padding from playback time.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: Two generated pictures and a short tone at the start of a one second clip, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: clock, filter: presentation_clock_excludes_aac_priming_and_padding }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"

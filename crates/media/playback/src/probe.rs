@@ -98,6 +98,15 @@ fn probe_mp4(bytes: &Bytes) -> Result<MediaInfo> {
     let f = kition_media_isobmff::open(src).map_err(|e| MediaError::Corrupt(e.to_string()))?;
     let mut info = MediaInfo { container: if f.is_quicktime { "mov" } else { "mp4" }, ..Default::default() };
     let mut dur = if f.timescale > 0 { f.duration as f64 / f.timescale as f64 } else { 0.0 };
+    // An edit list uses the movie clock. The raw media duration can include
+    // encoder delay, which never plays and must not extend the presentation.
+    let presented = |track: &kition_media_isobmff::Track, raw: f64| {
+        if f.timescale == 0 || track.edits.is_empty() {
+            return raw;
+        }
+        let ticks: u128 = track.edits.iter().map(|e| u128::from(e.segment_duration)).sum();
+        if ticks > 0 { ticks as f64 / f.timescale as f64 } else { raw }
+    };
     if let Some(ti) = f.track_of_kind(TrackKind::Video) {
         let t = &f.tracks[ti];
         let secs = if t.timescale > 0 { t.duration as f64 / t.timescale as f64 } else { 0.0 };
@@ -114,7 +123,7 @@ fn probe_mp4(bytes: &Bytes) -> Result<MediaInfo> {
                 decodable,
             });
         }
-        dur = dur.max(secs);
+        dur = dur.max(presented(t, secs));
     }
     if let Some(ti) = f.track_of_kind(TrackKind::Audio) {
         let t = &f.tracks[ti];
@@ -125,7 +134,7 @@ fn probe_mp4(bytes: &Bytes) -> Result<MediaInfo> {
             info.audio = Some(AudioInfo { codec: codec_name(&e.codec), sample_rate: rate, channels, decodable });
         }
         if t.timescale > 0 {
-            dur = dur.max(t.duration as f64 / t.timescale as f64);
+            dur = dur.max(presented(t, t.duration as f64 / t.timescale as f64));
         }
     }
     info.duration_ms = ms(dur);

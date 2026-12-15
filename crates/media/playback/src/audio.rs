@@ -77,8 +77,42 @@ pub fn decode(bytes: &Bytes) -> Result<Pcm> {
             Some(r) => r,
             None => decode_symphonia(bytes, "mkv"),
         },
+        Container::Mp4 => {
+            let mut pcm = decode_symphonia(bytes, "mp4")?;
+            if let Some(range) = aac_presentation(bytes, &pcm) {
+                pcm.samples.copy_within(range.clone(), 0);
+                pcm.samples.truncate(range.len());
+            }
+            Ok(pcm)
+        }
         c => decode_symphonia(bytes, c.name()),
     }
+}
+
+/// A single normal-speed edit selects the audible part of an AAC track.
+/// Apply it only to complete, untrimmed AAC-LC output, never twice if a
+/// decoder has already removed delay or dropped a packet.
+fn aac_presentation(bytes: &Bytes, pcm: &Pcm) -> Option<std::ops::Range<usize>> {
+    use kition_media_isobmff::{CodecConfig, TrackKind};
+    let movie = kition_media_isobmff::open(bytes.as_slice()).ok()?;
+    let mut tracks = movie.tracks.iter().filter(|t| t.kind == TrackKind::Audio);
+    let t = tracks.next()?;
+    let [edit] = t.edits.as_slice() else { return None };
+    let channels = usize::from(pcm.channels);
+    if movie.timescale == 0
+        || tracks.next().is_some()
+        || !matches!(t.codec(), Some(CodecConfig::Aac(_)))
+        || t.timescale != pcm.rate
+        || edit.media_rate != 0x10000
+        || edit.segment_duration == 0
+        || t.samples.len().checked_mul(1024)?.checked_mul(channels)? != pcm.samples.len()
+    {
+        return None;
+    }
+    let start = usize::try_from(edit.media_time).ok()?.checked_mul(channels)?;
+    let frames = (u128::from(edit.segment_duration) * u128::from(pcm.rate) + u128::from(movie.timescale / 2)) / u128::from(movie.timescale);
+    let end = start.checked_add(usize::try_from(frames).ok()?.checked_mul(channels)?)?.min(pcm.samples.len());
+    (start < end).then_some(start..end)
 }
 
 /// Ogg Opus with our decoder; `None` when the file holds no Opus stream.
