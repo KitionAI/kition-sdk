@@ -253,6 +253,28 @@ describe('sync-quality: where the checks run', () => {
     expect(bare(dir, '--verify')).toMatchObject({ code: 0, out: 'sync-quality: up to date\n' })
   })
 
+  // A kit's Stop hook also checks the kit alone against the vocabulary (Node, no cargo), from a
+  // kition-sdk checkout beside it, after the check passes; no other repository's hook does.
+  it("a kit's Stop hook runs the vocabulary check on that kit after the check; other repositories' do not", () => {
+    const kit = namedRepo('kition-design')
+    expect(bare(kit).code).toBe(0)
+    const hook = readIn(kit, '.claude/hooks/quality-gate.sh')
+    const vocabulary = 'node ../kition-sdk/tools/vocabulary.mjs --root .. --kits design --check'
+    expect(hook).toContain(`CHECK_COMMAND="$CHECK_COMMAND && ${vocabulary} >/dev/null"`)
+    expect(hook).toContain('if [[ -f "$REPO_DIR/../kition-sdk/tools/vocabulary-known.json" ]]; then')
+    expect(hook.indexOf(`CHECK_COMMAND='${FMT}'`)).toBeLessThan(hook.indexOf(vocabulary))
+    expect(hook.indexOf(vocabulary)).toBeLessThan(hook.indexOf('bash -c "$CHECK_COMMAND"'))
+    expect(hook).not.toMatch(/\{\{|\}\}/)
+    expect(readIn(kit, 'docs/quality.md')).toContain(`\`\`\`sh\n${vocabulary}\n\`\`\`\n`)
+    expect(bare(kit, '--verify')).toMatchObject({ code: 0, out: 'sync-quality: up to date\n' })
+    for (const name of ['kition-sdk', 'kition', 'khp']) {
+      const dir = namedRepo(name)
+      bare(dir)
+      expect(readIn(dir, '.claude/hooks/quality-gate.sh'), name).not.toContain('vocabulary')
+      expect(readIn(dir, 'docs/quality.md'), name).not.toContain('vocabulary')
+    }
+  })
+
   it('names no private repository or tool, no agent rule file and no decision code', () => {
     for (const name of ['kition-pdf', 'kition-table', 'kition-sdk', 'khp']) {
       const dir = namedRepo(name)

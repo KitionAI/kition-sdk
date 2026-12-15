@@ -101,7 +101,12 @@ which kits use it.
 The workflow `.github/workflows/vocabulary.yml` runs the check every night against each kit's `main`
 (a sparse clone of only the files the tool reads), and on a push or pull request that changes the
 tool, its concepts, the known list, the shared types or the generated catalogues. A kit's commit
-does not start it, so a new finding a kit brings in shows the next night.
+does not start it. Each kit checks itself alone against this repository's known list, with
+`--kits <kit> --check`: its Stop hook does (`templates/quality/claude/quality-gate.sh`, synced by
+`tools/sync-quality.mjs`), and so does the `Vocabulary` job of Kition's kit CI (`kit-ci.yml`),
+with kition-sdk at `main`. A kit alone has every finding the 16-kit run gives it except the rules
+that compare kits (S1, C1), so the known list serves both; a new finding of those two rules shows
+here, the next night.
 
 The known list only gets shorter: when a kit clears a finding, delete its id. Writing the list again
 (`--write-known`) accepts every current finding, so it is done only with the owner's approval, like

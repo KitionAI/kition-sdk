@@ -86,6 +86,19 @@ A change is done only when its CI run passes. Contributors open a pull request, 
 the run; maintainers push through Kition's `scripts/kit-ci.sh`, which lands a commit on `main`
 only after its run passes. Locally, compile only the crates you touched.
 {{/kitCi}}
+{{#vocabularyKit}}
+
+After the check, the Stop hook (`.claude/hooks/quality-gate.sh`) also checks this kit's stored
+fields, command parameters and read outputs against the kits' one vocabulary, when a kition-sdk
+checkout is beside this one (Node only):
+
+```sh
+node ../kition-sdk/tools/vocabulary.mjs --root .. --kits {{vocabularyKit}} --check
+```
+
+It fails on a finding that kition-sdk's `tools/vocabulary-known.json` does not list, and names
+the name or unit to use. The kit's CI run checks the same.
+{{/vocabularyKit}}
 {{#repoCi}}
 The full checks and tests run on GitHub, in the repository's CI run
 (`.github/workflows/ci.yml`) on every push to `main` and every pull request. Watch the run of

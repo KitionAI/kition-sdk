@@ -36,7 +36,9 @@
 // What it writes, relative to <repo>:
 //   docs/quality.md               the quality reference (a generated block)
 //   .github/CODEOWNERS            owner lines for expected results and rule files (a block)
-//   .claude/hooks/quality-gate.sh the Claude Code Stop hook (the whole file)
+//   .claude/hooks/quality-gate.sh the Claude Code Stop hook (the whole file); in a kit's repository
+//                                 it also runs tools/vocabulary.mjs --kits <kit> --check from
+//                                 ../kition-sdk after the check (skipped without that checkout)
 //   .claude/settings.json         the Stop hook entry, added once; other settings are kept
 //
 // A generated block sits between "kition-quality:begin" and "kition-quality:end" markers.
@@ -56,6 +58,7 @@ import { fill } from './sync-community.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const templates = path.join(root, 'templates', 'quality')
 const HOOK_COMMAND = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/quality-gate.sh'
+const KITS = JSON.parse(fs.readFileSync(path.join(root, 'published-kits.json'), 'utf8'))
 
 /** Files that moved out of the repository root (the layout standard): old path, new path. */
 const MOVED = [
@@ -178,6 +181,10 @@ function parseArgs(argv) {
   options.xtask = data.xtask
   options.cases = data.cases
   options.layers = data.layers
+  // A kit's repository (kition-<kit>, a kit of published-kits.json): its Stop hook also runs the
+  // vocabulary check on the kit (tools/vocabulary.mjs --kits <kit> --check).
+  const kit = dir.replace(/^kition-/, '')
+  options.vocabularyKit = dir !== kit && KITS.includes(kit) ? kit : ''
   return options
 }
 
@@ -256,6 +263,7 @@ function plan(options) {
     check_shell: shellQuote(options.command),
     owner: options.owner,
     xtask: options.xtask,
+    vocabularyKit: options.vocabularyKit,
     ...fullCheckValues(options.fullChecks, options.command),
     ...caseValues(options.cases, options.layers),
   }

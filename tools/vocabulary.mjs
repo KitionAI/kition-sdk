@@ -1290,4 +1290,6 @@ export function main(argv = process.argv.slice(2)) {
   return failed ? 1 : 0
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main()
+// Through a symlink (macOS's /tmp, a linked checkout) argv[1] is not the module's real path: compare real paths,
+// or the tool would exit 0 without checking anything.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main()
