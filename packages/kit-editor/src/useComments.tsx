@@ -13,17 +13,50 @@
  * - A host that keeps threads itself (`comment-anchors`) has them marked too (`hostThreads`), new
  *   threads go to it as the `comment.create` service, and a press on one of its markers tells it
  *   (`comments/activated`).
+ * - Mentions (CM-C11): the people come from the host's `people.mention` service when it offers it
+ *   (Tessera's `searchPeople`, asked as the person types after `@`), else from the kit's `people`.
+ *   The mentions the panel records (`{ person, name, start, length }`, KDM `CommentMention`) go to
+ *   `comment.add`, `comment.reply` and `comment.edit` as `mentions` when the command's schema
+ *   takes it, and come back from `comment.list`. Once a comment that mentions people is posted, a
+ *   host that offers `people.notify` is told once (UI-V3, UI-V5): the people (at most 256), the
+ *   text (at most 2,000 characters) and the thread's anchor; an edit tells only the people it adds.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MessageSquareIcon } from '@kition/tessera/icons/react'
-import { Button, CommentThread, ICON_STROKE, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
-import type { KitCommentAnchor, KitShownThread } from '@kition/kit-ui-protocol'
+import { Button, CommentThread, ICON_STROKE, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentPerson, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
+import { commentMentions, type CommentMention } from '@kition/kdm'
+import { parseCommentAnchor, SERVICE_MESSAGE_LIMIT, SERVICE_PEOPLE_LIMIT, type KitCommentAnchor, type KitShownThread } from '@kition/kit-ui-protocol'
 import { useKitEditor } from './editor'
 import { useUi } from './uiContext'
 import { mentionsFor } from './mentions'
 
 /** A comment anchor (CM-C3): the same structure as the protocol's and KDM's. */
 export type CommentAnchor = KitCommentAnchor
+
+export type { CommentMention }
+
+/** Finds people to mention as the person types after `@` (Tessera's `searchPeople`, CM-C11). */
+export type SearchPeople = (query: string) => Promise<CommentPerson[]>
+
+/**
+ * What the panel and a thread take for mentions, as Tessera's comment components call them: the
+ * text with the mentions recorded in it, and a search for people.
+ */
+export type CommentsPanelMentionProps = {
+  onAdd: (anchor: PanelAnchor, body: string, mentions?: readonly CommentMention[]) => void
+  onReply: (thread: string, body: string, mentions?: readonly CommentMention[]) => void
+  onEdit?: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => void
+  searchPeople?: SearchPeople
+}
+export type CommentThreadMentionProps = {
+  onReply: (body: string, mentions?: readonly CommentMention[]) => void
+  onEdit?: (comment: string, body: string, mentions?: readonly CommentMention[]) => void
+  searchPeople?: SearchPeople
+}
+/** `<CommentsPanel {...props} />`'s props with mentions. */
+export type MentioningPanelProps = Omit<CommentsPanelProps, keyof CommentsPanelMentionProps> & CommentsPanelMentionProps
+/** `<CommentThread {...props} />`'s props with mentions. */
+export type MentioningThreadProps = Omit<CommentThreadProps, keyof CommentThreadMentionProps> & CommentThreadMentionProps
 
 export type CommentsOptions = {
   /** A value from the kit's inspected state that changes when threads or anchors can change. */
@@ -110,18 +143,19 @@ export type CommentsController = {
    * sending a call that fails.
    */
   newDisabledReason: string | null
-  add: (body: string, anchor?: CommentAnchor) => Promise<void>
-  reply: (thread: string, body: string) => Promise<void>
-  edit: (thread: string, comment: string, body: string) => Promise<void>
+  /** The `mentions` the text records (CM-C11) go with it, and the people they name are told. */
+  add: (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[]) => Promise<void>
+  reply: (thread: string, body: string, mentions?: readonly CommentMention[]) => Promise<void>
+  edit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => Promise<void>
   resolve: (thread: string, resolved: boolean) => Promise<void>
   remove: (thread: string, comment?: string) => Promise<void>
   move: (thread: string, anchor: CommentAnchor) => Promise<void>
   /** Reads the threads again. */
   refresh: () => void
   /** `<CommentsPanel {...panelProps} />` (CM-C10). */
-  panelProps: CommentsPanelProps
+  panelProps: MentioningPanelProps
   /** `<CommentThread {...threadProps(id)} />` beside its marker (CM-C9); null for a thread not listed. */
-  threadProps: (thread: string) => CommentThreadProps | null
+  threadProps: (thread: string) => MentioningThreadProps | null
   /**
    * `<CommentMarker {...markerProps(id)} />` at the thread's anchor (CM-C8), for the kit's threads
    * and the host's; `extra` adds the kit's own props (`rects`, `style`).
@@ -138,6 +172,25 @@ const NO_THREADS: readonly CommentThreadData[] = []
 /** How long the document's changes pause before the threads are read again, ms. */
 const COMMENTS_PAUSE_MS = 120
 const NO_HOST_THREADS: readonly KitShownThread[] = []
+
+/** How many people `people.mention` is asked for at a time. */
+const PEOPLE_FOUND = 20
+
+/** The ids of the people `mentions` name, once each, at most `SERVICE_PEOPLE_LIMIT` (UI-V3). */
+function mentionedPeople(mentions: readonly CommentMention[]): string[] {
+  return [...new Set(mentions.map((mention) => mention.person).filter((person) => typeof person === 'string' && person.length > 0))].slice(0, SERVICE_PEOPLE_LIMIT)
+}
+
+// eslint-disable-next-line no-control-regex
+const NOT_IN_A_MESSAGE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
+
+/** A comment's text as a notice's `message` (UI-V3, UI-V6): no control or direction characters, at most 2,000 units, no pair split. */
+function noticeText(body: string): string {
+  const text = body.replace(NOT_IN_A_MESSAGE, '')
+  if (text.length <= SERVICE_MESSAGE_LIMIT) return text
+  const end = /[\ud800-\udbff]/.test(text[SERVICE_MESSAGE_LIMIT - 1]) ? SERVICE_MESSAGE_LIMIT - 1 : SERVICE_MESSAGE_LIMIT
+  return text.slice(0, end)
+}
 
 const listOf = (answer: unknown): unknown[] => (Array.isArray(answer) ? answer : Array.isArray((answer as { threads?: unknown } | null)?.threads) ? (answer as { threads: unknown[] }).threads : [])
 
@@ -157,14 +210,17 @@ export function threadsOf(answer: unknown): CommentThreadData[] {
     for (const entry of Array.isArray(thread.comments) ? thread.comments : []) {
       const comment = entry as Record<string, unknown>
       if (typeof comment?.id !== 'string' && typeof comment?.id !== 'number') continue
-      comments.push({
+      const mentions = commentMentions(comment.mentions)
+      const data: CommentData & { mentions?: CommentMention[] } = {
         id: String(comment.id),
         author: typeof comment.author === 'string' ? comment.author : '',
         ...(typeof comment.name === 'string' && comment.name ? { name: comment.name } : {}),
         body: typeof comment.body === 'string' ? comment.body : '',
         created: typeof comment.created === 'string' ? comment.created : '',
         ...(typeof comment.edited === 'string' ? { edited: comment.edited } : {}),
-      })
+        ...(mentions.length ? { mentions } : {}),
+      }
+      comments.push(data)
     }
     const anchor = thread.anchor && typeof thread.anchor === 'object' && !Array.isArray(thread.anchor) ? (thread.anchor as PanelAnchor) : {}
     threads.push({ id: String(thread.id), anchor, resolved: thread.resolved === true, comments })
@@ -235,21 +291,67 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const [selected, setSelected] = useState<string | null>(null)
   const [newThread, setNewThread] = useState<PanelAnchor | null>(null)
 
-  /** Runs a comment command with the host's identity where its schema takes it (CM-C5); a failure is reported. */
+  /**
+   * Runs a comment command with the host's identity where its schema takes it (CM-C5), and the
+   * mentions where it takes `mentions` (an empty list only with `empty`, for an edit that takes the
+   * last one out); a failure is reported. Answers whether it ran.
+   */
   const run = useCallback(
-    async (id: string, params: Record<string, unknown>) => {
+    async (id: string, params: Record<string, unknown>, mentions?: readonly CommentMention[], empty = false) => {
       const schema = (editor.byId.get(id)?.schema ?? {}) as Record<string, unknown>
       const who = { ...('author' in schema && me ? { author: me } : {}), ...('name' in schema && access?.name ? { name: access.name } : {}) }
+      const named = mentions && (mentions.length || empty) && 'mentions' in schema ? { mentions: mentions.map(({ person, name, start, length }) => ({ person, name, start, length })) } : {}
       try {
-        await session.run(id, { ...params, ...who })
+        await session.run(id, { ...params, ...named, ...who })
       } catch (error) {
         if (!cancelled(error)) editor.report(t('commandFailed'), error)
-        return
+        return false
       }
       setTick((value) => value + 1)
+      return true
     },
     [access?.name, editor, me, session, t],
   )
+
+  // Whether the host offers a service; a stand-in host without services (a kit's test) offers none.
+  const offers = useCallback((service: 'people.mention' | 'people.notify') => typeof host.hasService === 'function' && host.hasService(service), [host])
+
+  /**
+   * Tells the people a posted comment mentions (`people.notify`, UI-V5: only with a comment the
+   * person posted), once; a host that does not offer it is not asked, and a refusal changes nothing.
+   */
+  const notify = useCallback(
+    async (mentions: readonly CommentMention[] | undefined, body: string, anchor: unknown) => {
+      const people = mentionedPeople(mentions ?? [])
+      if (!people.length || !offers('people.notify')) return
+      const at = parseCommentAnchor(anchor)
+      try {
+        await host.service('people.notify', { people, message: noticeText(body), ...(at ? { anchor: at } : {}) })
+      } catch {
+        // The comment is posted; a notice the host refuses is the host's to report.
+      }
+    },
+    [host, offers],
+  )
+
+  // The host's people, as the person types after `@` (CM-C11, UI-V1), when it offers them.
+  const searching = offers('people.mention')
+  const searchPeople = useMemo<SearchPeople | undefined>(
+    () =>
+      searching
+        ? async (query) => {
+            try {
+              const { people } = await host.service('people.mention', { query: query.slice(0, 256), limit: PEOPLE_FOUND })
+              return (Array.isArray(people) ? people : []).filter((person) => typeof person?.id === 'string' && typeof person.name === 'string').map(({ id, name }) => ({ id, name }))
+            } catch {
+              return []
+            }
+          }
+        : undefined,
+    [host, searching],
+  )
+  const threadsNow = useRef(threads)
+  threadsNow.current = threads
 
   // A slow engine reply must not pull the canvas back to an earlier selection.
   const visit = useRef(0)
@@ -276,22 +378,24 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   )
 
   const add = useCallback(
-    async (body: string, anchor?: CommentAnchor) => {
+    async (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[]) => {
       setNewThread(null)
       // A host that keeps threads takes new ones as its `comment.create` service, at an anchor.
       if (keeps && host.hasService('comment.create')) {
         const at = anchor ?? (await latest.current.selectionAnchor?.()) ?? null
         if (!at) return
         try {
-          await host.service('comment.create', { anchor: at, text: body })
+          const made = await host.service('comment.create', { anchor: at, text: body })
+          if (made?.thread) await notify(mentions, body, at)
         } catch (error) {
           if (!cancelled(error)) editor.report(t('commandFailed'), error)
         }
         return
       }
-      await run('comment.add', { body, ...(anchor && (anchor.ids?.length || anchor.page !== undefined) ? { anchor } : {}) })
+      const placed = anchor && (anchor.ids?.length || anchor.page !== undefined) ? anchor : undefined
+      if (await run('comment.add', { body, ...(placed ? { anchor: placed } : {}) }, mentions)) await notify(mentions, body, placed)
     },
-    [editor, host, keeps, run, t],
+    [editor, host, keeps, notify, run, t],
   )
 
   const startNew = useCallback(async () => {
@@ -321,27 +425,43 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   // comment's for an edit, the comment's or the thread's for a delete. A kit that has not moved to
   // them yet takes the thread's `id` and the comment's `comment`.
   const shared = session.sharedComments === true
-  const reply = useCallback((thread: string, body: string) => run('comment.reply', { id: thread, body }), [run])
+  const reply = useCallback(
+    async (thread: string, body: string, mentions?: readonly CommentMention[]) => {
+      if (await run('comment.reply', { id: thread, body }, mentions)) await notify(mentions, body, threadsNow.current.find((item) => item.id === thread)?.anchor)
+    },
+    [notify, run],
+  )
   const edit = useCallback(
-    (thread: string, comment: string, body: string) => run('comment.edit', shared ? { id: comment, body } : { id: thread, comment, body }),
-    [run, shared],
+    async (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => {
+      // Only the people the edit adds are told; the comment's earlier mentions were told when it was posted.
+      const before = threadsNow.current.find((item) => item.id === thread)?.comments.find((item) => item.id === comment) as { mentions?: readonly CommentMention[] } | undefined
+      const known = new Set((before?.mentions ?? []).map((mention) => mention.person))
+      if (await run('comment.edit', shared ? { id: comment, body } : { id: thread, comment, body }, mentions, true)) {
+        await notify(mentions?.filter((mention) => !known.has(mention.person)), body, threadsNow.current.find((item) => item.id === thread)?.anchor)
+      }
+    },
+    [notify, run, shared],
   )
-  const resolve = useCallback((thread: string, resolved: boolean) => run('comment.resolve', { id: thread, resolved }), [run])
+  const resolve = useCallback(async (thread: string, resolved: boolean) => void (await run('comment.resolve', { id: thread, resolved })), [run])
   const remove = useCallback(
-    (thread: string, comment?: string) => run('comment.delete', shared ? { id: comment ?? thread } : { id: thread, ...(comment ? { comment } : {}) }),
+    async (thread: string, comment?: string) => void (await run('comment.delete', shared ? { id: comment ?? thread } : { id: thread, ...(comment ? { comment } : {}) })),
     [run, shared],
   )
-  const move = useCallback((thread: string, anchor: CommentAnchor) => run('comment.move', { id: thread, anchor }), [run])
+  const move = useCallback(async (thread: string, anchor: CommentAnchor) => void (await run('comment.move', { id: thread, anchor })), [run])
 
   const formatTime = options.formatTime
   // A thread whose place is gone (CM-C4): the engine says so, or its anchor names no place any more.
   const orphaned = useCallback((thread: CommentThreadData) => orphans.has(thread.id) || !(thread.anchor.ids?.length || thread.anchor.page !== undefined), [orphans])
-  // The frame's mention suggestions, unless the kit draws its own (CM-C11).
-  const renderMentions = useMemo(() => options.renderMentions ?? (options.people?.length ? mentionsFor(options.people) : undefined), [options.people, options.renderMentions])
+  // The frame's mention suggestions, unless the kit draws its own (CM-C11) or the host finds the
+  // people (`people.mention`): then the host's are the only list (UI-V2).
+  const renderMentions = useMemo(
+    () => options.renderMentions ?? (!searchPeople && options.people?.length ? mentionsFor(options.people) : undefined),
+    [options.people, options.renderMentions, searchPeople],
+  )
   const quoteText = options.quoteText
   const shownThreads = useMemo(() => (quoteText ? threads.map((thread) => (thread.anchor.quote ? { ...thread, anchor: { ...thread.anchor, quote: quoteText(thread.anchor.quote) } } : thread)) : threads), [quoteText, threads])
   const shownNewThread = useMemo(() => (quoteText && newThread?.quote ? { ...newThread, quote: quoteText(newThread.quote) } : newThread), [newThread, quoteText])
-  const panelProps = useMemo<CommentsPanelProps>(
+  const panelProps = useMemo<MentioningPanelProps>(
     () => ({
       threads: shownThreads,
       me,
@@ -363,30 +483,31 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(options.sort ? { sort: options.sort } : {}),
       ...(options.searchable ? { searchable: options.searchable } : {}),
       ...(options.people ? { people: options.people } : {}),
+      ...(searchPeople ? { searchPeople } : {}),
       ...(options.renderReactions ? { renderReactions: options.renderReactions } : {}),
       ...(renderMentions ? { renderMentions } : {}),
       ...(options.onActivate ? { onActivate: options.onActivate } : {}),
       newThread: shownNewThread,
       // The anchor as the kit made it, not as the panel shows it (`quoteText`).
-      onAdd: (shown, body) => {
+      onAdd: (shown, body, mentions) => {
         const anchor = newThread ?? shown
         const { ids, ...rest } = anchor
-        void add(body, { ...rest, ...(ids ? { ids: [...ids] } : {}) })
+        void add(body, { ...rest, ...(ids ? { ids: [...ids] } : {}) }, mentions)
       },
       onCancelNew: () => setNewThread(null),
-      onReply: (thread, body) => void reply(thread, body),
-      ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string) => void edit(thread, comment, body) } : {}),
+      onReply: (thread, body, mentions) => void reply(thread, body, mentions),
+      ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(thread, comment, body, mentions) } : {}),
       onDelete: (thread, comment) => void remove(thread, comment),
       onResolve: (thread, resolved) => void resolve(thread, resolved),
       isOrphaned: orphaned,
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
-    (id: string): CommentThreadProps | null => {
+    (id: string): MentioningThreadProps | null => {
       const thread = threads.find((item) => item.id === id)
       if (!thread) return null
       return {
@@ -395,8 +516,8 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         canComment,
         selected: selected === id,
         autoFocus: true,
-        onReply: (body) => void reply(id, body),
-        ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string) => void edit(id, comment, body) } : {}),
+        onReply: (body, mentions) => void reply(id, body, mentions),
+        ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(id, comment, body, mentions) } : {}),
         onDelete: (comment) => void remove(id, comment),
         onResolve: (resolved) => void resolve(id, resolved),
         onClose: () => select(null),
@@ -406,6 +527,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...(options.threadActions ? { threadActions: options.threadActions } : {}),
         ...(options.threadMenu ? { threadMenu: options.threadMenu } : {}),
         ...(options.people ? { people: options.people } : {}),
+        ...(searchPeople ? { searchPeople } : {}),
         ...(options.renderReactions ? { renderReactions: (comment: CommentData) => options.renderReactions!(thread, comment) } : {}),
         ...(renderMentions ? { renderMentions } : {}),
         ...(options.onActivate ? { onActivate: options.onActivate } : {}),
@@ -413,7 +535,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
   )
 
   const markerProps = useCallback(

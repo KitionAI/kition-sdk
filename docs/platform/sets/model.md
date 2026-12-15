@@ -220,7 +220,7 @@ A kit on the KDM ships `model/schema.json`:
   ```
 
   `type` names a shared type: `kdm.AssetRef` (M30), `kdm.Color` and
-  `kdm.Tick` (M29), `kdm.CommentAnchor` (M23), `kdm.Link`
+  `kdm.Tick` (M29), `kdm.CommentAnchor` and `kdm.CommentMentions` (M23), `kdm.Link`
   ([`KitLinks`](links.md) LR-S1), or a type of a set the
   kit declares (`office.Fill`, `office.Stroke`, ... from
   [`KitDrawing`](drawing.md)), or a part of one, its name and one or more
@@ -632,7 +632,15 @@ format page.
   shared type `kdm.CommentAnchor` (M31) as
   `COMMENT_THREAD_TYPE_DESCRIBED_JSON` (`COMMENT_THREAD_TYPE_DESCRIBED_DEF`),
   which stores the same values; a kit MAY add optional register fields to either
-  (initials a file format keeps). `anchor` is the comment anchor of
+  (initials a file format keeps). A kit that keeps mentions adds the optional
+  field `mentions` to `Comment` as `COMMENT_MENTIONS_FIELD_JSON`
+  (`COMMENT_MENTIONS_DEF`), typed as the shared type `kdm.CommentMentions`: the
+  people the comment's text mentions, `[{ person, name, start, length }]`, the
+  person's id as the host names people (`people.mention`), the name shown when
+  the comment was written, and the `@Name` it covers in `body` from `start`
+  for `length` (at least 1), in UTF-16 code units; the body holds the text and
+  a mention only points into it, inside the body, between characters and over
+  no other mention (`kition_kdm::comment::set_mentions` refuses any other). `anchor` is the comment anchor of
   [`KitCommon 1.0`](common.md) CM-C3, one structure in every kit and in the
   host (Kit UI protocol section 7k): `{ ids?, field?, range?, point?, page?,
   quote?, label? }`, the commented objects by id, the `field` of the first
@@ -650,8 +658,8 @@ format page.
   `Comment` objects is then a comment, which is all a commenter may make. A kit whose file format keeps comments maps them onto these objects
   on import and back on export. An editor shows the threads others wrote as
   read-only history (a person may still add their own). `kition_kdm::comment`
-  (`add_thread`, `reply`, `set_resolved`, `delete_comment`, `threads`)
-  implements it, and `@kition/sdk/kdm`'s `commentThreads` reads the threads; `@kition/sdk/editor`'s `useComments` (with Tessera's
+  (`add_thread`, `reply`, `set_resolved`, `delete_comment`, `threads`
+  and `set_mentions`) implements it, and `@kition/sdk/kdm`'s `commentThreads` reads the threads with their mentions; `@kition/sdk/editor`'s `useComments` (with Tessera's
   `CommentsPanel`, `CommentThread` and `CommentMarker`) and `useCommentAnchors`
   show threads in an editor. A kit whose engine writes
   comments through commands lists them in `kit.json` as

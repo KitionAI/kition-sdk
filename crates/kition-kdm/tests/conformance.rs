@@ -512,3 +512,30 @@ fn the_described_comment_thread_types_its_anchor() {
     own["fields"]["anchor"]["members"] = json!({ "node": { "kind": "integer", "optional": true } });
     assert!(check(&schema(own), json!({ "ids": ["root"], "node": 7 })).is_empty());
 }
+
+/// KitModel M23, M31: a kit's `Comment` with `mentions` (`COMMENT_MENTIONS_FIELD_JSON`) leaves no
+/// comment value undescribed, and a stored mention holds `kdm.CommentMentions`' members: a person,
+/// a name, a start of at least 0 and a length of at least 1.
+#[test]
+fn a_comments_mentions_are_described_and_checked() {
+    use kition_kdm::comment::{COMMENT_MENTIONS_FIELD_JSON, COMMENT_THREAD_TYPE_DESCRIBED_JSON, COMMENT_TYPE_JSON};
+    let thread: Value = serde_json::from_str(COMMENT_THREAD_TYPE_DESCRIBED_JSON).unwrap();
+    let mut comment: Value = serde_json::from_str(COMMENT_TYPE_JSON).unwrap();
+    comment["fields"]["mentions"] = serde_json::from_str(COMMENT_MENTIONS_FIELD_JSON).unwrap();
+    let schema = Schema::parse(
+        &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "Doc", "types": {
+            "Doc": { "fields": { "title": { "kind": "string" } } }, "CommentThread": thread, "Comment": comment
+        } })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
+    let check = |mentions: Value| -> Vec<String> {
+        let content = json!({ "objects": { "c": { "$type": "Comment", "author": "u:ann", "body": "@Bo, look", "mentions": mentions } } });
+        validate_content(&schema, &shared(), &content).iter().map(ToString::to_string).collect()
+    };
+    assert!(check(json!([{ "person": "u:bo", "name": "Bo", "start": 0, "length": 3 }])).is_empty());
+    assert_eq!(check(json!([{ "person": "u:bo", "name": "Bo", "start": 0, "length": 0 }])).len(), 1);
+    assert_eq!(check(json!([{ "person": "u:bo", "start": -1, "length": 3 }])).len(), 2);
+    assert_eq!(check(json!([{ "person": "u:bo", "name": "Bo", "start": 0, "length": 3, "id": "m1" }])).len(), 1);
+}

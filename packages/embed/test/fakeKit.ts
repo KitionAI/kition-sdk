@@ -20,8 +20,8 @@ export const NOTE_SCHEMA = parseSchema({
 
 const buffer = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer
 
-type FakeComment = { id: string; author: string; name?: string; body: string; created: string }
-type FakeThread = { id: string; anchor: { ids: string[] }; resolved: boolean; comments: FakeComment[] }
+type FakeComment = { id: string; author: string; name?: string; body: string; created: string; mentions?: { person: string; name: string; start: number; length: number }[] }
+export type FakeThread = { id: string; anchor: { ids: string[] }; resolved: boolean; comments: FakeComment[] }
 
 /** The note as the kit holds it: its document, its line of changes and how far along it, its text and threads. */
 type NoteState = { docId: string; lineage: string; seq: number; note: string; body: string; threads: FakeThread[] }
@@ -44,7 +44,7 @@ function snapshotOf(state: NoteState): Uint8Array {
   const objects: Record<string, Record<string, unknown>> = { [state.note]: { $type: 'Note', body: state.body || undefined } }
   for (const thread of state.threads) {
     objects[thread.id] = { $type: 'CommentThread', anchor: thread.anchor, resolved: thread.resolved, comments: thread.comments.length ? thread.comments.map((comment) => comment.id) : undefined }
-    for (const comment of thread.comments) objects[comment.id] = { $type: 'Comment', author: comment.author, name: comment.name, body: comment.body || undefined, created: comment.created }
+    for (const comment of thread.comments) objects[comment.id] = { $type: 'Comment', author: comment.author, name: comment.name, body: comment.body || undefined, created: comment.created, mentions: comment.mentions?.length ? comment.mentions : undefined }
   }
   const ids = Object.keys(objects).sort()
   const header = `{"kdm":1,"kit":"kit.note","docId":${JSON.stringify(state.docId)},"version":{"lineage":${JSON.stringify(state.lineage)},"seq":${state.seq}},"schemaVersion":1,"objects":{`
@@ -65,7 +65,7 @@ function stateOf(snapshot: ArrayBuffer): NoteState {
       resolved: Boolean(object.resolved),
       comments: ((object.comments as string[] | undefined) ?? []).map((comment) => {
         const fields = objects[comment]
-        return { id: comment, author: fields.author as string, ...(fields.name !== undefined ? { name: fields.name as string } : {}), body: (fields.body as string | undefined) ?? '', created: fields.created as string }
+        return { id: comment, author: fields.author as string, ...(fields.name !== undefined ? { name: fields.name as string } : {}), body: (fields.body as string | undefined) ?? '', created: fields.created as string, ...(fields.mentions !== undefined ? { mentions: fields.mentions as FakeComment['mentions'] } : {}) }
       }),
     }))
   return { docId: content.docId, lineage: content.version.lineage, seq: content.version.seq, note, body: (objects[note].body as string | undefined) ?? '', threads }
@@ -282,6 +282,11 @@ export class FakeEditor {
     this.write(() => {
       state.threads.push({ id: newObjectId(), anchor: { ids: [state.note] }, resolved: false, comments: [{ id: newObjectId(), author, ...(comments?.name ? { name: comments.name } : {}), body, created: new Date(0).toISOString() }] })
     })
+  }
+
+  /** Changes the note's comment threads as the kit's comment commands do (a reply, an edit, a resolve, a delete), in one change of the replica. */
+  changeThreads(change: (threads: FakeThread[]) => void) {
+    this.write(() => change(this.ensure().threads))
   }
 
   /** `model/batch` on the note's text: `text.insert` into `body`, the `note.append` command, and `load` of the root. */

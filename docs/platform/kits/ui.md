@@ -417,7 +417,16 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     an `@` button (`${testId}-mention`) starts a mention. A Tessera whose comment field lists the
     people itself keeps its own list, and the frame's stays away. A kit that passes
     `renderMentions` keeps its own control; `MentionPicker` (with `mentionAt` and
-    `mentionSuggestions`) is the frame's, for a kit's own comment field. And `markers:
+    `mentionSuggestions`) is the frame's, for a kit's own comment field. When the host offers
+    `people.mention`, the frame gives Tessera's components `searchPeople` instead, which asks the
+    host (`{ query, limit: 20 }`) as the person types after `@`, and draws no list of its own
+    (UI-V2). The mentions the comment field records (`{ person, name, start, length }`, UTF-16
+    units of the text, KDM `CommentMention`) go to `comment.add`, `comment.reply` and
+    `comment.edit` as `mentions` only when the command's schema takes `mentions` (an edit that
+    takes the last one out sends `[]`), and `comment.list`'s `mentions` come back to the panel.
+    Once a comment that mentions people is posted, a host that offers `people.notify` is told
+    once: the people (at most 256), the text (at most 2,000 characters) and the thread's anchor;
+    an edit tells only the people it adds, and a refused notice leaves the comment as it is. And `markers:
     'kit'` keeps the panel as it is when a marker is pressed: `markerProps(id, { rects })` then
     carries `renderThread`, the thread beside the marker. The comment box sends on Mod+Enter.
   - Export: `exportOptions.defaultScope` may be a function (of the selection),

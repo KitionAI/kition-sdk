@@ -428,6 +428,13 @@
       "banned": []
     },
     {
+      "concept": "people a comment mentions",
+      "name": "mentions",
+      "value": "kdm.CommentMentions",
+      "banned": [],
+      "context": "a mention's start and length are UTF-16 code units of the comment's body, not times"
+    },
+    {
       "concept": "origin of a scale or a transform",
       "name": "origin",
       "values": [

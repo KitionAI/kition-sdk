@@ -7,13 +7,14 @@
  * reserved type `Comment`: its `author` (a principal id; a file's own author name for comments
  * imported from a file), their display `name` when it was written, its `body` text, and when it was
  * `created` (ISO 8601 UTC; left out when the time is not known, as for a comment a file gives
- * without a date, never `''`).
+ * without a date, never `''`), and the people its text mentions (`mentions`, optional).
  *
  * Comments live beside the content, never inside it, so a principal that may only comment (the
  * sync protocol's `commenter` role, 1.6) changes only these two types, which a server checks
  * without knowing the kit. A kit that keeps comments declares both types in its schema as
  * `COMMENT_THREAD_TYPE_DEF` (or `COMMENT_THREAD_TYPE_DESCRIBED_DEF`, whose `anchor` is typed
- * `kdm.CommentAnchor`) and `COMMENT_TYPE_DEF` (it may add optional register fields of its own).
+ * `kdm.CommentAnchor`) and `COMMENT_TYPE_DEF` (it may add optional register fields of its own); a
+ * kit that keeps mentions adds `mentions: COMMENT_MENTIONS_DEF` to the comment type's fields.
  * Both types declare direct raw batches: field replacements hold the written field, list edits
  * hold their insertion/removal place, and deletion holds the object's identity. A missing thread
  * refuses a reply as `deleted`; the contract needs no kit command name.
@@ -47,6 +48,16 @@ export const COMMENT_TYPE_DEF = {
   batchOps: { '*': { direct: true } },
 } as const
 
+/** The name of the shared type of a comment's mentions. */
+export const COMMENT_MENTIONS_TYPE = 'kdm.CommentMentions'
+
+/**
+ * The `mentions` field of `Comment`, as a kit that keeps mentions adds it beside
+ * `COMMENT_TYPE_DEF`'s fields, as the Rust `COMMENT_MENTIONS_FIELD_JSON`: the people the comment's
+ * text mentions, the shared type `kdm.CommentMentions`; left out when it mentions nobody.
+ */
+export const COMMENT_MENTIONS_DEF = { kind: 'json', type: COMMENT_MENTIONS_TYPE, optional: true } as const
+
 /** Whether `ty` is one of the comment types: the only types a commenter's change may touch. */
 export function isCommentType(ty: string): boolean {
   return ty === COMMENT_THREAD_TYPE || ty === COMMENT_TYPE
@@ -72,8 +83,18 @@ export type CommentAnchor = {
   label?: string
 }
 
-/** A comment as read back; `created` (ISO 8601 UTC) is left out when the time is not known. */
-export type Comment = { id: ObjectId; author: string; name?: string; body: string; created?: string }
+/**
+ * A person a comment's text mentions, and where (`kdm.CommentMentions`, CM-C11): their id as the
+ * host names people (`people.mention`), the name shown when the comment was written, and the
+ * `@Name` it covers in the body from `start` for `length`, in UTF-16 code units (string indices).
+ */
+export type CommentMention = { person: string; name: string; start: number; length: number }
+
+/**
+ * A comment as read back; `created` (ISO 8601 UTC) is left out when the time is not known, and
+ * `mentions` when the comment mentions nobody or the kit keeps no mentions.
+ */
+export type Comment = { id: ObjectId; author: string; name?: string; body: string; created?: string; mentions?: CommentMention[] }
 
 export type CommentThread = { id: ObjectId; anchor: CommentAnchor | null; resolved: boolean; comments: Comment[] }
 
@@ -87,6 +108,19 @@ function asAnchor(value: unknown): CommentAnchor | null {
 
 const optionalString = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
+/** Whether `value` is a mention as `kdm.CommentMentions` describes one. */
+function isMention(value: unknown): value is CommentMention {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { person, name, start, length } = value as Record<string, unknown>
+  return typeof person === 'string' && typeof name === 'string' && Number.isSafeInteger(start) && (start as number) >= 0 && Number.isSafeInteger(length) && (length as number) >= 1
+}
+
+/** A stored `mentions` value read back: its well-formed mentions, in order of `start`; none for anything else. */
+export function commentMentions(value: unknown): CommentMention[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isMention).map(({ person, name, start, length }) => ({ person, name, start, length })).sort((a, b) => a.start - b.start)
+}
+
 /**
  * The document's comment threads, oldest first (by their first comment's `created`, a thread whose
  * first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
@@ -94,6 +128,8 @@ const optionalString = (value: unknown) => (typeof value === 'string' ? value : 
 export function commentThreads(replica: Replica): CommentThread[] {
   const types = replica.schema.types
   if (!Object.hasOwn(types, COMMENT_THREAD_TYPE) || !Object.hasOwn(types, COMMENT_TYPE)) return []
+  // Mentions are read only where the schema declares them (a kit that keeps mentions).
+  const mentioning = Object.hasOwn(types[COMMENT_TYPE].fields, 'mentions')
   const threads: CommentThread[] = []
   for (const id of replica.objectsOfType(COMMENT_THREAD_TYPE)) {
     const comments: Comment[] = []
@@ -102,12 +138,14 @@ export function commentThreads(replica: Replica): CommentThread[] {
       if (!replica.exists(item) || replica.objectType(item) !== COMMENT_TYPE) continue
       const name = optionalString(replica.get(item, 'name'))
       const created = optionalString(replica.get(item, 'created'))
+      const mentions = mentioning ? commentMentions(replica.get(item, 'mentions')) : []
       comments.push({
         id: item,
         author: optionalString(replica.get(item, 'author')) ?? '',
         ...(name === undefined ? {} : { name }),
         body: replica.text(item, 'body'),
         ...(created === undefined ? {} : { created }),
+        ...(mentions.length ? { mentions } : {}),
       })
     }
     threads.push({ id, anchor: asAnchor(replica.get(id, 'anchor')), resolved: replica.get(id, 'resolved') === true, comments })

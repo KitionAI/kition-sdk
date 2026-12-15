@@ -399,6 +399,7 @@ pub const SHARED_TYPES: &[&str] = &[
     "kdm.Color",
     "kdm.ColorSpace",
     "kdm.CommentAnchor",
+    "kdm.CommentMentions",
     "kdm.Easing",
     "kdm.FrameRate",
     "kdm.Keys",

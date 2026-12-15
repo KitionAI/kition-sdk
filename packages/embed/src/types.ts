@@ -3,7 +3,7 @@
  * integrator passes to `KitionEmbed.mount`, the providers it implements, and the editor it gets
  * back. Every member a later version added is optional, so a `KitEmbed 1.0` page works unchanged.
  */
-import type { CommentAnchor, Origin } from '@kition/kdm'
+import type { CommentAnchor, CommentMention, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
 import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredReplica } from '@kition/kit-ui-protocol'
 // The object model, bundled with the editor and loaded only by `editor.document()`.
@@ -12,7 +12,7 @@ import type { CommandMap, ModelObject } from '../../script/src/proxy'
 import type { EmbedConflictError } from './errors'
 
 export type { AgentPort, AgentPortOptions, AgentRelayTransport, AgentTool, AgentErrorCode, JsonRpcMessage } from './agent'
-export type { CommandMap, CommentAnchor, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, ModelDocument, ModelObject, Origin, StoredReplica }
+export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, ModelDocument, ModelObject, Origin, StoredReplica }
 
 /** The kit package to show: its id (`kit.json` `id`) and the base URL it is served from. */
 export type EmbedKit = {
@@ -263,11 +263,28 @@ export type EmbedRunOptions = { save?: boolean; origin?: 'system'; originLabel?:
 /**
  * One comment of a thread; `user` is its author as `identity.users` names them. `created` (ISO 8601
  * UTC) is left out when the time is not known, as for a comment a file gives without a date.
+ * `mentions` (`KitEmbed 1.10`) are the people its text mentions and where (`{ person, name, start,
+ * length }`, UTF-16 code units of `body`), left out when it mentions nobody or the kit keeps none.
  */
-export type EmbedComment = { id: string; author: string; name?: string; body: string; created?: string; user?: EmbedUser }
+export type EmbedComment = { id: string; author: string; name?: string; body: string; created?: string; mentions?: CommentMention[]; user?: EmbedUser }
 
 /** A comment thread of the document (KitModel rule M23). */
 export type EmbedCommentThread = { id: string; anchor: CommentAnchor | null; resolved: boolean; comments: EmbedComment[] }
+
+/**
+ * One change to the document's comment threads (`KitEmbed 1.10`, EM34): a thread `created` (with
+ * its first comment), a comment `replied`, `edited` (its text or its mentions) or `deleted` (with
+ * `commentId`; without it, the whole thread), a thread `resolved` or `reopened`. `by` is the
+ * comment's author for `created`, `replied` and `edited` (who resolved or deleted is not kept);
+ * `mentions` are the comment's, when it has any.
+ */
+export type EmbedCommentChange = {
+  kind: 'created' | 'replied' | 'edited' | 'resolved' | 'reopened' | 'deleted'
+  threadId: string
+  commentId?: string
+  by?: string
+  mentions?: CommentMention[]
+}
 
 /** One of the page's own buttons (`ui.add`) was pressed in the kit (Kit UI protocol `ui/action`). */
 export type EmbedAction = { id: string; document: { path: string; dirty: boolean; revision: number } }
@@ -298,6 +315,14 @@ export type EmbedEvents = {
    * of a kit that keeps comments.
    */
   comments: EmbedCommentThread[]
+  /**
+   * One change to the comment threads (`KitEmbed 1.10`, EM34), found by comparing the threads the
+   * `comments` event reads before and after: one event for each thread made, reply, edit, resolve,
+   * reopen and delete, in the order of the threads, deletions of whole threads last. None for the
+   * threads as they are when a listener is added, nor for changes made while nobody listened.
+   * Heard from the same editors as `comments`.
+   */
+  commentChanged: EmbedCommentChange
   /** The agent's draft opened, changed, became ready, or closed (`KitEmbed 1.1`, Kit UI protocol `draft/changed`); review it with `editor.draft` (`KitEmbed 1.3`). */
   draft: DraftInfo
   /** One of the page's own buttons (`ui.add`) was pressed (`KitEmbed 1.1`). */

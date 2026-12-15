@@ -101,6 +101,12 @@ Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.
 | `quote` | string |  |  | The text the range held when the thread was made. |
 | `range` | object: `end`, `start` |  |  | A range `[start, end)` of characters in a text field when the thread was made, or of cells. |
 
+## kdm.CommentMentions
+
+The people a comment's text mentions (KitModel M23, KitCommon CM-C11), in the order they appear in its body: each one's id, the name shown, and the `@Name` it covers in the body, in UTF-16 code units. The body holds the text; a mention only points into it.
+
+Value: array of object: `length`, `name`, `person`, `start`.
+
 ## kdm.Easing
 
 How a property moves from a key to the next: left out for a straight line, `"hold"` to keep the value until the next key, or a CSS cubic bezier `[x1, y1, x2, y2]` (x1, x2 from 0 to 1). A named curve is a word of the guide for a fixed bezier, never a value; a spring is a recipe, not an easing.

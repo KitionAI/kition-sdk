@@ -145,7 +145,7 @@ impl SharedTypes {
 }
 
 /// The definitions of the KDM's own shared types: `kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`,
-/// `kdm.Link`, `kdm.Tick`, the timeline's `kdm.FrameRate`, `kdm.TimeRange`, `kdm.Easing` and
+/// `kdm.CommentMentions`, `kdm.Link`, `kdm.Tick`, the timeline's `kdm.FrameRate`, `kdm.TimeRange`, `kdm.Easing` and
 /// `kdm.Keys`, and the words of `kdm.BlendMode` and `kdm.ColorSpace`.
 pub fn kdm_type_definitions() -> Map<String, Value> {
     let mut out = Map::new();
@@ -159,6 +159,7 @@ pub fn kdm_type_definitions() -> Map<String, Value> {
     out.insert(crate::words::BLEND_MODE_TYPE.into(), crate::words::blend_mode_definition());
     out.insert(crate::words::COLOR_SPACE_TYPE.into(), crate::words::color_space_definition());
     out.insert("kdm.CommentAnchor".into(), crate::comment::CommentAnchor::definition());
+    out.insert(crate::comment::COMMENT_MENTIONS_TYPE.into(), crate::comment::CommentMention::definition());
     out.insert("kdm.Link".into(), crate::link::Link::definition());
     out
 }

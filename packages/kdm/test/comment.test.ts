@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMMENT_THREAD_TYPE_DEF, COMMENT_THREAD_TYPE_DESCRIBED_DEF, COMMENT_TYPE_DEF, commentThreads, isCommentType, parseSchema, Replica, undescribed } from '../src/index'
+import { COMMENT_MENTIONS_DEF, COMMENT_THREAD_TYPE_DEF, COMMENT_THREAD_TYPE_DESCRIBED_DEF, COMMENT_TYPE_DEF, commentMentions, commentThreads, isCommentType, parseSchema, Replica, undescribed } from '../src/index'
 import { bytes } from './fixtures'
 
 const schema = () =>
@@ -93,5 +93,35 @@ describe('comments', () => {
     const plain = Replica.load(parseSchema({ kdm: 1, kit: 'kit.test', schemaVersion: 1, root: 'Doc', types: { Doc: { fields: {} } } }), content([`"${OLDER}":{"$type":"Doc"}`]))
     expect(commentThreads(plain)).toEqual([])
     expect(isCommentType('Comment') && isCommentType('CommentThread') && !isCommentType('Doc')).toBe(true)
+  })
+  it('shares the Rust mentions field, and reads a comment\'s mentions in order where the schema declares them (M23, CM-C11)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const rust = readFileSync(new URL('../../../crates/kition-kdm/src/comment.rs', import.meta.url), 'utf8')
+    const source = rust.match(/COMMENT_MENTIONS_FIELD_JSON: &str =\s*r#"([^]*?)"#;/)
+    expect(source).not.toBeNull()
+    expect(JSON.parse(source![1])).toEqual(COMMENT_MENTIONS_DEF)
+    const mentioning = parseSchema({
+      kdm: 1,
+      kit: 'kit.test',
+      schemaVersion: 1,
+      root: 'Doc',
+      types: { Doc: { fields: { body: { kind: 'text' } } }, CommentThread: COMMENT_THREAD_TYPE_DESCRIBED_DEF, Comment: { ...COMMENT_TYPE_DEF, fields: { ...COMMENT_TYPE_DEF.fields, mentions: COMMENT_MENTIONS_DEF } } },
+    })
+    expect(undescribed(mentioning)).toEqual([])
+    const mentions = [{ length: 4, name: 'Ann', person: 'u:ann', start: 8 }, { length: 3, name: 'Bo', person: 'u:bo', start: 0 }]
+    const doc = Replica.load(
+      mentioning,
+      content([
+        `"${THREAD}":{"$type":"CommentThread","anchor":{"page":"p1"},"comments":["${FIRST}","${SECOND}"]}`,
+        `"${FIRST}":{"$type":"Comment","author":"alice","body":"@Bo and @Ann","mentions":${JSON.stringify(mentions)}}`,
+        `"${SECOND}":{"$type":"Comment","author":"bob","body":"Thanks"}`,
+      ]),
+    )
+    expect(commentThreads(doc)[0].comments).toEqual([
+      { id: FIRST, author: 'alice', body: '@Bo and @Ann', mentions: [{ person: 'u:bo', name: 'Bo', start: 0, length: 3 }, { person: 'u:ann', name: 'Ann', start: 8, length: 4 }] },
+      { id: SECOND, author: 'bob', body: 'Thanks' },
+    ])
+    expect(commentMentions([{ person: 'u:a', name: 'A', start: 0, length: 0 }, { person: 'u:b', name: 'B', start: -1, length: 2 }, 'x', { person: 'u:c', name: 'C', start: 1, length: 2, extra: true }])).toEqual([{ person: 'u:c', name: 'C', start: 1, length: 2 }])
+    expect(commentMentions(null)).toEqual([])
   })
 })

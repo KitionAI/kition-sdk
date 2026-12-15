@@ -249,15 +249,19 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     target.configure(kitUiConfig(ui, elements, personal) ?? {})
   }
 
-  // The document's comment threads, read from the kit's replica while the page listens (`comments`).
+  // The document's comment threads, read from the kit's replica while the page listens (`comments`,
+  // `commentChanged`).
   let commentReader: CommentReader | null = null
   let commentTimer: ReturnType<typeof setTimeout> | null = null
   let commentRun: Promise<void> = Promise.resolve()
   let lastComments: { text: string; threads: EmbedCommentThread[] } | null = null
   let commentsFailed = false
+  // Nobody listened since `lastComments` was read: the next list is where changes start (EM34).
+  let commentsStale = true
+  const hearingComments = () => Boolean(listeners.get('comments')?.size || listeners.get('commentChanged')?.size)
 
   function refreshComments() {
-    if (destroyed || !listeners.get('comments')?.size || commentTimer) return
+    if (destroyed || !hearingComments() || commentTimer) return
     commentTimer = setTimeout(() => {
       commentTimer = null
       commentRun = commentRun.then(readComments)
@@ -266,15 +270,20 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   async function readComments() {
     const current = connection
-    if (destroyed || !current || !replicas || !current.capabilities.includes('replica') || !listeners.get('comments')?.size) return
+    if (destroyed || !current || !replicas || !current.capabilities.includes('replica') || !hearingComments()) return
     try {
-      const { CommentReader } = await import('./comments')
+      const { CommentReader, commentChanges } = await import('./comments')
       commentReader ??= new CommentReader(kit.id)
       const threads = await people.threads(await commentReader.threads(current.replica))
       const text = JSON.stringify(threads)
-      if (destroyed || text === lastComments?.text) return
+      if (destroyed) return
+      const previous = commentsStale ? null : lastComments
+      commentsStale = false
+      if (text === lastComments?.text) return
       lastComments = { text, threads }
       emit('comments', threads)
+      // Each change since the list before, none for the first (EM34).
+      if (previous) for (const change of commentChanges(previous.threads, threads)) emit('commentChanged', change)
     } catch (error) {
       if (!commentsFailed) console.warn('[kition-embed] could not read the comment threads', error)
       commentsFailed = true
@@ -330,8 +339,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       if (known) queueMicrotask(() => set.has(listener) && (listener as (value: EmbedCommentThread[]) => void)(known.threads))
       refreshComments()
     }
+    // The threads as they are now are where a new listener's changes start.
+    if (event === 'commentChanged') refreshComments()
     return () => {
       set.delete(listener)
+      if (!hearingComments()) commentsStale = true
     }
   }
 

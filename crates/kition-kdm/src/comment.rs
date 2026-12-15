@@ -6,7 +6,8 @@
 //! order. Each comment is an object of the reserved type `Comment`: who wrote it (`author`, a
 //! principal id; a file's own author name for comments imported from a file), their display name
 //! when it was written, the text, and when (`created`, ISO 8601 UTC; left out when the time is
-//! not known, as for a comment a file gives without a date, never `""`).
+//! not known, as for a comment a file gives without a date, never `""`), and the people its text
+//! mentions (`mentions`, a [`CommentMention`] list, optional).
 //!
 //! Comments live beside the content, never inside it: a thread points at its objects, and nothing
 //! in the content points back. So a principal that may only comment (the `commenter` role of the
@@ -16,7 +17,9 @@
 //! A kit that keeps comments declares both types in its schema as [`COMMENT_THREAD_TYPE_JSON`] (or
 //! [`COMMENT_THREAD_TYPE_DESCRIBED_JSON`], whose `anchor` is typed `kdm.CommentAnchor`) and
 //! [`COMMENT_TYPE_JSON`] (it MAY add optional register fields of its own, such as an author's
-//! initials a file format keeps).
+//! initials a file format keeps). A kit that keeps mentions adds the field `mentions` to `Comment`
+//! as [`COMMENT_MENTIONS_FIELD_JSON`], typed as the shared type `kdm.CommentMentions`, and writes
+//! them with [`set_mentions`].
 //!
 //! Both types declare direct raw batches: field replacements hold the written field, list edits
 //! hold their insertion/removal place, and deletion holds the object's identity. No kit command name
@@ -55,6 +58,14 @@ pub const COMMENT_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "comment:"
 
 /// The `Comment` type's definition, as a kit adds it to its `model/schema.json` `types`.
 pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string", "optional": true } }, "batchOps": { "*": { "direct": true } } }"#;
+
+/// The `mentions` field of `Comment`, as a kit that keeps mentions adds it to the type's `fields`
+/// beside [`COMMENT_TYPE_JSON`]'s: the people the comment's text mentions, the shared type
+/// `kdm.CommentMentions` ([`CommentMention`]). Optional: a comment without mentions leaves it out.
+pub const COMMENT_MENTIONS_FIELD_JSON: &str = r#"{ "kind": "json", "type": "kdm.CommentMentions", "optional": true }"#;
+
+/// The name of the shared type of a comment's mentions.
+pub const COMMENT_MENTIONS_TYPE: &str = "kdm.CommentMentions";
 
 /// Whether `ty` is one of the comment types: the only types a commenter's change may touch.
 pub fn is_comment_type(ty: &str) -> bool {
@@ -139,6 +150,73 @@ pub struct AnchorPoint {
     pub y: f64,
 }
 
+/// A person a comment's text mentions, and where (`KitCommon` CM-C11): their id as the host names
+/// people (`people.mention`), the name shown when the comment was written, and the `@Name` it
+/// covers in the comment's `body`, from `start` for `length`, both in UTF-16 code units (JavaScript
+/// string indices, as an `.xlsx` mention's `startIndex` and `length`). The body holds the text; a
+/// mention only points into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentMention {
+    pub person: String,
+    pub name: String,
+    pub start: u64,
+    pub length: u64,
+}
+
+impl CommentMention {
+    /// The definition of `kdm.CommentMentions` (`KitModel` M23, M31): a list of mentions, in the
+    /// description language a schema's members use ([`crate::conformance`]).
+    pub fn definition() -> Value {
+        serde_json::json!({
+            "description": "The people a comment's text mentions (KitModel M23, KitCommon CM-C11), in the order they appear in its body: each one's id, the name shown, and the `@Name` it covers in the body, in UTF-16 code units. The body holds the text; a mention only points into it.",
+            "items": {
+                "members": {
+                    "person": { "kind": "string", "description": "The person's id, as the host names people (`people.mention`)." },
+                    "name": { "kind": "string", "description": "The person's display name when the comment was written." },
+                    "start": { "kind": "integer", "minimum": 0, "description": "Where the mention starts in the body, in UTF-16 code units." },
+                    "length": { "kind": "integer", "minimum": 1, "description": "How many UTF-16 code units of the body it covers." }
+                }
+            }
+        })
+    }
+
+    /// Why `mentions` cannot be the mentions of `body`, or `None`: each names a person, covers at
+    /// least one unit of the body and lies inside it, starts and ends between characters (not
+    /// inside a surrogate pair), and covers no other.
+    pub fn problem(body: &str, mentions: &[CommentMention]) -> Option<String> {
+        let mut bounds = vec![0_u64];
+        let mut at = 0_u64;
+        for c in body.chars() {
+            at += c.len_utf16() as u64;
+            bounds.push(at);
+        }
+        let mut sorted: Vec<&CommentMention> = mentions.iter().collect();
+        sorted.sort_by_key(|mention| mention.start);
+        let mut end = 0_u64;
+        for mention in sorted {
+            let label = format!("the mention of {:?} at {}", mention.person, mention.start);
+            if mention.person.trim().is_empty() {
+                return Some(format!("{label} names no person"));
+            }
+            if mention.length == 0 {
+                return Some(format!("{label} covers nothing: `length` is at least 1"));
+            }
+            let stop = mention.start.saturating_add(mention.length);
+            if stop > at {
+                return Some(format!("{label} ends at {stop}, past the body's {at} UTF-16 units"));
+            }
+            if bounds.binary_search(&mention.start).is_err() || bounds.binary_search(&stop).is_err() {
+                return Some(format!("{label} starts or ends inside a character"));
+            }
+            if mention.start < end {
+                return Some(format!("{label} covers another mention"));
+            }
+            end = stop;
+        }
+        None
+    }
+}
+
 /// A comment to write: who, their display name, the text, and when (ISO 8601 UTC; `None` when
 /// the time is not known, which leaves the field out).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +236,9 @@ pub struct Comment {
     pub body: String,
     /// When it was written (ISO 8601 UTC), `None` when the time is not known.
     pub created: Option<String>,
+    /// The people its text mentions, in the order they appear; empty when it mentions nobody or
+    /// the kit keeps no mentions.
+    pub mentions: Vec<CommentMention>,
 }
 
 /// One thread as read back: its comments in order (the first one opened it).
@@ -236,6 +317,27 @@ pub fn reply(tx: &mut Tx<'_>, thread: &ObjectId, comment: &NewComment) -> Result
     Ok(id)
 }
 
+/// Sets the people `comment`'s text mentions ([`CommentMention`]), checked against its body as it
+/// is in the transaction: write the body first. An empty list leaves the field out. Fails for a
+/// schema whose `Comment` has no `mentions` field ([`COMMENT_MENTIONS_FIELD_JSON`]), for an object
+/// that is not a comment, and for mentions that do not fit the body ([`CommentMention::problem`]).
+pub fn set_mentions(tx: &mut Tx<'_>, comment: &ObjectId, mentions: &[CommentMention]) -> Result<()> {
+    let ty = tx.object_type(comment)?;
+    if ty != COMMENT_TYPE {
+        return Err(KdmError::InvalidValue { ty, field: "mentions".into(), reason: format!("{comment} is not a {COMMENT_TYPE}") });
+    }
+    let invalid = |reason: String| KdmError::InvalidValue { ty: COMMENT_TYPE.into(), field: "mentions".into(), reason };
+    if let Some(problem) = CommentMention::problem(&tx.text(comment, "body")?, mentions) {
+        return Err(invalid(problem));
+    }
+    if mentions.is_empty() {
+        return if tx.get(comment, "mentions")?.is_null() { Ok(()) } else { tx.set(comment, "mentions", Value::Null) };
+    }
+    let mut sorted = mentions.to_vec();
+    sorted.sort_by_key(|mention| mention.start);
+    tx.set(comment, "mentions", serde_json::to_value(sorted).map_err(|error| invalid(error.to_string()))?)
+}
+
 /// Resolves `thread` (or opens it again).
 pub fn set_resolved(tx: &mut Tx<'_>, thread: &ObjectId, resolved: bool) -> Result<()> {
     thread_of(tx, thread)?;
@@ -274,6 +376,13 @@ fn read_comment(replica: &Replica, id: &ObjectId) -> Result<Comment> {
         name: text("name").ok().flatten(),
         body: replica.text(id, "body")?,
         created: text("created")?,
+        // Read only where the schema declares them; a malformed value reads as none.
+        mentions: replica
+            .get(id, "mentions")
+            .ok()
+            .filter(|value| !value.is_null())
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -432,6 +541,83 @@ mod tests {
         // An anchor that names neither objects nor a page reads as none.
         let stored = CommentThread { id: thread, anchor: serde_json::json!({ "object": "root" }), resolved: false, comments: Vec::new() };
         assert_eq!(stored.anchor(), None);
+    }
+
+    fn with_mentions() -> Arc<Schema> {
+        let mut comment: Value = serde_json::from_str(COMMENT_TYPE_JSON).unwrap();
+        comment["fields"]["mentions"] = serde_json::from_str(COMMENT_MENTIONS_FIELD_JSON).unwrap();
+        let text = format!(
+            r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "body": {{ "kind": "text" }} }} }}, "CommentThread": {COMMENT_THREAD_TYPE_DESCRIBED_JSON}, "Comment": {comment} }} }}"#
+        );
+        Arc::new(Schema::parse(&text).unwrap())
+    }
+
+    fn mention(person: &str, start: u64, length: u64) -> CommentMention {
+        CommentMention { person: person.into(), name: person.to_uppercase(), start, length }
+    }
+
+    /// KitModel M23, CM-C11: a comment keeps the people its text mentions and where, in UTF-16
+    /// units of its body, in a kit whose `Comment` declares `mentions`; they read back in order,
+    /// an empty list leaves the field out, and a schema without the field keeps none.
+    #[test]
+    fn a_comment_keeps_its_mentions_where_the_schema_declares_them() {
+        let mut doc = Replica::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
+        let object = ObjectId::from_string("root");
+        // "😀" is two UTF-16 units: "@Bo" starts at 3, "@Ann" at 10.
+        let body = "😀 @Bo and @Ann, look";
+        let mentions = vec![mention("u:ann", 10, 4), mention("u:bo", 3, 3)];
+        let (_, first) = doc
+            .transact(&Origin::person("alice"), |tx| {
+                let (thread, first) = add_thread(tx, &CommentAnchor::object(&object), &said("alice", body, "2026-12-15T09:00:00Z"))?;
+                set_mentions(tx, &first, &mentions)?;
+                Ok((thread, first))
+            })
+            .unwrap();
+        let read = &threads(&doc).unwrap()[0].comments[0];
+        assert_eq!(read.mentions, vec![mention("u:bo", 3, 3), mention("u:ann", 10, 4)]);
+        assert_eq!(
+            doc.get(&first, "mentions").unwrap(),
+            serde_json::json!([
+                { "person": "u:bo", "name": "U:BO", "start": 3, "length": 3 },
+                { "person": "u:ann", "name": "U:ANN", "start": 10, "length": 4 }
+            ])
+        );
+        doc.transact(&Origin::person("alice"), |tx| set_mentions(tx, &first, &[])).unwrap();
+        assert!(threads(&doc).unwrap()[0].comments[0].mentions.is_empty());
+        assert_eq!(doc.get(&first, "mentions").unwrap(), Value::Null);
+
+        // Without the field: none read, and none written.
+        let mut plain = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let (_, comment) =
+            plain.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "@Bo", "t"))).unwrap();
+        assert!(threads(&plain).unwrap()[0].comments[0].mentions.is_empty());
+        assert!(plain.transact(&Origin::person("a"), |tx| set_mentions(tx, &comment, &[mention("u:bo", 0, 3)])).is_err());
+    }
+
+    /// Mentions fit their body: a person, at least one unit, inside the body, between characters,
+    /// none over another; a thread is not a comment.
+    #[test]
+    fn mentions_that_do_not_fit_the_body_are_refused() {
+        let body = "😀 @Bo";
+        assert_eq!(CommentMention::problem(body, &[mention("u:bo", 3, 3)]), None);
+        assert_eq!(CommentMention::problem(body, &[]), None);
+        for (bad, says) in [
+            (vec![mention(" ", 3, 3)], "names no person"),
+            (vec![mention("u:bo", 3, 0)], "covers nothing"),
+            (vec![mention("u:bo", 3, 4)], "past the body's 6 UTF-16 units"),
+            (vec![mention("u:bo", 1, 2)], "inside a character"),
+            (vec![mention("u:bo", 3, 3), mention("u:ann", 4, 1)], "covers another mention"),
+        ] {
+            let problem = CommentMention::problem(body, &bad).unwrap_or_default();
+            assert!(problem.contains(says), "{problem}");
+        }
+        let mut doc = Replica::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
+        let object = ObjectId::from_string("root");
+        let (thread, comment) =
+            doc.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", body, "t"))).unwrap();
+        assert!(doc.transact(&Origin::person("a"), |tx| set_mentions(tx, &comment, &[mention("u:bo", 3, 9)])).is_err());
+        assert!(doc.transact(&Origin::person("a"), |tx| set_mentions(tx, &thread, &[])).is_err());
+        assert!(threads(&doc).unwrap()[0].comments[0].mentions.is_empty());
     }
 
     /// A comment whose time is not known (one a file gives without a date) has no `created`: the

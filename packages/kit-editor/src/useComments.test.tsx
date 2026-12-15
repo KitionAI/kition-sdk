@@ -536,3 +536,147 @@ describe('comment panel navigation', () => {
     expect(onActivate).not.toHaveBeenCalled()
   })
 })
+
+describe('mentions in comments (CM-C11, people.mention, people.notify)', () => {
+  // The frame's comments, for the test to call the panel's callbacks as the panel does.
+  let comments: ReturnType<typeof useFrameComments> = null
+  function Capture() {
+    comments = useFrameComments()
+    return null
+  }
+  const MENTIONS = [{ person: 'u:bo', name: 'Bo', start: 0, length: 3 }]
+  const declaring = COMMENT_COMMANDS.map((item) =>
+    ['comment.add', 'comment.reply', 'comment.edit'].includes(item.id) ? command(item.id, { ...(item.schema ?? {}), mentions: { type: 'array' } }) : item,
+  )
+  const opened = async (options: Parameters<typeof fakeEditor>[0] = {}, people?: { id: string; name: string }[]) => {
+    // One editor at a time: an earlier one's late renders must not take `comments` back.
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    const fake = fakeEditor(options)
+    ;(fake.editor as unknown as { session: { sharedComments: boolean } }).session.sharedComments = true
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]} commentOptions={people ? { people } : {}}>
+          <Capture />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    return fake
+  }
+  // The panel's callbacks as Tessera calls them, with the mentions it recorded.
+  const panel = () => comments!.panelProps
+  const thread = () => comments!.threadProps('t1')!
+  const runs = (fake: ReturnType<typeof fakeEditor>, id: string) => (fake.run.mock.calls as unknown as [string, Record<string, unknown>][]).filter(([command]) => command === id).map(([, params]) => params)
+  const services = (fake: ReturnType<typeof fakeEditor>, id: string) => (fake.hostService.mock.calls as unknown as [string, Record<string, unknown>][]).filter(([service]) => service === id).map(([, params]) => params)
+
+  it('hands the panel the mentions comment.list gives, leaving out malformed ones', () => {
+    const list = [{ id: 't1', anchor: { page: 's1' }, comments: [{ id: 'c1', author: 'u:me', body: '@Bo look', mentions: [...MENTIONS, { person: 'u:x', start: 0, length: 0 }] }, { id: 'c2', author: 'u:bo', body: 'Yes', mentions: 'none' }] }]
+    expect(threadsOf(list)).toEqual([
+      {
+        id: 't1',
+        anchor: { page: 's1' },
+        resolved: false,
+        comments: [
+          { id: 'c1', author: 'u:me', body: '@Bo look', created: '', mentions: MENTIONS },
+          { id: 'c2', author: 'u:bo', body: 'Yes', created: '' },
+        ],
+      },
+    ])
+  })
+
+  it('searches the host\'s people as the person types after @ when it offers people.mention, and keeps the static people otherwise', async () => {
+    const fake = await opened({ services: ['people.mention'] }, [{ id: 'u:kai', name: 'Kai' }])
+    fake.hostService.mockImplementation((async (service: string, params: { query: string }) =>
+      service === 'people.mention' ? { people: [{ id: 'u:ann', name: `Ann ${params.query}`, avatar: 'https://example.com/a.png' }, { id: 7 }] } : { thread: null }) as never)
+    const props = panel() as { searchPeople?: (query: string) => Promise<unknown>; people?: unknown; renderMentions?: unknown }
+    expect(props.searchPeople).toBeTypeOf('function')
+    expect(thread()).toHaveProperty('searchPeople', props.searchPeople)
+    expect(fake.hostService).not.toHaveBeenCalled()
+    expect(await props.searchPeople!('an')).toEqual([{ id: 'u:ann', name: 'Ann an' }])
+    expect(services(fake, 'people.mention')).toEqual([{ query: 'an', limit: 20 }])
+    // The host's people are the list: the frame draws no list of its own (UI-V2).
+    expect(props.renderMentions).toBeUndefined()
+    // A refusal finds nobody.
+    fake.hostService.mockRejectedValueOnce({ data: { reason: 'not-allowed' } })
+    expect(await props.searchPeople!('bo')).toEqual([])
+    expect(fake.editor.report).not.toHaveBeenCalled()
+
+    const plain = await opened({}, [{ id: 'u:kai', name: 'Kai' }])
+    const without = panel() as { searchPeople?: unknown; people?: unknown; renderMentions?: unknown }
+    expect(without.searchPeople).toBeUndefined()
+    expect(without.people).toEqual([{ id: 'u:kai', name: 'Kai' }])
+    expect(without.renderMentions).toBeTypeOf('function')
+    expect(plain.hostService).not.toHaveBeenCalled()
+  })
+
+  it('passes the mentions to a kit whose comment commands declare them, and to no other', async () => {
+    const fake = await opened({ commands: declaring })
+    await act(async () => panel().onAdd!({ page: 's1' }, '@Bo look', MENTIONS))
+    await act(async () => panel().onReply!('t1', '@Bo again', MENTIONS))
+    await act(async () => thread().onEdit!('c1', '@Bo, bigger title?', MENTIONS))
+    await act(async () => thread().onReply!('No mentions', []))
+    // An edit that takes every mention out says so: `[]`.
+    await act(async () => thread().onEdit!('c1', 'Bigger title?', []))
+    await flush()
+    expect(runs(fake, 'comment.add')).toEqual([{ body: '@Bo look', anchor: { page: 's1' }, mentions: MENTIONS, author: 'user:me', name: 'Robin' }])
+    expect(runs(fake, 'comment.reply')).toEqual([{ id: 't1', body: '@Bo again', mentions: MENTIONS }, { id: 't1', body: 'No mentions' }])
+    expect(runs(fake, 'comment.edit')).toEqual([{ id: 'c1', body: '@Bo, bigger title?', mentions: MENTIONS }, { id: 'c1', body: 'Bigger title?', mentions: [] }])
+
+    const old = await opened()
+    await act(async () => panel().onAdd!({ page: 's1' }, '@Bo look', MENTIONS))
+    await act(async () => panel().onReply!('t1', '@Bo again', MENTIONS))
+    await act(async () => thread().onEdit!('c1', '@Bo, bigger title?', MENTIONS))
+    await flush()
+    expect((old.run.mock.calls as unknown as [string, Record<string, unknown>][]).some(([, params]) => 'mentions' in params)).toBe(false)
+  })
+
+  it('notifies the people a posted comment mentions once, when the host offers people.notify', async () => {
+    const fake = await opened({ commands: declaring, services: ['people.notify'] })
+    fake.hostService.mockImplementation((async () => ({ notified: ['u:bo'] })) as never)
+    const both = [...MENTIONS, { person: 'u:ann', name: 'Ann', start: 8, length: 4 }, { person: 'u:bo', name: 'Bo', start: 13, length: 3 }]
+    await act(async () => panel().onAdd!({ ids: ['shape-1'], quote: 'x' }, '@Bo and @Ann @Bo', both))
+    await flush()
+    expect(services(fake, 'people.notify')).toEqual([{ people: ['u:bo', 'u:ann'], message: '@Bo and @Ann @Bo', anchor: { ids: ['shape-1'], quote: 'x' } }])
+    // A reply is anchored where its thread is; a comment that mentions nobody notifies nobody.
+    await act(async () => panel().onReply!('t1', '@Bo again', MENTIONS))
+    await act(async () => panel().onReply!('t1', 'Nobody', []))
+    await flush()
+    expect(services(fake, 'people.notify').slice(1)).toEqual([{ people: ['u:bo'], message: '@Bo again', anchor: { ids: ['shape-1'], label: 'Slide 2' } }])
+  })
+
+  it('notifies only after the comment is posted, only the people an edit adds, at most 256 with 2,000 characters, and never fails the comment', async () => {
+    const list = [{ id: 't1', anchor: { page: 's1' }, resolved: false, comments: [{ id: 'c1', author: 'user:me', body: '@Bo', created: '2026-12-01T09:15:00Z', mentions: MENTIONS }] }]
+    const fake = await opened({ commands: declaring, services: ['people.notify'], list })
+    // A refused comment is not posted: nobody is notified.
+    fake.run.mockRejectedValueOnce({ data: { reason: 'failed' } })
+    await act(async () => panel().onReply!('t1', '@Bo again', MENTIONS))
+    await flush()
+    expect(services(fake, 'people.notify')).toEqual([])
+    // An edit notifies the people it adds, not those the comment already mentioned.
+    await act(async () => thread().onEdit!('c1', '@Bo @Ann', [...MENTIONS, { person: 'u:ann', name: 'Ann', start: 4, length: 4 }]))
+    await act(async () => thread().onEdit!('c1', '@Bo!', MENTIONS))
+    await flush()
+    expect(services(fake, 'people.notify')).toEqual([{ people: ['u:ann'], message: '@Bo @Ann', anchor: { page: 's1' } }])
+    // Many people and a long text: the first 256 people and 2,000 characters, a pair not split.
+    const many = Array.from({ length: 300 }, (_, index) => ({ person: `u:${index}`, name: `P${index}`, start: 0, length: 1 }))
+    const body = `${'a'.repeat(1999)}😀 and more`
+    await act(async () => panel().onReply!('t1', body, many))
+    await flush()
+    const [, long] = services(fake, 'people.notify')
+    expect((long.people as string[]).length).toBe(256)
+    expect(long.message).toBe('a'.repeat(1999))
+    // A notice the host refuses leaves the posted comment as it is, and reports nothing.
+    fake.hostService.mockRejectedValueOnce({ data: { reason: 'not-allowed' } })
+    await act(async () => panel().onReply!('t1', '@Bo once more', MENTIONS))
+    await flush()
+    expect(runs(fake, 'comment.reply').at(-1)).toEqual({ id: 't1', body: '@Bo once more', mentions: MENTIONS })
+    expect(fake.editor.report).toHaveBeenCalledTimes(1)
+
+    // A host without people.notify is not asked.
+    const quiet = await opened({ commands: declaring })
+    await act(async () => panel().onReply!('t1', '@Bo again', MENTIONS))
+    await flush()
+    expect(quiet.hostService).not.toHaveBeenCalled()
+  })
+})

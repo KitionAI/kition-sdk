@@ -1,4 +1,4 @@
-# `KitEmbed 1.9`: a kit editor in any web page
+# `KitEmbed 1.10`: a kit editor in any web page
 
 For integrators who put a kit's editor into their own web page, with their own storage and users. The SDK package is `@kition/sdk/embed`.
 
@@ -6,7 +6,7 @@ For integrators who put a kit's editor into their own web page, with their own s
 the page brings its storage and identity, the embed is the Kit UI protocol
 ([ui-protocol.md](../reference/ui-protocol.md)) host. The reference implementation is
 `@kition/sdk/embed`, which serves `KitEmbed 1.3` and, of the later
-versions, EM25's opening, EM28, EM29, EM30, EM31, EM32 and EM33; [the embed reference](../reference/embed.md)
+versions, EM25's opening, EM28, EM29, EM30, EM31, EM32, EM33 and EM34; [the embed reference](../reference/embed.md)
 documents it member by member, with every option, provider member, editor
 member, and event and its TypeScript type. EM1 to EM5 are `KitEmbed 1.0`; `KitEmbed 1.1` adds EM7 to
 EM12, `KitEmbed 1.2` adds EM13 and EM14, `KitEmbed 1.3` adds
@@ -17,7 +17,8 @@ opening; of these only EM25's `open` and `openUrl` are implemented), and
 and EM30 (the page's services and comment threads the page keeps), and
 `KitEmbed 1.8` adds EM31 (the page's own change through the open editor),
 and `KitEmbed 1.9` adds EM32 (the kit picked by the file's name, and the viewer),
-every new provider member and option optional, so an older page works
+and `KitEmbed 1.10` adds EM34 (each change to the comment threads, and their mentions),
+every new provider member, option and event optional, so an older page works
 unchanged with a newer embed.
 
 - **EM1** `mount(element, options)` returns an editor. `options`: `kit`
@@ -299,6 +300,26 @@ unchanged with a newer embed.
   write grant and blocks document copy, cut and drag-out in the connected shell. The
   host’s assistant retains access through its agent port. An empty `ui.panels` list hides
   both panel slots from the first frame.
+
+- **EM34** (1.10) *Each change to the comment threads.* The editor also
+  emits `commentChanged`, `{ kind, threadId, commentId?, by?, mentions? }`,
+  one event for each change between two lists of threads EM11's `comments`
+  reads (the same editors hear both, and a `commentChanged` listener alone
+  makes the embed read them): `created` (a new thread, with its first
+  comment; its other comments are `replied`), `replied`, `edited` (a
+  comment's text or mentions), `deleted` (a comment, or with no `commentId`
+  the whole thread), `resolved` and `reopened`. For a thread both lists have,
+  its comments edited and deleted come in the order they had, then the
+  replies, then the resolve or reopen; threads come in the order of the new
+  list, and whole threads deleted last. `by` is the comment's author (a
+  principal id) for `created`, `replied` and `edited`, and is left out where
+  the document does not keep who did it (a resolve, a delete); `mentions` are
+  the comment's, when it has any. A listener hears no event for the threads
+  as they are when it is added, nor for changes made while no one listened
+  for `comments` or `commentChanged`. Each comment of `comments` carries its
+  `mentions`, `[{ person, name, start, length }]` (`kdm.CommentMentions`,
+  [`KitModel`](model.md) M23: the people its text mentions and where, in
+  UTF-16 code units of `body`), when it has any.
 
 `commands` stays the quick automation surface; the object model reaches an
 embedded editor through `modelPort` and `document` ([`KitObjectModel 1.0`](object-model.md)).

@@ -1,0 +1,20 @@
+format: 1
+id: sdk.model.content-conformance/comment-mentions
+feature: sdk.model.content-conformance
+intent: >-
+  A comment keeps the people its text mentions as the optional field `mentions` (`COMMENT_MENTIONS_FIELD_JSON`,
+  `COMMENT_MENTIONS_DEF`), typed as the shared type `kdm.CommentMentions`: a schema with it leaves no comment value
+  undescribed, a stored mention holds a person, a name, a start of at least 0 and a length of at least 1 in UTF-16
+  units of the body, set_mentions refuses mentions that do not fit the body, and both readers give them back in order
+  only where the schema declares the field.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan 2026-12-14-office-comments-ooxml section 12 step N2, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: conformance, filter: a_comments_mentions_are_described_and_checked }
+  - cargo-test: { package: kition-kdm, filter: mentions }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/comment.test.ts, -t, "mentions field"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-15"

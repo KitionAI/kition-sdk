@@ -177,6 +177,7 @@ export const SHARED_TYPES: readonly string[] = [
   'kdm.Color',
   'kdm.ColorSpace',
   'kdm.CommentAnchor',
+  'kdm.CommentMentions',
   'kdm.Easing',
   'kdm.FrameRate',
   'kdm.Keys',

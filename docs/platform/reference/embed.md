@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Package | `@kition/sdk/embed` 0.2.3, in the Kition SDK 0.2.3 ([getting the SDK](../getting-the-sdk.md)) |
-| Capability set | [`KitEmbed 1.3`](../sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), EM31 (1.8), and EM32 (1.9); every member a minor version added is optional, so an older page works unchanged |
+| Capability set | [`KitEmbed 1.3`](../sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), EM31 (1.8), EM32 (1.9), and EM34 (1.10); every member a minor version added is optional, so an older page works unchanged |
 | Protocols | [Kit UI protocol](ui-protocol.md) `kition-kit-ui/1` to the kit |
 | License | Apache-2.0 |
 
@@ -85,6 +85,7 @@ const editor = await KitionEmbed.mount(element, {
 })
 editor.on('action', ({ id }) => id === 'submit' && submitForReview())
 editor.on('comments', (threads) => renderSidebar(threads))
+editor.on('commentChanged', (change) => logActivity(change)) // { kind: 'replied', threadId, commentId, by, mentions? }
 await editor.ready()
 const doc = await editor.document<Note>(noteKit)
 ```
@@ -257,7 +258,7 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 | `mode: 'edit' \| 'comment' \| 'view'` | (1.1) What the person may do now: the stricter of the `permissions` option and `identity.permissions` |
 | `commands.list(query?): Promise<EmbedCommand[]>` | The kit's commands, through its Kit AI bridge (`ai/commands`): `{ id, title, description?, enabled, schema? }` |
 | `commands.run(id, params?, { save?, origin?, originLabel? }?)` | Runs one command (`ai/run`); resolves to `{ command, changed, result }`. With `save: true` the kit saves afterwards. Without `origin` the command is the agent's step. (1.8, EM31) With `origin: 'system'` it is the page's own change on the person's behalf (a sync feature writing into the open document), as Kit Process Protocol's `command.execute` with origin `system` on a closed one: no undo step in any history (neither the person's Undo nor the agent's takes it back), recorded under the KDM `system` origin with `originLabel`, the page's feature (`emailsync`: 1 to 64 letters, digits, `.`, `_`, `-`; `host` when absent). The editor's status line says the app edited the document, and `changed` says `by: 'system'`. Rejects with the kit's error: `-32602` for a malformed `originLabel`, reason `unsupported` from a kit whose engine cannot keep a change out of its undo history (nothing changes), and reason `invalid-params` with `data.errors` (`[{ path, message, expected? }]`) when the kit's engine refused the parameters, the message its text alone |
-| `replicaVersion(): Promise<Uint8Array \| null>` | The document's replica version (its KDM version's bytes), or `null` when the kit keeps no replica (an editor without `model` or `storage.replica`). Equal versions are equal bytes and name one state |
+| `replicaVersion(): Promise<Uint8Array \| null>` | The document's replica version (its KDM version's bytes), or `null` when the kit keeps no replica (an editor without `storage.replica`). Equal versions are equal bytes and name one state |
 | `check({ draft? }?): Promise<KitDiagnostic[]>` | The kit's diagnostics on the open document, or on the agent's draft with `draft: true` (`KitEmbed 1.2`, EM13; 1.3, EM16; A21), errors first; none from a kit that does not check |
 | `draft` | (1.3) Reviewing the agent's draft: `state`, `compare`, `merge`, `discard` ([below](#drafts-and-agents-kitembed-13)) |
 | `agentPort(options?): AgentPort` | (1.3) An MCP server over this editor for the page's agent ([below](#drafts-and-agents-kitembed-13)) |
@@ -278,7 +279,8 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 | `conflict` | `EmbedConflictError` | A save was refused: the file changed elsewhere since the editor read it (the storage's `write` threw `EmbedConflictError`); nothing was overwritten |
 | `notify` | `{ level: 'info' \| 'success' \| 'warning' \| 'error'; message; description? }` | A message the kit asks the page to show (UI protocol `host/notify`) |
 | `newerKit` | `{ reads, newestAuthor }` | A newer version of the kit edited the document (UI protocol `document/schema`, `KitModel 1.0` M5a): the editor keeps working; tell the person and offer the newer kit |
-| `comments` | `EmbedCommentThread[]` (1.1) | The document's comment threads, oldest first, whenever they change, and first when a listener is added: `{ id, anchor, resolved, comments: [{ id, author, name?, body, created?, user? }] }` (`created` left out when the time is not known), `user` as `identity.users` names the author. Read from the kit's replica (the reserved `CommentThread` and `Comment` objects, `KitModel 1.0` M23), so heard only from an editor that keeps one (`model` or `storage.replica`) |
+| `comments` | `EmbedCommentThread[]` (1.1) | The document's comment threads, oldest first, whenever they change, and first when a listener is added: `{ id, anchor, resolved, comments: [{ id, author, name?, body, created?, mentions?, user? }] }` (`created` left out when the time is not known), `user` as `identity.users` names the author. (1.10) `mentions`, `[{ person, name, start, length }]`, are the people the comment's text mentions and where, in UTF-16 code units of `body` (`kdm.CommentMentions`), left out when it mentions nobody or the kit keeps none. Read from the kit's replica (the reserved `CommentThread` and `Comment` objects, `KitModel 1.0` M23), so heard only from an editor that keeps one (`storage.replica`) of a kit that lists the `replica` capability |
+| `commentChanged` | `EmbedCommentChange` (1.10) | One change to the comment threads (EM34), `{ kind, threadId, commentId?, by?, mentions? }`: `kind` is `created` (a new thread, with its first comment), `replied`, `edited` (a comment's text or mentions), `deleted` (a comment; without `commentId`, the whole thread), `resolved` or `reopened`; `by` is the comment's author for `created`, `replied` and `edited`; `mentions` the comment's, when it has any. Found by comparing the threads `comments` reads before and after, so heard from the same editors; a listener alone makes the embed read them. None for the threads as they are when a listener is added, nor for changes made while nobody listened |
 | `draft` | `{ state: 'none' \| 'open' \| 'ready'; revision }` (1.1) | The agent's draft opened, changed, became ready, or closed (UI protocol `draft/changed`) |
 | `action` | `{ id, document: { path, dirty, revision } }` (1.1) | One of the page's own buttons (`ui.add`) was pressed (UI protocol `ui/action`) |
 | `customize` | `{ hide: string[] }` (1.1) | The person changed what they hide (with `ui.customize`) |

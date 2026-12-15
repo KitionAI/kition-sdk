@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-14"
+updated: "2026-12-15"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -1981,6 +1981,19 @@ features:
     cases:
       - sdk.embed.page-comments/services-and-threads
     since: "2026-11-16"
+  - id: sdk.embed.comment-changes
+    title: An embedded editor tells the page each change to the comment threads, and each comment's mentions (KitEmbed EM34)
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/embed/src/mount.ts
+      - packages/embed/src/comments.ts
+      - packages/embed/src/types.ts
+      - packages/embed/test/embed110.test.ts
+    cases:
+      - sdk.embed.comment-changes/each-change
+    since: "2026-12-15"
   - id: sdk.embed.host-writes
     title: A page writes through the person's open editor as itself (origin system), no undo step, and the editor says the app made the change (KitEmbed EM31, Kit UI protocol)
     dimension: [function, security]
@@ -2775,7 +2788,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/useComments.tsx, packages/kit-editor/src/mentions.tsx, packages/kit-editor/src/useCommentAnchors.ts, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-ui-protocol/src/index.ts, packages/kdm/src/comment.ts, crates/kition-kdm/src/comment.rs]
-    cases: [sdk.editor.comments/one-anchor-and-panel, regressions/issue-comment-list-per-click, sdk.editor.comments/mention-suggestions, regressions/issue-comment-panel-navigation]
+    cases: [sdk.editor.comments/one-anchor-and-panel, regressions/issue-comment-list-per-click, sdk.editor.comments/mention-suggestions, regressions/issue-comment-panel-navigation, sdk.editor.comments/mentions-people-notify]
     since: "2026-12-01"
   - id: sdk.editor.shell-habits
     title: "Zoom, context menu clipboard rows, find and replace, properties, command palette, shortcut list and the shared editor test of KitCommon CM-S"
@@ -2879,7 +2892,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kdm/src/conformance.rs, crates/kition-kdm/src/testing.rs, crates/kition-kdm/examples/check-schema.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/comment.rs, packages/kdm/src/comment.ts]
-    cases: [sdk.model.content-conformance/violations, sdk.model.content-conformance/kit-helper, sdk.model.content-conformance/definitions, sdk.model.content-conformance/described-comment-thread]
+    cases: [sdk.model.content-conformance/violations, sdk.model.content-conformance/kit-helper, sdk.model.content-conformance/definitions, sdk.model.content-conformance/described-comment-thread, sdk.model.content-conformance/comment-mentions]
     since: "2026-12-05"
 
   - id: sdk.office.shared-type-definitions

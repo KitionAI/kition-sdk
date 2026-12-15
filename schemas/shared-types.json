@@ -716,6 +716,31 @@
         }
       }
     },
+    "kdm.CommentMentions": {
+      "description": "The people a comment's text mentions (KitModel M23, KitCommon CM-C11), in the order they appear in its body: each one's id, the name shown, and the `@Name` it covers in the body, in UTF-16 code units. The body holds the text; a mention only points into it.",
+      "items": {
+        "members": {
+          "length": {
+            "description": "How many UTF-16 code units of the body it covers.",
+            "kind": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "description": "The person's display name when the comment was written.",
+            "kind": "string"
+          },
+          "person": {
+            "description": "The person's id, as the host names people (`people.mention`).",
+            "kind": "string"
+          },
+          "start": {
+            "description": "Where the mention starts in the body, in UTF-16 code units.",
+            "kind": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
     "kdm.Easing": {
       "description": "How a property moves from a key to the next: left out for a straight line, `\"hold\"` to keep the value until the next key, or a CSS cubic bezier `[x1, y1, x2, y2]` (x1, x2 from 0 to 1). A named curve is a word of the guide for a fixed bezier, never a value; a spring is a recipe, not an easing.",
       "oneOf": [
