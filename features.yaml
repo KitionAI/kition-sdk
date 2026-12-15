@@ -17,7 +17,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/**]
-    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow]
+    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header]
     since: "2026-12-13"
   - id: sdk.agent.close-completion
     title: Closing commands complete without querying the closed document

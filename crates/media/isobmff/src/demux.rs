@@ -233,6 +233,18 @@ fn read_range<S: ByteSource + ?Sized>(src: &S, offset: u64, size: u64) -> Result
 
 /// Parse an MP4/MOV file. Only box headers, `ftyp`, `moov` and `moof` boxes are read.
 pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
+    parse_file(src, false)
+}
+
+/// Inspect a movie embedded in another document without expanding its sample tables.
+/// Only the movie header and track descriptions are reported. Samples, fragment counts
+/// and user metadata stay empty. Duration is the declared movie duration, which can be
+/// unknown for a fragmented file. Use [`open`] for decoding or seeking.
+pub fn read_header<S: ByteSource>(src: S) -> Result<Mp4File> {
+    parse_file(src, true)
+}
+
+fn parse_file<S: ByteSource>(src: S, header_only: bool) -> Result<Mp4File> {
     let len = src.len();
     let mut offset = 0u64;
     let mut ftyp: Option<Vec<u8>> = None;
@@ -254,8 +266,8 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
         };
         match &h.kind.0 {
             b"ftyp" if ftyp.is_none() => ftyp = Some(read_body(1 << 16)?),
-            b"moov" if moov.is_none() => moov = Some((offset, read_body(MAX_HEADER_BOX)?)),
-            b"moof" => moofs.push((offset, read_body(MAX_HEADER_BOX)?)),
+            b"moov" if moov.is_none() => moov = Some((offset, read_body(if header_only { 16 << 20 } else { MAX_HEADER_BOX })?)),
+            b"moof" if !header_only => moofs.push((offset, read_body(MAX_HEADER_BOX)?)),
             _ => {}
         }
         if h.size.is_none() {
@@ -305,9 +317,13 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
                     file.duration = c.u32()? as u64;
                 }
             }
+            b"trak" if header_only && trak_payloads.len() >= 256 => return Err(Error::TooLarge("track count")),
             b"trak" => trak_payloads.push(b.payload),
             b"mvex" => {
                 file.fragmented = true;
+                if header_only {
+                    continue;
+                }
                 for m in boxes(b.payload).map_while(|b| b.ok()) {
                     if m.kind == b"trex" {
                         let mut c = Cur::new(m.payload, "trex");
@@ -317,14 +333,17 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
                     }
                 }
             }
-            b"udta" => parse_udta(b.payload, &mut file.metadata),
-            b"meta" => parse_meta(b.payload, &mut file.metadata),
+            b"udta" if !header_only => parse_udta(b.payload, &mut file.metadata),
+            b"meta" if !header_only => parse_meta(b.payload, &mut file.metadata),
             _ => {}
         }
     }
     for p in trak_payloads {
-        let t = parse_trak(p, &file, len)?;
+        let t = parse_trak(p, &file, len, header_only)?;
         file.tracks.push(t);
+    }
+    if header_only {
+        return Ok(file);
     }
     // Movie fragments.
     let mut next_dts: Vec<i64> = file.tracks.iter().map(|t| t.samples.last().map(|s| s.dts + s.duration as i64).unwrap_or(0)).collect();
@@ -380,7 +399,7 @@ fn rescale(v: i128, from: u32, to: u32) -> i64 {
     (v * to as i128 / from as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
-fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64) -> Result<Track> {
+fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64, header_only: bool) -> Result<Track> {
     let mut t = Track {
         id: 0,
         kind: TrackKind::Other,
@@ -437,7 +456,7 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64) -> Result<Track> {
                 t.width = c.u32()? >> 16;
                 t.height = c.u32()? >> 16;
             }
-            b"edts" => {
+            b"edts" if !header_only => {
                 if let Some(e) = find(b.payload, b"elst") {
                     let mut c = Cur::new(e, "elst");
                     let (v, _) = c.full_header()?;
@@ -448,7 +467,7 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64) -> Result<Track> {
                     }
                 }
             }
-            b"tref" => {
+            b"tref" if !header_only => {
                 for r in boxes(b.payload).map_while(|b| b.ok()) {
                     let ids = r.payload.as_chunks::<4>().0.iter().map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]])).collect();
                     t.references.push((r.kind, ids));
@@ -514,7 +533,13 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64) -> Result<Track> {
         }
     }
     if let Some(stbl) = minf.and_then(|m| find(m, b"stbl")) {
-        parse_stbl(stbl, &mut t, file.is_quicktime, file_len)?;
+        if header_only {
+            if let Some(stsd) = find(stbl, b"stsd") {
+                sample_descriptions(stsd, &mut t, file.is_quicktime, 256)?;
+            }
+        } else {
+            parse_stbl(stbl, &mut t, file.is_quicktime, file_len)?;
+        }
     }
     Ok(t)
 }
@@ -553,6 +578,20 @@ impl SttsCursor<'_> {
     }
 }
 
+fn sample_descriptions(data: &[u8], t: &mut Track, is_qt: bool, limit: usize) -> Result<()> {
+    let mut c = Cur::new(data, "stbl child");
+    c.full_header()?;
+    let n = c.count(8)?;
+    if n > limit {
+        return Err(Error::TooLarge("sample descriptions"));
+    }
+    for e in boxes(c.rest()).take(n) {
+        let e = e?;
+        t.entries.push(parse_sample_entry(e.kind, e.payload, t.handler, is_qt)?);
+    }
+    Ok(())
+}
+
 fn parse_stbl(stbl: &[u8], t: &mut Track, is_qt: bool, file_len: u64) -> Result<()> {
     let mut stts: Vec<(u32, u32)> = Vec::new();
     let mut ctts: Vec<(u32, u32)> = Vec::new();
@@ -568,14 +607,7 @@ fn parse_stbl(stbl: &[u8], t: &mut Track, is_qt: bool, file_len: u64) -> Result<
         let b = b?;
         let mut c = Cur::new(b.payload, "stbl child");
         match &b.kind.0 {
-            b"stsd" => {
-                c.full_header()?;
-                let n = c.count(8)?;
-                for e in boxes(c.rest()).take(n) {
-                    let e = e?;
-                    t.entries.push(parse_sample_entry(e.kind, e.payload, t.handler, is_qt)?);
-                }
-            }
+            b"stsd" => sample_descriptions(b.payload, t, is_qt, usize::MAX)?,
             b"stts" => {
                 c.full_header()?;
                 let n = c.count(8)?;

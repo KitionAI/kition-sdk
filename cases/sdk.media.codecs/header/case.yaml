@@ -1,0 +1,13 @@
+format: 1
+id: sdk.media.codecs/header
+feature: sdk.media.codecs
+intent: Inspect track descriptions without expanding an untrusted sample count.
+layer: gate
+dimension: robustness
+source: { kind: synthetic, from: Generated movie with a damaged sample count, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-isobmff, test: header, filter: track_headers_skip_untrusted_sample_counts }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"
