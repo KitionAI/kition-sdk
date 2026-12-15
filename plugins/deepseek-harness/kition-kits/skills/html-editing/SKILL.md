@@ -1,6 +1,6 @@
 ---
 name: html-editing
-description: "Create, inspect, edit and check a HTML document (HTML (.html or .htm)) with the Kition HTML kit's tools: HTML source replacement and undo/redo; HTML/CSS rendering and bounded JavaScript with supplied resources. Use when the user asks to make, read, change, review or fix HTML (.html or .htm) files in this project."
+description: "Create, inspect, edit and check a HTML document (HTML (.html or .htm)) with the Kition HTML kit's tools: HTML source replacement and undo/redo; HTML/CSS rendering and bounded JavaScript with supplied resources. Use when the user asks to make, read, change, review or fix HTML (.html or .htm) files in this project. Export a finished MP4 with kit_export."
 ---
 
 <!-- Generated from kition-html agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -11,11 +11,7 @@ extension (`html_run` is `mcp__kition__kit_run`, `html_check` is `mcp__kition__k
 With KITION_KITS_UNIFIED=false they are `mcp__kition__html_<action>`. Paths are relative to the
 workspace folder.
 
-The kit's file is the result: it is written in its own format, so it needs no conversion, Python
-script or `office_render` / `office_convert` step. Look at it with
-`mcp__kition__kit_inspect` (`preview: true` returns pictures) and check it with
-`mcp__kition__kit_check`. Do not call `present` for it: the card at the end of the turn shows the
-person the file, its pictures and its state.
+For a requested movie, call `mcp__kition__kit_export` with the project path and an MP4 destination, then call `present` with the returned path. The project card keeps the editable source.
 
 # HTML kit
 
@@ -78,13 +74,18 @@ The kit's prefix is `html`. Its tools are:
 | `html_commands` | Finds commands by keywords, each with its parameter schema |
 | `html_run` | Runs a list of command steps |
 | `html_check` | What is wrong with the page, as diagnostics |
+| `html_export` | Render a silent MP4 of the page animation to a new workspace file |
 | `html_create` | Makes a new `.html` page (`path` only) |
 | `html_draft_ready`, `html_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the page's path in the workspace. With `draft: true` your edits go to
 your draft of the page and leave the file as it is; only the person merges or discards a draft.
-The kit has no object model, so it has no `html_query` or `html_batch`, and it has no
-`html_export` tool.
+The kit has no object model, so it has no `html_query` or `html_batch`.
+
+For a movie, use `html_export {"path":"Page.html","to":"Page.mp4","options":{"duration":3000,"fps":24}}`.
+Rendering starts at page load. It uses an independent clock, so clicks in the open preview
+are not recorded. Duration is in milliseconds (1 to 60000) and fps is 1 to 60. Large pages
+may require a shorter duration. The export keeps the HTML source unchanged.
 
 ## Addressing and coordinates
 

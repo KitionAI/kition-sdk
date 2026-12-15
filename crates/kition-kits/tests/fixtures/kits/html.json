@@ -89,11 +89,6 @@
       "returns": "void",
       "description": "Set the transient CSS viewport and color scheme."
     },
-    "renderMp4": {
-      "params": ["duration: number", "fps: number"],
-      "returns": "Uint8Array",
-      "description": "Render the page from time zero as a silent MP4. Duration is in milliseconds."
-    },
     "renderPng": {
       "params": [],
       "returns": "Uint8Array",
@@ -115,6 +110,7 @@
   },
   "agent": {
     "prefix": "html",
+    "export": { "command": "file.export", "data": "data" },
     "tools": "document",
     "drafts": true,
     "objectModel": false,

@@ -46,7 +46,7 @@ extension (\`${prefix}_run\` is \`mcp__kition__kit_run\`, \`${prefix}_check\` is
 With KITION_KITS_UNIFIED=false they are \`mcp__kition__${prefix}_<action>\`. Paths are relative to the
 workspace folder.
 
-${['film', 'scene'].includes(prefix) ? filmHandoff : prefix === 'motion' ? motionHandoff : prefix === 'photo' ? photoHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
+${['film', 'scene', 'html'].includes(prefix) ? filmHandoff : prefix === 'motion' ? motionHandoff : prefix === 'photo' ? photoHandoff : conversion ? officeHandoff : `The kit's file is the result: it is written in its own format, so it needs no conversion, Python
 script or \`office_render\` / \`office_convert\` step. Look at it with
 \`mcp__kition__kit_inspect\` (\`preview: true\` returns pictures) and check it with
 \`mcp__kition__kit_check\`. Do not call \`present\` for it: the card at the end of the turn shows the
