@@ -1,6 +1,6 @@
 ---
 name: design-editing
-description: "Create, inspect, edit and check a interface design (.kdesign) with the Kition Design kit's tools: frames, shapes, text, auto layout, components, styles, variables, prototyping, and more. Use when the user asks to make, read, change, review or fix .kdesign files in this project."
+description: "Create, inspect, edit and check a interface design (.kdesign) with the Kition Design kit's tools: frames, shapes, text, auto layout, components, styles, variables, prototyping, and more. Use when the user asks to make, read, change, review or fix .kdesign files in this project. Export a finished MP4 with kit_export."
 ---
 
 <!-- Generated from kition-design agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -22,7 +22,7 @@ person the file, its pictures and its state.
 The Design kit makes and changes interface designs (`.kdesign`): pages of layers (frames,
 rectangles, ellipses, text, vectors, components and their instances), with auto layout, styles
 and comments. It checks a design for text that does not fit, off-pixel layers, low contrast and
-broken references, and exports PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML) or .fig.
+broken references, and exports PNG, JPEG, WebP, SVG, PDF, Android Vector Drawable (XML), .fig or a silent MP4 of a prototype.
 
 <!-- agent-start -->
 ## Start here
@@ -83,7 +83,8 @@ design_run {"path": "Card.kdesign", "steps": [
 | `design_commands` | The commands, each with its members |
 | `design_run` | Runs 1 to 50 steps in order; one failing step rolls the whole run back |
 | `design_check` | What is wrong with the design: each diagnostic names its layer (`target.path`, `shape:…`) and page (`target.part`) |
-| `design_create`, `design_export` | A new design; the design written as another format |
+| `design_create`, `design_export` | Create a design or export a new file |
+| A prototype movie | `design_export {"path":"Flow.kdesign","to":"Preview.mp4","options":{"duration":3000,"fps":24}}`. Starts at the first flow or first frame. Set `options.ids` to one frame id in an array to choose the start. Video fills, timers and transitions run automatically. The result has no sound or simulated clicks. |
 | `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back |
 
 ## Commands

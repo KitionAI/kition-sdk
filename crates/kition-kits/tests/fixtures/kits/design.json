@@ -44,7 +44,8 @@
     { "extension": "svg", "mime": "image/svg+xml", "command": "file.export" },
     { "extension": "pdf", "mime": "application/pdf", "command": "file.export" },
     { "extension": "xml", "mime": "application/xml", "command": "file.export" },
-    { "extension": "fig", "mime": "application/octet-stream", "command": "file.export" }
+    { "extension": "fig", "mime": "application/octet-stream", "command": "file.export" },
+    { "extension": "mp4", "mime": "video/mp4", "command": "file.export" }
   ],
   "capabilities": ["engine-tools", "kdm", "lent-files"],
   "common": "1.0",
