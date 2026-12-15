@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "grid-kit"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-kit",
  "serde_json",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "grid-kit-headless"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "grid-kit",
  "kition-headless",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "kition-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "flate2",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "kition-convergence"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-kit",
  "serde_json",
@@ -1228,7 +1228,7 @@ dependencies = [
 
 [[package]]
 name = "kition-env"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1243,7 +1243,7 @@ dependencies = [
 
 [[package]]
 name = "kition-headless"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "grid-kit",
  "kition-kit",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "kition-http-guard"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "hex",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kdm"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "cap",
  "kition-kdm",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-host"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "hex",
  "kition-kit-process-protocol",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-mock"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-kdm",
  "kition-kit",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-process-protocol"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "jsonschema",
  "serde",
@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-server"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kits"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kits-http"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "http",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "kition-license"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1412,7 +1412,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-aac"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-ac3"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
  "thiserror",
@@ -1430,7 +1430,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-apv"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1440,7 +1440,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-assembly"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -1460,14 +1460,14 @@ dependencies = [
 
 [[package]]
 name = "kition-media-audio-dsp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
 ]
 
 [[package]]
 name = "kition-media-av1"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
  "rayon",
@@ -1477,21 +1477,21 @@ dependencies = [
 
 [[package]]
 name = "kition-media-av1enc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-av1",
 ]
 
 [[package]]
 name = "kition-media-bitstream"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "kition-media-codecs"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image",
  "kition-media-aac",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-color"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-kdm",
  "proptest",
@@ -1536,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-dnx"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
  "rayon",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-frame"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-color",
  "kition-media-time",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-h264"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-h264enc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1575,7 +1575,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-hevc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1585,14 +1585,14 @@ dependencies = [
 
 [[package]]
 name = "kition-media-hevcenc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-hevc",
 ]
 
 [[package]]
 name = "kition-media-isobmff"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1603,7 +1603,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-matroska"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
  "serde_json",
@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-mpeg2v"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
  "rayon",
@@ -1620,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-mpegts"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
  "thiserror",
@@ -1628,35 +1628,35 @@ dependencies = [
 
 [[package]]
 name = "kition-media-mxf"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
 ]
 
 [[package]]
 name = "kition-media-ogg"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
 ]
 
 [[package]]
 name = "kition-media-opus"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-testkit",
 ]
 
 [[package]]
 name = "kition-media-opusenc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-opus",
 ]
 
 [[package]]
 name = "kition-media-playback"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image",
  "kition-media-assembly",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-prores"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-source"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image",
  "kition-media-color",
@@ -1698,11 +1698,11 @@ dependencies = [
 
 [[package]]
 name = "kition-media-testkit"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "kition-media-time"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-kdm",
  "proptest",
@@ -1712,7 +1712,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-videotoolbox"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "cxx",
  "cxx-build",
@@ -1726,7 +1726,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-vp9"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "kition-media-vp9enc"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "kition-office-core"
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "kition-open-token"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1763,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "kition-sync-protocol"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",

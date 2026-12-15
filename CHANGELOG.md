@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.3
+
 - Headless draft saves replace each replica, media and metadata file atomically so an interrupted write preserves its previous contents.
 - Canvas editors can navigate comment threads by id and reveal the latest anchor without changing the document.
 - Kit manifests use the six-digit KHP specification month. The common command check accepts the frame’s own comments panel and still checks all three navigation commands.
