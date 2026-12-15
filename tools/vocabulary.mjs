@@ -80,6 +80,16 @@ export function pointTuple(e) {
   if (axes.length && axes.every((d, i) => d === 'xyz'[i])) return true
   return AXES_IN_ORDER.test(e.description ?? '') || POINT_WORDS.test(e.description ?? '')
 }
+// A cubic Bezier's two control points (`kdm.Easing`'s `[x1, y1, x2, y2]`) are two points one after the
+// other, the same class as a point: four numbers whose elements are described as x1, y1, x2, y2, in
+// that order.
+const CONTROL_POINTS = ['x1', 'y1', 'x2', 'y2']
+/** S5: a stored tuple of a cubic Bezier's two control points, x1, y1, x2, y2 (see above). */
+export function controlPointsTuple(e) {
+  if (e.tuple !== 4 || !e.inner.every((k) => k === 'number' || k === 'integer')) return false
+  const named = (e.innerDescriptions ?? []).map((d) => /^\s*(\w+)/.exec(d ?? '')?.[1]?.toLowerCase())
+  return named.length === 4 && named.every((d, i) => d === CONTROL_POINTS[i])
+}
 const COMPONENT_OWNERS = new Set(['cmyk', 'lab', 'rgbFloat'])
 // S6: fragments of a member name that abbreviate a word (a file format's spelling), each with the word.
 export const ABBREVIATIONS = {
@@ -687,6 +697,12 @@ export function aliasVerdict(e, concepts) {
     case 'out': case 'to': return timeLike(e) ? v('end', 'violation', `${n} as a time`) : null
     case 'object': case 'target': case 'handle': case 'item': {
       if (e.side !== 'param' || e.where !== 'param') return null
+      // A kit that names one of its object types with this word (film's project item, `item`): a
+      // command acting on an object of that type takes `id`, and one acting on another object names the
+      // object of that type it refers to by the type's name (commands.md P2). Which of the two a command
+      // is, its schema does not say.
+      const type = concepts.objectTypes?.[e.kit]?.[n]
+      if (type) return v('id', 'review', `${n} names ${e.kit}'s object type (${type.name}): a command acting on one takes \`id\`; one acting on another object keeps \`${n}\` for it (commands.md P2)`)
       // Section 4.4 bans these only as the name of an id: a parameter whose description says it is a
       // point, a cell range (A1) or not an object is another thing (a look-at point, a fill range, a
       // link's HTML target), unless it also takes an id.
@@ -761,6 +777,15 @@ const TIMELINE_NAME = /^(?:duration|start|end|delay|time|at)$/
 const RATE_NAME = /rate|fps|speed|perSecond|frequency|hz/i
 const RASTER = /pixel|raster|bitmap|render|resolution|thumbnail|preview|export|image|dpi|ppi|canvas|viewport|screen/i
 const quantityKind = (e) => numeric(e) || ['list', 'tuple', 'time', null, 'json', 'union'].includes(e.kind)
+
+/**
+ * The registered exception (`exceptions.units` of the concepts file) that lets one kit's value have
+ * `unit` though the kit's own unit for its kind is another (motion's lens focal length, in mm beside
+ * the film size), or undefined.
+ */
+export function registeredUnit(e, unit, concepts) {
+  return (concepts.exceptions?.units ?? []).find((x) => x.kit === e.kit && x.name === (e.name ?? e.owner) && x.unit === unit)
+}
 
 /** Unit verdicts for one entry against the kit's units: `[{current, target, severity, check, note}]`. */
 export function unitVerdicts(e, kitUnits) {
@@ -852,7 +877,7 @@ export function analyze(model, concepts) {
       }
       if (storageSide && e.tuple != null) {
         const owner = e.owner ?? ''
-        if (!pointTuple(e) && !COMPONENT_OWNERS.has(owner)) {
+        if (!pointTuple(e) && !controlPointsTuple(e) && !COMPONENT_OWNERS.has(owner)) {
           add({ ...e, rule: 'S5', check: 'tuple', current: `[${e.inner.map((k) => k ?? '?').join(', ')}]`, target: 'an object with named members', severity: 'violation', note: 'a tuple whose order is a convention: only a point and a colour\'s components are tuples' })
         }
       }
@@ -865,7 +890,7 @@ export function analyze(model, concepts) {
       if (storageSide && e.tickString) add({ ...e, rule: 'S3', check: 'time', current: 'ticks as a decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'section 3.2 and decision 3: one spelling, a JSON integer' })
       if (storageSide && e.twoSpellings) add({ ...e, rule: 'S3', check: 'time', current: 'integer or decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'two spellings of one value; decision 3 keeps only the integer' })
       if (e.defaultNull && storageSide) add({ ...e, rule: 'S3', check: 'null', current: 'default null', target: 'leave the value out', severity: 'violation' })
-      for (const u of unitVerdicts(e, unitsFor(e))) add({ ...e, rule: storageSide ? 'S3' : 'C1', check: u.check, current: u.current, target: u.target, severity: u.severity, note: u.note })
+      for (const u of unitVerdicts(e, unitsFor(e)).filter((u) => !registeredUnit(e, u.current, concepts))) add({ ...e, rule: storageSide ? 'S3' : 'C1', check: u.check, current: u.current, target: u.target, severity: u.severity, note: u.note })
       if (storageSide && e.name && DATE_NAMES.test(e.name) && numeric(e) && !(e.unit && unitCategory(e.unit) === 'time' && /duration/i.test(e.description ?? ''))) {
         add({ ...e, rule: 'S3', check: 'dateTime', current: e.kind, target: 'ISO 8601 string', severity: /unix|epoch|since 1970/i.test(e.description ?? '') ? 'violation' : 'review' })
       }

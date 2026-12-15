@@ -3,8 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
-  aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, describedValues, enumVerdicts, loadConcepts,
-  main, parseTsCatalogue, parseTsType, pointTuple, stringifyLock, unitHints, unitVerdicts, walkStorage,
+  aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, enumVerdicts, loadConcepts,
+  main, parseTsCatalogue, parseTsType, pointTuple, registeredUnit, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -399,6 +399,45 @@ describe('what the vocabulary allows', () => {
     expect(param({ kit: 'scene', kind: 'json', description: 'What the lights point at; or a point [x, y, z] in metres: an object id' })).toMatchObject({ target: 'id', severity: 'review' })
     expect(param({ kit: 'doc', kind: 'string', description: 'text / name / number' })).toMatchObject({ target: 'id', severity: 'violation' })
     expect(param({ kit: 'vector', kind: 'string' })).toMatchObject({ target: 'id', severity: 'violation' })
+  })
+
+  // P2 (owner, 2026-12-15): film names its object type "project item" `item`. A command acting on a
+  // project item takes `id`; one acting on a clip, a sequence or a monitor keeps `item` for the
+  // project item it refers to. The schema does not say which, so it is a review, not a violation.
+  it('takes item as the name of film\'s object type, and as an id name in a kit without that type', () => {
+    expect(concepts.objectTypes.film.item.name).toBe('project item')
+    const item = (kit) => aliasVerdict(entry({ kit, side: 'param', where: 'param', name: 'item', owner: 'item', kind: 'integer' }), concepts)
+    expect(item('film')).toMatchObject({ target: 'id', severity: 'review' })
+    expect(item('film').note).toContain('commands.md P2')
+    expect(item('motion')).toMatchObject({ target: 'id', severity: 'violation' })
+    expect(aliasVerdict(entry({ kit: 'film', side: 'param', where: 'param', name: 'target', owner: 'target', kind: 'string' }), concepts)).toMatchObject({ target: 'id', severity: 'violation' })
+  })
+
+  // 7.1-77's class (owner, 2026-12-15): motion's camera focal length is a lens's physical length, in
+  // millimetres beside the film size; it is registered, and no other millimetres are.
+  it('takes motion\'s registered focal length in millimetres and still reports other millimetres', () => {
+    const focal = entry({ kit: 'motion', side: 'param', where: 'param', path: 'layer.cameraSettings focalLength', command: 'layer.cameraSettings', name: 'focalLength', owner: 'focalLength', unit: 'mm', unitDeclared: true })
+    const zoom = { ...focal, path: 'layer.cameraSettings zoom', name: 'zoom', owner: 'zoom' }
+    const model = { root: null, kits: ['motion'], shared: { types: {} }, sharedShapes: new Map(), parts: [{ kit: 'motion', side: 'param', file: 'param_types.json', entries: [focal, zoom], tags: [], enums: [] }] }
+    const units = analyze(model, concepts).filter((f) => f.check === 'length')
+    expect(units.map((f) => f.path)).toEqual(['layer.cameraSettings zoom'])
+    expect(units[0]).toMatchObject({ current: 'mm', target: 'px', severity: 'violation' })
+    expect(registeredUnit(focal, 'mm', concepts)).toMatchObject({ kit: 'motion', name: 'focalLength', unit: 'mm' })
+    expect(registeredUnit({ ...focal, kit: 'film' }, 'mm', concepts)).toBeUndefined()
+    expect(registeredUnit(focal, 'cm', concepts)).toBeUndefined()
+  })
+
+  // S5 (owner, 2026-12-15): kdm.Easing's `[x1, y1, x2, y2]` is a cubic Bezier's two control points,
+  // two points one after the other, the same class as a point; four numbers in another order are not.
+  it('takes a cubic Bezier\'s two control points x1, y1, x2, y2 as a tuple, and no other four numbers', () => {
+    const tuple = (names) => stored({ tuple: names.map((n) => ({ kind: 'number', description: `${n}: a handle` })) }, { kit: 'motion', type: 'Easing', field: null })
+    expect(controlPointsTuple(tuple(['x1', 'y1', 'x2', 'y2']))).toBe(true)
+    expect(controlPointsTuple(tuple(['x1', 'x2', 'y1', 'y2']))).toBe(false)
+    expect(controlPointsTuple(tuple(['top', 'left', 'bottom', 'right']))).toBe(false)
+    expect(controlPointsTuple(stored({ tuple: [{ kind: 'number' }, { kind: 'number' }, { kind: 'number' }, { kind: 'number' }], description: 'A cubic bezier.' }, { kit: 'motion', type: 'Easing', field: null }))).toBe(false)
+    const easing = walkStorage('motion', { definitions: { Easing: { oneOf: [{ values: ['hold'] }, { tuple: ['x1', 'y1', 'x2', 'y2'].map((n) => ({ kind: 'number', description: `${n}: a handle` })) }] } } }, 'schema.json')
+    const model = { root: null, kits: ['motion'], shared: { types: {} }, sharedShapes: new Map(), parts: [{ kit: 'motion', side: 'storage', file: 'schema.json', ...easing }] }
+    expect(analyze(model, concepts).filter((f) => f.rule === 'S5')).toEqual([])
   })
 })
 

@@ -536,7 +536,23 @@
     "rt": "right",
     "lt": "left"
   },
+  "objectTypes": {
+    "film": {
+      "item": {
+        "name": "project item",
+        "note": "Film's object type for an entry of the project panel. A command that acts on a project item takes `id`; a command that acts on another object (a clip, a sequence, a monitor) and refers to a project item names it `item` (commands.md P2). Owner, 2026-12-15."
+      }
+    }
+  },
   "exceptions": {
-    "presetShapeNames": "OOXML preset shape names (rtTriangle, snip1Rect, flowChartProcess, ...) keep their names (section 5)"
+    "presetShapeNames": "OOXML preset shape names (rtTriangle, snip1Rect, flowChartProcess, ...) keep their names (section 5)",
+    "units": [
+      {
+        "kit": "motion",
+        "name": "focalLength",
+        "unit": "mm",
+        "note": "A camera lens's physical focal length, which sets the angle of view together with the film size: millimetres, as paper sizes are (7.1-77), not a length on the canvas. scene keeps its camera's lens and sensor in metres, its one length unit. Owner, 2026-12-15."
+      }
+    ]
   }
 }
