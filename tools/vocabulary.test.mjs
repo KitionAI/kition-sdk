@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, describedValues, enumVerdicts, loadConcepts,
-  main, parseTsCatalogue, parseTsType, stringifyLock, unitHints, unitVerdicts,
+  main, parseTsCatalogue, parseTsType, pointTuple, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -321,5 +321,152 @@ describe('analyze', () => {
     expect(quiet(() => main([...args, '--check', '--known', known, '--lock', lock]))).toBe(0)
     fs.writeFileSync(lock, '{}\n')
     expect(quiet(() => main([...args, '--check', '--known', known, '--lock', lock]))).toBe(1)
+  })
+})
+
+// The false positives the kits found when they cleared their findings (2026-12-15), each checked
+// against the vocabulary before the rule changed.
+describe('what the vocabulary allows', () => {
+  /** The storage entry of one stored value: a field, or a definition when `field` is null. */
+  const stored = (node, { kit = 'photo', type = 'Layer', field = 'value' } = {}) => {
+    const schema = field === null ? { definitions: { [type]: node } } : { types: { [type]: { fields: { [field]: node } } } }
+    return walkStorage(kit, schema, 'schema.json').entries[0]
+  }
+  const xy = (unit) => [{ kind: 'number', unit }, { kind: 'number', unit }]
+
+  // S5 (a point and a colour's components may be tuples): a point or a vector says it is one, by its
+  // name, its definition's or variant's name, or its schema text; a pair of other things does not.
+  it('takes a tuple that declares itself a point or a vector as one, and no other tuple', () => {
+    expect(pointTuple(stored({ tuple: xy('px') }, { kit: 'board', type: 'Point', field: null }))).toBe(true)
+    expect(pointTuple(stored({ tuple: [{ kind: 'number' }, { kind: 'number' }, { kind: 'number' }] }, { kit: 'scene', type: 'Vector', field: null }))).toBe(true)
+    expect(pointTuple(stored({ tuple: [{ unit: 'px', description: 'x' }, { unit: 'px', description: 'y' }] }, { kit: 'vector', type: 'XY', field: null }))).toBe(true)
+    expect(pointTuple(stored({ tuple: xy('px'), description: 'The pattern\'s origin offset `[x, y]` in pixels.' }, { field: 'phase' }))).toBe(true)
+    expect(pointTuple(stored({ tuple: xy('ratio'), description: 'The point on the target\'s box, `[ax, ay]`.' }, { kit: 'board', type: 'Binding', field: 'anchor' }))).toBe(true)
+    expect(pointTuple(stored({ kind: 'json', tuple: [{ kind: 'number' }, { kind: 'number' }], description: 'Where the node sits, x and y in the editor\'s units.' }, { kit: 'scene', type: 'Node', field: 'location' }))).toBe(true)
+    expect(pointTuple(stored({ tuple: [{ kind: 'number' }, { kind: 'number' }, { kind: 'number' }] }, { kit: 'motion', type: 'Keyframe', field: 'inTangent' }))).toBe(true)
+    const tangents = walkStorage('motion', { types: { ShapePath: { fields: { outTangents: { items: { tuple: xy('px') } } } } } }, 'schema.json').entries.find((e) => e.path === 'ShapePath.outTangents[]')
+    expect(pointTuple(tangents)).toBe(true)
+    const vec2 = walkStorage('motion', { definitions: { PropValue: { tag: 'kind', variants: { vec2: { members: { value: { tuple: [{ kind: 'number' }, { kind: 'number' }] } } } } } } }, 'schema.json').entries.find((e) => e.path === 'PropValue<vec2>.value')
+    expect(pointTuple(vec2)).toBe(true)
+    expect(pointTuple(stored({ tuple: [{ unit: 'px' }, { unit: 'px' }], description: 'Where the planes meet at ground level.' }, { kit: 'vector', type: 'PerspectiveGrid', field: 'origin' }))).toBe(true)
+    // Still tuples whose order is a convention: a scale pair, two ends, a size, a range of ranks, four sides.
+    expect(pointTuple(stored({ tuple: [{ kind: 'number', description: 'Artboard.' }, { kind: 'number', description: 'Real world.' }] }, { kit: 'vector', type: 'PerspectiveGrid', field: 'scale' }))).toBe(false)
+    expect(pointTuple(stored({ tuple: [{ unit: 'ratio', description: 'Start.' }, { unit: 'ratio', description: 'End.' }], description: 'The arrowheads\' scale.' }, { kit: 'vector', type: 'StrokeLayer', field: 'arrowScale' }))).toBe(false)
+    expect(pointTuple(stored({ tuple: [{ unit: 'px', description: 'Width.' }, { unit: 'px', description: 'Height.' }] }, { kit: 'vector', type: 'KitData', field: 'symbolSize' }))).toBe(false)
+    expect(pointTuple(stored({ tuple: [{ kind: 'integer' }, { kind: 'integer' }], description: 'The order of the start and end among comment anchors.' }, { kit: 'doc', type: 'AnchorProps', field: 'ranks' }))).toBe(false)
+    expect(pointTuple(stored({ tuple: [{ kind: 'number' }, { kind: 'number' }, { kind: 'number' }, { kind: 'number' }], description: 'A point per corner.' }, { field: 'corners' }))).toBe(false)
+    expect(pointTuple(stored({ tuple: [{ kind: 'string' }, { kind: 'string' }], description: 'A point `[x, y]`.' }))).toBe(false)
+  })
+
+  // 3.1: photo's text measures other than the font size (leading, indents, paragraph spacing,
+  // baseline shift) are points, like its font size; its lengths are pixels.
+  it('takes photo\'s text measures in points and still asks for pixels elsewhere', () => {
+    const indent = stored({ kind: 'number', unit: 'pt' }, { type: 'ParaAttrs', field: 'startIndent' })
+    expect(unitVerdicts(indent, concepts.kitUnits.photo)).toEqual([])
+    expect(unitVerdicts(stored({ kind: 'number', unit: 'pt' }, { type: 'Layer', field: 'offset' }), concepts.kitUnits.photo)[0]).toMatchObject({ current: 'pt', target: 'px', severity: 'violation' })
+    expect(unitVerdicts({ ...indent, kit: 'design' }, concepts.kitUnits.design)[0]).toMatchObject({ current: 'pt', target: 'px', severity: 'violation' })
+  })
+
+  // 7.1-80: a wall-clock setting (an auto-save interval) is integer milliseconds in every kit; film
+  // and motion declare it ms in a command's read or parameter, and their timeline times tick.
+  it('takes a film or motion time declared in milliseconds as a wall-clock time', () => {
+    const interval = entry({ kit: 'motion', side: 'output', name: 'interval', owner: 'interval', kind: 'integer', unit: 'ms', unitDeclared: true })
+    expect(concepts.units.time.wallClock).toBe('ms')
+    expect(unitVerdicts(interval, concepts.kitUnits.motion)).toEqual([])
+    expect(unitVerdicts({ ...interval, kit: 'film' }, concepts.kitUnits.film)).toEqual([])
+    // The stored document and the timeline's names are ticks; a time only a description gives in ms
+    // is not declared a wall-clock time; seconds stay a finding.
+    expect(unitVerdicts({ ...interval, side: 'storage' }, concepts.kitUnits.motion)[0]).toMatchObject({ current: 'ms', target: 'tick', severity: 'violation' })
+    expect(unitVerdicts({ ...interval, side: 'param', name: 'duration', owner: 'duration' }, concepts.kitUnits.film)[0]).toMatchObject({ current: 'ms', target: 'tick', severity: 'violation' })
+    expect(unitVerdicts({ ...interval, unit: null, unitDeclared: false, hints: ['ms'] }, concepts.kitUnits.motion)[0]).toMatchObject({ current: 'ms', target: 'tick', severity: 'review' })
+    expect(unitVerdicts({ ...interval, unit: 's' }, concepts.kitUnits.film)[0]).toMatchObject({ current: 's', target: 'tick', severity: 'violation' })
+  })
+
+  // A placeholder of a template (a file-name pattern such as "row-{index}") is not an enum value.
+  it('leaves a template placeholder alone and asks for its word in lower camelCase', () => {
+    const verdicts = (values) => Object.fromEntries(enumVerdicts(values, concepts, 'enum').map((v) => [v.value, [v.target, v.severity]]))
+    expect(verdicts(['{name}', '{index}', '{document}'])).toEqual({})
+    expect(verdicts(['{Document_Name}', '{index}'])).toEqual({ '{Document_Name}': ['{documentName}', 'violation'] })
+  })
+
+  // 4.4 bans target, object, handle and item as the name of an id; a cell range, a world point or a
+  // link's HTML target is no id.
+  it('reports target as an id name only when it can be an id', () => {
+    const param = (fields) => aliasVerdict(entry({ side: 'param', where: 'param', name: 'target', owner: 'target', ...fields }), concepts)
+    expect(param({ kit: 'sheet', kind: 'string', description: 'like A1:A10' })).toBeNull()
+    expect(param({ kit: 'scene', kind: 'list', itemKind: 'number', description: 'The point to look at, in metres [x, y, z]' })).toBeNull()
+    expect(param({ kit: 'vector', kind: 'string', description: 'The link\'s HTML target attribute, such as "_blank"; not an object.' })).toBeNull()
+    expect(param({ kit: 'scene', kind: 'json', description: 'What the lights point at; or a point [x, y, z] in metres: an object id' })).toMatchObject({ target: 'id', severity: 'review' })
+    expect(param({ kit: 'doc', kind: 'string', description: 'text / name / number' })).toMatchObject({ target: 'id', severity: 'violation' })
+    expect(param({ kit: 'vector', kind: 'string' })).toMatchObject({ target: 'id', severity: 'violation' })
+  })
+})
+
+/** A workspace of five kits whose stored names, shapes and times the vocabulary allows. */
+function allowedWorkspace() {
+  const root = path.join(temp, 'allowed')
+  const sdk = path.join(root, 'kition-sdk')
+  fs.mkdirSync(path.join(sdk, 'schemas'), { recursive: true })
+  fs.mkdirSync(path.join(sdk, 'packages/script/kits'), { recursive: true })
+  const ratio = { kind: 'number', unit: 'ratio' }
+  fs.writeFileSync(path.join(sdk, 'schemas/shared-types.json'), JSON.stringify({
+    format: 1,
+    types: {
+      'kdm.Tick': { kind: 'integer', unit: 'tick' },
+      'office.Crop': { members: { top: ratio, left: ratio, bottom: ratio, right: ratio } },
+    },
+  }))
+  const kit = (name, schema) => {
+    const dir = path.join(root, `kition-${name}`, 'crates/kdm/kdm-model/model')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'schema.json'), JSON.stringify({ kdm: 1, kit: `kit.${name}`, schemaVersion: 1, root: 'File', ...schema }))
+  }
+  const sides = (node) => ({ members: { top: node, left: node, bottom: node, right: node } })
+  kit('slide', { types: { Picture: { fields: { altText: { kind: 'string' }, columnSpan: { kind: 'integer' }, duration: { kind: 'integer', unit: 'ms' } } } } })
+  kit('film', { types: { Clip: { fields: { duration: { kind: 'integer', unit: 'tick' } } } } })
+  kit('motion', { types: { TextDocument: { fields: { verticalPosition: { values: ['baseline', 'superscript', 'subscript'] } } } } })
+  kit('cad', { types: { DimStyleRecord: { fields: { alt: { kind: 'boolean', description: 'Whether alternate units are shown.' } } } } })
+  kit('layout', {
+    types: { Cell: { fields: { span: { kind: 'json', type: 'CellSpan' }, strokes: { type: 'Sides' }, overrides: { type: 'SideFlags' } } } },
+    definitions: {
+      CellSpan: { members: { rowSpan: { kind: 'integer' }, columnSpan: { kind: 'integer' } } },
+      CellStroke: { members: { width: { kind: 'number', unit: 'pt' } } },
+      Sides: sides({ type: 'CellStroke', optional: true }),
+      SideFlags: sides({ kind: 'boolean', optional: true }),
+      Crop: sides(ratio),
+    },
+  })
+  return { root, sdk, kits: ['slide', 'film', 'motion', 'cad', 'layout'] }
+}
+
+describe('analyze: what the vocabulary allows across kits', () => {
+  const { root, sdk, kits } = allowedWorkspace()
+  const findings = analyze(buildModel({ root, sdk, kits }), concepts)
+
+  // 3.2: times are ms, and ticks in film and motion; one name in both units is no finding.
+  it('takes a time in ms in one kit and in ticks in film or motion as each kit\'s own unit', () => {
+    expect(findings.filter((f) => f.check === 'crossKitUnit')).toEqual([])
+  })
+
+  // 7.1-32: superscript and subscript are verticalPosition; office's baseline is another thing.
+  it('keeps verticalPosition, the name of 7.1-32', () => {
+    expect(findings.some((f) => f.current === 'verticalPosition')).toBe(false)
+  })
+
+  // One concept stored two ways needs the same kind of value: cad's boolean alt (alternate units) is
+  // not alt text, and layout's span of rowSpan and columnSpan is not a columnSpan.
+  it('takes a name holding another kind of value than the kept name as another concept', () => {
+    expect(findings.some((f) => f.rule === 'S7' && f.check === 'twoNames')).toBe(false)
+    // The same for a kit checked alone (its Stop hook), where no other kit stores the kept name.
+    expect(analyze(buildModel({ root, sdk, kits: ['cad'] }), concepts).some((f) => f.rule === 'S7' && f.check === 'twoNames')).toBe(false)
+  })
+
+  // S2: a copy of a shared type has its members with the same kind of value; four strokes or four
+  // flags by side are not office.Crop, a kit's four ratios by side are.
+  it('reports a copy of a shared type only when its members hold the same kind of value', () => {
+    const copies = findings.filter((f) => f.rule === 'S2' && f.check === 'copy')
+    expect(copies.find((f) => f.current === 'Crop' && f.severity === 'violation')).toMatchObject({ target: 'office.Crop' })
+    expect(copies.every((f) => f.current === 'Crop')).toBe(true)
+    expect(copies.some((f) => ['Sides', 'SideFlags'].includes(f.current))).toBe(false)
   })
 })

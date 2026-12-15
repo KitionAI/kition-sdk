@@ -57,8 +57,29 @@ const LOCK_GAPS = {
 
 // S5: the tuples a stored value may be. A point (`[x, y]`, an ink point `[x, y, pressure]`) and a
 // colour's own components (`cmyk`, `lab`, `rgbFloat`) have one order everyone knows; any other tuple
-// (four sides, a range, a pair of colours) names its members.
-const POINT_OWNERS = /^(?:points?|at|center|centre|origin|wrapPolygon|polygon|path|vertices)$/
+// (four sides, a range, a pair of colours, a size) names its members. A point or a vector (an offset, a
+// tangent: the same axes in the same order) is a tuple of two or three numbers that says it is one:
+// by its member's name (a point's name, or one ending in Point, Vector or Tangent), by the name of the
+// definition or variant it is (`Point`, `UnitPoint`, `Vector`, `Vec2`, `XY`), or by its schema text
+// (its elements described as the axes `x`, `y`, `z`; its description writing the axes in order,
+// `[x, y]`, `[ax, ay]`, "x, y and z"; or calling it a point, vector or tangent). An element with a unit
+// and no kind is a number.
+const POINT_OWNERS = /^(?:points?|at|center|centre|origin|wrapPolygon|polygon|path|vertices|tangents?|vector)$|[a-z](?:Points?|Vectors?|Tangents?)$/
+const POINT_TYPES = /^(?:Unit)?(?:Point|Vec(?:tor)?|XYZ?)(?:[23]D?)?$/i
+const AXES_IN_ORDER = /\[\s*(\w?)x,\s*\1y(?:,\s*\1z)?\s*\]|\(\s*x,\s*y(?:,\s*z)?\s*\)|\bx and y\b|\bx, y,? and z\b/i
+const POINT_WORDS = /\b(?:point|vector|tangent)\b/i
+/** S5: a stored tuple that declares itself a point or a vector (see above). */
+export function pointTuple(e) {
+  if (![2, 3].includes(e.tuple)) return false
+  const units = e.innerUnits ?? []
+  if (!e.inner.every((k, i) => k === 'number' || k === 'integer' || (k === null && ['length', 'ratio', 'angle'].includes(unitCategory(units[i]))))) return false
+  if (POINT_OWNERS.test(e.owner ?? '')) return true
+  const variant = /<(\w+)>(?:\.\w+)?$/.exec(e.path ?? '')?.[1]
+  if ((e.where === 'definition' && e.path === e.typeName && POINT_TYPES.test(e.typeName)) || (variant && POINT_TYPES.test(variant))) return true
+  const axes = (e.innerDescriptions ?? []).map((d) => (d ?? '').trim().replace(/\.$/, '').toLowerCase())
+  if (axes.length && axes.every((d, i) => d === 'xyz'[i])) return true
+  return AXES_IN_ORDER.test(e.description ?? '') || POINT_WORDS.test(e.description ?? '')
+}
 const COMPONENT_OWNERS = new Set(['cmyk', 'lab', 'rgbFloat'])
 // S6: fragments of a member name that abbreviate a word (a file format's spelling), each with the word.
 export const ABBREVIATIONS = {
@@ -77,7 +98,7 @@ export const ONE_CONCEPT = [
   ['firstColumn', 'firstCol'],
   ['lastColumn', 'lastCol'],
   ['altText', 'descr', 'alt'],
-  ['baseline', 'verticalPosition'],
+  ['verticalPosition', 'vertAlign'],
   ['themeFont', 'fontTheme'],
   ['indentLeft', 'marginLeft'],
   ['indentFirstLine', 'indentFirst'],
@@ -85,6 +106,12 @@ export const ONE_CONCEPT = [
   ['columnSpan', 'gridSpan', 'span'],
   ['strokeWidth', 'borderWidth'],
 ]
+// S7: the kind of value each kept name holds (valueKind), so that a kit checked alone tells another
+// concept of the same name apart as the 16 kits together do.
+const ONE_CONCEPT_KIND = {
+  rightToLeft: 'boolean', headerRow: 'boolean', totalRow: 'boolean', bandedColumns: 'boolean', firstColumn: 'boolean', lastColumn: 'boolean',
+  altText: 'string', verticalPosition: 'string', themeFont: 'string', indentLeft: 'number', indentFirstLine: 'number', columnSpan: 'number', strokeWidth: 'number',
+}
 // S7: a member beside another of the same stem says the same thing a second way (`underline` and
 // `underlineStyle`, `spaceBefore` and `spaceBeforeLines`, `width` and `widthShare`).
 const SECOND_WAY = /^(.+?)(Style|Kept|Lines|Auto|Share|Rule|Set|Pct|Percent|Raw)$/
@@ -453,6 +480,7 @@ export function walkStorage(kit, schema, file, side = 'storage') {
       minimum: node.minimum ?? null, maximum: node.maximum ?? null, defaultNull: Object.hasOwn(node, 'default') && node.default === null, format: node.format ?? null,
       members: node.members ? Object.keys(node.members) : null, tuple: Array.isArray(node.tuple) ? node.tuple.length : null,
       itemKind: node.items?.kind ?? null, inner: (node.tuple ?? []).map((t) => t?.kind ?? null),
+      innerUnits: (node.tuple ?? []).map((t) => normalizeUnit(t?.unit)), innerDescriptions: (node.tuple ?? []).map((t) => t?.description ?? null),
       tickString: Boolean(timeDisplay && node.kind === 'string'),
       twoSpellings: Array.isArray(node.oneOf) && /tick/i.test(node.description ?? '') && ['integer', 'string'].every((k) => node.oneOf.some((o) => o?.kind === k)),
     }
@@ -559,13 +587,31 @@ const lowerFirst = (s) => (s ? s[0].toLowerCase() + s.slice(1) : s)
 export const camel = (s) => /^[A-Z0-9]+$/.test(String(s)) ? String(s).toLowerCase() : lowerFirst(String(s).replace(/[-_\s]+([A-Za-z0-9])/g, (_, c) => c.toUpperCase()).replace(/[-_\s]/g, ''))
 const camelTokens = (s) => String(s).match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+/g)?.map((t) => t.toLowerCase()) ?? []
 
-const TEXT_WORDS = new Set(['run', 'runs', 'text', 'font', 'char', 'chars', 'character', 'paragraph', 'span', 'glyph', 'caption', 'label', 'title', 'heading', 'typography', 'marks'])
+const TEXT_WORDS = new Set(['run', 'runs', 'text', 'font', 'char', 'chars', 'character', 'paragraph', 'para', 'span', 'glyph', 'caption', 'label', 'title', 'heading', 'typography', 'marks'])
 const texty = (s) => camelTokens(s).some((t) => TEXT_WORDS.has(t))
 const textContext = (e) => e.where === 'mark' || texty(e.typeName ?? '') || texty(parentOf(e.path).split(/[ .]/).slice(-2).join(' ')) ||
   e.siblings.some((s) => ['bold', 'italic', 'fontFamily', 'font', 'underline', 'fontWeight', 'fontStyle', 'lineHeight'].includes(s))
 const parentOf = (p) => p.replace(/[.<|[][^.<|[]*$/, '')
 const colorContext = (e) => e.siblings.some((s) => ['rgb', 'r', 'g', 'b', 'hex', 'theme', 'mods', 'colorSpace', 'hsl', 'hsv', 'cmyk', 'spot', 'rgbFloat'].includes(s)) ||
   /colou?r/i.test(parentOf(e.path).split(/[.<|[ ]/).pop() ?? '') || /colou?r/i.test(e.typeName ?? '')
+/** The kind of value an entry or a schema node holds, for comparing two names: null when unknown. */
+const valueKind = (e) => {
+  const k = e?.kind ?? (e?.values ? 'enum' : e?.members ? 'object' : e?.tuple ? 'tuple' : e?.items ? 'list' : null)
+  if (['number', 'integer'].includes(k)) return 'number'
+  if (['string', 'enum'].includes(k)) return 'string'
+  return ['boolean', 'object', 'list', 'tuple', 'map'].includes(k) ? k : null
+}
+/** Whether two schema nodes hold the same kind of value (the same type, or the same kind and, where both declare one, unit category); unknown matches. */
+const sameValueKind = (a, b) => {
+  if (!a || !b) return true
+  if (a.type || b.type) return a.type === b.type
+  const ka = valueKind(a); const kb = valueKind(b)
+  if (!ka || !kb) return true
+  const ua = unitCategory(normalizeUnit(a.unit)); const ub = unitCategory(normalizeUnit(b.unit))
+  return ka === kb && (!ua || !ub || ua === ub)
+}
+// The description of a `target`, `object`, `handle` or `item` parameter that is not an object's id.
+const NOT_AN_ID = /\bnot an (?:object|id)\b|\bpoint\b|\[x, y|\bA1\b|\b[A-Z]{1,3}\d+:[A-Z]{1,3}\d+\b|\bcell range\b/
 const numeric = (e) => ['number', 'integer'].includes(e.kind)
 const timeLike = (e) => e.kind === 'time' || (e.unit && unitCategory(e.unit) === 'time') || e.hints.some((h) => unitCategory(h) === 'time')
 const lineLike = (e) => /^(?:office\.)?Line$|Stroke|Pen$|Outline|Border/.test(e.ref ?? '') || (e.members ?? []).some((m) => ['width', 'color', 'dash', 'cap', 'join', 'fill', 'compound'].includes(m))
@@ -639,6 +685,10 @@ export function aliasVerdict(e, concepts) {
     case 'out': case 'to': return timeLike(e) ? v('end', 'violation', `${n} as a time`) : null
     case 'object': case 'target': case 'handle': case 'item': {
       if (e.side !== 'param' || e.where !== 'param') return null
+      // Section 4.4 bans these only as the name of an id: a parameter whose description says it is a
+      // point, a cell range (A1) or not an object is another thing (a look-at point, a fill range, a
+      // link's HTML target), unless it also takes an id.
+      if (NOT_AN_ID.test(e.description ?? '') && !/\bids?\b/.test(e.description ?? '')) return null
       const idish = ['string', 'integer', 'number'].includes(e.kind) || (e.kind === 'list' && ['string', 'integer', 'number'].includes(e.itemKind))
       if (idish) return v('id', 'violation', `${n} as the name of an id parameter`)
       if (['json', 'union', null].includes(e.kind)) return v('id', 'review', `${n}: an id or a structured target?`)
@@ -680,6 +730,10 @@ export function enumVerdicts(values, concepts, origin) {
     }
     if (!KEY.test(value)) {
       if (value === '') continue
+      // A template's placeholder (`{index}` of a file-name pattern such as "row-{index}") is a token of
+      // the template, not a word of an enum; its word is still lower camelCase.
+      const placeholder = /^\{([^{}]+)\}$/.exec(value)
+      if (placeholder) { if (!KEY.test(placeholder[1])) push(`{${camel(placeholder[1])}}`, 'violation', 'case', 'a template placeholder'); continue }
       if (/^-?\d+(?:\.\d+)?$/.test(value)) { push(null, 'review', 'number', 'a number stored as a word'); continue }
       if (/^(?:NaN|-?inf(?:inity)?)$/i.test(value)) { push(null, 'review', 'literal'); continue }
       if (/^[A-Z0-9]+$/.test(value)) { push(null, 'review', 'literal', 'all capitals: an acronym or a format code?'); continue }
@@ -701,6 +755,7 @@ export function enumVerdicts(values, concepts, origin) {
 }
 
 const TIME_NAME = /dur|time|delay|start|end|fade|interval|period|timeout|hold|wait|^(?:at|in|out|from|to|length|seconds|ms)$|Ms$|Seconds$/i
+const TIMELINE_NAME = /^(?:duration|start|end|delay|time|at)$/
 const RATE_NAME = /rate|fps|speed|perSecond|frequency|hz/i
 const RASTER = /pixel|raster|bitmap|render|resolution|thumbnail|preview|export|image|dpi|ppi|canvas|viewport|screen/i
 const quantityKind = (e) => numeric(e) || ['list', 'tuple', 'time', null, 'json', 'union'].includes(e.kind)
@@ -721,6 +776,8 @@ export function unitVerdicts(e, kitUnits) {
       if (target === null || target === undefined) { out.push({ current: u, target: null, severity: 'review', check: 'length', note: `${from}; the kit has no ${font ? 'font-size' : 'length'} unit in section 3.1` }); continue }
       if (target === 'drawing') { if (u !== 'drawing') out.push({ current: u, target: 'drawing', severity: 'review', check: 'length', note: `${from}; cad uses the drawing's units` }); continue }
       if (u === target) continue
+      // A kit whose section 3.1 row names the unit of its text measures (photo: pt, like the font size).
+      if (u === kitUnits.textMeasure && textContext(e)) continue
       if (u === kitUnits.fontSize && textContext(e)) { out.push({ current: u, target, severity: 'review', check: 'length', note: `${from}; a text measure (leading, indent, spacing): section 3.1 names only the font size` }); continue }
       if (u === 'px' && RASTER.test(`${e.typeName} ${e.path}`)) { out.push({ current: u, target, severity: 'review', check: 'length', note: `${from}; the pixel size of a picture or render?` }); continue }
       out.push({ current: u, target, severity, check: font ? 'fontSize' : 'length', note: from })
@@ -731,6 +788,11 @@ export function unitVerdicts(e, kitUnits) {
     } else if (cat === 'time') {
       if (!e.unitDeclared && !(e.kind === 'time' || TIME_NAME.test(e.owner ?? '')) ) continue
       if (RATE_NAME.test(e.owner ?? '')) continue
+      // A wall-clock time (vocabulary.md 7.1-80: an auto-save interval, how long work took) is integer ms
+      // in every kit. In film and motion the stored document and the times of the concept table
+      // (duration, start, end, delay, time) are on the timeline, in ticks; a command's parameter or
+      // read declared ms is a wall-clock time.
+      if (u === kitUnits.wallClock && e.unitDeclared && e.side !== 'storage' && e.side !== 'shared' && !TIMELINE_NAME.test(e.name ?? e.owner ?? '')) continue
       if (u !== kitUnits.time) out.push({ current: u, target: kitUnits.time, severity, check: 'time', note: u === 's' && kitUnits.time === 'tick' && e.side !== 'storage' ? `${from}; a film or motion command declares ticks (unit tick) and Kition shows each time to an agent as one JSON number of seconds; a {seconds} form is refused at that boundary` : from })
     }
   }
@@ -788,8 +850,7 @@ export function analyze(model, concepts) {
       }
       if (storageSide && e.tuple != null) {
         const owner = e.owner ?? ''
-        const point = POINT_OWNERS.test(owner) && [2, 3].includes(e.tuple) && e.inner.every((k) => k === 'number' || k === 'integer')
-        if (!point && !COMPONENT_OWNERS.has(owner)) {
+        if (!pointTuple(e) && !COMPONENT_OWNERS.has(owner)) {
           add({ ...e, rule: 'S5', check: 'tuple', current: `[${e.inner.map((k) => k ?? '?').join(', ')}]`, target: 'an object with named members', severity: 'violation', note: 'a tuple whose order is a convention: only a point and a colour\'s components are tuples' })
         }
       }
@@ -845,7 +906,9 @@ export function analyze(model, concepts) {
       for (const [shared, info] of model.sharedShapes) {
         const sameName = shared.split('.').pop() === def
         if (keys && keys.length >= 2 && info.keys.length >= 2) {
-          const inter = keys.filter((k) => info.keys.includes(k)).length
+          // A member counts when the shared type has it with the same kind of value: four strokes or
+          // four flags by side are not office.Crop's four ratios.
+          const inter = keys.filter((k) => info.keys.includes(k) && sameValueKind(node.members[k], info.members[k])).length
           const jaccard = inter / new Set([...keys, ...info.keys]).size
           if (jaccard === 1) { add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'violation', note: 'same members as the shared type' }); continue }
           if (jaccard >= 0.6 && inter >= 3) { add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'review', note: `members overlap ${Math.round(jaccard * 100)}%` }); continue }
@@ -875,6 +938,10 @@ export function analyze(model, concepts) {
       for (const e of list) {
         const u = e.unitDeclared ? e.unit : null
         if (!u || unitCategory(u) === 'length') continue
+        // Times differ by kit on purpose too (section 3.2): ms, tick in film and motion, and ms for a
+        // wall-clock time (7.1-80). The kit's own check (S3, C1 time) reports a time in another unit.
+        const own = unitsFor(e)
+        if (unitCategory(u) === 'time' && (u === own?.time || u === own?.wallClock)) continue
         const key = u
         if (!perUnit.has(key)) perUnit.set(key, new Set())
         perUnit.get(key).add(e.kit)
@@ -963,8 +1030,15 @@ export function analyze(model, concepts) {
   // S7 across the storage: a concept's other names while its kept name is stored somewhere.
   const stored = model.parts.filter((p) => p.side === 'storage' || p.side === 'shared').flatMap((p) => p.entries).filter((e) => e.name && !['variant', 'item'].includes(e.where))
   const seen = new Set(stored.map((e) => e.name))
+  // A value of a named type has the kind of that type's definition (the kit's, or a shared type).
+  const definitions = new Map(model.parts.filter((p) => p.side === 'storage').map((p) => [p.kit, p.schema?.definitions ?? {}]))
+  const storedKind = (e) => valueKind(e) ?? (e.ref ? valueKind(definitions.get(e.kit)?.[e.ref] ?? model.shared?.types?.[e.ref]) : null)
   for (const [kept, ...others] of ONE_CONCEPT) {
+    // A name that holds another kind of value than the kept name is another concept (cad's boolean
+    // `alt`, alternate units, is not `altText`; a `span` object of rowSpan and columnSpan is not `columnSpan`).
+    const keptKinds = new Set([ONE_CONCEPT_KIND[kept], ...stored.filter((x) => x.name === kept).map(storedKind)].filter(Boolean))
     for (const e of stored.filter((x) => others.includes(x.name))) {
+      if (keptKinds.size && storedKind(e) && !keptKinds.has(storedKind(e))) continue
       add({ ...e, rule: 'S7', check: 'twoNames', current: e.name, target: kept, severity: seen.has(kept) ? 'violation' : 'review', note: seen.has(kept) ? `the same concept is stored as \`${kept}\` elsewhere` : 'a name the office storage inventory unifies' })
     }
   }
@@ -1030,7 +1104,8 @@ export function buildModel({ root, kits = KITS, catalogues = [], idMap = null, c
   // A shared type's members: its own and, for a type told apart by its variants (`kdm.Color`), every
   // variant's.
   const membersOf = (t) => [...new Set([...Object.keys(t.members ?? {}), ...Object.values(t.variants ?? {}).flatMap((v) => Object.keys(v?.members ?? {}))])]
-  const sharedShapes = new Map(Object.entries(shared.types).map(([name, t]) => [name, { keys: membersOf(t) }]).filter(([, info]) => info.keys.length))
+  const memberNodes = (t) => Object.assign({}, ...Object.values(t.variants ?? {}).map((v) => v?.members ?? {}), t.members ?? {})
+  const sharedShapes = new Map(Object.entries(shared.types).map(([name, t]) => [name, { keys: membersOf(t), members: memberNodes(t) }]).filter(([, info]) => info.keys.length))
   const loaded = []
   for (const kit of kits) {
     const k = loadKit(root, kit, { catalogues, idMap, catalogueDate, sdk })

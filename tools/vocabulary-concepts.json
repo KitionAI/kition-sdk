@@ -61,19 +61,22 @@
       "format": ".psd",
       "length": "px",
       "fontSize": "pt",
-      "time": "ms"
+      "time": "ms",
+      "textMeasure": "pt"
     },
     "film": {
       "format": "own format",
       "length": "px",
       "fontSize": "px",
-      "time": "tick"
+      "time": "tick",
+      "wallClock": "ms"
     },
     "motion": {
       "format": "own format",
       "length": "px",
       "fontSize": "px",
-      "time": "tick"
+      "time": "tick",
+      "wallClock": "ms"
     },
     "scene": {
       "format": "glTF",
@@ -142,6 +145,8 @@
       "filmMotionType": "kdm.Tick",
       "maxTicks": 9007199254740992,
       "agentFilmMotion": "s",
+      "wallClock": "ms",
+      "wallClockNote": "a wall-clock time (an auto-save interval, how long work took, a render budget) is integer milliseconds in every kit, film and motion too (vocabulary.md 7.1-80); a film or motion kit declares it unit ms, a time on its timeline unit tick",
       "agentNote": "film and motion: an agent writes and reads a time or a duration as a JSON number of seconds on the composition's or sequence's time, in commands, reads, receipts, diagnostics, queries and previews; storage stays kdm.Tick and the SDK converts at the agent boundary (exact decimal, nearest tick in, shortest decimal that reads back the same tick out); ticks, {seconds}, {frames}, frame, timecode and at.time are not an agent's"
     },
     "color": {
