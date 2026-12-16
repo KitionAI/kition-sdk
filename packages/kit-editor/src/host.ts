@@ -14,11 +14,13 @@ import {
   HOST_SERVICE_CAPABILITY_PREFIX,
   KitRpcError,
   parseCommentAnchor,
+  parseDescribedFile,
   parseDocumentPermissions,
   parseKitView,
   parseWatermark,
   type InitializeParams,
   type KitCommentAnchor,
+  type KitDescribedFile,
   type KitDocumentPermissions,
   type KitHostService,
   type KitHostServices,
@@ -139,6 +141,13 @@ export type HostConnection = {
    * Send it only from a person's gesture; none when the person cancels.
    */
   pickLinks: (params: KitLinksPickParams) => Promise<KitPickedLink[]>
+  /**
+   * Whether the file at a workspace path exists and which of the host's kits opens it
+   * (`host/describe`, capability `describe-file`, section 7i), checked; `null` when the host does
+   * not list `describe-file`, so the kit shows the file without a kit (a generic icon). The path is
+   * read's scope: workspace-relative, as `files.read` takes it.
+   */
+  describeFile: (path: string) => Promise<KitDescribedFile | null>
   /**
    * Writes a new file next to the document (an export, a rendered movie): the host keeps
    * existing files and may change the name to an unused one; answers the path it wrote.
@@ -356,6 +365,12 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             },
             pick: async (purpose, accept) => (await peer.request('host/pick', { purpose, accept })).path,
             pickLinks: async (params) => (await peer.request('links/pick', params)).links,
+            describeFile: async (path) => {
+              if (!init.capabilities.includes('describe-file')) return null
+              const answer = parseDescribedFile(await peer.request('host/describe', { path }))
+              if (!answer) throw new KitRpcError(-32603, `the host answered no description of ${path}`)
+              return answer
+            },
             hasService: (service) => init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`),
             service: async (service, params) => {
               if (!init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`)) throw new KitRpcError(-32000, `the host does not serve ${service}`, { reason: 'not-allowed' })

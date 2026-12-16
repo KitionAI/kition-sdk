@@ -1,0 +1,20 @@
+format: 1
+id: sdk.ui.describe-file/checked
+feature: sdk.ui.describe-file
+intent: A kit learns whether a workspace file exists and which kit opens it only through host/describe, offered as describe-file only when the host has a describe handler and refused without it; the host library checks the path it is asked and the answer it passes on (a kit without a one-line name and title is left out), the kit side asks nothing when the host does not list describe-file, and the development host answers from its workspace and its table of kits by extension.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: packages/kit-host/src/index.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/index.test.ts, packages/kit-editor/src/host.test.ts, packages/kit-dev-host/src/index.test.ts, -t, descri]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-16"
+timeout_s: 60

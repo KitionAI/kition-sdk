@@ -186,7 +186,7 @@ export type InitializeParams = {
   locale: string
   /** The host's own shortcuts, as `Cmd+N`; the kit forwards them (`host/shortcut`). */
   shortcuts: string[]
-  /** Optional host methods this host serves: `agent`, `pick-file`, `replica`, `checkpoints`, `view-state`, `customize`, `lease`, `presence`, `files`, `files-pick`, `files-open`, `print`, `generate`, `action:<id>`, `open-file`, `open-url`, `links-pick`, `fetch-image`. */
+  /** Optional host methods this host serves: `agent`, `pick-file`, `replica`, `checkpoints`, `view-state`, `customize`, `lease`, `presence`, `files`, `files-pick`, `files-open`, `print`, `generate`, `action:<id>`, `open-file`, `open-url`, `describe-file`, `links-pick`, `fetch-image`. */
   capabilities: string[]
   /**
    * The capability sets this host serves (Kition platform `docs/platform/index.md` section 3), such as
@@ -1077,6 +1077,27 @@ export function linkPathFrom(documentPath: string, to: string) {
   return [...from.slice(shared).map(() => '..'), ...target.slice(shared)].join('/')
 }
 
+/**
+ * Describing a workspace file (capability `describe-file`, section 7i): whether the file at a
+ * workspace path exists and which of the host's kits opens it, so a kit can show a file it links
+ * (a card for `![[Title.kmotion]]`) without reading it. `kit.name` is the kit's short name
+ * (`motion`), `kit.title` its title in the host (`Motion`); no `kit` when none opens the file.
+ */
+export type KitDescribedFile = { exists: boolean; kit?: { name: string; title: string } }
+
+/** The longest `kit.name` and `kit.title` of a `host/describe` answer. */
+export const DESCRIBE_TEXT_LIMIT = 100
+
+/** A `host/describe` answer checked: `exists` a boolean, `kit` kept only with a non-empty one-line `name` and `title` (cut to 100 characters); `null` otherwise. */
+export function parseDescribedFile(value: unknown): KitDescribedFile | null {
+  if (!isRecord(value) || typeof value.exists !== 'boolean') return null
+  const kit = value.kit
+  const text = (item: unknown) => (typeof item === 'string' && item.trim() && isLineText(item) ? item.trim().slice(0, DESCRIBE_TEXT_LIMIT) : null)
+  const name = isRecord(kit) ? text(kit.name) : null
+  const title = isRecord(kit) ? text(kit.title) : null
+  return { exists: value.exists, ...(name && title ? { kit: { name, title } } : {}) }
+}
+
 /** The reason a `host/open` or `host/openUrl` was refused, from the error the host answered; `null` for any other failure. */
 export function openErrorReason(error: unknown): KitOpenErrorReason | null {
   if (!(error instanceof KitRpcError) || error.code !== -32000 || typeof error.data !== 'object' || error.data === null) return null
@@ -1294,6 +1315,8 @@ export type KitToHost = {
   'host/action': [KitActionParams, KitActionResult]
   /** Opens a workspace file in the host (capability `open-file`, section 7i); only from a person's gesture. */
   'host/open': [KitOpenParams, KitOpenResult]
+  /** Whether the file at a workspace path exists and which kit opens it (capability `describe-file`, section 7i). */
+  'host/describe': [{ path: string }, KitDescribedFile]
   /** Opens a web address in the system's browser or mail client (capability `open-url`, section 7i); only from a person's gesture. */
   'host/openUrl': [{ url: string }, KitOpenResult]
   /** Asks the person for existing workspace files to link, never copied (capability `links-pick`, section 7i); only from a person's gesture. Empty when the person cancels. */

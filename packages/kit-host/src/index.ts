@@ -18,6 +18,7 @@ import {
   parseLinksChanged,
   parseLinksPickParams,
   parseOpenParams,
+  parseDescribedFile,
   parsePresence,
   parseSchemaReport,
   type AxisMove,
@@ -92,7 +93,8 @@ export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
 export type { KitClipboardContent, KitClipboardFile, KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
 export type { KitLink, KitLinkKind, KitLinkRef, KitLinksPickParams, KitOpenErrorReason, KitOpenParams, KitOpenResult, KitPickedLink } from '@kition/kit-ui-protocol'
-export { isOpenableUrl, linkPathFrom, openErrorReason, parseLinkRef, parseLinksPickParams, parseOpenParams, OPEN_ERROR_REASONS, OPEN_URL_SCHEMES } from '@kition/kit-ui-protocol'
+export type { KitDescribedFile } from '@kition/kit-ui-protocol'
+export { isOpenableUrl, linkPathFrom, openErrorReason, parseDescribedFile, parseLinkRef, parseLinksPickParams, parseOpenParams, OPEN_ERROR_REASONS, OPEN_URL_SCHEMES } from '@kition/kit-ui-protocol'
 export type { KitFetchImageErrorReason, KitFetchImageResult, KitFetchImageType } from '@kition/kit-ui-protocol'
 export { FETCH_IMAGE_ERROR_REASONS, FETCH_IMAGE_TYPES, fetchImageErrorReason, isFetchableUrl } from '@kition/kit-ui-protocol'
 export type { KitCheckpoint, KitCheckpointErrorReason, KitCheckpointRequest, KitViewState, KitViewStateErrorReason } from '@kition/kit-ui-protocol'
@@ -230,6 +232,14 @@ export type KitHostHandlers = {
    * `reason` one of `OPEN_ERROR_REASONS`.
    */
   open?: (params: Params<'host/open'>) => Result<'host/open'>
+  /**
+   * `host/describe`: whether the file at a workspace path exists and which of the host's kits
+   * opens it (capability `describe-file`, section 7i), under the same scope as `host/read`: a path
+   * outside it is refused as `not-allowed`. `kit.name` is the kit's short name (`motion`),
+   * `kit.title` its title (`Motion`); no `kit` when none opens the file. The answer is checked
+   * (`parseDescribedFile`) before the kit gets it.
+   */
+  describe?: (params: Params<'host/describe'>) => Result<'host/describe'>
   /**
    * `host/openUrl`: open a web address in the system's browser or mail client after the person
    * confirmed it (capability `open-url`; OP6 to OP9). Only `https:`, `http:`, and `mailto:` reach
@@ -486,6 +496,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   if (handlers.generate) capabilities.push('generate')
   if (handlers.open) capabilities.push('open-file')
   if (handlers.openUrl) capabilities.push('open-url')
+  if (handlers.describe) capabilities.push('describe-file')
   const readOnly = options.document.readOnly === true
   if (readOnly) capabilities.push('history-authors')
   if (handlers.pickLinks && !readOnly) capabilities.push('links-pick')
@@ -643,6 +654,13 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       if (!isOpenableUrl(params?.url)) throw new KitRpcError(-32000, `a host opens only https:, http:, and mailto: addresses`, { reason: 'not-allowed' })
       const answer = await handlers.openUrl({ url: params.url })
       return { opened: answer?.opened !== false }
+    })
+    peer.handle('host/describe', async (params) => {
+      if (!handlers.describe) unsupported('host/describe')
+      if (typeof params?.path !== 'string' || !params.path) throw new KitRpcError(-32602, 'host/describe needs a path')
+      const answer = parseDescribedFile(await handlers.describe({ path: params.path }))
+      if (!answer) throw new KitRpcError(-32603, `the host could not describe ${params.path}`)
+      return answer
     })
     peer.handle('host/fetchImage', async (params) => {
       if (!handlers.fetchImage) unsupported('host/fetchImage')

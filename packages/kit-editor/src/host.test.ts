@@ -244,6 +244,31 @@ describe('connectHost', () => {
     await vi.waitFor(() => expect(activated).toEqual([{ id: 't1' }]))
   })
 
+  it('describes files through the host only when it lists describe-file, checked (section 7i)', async () => {
+    const plain = connectForTest({ id: 'kit.note', version: '2' }, [])
+    const without = await plain.connectionPromise
+    let asked = false
+    plain.hostPeer.handle('host/describe', () => {
+      asked = true
+      return { exists: true }
+    })
+    expect(await without.describeFile('notes/Title.kmotion')).toBeNull()
+    expect(asked).toBe(false)
+
+    const { hostPeer, connectionPromise } = connectForTest({ id: 'kit.note', version: '2' }, ['describe-file'])
+    const connection = await connectionPromise
+    const paths: string[] = []
+    hostPeer.handle('host/describe', ({ path }) => {
+      paths.push(path)
+      if (path.endsWith('.bin')) return { exists: 'yes' } as never
+      return path.endsWith('Gone.kmotion') ? { exists: false } : { exists: true, kit: { name: 'motion', title: 'Motion' } }
+    })
+    expect(await connection.describeFile('notes/Title.kmotion')).toEqual({ exists: true, kit: { name: 'motion', title: 'Motion' } })
+    expect(await connection.describeFile('notes/Gone.kmotion')).toEqual({ exists: false })
+    await expect(connection.describeFile('notes/data.bin')).rejects.toMatchObject({ code: -32603 })
+    expect(paths).toEqual(['notes/Title.kmotion', 'notes/Gone.kmotion', 'notes/data.bin'])
+  })
+
   it('marks host comment threads only when both the host and the kit list comment-anchors (D4)', async () => {
     const cases: Array<[string[] | undefined, string[], boolean]> = [
       [['ai', 'comment-anchors'], ['comment-anchors'], true],

@@ -160,6 +160,26 @@ describe('startDevHost', () => {
     expect(window.devHost.opens.map((request) => request.method)).toEqual(['host/open', 'host/open', 'host/open', 'host/openUrl'])
   })
 
+  it('serves no describing by default; with ?describe=1 it answers existence from its workspace and the kit from describeKits', async () => {
+    page()
+    startDevHost()
+    await window.devHost.open('a.test', new ArrayBuffer(1))
+    expect(mounted.calls[0]!.options.handlers.describe).toBeUndefined()
+
+    page('?describe=1')
+    startDevHost({ describe: { '.KMOTION': { name: 'motion', title: 'Motion' } } })
+    window.devHost.files.set('notes/Title.kmotion', { bytes: new ArrayBuffer(1), version: 1 })
+    window.devHost.files.set('notes/data.bin', { bytes: new ArrayBuffer(1), version: 1 })
+    await window.devHost.open('notes/Today.md', new ArrayBuffer(1))
+    const { describe } = mounted.calls[1]!.options.handlers
+    expect(await describe!({ path: 'notes/Title.kmotion' })).toEqual({ exists: true, kit: { name: 'motion', title: 'Motion' } })
+    expect(await describe!({ path: 'notes/Gone.kmotion' })).toEqual({ exists: false, kit: { name: 'motion', title: 'Motion' } })
+    expect(await describe!({ path: 'notes/data.bin' })).toEqual({ exists: true })
+    window.devHost.describeKits.bin = { name: 'hex', title: 'Hex' }
+    expect(await describe!({ path: 'notes/data.bin' })).toEqual({ exists: true, kit: { name: 'hex', title: 'Hex' } })
+    expect(window.devHost.describes).toEqual(['notes/Title.kmotion', 'notes/Gone.kmotion', 'notes/data.bin', 'notes/data.bin'])
+  })
+
   it('serves links/pick from its workspace: the pickable files the request accepts, or the scripted answers, never the document', async () => {
     page()
     startDevHost({ pickable: /^libraries\/[^/]+\.kdesign$/ })

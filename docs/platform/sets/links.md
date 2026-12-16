@@ -389,6 +389,7 @@ rewritten by text operations. This set adds nothing to the Kit Data Model.
 | `preview-files` | draw the card as a titled placeholder (the target's name, and its kit's icon when `links/resolve` named the kit, else a generic file icon) | Placeholders for cards and embeds of other kits' files |
 | `open-file` | not offer to open; links show as text | No navigation from cards and links |
 | `open-url` | not offer to open web addresses; show the address so the person can copy it | Web links cannot be followed from the kit |
+| `describe-file` | show a linked file with a generic file icon and its extension | Cards without the kit's icon and title |
 | `KitLinks 1.0` (resolve, index, retarget) | resolve path links itself through lent reads (`host::exists`, `host::size`) where H3 allows, and report name links as unresolved | No backlinks and no name resolution; links break on rename and the kit's own check reports them |
 | Headless `links.preview` | draw placeholders in headless renders and exports | Exports and agent previews show placeholders |
 
@@ -467,6 +468,7 @@ The Kit UI protocol and the embed carry a refusal as `-32000` with
 | `preview-files` | Host, Kit UI `capabilities` | Serves `host/preview` |
 | `open-file` | Host, Kit UI `capabilities` | Serves `host/open` |
 | `open-url` | Host, Kit UI `capabilities` | Serves `host/openUrl` |
+| `describe-file` | Host, Kit UI `capabilities` | Serves `host/describe`: whether a workspace file exists and which kit opens it |
 | `links` | Kit, `ui/initialize` answer and manifest (K18) | Reports links and answers `links/retarget` |
 | `render` | Kit, `ui/initialize` answer | Answers `view/render` in a preview frame (PV1) |
 | `links`, `links.preview` | Host, Kit Process Protocol `hostServices` | Serves `links.resolve` (and `links.backlinks` when it has an index), and `links.preview` |

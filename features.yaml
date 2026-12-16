@@ -1689,6 +1689,19 @@ features:
     cases:
       - sdk.ui.fetch-image/checked
     since: "2026-11-16"
+  - id: sdk.ui.describe-file
+    title: Kits ask the host whether a workspace file exists and which kit opens it (host/describe, capability describe-file), to show a linked file as a card with its kit's icon and title without reading it (Kit UI protocol section 7i)
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-dev-host/src/index.ts
+    cases:
+      - sdk.ui.describe-file/checked
+    since: "2026-12-16"
   - id: sdk.ui.checkpoints
     title: Kits list, name and read the host's checkpoints of a document, recorded with the replica write of a save at the version that write carries (taken with the saved bytes, UI-R6), and change only their own (Kit UI protocol section 7m)
     dimension: [function, data-safety]

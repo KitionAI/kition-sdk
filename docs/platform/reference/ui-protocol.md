@@ -1154,14 +1154,14 @@ handles for files the person dropped on its frame, granted under
 [`KitFiles 1.2`](../sets/files.md) (`KitPointer 1.0` section 9); `x` and `y`
 are in the frame's CSS pixels.
 
-## 7i. Links, previews, and opening (capabilities `links`, `preview-files`, `open-file`, `open-url`, `render`, `links-pick`)
+## 7i. Links, previews, and opening (capabilities `links`, `preview-files`, `open-file`, `open-url`, `describe-file`, `render`, `links-pick`)
 
 A kit reads the files its document
-links, asks the host for pictures of other kits' files, opens files and web
-addresses in the host, and asks the person for a file to link; a host keeps
-links working when files move
+links, asks the host for pictures of other kits' files and which kit opens a
+file, opens files and web addresses in the host, and asks the person for a
+file to link; a host keeps links working when files move
 ([`KitLinks 1.0`](../sets/links.md)). A host lists `links`,
-`preview-files`, `open-file`, `open-url`, and `links-pick` in `ui/initialize`'s
+`preview-files`, `open-file`, `open-url`, `describe-file`, and `links-pick` in `ui/initialize`'s
 `capabilities` for what it serves, and `"KitLinks 1.0"` in
 `capabilitySets` when it serves `links`. A kit that reports and retargets
 links lists `links` in its answer and its manifest (K18); a kit that draws
@@ -1181,6 +1181,7 @@ previews of its documents for a host lists `render`. `linkRef` is
 | `host/preview` | kit to host, `preview-files` | `{ link: linkRef, view?, width, height, scale?, background? }` | `{ image, mime, width, height, version, kit, name, area? }` |
 | `host/open` | kit to host, `open-file` | `{ link: linkRef, view?, placement?, create? }` | `{ opened }` |
 | `host/openUrl` | kit to host, `open-url` | `{ url }` | `{ opened }` |
+| `host/describe` | kit to host, `describe-file` | `{ path }` | `{ exists, kit?: { name, title } }` |
 | `document/reveal` | host to kit (notification) | `{ view }` | |
 | `view/render` | host to kit, kit lists `render` | `{ view?, width, height, scale?, background? }` | `{ image, mime, width, height, area? }` |
 
@@ -1215,6 +1216,32 @@ previews of its documents for a host lists `render`. `linkRef` is
     or `?open=1`; `opens` keeps the requests, `openAnswer` is the answer):
     links resolve against the document's folder or by name, a missing one is
     `not-found` unless `create` asks for it.
+- **Describing a file** (capability `describe-file`). A kit that shows a
+  file its document links without reading it (a card for an embedded file)
+  asks the host with `host/describe` whether the file exists and which of
+  the host's kits opens it. `path` is workspace-relative, under the same
+  scope as `host/read` (section 3): a host refuses a path outside it
+  (`not-allowed`). `exists` says whether the workspace has the file; `kit`
+  is the kit that opens files of its kind, `name` its short name (`motion`,
+  the one Tessera's kit icons are named by) and `title` its title in the
+  host (`Motion`); no `kit` when none does. The answer does not depend on
+  the file being there: a missing `Title.kmotion` is still a Motion file.
+  The request reads nothing and changes nothing, so it needs no gesture and
+  works in read-only documents and previews. Without `describe-file` the kit
+  shows the file with a generic icon and its extension.
+  - `@kition/sdk/protocol` types it (`KitDescribedFile`) and checks an
+    answer (`parseDescribedFile`: `exists` a boolean; `kit` kept only with a
+    one-line `name` and `title`, each cut to 100 characters).
+    `@kition/sdk/host`'s `mountKit` lists `describe-file` for the host's
+    `describe` handler, answers params without a path with `-32602`, an
+    answer `parseDescribedFile` refuses with `-32603`, and refuses the
+    request (`-32601`) without the handler. `@kition/sdk/editor`'s
+    `connectHost()` offers `describeFile(path)`, which answers `null`
+    without asking when the host does not list `describe-file`.
+    `@kition/sdk/dev-host` serves it with `describe: true` or
+    `?describe=1`: `exists` from its workspace, `kit` from `describeKits`
+    by extension (`describe` given as an object is its first value);
+    `describes` keeps the paths asked about.
 - `links/retarget` runs the kit's `link.retarget` command (LK2) as one
   transaction with the given `origin` (`kind: "system"` for a host's
   rename); in a read-only document it is refused (`read-only`, LK11). The

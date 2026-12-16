@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, fetchImageErrorReason, hostRequestErrorReason, isFetchableUrl, isHandshake, isOpenableUrl, openErrorReason, parseOpenParams, isHello, matchesShortcut, type HostPeer, type KitGeneratePurpose, type KitSidePeer } from '@kition/kit-ui-protocol'
+import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, fetchImageErrorReason, hostRequestErrorReason, isFetchableUrl, isHandshake, isOpenableUrl, openErrorReason, parseDescribedFile, parseOpenParams, isHello, matchesShortcut, type HostPeer, type KitGeneratePurpose, type KitSidePeer } from '@kition/kit-ui-protocol'
 import { LEASE_HELD_REASON, mountKit, type KitHostHandlers } from './index'
 
 /** A message from the kit frame's window to this one, as a kit page posts it to its parent. */
@@ -753,6 +753,58 @@ describe('mountKit', () => {
     expect(parseOpenParams({ link: { path: 'a.md' }, create: { kit: 3 } })).toEqual({ link: { path: 'a.md' }, placement: 'tab', create: {} })
     for (const url of ['https://example.com', 'http://a.b/c?d', 'mailto:a@example.com']) expect(isOpenableUrl(url), url).toBe(true)
     for (const url of ['javascript:void 0', 'ftp://a', '//example.com', 'example.com', 42]) expect(isOpenableUrl(url), String(url)).toBe(false)
+  })
+
+  it('describes workspace files for the kit, checked, and refuses without a handler (describe-file)', async () => {
+    const mount = async (describe: KitHostHandlers['describe']) => {
+      let offered: string[] = []
+      let kit: KitSidePeer | null = null
+      const frame = fakeFrame((port) => {
+        kit = new KitPeer(port, 'k')
+        kit.handle('ui/initialize', (init) => {
+          offered = init.capabilities
+          return { kit: { id: 'kit.note', version: '0.1.0' }, capabilities: [] }
+        })
+      })
+      const connection = await mountKit(frame, { origin: '*', host: { name: 't', version: '1' }, document: { path: 'notes/a.md', name: 'a.md', readOnly: true }, theme, locale: 'en-US', shortcuts: [], handlers: handlers({ describe }) })
+      return { offered, kit: kit! as KitSidePeer, connection }
+    }
+    const asked: string[] = []
+    const { offered, kit, connection } = await mount(({ path }) => {
+      asked.push(path)
+      if (path === 'notes/Title.kmotion') return { exists: true, kit: { name: 'motion', title: 'Motion' } }
+      if (path === 'notes/Gone.kmotion') return { exists: false, kit: { name: 'motion', title: 'Motion' } }
+      if (path === 'notes/odd.kmotion') return { exists: true, kit: { name: 'motion', title: '' }, extra: 1 } as never
+      if (path === 'notes/broken.bin') return { exists: 'yes' } as never
+      if (path === '.kition/secret') throw new KitRpcError(-32000, 'not readable', { reason: 'not-allowed' })
+      return { exists: true }
+    })
+    expect(offered).toContain('describe-file')
+    const describe = (params: unknown) => kit.request('host/describe', params as never).catch((error: unknown) => error)
+    expect(await describe({ path: 'notes/Title.kmotion' })).toEqual({ exists: true, kit: { name: 'motion', title: 'Motion' } })
+    expect(await describe({ path: 'notes/Gone.kmotion' })).toEqual({ exists: false, kit: { name: 'motion', title: 'Motion' } })
+    expect(await describe({ path: 'notes/data.bin' })).toEqual({ exists: true })
+    expect(await describe({ path: 'notes/odd.kmotion' }), 'a kit without a title is left out').toEqual({ exists: true })
+    expect(await describe({ path: 'notes/broken.bin' })).toMatchObject({ code: -32603 })
+    expect(await describe({ path: '.kition/secret' })).toMatchObject({ code: -32000, data: { reason: 'not-allowed' } })
+    expect(await describe({ path: '' })).toMatchObject({ code: -32602 })
+    expect(await describe({})).toMatchObject({ code: -32602 })
+    expect(asked).toEqual(['notes/Title.kmotion', 'notes/Gone.kmotion', 'notes/data.bin', 'notes/odd.kmotion', 'notes/broken.bin', '.kition/secret'])
+    connection.close()
+
+    const without = await mount(undefined)
+    expect(without.offered).not.toContain('describe-file')
+    expect(await without.kit.request('host/describe', { path: 'notes/Title.kmotion' }).catch((error: unknown) => error)).toMatchObject({ code: -32601 })
+    without.connection.close()
+  })
+
+  it('checks a description of a file', () => {
+    expect(parseDescribedFile({ exists: true, kit: { name: ' motion ', title: 'Motion' } })).toEqual({ exists: true, kit: { name: 'motion', title: 'Motion' } })
+    expect(parseDescribedFile({ exists: false })).toEqual({ exists: false })
+    expect(parseDescribedFile({ exists: true, kit: { name: 'motion', title: 'Mo\ntion' } })).toEqual({ exists: true })
+    expect(parseDescribedFile({ exists: true, kit: { name: 'motion', title: 'x'.repeat(300) } })).toEqual({ exists: true, kit: { name: 'motion', title: 'x'.repeat(100) } })
+    expect(parseDescribedFile({ exists: 1 })).toBeNull()
+    expect(parseDescribedFile(null)).toBeNull()
   })
 
   it('fetches pictures by web address for the kit, checked, and refuses other schemes, answers that are not pictures, and read-only documents (section 7l)', async () => {

@@ -38,6 +38,10 @@
  * (a leading `/` from the workspace root), a bare name to a file of that name; a missing one is
  * refused as `not-found` unless the request asks to create it, which adds an empty file.
  *
+ * With `describe` (or `?describe=1`) it serves describing files (capability `describe-file`,
+ * protocol section 7i): `host/describe` answers whether the workspace has the path and, from
+ * `describeKits`, the kit of its extension; `describes` keeps the paths asked about.
+ *
  * It always serves picking a file to link (`links/pick`, capability `links-pick`, protocol section
  * 7i, except for `?role=viewer` and `?role=commenter`): the next answer `scriptLinkPick` queued (workspace paths), or else the
  * workspace files `pickable` names that the request accepts, never the open document. Nothing is
@@ -151,6 +155,13 @@ export type DevHostOptions = {
   /** Serves opening (capabilities `open-file` and `open-url`, protocol section 7i), as `?open=1` does. */
   open?: boolean
   /**
+   * Serves describing workspace files (capability `describe-file`, protocol section 7i), as
+   * `?describe=1` does: `exists` from the workspace, `kit` from the file's extension in
+   * `describeKits` (none when it is not there). An object is the first `describeKits`, by
+   * extension without the dot (`{ kmotion: { name: 'motion', title: 'Motion' } }`).
+   */
+  describe?: boolean | Record<string, { name: string; title: string }>
+  /**
    * Offers Kition Desktop's host actions beyond `policy.preferences` (KitHostActions 1.0), for flow
    * tests: `true` every one, or the ids listed; `?host-actions=1` or `?host-actions=<id>,<id>` too.
    */
@@ -255,6 +266,10 @@ export type DevHost = {
   opens: DevOpen[]
   /** What an open answers (`opened`); `false` plays a person who cancelled. */
   openAnswer: boolean
+  /** The kits `host/describe` names, by extension without the dot, lowercase (with describing served); change it to describe others. */
+  describeKits: Record<string, { name: string; title: string }>
+  /** Every path the editor asked `host/describe` about (with describing served), in order. */
+  describes: string[]
   /** Every file the kit committed through `files/*` (path and size), downloaded to the computer too when `download` is on. */
   downloads: Array<{ path: string; size: number }>
   /**
@@ -400,6 +415,8 @@ export function startDevHost(options: DevHostOptions = {}) {
   const hostActions = new DevHostActions([...new Set<KitionHostActionId>(['policy.preferences', ...extraActions])], { preferences: options.policy?.preferences ?? {}, locked: options.policy?.locked ?? [] })
   const servesOpen = options.open === true || new URLSearchParams(location.search).get('open') === '1'
   const opens: DevOpen[] = []
+  const servesDescribe = Boolean(options.describe) || search.get('describe') === '1'
+  const describes: string[] = []
   const linkPickAnswers: ScriptedLinkPick[] = []
   const linkPicks: KitLinksPickParams[] = []
   let reportedLinks: KitLink[] = []
@@ -647,6 +664,7 @@ export function startDevHost(options: DevHostOptions = {}) {
           ...(servesPresence ? { presence: (presence: KitPresence) => void presences.push(presence) } : {}),
           ...(servesGenerate ? { generate: (params: KitGenerateParams) => generate(params) } : {}),
           ...(servesOpen ? { open: (params: KitOpenParams) => openLink(params), openUrl: (params: { url: string }) => openUrl(params) } : {}),
+          ...(servesDescribe ? { describe: ({ path: wanted }: { path: string }) => describeFile(wanted) } : {}),
           ...(servesReplica ? { replicaRead: kept.replicaRead, replicaWrite: kept.replicaWrite } : {}),
           ...(servesCheckpoints ? { checkpoints: kept.checkpoints } : {}),
           ...(servesViewState ? { viewState: kept.viewState } : {}),
@@ -757,6 +775,15 @@ export function startDevHost(options: DevHostOptions = {}) {
     })
   }
 
+  /** `host/describe`: whether the workspace has `path`, and the kit `describeKits` names for its extension. */
+  function describeFile(path: string) {
+    describes.push(path)
+    const name = path.split('/').pop() ?? path
+    const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+    const kit = extension ? window.devHost.describeKits[extension] : undefined
+    return { exists: files.has(path), ...(kit ? { kit: { name: kit.name, title: kit.title } } : {}) }
+  }
+
   async function openUrl(params: { url: string }) {
     opens.push({ method: 'host/openUrl', params })
     status.textContent = `the editor asked to open ${params.url}`
@@ -806,6 +833,8 @@ export function startDevHost(options: DevHostOptions = {}) {
     scriptGenerate: (...answers) => void generations.push(...answers),
     opens,
     openAnswer: true,
+    describeKits: typeof options.describe === 'object' ? Object.fromEntries(Object.entries(options.describe).map(([extension, kit]) => [extension.replace(/^\./, '').toLowerCase(), kit])) : {},
+    describes,
     scriptLinkPick: (...answers) => void linkPickAnswers.push(...answers),
     linkPicks,
     downloads,
