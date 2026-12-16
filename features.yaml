@@ -2268,6 +2268,21 @@ features:
     cases:
       - sdk.quality.vocabulary-gate/known-findings
     since: "2026-12-15"
+  - id: sdk.kpp.time-seconds
+    title: "A connection to a kit process that asks for time.seconds at kit.initialize reads and writes every film or motion time as a number of seconds (command list, command parameters before the kit's gate, results, object model reads and batches, diagnostics); a connection that does not ask, Kition's own among them, is answered as before"
+    dimension: [ai, platform]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit-server/src/seconds.rs
+      - crates/kition-kit-server/src/seconds_tests.rs
+      - crates/kition-kit-server/src/server.rs
+      - crates/kition-kit-process-protocol/src/seconds.rs
+      - crates/kition-kit-process-protocol/src/types.rs
+      - docs/platform/reference/kit-process-protocol.md
+    cases:
+      - sdk.kpp.time-seconds/opt-in
+    since: "2026-12-15"
   - id: sdk.cli.kit-store
     title: "kition installs kits from a kit index into a store under ~/.kition (each kit's npm package, its size, integrity, package.json and kit.json checked, atomic, no links, safe when two processes install at once), lists them offline, upgrades and removes them, and kition mcp installs a kit when the agent first names a file of it"
     dimension: [platform, ai, security]

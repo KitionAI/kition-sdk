@@ -49,7 +49,18 @@ pub struct InitializeParams {
     /// among them [`HOST_SERVICE_FILES`], always.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub host_services: Vec<String>,
+    /// Protocol features the client asks for on this connection (section 4), among them
+    /// [`TIME_SECONDS_FEATURE`]. A kit answers the ones it grants in `capabilities.features` and
+    /// ignores the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
+
+/// The feature a client asks for at `kit.initialize` (`features`) to read and write every time
+/// on its connection as a JSON number of seconds, while the kit declares and stores ticks
+/// (`unit: tick`, `kdm.Tick`): the kit converts at the connection ([`crate::seconds`] with the
+/// `seconds` feature). A kit that grants it lists it in that connection's `capabilities.features`.
+pub const TIME_SECONDS_FEATURE: &str = "time.seconds";
 
 /// The host serves `storage.*` to the kit (`KitFiles 1.1` FA12); every host does.
 pub const HOST_SERVICE_FILES: &str = "storage";

@@ -806,6 +806,7 @@ impl KitManager {
             locale: (role == Role::Host).then(|| "en-US".to_owned()),
             appearance: (role == Role::Host).then_some(Appearance::Light),
             host_services: if role == Role::Host { services.services() } else { Vec::new() },
+            features: Vec::new(),
         };
         let request_ids = Arc::new(std::sync::atomic::AtomicI64::new(1));
         let connect = |role: Role| {

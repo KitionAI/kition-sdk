@@ -22,6 +22,7 @@ use crate::protocol::methods::is_host_only;
 use crate::protocol::transport::{BoxReader, BoxWriter, Listener};
 use crate::protocol::{self as p, ErrorReason, Origin, PROTOCOL_VERSION, Request, RequestId, Response, Role, RpcError, base64};
 use crate::reply::{self, Incoming};
+use crate::seconds::{self, Times};
 
 #[derive(Clone, Debug)]
 pub struct LaunchConfig {
@@ -67,6 +68,8 @@ impl LaunchConfig {
 /// What a connection's writer task sends.
 enum Out {
     Message(Value),
+    /// A message already written as JSON text (its times exact, [`seconds`]).
+    Text(String),
     /// Answered once everything queued before it is written.
     Flush(oneshot::Sender<()>),
 }
@@ -133,7 +136,7 @@ impl HostCall for HostLink {
     }
 }
 
-struct Shared<B> {
+pub(crate) struct Shared<B> {
     backend: Mutex<B>,
     token: String,
     clients: Mutex<Clients>,
@@ -145,6 +148,19 @@ impl<B> Shared<B> {
     fn clients(&self) -> MutexGuard<'_, Clients> {
         self.clients.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// A server's state for `backend` with `token`, before any connection: what a test drives
+/// [`connection`] with.
+#[cfg(test)]
+pub(crate) fn shared_for_tests<B: KitBackend>(backend: B, token: &str) -> Arc<Shared<B>> {
+    Arc::new(Shared {
+        backend: Mutex::new(backend),
+        token: token.to_owned(),
+        clients: Mutex::default(),
+        host: Arc::default(),
+        shutdown: Notify::new(),
+    })
 }
 
 /// Listens on the endpoint, prints the ready line, and serves until `kit.shutdown`.
@@ -192,6 +208,9 @@ struct Connection {
     id: u64,
     role: Option<Role>,
     out: Outgoing,
+    /// Times on this connection are seconds ([`TIME_SECONDS_FEATURE`](p::TIME_SECONDS_FEATURE)):
+    /// what it has read of the kit's declarations to convert them.
+    seconds: Option<Times>,
 }
 
 /// What a handled request asks the connection to do afterwards.
@@ -204,11 +223,20 @@ struct After {
 
 /// A message the worker handles, in the order it came.
 enum Work {
-    Request { id: RequestId, method: String, params: Value },
-    Notification { method: String, params: Value },
+    /// `text` is the request as it came, for the exact numbers of a connection with seconds.
+    Request {
+        id: RequestId,
+        method: String,
+        params: Value,
+        text: String,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
 }
 
-async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: BoxReader, writer: BoxWriter) {
+pub(crate) async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: BoxReader, writer: BoxWriter) {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let (out, mut outgoing) = mpsc::unbounded_channel::<Out>();
@@ -223,6 +251,13 @@ async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: BoxReader, wr
                         break;
                     }
                 }
+                Out::Text(text) => {
+                    let mut frame = text.into_bytes();
+                    frame.push(b'\n');
+                    if write_frame_async(&mut writer, &frame).await.is_err() {
+                        break;
+                    }
+                }
                 Out::Flush(done) => {
                     let _ = done.send(());
                 }
@@ -231,7 +266,8 @@ async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: BoxReader, wr
     });
     let cancelled: Arc<Mutex<HashSet<RequestId>>> = Arc::default();
     let (queue, work) = mpsc::unbounded_channel::<Work>();
-    let mut worker = tokio::spawn(worker(Arc::clone(&shared), Connection { id, role: None, out: out.clone() }, work, Arc::clone(&cancelled)));
+    let mut worker =
+        tokio::spawn(worker(Arc::clone(&shared), Connection { id, role: None, out: out.clone(), seconds: None }, work, Arc::clone(&cancelled)));
     let mut worker_done = false;
     let mut reader = BufReader::new(reader);
     let mut line = Vec::new();
@@ -269,7 +305,7 @@ async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: BoxReader, wr
                 let _ = queue.send(Work::Notification { method, params });
             }
             Ok(Incoming::Request { id, method, params }) => {
-                let _ = queue.send(Work::Request { id, method, params });
+                let _ = queue.send(Work::Request { id, method, params, text: frame });
             }
         }
     }
@@ -326,25 +362,41 @@ async fn worker<B: KitBackend>(
     cancelled: Arc<Mutex<HashSet<RequestId>>>,
 ) {
     while let Some(item) = work.recv().await {
-        let (id, method, params) = match item {
+        let (id, method, params, text) = match item {
             Work::Notification { method, params } => {
                 let after = notification(&shared, &connection, &method, params).await;
                 broadcast(&shared, after.notifications);
                 continue;
             }
-            Work::Request { id, method, params } => (id, method, params),
+            Work::Request { id, method, params, text } => (id, method, params, text),
         };
         if cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) {
             send(&connection.out, reply::error_response(Some(&id), &RpcError::kit(ErrorReason::RequestCancelled)));
             continue;
         }
         let mut after = After::default();
-        let outcome = request(&shared, &mut connection, &method, params, &mut after).await;
-        let reply = match outcome {
-            Ok(result) => reply::result_response(&id, result),
-            Err(error) => reply::error_response(Some(&id), &error),
-        };
-        send(&connection.out, reply);
+        if connection.seconds.is_some() {
+            // Times in seconds: the request's numbers read exactly from its text, the answer's
+            // times written exactly as text (`protocol::seconds`).
+            let exact = seconds::literals(&text);
+            let reply = crate::protocol::seconds::scope(exact, async {
+                let outcome = timed_request(&shared, &mut connection, &method, params, &mut after).await;
+                let reply = match outcome {
+                    Ok(result) => reply::result_response(&id, result),
+                    Err(error) => reply::error_response(Some(&id), &error),
+                };
+                crate::protocol::seconds::to_string(&reply)
+            })
+            .await;
+            let _ = connection.out.send(Out::Text(reply));
+        } else {
+            let outcome = request(&shared, &mut connection, &method, params, &mut after).await;
+            let reply = match outcome {
+                Ok(result) => reply::result_response(&id, result),
+                Err(error) => reply::error_response(Some(&id), &error),
+            };
+            send(&connection.out, reply);
+        }
         broadcast(&shared, after.notifications);
         if after.shutdown {
             flush(&connection.out).await;
@@ -710,7 +762,7 @@ async fn initialize<B: KitBackend>(shared: &Arc<Shared<B>>, connection: &mut Con
                 }
             };
             connection.role = Some(Role::Host);
-            Ok(initialize_result(&id, &version, capabilities))
+            Ok(initialize_result(&id, &version, granted(connection, &init.features, capabilities)))
         }
         Role::Agent => {
             {
@@ -723,9 +775,108 @@ async fn initialize<B: KitBackend>(shared: &Arc<Shared<B>>, connection: &mut Con
             connection.role = Some(Role::Agent);
             let (id, version, capabilities) =
                 with_backend(shared, |b| Ok((b.kit_id().to_owned(), b.kit_version().to_owned(), capabilities_of(b)))).await?;
-            Ok(initialize_result(&id, &version, capabilities))
+            Ok(initialize_result(&id, &version, granted(connection, &init.features, capabilities)))
         }
     }
+}
+
+/// The features a client asked for at `kit.initialize` that this kit grants on its connection,
+/// added to `capabilities.features`: [`TIME_SECONDS_FEATURE`](p::TIME_SECONDS_FEATURE). A client
+/// that asks for none gets the kit's capabilities as they are.
+fn granted(connection: &mut Connection, asked: &[String], mut capabilities: Value) -> Value {
+    if asked.iter().any(|feature| feature == p::TIME_SECONDS_FEATURE) {
+        connection.seconds = Some(Times::default());
+        if let Some(object) = capabilities.as_object_mut()
+            && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
+            && !features.iter().any(|known| known == p::TIME_SECONDS_FEATURE)
+        {
+            features.push(Value::String(p::TIME_SECONDS_FEATURE.to_owned()));
+        }
+    }
+    capabilities
+}
+
+/// [`request`] on a connection whose times are seconds ([`seconds`]): the request's seconds as
+/// the ticks the kit declares before the kit sees them, the answer's ticks as seconds.
+async fn timed_request<B: KitBackend>(
+    shared: &Arc<Shared<B>>,
+    connection: &mut Connection,
+    method: &str,
+    mut params: Value,
+    after: &mut After,
+) -> Result<Value, RpcError> {
+    let document = params.get("documentId").and_then(Value::as_str).map(str::to_owned);
+    let converts = matches!(method, "command.list" | "command.execute" | "file.check") || method.starts_with("model.");
+    if !converts || connection.role.is_none() {
+        return request(shared, connection, method, params, after).await;
+    }
+    let commands = if method == "command.list" { Arc::default() } else { timed_commands(shared, connection, document.as_deref()).await };
+    let fields = if method.starts_with("model.") || method == "command.execute" || method == "file.check" {
+        timed_fields(shared, connection, document.as_deref()).await
+    } else {
+        Arc::default()
+    };
+    let command = params.get("command").and_then(Value::as_str).map(str::to_owned);
+    let converted = match method {
+        "command.execute" => match (command.as_deref(), params.get_mut("params")) {
+            (Some(command), Some(given)) => seconds::execute_in(&commands, command, given),
+            _ => Ok(()),
+        },
+        method if method.starts_with("model.") => seconds::model_in(&commands, &fields, &mut params),
+        _ => Ok(()),
+    };
+    if let Err(why) = converted {
+        return Err(RpcError::invalid_params(format!("{why}. Nothing was run.")));
+    }
+    let answer = request(shared, connection, method, params, after).await;
+    let mut answer = answer.map_err(|mut error| {
+        if let Some(data) = error.data.as_mut() {
+            seconds::answer_out(&commands, &fields, data);
+        }
+        error
+    })?;
+    match (method, command.as_deref()) {
+        ("command.list", _) => seconds::list_out(&mut answer),
+        ("command.execute", Some(command)) => seconds::execute_out(&commands, &fields, command, &mut answer),
+        _ => seconds::answer_out(&commands, &fields, &mut answer),
+    }
+    Ok(answer)
+}
+
+/// The commands holding times, as this connection's role lists them for `document`, read once.
+async fn timed_commands<B: KitBackend>(shared: &Arc<Shared<B>>, connection: &mut Connection, document: Option<&str>) -> Arc<seconds::Commands> {
+    let key = document.map(str::to_owned);
+    if let Some(known) = connection.seconds.as_ref().and_then(|times| times.commands.get(&key)) {
+        return Arc::clone(known);
+    }
+    let agent = connection.role == Some(Role::Agent);
+    let id = key.clone();
+    let listed = with_backend(shared, move |b| if agent { b.agent_commands(id.as_deref()) } else { b.commands(id.as_deref()) }).await;
+    let commands = Arc::new(listed.map(|listed| seconds::timed(&listed)).unwrap_or_default());
+    if let Some(times) = connection.seconds.as_mut() {
+        times.commands.insert(key, Arc::clone(&commands));
+    }
+    commands
+}
+
+/// The object model's fields holding times, read once from `model.describe` (none for a kit
+/// without an object model, or before a document is named).
+async fn timed_fields<B: KitBackend>(shared: &Arc<Shared<B>>, connection: &mut Connection, document: Option<&str>) -> Arc<seconds::Fields> {
+    if let Some(known) = connection.seconds.as_ref().and_then(|times| times.fields.clone()) {
+        return known;
+    }
+    let Some(document) = document.map(str::to_owned) else { return Arc::default() };
+    let described = with_backend(shared, move |b| b.model("model.describe", json!({ "documentId": document }))).await;
+    let fields = match described {
+        Ok(described) if described["types"].is_object() => Arc::new(crate::protocol::seconds::timed_fields(&described)),
+        Err(error) if error.code == RpcError::METHOD_NOT_FOUND => Arc::default(),
+        // Not read now (an unknown document): read again on the next request.
+        _ => return Arc::default(),
+    };
+    if let Some(times) = connection.seconds.as_mut() {
+        times.fields = Some(Arc::clone(&fields));
+    }
+    fields
 }
 
 /// `view.screenshot`'s document and what it asks for (section 7): `maxSize` 1024 unless given (16

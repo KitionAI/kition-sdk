@@ -67,6 +67,7 @@ fn lifecycle_shapes_match_the_schema() {
             locale: Some("zh-CN".into()),
             appearance: Some(Appearance::Light),
             host_services: vec![HOST_SERVICE_FILES.into(), HOST_SERVICE_FILES_PRINT.into()],
+            features: Vec::new(),
         },
     );
     round_trip(
@@ -79,6 +80,21 @@ fn lifecycle_shapes_match_the_schema() {
             locale: None,
             appearance: None,
             host_services: Vec::new(),
+            features: Vec::new(),
+        },
+    );
+    // An agent that connects on its own and asks for times in seconds.
+    round_trip(
+        "initializeParams",
+        &InitializeParams {
+            protocol_version: 1,
+            token: TOKEN.into(),
+            role: Role::Agent,
+            client: ClientInfo { name: "my-agent".into(), version: "1.0.0".into() },
+            locale: None,
+            appearance: None,
+            host_services: Vec::new(),
+            features: vec![TIME_SECONDS_FEATURE.into()],
         },
     );
     round_trip(

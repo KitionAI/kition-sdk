@@ -48,7 +48,9 @@ that the kit enforces agent limits itself. Everything an `agent` connection
 runs is the agent's: `command.execute` takes only origin `agent` there, and
 a `model.batch` only `origin.kind` `agent`; anything else fails `-32003
 role_forbidden`. A host acting for an agent on its own connection sends
-origin `agent` too, and gets the same limits.
+origin `agent` too, and gets the same limits. An agent that connects on its own asks for
+`time.seconds` at `kit.initialize` (section 4) to read and write a film or
+motion kit's times in seconds, as Kition's MCP tools show them.
 
 ## 2. Transport
 
@@ -197,6 +199,7 @@ Parameters:
 | `appearance` | `light` or `dark` | Host only |
 | `reservedShortcuts` | array of shortcut | Host only; see section 8 |
 | `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), and `replica` (section 5.5) |
+| `features` | array of string | Optional; protocol features the client asks for on this connection: `time.seconds` (below). A kit lists the ones it grants in this connection's `capabilities.features` and ignores the others |
 
 Result:
 
@@ -205,6 +208,46 @@ Result:
 | `protocolVersion` | integer | Must equal the requested version |
 | `kit` | `{ id, version }` | Must match the installed manifest |
 | `capabilities` | object | `surfaces` (`["headless"]`), document formats, optional methods (`features`), and platform capabilities (`capabilities`, as the manifest's `headless.capabilities`, K22; section 5b) |
+
+#### Times in seconds (`time.seconds`)
+
+A film or motion kit declares every composition or sequence time in ticks
+(`"unit": "tick"` or `kdm.Tick`, 254,016,000,000 a second) and stores ticks.
+A client that asks for `time.seconds` in `features` reads and writes those
+times on its connection as one JSON number of seconds (`1.5`), on the
+composition's or sequence's time, and the kit converts at the connection,
+exactly as Kition's MCP server does for the agents it serves. An agent that
+connects to a kit process on its own (role `agent`) asks for it; Kition's own
+connections never do, so they see ticks. A kit built on `kition-kit-server`
+grants it, for either role, and lists it in that connection's
+`capabilities.features`; a kit that does not list it there does not convert.
+
+On a connection with `time.seconds`:
+
+- `command.list` shows each time in a command's `params` and `output` as
+  `{ "type": "number", "unit": "s" }`;
+- `command.execute` reads the times of `params` as seconds and converts them
+  to the nearest tick before the kit checks the parameters, so `1.5` and `2`
+  are seconds; any other form of a time (a string, `{ "seconds": 1 }`) fails
+  `-32602` before anything runs. The times of `result` (by the command's
+  `output`) come back as seconds;
+- a `model.*` request reads its `ops` as seconds (a `create`'s `fields`, a
+  `set`'s `value` where the object model declares the field a time, a
+  `command` op's `params` by the command), and its answer, the objects it
+  reads and the change sets it answers, gives the object model's times in
+  seconds, as does a refusal's `data`;
+- a diagnostic's `target.time` (`file.check`, and any diagnostic in an answer
+  above) is seconds;
+- seconds are written as the shortest decimal that reads back as the same
+  tick, and read from the decimal the client wrote, so a time is exact over
+  the whole tick range (±2^53 ticks, about 9.85 hours).
+
+What only the kit's manifest declares stays in ticks on every connection,
+because the kit process does not read its manifest: `view.describe`'s `state`
+(`agent.details`), `view.screenshot`'s `target` (`agent.render`), and the
+`context.*` requests. So do notifications, which every connection receives
+alike, and `model.describe`, which answers the kit's declarations as they are
+(`unit: tick`).
 
 A version mismatch fails with `-32004 unsupported_protocol`. A host MUST
 refuse a kit whose `kit.version` differs from its package manifest's

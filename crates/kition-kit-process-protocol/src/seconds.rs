@@ -1,6 +1,8 @@
 //! Time at the agent boundary (decisions-batch3 F1, F2; time-and-layers S-1, S-6): an agent writes
 //! and reads every time and duration as one JSON number of seconds; a kit stores and takes ticks
-//! (`kdm.Tick`). Kition converts here, so a kit changes nothing but its declarations:
+//! (`kdm.Tick`). The boundary converts here, so a kit changes nothing but its declarations. Two
+//! boundaries use it: Kition's MCP server (`kition-kits`), and `kition-kit-server` on a connection
+//! that asked for [`crate::TIME_SECONDS_FEATURE`] at `kit.initialize` (protocol section 4).
 //!
 //! - a command parameter or a member of one that the kit's command schema marks `"unit": "tick"`
 //!   or `"x-khp-type": "kdm.Tick"` (or a shared type holding times: `kdm.TimeRange`, `kdm.Keys`) is
@@ -12,7 +14,7 @@
 //!   as the same tick.
 //!
 //! JSON numbers pass through `serde_json` as floats, which hold a time exactly up to 2^50 ticks
-//! (about 74 minutes). Past that the decimal text itself is kept: the MCP server reads each number
+//! (about 74 minutes). Past that the decimal text itself is kept: the boundary reads each number
 //! the agent wrote as text ([`literals`], [`scope`]) and writes the times of its answer as text
 //! ([`to_string`]), so a time read and written back is the same tick over the whole range.
 
@@ -30,14 +32,14 @@ fn shared_definition(name: &str) -> Option<Value> {
 
 /// Whether a JSON Schema node is one time: `"unit": "tick"`, `"x-khp-type": "kdm.Tick"`, or a
 /// reference to `kdm.Tick`.
-pub(crate) fn is_time(node: &Value) -> bool {
+pub fn is_time(node: &Value) -> bool {
     node.get("unit").and_then(Value::as_str) == Some("tick")
         || node.get("x-khp-type").and_then(Value::as_str) == Some("kdm.Tick")
         || node.get("$ref").and_then(Value::as_str).is_some_and(|reference| reference.ends_with("kdm.Tick"))
 }
 
 /// Whether a JSON Schema node holds a time anywhere.
-pub(crate) fn holds_time(node: &Value) -> bool {
+pub fn holds_time(node: &Value) -> bool {
     if is_time(node) || node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).is_some_and(|def| def_holds_time(&def)) {
         return true;
     }
@@ -74,7 +76,7 @@ fn holds_time_within(def: &Value, depth: usize) -> bool {
 
 /// A command's JSON Schema as an agent is shown it: every time (`unit: tick`, `kdm.Tick`) a
 /// number of seconds, without the tick range.
-pub(crate) fn as_seconds(schema: &mut Value) {
+pub fn as_seconds(schema: &mut Value) {
     if is_time(schema)
         && let Value::Object(node) = schema
     {
@@ -112,7 +114,7 @@ fn tick_of(value: &Value, pointer: &str, name: &str) -> Result<Value, String> {
 
 /// The agent's seconds in `value` as ticks, at every time `node` (a JSON Schema) marks; `pointer`
 /// is where `value` is in the call's input, `name` how a refusal names it.
-pub(crate) fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
+pub fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
     if value.is_null() {
         return Ok(());
     }
@@ -241,7 +243,7 @@ fn seconds_of(value: &Value) -> Value {
 
 /// Ticks in `value` (a command's answer) as seconds, at every time `node` (its output JSON Schema)
 /// marks.
-pub(crate) fn seconds_out(node: &Value, value: &mut Value) {
+pub fn seconds_out(node: &Value, value: &mut Value) {
     if is_time(node) {
         *value = seconds_of(value);
         return;
@@ -306,7 +308,7 @@ fn def_seconds_out(def: &Value, value: &mut Value) {
 /// objects holding times (a `ref`, `list` or `map` of such a type, `{kind, of}`): a receipt names
 /// a change of an owned object by a path through them (`sequence.duration`,
 /// `effects.1.params.opacity.keyframes`).
-pub(crate) fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
+pub fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
     let definitions = described.get("definitions").and_then(Value::as_object);
     let mut out: HashMap<String, Map<String, Value>> = HashMap::new();
     for (ty, def) in described["types"].as_object().into_iter().flatten() {
@@ -486,7 +488,7 @@ fn footprint_out(timed: &HashMap<String, Map<String, Value>>, prints: &mut [Valu
 /// Ticks as seconds in every object of `value` the object model names (`{type, fields}`: what
 /// `<prefix>_query` reads and a receipt's created and changed objects), by the kit's `timed`
 /// fields; a changed field given as `{from, to}` has both converted.
-pub(crate) fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &mut Value) {
+pub fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &mut Value) {
     if timed.is_empty() {
         return;
     }
@@ -565,7 +567,7 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
 /// `fields` by its type, a `set`'s `value` by its `field` where every type with that field holds a
 /// time there alike.
-pub(crate) fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
+pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
     if timed.is_empty() {
         return Ok(());
     }
@@ -600,7 +602,7 @@ pub(crate) fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Valu
 /// Every conflict's place (`conflicts[].place`) with the times of its windows
 /// (`within[].time.from`/`to`, ticks from the kit, a whole number or its digits) as seconds: for a
 /// kit whose object model keeps times in ticks.
-pub(crate) fn places_out(value: &mut Value) {
+pub fn places_out(value: &mut Value) {
     for conflict in value.get_mut("conflicts").and_then(Value::as_array_mut).into_iter().flatten() {
         for window in conflict.pointer_mut("/place/within").and_then(Value::as_array_mut).into_iter().flatten() {
             for side in ["from", "to"] {
@@ -617,7 +619,7 @@ pub(crate) fn places_out(value: &mut Value) {
 /// A diagnostic's `target.time` (ticks, from the kit) as seconds, in every diagnostic of `value`.
 /// A diagnostic's `fix` (`{command, params}`) has its params' times in seconds too, by the
 /// command's parameter schema in `commands` (each command's params and output schemas).
-pub(crate) fn diagnostics_out(value: &mut Value, commands: &HashMap<String, (Value, Option<Value>)>) {
+pub fn diagnostics_out(value: &mut Value, commands: &HashMap<String, (Value, Option<Value>)>) {
     match value {
         Value::Object(members) => {
             let diagnostic = members.contains_key("code") && members.contains_key("severity");
@@ -642,7 +644,7 @@ pub(crate) fn diagnostics_out(value: &mut Value, commands: &HashMap<String, (Val
     }
 }
 
-/// The exact texts of one MCP request and its answer: the agent's numbers by their pointer in the
+/// The exact texts of one request and its answer: the agent's numbers by their pointer in the
 /// call's arguments, and the seconds the answer writes by the float that carries them.
 #[derive(Default)]
 pub struct Exact {

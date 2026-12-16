@@ -1335,6 +1335,8 @@ name = "kition-kit-process-protocol"
 version = "0.2.3"
 dependencies = [
  "jsonschema",
+ "kition-kdm",
+ "kition-kit-process-protocol",
  "serde",
  "serde_json",
  "thiserror",

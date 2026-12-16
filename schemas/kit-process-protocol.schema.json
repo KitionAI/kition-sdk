@@ -56,6 +56,12 @@
           "type": "array",
           "items": { "enum": ["storage", "storage.print", "links", "links.preview", "replica", "history.readBlob"] },
           "uniqueItems": true
+        },
+        "features": {
+          "description": "Protocol features the client asks for on this connection; the kit lists those it grants in capabilities.features. `time.seconds`: every time on this connection is a JSON number of seconds.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
         }
       }
     },

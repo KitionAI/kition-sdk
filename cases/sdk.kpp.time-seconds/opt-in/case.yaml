@@ -1,0 +1,21 @@
+format: 1
+id: sdk.kpp.time-seconds/opt-in
+feature: sdk.kpp.time-seconds
+intent: >-
+  An agent that connects to a kit process on its own and asks for time.seconds gets 1.5 accepted as
+  381024000000 ticks, 2 read as 2 seconds, the command list and results in seconds and long times
+  exact; a connection that does not ask still sees ticks and has 1.5 refused by the kit's gate, so
+  Kition's MCP path, which converts itself, is never converted twice.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: crates/kition-kit-server/src/seconds_tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kit-server, filter: seconds::tests }
+  - cargo-test: { package: kition-kit-process-protocol, test: schema, filter: lifecycle_shapes_match_the_schema }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-15"

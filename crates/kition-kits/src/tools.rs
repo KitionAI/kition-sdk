@@ -32,7 +32,8 @@ pub mod receipts;
 pub mod schemas;
 mod selector;
 mod shared;
-pub(crate) mod time;
+/// Time at the agent boundary, shared with `kition-kit-server`.
+pub(crate) use kition_kit_process_protocol::seconds as time;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
