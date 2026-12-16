@@ -490,6 +490,40 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
   )
   const comments = useComments(commentOptions, commentsFrame)
   const commentsAvailable = comments.available
+  // New Comment with nothing selected waits for a press in the document (`placeAt`): the next press
+  // there (not in the panel or the bars) is the place, and does nothing else; Escape stops waiting.
+  const main = useRef<HTMLDivElement>(null)
+  const { placing, place, stopPlacing } = comments
+  useEffect(() => {
+    const area = main.current
+    if (!placing || !area) return undefined
+    const press = (event: PointerEvent) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      // The click that follows in the document is the place's too.
+      const click = (follow: MouseEvent) => {
+        if (!(follow.target instanceof Node && area.contains(follow.target))) return
+        follow.preventDefault()
+        follow.stopPropagation()
+      }
+      window.addEventListener('click', click, { capture: true, once: true })
+      window.setTimeout(() => window.removeEventListener('click', click, true), 500)
+      place({ x: event.clientX, y: event.clientY }, event.target instanceof Element ? event.target : null)
+    }
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      stopPlacing()
+    }
+    area.addEventListener('pointerdown', press, true)
+    window.addEventListener('keydown', key, true)
+    return () => {
+      area.removeEventListener('pointerdown', press, true)
+      window.removeEventListener('keydown', key, true)
+    }
+  }, [place, placing, stopPlacing])
   const { startNew, toggle: toggleComments } = comments
   const startsComments = (commentsAvailable || Boolean(commentOptions?.onNew)) && comments.canComment
   useEffect(() => (commentsAvailable ? opens?.('view.comments', toggleComments) : undefined), [commentsAvailable, opens, toggleComments])
@@ -716,8 +750,13 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
         <div className="kui-frame-body">
           {rail && !readOnly ? rail : null}
           {!hidePanels && sidebar}
-          <div className="kui-frame-main">
+          <div ref={main} className="kui-frame-main" data-placing-comment={placing || undefined}>
             {children}
+            {placing ? (
+              <div className="kui-comment-place-hint" role="status" data-testid={`${testId}-comment-place-hint`}>
+                {t('commentPlaceHint')}
+              </div>
+            ) : null}
             {host.watermark && <Watermark text={host.watermark.text} />}
             {finder.bar ? <div className="kui-find-host">{finder.bar}</div> : null}
           </div>

@@ -1,0 +1,20 @@
+format: 1
+id: sdk.editor.comments/by-hand-second
+feature: sdk.editor.comments
+intent: >-
+  The second part of commenting by hand, the same in every kit: a place that takes no comment says
+  why; the kit hears the new thread's field open and close; a thread is selected without moving
+  the document; the kit's current anchors keep the panel and markers current while typing; threads
+  at one place share one marker with their count; a thread beside its marker can leave the
+  keyboard in the document; a suggested change has its field; and New Comment with nothing
+  selected waits for a press in the document.
+layer: gate
+dimension: function
+source: { kind: issue, from: "kition-plan plans/2026-12-16-comments-by-hand.md H2, H4, H6, H7, H9, H10; section 5.1", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, -t, the second batch] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-16"

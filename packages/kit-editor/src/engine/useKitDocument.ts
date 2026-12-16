@@ -567,6 +567,52 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const saveCheckpoint = useCallback((checkpoint: KitCheckpointRequest = {}) => saveWith(checkpoint), [saveWith])
 
+  // A commenter's comments (a read-only session's comment commands, `canComment`) are in the
+  // replica, and a read-only document is never saved, so no save writes them. Once one of their
+  // commands changed the replica, the replica alone is written (`host/replicaWrite`) under the stamp
+  // of the file as it was read, and the file is not: the host gives it back on the next opening
+  // (UI-R1), which shows the comments. Written as soon as the change is in (one write at a time, the
+  // last change written after the one in flight), so it is kept before the document closes. Not
+  // when the host keeps the replica live (`replica/liveStart`, it has the comments), nor for a
+  // session that may edit, whose replica goes with each save as before.
+  const live = useRef(false)
+  /** The replica version the host holds for this document: the one opened with, then each written. */
+  const kept = useRef<{ doc: KitEngine | null; version: string | null }>({ doc: null, version: null })
+  const replicaNow = info?.replica ? Array.from(info.replica).join(',') : null
+  if (kept.current.doc !== doc) kept.current = { doc, version: replicaNow }
+  const keepsComments = canComment && Boolean(host.replicaWrite)
+  const writing = useRef<{ running: Promise<void> | null; again: boolean }>({ running: null, again: false })
+  const keepComments = useCallback(() => {
+    const open = docRef.current
+    if (!open || !host.replicaWrite || live.current) return
+    const held = writing.current
+    if (held.running) {
+      held.again = true
+      return
+    }
+    held.running = (async () => {
+      try {
+        const replica = await ordered(() => open.replicaSnapshot())
+        const stamp = stampRef.current ?? (await host.stamp(path).catch(() => null))
+        if (!replica || !stamp || docRef.current !== open) return
+        await host.replicaWrite!(path, { ...replica, fileStamp: stamp })
+        if (kept.current.doc === open) kept.current = { doc: open, version: Array.from(new Uint8Array(replica.version)).join(',') }
+      } catch (error) {
+        console.warn("[kit] could not keep the commenter's comments with the document", error)
+      } finally {
+        held.running = null
+        if (held.again) {
+          held.again = false
+          keepComments()
+        }
+      }
+    })()
+  }, [host, ordered, path])
+  useEffect(() => {
+    if (!keepsComments || replicaNow === null || replicaNow === kept.current.version) return
+    keepComments()
+  }, [keepComments, keepsComments, replicaNow])
+
   /** The document's replica, for the host's `replica/*` (only when the host keeps replicas). */
   const replica = useMemo(() => {
     const opened = () => {
@@ -578,6 +624,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       liveExport: () => ordered(() => opened().liveExport(), true),
       liveUpdate: (request: Parameters<KitEngine['liveUpdate']>[0]) => ordered(async () => {
         const open = opened()
+        // The host keeps this replica live: it has a commenter's comments, which are not written here.
+        live.current = true
         const damage = await open.liveUpdate(request)
         if (docRef.current === open) {
           if (request.method === 'liveReceive' && request.axisMoves?.length) {

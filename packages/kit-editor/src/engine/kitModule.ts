@@ -86,6 +86,15 @@ export type KitModuleManifest = {
    */
   commentCommands?: readonly string[]
   /**
+   * The objects a comment command changes besides `CommentThread` and `Comment`, by type, with
+   * the fields of theirs it changes: the kit's `kit.json` `collaboration.comments.objects`, for a
+   * kit whose comment is also an object of its content (a PDF comment is an `Annotation` in its
+   * `Page`'s `annotations`, written into the root's `overlay`). A commenter's comment command may
+   * make and delete objects of these types and change only these fields of the others; anything
+   * else it changes is taken back and the command refused (see `readOnly.ts`).
+   */
+  commentObjects?: Readonly<Record<string, readonly string[]>>
+  /**
    * The kit's comment commands are the shared ones (`kition_kit::comments`; `kit.json`
    * `collaboration.comments.shared`): one `id` names the object, `comment.edit {id, body}` the
    * comment and `comment.delete {id}` a comment or a whole thread. `useComments` then writes that

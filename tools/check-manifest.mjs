@@ -323,6 +323,17 @@ if (Array.isArray(commentCommands)) {
       fail('collaboration.comments.commands', `"${id}" is not a comment command: the history and file commands stay refused for a commenter ${PLATFORM('M23')}`)
     }
   }
+  // The objects a comment is made of besides the comment types (a PDF annotation on its page): types
+  // and fields of the schema, never the comment types themselves.
+  const commentObjects = manifest.collaboration?.comments?.objects
+  if (commentObjects && typeof commentObjects === 'object' && !Array.isArray(commentObjects) && modelSchema) {
+    for (const [type, fields] of Object.entries(commentObjects)) {
+      const at = `collaboration.comments.objects.${type}`
+      if (type === 'CommentThread' || type === 'Comment') fail(at, `the comment types need no entry: a comment command writes them anyway ${PLATFORM('M23')}`)
+      else if (!modelSchema.types?.[type]) fail(at, `is not a type of the KDM schema ${PLATFORM('M23')}`)
+      else for (const field of Array.isArray(fields) ? fields : []) if (!modelSchema.types[type].fields?.[field]) fail(at, `"${field}" is not a field of ${type} in the KDM schema ${PLATFORM('M23')}`)
+    }
+  }
 }
 
 // KitCommon 1.0 (CM1, CM2): exemptions belong to a declared set, one entry per rule; whether the

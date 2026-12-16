@@ -31,10 +31,15 @@ type MenuMap = ReadonlyMap<string, readonly string[]>
 /** The catalog's commands, by id. */
 type CommandMap = ReadonlyMap<string, KitCommand>
 
-/** The error a command refused because the document is read-only answers with. `step` names the `ai/run` step. */
-export function readOnlyRefusal(command: string, step?: number) {
+/**
+ * The error a command refused because the document is read-only answers with. `step` names the
+ * `ai/run` step; `because`, the refusal it passes on (the engine worker's, as "… is not allowed:
+ * <why>"), gives the reason, else the reason is that the document is read-only.
+ */
+export function readOnlyRefusal(command: string, step?: number, because?: string) {
   const what = step == null ? `\`${command}\`` : `step ${step} (\`${command}\`)`
-  return new KitRpcError(-32000, `${what} is not allowed: the document is read-only`, step == null ? { reason: READ_ONLY_REASON, command } : { reason: READ_ONLY_REASON, command, step })
+  const why = (because && /is not allowed: (.+)$/s.exec(because)?.[1]) || 'the document is read-only'
+  return new KitRpcError(-32000, `${what} is not allowed: ${why}`, step == null ? { reason: READ_ONLY_REASON, command } : { reason: READ_ONLY_REASON, command, step })
 }
 
 /** A refused object-model batch, as the protocol answers it (`data` is `{ code, index, message }`). */
@@ -369,7 +374,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       try {
         return await session.run(command, params, damage, options)
       } catch (error) {
-        if (isReadOnlyError(error)) throw readOnlyRefusal(command)
+        // The worker's reason goes with it (a comment command that changed more than comments).
+        if (isReadOnlyError(error)) throw readOnlyRefusal(command, undefined, error.message)
         throw error
       }
     },
@@ -650,7 +656,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
               error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === 'not-allowed'
                 ? notAllowed(step.command, index)
                 : error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === READ_ONLY_REASON
-                  ? readOnlyRefusal(step.command, index)
+                  ? readOnlyRefusal(step.command, index, error.message)
                   : stepFailure(error, step.command, index)
             // A host's change is no undo step of anyone's: there is nothing to take it back with.
             if (by.by === 'system') throw failure

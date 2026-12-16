@@ -11,7 +11,7 @@ import { checkAxisMoves } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
-import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commenterHistory, editsDocument } from './readOnly'
+import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
 import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
 
@@ -32,6 +32,8 @@ let followReplica = false
 let readOnly = false
 /** The comment commands a commenter's read-only session runs (`commentCommands`); empty for a viewer. */
 let comments: ReadonlySet<string> = new Set()
+/** The objects and fields those commands change besides the comment types (`commentObjects`). */
+let commentObjects: Readonly<Record<string, readonly string[]>> = {}
 /** What the comment backstop follows the replica with, once a comment command ran. */
 let audit: ChangeAudit | null = null
 /**
@@ -416,6 +418,7 @@ function post(event: KitEngineEvent) {
 function start(asReadOnly: boolean, canComment: boolean, manifest: KitModuleManifest) {
   readOnly = asReadOnly
   comments = commentCommands(manifest.commentCommands, asReadOnly && canComment)
+  commentObjects = commentObjectsOf(manifest.commentObjects)
   audit = null
   commentSteps = { undo: 0, redo: 0 }
   schema = doc ? readSchema(doc) : null
@@ -524,8 +527,8 @@ function revert(open: KitModuleDocument, how: 'undo' | 'redo' = 'undo') {
 
 /**
  * Runs a comment command of a commenter's read-only session under the comment backstop: when its
- * change touches anything but `CommentThread` and `Comment` objects (as a sync server checks a
- * commenter's push), it is undone and refused. Comments live in the replica (rule M23), so one
+ * change touches anything but `CommentThread` and `Comment` objects and the objects and fields the
+ * kit declares its comments change (`commentObjects`), it is undone and refused. Comments live in the replica (rule M23), so one
  * not made yet is made first; an engine without one has nowhere for a comment to go, and the
  * read-only backstop applies.
  */
@@ -546,7 +549,7 @@ async function commentGuarded<T>(open: KitModuleDocument, command: string, call:
   if (currentVersion(open) === before) return { value, changed: false }
   let comment = false
   try {
-    comment = touchesOnlyComments(audit.touched(exportChanges(audit.version().encode())))
+    comment = touchesOnlyComments(audit.touched(exportChanges(audit.version().encode())), commentObjects)
   } catch {
     // A change the backstop cannot read is not taken as a comment.
   }
@@ -877,6 +880,17 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       }
       const transfer: Transferable[] = [bytes.buffer, ...(replica ? [replica.snapshot, replica.blobs, replica.version] : [])]
       return { value: { bytes: bytes.buffer, replica, revision: Number(open.revision) }, transfer }
+    }
+    case 'replicaSnapshot': {
+      // The replica alone, with the version it holds, and no file bytes: what a commenter's comments
+      // are kept in (a read-only document is not saved). Null for an engine that keeps none.
+      const open = opened()
+      try {
+        const replica = { snapshot: member(open, 'snapshot')().buffer as ArrayBuffer, blobs: member(open, 'blobs')().buffer as ArrayBuffer, version: member(open, 'version')().buffer as ArrayBuffer }
+        return { value: replica, transfer: [replica.snapshot, replica.blobs, replica.version] }
+      } catch {
+        return { value: null }
+      }
     }
     case 'replicaVersion': {
       const version = member(opened(), 'version')()

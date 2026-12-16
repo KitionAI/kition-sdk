@@ -304,6 +304,19 @@ describe('useKitSession', () => {
       expect((failure as KitRpcError).data).toEqual({ reason: 'read-only', command: 'view.zoomIn' })
     })
 
+    it('passes the engine worker’s reason for a refusal on, not only that the document is read-only (comments-by-hand-1216 shared-2)', async () => {
+      const { kit, session, hostPeer } = await mount(undefined, false, true, {}, { canComment: true, commentCommands: ['layer.new'] })
+      const because = '`layer.new` is not allowed: it changed more than comments, and the document is read-only'
+      session.run.mockRejectedValueOnce(Object.assign(new Error(because), { reason: 'read-only' }))
+      const failure = (await kit().run('layer.new').catch((error: unknown) => error)) as KitRpcError
+      expect(failure.message).toBe(because)
+      expect(failure.data).toEqual({ reason: 'read-only', command: 'layer.new' })
+      session.run.mockRejectedValueOnce(Object.assign(new Error(because), { reason: 'read-only' }))
+      const step = (await hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }], save: false }).catch((error: unknown) => error)) as KitRpcError
+      expect(step.message).toBe('step 0 (`layer.new`) is not allowed: it changed more than comments, and the document is read-only')
+      expect(step.data).toMatchObject({ reason: 'read-only', command: 'layer.new', step: 0 })
+    })
+
     it('lists editing commands as not enabled and refuses an ai/run with one before running any', async () => {
       const { hostPeer, session } = await mount(undefined, false, true)
       const listed = await hostPeer.request('ai/commands', { query: '' })

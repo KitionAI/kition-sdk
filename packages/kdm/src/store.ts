@@ -143,7 +143,7 @@ export type TreePlace = { owner: ObjectId; field: string; parent: ObjectId | nul
 /** One operation of a change, as the Rust `store::op::Op` (the parts this reader applies). */
 export type Op =
   | { op: 'create'; id: ObjectId; object: StoredObject; trees: TreePlace[] }
-  | { op: 'delete'; id: ObjectId; wasType: string | null; wasOwners: ObjectId[] }
+  | { op: 'delete'; id: ObjectId; wasType: string | null; wasTrees: Array<{ owner: ObjectId; field: string }> }
   | { op: 'set'; id: ObjectId; field: string; value: JsonValue }
   | { op: 'textInsert'; id: ObjectId; field: string; index: number; text: string; marks: Marks | null }
   | { op: 'textDelete'; id: ObjectId; field: string; index: number; count: number }
@@ -202,8 +202,8 @@ export function parseOp(value: JsonValue, schema: Schema): Op {
     case 'delete': {
       const was = value.was
       if (was !== undefined && !isRecord(was)) throw bad('was')
-      const owners = Array.isArray(value.trees) ? value.trees.flatMap((place) => (isRecord(place) && typeof place.id === 'string' ? [place.id] : [])) : []
-      return { op: 'delete', id: id(), wasType: was && typeof was[TYPE_KEY] === 'string' ? (was[TYPE_KEY] as string) : null, wasOwners: owners }
+      const trees = Array.isArray(value.trees) ? value.trees.flatMap((place) => (isRecord(place) && typeof place.id === 'string' && typeof place.field === 'string' ? [{ owner: place.id, field: place.field }] : [])) : []
+      return { op: 'delete', id: id(), wasType: was && typeof was[TYPE_KEY] === 'string' ? (was[TYPE_KEY] as string) : null, wasTrees: trees }
     }
     case 'set':
       return { op: 'set', id: id(), field: field(), value: canonical(any('value')) as JsonValue }

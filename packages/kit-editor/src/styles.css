@@ -964,6 +964,37 @@ body {
   box-shadow: var(--kit-shadow-card);
 }
 
+/* New Comment waiting for a press in the document (`placeAt`): a crosshair and a hint at the top. */
+.kui-frame-main[data-placing-comment],
+.kui-frame-main[data-placing-comment] * {
+  cursor: crosshair !important;
+}
+
+.kui-comment-place-hint {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: var(--kui-radius-sm);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  color: var(--kit-text);
+  font-size: var(--kui-font-size-sm);
+  pointer-events: none;
+}
+
+/* The threads at one place, beside their one marker: one after another, scrolling when tall. */
+.kui-comment-together {
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+}
+
+.kui-comment-together > .kui-comment-thread + .kui-comment-thread {
+  border-top: 1px solid var(--kit-border);
+}
+
 .kui-find-extended {
   display: grid;
   gap: 4px;

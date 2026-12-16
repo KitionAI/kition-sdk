@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-read-only-reason-hidden
+feature: sdk.editor.read-only
+intent: >-
+  Every read-only refusal reached the host and the person as "… is not allowed: the document is
+  read-only", hiding the engine worker's reason (a comment command that changed more than
+  comments). The reason is passed on, for a command and for an ai/run step.
+layer: gate
+source:
+  kind: issue
+  from: "kition-plan plans/2026-12-16-comments-by-hand.md (comments-by-hand-1216 shared-2, item 12)"
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, passes the engine worker] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-16"
+timeout_s: 60

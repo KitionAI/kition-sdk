@@ -19,7 +19,9 @@
  * A commenter's session (`document.comments.canComment` on a read-only document) runs the kit's
  * comment commands as well (`commentCommands`), under a backstop of their own: a comment command
  * whose change touches anything but `CommentThread` and `Comment` objects (the sync server's rule
- * for a commenter's push) is undone and refused. Undo and Redo take back and bring back the
+ * for a commenter's push), and the objects and fields the kit declares that its comments are made
+ * of besides them (`commentObjects`: a PDF comment is an annotation on its page), is undone and
+ * refused. Undo and Redo take back and bring back the
  * commenter's own comment changes (`commenterHistory`), as many steps as their comment commands
  * made and under the same backstop. Everything else stays as for a viewer; the editor hides what
  * a commenter cannot run (`hiddenInReadOnly`) rather than showing it disabled.
@@ -200,6 +202,22 @@ export function editsDocument(command: { id: string; mutates?: boolean | null },
 export function commentCommands(listed: readonly string[] | null | undefined, canComment: boolean): ReadonlySet<string> {
   if (!canComment || !listed) return new Set()
   return new Set(listed.filter((id) => typeof id === 'string' && !READ_ONLY_RULES.editingCommands.includes(id) && !READ_ONLY_RULES.editingGroups.includes(id.split('.')[0] ?? '')))
+}
+
+/**
+ * The objects and fields a kit's comment commands change besides `CommentThread` and `Comment`
+ * (`KitModuleManifest.commentObjects`, kit.json `collaboration.comments.objects`), as the comment
+ * backstop takes them: each type with a list of field names; anything else in the declaration (a
+ * type that is not a list of strings, the two comment types themselves) is left out.
+ */
+export function commentObjectsOf(declared: unknown): Readonly<Record<string, readonly string[]>> {
+  if (!declared || typeof declared !== 'object' || Array.isArray(declared)) return {}
+  const kept: Record<string, readonly string[]> = {}
+  for (const [type, fields] of Object.entries(declared as Record<string, unknown>)) {
+    if (type === 'CommentThread' || type === 'Comment' || !Array.isArray(fields) || !fields.every((field) => typeof field === 'string')) continue
+    kept[type] = Object.freeze([...(fields as string[])])
+  }
+  return Object.freeze(kept)
 }
 
 /**

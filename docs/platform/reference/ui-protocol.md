@@ -593,6 +593,7 @@ for the host's locales; it falls back to `en-US`.
   passes as `KitModuleManifest.commentCommands`); `ai/commands` lists them
   enabled. The worker undoes and refuses (`read-only`) a comment command
   whose change touches anything but `CommentThread` and `Comment` objects
+  and the objects and fields the kit declares (`collaboration.comments.objects`)
   ([`KitModel 1.0`](../sets/model.md) M23). The rest stays as for a viewer: no Save,
   no Undo or Redo except of their own comment commands (shown only to a
   commenter whose kit lists comment commands, which the worker counts as
@@ -704,6 +705,14 @@ bytes, the replica's line of changes and its position on it; equal versions are 
   the replica ever referenced, only every blob its new changes need.
 - **UI-R6** In `host/replicaWrite`, `version` is the version `snapshot` holds. A host refuses a
   `host/replicaWrite` without `version` (`-32602`) and stores nothing.
+- **UI-R7** A commenter (`document.comments.canComment` on a read-only document) does not
+  save, and their comments live in the replica: after a comment command changed the replica, the
+  kit stores the replica alone with `host/replicaWrite` (no `checkpoint`), under the stamp of the
+  file as it read it, and writes no file. The host MUST store such a write for a read-only
+  document as it stores one after a save, and answer it in `host/replicaRead` (UI-R1); it MAY
+  refuse only a `checkpoint` with it (`read-only`). A host without `replica` keeps no comment of a
+  commenter past the session; the kit tells the person so. A host that keeps the replica live
+  (`live-editing`) gets no such write: its copy has the comments.
 
 ### Ordered co-editing (capability `live-editing`)
 

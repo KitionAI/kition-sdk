@@ -294,6 +294,58 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   </EditorFrame>
   ```
 
+  And for every kit, without kit code unless an option is named:
+
+  - New Comment holds the place it was pressed at. The field shows at once; a comment sent before
+    `selectionAnchor` answers waits for that answer and goes to that place, never to a later
+    selection and never without one. `selectionAnchor` may answer `{ refused: string }`
+    (`CommentPlaceRefused`): nothing where the person is can take a comment, and why; the frame
+    says so (a notice) instead of opening the field, or closes the field that showed meanwhile.
+  - `onNewThread: (anchor | null) => void` hears the new thread's field open (with `{}` until the
+    place is known, then the place) and close (`null`: sent, cancelled, or replaced by a reply to a
+    place's thread), so a kit marks the pending place without watching `panelProps.newThread`.
+  - `select(thread, { goto: false })` selects a thread in the panel and on its marker without
+    `comment.goto`: the document and the person's selection stay (a press on commented text keeps
+    the caret where it was pressed). `markerProps`' press does this for a press on a range's tint;
+    the flag, a pin and a cell still go to the place.
+  - `onActivate(thread)` runs for a thread chosen in the panel (pressed, pressed again while
+    selected, Previous, Next) once `comment.goto` has answered or failed, whatever it answered: the
+    thread's anchor is the one `comment.goto` answered as `{ id, anchor }`, else the listed one.
+  - `anchors: Record<threadId, CommentAnchor | null>` gives the frame where threads are now when
+    the kit knows it first: while typing (`change.gesture`) the frame does not read `comment.list`
+    again (it reads it once the gesture ends), so a kit that follows its threads' places (a
+    `comment.locate` after each change) passes them here and the panel's quotes, labels and
+    orphaned flags, `threads` and `markerProps` are current at no extra message. `null`: the place
+    is gone.
+  - Open threads whose places start at one place (the same objects, field and range start, or
+    point, or page) have one marker: `markerProps` of the first gives `count` and opens them one
+    after another beside it; for the others it answers `null`, or for a range its tint with
+    `flag: false`. A pin stands selected or hovered for any of its threads.
+  - `markerProps(id, { keepFocus: true })`: the thread beside the marker opens without taking the
+    keyboard, and the document taking it back does not close it (Tessera's `keepFocus`); with
+    `passThrough: true` a range's tint lets presses through to the text under it. The thread
+    opens below a range (above when there is no room) and beside a pin or a cell, clear of
+    `clear` rectangles the kit adds; it has `data-shown` once placed and faded in, which a test
+    waits for.
+  - `suggestions: true`, for a kit whose `comment.add` takes `suggest`: the new thread's field has
+    a second field holding the selection's quote; changed, it goes as `suggest: { text }` (empty:
+    delete the text). The reply fields have it when `comment.reply` takes `suggest`.
+  - `placeAt: (point, target) => anchor | null | { refused }` (or a promise): New Comment with
+    nothing selected waits for one press in the document (the frame shows a hint, Escape cancels;
+    `placing`, `place` and `stopPlacing` on the controller) and makes the press's place (`point` in
+    the page's coordinates, the element pressed) the new thread's place.
+  - A read-only session offers New Comment only when the kit runs `comment.add` for a commenter
+    (`commentCommands`); a refusal passes the engine worker's reason on (`… is not allowed: it
+    changed more than comments, and the document is read-only`), not only that the document is
+    read-only.
+  - A commenter's comments are kept without a save: once a comment command changed the replica,
+    the frame writes the replica alone (`host/replicaWrite`, under the stamp of the file as it was
+    read; the file is not written), so the next opening shows them. A host needs the `replica`
+    capability and must store a read-only document's replica write (the SDK's hosts do:
+    `@kition/sdk`'s embed storage, the dev host). Without it the comments last as long as the
+    document is open, and the person is told so with their first comment. A host that keeps the
+    replica live (`live-editing`) has the comments and gets no such write.
+
 - **U13** *Shell habits.* The frame draws the rest of `KitCommon`'s shell (CM-S) from the kit's
   commands:
   - Zoom (CM-S2): with a `canvas`, Tessera's `ZoomControl` at the right of the status bar (zoom
