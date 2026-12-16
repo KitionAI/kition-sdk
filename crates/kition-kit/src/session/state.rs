@@ -1,6 +1,7 @@
 //! One document state written over another replica of the same document, keyed by object id:
 //! what a kit does when a file and the replica a host stored for it disagree (data model 7.3,
-//! "Opening a file with its stored replica"). [`take_file`] is the open path; [`write_state`] is
+//! "Opening a file with its stored replica"). [`take_file`] is the open path
+//! ([`take_file_keeping_comments`] when the stored comments are the document's); [`write_state`] is
 //! the write.
 
 use std::collections::{BTreeSet, HashMap};
@@ -46,6 +47,52 @@ pub fn take_file(ours: &mut Replica, file: &Replica) -> Result<bool> {
     let schema = file.schema();
     transact(ours, &Origin::system("import"), |tx| write_state(tx, schema, &before, &after))?;
     Ok(true)
+}
+
+/// [`take_file`] keeping the comments of `ours`: the comment threads and comments `ours` holds
+/// stay as they are, and everything else is the file's. A thread whose objects the file no longer
+/// has stays, orphaned. A kit opens with it
+///
+/// - a file whose format has no place for comments (Markdown, HTML, DXF, SVG, a PNG): the
+///   comments live in the stored replica alone, and [`take_file`] would delete them;
+/// - a file that has not changed since the replica was stored (the frame's `fileUnchanged`, the
+///   fifth argument of `openWithReplica`: the file's stamp is the stored replica's `fileStamp`):
+///   a commenter's comments live in the replica alone (Kit UI protocol UI-R7), since a read-only
+///   document's file is never written.
+///
+/// Otherwise a format that holds its own comments (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd`, a
+/// `.k*` file whose content holds them) takes the file whole with [`take_file`]: the file, changed
+/// since, wins.
+///
+/// Refuses a file of another document as [`take_file`] does.
+pub fn take_file_keeping_comments(ours: &mut Replica, file: &Replica) -> Result<bool> {
+    if ours.doc_id() != file.doc_id() {
+        return Err(kition_kdm::KdmError::WrongDocument { expected: ours.doc_id().to_string(), found: file.doc_id().to_string() }.into());
+    }
+    if ours.same_state(file) {
+        return Ok(false);
+    }
+    let before = state(ours)?;
+    let mut after = state(file)?;
+    keep_comments(&before, &mut after);
+    if before == after {
+        return Ok(false);
+    }
+    let schema = file.schema();
+    transact(ours, &Origin::system("import"), |tx| write_state(tx, schema, &before, &after))?;
+    Ok(true)
+}
+
+/// Makes `after` (a file's state) hold the comment threads and comments of `before` (the stored
+/// replica's) in place of its own: the objects of the types `CommentThread` and `Comment`
+/// ([`kition_kdm::comment::is_comment_type`]) `after` has are removed and `before`'s put in.
+/// What [`take_file_keeping_comments`] does, for a kit that writes a file's state over its store
+/// with [`write_state`] itself.
+pub fn keep_comments(before: &State, after: &mut State) {
+    after.retain(|_, object| !kition_kdm::comment::is_comment_type(type_of(object)));
+    for (id, object) in before.iter().filter(|(_, object)| kition_kdm::comment::is_comment_type(type_of(object))) {
+        after.insert(id.clone(), object.clone());
+    }
 }
 
 /// Writes the state `after` over a replica whose state is `before` ([`state`] of each), keyed by

@@ -689,7 +689,10 @@ bytes, the replica's line of changes and its position on it; equal versions are 
   that snapshot, so its objects keep their ids; when the file's content differs from the
   snapshot's, its engine records the difference as one `system` change labelled `import`
   ([data model](../data-model.md) section 7.1). The file is always the document: a missing or
-  unreadable snapshot is treated as none, and MUST NOT stop the file from opening.
+  unreadable snapshot is treated as none, and MUST NOT stop the file from opening. Comments are
+  the exception: when the file's stamp is the snapshot's `fileStamp` (the file has not changed
+  since), or its format has no place for comments, the kit keeps the snapshot's comment threads
+  (data model section 7.3), so a commenter's comments (UI-R7) survive reopening.
 - **UI-R2** After a save (`host/write`), the kit stores the replica taken with
   the saved bytes, never a later one, under the stamp `host/write` answered. A
   failed `host/replicaWrite` MUST NOT fail the save.

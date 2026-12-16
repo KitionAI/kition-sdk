@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, OriginKind, Replica, Schema};
-use kition_kit::session::{KitError, state, take_file};
+use kition_kit::session::{KitError, keep_comments, state, take_file, take_file_keeping_comments};
 use serde_json::{Map, Value, json};
 
 const SCHEMA: &str = r#"{
@@ -242,4 +242,89 @@ fn a_file_taken_in_by_state_makes_objects_with_required_refs() {
     assert_eq!(ours.get(&a, "peer").unwrap(), json!("n-b"));
     assert_eq!(ours.get(&b, "peer").unwrap(), json!("n-a"));
     assert_eq!(ours.get(&link, "to").unwrap(), json!("n-b"));
+}
+
+const COMMENTED: &str = r#"{
+  "kdm": 1, "kit": "kit.commented", "schemaVersion": 1, "root": "Doc",
+  "types": {
+    "Doc": { "fields": { "title": { "kind": "string" } } },
+    "CommentThread": { "fields": { "anchor": { "kind": "json" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } } },
+    "Comment": { "fields": { "author": { "kind": "string" }, "body": { "kind": "text" } } }
+  }
+}"#;
+
+/// A thread on `Doc` with one comment by `author`.
+fn comment_on(replica: &mut Replica, author: &str, body: &str) -> (ObjectId, ObjectId) {
+    replica
+        .transact(&Origin::person(author), |tx| {
+            let thread = tx.create("CommentThread", fields(json!({ "anchor": { "ids": ["doc"] } })))?;
+            let comment = tx.create("Comment", fields(json!({ "author": author })))?;
+            tx.text_insert(&comment, "body", 0, body)?;
+            tx.list_insert(&thread, "comments", 0, &comment)?;
+            Ok((thread, comment))
+        })
+        .unwrap()
+}
+
+/// A commenter's comments live in the stored replica alone (Kit UI protocol UI-R7: a read-only
+/// document's file is never written; regressions/issue-commenter-comments-reopened). Reopened with
+/// a file whose format has no place for comments (Markdown, HTML, DXF), or with a file unchanged
+/// since the replica was stored (the frame's `fileUnchanged`), they stay, while the rest of the
+/// document is the file's; the file's changes still come in. A file of a format that holds its
+/// comments (`.docx`) and changed since is taken whole: [`take_file`] deletes them.
+#[test]
+fn the_stored_comments_survive_a_file_that_lacks_them() {
+    let schema = Arc::new(Schema::parse(COMMENTED).unwrap());
+    let mut source = Replica::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
+    source.transact(&person(), |tx| tx.create_with_id("Doc", &doc(), fields(json!({ "title": "First" }))).map(drop)).unwrap();
+    // The file as the commenter read it; the commenter's comment went to the stored replica only.
+    let file = Replica::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(3)).unwrap();
+    let mut stored = Replica::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
+    let (thread, comment) = comment_on(&mut stored, "person:ann", "Is this right?");
+    let snapshot = stored.snapshot().unwrap();
+
+    let mut ours = Replica::load(Arc::clone(&schema), &snapshot, actor(4)).unwrap();
+    assert!(!take_file_keeping_comments(&mut ours, &file).unwrap(), "only the comments differ: nothing to take");
+    assert!(ours.exists(&thread) && ours.exists(&comment));
+    assert_eq!(ours.list(&thread, "comments").unwrap(), vec![comment.clone()]);
+
+    // The file changed outside since: its change comes in, the comment stays.
+    source.transact(&person(), |tx| tx.set(&doc(), "title", json!("Second"))).unwrap();
+    let changed = Replica::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(5)).unwrap();
+    let mut ours = Replica::load(Arc::clone(&schema), &snapshot, actor(6)).unwrap();
+    assert!(take_file_keeping_comments(&mut ours, &changed).unwrap());
+    assert_eq!(ours.get(&doc(), "title").unwrap(), json!("Second"));
+    assert!(ours.exists(&thread) && ours.exists(&comment));
+    let read = state(&ours).unwrap();
+    let mut want = state(&changed).unwrap();
+    want.insert(thread.to_string(), read[thread.as_str()].clone());
+    want.insert(comment.to_string(), read[comment.as_str()].clone());
+    assert_eq!(read, want, "the file's state and the stored comments");
+
+    // A format that holds its comments: the file wins, the comment the file lacks goes.
+    let mut ours = Replica::load(Arc::clone(&schema), &snapshot, actor(7)).unwrap();
+    assert!(take_file(&mut ours, &changed).unwrap());
+    assert!(!ours.exists(&thread) && !ours.exists(&comment));
+    assert_eq!(state(&ours).unwrap(), state(&changed).unwrap());
+}
+
+/// [`keep_comments`] for a kit that writes a file's state over its store itself: the stored
+/// comment objects replace whatever comment objects the file's state has.
+#[test]
+fn keep_comments_puts_the_stored_comment_objects_into_a_files_state() {
+    let schema = Arc::new(Schema::parse(COMMENTED).unwrap());
+    let mut source = Replica::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
+    source.transact(&person(), |tx| tx.create_with_id("Doc", &doc(), fields(json!({ "title": "First" }))).map(drop)).unwrap();
+    let file = state(&source).unwrap();
+    let mut other = Replica::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
+    comment_on(&mut source, "person:ann", "Kept");
+    let stored = state(&source).unwrap();
+    let mut after = file.clone();
+    keep_comments(&stored, &mut after);
+    assert_eq!(after, stored);
+    // A comment object only the file has is not kept: the store's comments are the comments.
+    comment_on(&mut other, "person:bob", "Only in the file");
+    let mut after = state(&other).unwrap();
+    keep_comments(&stored, &mut after);
+    assert_eq!(after, stored);
 }

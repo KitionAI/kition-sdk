@@ -718,6 +718,15 @@ bytes it read. What a kit whose file holds its model does:
    labelled `import`, keyed by object id (`write_state`: registers, refs,
    text with marks, lists, maps, trees; a new object is made with its
    registers and refs together, so a required ref is never missing).
+   It opens with `take_file_keeping_comments` instead when the stored
+   comments are the document's: the file's format has no place for comments
+   (Markdown, HTML, DXF, SVG, PNG), or the file has not changed since the
+   replica was stored (`openWithReplica`'s fifth argument `fileUnchanged`: a
+   commenter's comments live in the replica alone, Kit UI protocol UI-R7).
+   The stored replica's `CommentThread` and `Comment` objects then stay and
+   everything else is the file's. A kit that writes the state itself puts them
+   into the file's state with `keep_comments(&before, &mut after)` before
+   `write_state`.
 4. **Tests.** The content holds no version, actor or origin; a document
    loaded from content and saved unchanged writes the same bytes; reopening
    keeps the object ids.
