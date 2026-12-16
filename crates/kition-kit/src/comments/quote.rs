@@ -233,7 +233,7 @@ impl Refusal {
             Self::NotFound { quote, total, candidates, near } => {
                 if *total > 0 {
                     format!(
-                        "the quote occurs at {total} place{}, none with that `prefix` and `suffix`: {}",
+                        "the quote occurs at {total} place{}, none with that `prefix` and `suffix`: correct them, or leave them out and name the place with `occurrence`: {}",
                         if *total == 1 { "" } else { "s" },
                         listed(candidates, *total)
                     )
@@ -856,6 +856,7 @@ mod tests {
         let refused = resolve(&segments, &Query { prefix: Some("She said".into()), ..query("ship it") }).unwrap_err();
         let Refusal::NotFound { total: 1, candidates, near, .. } = &refused else { panic!("{refused:?}") };
         assert!(near.is_empty() && candidates[0].before == "He said \u{201C}", "{refused:?}");
+        assert!(refused.message().contains("leave them out and name the place with `occurrence`: 1. p1 on page:3"), "{refused}");
     }
 
     /// `ids`, `field` and `page` keep the search to the segments they name.
