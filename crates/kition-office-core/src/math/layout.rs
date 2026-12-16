@@ -410,6 +410,20 @@ struct Bx {
 }
 
 impl Bx {
+    /// The box with its first glyph run that has no text of its own (a size variant or an
+    /// assembly, drawn by glyph id) standing for `c`, so the character is in the equation's text.
+    fn named(mut self, c: char) -> Bx {
+        for item in &mut self.items {
+            if let MItem::Glyphs { text, glyphs, .. } = item
+                && text.is_empty()
+                && !glyphs.is_empty()
+            {
+                *text = c.to_string();
+                break;
+            }
+        }
+        self
+    }
     fn cls(mut self, c: Cls) -> Bx {
         self.first = c;
         self.last = c;
@@ -993,7 +1007,8 @@ impl<F: MathFonts> Ctx<'_, F> {
                     _ => c,
                 }
             };
-            let is_letter = c.is_alphabetic();
+            // The partial differential is set like a lowercase Greek letter (italic by default).
+            let is_letter = c.is_alphabetic() || c == '∂';
             let greek_cap = ('\u{391}'..='\u{3A9}').contains(&c);
             let (bold, italic) = match r.sty {
                 Some(MSty::Plain) => (false, false),
@@ -1079,6 +1094,7 @@ impl<F: MathFonts> Ctx<'_, F> {
                     let s = if st.display { size * 1.4 } else { size };
                     self.glyphs(self.face, &chr.to_string(), s, 0, self.color, (false, false))
                 };
+                let op = op.named(*chr);
                 // Centre the operator on the math axis.
                 let dy = self.axis(st) - (op.a - op.d) / 2.0;
                 let mut ob = Bx { w: op.w, ..Default::default() };
@@ -1344,7 +1360,7 @@ impl<F: MathFonts> Ctx<'_, F> {
             }
             let gid = self.fonts.glyph(&self.f(self.face), c);
             let big = if gid != 0 && h > glyph.a + glyph.d { self.stretch_v(gid, h, size) } else { None };
-            let g = big.unwrap_or(glyph);
+            let g = big.map_or(glyph, |b| b.named(c));
             let (w, dy) = (g.w, axis - (g.a - g.d) / 2.0);
             let mut out = Bx { w, ..Default::default() };
             out.put(g, 0.0, dy);
@@ -1358,6 +1374,7 @@ impl<F: MathFonts> Ctx<'_, F> {
         }
         let gid = self.fonts.glyph(&self.f(self.face), c);
         let Some(big) = (if gid != 0 { self.stretch_v(gid, target, size) } else { None }) else { return glyph };
+        let big = big.named(c);
         let dy = if exact { (a - d) / 2.0 - (big.a - big.d) / 2.0 } else { axis - (big.a - big.d) / 2.0 };
         let mut out = Bx { w: big.w, ..Default::default() };
         out.put(big, 0.0, dy);
@@ -1721,7 +1738,8 @@ impl<F: MathFonts> Ctx<'_, F> {
             self.glyph_id(gid, size, color)
         } else {
             self.glyphs(self.face, &chr.to_string(), size, 0, color, (false, false))
-        };
+        }
+        .named(chr);
         acc.glyph = None;
         // Horizontal: the base's attachment point under the accent's.
         let base_x = b.glyph.map(|(_, _, ax)| ax).unwrap_or(b.w / 2.0);
@@ -2495,6 +2513,25 @@ mod tests {
         let short = 3.0 - (alone_sup - (0.99 * 14.2 - alone_sub));
         assert!(short > 0.0, "{short}");
         assert!((sub - alone_sub - short / 2.0).abs() < 1e-3 && (sup - alone_sup - short / 2.0).abs() < 1e-3, "{sub} {sup} {alone_sub} {alone_sup}");
+    }
+
+    #[test]
+    fn big_operators_accents_and_grown_brackets_keep_their_characters() {
+        // A display sum and integral, an arrow accent and brackets grown around a fraction: each
+        // glyph drawn by glyph id still stands for its character in the equation's text.
+        let text = |linear: &str| -> String {
+            lay(linear, true).items.iter().filter_map(|i| if let MItem::Glyphs { text, .. } = i { Some(text.clone()) } else { None }).collect()
+        };
+        for (linear, c) in [("∑_(k=1)^n▒k", '∑'), ("∫_0^1▒x", '∫'), ("x ⃗", '\u{20D7}'), ("(a/b)", '(')] {
+            assert!(text(linear).contains(c), "{linear}: {:?}", text(linear));
+        }
+    }
+
+    #[test]
+    fn a_partial_differential_is_italic_like_a_letter() {
+        let text: String =
+            lay("∂f/∂x", false).items.iter().filter_map(|i| if let MItem::Glyphs { text, .. } = i { Some(text.clone()) } else { None }).collect();
+        assert!(text.contains('\u{1D715}') && !text.contains('∂'), "{text:?}");
     }
 
     #[test]
