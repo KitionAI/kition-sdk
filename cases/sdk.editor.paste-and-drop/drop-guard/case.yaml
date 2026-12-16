@@ -1,0 +1,25 @@
+format: 1
+id: sdk.editor.paste-and-drop/drop-guard
+feature: sdk.editor.paste-and-drop
+intent: >-
+  guardFileDrops cancels a dragover or drop that carries files when no handler of the kit cancelled
+  it, with the drop effect none, so a dropped file never opens in place of the editor (UI-K4). It
+  runs after the kit's own handlers on an element, the document or the window (even one added after
+  it), so a kit's drop target keeps its drop effect and its drop; dragged text and file inputs keep
+  the browser's handling.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: SDK editor tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/paste.test.ts, -t, guardFileDrops]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-16"

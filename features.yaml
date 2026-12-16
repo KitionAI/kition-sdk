@@ -795,6 +795,23 @@ features:
     cases:
       - sdk.editor.engine-backdrop/follows-theme
     since: "2026-11-19"
+  - id: sdk.editor.paste-and-drop
+    title: "A kit's own Paste command pastes what Cmd+V pastes (pasteFromMenu: the host's optional clipboard.read, else the web clipboard API, handed to the kit as a paste event), and a file dropped where the kit takes none never navigates its frame (guardFileDrops, installed by connectHost)"
+    dimension: [function, platform]
+    priority: P1
+    status: partial
+    paths:
+      - packages/kit-editor/src/paste.ts
+      - packages/kit-editor/src/paste.test.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-editor/README.md
+    gap: "Kits still read navigator.clipboard themselves in their Paste commands until they move to the SDK version that has pasteFromMenu, and Kition Desktop does not offer clipboard.read yet."
+    cases:
+      - sdk.editor.paste-and-drop/menu-paste
+      - sdk.editor.paste-and-drop/drop-guard
+      - sdk.editor.paste-and-drop/clipboard-service
+    since: "2026-12-16"
   - id: sdk.editor.frame-overflow
     title: The editor frame's tabs show whole or move under More tabs; the Menus bar scrolls to cut menus with a fade and a button
     dimension: [function]

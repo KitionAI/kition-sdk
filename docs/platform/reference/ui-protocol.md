@@ -553,7 +553,11 @@ for the host's locales; it falls back to `en-US`.
   section 9).
 - **UI-K3** The engine runs in a Web Worker (standard H1 applies to the kit).
 - **UI-K4** The kit MUST NOT touch `window.parent` or `window.top` beyond the
-  handshake, and MUST NOT navigate the frame away from its entry.
+  handshake, and MUST NOT navigate the frame away from its entry. A file
+  dragged over or dropped on the frame where the kit takes none is refused
+  (`dragover` and `drop` cancelled), so the browser never opens it in place
+  of the editor; `@kition/sdk/editor`'s `connectHost` installs this
+  (`guardFileDrops`), after every handler of the kit.
 - **UI-K5** Host shortcuts are forwarded (`host/shortcut`), never handled.
 - **UI-K6** Typed text MUST work with input methods (IME composition for
   Chinese, Japanese, Korean): text input goes through a focused editable
@@ -1414,6 +1418,10 @@ permissions, so the same kit behaves as a native part of every host.
 | `file.reveal` | `{}` | `{ done }`: the document in the system's file manager (File ▸ Show in Finder) |
 | `file.history` | `{}` | `{ done }`: the host's version history of the document (File ▸ Version History) |
 | `file.delete` | `{}` | `{ done }`: the host confirms, deletes the document and closes its editor (File ▸ Delete) |
+| `asset.put` | `{ bytes, mime, name? }` | `{ hash }`: the attachment kept in the host's asset store by the SHA-256 of its bytes; the document refers to it as `kition-asset:<hash>` |
+| `asset.get` | `{ hash }` | `{ asset: { bytes, mime } \| null }` |
+| `file.sendCopy` | `{}` | `{ done }`: the document packed with the assets it refers to, handed on (File ▸ Send a Copy…) |
+| `clipboard.read` | `{}` | `{ files: [{ name, mime, bytes }], text?, html? }`: what the system clipboard holds, read by the host natively (Edit ▸ Paste from a kit's menu) |
 
 - **UI-V1** A host lists each service it serves as the capability
   `service:<id>`. A kit sends `host/service` only for a listed service and
@@ -1429,10 +1437,10 @@ permissions, so the same kit behaves as a native part of every host.
   document's permissions allow it: `comment.create`, `people.mention` and
   `people.notify` need comment rights (not `readOnly`, or
   `document.comments.canComment`); `file.pick`, `image.insert`,
-  `file.rename`, `file.move` and `file.delete` need edit rights; `file.saveAs`
-  needs `download` or `export`; `share.open` needs `share`; `access.request`,
-  `editor.close`, `file.new`, `file.open`, `file.reveal` and `file.history`
-  need nothing. `@kition/sdk/protocol`'s `serviceAllowed` is the rule, and
+  `file.rename`, `file.move`, `file.delete`, `asset.put` and `clipboard.read`
+  need edit rights; `file.saveAs` needs `download` or `export`; `share.open`
+  needs `share`; `access.request`, `editor.close`, `file.new`, `file.open`,
+  `file.reveal`, `file.history`, `asset.get` and `file.sendCopy` need nothing. `@kition/sdk/protocol`'s `serviceAllowed` is the rule, and
   `mountKit` applies it to the capabilities it lists and to every request.
 - **UI-V5** A host treats every service request as unsolicited, whatever the
   kit says about a gesture: it confirms `file.rename`, `file.saveAs` and `file.delete`
@@ -1444,6 +1452,20 @@ permissions, so the same kit behaves as a native part of every host.
   control characters (lines and tabs only in quotes, comment text and
   messages) and bidirectional formatting characters (U+202A to U+202E,
   U+2066 to U+2069, U+200E, U+200F, U+061C).
+- **UI-V7** `clipboard.read` is optional: it is for Paste run from a kit's
+  menu, ribbon or context menu, where no trusted `paste` event comes (a page
+  script cannot start one) and the web clipboard API answers a file copied
+  in a file manager as the file's icon. A host that offers it answers the
+  copied files themselves (`name`, `mime`, `bytes`; a copied picture as one
+  file), and the plain text and HTML of a text copy; it answers empty
+  `files` and no `text` or `html` when the clipboard holds nothing it can
+  give, and refuses it outside a person's gesture (`no-gesture`). A kit
+  checks the answer (`parseClipboardContent`) and hands it to its own paste
+  handling as a `paste` event, the same way as Cmd+V; `@kition/sdk/editor`'s
+  `pasteFromMenu` does this, and with a host that does not offer the service
+  reads the web clipboard API instead. Cmd+V and a file dropped on the frame
+  never use the service: the browser's `paste` and `drop` events carry the
+  files.
 - An **anchor** is `{ ids?, field?, range?, point?, page?, quote?, label? }`, the one
   structure of [`KitCommon 1.0`](../sets/common.md) CM-C3, which a document's
   `CommentThread.anchor` also is ([`KitModel`](../sets/model.md) M23): 1 to 256 object
@@ -1460,14 +1482,15 @@ permissions, so the same kit behaves as a native part of every host.
   marker. Kits that keep threads in their document (M23) keep doing so with
   hosts that do not list it.
 - `@kition/sdk/protocol` types them (`HOST_SERVICES`, `KitHostServices`,
-  `KitServiceParams`, `KitCommentAnchor`, `KitShownThread`,
+  `KitServiceParams`, `KitCommentAnchor`, `KitShownThread`, `KitClipboardContent`,
   `SERVICE_ERROR_REASONS`) and checks them (`parseServiceParams`,
-  `parseCommentAnchor`, `serviceAllowed`); `@kition/sdk/host`'s `mountKit` routes
+  `parseCommentAnchor`, `parseClipboardContent`, `serviceAllowed`); `@kition/sdk/host`'s `mountKit` routes
   `host/service` to the handlers `services` (one per id, refusing the rest and
   malformed params before they run) and `comments.activated`, and its
   connection has `showComments` and `locateComments`; `@kition/sdk/editor`'s
   `HostConnection` has `hasService`, `service`, `commentAnchors`,
-  `onComments`, `activateComment`, and `locateComments`.
+  `onComments`, `activateComment`, and `locateComments`, and `pasteFromMenu`
+  and `readClipboard` use `clipboard.read`.
 
 ## 7l. Fetching pictures (capability `fetch-image`)
 

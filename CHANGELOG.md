@@ -5,6 +5,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A kit's own Paste command (menu, ribbon, context menu) pastes what Cmd+V pastes:
+  `pasteFromMenu` in `@kition/sdk/editor` reads the clipboard and hands it to the kit's paste
+  handling as a `paste` event. A host can offer the new optional service `clipboard.read` (Kit UI
+  protocol section 7k) so that a file copied in a file manager arrives as the file, not its icon;
+  without it the web clipboard API is read. `connectHost` now refuses a file dropped where the kit
+  takes none, so a dropped file never replaces the editor.
+
 ### Experimental
 
 - `kition_kit::comments::quote`: `comment.add` and `comment.move` can take an anchor named by

@@ -668,8 +668,16 @@ export type KitionHostActions = {
  * each service it serves as the capability `service:<id>`.
  */
 export const HOST_SERVICE_CAPABILITY_PREFIX = 'service:'
-export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete', 'asset.put', 'asset.get', 'file.sendCopy'] as const
+export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete', 'asset.put', 'asset.get', 'file.sendCopy', 'clipboard.read'] as const
 export type KitHostService = (typeof HOST_SERVICES)[number]
+
+/** A file on the system clipboard (`clipboard.read`): its name, type and bytes. */
+export type KitClipboardFile = { name: string; mime: string; bytes: ArrayBuffer }
+/**
+ * What the system clipboard holds (`clipboard.read`): the files a file manager copied (the files
+ * themselves, not their icons) or a copied picture, and the plain text and HTML of a text copy.
+ */
+export type KitClipboardContent = { files: KitClipboardFile[]; text?: string; html?: string }
 
 /** A person the host lets this person see (`people.mention`). */
 export type KitPerson = { id: string; name: string; avatar?: string }
@@ -711,6 +719,13 @@ export type KitHostServices = {
   'file.sendCopy': [Record<string, never>, { done: boolean }]
   /** The bytes of an asset by its hash; `null` when the store does not have it. */
   'asset.get': [{ hash: string }, { asset: { bytes: ArrayBuffer; mime: string } | null }]
+  /**
+   * Edit ▸ Paste from a kit's menu, ribbon or context menu: what the system clipboard holds, read
+   * by the host natively. A page script cannot start a trusted paste, and the web clipboard API
+   * answers a copied file as its icon; the host reads the files themselves. Empty `files` and no
+   * `text` or `html` when the clipboard holds nothing the host can give.
+   */
+  'clipboard.read': [Record<string, never>, KitClipboardContent]
 }
 export type KitServiceParams<S extends KitHostService = KitHostService> = { [K in S]: { service: K; params: KitHostServices[K][0] } }[S]
 export type KitServiceResult<S extends KitHostService = KitHostService> = KitHostServices[S][1]
@@ -731,6 +746,34 @@ export function assetHashOf(ref: string): string | null {
   return ASSET_HASH.test(hash) ? hash : null
 }
 
+/**
+ * `value` as clipboard content a kit trusts (`clipboard.read`, UI-V3): each file with a name and a
+ * type of one line and `ArrayBuffer` bytes, text and HTML as strings. A malformed file is left out;
+ * anything else malformed answers `null`.
+ */
+export function parseClipboardContent(value: unknown): KitClipboardContent | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (record.files !== undefined && !Array.isArray(record.files)) return null
+  const files: KitClipboardFile[] = []
+  for (const item of (record.files ?? []) as unknown[]) {
+    const file = item as Record<string, unknown> | null
+    if (!file || typeof file !== 'object') continue
+    const { name, mime, bytes } = file
+    if (typeof name !== 'string' || name.length > 256 || !isLineText(name)) continue
+    if (typeof mime !== 'string' || mime.length > 128 || !isLineText(mime)) continue
+    if (!(bytes instanceof ArrayBuffer)) continue
+    files.push({ name, mime, bytes })
+  }
+  const content: KitClipboardContent = { files }
+  for (const key of ['text', 'html'] as const) {
+    if (record[key] === undefined) continue
+    if (typeof record[key] !== 'string') return null
+    if (record[key]) content[key] = record[key] as string
+  }
+  return content
+}
+
 /** The reasons a `host/service` is refused (`error.data.reason` of a `-32000`, UI-V1). */
 export const SERVICE_ERROR_REASONS = ['not-allowed', 'no-gesture', 'cancelled', 'not-found', 'failed'] as const
 export type KitServiceErrorReason = (typeof SERVICE_ERROR_REASONS)[number]
@@ -738,7 +781,7 @@ export type KitServiceErrorReason = (typeof SERVICE_ERROR_REASONS)[number]
 /**
  * Which services a document's permissions allow (UI-V4): comments, mentions and notices need
  * comment rights, inserting and renaming need edit rights, save-as needs download or export,
- * sharing needs share; moving and deleting the file need edit rights; requesting access,
+ * sharing needs share; moving and deleting the file and reading the clipboard need edit rights; requesting access,
  * closing, and the host's new, open, reveal and history need nothing.
  */
 export function serviceAllowed(service: KitHostService, document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown }) {
@@ -756,6 +799,7 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
     case 'file.move':
     case 'file.delete':
     case 'asset.put':
+    case 'clipboard.read':
       return edit
     case 'file.saveAs':
       return take.download || take.export
@@ -891,6 +935,7 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
     case 'file.history':
     case 'file.delete':
     case 'file.sendCopy':
+    case 'clipboard.read':
       return { service, params: {} } as KitServiceParams
     case 'file.rename':
       return optionalString('name') ? ({ service, params } as KitServiceParams) : null

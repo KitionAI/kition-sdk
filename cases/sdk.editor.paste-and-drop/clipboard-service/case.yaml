@@ -1,0 +1,23 @@
+format: 1
+id: sdk.editor.paste-and-drop/clipboard-service
+feature: sdk.editor.paste-and-drop
+intent: >-
+  clipboard.read is an optional host service of the Kit UI protocol: it takes no params, needs edit
+  rights, and a kit trusts its answer only through parseClipboardContent, which keeps well-formed
+  files (a name and type of one line, ArrayBuffer bytes) and string text and HTML.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: SDK protocol tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-ui-protocol/src/index.test.ts, -t, "clipboard service"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-16"

@@ -243,6 +243,37 @@ dialog), lends the files it reads to the engine under their handles for the run 
 `kition_kit::host::read_range(handle, …)` answers them), writes the outputs it answers (E16) to the
 handles it was given, its folder, or beside the document, and releases the handles it asked for.
 
+## Paste from a menu, and dropped files
+
+Cmd+V reaches a kit as the browser's `paste` event, carrying the copied files. A Paste command of
+the kit's own (menu, ribbon, context menu) gets no such event: a page cannot start one, and
+`navigator.clipboard.read()` answers a file copied in a file manager as the file's icon. Run that
+command through `pasteFromMenu`, and the kit's `paste` handler takes it exactly as it takes Cmd+V:
+
+```ts
+import { pasteFromMenu } from '@kition/kit-editor'
+
+async function paste() {
+  // The clipboard as a `paste` event on the focused element (or where the person last was, or the
+  // text sink); `false` when it is empty or no handler took it: paste the kit's own copy.
+  if (!(await pasteFromMenu(host))) await engine.run('edit.paste')
+}
+```
+
+- `pasteFromMenu(host, target?)` reads the clipboard (`readClipboard`) and dispatches a `paste`
+  event (it bubbles; a handler cancels it) whose `clipboardData` holds the files, `text/plain`
+  and `text/html`. It answers `true` when a handler cancelled the event or a text field got the
+  text. Call it from the command's click or key handler.
+- `readClipboard(host)` answers `{ files, text?, html? }` or `null`: through the host's optional
+  `clipboard.read` service (Kit UI protocol section 7k; the copied files themselves) when the
+  host offers it, else `navigator.clipboard.read()` (pictures, text, HTML) and `readText()`.
+- `connectHost` installs `guardFileDrops`: a file dragged over or dropped on the frame where no
+  handler of the kit called `preventDefault` is refused (the cursor shows no drop), so the
+  browser never opens it in place of the editor. It runs after the kit's own handlers (an
+  element's, the document's, the window's, added before or after it), so a drop target keeps
+  working: cancel `dragover` and `drop` where you take files. A handler that only stops
+  propagation leaves the drop to the browser; dragged text and file inputs are left alone.
+
 ## Kition Desktop's host actions
 
 What a web editor cannot do itself and Kition Desktop can (Kition platform KitHostActions 1.0; Kit

@@ -1,0 +1,26 @@
+format: 1
+id: sdk.editor.paste-and-drop/menu-paste
+feature: sdk.editor.paste-and-drop
+intent: >-
+  pasteFromMenu reads the clipboard through the host's clipboard.read when offered (the copied
+  file, not its icon), else navigator.clipboard.read() and readText(), and dispatches a cancelable,
+  bubbling paste event carrying the files, text/plain and text/html on the given target, the focused
+  element, where the person last was (not the menu that ran the command), or the text sink. It
+  answers true when a handler took it or a text field got the text, and false when the clipboard is
+  empty or unreadable or nothing took it, so the kit can paste its own copy.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: SDK editor tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/paste.test.ts, -t, "readClipboard|pasteFromMenu"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-16"

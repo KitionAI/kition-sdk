@@ -42,6 +42,7 @@ import { kitPresence } from './presence'
 import { createStrings, HOST_WRITE_CATALOGS } from './strings'
 import type { KitUiDeclaration } from './uiCatalog'
 import type { KitEditorOnly } from './editorOnly'
+import { guardFileDrops, rememberPastePlace } from './paste'
 
 export type { InitializeParams, KitTheme }
 
@@ -203,6 +204,9 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
 export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> } }): Promise<HostConnection> {
+  // From the start, a file dropped where the kit takes none never opens in place of the editor,
+  // and a Paste from a menu reaches where the person was (paste.ts).
+  const stopGuards = [guardFileDrops(window), rememberPastePlace(window)]
   return new Promise((resolve) => {
     // This document's id: the host answers our `ready` with a handshake naming it.
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -382,6 +386,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
               }),
             close: () => {
               restoreOutput()
+              for (const stop of stopGuards) stop()
               window.removeEventListener('keydown', onKey, true)
               peer.close()
             },

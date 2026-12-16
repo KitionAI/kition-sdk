@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { HOST_SERVICES, serviceAllowed, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -209,6 +209,27 @@ describe('host services and comment anchors (D4)', () => {
       expect(parseServiceParams({ service, params: { path: '/etc/passwd', anything: 1 } }), service).toEqual({ service, params: {} })
     }
     expect(parseServiceParams({ service: 'file.copy', params: {} })).toBeNull()
+  })
+})
+
+describe('the clipboard service (clipboard.read)', () => {
+  it('is an optional service that takes no params and needs edit rights', () => {
+    expect(HOST_SERVICES).toContain('clipboard.read')
+    expect(parseServiceParams({ service: 'clipboard.read', params: { path: '/etc/passwd' } })).toEqual({ service: 'clipboard.read', params: {} })
+    expect(serviceAllowed('clipboard.read', { readOnly: false })).toBe(true)
+    expect(serviceAllowed('clipboard.read', { readOnly: true, comments: { canComment: true } })).toBe(false)
+  })
+
+  it('checks what the host answers before a kit trusts it', () => {
+    const bytes = new Uint8Array([1, 2, 3]).buffer
+    expect(parseClipboardContent({ files: [{ name: 'a.png', mime: 'image/png', bytes }], text: '/Users/a/a.png', html: '' })).toEqual({ files: [{ name: 'a.png', mime: 'image/png', bytes }], text: '/Users/a/a.png' })
+    expect(parseClipboardContent({})).toEqual({ files: [] })
+    // A malformed file is left out; the rest is kept.
+    expect(parseClipboardContent({ files: [{ name: 'a\u202egnp.exe', mime: 'image/png', bytes }, { name: 'b.png', mime: 'image/png', bytes: [1] }, null, { name: 'c.txt', mime: 'text/plain', bytes }] })).toEqual({ files: [{ name: 'c.txt', mime: 'text/plain', bytes }] })
+    expect(parseClipboardContent({ files: 'a.png' })).toBeNull()
+    expect(parseClipboardContent({ files: [], text: 3 })).toBeNull()
+    expect(parseClipboardContent(null)).toBeNull()
+    expect(parseClipboardContent([])).toBeNull()
   })
 })
 
