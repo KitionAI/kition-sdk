@@ -955,6 +955,15 @@ body {
   padding: 0;
 }
 
+/* The comment button below a selection's end (`CommentSelectionButton`), placed by the kit in its overlay. */
+.kui-comment-selection-button {
+  position: absolute;
+  z-index: 3;
+  transform: translateX(-100%);
+  border-radius: var(--kui-radius-sm);
+  box-shadow: var(--kit-shadow-card);
+}
+
 .kui-find-extended {
   display: grid;
   gap: 4px;

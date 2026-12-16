@@ -17,7 +17,7 @@ import { HostButtons } from '../HostButtons'
 import { isMac } from '../host'
 import { useExport, type ExportOptions } from '../useExport'
 import { usePrint, useSaveCopy, type SaveCopyOptions } from '../fileMenu'
-import { CommentsButton, FrameCommentsContext, useComments, type CommentsOptions } from '../useComments'
+import { CommentsButton, FrameCommentsContext, useComments, type CommentsFrame, type CommentsOptions } from '../useComments'
 import { CommentsPanel } from '@kition/tessera/ui'
 import { CommandPalette, FrameFindContext, FramePaletteContext, FrameShortcutsContext, ShortcutsDialog, useFind, useProperties, type FindOptionsOfKit, type FrameKey, type PropertiesOptions } from '../shellHabits'
 import { ConfirmProvider } from '@kition/tessera/ui'
@@ -100,7 +100,9 @@ export type EditorFrameProps = Omit<ShellProps, 'children'> & {
    * (`comment.list`), the comments panel on the right while it is on (`view.comments` run without
    * parameters toggles it), and starts a thread on the selection on Mod+Alt+M and when
    * `comment.add` runs without parameters (New Comment). `useFrameComments()` gives the kit the
-   * same threads for its markers.
+   * same threads for its markers. Once a comment is sent, and after Escape in the new thread's
+   * field or a reply field, the keyboard goes back to the document (`keyboardHome`, else the
+   * frame), in the panel and in a thread beside its marker (KitCommon H10).
    */
   commentOptions?: CommentsOptions
   /** Find (CM-S7): the selected text Mod+F puts in the field, the field on reopening, the match for a kit that paints it, and a listener for the bar. */
@@ -138,6 +140,9 @@ const NO_SHORTCUTS: readonly KitShortcutRow[] = []
 
 const NO_EXPORT_OPTIONS: ExportOptions = {}
 const NO_COMMENT_OPTIONS: CommentsOptions = {}
+
+/** Where the keyboard is while a person writes or reads comments: the panel, a thread beside its marker, a marker. */
+const COMMENTS_UI = '.kui-frame-comments, .kui-comment-popover, .kui-comment-marker'
 
 /** The More tabs button's width (`.kui-frame-tabs-more`) and the strip's gap between tabs. */
 const MORE_WIDTH = 32
@@ -463,8 +468,27 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
   const print = printer.open
   useEffect(() => (printAvailable ? opens?.('file.print', print) : undefined), [opens, print, printAvailable])
   // Comments (CM-C7, CM-C10): New Comment and `comment.add` without parameters start a thread on
-  // the selection; `view.comments` without parameters toggles the panel.
-  const comments = useComments(commentOptions)
+  // the selection; `view.comments` without parameters toggles the panel. A comment sent, or a
+  // field left with Escape, gives the keyboard back to the document (H10) once the focus settles
+  // (a thread beside its marker gives it to the marker as it closes), unless something outside the
+  // comments took it meanwhile.
+  const keyboardHome = useRef(shell.keyboardHome)
+  keyboardHome.current = shell.keyboardHome
+  const root = useRef<HTMLDivElement>(null)
+  const commentsFrame = useMemo<CommentsFrame>(
+    () => ({
+      returnKeyboard: () => {
+        window.setTimeout(() => {
+          const active = document.activeElement
+          const lost = !active || active === document.body || active === document.documentElement || !active.isConnected
+          if (!lost && !active.closest(COMMENTS_UI)) return
+          ;(keyboardHome.current?.() ?? root.current)?.focus({ preventScroll: true })
+        }, 0)
+      },
+    }),
+    [],
+  )
+  const comments = useComments(commentOptions, commentsFrame)
   const commentsAvailable = comments.available
   const { startNew, toggle: toggleComments } = comments
   const startsComments = (commentsAvailable || Boolean(commentOptions?.onNew)) && comments.canComment
@@ -584,7 +608,6 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
     return kitKeys?.(event) ?? false
   }
   const ui = useUi()
-  const root = useRef<HTMLDivElement>(null)
   const commandPanel = useRef<HTMLDivElement>(null)
   const declaredPanels = host.declaration?.panels
   const hidePanels = ui.state('panel:*').hidden || Boolean(declaredPanels?.length && declaredPanels.every(panel => ui.state(panel.id).hidden))
@@ -700,7 +723,15 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
           </div>
           {!hidePanels && panels}
           {commentsAvailable && comments.shown ? (
-            <fieldset className="kui-frame-comments" data-kit-ui-id="panel:comments" disabled={ui.state('panel:comments').disabled}>
+            <fieldset
+              className="kui-frame-comments"
+              data-kit-ui-id="panel:comments"
+              disabled={ui.state('panel:comments').disabled}
+              onKeyDown={(event) => {
+                // Escape in a thread's reply field (one the panel leaves to its container): back to the document.
+                if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.target instanceof HTMLTextAreaElement && event.target.closest('[data-thread]')) commentsFrame.returnKeyboard()
+              }}
+            >
               <CommentsPanel {...comments.panelProps} />
               {commentOptions.overlay}
             </fieldset>

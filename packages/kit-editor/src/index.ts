@@ -184,7 +184,7 @@ export { CollaborationMarks, CollaborationOverlay, type CollaborationLocate } fr
 export { colourOf, personColor, PERSON_COLORS, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { drawPresence, kitPresence, peerColor, remoteCarets, remoteSelections, usePresence, useRemoteCarets, useRemoteSelections, PRESENCE_INTERVAL_MS, type KitPeerPresence, type KitPresence, type KitPresenceCaret, type KitPresenceStore, type PresenceRect, type RemoteCaret, type RemoteSelection } from './presence'
 export { commentMarkers, useCommentAnchors, type CommentAnchorsOptions, type CommentMarkerPlace, type CommentMarkerRect } from './useCommentAnchors'
-export { CommentsButton, orphansOf, threadsOf, useComments, useFrameComments, type CommentAnchor, type CommentMention, type CommentsController, type CommentsOptions, type MentioningPanelProps, type MentioningThreadProps, type SearchPeople } from './useComments'
+export { CommentSelectionButton, CommentsButton, orphansOf, threadsOf, useComments, useFrameComments, type CommentAnchor, type CommentMention, type CommentSuggest, type CommentsController, type CommentsOptions, type KitCommentData, type KitCommentThreadData, type MentioningPanelProps, type MentioningThreadProps, type SearchPeople } from './useComments'
 export {
   CommentComposer,
   CommentMarker,
