@@ -635,13 +635,23 @@ pub fn specs() -> Vec<KitToolSpec> {
 }
 
 /// The tools of the kits installed in this runtime. A kit whose object model Kition has seen
-/// (`model.describe`) gets `<prefix>_query` and `<prefix>_batch` arguments generated from it.
+/// (`model.describe`) gets `<prefix>_query` and `<prefix>_batch` arguments generated from it. In
+/// a host that shows kits in editors ([`KitManager::with_editors`]), a kit without its headless
+/// executable offers the tools that run on a file open in its editor ([`runs_in_editor`]).
 pub fn installed(kits: &KitManager) -> Vec<KitToolSpec> {
     let installed: Vec<&str> = kits.statuses().into_iter().filter(|kit| kit.installed).map(|kit| kit.id).collect();
+    let editors = kits.editors();
     if unified() {
-        let on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| installed.contains(&kit.id)).collect();
+        let on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| editors || installed.contains(&kit.id)).collect();
         if !on.is_empty() {
+            let headless: Vec<&'static KitDefinition> = on.iter().copied().filter(|kit| installed.contains(&kit.id)).collect();
+            let headless_specs = unified_offered(&headless);
             let mut specs = unified_offered(&on);
+            // An action no editor runs is offered only when a kit with its executable offers it.
+            specs.retain(|spec| {
+                parse_unified(&spec.name).is_none_or(|action| runs_in_editor(kits, action))
+                    || headless_specs.iter().any(|offered| offered.name == spec.name)
+            });
             if installed.contains(&"kit.motion") {
                 specs.push(media::spec());
             }
@@ -649,14 +659,65 @@ pub fn installed(kits: &KitManager) -> Vec<KitToolSpec> {
         }
     }
     kits.definitions()
-        .filter(|kit| installed.contains(&kit.id))
+        .filter(|kit| editors || installed.contains(&kit.id))
         .flat_map(|kit| {
+            let headless = installed.contains(&kit.id);
             specs_described(kit, kits.described(kit.id).as_ref())
                 .into_iter()
-                .filter(|spec| offers(kit, &spec.name))
-                .chain((kit.id == "kit.motion").then(media::spec))
+                .filter(move |spec| {
+                    offers(kit, &spec.name)
+                        && (headless || Action::ALL.into_iter().any(|action| spec.name == tool_name(kit, action) && runs_in_editor(kits, action)))
+                })
+                .chain((kit.id == "kit.motion" && headless).then(media::spec))
         })
         .collect()
+}
+
+/// Whether `action` runs on a file open in its kit's editor through the Kit AI bridge, so a kit
+/// without its headless executable offers it in a host with editors: inspect, commands, run, query,
+/// batch, check and export go to the open editor (`live`); create makes a new file in the headless
+/// kit, and so do the draft tools of a server that keeps drafts headless
+/// ([`KitManager::with_headless_drafts`]). Motion's media tool works on a scratch project in the
+/// headless kit, so it is not offered either.
+fn runs_in_editor(kits: &KitManager, action: Action) -> bool {
+    match action {
+        Action::Create => false,
+        Action::DraftReady | Action::DraftReopen => !kits.headless_drafts(),
+        Action::Inspect | Action::Commands | Action::Run | Action::Query | Action::Batch | Action::Check | Action::Export => true,
+    }
+}
+
+/// A call of a kit that has no headless executable here, in a host that shows kits in editors: a
+/// file no editor has open cannot be read or changed, and an action no editor runs cannot run.
+/// Answered before anything else, so the agent is told what is true and what to do instead of
+/// that the kit is not installed.
+async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, action: Action, input: &Value, draft: bool) -> Result<(), KitToolError> {
+    if !kits.editors() || kits.has_executable(kit.id) {
+        return Ok(());
+    }
+    if !runs_in_editor(kits, action) || (draft && kits.headless_drafts()) {
+        return Err(KitToolError::new(
+            ErrorCode::Unavailable,
+            format!(
+                "{} needs the headless {name} kit, which this app does not have: the {name} tools here work only on a file open in its editor. Nothing was run.",
+                tool_name(kit, action),
+                name = short(kit)
+            ),
+        ));
+    }
+    // A missing or wrong path is answered by the tool itself.
+    let Ok(path) = kit_path(input, kit) else { return Ok(()) };
+    if live(kits, kit, &path).await.is_some() {
+        return Ok(());
+    }
+    Err(KitToolError::new(
+        ErrorCode::NotOpen,
+        format!(
+            "`{path}` is not open in the {name} editor: the {name} tools here work only on a file open in its editor (this app has no headless {name} kit). Ask the person to open `{path}` in Kition, then call {} again. Nothing was run.",
+            tool_name(kit, action),
+            name = short(kit)
+        ),
+    ))
 }
 
 /// The unified tools `on` the kits `on` (the first one words them), without the tools none of
@@ -796,42 +857,60 @@ pub fn label(name: &str) -> Option<String> {
     })
 }
 
-/// The instructions for a file of a kit: inspect and edit it through the kit's tools, never as
-/// text. `None` when no kit opens the file.
 /// Formats whose text `document_read` extracts (PDF and Office), which a kit also edits.
 const TEXT_EXTRACTED: &[&str] = &["pdf", "docx", "xlsx", "pptx"];
 /// Text formats a kit edits (Markdown, in the Note kit): `document_read` reads them as they are.
 const PLAIN_TEXT: &[&str] = &["md", "markdown"];
 
-pub fn linked_file_prompt(path: &str) -> Option<String> {
+/// The instructions for a file of a kit: inspect and edit it through the kit's tools, never as
+/// text. Names only the tools in `offered` (the tools of this turn). `None` when no kit opens the
+/// file, and for a text file (Markdown) whose kit offers no tools to edit it.
+pub fn linked_file_prompt(path: &str, offered: &[String]) -> Option<String> {
     let extension = path.trim().rsplit_once('.')?.1.to_ascii_lowercase();
     let kit = known().into_iter().find(|kit| kit.extensions.contains(&extension.as_str()))?;
     let (inspect, commands, run, check) =
         (tool_name(kit, Action::Inspect), tool_name(kit, Action::Commands), tool_name(kit, Action::Run), tool_name(kit, Action::Check));
-    Some(
-        [
-            format!("Current linked {}: `{}`, open in {}.", kit.agent.noun, path.trim(), kit.name),
+    // Only the tools this turn offers are named.
+    let has = |name: &String| offered.contains(name);
+    let edits = has(&commands) && has(&run) && (kit.id == "kit.motion" || has(&check));
+    // A text file whose kit offers no edit tools is a text file to the agent.
+    if PLAIN_TEXT.contains(&extension.as_str()) && !edits {
+        return None;
+    }
+    let lines = [
+        Some(format!("Current linked {}: `{}`, open in {}.", kit.agent.noun, path.trim(), kit.name)),
+        has(&inspect).then(|| {
             if kit.id == "kit.motion" {
                 format!("Use the motion-editing skill. If you need a revision or layer ID, call {inspect} without preview.")
-            } else { format!("Call {inspect} on this path to see {} (and, with `preview: true`, a rendered preview) before describing or changing it.", kit.agent.reports) },
+            } else {
+                format!("Call {inspect} on this path to see {} (and, with `preview: true`, a rendered preview) before describing or changing it.", kit.agent.reports)
+            }
+        }),
+        edits.then(|| {
             if kit.id == "kit.motion" {
                 format!("Use {commands} for unfamiliar commands and {run} for edits. Use video.montage to cut supplied footage and keep the returned revision for the next edit.")
-            } else { format!(
-                "To edit it, find command ids with {commands} (search by keywords such as {}), then call {run} with the steps. {run} saves the file and returns a new preview; check it, call {check} to list what the kit finds wrong, and fix or undo (`edit.undo`) when the result is wrong.",
-                kit.agent.queries
-            ) },
-            if TEXT_EXTRACTED.contains(&extension.as_str()) {
-                "document_read extracts its text for reading; edit it only through the kit tools, never with document_write, fs_read, or apply_patch.".to_owned()
-            } else if PLAIN_TEXT.contains(&extension.as_str()) {
-                format!(
-                    "document_read reads its text as it is; edit it only through the kit tools, never with document_write, fs_read, or apply_patch. To put a generated image in it, call image_search, then insert the returned workspace-relative path as a Markdown image link such as `![Title](<Ideas/assets/image.png>)` with {run} (`text.insert`)."
-                )
             } else {
-                "Do not use document_read, document_write, fs_read, or apply_patch on this file: it is binary data.".to_owned()
-            },
-        ]
-        .join("\n"),
-    )
+                format!(
+                    "To edit it, find command ids with {commands} (search by keywords such as {}), then call {run} with the steps. {run} saves the file and returns a new preview; check it, call {check} to list what the kit finds wrong, and fix or undo (`edit.undo`) when the result is wrong.",
+                    kit.agent.queries
+                )
+            }
+        }),
+        Some(if TEXT_EXTRACTED.contains(&extension.as_str()) {
+            if edits {
+                "document_read extracts its text for reading; edit it only through the kit tools, never with document_write, fs_read, or apply_patch.".to_owned()
+            } else {
+                "document_read extracts its text for reading; never edit it with document_write, fs_read, or apply_patch.".to_owned()
+            }
+        } else if PLAIN_TEXT.contains(&extension.as_str()) {
+            format!(
+                "document_read reads its text as it is; edit it only through the kit tools, never with document_write, fs_read, or apply_patch. To put a generated image in it, call image_search, then insert the returned workspace-relative path as a Markdown image link such as `![Title](<Ideas/assets/image.png>)` with {run} (`text.insert`)."
+            )
+        } else {
+            "Do not use document_read, document_write, fs_read, or apply_patch on this file: it is binary data.".to_owned()
+        }),
+    ];
+    Some(lines.into_iter().flatten().collect::<Vec<_>>().join("\n"))
 }
 
 fn text_field(input: &Value, key: &str) -> String {
@@ -1779,8 +1858,13 @@ async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: Call
 
 /// The commands of `kit` whose parameters or answer hold a time (`unit: tick`, `kdm.Tick`), with
 /// those schemas: what [`call_timed`] converts. Read once per kit from its headless executable's
-/// command list; a kit without one has none here.
-async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition) -> std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>> {
+/// command list, or, for a kit whose executable is not here in a host with editors, from the
+/// editor that has the call's `path` open; a kit with neither has none here.
+async fn timed_commands(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    input: &Value,
+) -> std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>> {
     type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
     static TIMED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<&'static str, Timed>>> = std::sync::LazyLock::new(Default::default);
     if let Some(known) = TIMED.lock().ok().and_then(|known| known.get(kit.id).cloned()) {
@@ -1789,12 +1873,29 @@ async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition) -> std::
     if kit.executable.is_none() {
         return Timed::default();
     }
-    let Ok(commands) = kits.commands(Caller::Agent, kit.id, None, None).await else { return Timed::default() };
+    let commands: Vec<(String, Value, Option<Value>)> = if kits.has_executable(kit.id) || !kits.editors() {
+        let Ok(commands) = kits.commands(Caller::Agent, kit.id, None, None).await else { return Timed::default() };
+        commands.into_iter().map(|command| (command.id, command.params, command.output)).collect()
+    } else {
+        let Ok(path) = kit_path(input, kit) else { return Timed::default() };
+        let Some(document) = live(kits, kit, &path).await else { return Timed::default() };
+        let Ok(answer) = kits.bridge().call(&document, "commands", json!({ "query": "" })).await else { return Timed::default() };
+        answer["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|command| {
+                let id = command["id"].as_str()?.to_owned();
+                let output = command.get("output").or_else(|| command.get("outputSchema")).filter(|output| !output.is_null()).cloned();
+                Some((id, command.get("schema").or_else(|| command.get("params")).cloned().unwrap_or(Value::Null), output))
+            })
+            .collect()
+    };
     let timed: Timed = std::sync::Arc::new(
         commands
             .into_iter()
-            .filter(|command| time::holds_time(&command.params) || command.output.as_ref().is_some_and(time::holds_time))
-            .map(|command| (command.id, (command.params, command.output)))
+            .filter(|(_, params, output)| time::holds_time(params) || output.as_ref().is_some_and(time::holds_time))
+            .map(|(id, params, output)| (id, (params, output)))
             .collect(),
     );
     if let Ok(mut known) = TIMED.lock() {
@@ -1811,7 +1912,7 @@ async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition) -> std::
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
     let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
-        timed_commands(kits, kit).await
+        timed_commands(kits, kit, input).await
     } else {
         Default::default()
     };
@@ -1986,6 +2087,9 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         )));
     }
     let draft = kit.agent.drafts && asked.unwrap_or(options.draft);
+    if let Err(refused) = refuse_without_executable(kits, kit, action, input, draft).await {
+        return Some(Err(refused));
+    }
     if options.system.is_some()
         && let Err(refused) = refuse_system(action, input, draft)
     {
@@ -6542,7 +6646,9 @@ mod tests {
     #[test]
     fn a_kit_file_is_edited_through_its_own_kit() {
         crate::definitions::fixture_kits();
-        let prompt = |path: &str| linked_file_prompt(path).unwrap_or_else(|| panic!("{path} opens in a kit"));
+        // Every kit's tools offered.
+        let every: Vec<String> = specs().into_iter().map(|spec| spec.name).collect();
+        let prompt = |path: &str| linked_file_prompt(path, &every).unwrap_or_else(|| panic!("{path} opens in a kit"));
         let vector = prompt("art/Logo.kvector");
         assert!(vector.contains("vector_inspect") && vector.contains("vector_run") && vector.contains("in Vector"), "{vector}");
         assert!(prompt("motion/Intro.kmotion").contains("motion_commands"));
@@ -6563,7 +6669,7 @@ mod tests {
                 && !note.contains("binary data"),
             "a note is text the agent may read: {note}"
         );
-        assert!(linked_file_prompt("notes/plan.txt").is_none());
+        assert!(linked_file_prompt("notes/plan.txt", &every).is_none());
         let vector_kit = kit("kit.vector");
         let wrong = kit_path(&json!({ "path": "art/Cover.psd" }), vector_kit)
             .err()
@@ -6573,6 +6679,23 @@ mod tests {
         let wrong = wrong.1;
         assert!(wrong.contains("photo_*"), "{wrong}");
         assert_eq!(kit_path(&json!({ "path": "art/Logo.kvector" }), vector_kit).unwrap_or_else(|err| panic!("{}", err.message)), "art/Logo.kvector");
+    }
+
+    /// The linked file's instructions name only the tools the turn offers (issue-editor-only-kit-tools).
+    #[test]
+    fn a_linked_file_names_only_the_offered_kit_tools() {
+        crate::definitions::fixture_kits();
+        let deck = linked_file_prompt("talks/Launch.pptx", &[]).unwrap_or_else(|| panic!("a .pptx opens in Slide"));
+        assert!(!deck.contains("slide_"), "{deck}");
+        assert!(deck.contains("open in") && deck.contains("never edit it with document_write"), "{deck}");
+        assert!(!deck.contains("through the kit tools"), "{deck}");
+        assert!(linked_file_prompt("notes/plan.md", &[]).is_none(), "a note without its tools is a text file");
+        let inspect_only = ["slide_inspect".to_owned()];
+        let deck = linked_file_prompt("talks/Launch.pptx", &inspect_only).unwrap_or_default();
+        assert!(deck.contains("slide_inspect") && !deck.contains("slide_run") && !deck.contains("slide_commands"), "{deck}");
+        let offered: Vec<String> = ["inspect", "commands", "run", "check"].iter().map(|action| format!("slide_{action}")).collect();
+        let deck = linked_file_prompt("talks/Launch.pptx", &offered).unwrap_or_default();
+        assert!(deck.contains("slide_run") && deck.contains("slide_check") && deck.contains("through the kit tools"), "{deck}");
     }
 
     #[test]

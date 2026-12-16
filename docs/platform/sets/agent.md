@@ -506,6 +506,16 @@ port (section 8.4) instead.
   (`completed`, `rolledBack`, `editedMeanwhile`), and the tool answers it as a
   failed headless run (`index`, `rolledBack`, `completed`, `saved: false`).
 
+  A host that shows every kit in an editor but ships no headless executable
+  (Kition Desktop) says so to the kits' runtime (`KitManager::with_editors`).
+  A kit without its executable then offers the agent the tools that run on an
+  open editor (inspect, commands, run, query, batch, check, export, and the
+  draft tools unless drafts are kept headless); create is not offered, nor is
+  Motion's media tool. Such a call on a file no editor has open answers
+  `not-open`, naming the file and the kit's editor; one the editor cannot run
+  answers `unavailable`. Without the flag, a kit without its executable offers
+  no tools; a kit with its executable offers every tool either way.
+
 ### 8.4 The embed's agent port
 
 In a web page, `editor.agentPort()` of `@kition/sdk/embed` serves the tools of
