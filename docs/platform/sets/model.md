@@ -669,8 +669,10 @@ format page.
   commenter's document opens read-only with `document.comments.canComment`
   (Kit UI protocol section 3): the editor refuses every edit as for a viewer
   (UI-K7) except these commands, and each of them runs under a backstop that
-  reads the change it made: when it touches anything but `CommentThread` and `Comment` objects, it is undone
-  and refused (`read-only`). Undo and Redo take back and bring back the
+  reads the change it made: when it touches anything but `CommentThread` and `Comment` objects
+  and the objects and fields the kit declares its comments are made of
+  (`collaboration.comments.objects`, K13: a PDF comment is an annotation on
+  its page), it is undone and refused (`read-only`). Undo and Redo take back and bring back the
   commenter's own comment changes: only as many steps as their comment
   commands made in the session, each under the same backstop (an Undo that
   would reach anything else is refused and taken back). Save and the file
@@ -678,7 +680,10 @@ format page.
   commenter the commands it refuses them, rather than showing them disabled,
   and keeps offering the comment commands, Undo, and Redo.
   `@kition/sdk/kdm`'s `ChangeAudit` and `touchesOnlyComments` read a change that
-  way.
+  way (`touchesOnlyComments(touched, objects)`, with the declared objects).
+  A commenter's comments live in the replica and the file is not saved: the
+  editor writes the replica alone after a comment command changed it
+  (Kit UI protocol section 7), so the next opening shows them.
 - **M24** *(proposed)* Lossless round trip: content of an imported file that
   the kit's schema does not model (an unknown shape, a package part, an
   extension element) MUST be kept as **opaque objects**, with the

@@ -351,6 +351,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     findPrevious: 'Find Previous',
     commonFile: 'File',
     commentNeedsPlace: 'Select where the comment goes first',
+    commentsNotKept: 'Your comments stay only while this document is open: this app does not keep them',
+    commentPlaceHint: 'Click where the comment goes. Esc cancels',
     factName: 'Name',
     factTitle: 'Title',
     factPages: 'Pages',
@@ -677,6 +679,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     findPrevious: '查找上一个',
     commonFile: '文件',
     commentNeedsPlace: '请先选择批注的位置',
+    commentsNotKept: '你的批注只在文档打开期间保留：此应用不保存它们',
+    commentPlaceHint: '点击批注要放的位置，按 Esc 取消',
     factName: '名称',
     factTitle: '标题',
     factPages: '页数',
@@ -702,7 +706,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
  * fails the kit).
  */
 export const SHARED_STRING_KEYS: readonly string[] = Object.keys(KIT_UI_CATALOGS['en-US']).filter(
-  (key) => key.startsWith('common') || key.startsWith('fact') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace'].includes(key),
+  (key) => key.startsWith('common') || key.startsWith('fact') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'commentPlaceHint'].includes(key),
 )
 
 /** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`); a kit key that would shadow a shared one is left out. */

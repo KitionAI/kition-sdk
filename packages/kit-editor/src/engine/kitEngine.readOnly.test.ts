@@ -6,11 +6,13 @@
  *
  * The comment backstop reads what a change touched with `@kition/kdm`'s `ChangeAudit`; here the
  * fake engine's change exports are tokens (`{"after": seq}` or `{"snapshot": seq}`) and a stand-in
- * audit reads the object types each change of the fake engine's log touched.
+ * audit reads what each change of the fake engine's log touched: `Type` (an object of that type),
+ * `Type.field` (that field of one that stays) or `+Type` (one made or deleted). The rule that judges
+ * it is KDM's own `touchesOnlyComments`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitModuleDocument, KitModuleManifest } from './kitModule'
-import { commentCommands, editsDocument, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './readOnly'
+import { commentCommands, commentObjectsOf, editsDocument, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './readOnly'
 
 const fake = vi.hoisted(() => ({ doc: null as unknown, log: [] as string[][] }))
 vi.mock('./kitModule', async (actual) => ({
@@ -20,7 +22,8 @@ vi.mock('./kitModule', async (actual) => ({
   createKitModuleDocument: () => fake.doc,
 }))
 
-vi.mock('@kition/kdm', () => {
+vi.mock('@kition/kdm', async (actual) => {
+  const kdm = await actual<typeof import('@kition/kdm')>()
   type Token = { snapshot?: number; after?: number }
   const read = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as Token
   /** Follows the fake engine's log (`fake.log`, the object types each change touched, in order). */
@@ -39,20 +42,28 @@ vi.mock('@kition/kdm', () => {
     }
     touched(bytes: Uint8Array) {
       const token = read(bytes)
+      const objects = new Map<string, string | null>()
+      const fields = new Map<string, Set<string>>()
+      const made = new Set<string>()
       if (token.snapshot !== undefined) {
         this.seq = token.snapshot
-        return { objects: new Map<string, string | null>(), outside: true }
+        return { objects, fields, made, outside: true }
       }
       if (token.after !== this.seq) throw new Error('stale')
-      const objects = new Map<string, string | null>()
-      fake.log.slice(this.seq).forEach((types, index) => types.forEach((type) => objects.set(`${this.seq + index}:${type}`, type)))
+      fake.log.slice(this.seq).forEach((entries, index) =>
+        entries.forEach((entry) => {
+          const [type, field] = entry.replace(/^\+/, '').split('.')
+          const id = `${this.seq + index}:${entry}`
+          objects.set(id, type)
+          if (entry.startsWith('+')) made.add(id)
+          if (field) fields.set(id, new Set([field]))
+        }),
+      )
       this.seq = fake.log.length
-      return { objects, outside: false }
+      return { objects, fields, made, outside: false }
     }
   }
-  const touchesOnlyComments = (touched: { objects: Map<string, string | null>; outside: boolean }) =>
-    !touched.outside && [...touched.objects.values()].every((type) => type === 'CommentThread' || type === 'Comment')
-  return { ChangeAudit, touchesOnlyComments }
+  return { ChangeAudit, touchesOnlyComments: kdm.touchesOnlyComments }
 })
 
 const { handle } = await import('./kitEngine.worker')
@@ -390,6 +401,9 @@ describe('the comment commands of a read-only session', () => {
 const KDM_CATALOG: Catalog = [
   { id: 'comment.add', mutates: true },
   { id: 'comment.sneak', mutates: true },
+  { id: 'comment.annotate', mutates: true },
+  { id: 'comment.overreach', mutates: true },
+  { id: 'comment.stray', mutates: true },
   { id: 'text.insert', mutates: true },
   { id: 'edit.undo', mutates: false },
   { id: 'file.save', mutates: false },
@@ -470,6 +484,12 @@ function kdmDocument(lazy = false) {
           return { apply: () => (thread.apply(), text.apply()), revert: () => (text.revert(), thread.revert()), types: ['CommentThread', 'Comment', 'Doc'] }
         },
         'text.insert': () => insert(5, '?'),
+        // A comment that is a page's annotation (PDF): the thread, the annotation in its page, the root's overlay.
+        'comment.annotate': () => ({ ...comment(), types: ['+CommentThread', '+Comment', '+Annotation', 'Page.annotations', 'Pdf.overlay', 'Pdf.comments'] }),
+        // The same, and a field of the page that is not the comment's.
+        'comment.overreach': () => ({ ...comment(), types: ['+CommentThread', '+Comment', '+Annotation', 'Page.annotations', 'Page.label'] }),
+        // The same, and an object of a type the kit does not declare.
+        'comment.stray': () => ({ ...comment(), types: ['+CommentThread', '+Comment', '+Link', 'Page.links'] }),
       }
       const made = writes[command]
       if (made) {
@@ -526,8 +546,8 @@ function kdmDocument(lazy = false) {
 
 const commenting = { ...manifest, commentCommands: ['comment.add', 'comment.sneak', 'edit.undo', 'file.save'] } as KitModuleManifest
 
-async function openAs(role: 'commenter' | 'viewer') {
-  await handle({ method: 'open', manifest: commenting, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null, readOnly: true, canComment: role === 'commenter' })
+async function openAs(role: 'commenter' | 'viewer', declared: KitModuleManifest = commenting) {
+  await handle({ method: 'open', manifest: declared, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null, readOnly: true, canComment: role === 'commenter' })
 }
 
 describe('the engine worker, read-only for a commenter', () => {
@@ -641,6 +661,54 @@ describe('the engine worker, read-only for a commenter', () => {
     await execute('comment.add')
     expect(threads()).toBe(1)
     expect(state.undone).toBe(1)
+  })
+})
+
+describe('the engine worker, read-only for a commenter, with comments that are objects of the content (comments-by-hand-1216 shared-2)', () => {
+  const ANNOTATIONS = { Pdf: ['overlay', 'comments'], Page: ['annotations'], Annotation: ['body'], Doc: ['body'] }
+  const annotating = { ...commenting, commentCommands: [...(commenting.commentCommands ?? []), 'comment.annotate', 'comment.overreach', 'comment.stray'], commentObjects: ANNOTATIONS } as KitModuleManifest
+
+  it('runs a comment command that changes the objects and fields the kit declares its comments are made of', async () => {
+    const { threads, state } = kdmDocument()
+    await openAs('commenter', annotating)
+    await execute('comment.annotate')
+    expect(threads()).toBe(1)
+    expect(state.undone).toBe(0)
+  })
+
+  it('refuses it as before when the kit declares nothing', async () => {
+    const { threads, state } = kdmDocument()
+    await openAs('commenter', { ...annotating, commentObjects: undefined } as KitModuleManifest)
+    const error = await refusal(execute('comment.annotate'))
+    expect(String((error as Error).message)).toMatch(/changed more than comments/)
+    expect(state.undone).toBe(1)
+    expect(threads()).toBe(0)
+  })
+
+  it('takes back and refuses a comment command that changes a field or a type the kit does not declare', async () => {
+    const { threads, state } = kdmDocument()
+    await openAs('commenter', annotating)
+    for (const command of ['comment.overreach', 'comment.stray']) {
+      const error = await refusal(execute(command))
+      expect(isReadOnlyError(error), command).toBe(true)
+      expect(String((error as Error).message)).toMatch(/changed more than comments/)
+    }
+    expect(state.undone).toBe(2)
+    expect(threads()).toBe(0)
+  })
+
+  it('still refuses an edit that is not a comment command, whatever the declaration lists', async () => {
+    const { text, state } = kdmDocument()
+    await openAs('commenter', annotating)
+    expect(isReadOnlyError(await refusal(execute('text.insert')))).toBe(true)
+    expect(state.ran).toEqual([])
+    expect(text()).toBe('Hello')
+  })
+
+  it('leaves out a declaration that is not a list of fields, and the comment types themselves', () => {
+    expect(commentObjectsOf({ Page: ['annotations'], Link: 'url', Annotation: [1], CommentThread: ['anchor'] })).toEqual({ Page: ['annotations'] })
+    expect(commentObjectsOf(['Page'])).toEqual({})
+    expect(commentObjectsOf(undefined)).toEqual({})
   })
 })
 

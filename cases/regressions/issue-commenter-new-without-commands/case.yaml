@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-commenter-new-without-commands
+feature: sdk.editor.comments
+intent: >-
+  A read-only session followed the host's canComment even when the kit runs no comment command for
+  it, so the panel offered New Comment to a person whose post was then refused. It offers it only
+  when the session runs comment.add.
+layer: gate
+source:
+  kind: issue
+  from: "kition-plan plans/2026-12-16-comments-by-hand.md (comments-by-hand-1216 shared-2, item 12)"
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, -t, offers no New Comment in a read-only session] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-16"
+timeout_s: 60

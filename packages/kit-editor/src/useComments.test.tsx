@@ -2,7 +2,7 @@
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CommentMarker, CommentThread } from '@kition/tessera/ui'
+import { CommentMarker, CommentThread, toast } from '@kition/tessera/ui'
 import { KIT_UI_CATALOGS, KitEditorProvider, type KitEditor } from './editor'
 import { EditorFrame } from './frame/EditorFrame'
 import { createStrings } from './strings'
@@ -884,5 +884,288 @@ describe('comments by hand: a suggested change, the always shown detail, row hov
       </KitEditorProvider>,
     )
     expect(byTestId('k-comment-selection')).toBeNull()
+  })
+})
+
+describe('comments by hand, the second batch: the place held, select without moving, the kit’s anchors, the field’s callbacks, one marker per place, a suggested change (comments-by-hand-1216 shared-2)', () => {
+  const setText = (field: HTMLTextAreaElement, text: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const newComment = () => act(async () => void document.querySelector('.kui-app')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'µ', code: 'KeyM', ctrlKey: true, altKey: true, bubbles: true })))
+  let comments: ReturnType<typeof useFrameComments> = null
+  function Reader() {
+    comments = useFrameComments()
+    return null
+  }
+  function withOptions(editor: KitEditor, options: CommentsOptions, extra: ReactNode = null) {
+    return (
+      <KitEditorProvider editor={editor}>
+        <EditorFrame tabs={[]} commentOptions={options}>
+          <Markers />
+          <Reader />
+          {extra}
+        </EditorFrame>
+      </KitEditorProvider>
+    )
+  }
+  const adds = (fake: ReturnType<typeof fakeEditor>) => fake.run.mock.calls.filter((call) => (call as unknown[])[0] === 'comment.add').map((call) => (call as unknown[])[1])
+  const send = (text: string) => {
+    setText(byTestId('k-comments-panel-composer-input') as HTMLTextAreaElement, text)
+    click(byTestId('k-comments-panel-composer-send'))
+  }
+
+  it('holds a comment sent before the kit says where New Comment was pressed, and sends it there', async () => {
+    const fake = fakeEditor()
+    let answer!: (anchor: CommentAnchor) => void
+    const selectionAnchor = vi.fn(() => new Promise<CommentAnchor>((resolve) => (answer = resolve)))
+    render(withOptions(fake.editor, { selectionAnchor }))
+    await flush()
+    await newComment()
+    // The field shows at once; Send waits for the place.
+    expect(byTestId('k-comments-panel-composer-input')).not.toBeNull()
+    send('Too long')
+    await flush()
+    expect(adds(fake)).toEqual([])
+    answer({ ids: ['p-3'], range: { start: 2, end: 9 }, quote: 'a third' })
+    await flush()
+    expect(adds(fake)).toEqual([{ body: 'Too long', anchor: { ids: ['p-3'], range: { start: 2, end: 9 }, quote: 'a third' }, author: 'user:me', name: 'Robin' }])
+    // The place asked once, when New Comment was pressed, not when the comment was sent.
+    expect(selectionAnchor).toHaveBeenCalledTimes(1)
+  })
+
+  it('says why a place takes no comment instead of opening the field, and tells the kit the field opened and closed', async () => {
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => '')
+    const fake = fakeEditor()
+    const onNewThread = vi.fn()
+    const selectionAnchor = vi.fn().mockReturnValueOnce({ refused: 'A guide takes no comment' }).mockResolvedValueOnce({ refused: 'Nothing is here' }).mockResolvedValueOnce({ ids: ['shape-4'], label: 'Logo' })
+    render(withOptions(fake.editor, { selectionAnchor, onNewThread }))
+    await flush()
+    await newComment()
+    await flush()
+    expect(info).toHaveBeenLastCalledWith('A guide takes no comment')
+    expect(byTestId('k-comments-panel-new-thread')).toBeNull()
+    expect(onNewThread).not.toHaveBeenCalled()
+    // Answered later: the field that showed meanwhile closes.
+    await newComment()
+    await flush()
+    expect(info).toHaveBeenLastCalledWith('Nothing is here')
+    expect(byTestId('k-comments-panel-new-thread')).toBeNull()
+    expect(onNewThread.mock.calls).toEqual([[{}], [null]])
+    await newComment()
+    await flush()
+    expect(onNewThread.mock.calls.slice(2)).toEqual([[{}], [{ ids: ['shape-4'], label: 'Logo' }]])
+    click(byTestId('k-comments-panel-composer-cancel'))
+    await flush()
+    expect(onNewThread).toHaveBeenLastCalledWith(null)
+    info.mockRestore()
+  })
+
+  it('selects a thread without moving the document when asked, and on a press of its tinted text', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, { markerVariant: () => 'range' }))
+    await flush()
+    act(() => comments!.select('t1', { goto: false }))
+    expect(comments!.selected).toBe('t1')
+    expect(fake.run).not.toHaveBeenCalledWith('comment.goto', expect.anything())
+    const props = comments!.markerProps('t2')!
+    const tint = document.createElement('span')
+    tint.className = 'kui-comment-tint'
+    act(() => props.onPress!({ target: tint } as never))
+    expect(comments!.selected).toBe('t2')
+    expect(fake.run).not.toHaveBeenCalledWith('comment.goto', expect.anything())
+    // The flag (or a pin) goes to the place as before.
+    act(() => comments!.markerProps('t1')!.onPress!({ target: document.createElement('button') } as never))
+    expect(fake.run).toHaveBeenCalledWith('comment.goto', { id: 't1' })
+  })
+
+  it('tells the kit a thread chosen in the panel whatever comment.goto answers, and again when it is pressed again', async () => {
+    const fake = fakeEditor()
+    const onActivate = vi.fn()
+    render(withOptions(fake.editor, { onActivate }))
+    await flush()
+    click(byTestId('k-comments'))
+    click(document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"]'))
+    await flush()
+    // goto answered `{}` (an engine that moved the view itself): the listed anchor.
+    expect(onActivate).toHaveBeenCalledTimes(1)
+    expect(onActivate.mock.calls[0][0]).toMatchObject({ id: 't1', anchor: LIST[0].anchor })
+    click(document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"] [data-testid="k-comments-panel-thread-body"]'))
+    await flush()
+    expect(fake.run.mock.calls.filter((call) => (call as unknown[])[0] === 'comment.goto')).toHaveLength(2)
+    expect(onActivate).toHaveBeenCalledTimes(2)
+    // A goto that fails still tells the kit.
+    fake.run.mockRejectedValueOnce(new Error('gone'))
+    click(byTestId('k-comments-panel-next'))
+    await flush()
+    expect(onActivate).toHaveBeenCalledTimes(3)
+  })
+
+  it('draws the kit’s current anchors over the listed ones, null as a place that is gone', async () => {
+    const fake = fakeEditor()
+    function Kit({ anchors }: { anchors: CommentsOptions['anchors'] }) {
+      return withOptions(fake.editor, { anchors })
+    }
+    const div = document.createElement('div')
+    document.body.append(div)
+    const root = createRoot(div)
+    act(() => root.render(<Kit anchors={{ t1: { ids: ['shape-1'], label: 'Slide 2', quote: 'Bigger title, typed' } }} />))
+    await flush()
+    click(byTestId('k-comments'))
+    expect(document.querySelector('[data-thread="t1"] .kui-comment-quote')?.textContent).toBe('Bigger title, typed')
+    expect(comments!.threads.find((thread) => thread.id === 't1')!.anchor.quote).toBe('Bigger title, typed')
+    act(() => root.render(<Kit anchors={{ t1: null }} />))
+    expect(document.querySelector('[data-thread="t1"]')?.hasAttribute('data-orphaned')).toBe(true)
+    expect(document.querySelector('[data-thread="t1"] .kui-comment-anchor-label')?.textContent).toBe('Slide 2')
+    act(() => root.unmount())
+    div.remove()
+  })
+
+  it('offers no New Comment in a read-only session whose kit runs no comment command, and does where it runs comment.add', async () => {
+    const fake = fakeEditor()
+    const host = (fake.editor as unknown as { host: { readOnly: boolean } }).host
+    host.readOnly = true
+    render(withOptions(fake.editor, {}))
+    await flush()
+    expect(comments!.canComment).toBe(false)
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    const commenter = fakeEditor()
+    ;(commenter.editor as unknown as { host: { readOnly: boolean } }).host.readOnly = true
+    ;(commenter.editor as unknown as { comments: ReadonlySet<string> }).comments = new Set(['comment.add', 'comment.reply'])
+    render(withOptions(commenter.editor, {}))
+    await flush()
+    expect(comments!.canComment).toBe(true)
+  })
+
+  it('tells a commenter once that a host that keeps no replica keeps no comments', async () => {
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => '')
+    const fake = fakeEditor()
+    ;(fake.editor as unknown as { host: { readOnly: boolean } }).host.readOnly = true
+    ;(fake.editor as unknown as { comments: ReadonlySet<string> }).comments = new Set(['comment.add'])
+    render(withOptions(fake.editor, {}))
+    await flush()
+    await act(async () => comments!.add('One'))
+    await act(async () => comments!.add('Two'))
+    expect(info.mock.calls.filter(([text]) => text === 'Your comments stay only while this document is open: this app does not keep them')).toHaveLength(1)
+    info.mockClear()
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    // A host that keeps the replica keeps them (the frame writes it, useKitDocument).
+    const kept = fakeEditor()
+    Object.assign((kept.editor as unknown as { host: object }).host, { readOnly: true, replica: true })
+    ;(kept.editor as unknown as { comments: ReadonlySet<string> }).comments = new Set(['comment.add'])
+    render(withOptions(kept.editor, {}))
+    await flush()
+    await act(async () => comments!.add('Three'))
+    expect(info).not.toHaveBeenCalled()
+    info.mockRestore()
+  })
+
+  it('gives threads that start at one place one marker with their count, which opens them one after another', async () => {
+    const list = [
+      { id: 'a', anchor: { ids: ['p-1'], field: 'text', range: { start: 4, end: 9 } }, resolved: false, comments: [{ id: 'c1', author: 'user:kai', name: 'Kai', body: 'One', created: '2026-12-01T09:00:00Z' }] },
+      { id: 'b', anchor: { ids: ['p-1'], field: 'text', range: { start: 4, end: 12 } }, resolved: false, comments: [{ id: 'c2', author: 'user:kai', name: 'Kai', body: 'Two', created: '2026-12-01T09:01:00Z' }] },
+      { id: 'c', anchor: { ids: ['shape-1'] }, resolved: false, comments: [{ id: 'c3', author: 'user:kai', name: 'Kai', body: 'Three', created: '2026-12-01T09:02:00Z' }] },
+      { id: 'd', anchor: { ids: ['shape-1'] }, resolved: false, comments: [{ id: 'c4', author: 'user:kai', name: 'Kai', body: 'Four', created: '2026-12-01T09:03:00Z' }] },
+      { id: 'e', anchor: { ids: ['shape-1'] }, resolved: true, comments: [{ id: 'c5', author: 'user:kai', name: 'Kai', body: 'Five', created: '2026-12-01T09:04:00Z' }] },
+    ]
+    const fake = fakeEditor({ list })
+    render(withOptions(fake.editor, { markers: 'kit', markerVariant: (anchor) => (anchor.range ? 'range' : 'pin') }))
+    await flush()
+    // A range: the first has the flag and the count, the other its tint alone.
+    expect(comments!.markerProps('a')).toMatchObject({ variant: 'range', count: 2 })
+    expect(comments!.markerProps('b')).toMatchObject({ variant: 'range', flag: false })
+    // A pin: one marker; a resolved thread is not counted.
+    expect(comments!.markerProps('c')).toMatchObject({ variant: 'pin', count: 2 })
+    expect(comments!.markerProps('d')).toBeNull()
+    expect(comments!.markerProps('e')?.count).toBeUndefined()
+    // Its thread beside it: both threads, one after another.
+    render(<KitEditorProvider editor={fake.editor}>{comments!.markerProps('c')!.renderThread!(() => undefined)}</KitEditorProvider>)
+    const together = byTestId('k-comment-together')!
+    expect([...together.querySelectorAll('[data-thread]')].map((thread) => (thread as HTMLElement).dataset.thread)).toEqual(['c', 'd'])
+    // Selected or hovered, either thread draws the one pin so.
+    act(() => comments!.select('d', { goto: false }))
+    expect(comments!.markerProps('c')!.selected).toBe(true)
+  })
+
+  it('with keepFocus, the thread beside its marker leaves the keyboard in the document', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, { markers: 'kit' }))
+    await flush()
+    const held = comments!.markerProps('t1', { keepFocus: true })!
+    render(<KitEditorProvider editor={fake.editor}>{held.renderThread!(() => undefined)}</KitEditorProvider>)
+    expect(document.activeElement).not.toBe(byTestId('k-comment-thread-reply-input'))
+    const taking = comments!.markerProps('t1')!
+    render(<KitEditorProvider editor={fake.editor}>{taking.renderThread!(() => undefined)}</KitEditorProvider>)
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('k-comment-thread-reply-input')
+  })
+
+  it('waits for a press in the document when nothing is selected and the kit makes a place of a press; Escape stops waiting', async () => {
+    const fake = fakeEditor()
+    const under = vi.fn()
+    const placeAt = vi.fn().mockReturnValueOnce(null).mockResolvedValueOnce({ page: 's2', point: { x: 30, y: 40 }, label: 'Slide 2' })
+    render(withOptions(fake.editor, { selectionAnchor: () => null, placeAt }, <div data-testid="canvas" onPointerDown={under} onClick={under} />))
+    await flush()
+    await newComment()
+    expect(comments!.placing).toBe(true)
+    expect(byTestId('k-comment-place-hint')?.textContent).toBe('Click where the comment goes. Esc cancels')
+    expect(byTestId('k-comments-panel-new-thread')).toBeNull()
+    const press = () => act(async () => void byTestId('canvas')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 120, clientY: 80 })))
+    // Nothing there: it waits for another press. The press is the place's, not the document's.
+    await press()
+    await flush()
+    expect(placeAt).toHaveBeenLastCalledWith({ x: 120, y: 80 }, byTestId('canvas'))
+    expect(comments!.placing).toBe(true)
+    await press()
+    await flush()
+    expect(under).not.toHaveBeenCalled()
+    expect(comments!.placing).toBe(false)
+    expect(byTestId('k-comment-place-hint')).toBeNull()
+    expect(byTestId('k-comments-panel-new-thread')?.textContent).toContain('Slide 2')
+    send('Here')
+    await flush()
+    expect(adds(fake)).toEqual([{ body: 'Here', anchor: { page: 's2', point: { x: 30, y: 40 }, label: 'Slide 2' }, author: 'user:me', name: 'Robin' }])
+    // Escape stops waiting.
+    await newComment()
+    expect(comments!.placing).toBe(true)
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(comments!.placing).toBe(false)
+    // Without placeAt, New Comment with nothing selected opens the field as before.
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    render(withOptions(fakeEditor().editor, { selectionAnchor: () => null }))
+    await flush()
+    await newComment()
+    expect(comments!.placing).toBe(false)
+    expect(byTestId('k-comments-panel-new-thread')).not.toBeNull()
+  })
+
+  it('offers a suggested change in the new thread’s field for a kit whose comment.add takes it, and sends it as suggest', async () => {
+    const commands = COMMENT_COMMANDS.map((item) => (item.id === 'comment.add' ? command('comment.add', { ...item.schema, suggest: { type: 'json' } }) : item))
+    const fake = fakeEditor({ commands })
+    render(withOptions(fake.editor, { suggestions: true, selectionAnchor: () => ({ ids: ['p-3'], quote: 'a third' }) }))
+    await flush()
+    await newComment()
+    const field = byTestId('k-comments-panel-composer-suggestion') as HTMLTextAreaElement
+    expect(field.value).toBe('a third')
+    setText(field, 'a half')
+    send('Check the figure')
+    await flush()
+    expect(adds(fake)).toEqual([{ body: 'Check the figure', anchor: { ids: ['p-3'], quote: 'a third' }, suggest: { text: 'a half' }, author: 'user:me', name: 'Robin' }])
+    // comment.reply does not take it: the reply fields have none.
+    click(byTestId('k-comments'))
+    click(byTestId('k-comments'))
+    click(document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"]'))
+    expect(byTestId('k-comments-panel-thread-reply-input')).not.toBeNull()
+    expect(byTestId('k-comments-panel-thread-reply-suggestion')).toBeNull()
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    // A kit whose comment.add does not take it gets no field, even when it asks.
+    render(withOptions(fakeEditor().editor, { suggestions: true }))
+    await flush()
+    await newComment()
+    expect(byTestId('k-comments-panel-composer-suggestion')).toBeNull()
   })
 })

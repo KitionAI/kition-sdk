@@ -74,6 +74,20 @@ const save = (opened: { kit: KitSidePeer; state: { version: ArrayBuffer } }, fil
   opened.kit.request('host/replicaWrite', { path: PATH, snapshot: bytes(snapshot), blobs: bytes(snapshot, 0), fileStamp, version: version.slice(0), ...(checkpoint ? { checkpoint } : {}) })
 
 describe('dev host checkpoints (capability checkpoints)', () => {
+  it('keeps the replica a read-only document\'s commenter writes without a save, under the file\'s stamp, and gives it back on reopening (comments-by-hand-1216 shared-2)', async () => {
+    const history = new DevHistory()
+    const commenter = await open(history, '1', true)
+    commenter.state.version = bytes(2)
+    // No file write: the replica alone, under the stamp of the file as it was read.
+    expect(await save(commenter, '1', 5)).toEqual({})
+    commenter.connection.close()
+    const again = await open(history, '1', true)
+    const kept = await again.kit.request('host/replicaRead', { path: PATH })
+    expect(kept).toMatchObject({ fileStamp: '1' })
+    expect(new Uint8Array(kept!.snapshot)).toEqual(new Uint8Array([5]))
+    again.connection.close()
+  })
+
   it('records a checkpoint at the kit\'s replica version in the replica write, and reads it back after later saves and a reload', async () => {
     const history = new DevHistory()
     const first = await open(history, '1')

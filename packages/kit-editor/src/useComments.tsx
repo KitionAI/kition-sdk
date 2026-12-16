@@ -24,6 +24,11 @@
  *   comes with the thread (`KitCommentThreadData`), for the kit's `threadDetail` and `threadActions`.
  * - The keyboard goes back to the document (the frame's keyboard home) once a comment is sent, and
  *   after Escape in the new thread's field or a reply field (KitCommon H10), so a kit does nothing.
+ * - New Comment holds the place it was pressed at: the field shows at once, and a comment sent
+ *   before the kit's `selectionAnchor` answers waits for that answer and goes there.
+ * - Open threads whose places start at one place have one marker (`markerProps`): the first one's,
+ *   with their count, which opens them all one after another; the others draw no marker (a range's
+ *   draws its tint without the flag).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MessageSquareIcon, MessageSquarePlusIcon } from '@kition/tessera/icons/react'
@@ -52,6 +57,17 @@ export type KitCommentThreadData = Omit<CommentThreadData, 'comments'> & { comme
 
 export type { CommentMention }
 
+/**
+ * `selectionAnchor`'s answer when nothing where the person is can take a comment: why, in the
+ * person's language. The frame shows it in place of the new thread's field.
+ */
+export type CommentPlaceRefused = { refused: string }
+
+/** Whether `answer` is a `CommentPlaceRefused`. */
+function refusedPlace(answer: unknown): answer is CommentPlaceRefused {
+  return typeof answer === 'object' && answer !== null && typeof (answer as { refused?: unknown }).refused === 'string'
+}
+
 /** Finds people to mention as the person types after `@` (Tessera's `searchPeople`, CM-C11). */
 export type SearchPeople = (query: string) => Promise<CommentPerson[]>
 
@@ -60,13 +76,13 @@ export type SearchPeople = (query: string) => Promise<CommentPerson[]>
  * text with the mentions recorded in it, and a search for people.
  */
 export type CommentsPanelMentionProps = {
-  onAdd: (anchor: PanelAnchor, body: string, mentions?: readonly CommentMention[]) => void
-  onReply: (thread: string, body: string, mentions?: readonly CommentMention[]) => void
+  onAdd: (anchor: PanelAnchor, body: string, mentions?: readonly CommentMention[], suggestion?: string) => void
+  onReply: (thread: string, body: string, mentions?: readonly CommentMention[], suggestion?: string) => void
   onEdit?: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => void
   searchPeople?: SearchPeople
 }
 export type CommentThreadMentionProps = {
-  onReply: (body: string, mentions?: readonly CommentMention[]) => void
+  onReply: (body: string, mentions?: readonly CommentMention[], suggestion?: string) => void
   onEdit?: (comment: string, body: string, mentions?: readonly CommentMention[]) => void
   searchPeople?: SearchPeople
 }
@@ -85,9 +101,33 @@ export type CommentsOptions = {
   /**
    * The anchor of the selection, for the label of a new thread's field and for a host that keeps
    * threads (its `comment.create` needs one); `null` when nothing is selected. Without it a new
-   * thread goes on the selection the engine knows (`comment.add` without `anchor`).
+   * thread goes on the selection the engine knows (`comment.add` without `anchor`). Asked when New
+   * Comment is pressed: a comment sent before it answers goes to the place it answers.
+   * `{ refused }`: nothing here can take a comment, and why; the frame says so instead of opening
+   * the field (or closes the field that showed while it was asked).
    */
-  selectionAnchor?: () => CommentAnchor | null | Promise<CommentAnchor | null>
+  selectionAnchor?: () => CommentAnchor | CommentPlaceRefused | null | Promise<CommentAnchor | CommentPlaceRefused | null>
+  /**
+   * How a press in the document becomes a place for New Comment when nothing is selected
+   * (`selectionAnchor` answered null): the frame then waits for one press in the document (a hint
+   * says so, Escape cancels) and asks this with its point, in the page's coordinates
+   * (`clientX`, `clientY`), and the element pressed. Its answer is taken as `selectionAnchor`'s
+   * (`null`: nothing there, the frame waits for another press; `{ refused }`: said, and the
+   * waiting ends). Without it New Comment with nothing selected opens the field without a place.
+   */
+  placeAt?: (point: { x: number; y: number }, target: Element | null) => CommentAnchor | CommentPlaceRefused | null | Promise<CommentAnchor | CommentPlaceRefused | null>
+  /**
+   * The new thread's field opened, at the place it starts (`{}` until `selectionAnchor` answers,
+   * then the place), or closed (`null`: sent, cancelled, or replaced by a reply to a place's thread).
+   */
+  onNewThread?: (anchor: CommentAnchor | null) => void
+  /**
+   * Where threads are now, by thread id, when the kit knows it before the frame reads
+   * `comment.list` again (which it does once a change's gesture ends, not while typing goes on):
+   * over the listed anchors in the panel, in `threads` and in `markerProps`. `null`: the thread's
+   * place is gone (orphaned). Threads it does not name keep their listed anchors.
+   */
+  anchors?: Readonly<Record<string, CommentAnchor | null>>
   /** Open the host's new-comment composer directly with the current selectionAnchor. */
   onNew?: (anchor: CommentAnchor) => void | Promise<unknown>
   /** The marker variant of an anchor (CM-C8): `pin` for points and objects (the default), `range` for text, `cell` for cells. */
@@ -121,6 +161,14 @@ export type CommentsOptions = {
    * the keyboard). `null` or a thread not listed: a new thread, as without it.
    */
   threadAt?: (anchor: CommentAnchor | null) => string | null | undefined | Promise<string | null | undefined>
+  /**
+   * The new thread's field has a second field for a suggested change (Tessera's `suggestions`):
+   * the text the commented text should become, holding the selection's `quote` at first. When the
+   * person changed it, it goes to `comment.add` as `suggest: { text }` (empty: delete the text).
+   * The reply fields have it too when `comment.reply` takes `suggest`. Only for a kit whose
+   * `comment.add` takes `suggest`; off by default.
+   */
+  suggestions?: boolean
   /** The panel's first filter: `all` by default. */
   defaultFilter?: CommentsPanelProps['defaultFilter']
   /** The panel's filters (open, resolved, all, mine, unread), the unread threads, its sort and its search. */
@@ -136,7 +184,12 @@ export type CommentsOptions = {
   renderReactions?: CommentsPanelProps['renderReactions']
   /** The kit's own mention control beside a comment field, in place of the frame's suggestions. */
   renderMentions?: CommentsPanelProps['renderMentions']
-  /** Reveal a panel selection when comment.goto returns its id and anchor or the editor owns navigation. */
+  /**
+   * A thread chosen in the panel (pressed, pressed again, Previous, Next), once `comment.goto` has
+   * answered (or failed), or at once without it: the kit shows its place. The thread's anchor is
+   * the one `comment.goto` answered when it answers `{ id, anchor }`, else the listed one. Also a
+   * double-click or Enter on a thread.
+   */
   onActivate?: CommentsPanelProps['onActivate']
   /**
    * Who shows a thread when its marker is pressed: `panel` (the default) selects it and opens the
@@ -157,6 +210,13 @@ export type CommentsController = {
   threads: readonly KitCommentThreadData[]
   /** The host's own threads to mark (`comments/show`), when it keeps them (`comment-anchors`). */
   hostThreads: readonly KitShownThread[]
+  /**
+   * New Comment waits for a press in the document (the kit's `placeAt`): the frame shows the hint
+   * and takes the next press there; `place` gives it a press, `stopPlacing` ends the waiting.
+   */
+  placing: boolean
+  place: (point: { x: number; y: number }, target: Element | null) => void
+  stopPlacing: () => void
   /** Open threads: the number on the comments button (CM-C10). */
   openCount: number
   me: string | null
@@ -171,8 +231,12 @@ export type CommentsController = {
    * (`markerProps`), and a kit marks the thread's place (a range's box) while it is set.
    */
   hovered: string | null
-  /** Selects a thread and shows its anchor (`comment.goto`). */
-  select: (thread: string | null) => void
+  /**
+   * Selects a thread and shows its anchor (`comment.goto`); with `{ goto: false }` it only selects
+   * it (in the panel and on its marker), leaving the document and the person's selection as they
+   * are (a press on commented text, which keeps the caret where the person pressed).
+   */
+  select: (thread: string | null, how?: { goto?: boolean }) => void
   /**
    * Starts a thread on the selection (CM-C7) through onNew or the panel's new-thread field; on a
    * place that has a thread (`threadAt`), opens that thread for a reply.
@@ -185,8 +249,9 @@ export type CommentsController = {
    */
   newDisabledReason: string | null
   /** The `mentions` the text records (CM-C11) go with it, and the people they name are told. */
-  add: (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[]) => Promise<void>
-  reply: (thread: string, body: string, mentions?: readonly CommentMention[]) => Promise<void>
+  /** `suggestion`: the text the commented text should become (`comment.add`'s `suggest`). */
+  add: (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[], suggestion?: string) => Promise<void>
+  reply: (thread: string, body: string, mentions?: readonly CommentMention[], suggestion?: string) => Promise<void>
   edit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => Promise<void>
   resolve: (thread: string, resolved: boolean) => Promise<void>
   remove: (thread: string, comment?: string) => Promise<void>
@@ -199,7 +264,12 @@ export type CommentsController = {
   threadProps: (thread: string) => MentioningThreadProps | null
   /**
    * `<CommentMarker {...markerProps(id)} />` at the thread's anchor (CM-C8), for the kit's threads
-   * and the host's; `extra` adds the kit's own props (`rects`, `style`).
+   * and the host's; `extra` adds the kit's own props (`rects`, `style`, `keepFocus`). Open threads
+   * whose places start at one place (the same objects, field and range start, or point, or page)
+   * share one marker: the first one's, with their `count`, opening them one after another; for the
+   * others it answers null, or for a range a tint without the flag (`flag: false`). A press on a
+   * range's tint selects its thread without `comment.goto` (the caret stays where it was pressed);
+   * with `keepFocus` the thread beside the marker leaves the keyboard in the document.
    */
   markerProps: (thread: string, extra?: Partial<CommentMarkerProps>) => CommentMarkerProps | null
 }
@@ -231,6 +301,31 @@ function noticeText(body: string): string {
   if (text.length <= SERVICE_MESSAGE_LIMIT) return text
   const end = /[\ud800-\udbff]/.test(text[SERVICE_MESSAGE_LIMIT - 1]) ? SERVICE_MESSAGE_LIMIT - 1 : SERVICE_MESSAGE_LIMIT
   return text.slice(0, end)
+}
+
+/** `comment.goto`'s answer read as `{ id, anchor }`; null for anything else. */
+function placeOf(answer: string | null | undefined): { id?: unknown; anchor?: unknown } | null {
+  try {
+    const value = answer ? (JSON.parse(answer) as unknown) : null
+    return value && typeof value === 'object' ? (value as { id?: unknown; anchor?: unknown }) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Where an anchor's place starts, as a key: its objects, field and range start (a range's end is
+ * not part of it), or point, and page. Null for an anchor that names no place.
+ */
+function placeKey(anchor: PanelAnchor): string | null {
+  if (!anchor.ids?.length && anchor.page === undefined) return null
+  return JSON.stringify([anchor.ids ?? [], anchor.field ?? null, anchor.range?.start ?? null, anchor.point ?? null, anchor.page ?? null])
+}
+
+/** An anchor to send, its `ids` a list of its own. */
+function copyAnchor(anchor: PanelAnchor): CommentAnchor {
+  const { ids, ...rest } = anchor
+  return { ...rest, ...(ids ? { ids: [...ids] } : {}) } as CommentAnchor
 }
 
 const listOf = (answer: unknown): unknown[] => (Array.isArray(answer) ? answer : Array.isArray((answer as { threads?: unknown } | null)?.threads) ? (answer as { threads: unknown[] }).threads : [])
@@ -303,14 +398,17 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   const listed = editor.byId.has('comment.list')
   const access = host.init?.document?.comments
   const me = access?.me ?? null
-  const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add')
+  // A read-only session comments only through the kit's comment commands (`commentCommands`): a
+  // kit that declares none for it offers no New Comment, whatever the host allows.
+  const commenting = host.readOnly !== true || (editor.comments?.has('comment.add') ?? false)
+  const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add') && commenting
   // `comment.add` that needs a place it cannot take from the selection (CM-C7).
   const addSchema = (editor.byId.get('comment.add')?.schema ?? {}) as Record<string, { required?: boolean }>
   const newDisabledReason = canComment && (options.onNew || addSchema.anchor?.required === true) && !options.selectionAnchor ? t('commentNeedsPlace') : null
   const newState = ui.state('command:comment.add')
   const canStart = canComment && !newState.hidden && !newState.denied
 
-  const [threads, setThreads] = useState<readonly KitCommentThreadData[]>(NO_THREADS)
+  const [listedThreads, setThreads] = useState<readonly KitCommentThreadData[]>(NO_THREADS)
   const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
   // The replica version travels with inspect and stays put when only the view changes.
@@ -342,6 +440,12 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   }, [doc, gesture, listed, revision, tick])
   const refresh = useCallback(() => setTick((value) => value + 1), [])
 
+  // The kit's current anchors over the listed ones (`anchors`): while typing moves threads, the
+  // frame does not read `comment.list` again (see above), and the kit that knows where they are
+  // keeps the panel and the markers current.
+  const given = options.anchors
+  const threads = useMemo(() => (given ? listedThreads.map((thread) => (given[thread.id] ? { ...thread, anchor: given[thread.id] as PanelAnchor } : thread)) : listedThreads), [given, listedThreads])
+
   // A host that keeps threads itself: its threads to mark, the whole list each time.
   const [hostThreads, setHostThreads] = useState<readonly KitShownThread[]>(NO_HOST_THREADS)
   const keeps = host.commentAnchors === true
@@ -351,6 +455,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const [newThread, setNewThread] = useState<PanelAnchor | null>(null)
+  // New Comment with nothing selected, waiting for a press in the document (`placeAt`).
+  const [placing, setPlacing] = useState(false)
   // The thread New Comment opened for a reply (`threadAt`): its reply field takes the keyboard.
   const [replying, setReplying] = useState<string | null>(null)
   const returnKeyboard = useRef(frame.returnKeyboard)
@@ -358,6 +464,10 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   /** Gives the keyboard back to the document (KitCommon H10): a comment sent, a field left with Escape. */
   const keyboardBack = useCallback(() => returnKeyboard.current(), [])
 
+  // A read-only session's comments live in the document's replica, which the frame writes for a
+  // commenter (`useKitDocument`); a host that keeps no replica loses them when the document closes,
+  // and the person hears it once, with their first comment.
+  const warned = useRef(false)
   /**
    * Runs a comment command with the host's identity where its schema takes it (CM-C5), and the
    * mentions where it takes `mentions` (an empty list only with `empty`, for an edit that takes the
@@ -375,10 +485,19 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         return false
       }
       setTick((value) => value + 1)
+      if (host.readOnly === true && host.replica !== true && !warned.current) {
+        warned.current = true
+        toast.info(t('commentsNotKept'))
+      }
       return true
     },
-    [access?.name, editor, me, session, t],
+    [access?.name, editor, host, me, session, t],
   )
+
+  /** Whether the command `id`'s schema takes a suggested change (`suggest`). */
+  const takesSuggest = useCallback((id: string) => 'suggest' in ((editor.byId.get(id)?.schema ?? {}) as Record<string, unknown>), [editor.byId])
+  /** The parameter of a suggested change for the command `id`, when it takes one and there is one. */
+  const suggested = useCallback((id: string, suggestion: string | undefined) => (suggestion !== undefined && takesSuggest(id) ? { suggest: { text: suggestion } } : {}), [takesSuggest])
 
   // Whether the host offers a service; a stand-in host without services (a kit's test) offers none.
   const offers = useCallback((service: 'people.mention' | 'people.notify') => typeof host.hasService === 'function' && host.hasService(service), [host])
@@ -423,34 +542,45 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   // A slow engine reply must not pull the canvas back to an earlier selection.
   const visit = useRef(0)
   useEffect(() => () => { visit.current++ }, [doc])
-  const select = useCallback(
-    (thread: string | null, reveal?: CommentThreadData) => {
+  /**
+   * Selects a thread; unless `goto` is false, shows its place (`comment.goto`, or the host's for a
+   * thread it keeps), then tells the kit (`onActivate`) about `reveal`, the thread chosen in the
+   * panel: with the anchor `comment.goto` answered as `{ id, anchor }`, else the listed one.
+   */
+  const choose = useCallback(
+    (thread: string | null, goto: boolean, reveal?: CommentThreadData) => {
       const token = ++visit.current
       setSelected(thread)
       setReplying(null)
-      if (thread === null) return
+      if (thread === null || !goto) return
+      const activate = (anchor?: PanelAnchor) => {
+        if (reveal && token === visit.current) latest.current.onActivate?.(anchor ? { ...reveal, anchor } : reveal)
+      }
       if (hostThreads.some((item) => item.id === thread)) {
         host.activateComment(thread)
       } else if (editor.byId.has('comment.goto')) {
         void session.run('comment.goto', { id: thread }).then((answer) => {
-          if (!reveal || !answer || token !== visit.current || !latest.current.onActivate) return
-          // An engine that moves the view itself has a different answer (e.g. a text selection).
-          const place = JSON.parse(answer) as { id?: string; anchor?: PanelAnchor } | null
-          if (place?.id === thread && place.anchor && typeof place.anchor === 'object' && !Array.isArray(place.anchor)) {
-            latest.current.onActivate({ ...reveal, anchor: place.anchor })
-          }
-        }).catch(() => undefined)
-      } else if (reveal) latest.current.onActivate?.(reveal)
+          // An engine that moves the view itself may answer something else (a text selection).
+          const place = placeOf(answer)
+          activate(place?.id === thread && place.anchor && typeof place.anchor === 'object' && !Array.isArray(place.anchor) ? (place.anchor as PanelAnchor) : undefined)
+        }, () => activate())
+      } else activate()
     },
     [editor.byId, host, hostThreads, session],
   )
+  const select = useCallback((thread: string | null, how?: { goto?: boolean }) => choose(thread, how?.goto !== false), [choose])
 
   const add = useCallback(
-    async (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[]) => {
+    async (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[], suggestion?: string) => {
       setNewThread(null)
       // A host that keeps threads takes new ones as its `comment.create` service, at an anchor.
       if (keeps && host.hasService('comment.create')) {
-        const at = anchor ?? (await latest.current.selectionAnchor?.()) ?? null
+        const asked = anchor ?? (await latest.current.selectionAnchor?.()) ?? null
+        if (refusedPlace(asked)) {
+          toast.info(asked.refused)
+          return
+        }
+        const at = asked
         if (!at) return
         try {
           const made = await host.service('comment.create', { anchor: at, text: body })
@@ -461,11 +591,16 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         return
       }
       const placed = anchor && (anchor.ids?.length || anchor.page !== undefined) ? anchor : undefined
-      if (await run('comment.add', { body, ...(placed ? { anchor: placed } : {}) }, mentions)) await notify(mentions, body, placed)
+      if (await run('comment.add', { body, ...(placed ? { anchor: placed } : {}), ...suggested('comment.add', suggestion) }, mentions)) await notify(mentions, body, placed)
     },
-    [editor, host, keeps, notify, run, t],
+    [editor, host, keeps, notify, run, suggested, t],
   )
 
+  // The place New Comment was pressed at, while the kit's `selectionAnchor` answers it: a comment
+  // sent meanwhile waits for it and goes there (never to a later selection, never without one).
+  const pendingPlace = useRef<Promise<CommentAnchor | CommentPlaceRefused | null> | null>(null)
+  // Counts New Comment's asks: an answer to an earlier one changes nothing.
+  const asks = useRef(0)
   const startNew = useCallback(async () => {
     if (!canStart) return
     if (newDisabledReason) {
@@ -473,10 +608,27 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       return
     }
     const { onNew, selectionAnchor, threadAt } = latest.current
+    const ask = ++asks.current
+    /** Says why the place takes no comment, and closes a field opened for it. */
+    const refuse = (answer: CommentPlaceRefused) => {
+      setNewThread(null)
+      toast.info(answer.refused)
+    }
+    setPlacing(false)
+    /** Nothing selected and the kit makes a place of a press: the frame waits for one. */
+    const pressFirst = (anchor: unknown) => {
+      if (anchor || !latest.current.placeAt) return false
+      setNewThread(null)
+      setPlacing(true)
+      return true
+    }
     try {
       if (threadAt) {
         // The place first: a place that has a thread opens it for a reply.
-        const anchor = (await selectionAnchor?.()) ?? null
+        const asked = (await selectionAnchor?.()) ?? null
+        if (refusedPlace(asked)) return refuse(asked)
+        if (pressFirst(asked)) return
+        const anchor = asked
         const existing = await threadAt(anchor)
         if (existing && threadsNow.current.some((thread) => thread.id === existing)) {
           setNewThread(null)
@@ -495,29 +647,87 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       }
       if (onNew) {
         const anchor = await selectionAnchor?.()
+        if (refusedPlace(anchor)) return refuse(anchor)
+        if (pressFirst(anchor)) return
         if (anchor) await onNew(anchor)
         return
       }
+      const answer = selectionAnchor ? selectionAnchor() : null
+      if (!(answer instanceof Promise)) {
+        // Known at once: the field opens at the place, or the person hears why not.
+        pendingPlace.current = null
+        if (refusedPlace(answer)) return refuse(answer)
+        if (pressFirst(answer)) return
+        setShown(true)
+        setNewThread(answer ? (answer as PanelAnchor) : {})
+        return
+      }
       setShown(true)
-      // The field shows at once; the selection's label follows when the kit answers it.
+      // The field shows at once; the place is the one asked now, its label follows when the kit
+      // answers, and a comment sent before that waits for it (`onAdd`).
       setNewThread({})
-      const anchor = await selectionAnchor?.()
+      pendingPlace.current = answer
+      let anchor: CommentAnchor | CommentPlaceRefused | null
+      try {
+        anchor = await answer
+      } finally {
+        if (pendingPlace.current === answer) pendingPlace.current = null
+      }
+      // A later New Comment has its own place; a field closed meanwhile stays closed.
+      if (ask !== asks.current) return
+      if (refusedPlace(anchor)) {
+        setNewThread(null)
+        toast.info(anchor.refused)
+        return
+      }
+      if (pressFirst(anchor)) return
       if (anchor) setNewThread((current) => (current ? (anchor as PanelAnchor) : current))
     } catch (error) {
       if (!cancelled(error)) editor.report(t('commandFailed'), error)
     }
   }, [canStart, editor, newDisabledReason, select, t])
 
+  /** A press in the document while New Comment waits for one (`placeAt`): its place opens the field. */
+  const place = useCallback(
+    async (point: { x: number; y: number }, target: Element | null) => {
+      const { placeAt, onNew } = latest.current
+      if (!placeAt) return setPlacing(false)
+      try {
+        const answer = await placeAt(point, target)
+        if (!answer) return
+        setPlacing(false)
+        if (refusedPlace(answer)) return void toast.info(answer.refused)
+        if (onNew) return void (await onNew(answer))
+        setShown(true)
+        setNewThread(answer as PanelAnchor)
+      } catch (error) {
+        setPlacing(false)
+        if (!cancelled(error)) editor.report(t('commandFailed'), error)
+      }
+    },
+    [editor, t],
+  )
+  const stopPlacing = useCallback(() => setPlacing(false), [])
+  const pressed = useCallback((point: { x: number; y: number }, target: Element | null) => void place(point, target), [place])
+
+  // The kit hears the new thread's field open (at its place, as it is known) and close.
+  const told = useRef<PanelAnchor | null>(null)
+  useEffect(() => {
+    if (told.current === newThread) return
+    told.current = newThread
+    latest.current.onNewThread?.(newThread as CommentAnchor | null)
+  }, [newThread])
+
   // The shared comment commands (`KitModuleManifest.sharedComments`) take one id per object: the
   // comment's for an edit, the comment's or the thread's for a delete. A kit that has not moved to
   // them yet takes the thread's `id` and the comment's `comment`.
   const shared = session.sharedComments === true
   const reply = useCallback(
-    async (thread: string, body: string, mentions?: readonly CommentMention[]) => {
+    async (thread: string, body: string, mentions?: readonly CommentMention[], suggestion?: string) => {
       setReplying(null)
-      if (await run('comment.reply', { id: thread, body }, mentions)) await notify(mentions, body, threadsNow.current.find((item) => item.id === thread)?.anchor)
+      if (await run('comment.reply', { id: thread, body, ...suggested('comment.reply', suggestion) }, mentions)) await notify(mentions, body, threadsNow.current.find((item) => item.id === thread)?.anchor)
     },
-    [notify, run],
+    [notify, run, suggested],
   )
   const edit = useCallback(
     async (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => {
@@ -538,8 +748,14 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   const move = useCallback(async (thread: string, anchor: CommentAnchor) => void (await run('comment.move', { id: thread, anchor })), [run])
 
   const formatTime = options.formatTime
+  // The fields' suggested change (`suggestions`): the new thread's when `comment.add` takes it, the replies' too when `comment.reply` does.
+  const suggesting: boolean | 'new' = options.suggestions === true && takesSuggest('comment.add') ? (takesSuggest('comment.reply') ? true : 'new') : false
   // A thread whose place is gone (CM-C4): the engine says so, or its anchor names no place any more.
-  const orphaned = useCallback((thread: CommentThreadData) => orphans.has(thread.id) || !(thread.anchor.ids?.length || thread.anchor.page !== undefined), [orphans])
+  // The kit's current anchor (`anchors`) says it before the engine's list does.
+  const orphaned = useCallback(
+    (thread: CommentThreadData) => (given && thread.id in given ? given[thread.id] === null : orphans.has(thread.id)) || !(thread.anchor.ids?.length || thread.anchor.page !== undefined),
+    [given, orphans],
+  )
   // The frame's mention suggestions, unless the kit draws its own (CM-C11) or the host finds the
   // people (`people.mention`): then the host's are the only list (UI-V2).
   const renderMentions = useMemo(
@@ -567,9 +783,9 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       canComment,
       selected,
       onSelect: (id) => {
-        // Pin presses already start at the anchor. Only a change from the panel needs to reveal it.
-        const thread = id !== null && selected !== id && options.onActivate ? threads.find((item) => item.id === id) : undefined
-        select(id, thread && !orphaned(thread) ? thread : undefined)
+        // A thread chosen in the panel, also the selected one pressed again: back to its place.
+        const thread = id !== null && options.onActivate ? threads.find((item) => item.id === id) : undefined
+        choose(id, true, thread && !orphaned(thread) ? thread : undefined)
       },
       onHover: setHovered,
       ...(replying !== null && replying === selected ? { focusReply: true } : {}),
@@ -582,25 +798,42 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       ...(options.unreadIds ? { unreadIds: options.unreadIds } : {}),
       ...(options.sort ? { sort: options.sort } : {}),
       ...(options.searchable ? { searchable: options.searchable } : {}),
+      ...(suggesting ? { suggestions: suggesting } : {}),
       ...(options.people ? { people: options.people } : {}),
       ...(searchPeople ? { searchPeople } : {}),
       ...(options.renderReactions ? { renderReactions: options.renderReactions } : {}),
       ...(renderMentions ? { renderMentions } : {}),
       ...(options.onActivate ? { onActivate: options.onActivate } : {}),
       newThread: shownNewThread,
-      // The anchor as the kit made it, not as the panel shows it (`quoteText`).
-      onAdd: (shown, body, mentions) => {
-        const anchor = newThread ?? shown
-        const { ids, ...rest } = anchor
-        void add(body, { ...rest, ...(ids ? { ids: [...ids] } : {}) }, mentions)
+      // The anchor as the kit made it, not as the panel shows it (`quoteText`); while the kit's
+      // `selectionAnchor` has not answered, the comment waits for the place New Comment was
+      // pressed at.
+      onAdd: (shown, body, mentions, suggestion) => {
+        const pending = pendingPlace.current
+        const known = newThread ?? shown
         keyboardBack()
+        if (!pending) return void add(body, copyAnchor(known), mentions, suggestion)
+        // Sent: the answer goes to this comment, not to the field.
+        asks.current += 1
+        setNewThread(null)
+        void pending.then(
+          (answer) => {
+            if (refusedPlace(answer)) toast.info(answer.refused)
+            else void add(body, answer ? copyAnchor(answer as PanelAnchor) : copyAnchor(known), mentions, suggestion)
+          },
+          (error: unknown) => {
+            if (!cancelled(error)) editor.report(t('commandFailed'), error)
+          },
+        )
       },
       onCancelNew: () => {
+        pendingPlace.current = null
+        asks.current += 1
         setNewThread(null)
         keyboardBack()
       },
-      onReply: (thread, body, mentions) => {
-        void reply(thread, body, mentions)
+      onReply: (thread, body, mentions, suggestion) => {
+        void reply(thread, body, mentions, suggestion)
         keyboardBack()
       },
       ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(thread, comment, body, mentions) } : {}),
@@ -610,7 +843,7 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.testId, formatTime, keyboardBack, kitThreadParts, me, newDisabledReason, newThread, replying, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.testId, formatTime, keyboardBack, kitThreadParts, me, newDisabledReason, newThread, replying, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, choose, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -623,8 +856,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         canComment,
         selected: selected === id,
         autoFocus: true,
-        onReply: (body, mentions) => {
-          void reply(id, body, mentions)
+        onReply: (body, mentions, suggestion) => {
+          void reply(id, body, mentions, suggestion)
           keyboardBack()
         },
         ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(id, comment, body, mentions) } : {}),
@@ -635,6 +868,7 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
           keyboardBack()
         },
         orphaned: orphaned(thread),
+        ...(suggesting === true ? { suggestions: true } : {}),
         ...(options.canEdit ? { canEdit: options.canEdit } : {}),
         ...(options.canDelete ? { canDelete: options.canDelete } : {}),
         ...kitThreadParts,
@@ -650,6 +884,21 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
     [canComment, edit, editor.byId, editor.testId, formatTime, keyboardBack, kitThreadParts, me, options.canDelete, options.canEdit, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
   )
 
+  // Open threads whose places start at one place, by thread: the threads there, in list order.
+  const together = useMemo(() => {
+    const places = new Map<string, string[]>()
+    for (const thread of threads) {
+      const key = thread.resolved ? null : placeKey(thread.anchor)
+      if (key === null) continue
+      const ids = places.get(key)
+      if (ids) ids.push(thread.id)
+      else places.set(key, [thread.id])
+    }
+    const of = new Map<string, readonly string[]>()
+    for (const ids of places.values()) if (ids.length > 1) for (const id of ids) of.set(id, ids)
+    return of
+  }, [threads])
+
   const markerProps = useCallback(
     (id: string, extra: Partial<CommentMarkerProps> = {}): CommentMarkerProps | null => {
       const own = threads.find((item) => item.id === id)
@@ -657,45 +906,69 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       if (!own && !kept) return null
       const anchor = (own?.anchor ?? kept?.anchor ?? {}) as CommentAnchor
       const first = own?.comments[0]
-      return {
+      const group = own ? together.get(id) : undefined
+      const shared = group !== undefined && group.length > 1
+      const leads = !shared || group[0] === id
+      const inGroup = (thread: string | null) => thread !== null && (shared ? group.includes(thread) : thread === id)
+      /** The thread (or the threads at this place) beside the marker, with `close`. */
+      const beside = (close: () => void) => {
+        const shownIds = shared ? group : [id]
+        const drawn = shownIds.map((thread, index) => {
+          const props = threadProps(thread)
+          if (!props) return null
+          return (
+            <CommentThread
+              key={thread}
+              {...props}
+              // With `keepFocus` the keyboard stays in the document; else the first reply field takes it.
+              autoFocus={!marker.keepFocus && index === 0}
+              onClose={() => {
+                close()
+                keyboardBack()
+              }}
+            />
+          )
+        })
+        return shared ? <div className="kui-comment-together" data-testid={`${editor.testId}-comment-together`}>{drawn}</div> : drawn[0]
+      }
+      const marker: CommentMarkerProps = {
         variant: latest.current.markerVariant?.(anchor) ?? 'pin',
         ...(first ? { name: first.name ?? first.author } : {}),
         ...(kept && kept.count > 1 ? { count: kept.count } : {}),
+        ...(shared && leads ? { count: group.length } : {}),
         resolved: own ? own.resolved : kept!.resolved,
         selected: selected === id,
         ...(hovered === id ? { hovered: true } : {}),
-        onPress: () => {
+        onPress: (event) => {
           // With `markers: 'kit'` the marker shows the thread itself; the panel stays as it is.
           if (latest.current.panel !== false && latest.current.markers !== 'kit') setShown(true)
-          select(id)
+          // A press on a range's tint is a press in the text: the caret stays where it was pressed.
+          const onTint = event?.target instanceof Element && event.target.closest('.kui-comment-tint') !== null
+          select(id, { goto: !onTint })
         },
-        ...(latest.current.markers === 'kit' && own
-          ? {
-              renderThread: (close: () => void) => {
-                const props = threadProps(id)
-                return props ? (
-                  <CommentThread
-                    {...props}
-                    onClose={() => {
-                      close()
-                      keyboardBack()
-                    }}
-                  />
-                ) : null
-              },
-            }
-          : {}),
+        ...(latest.current.markers === 'kit' && own ? { renderThread: beside } : {}),
         testId: `${editor.testId}-comment-marker-${id}`,
         ...extra,
       }
+      if (leads) {
+        // One marker for the place: drawn selected and hovered for any of its threads (a range's
+        // tint is its own thread's).
+        if (shared && marker.variant !== 'range') {
+          marker.selected = extra.selected ?? inGroup(selected)
+          if (extra.hovered === undefined && inGroup(hovered)) marker.hovered = true
+        }
+        return marker
+      }
+      // Another thread at a place whose first thread has the marker: a range's tint without the flag.
+      return marker.variant === 'range' ? { ...marker, flag: false } : null
     },
-    [editor.testId, hostThreads, hovered, keyboardBack, select, selected, threadProps, threads],
+    [editor.testId, hostThreads, hovered, keyboardBack, select, selected, threadProps, threads, together],
   )
 
   const openCount = threads.filter((thread) => !thread.resolved).length
   const toggle = useCallback(() => setShown((value) => !value), [])
   const available = options.panel !== false && !ui.state('panel:comments').hidden && listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
-  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, hovered, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
+  return { available, threads, hostThreads, placing, place: pressed, stopPlacing, openCount, me, canComment, shown, setShown, toggle, selected, hovered, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
 }
 
 export const FrameCommentsContext = createContext<CommentsController | null>(null)

@@ -392,7 +392,18 @@
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$"
               },
-              "description": "The engine commands that write only CommentThread and Comment objects: what a commenter's read-only session runs (Kit UI protocol document.comments)."
+              "description": "The engine commands that write only CommentThread and Comment objects (and what `objects` lists): what a commenter's read-only session runs (Kit UI protocol document.comments)."
+            },
+            "objects": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": "The objects the comment commands change besides CommentThread and Comment, by type, with the fields of theirs they change: for a kit whose comment is also an object of its content (a PDF comment is an annotation on its page). A commenter's comment command may make and delete objects of these types and change only these fields of the others (@kition/kit-editor's KitModuleManifest.commentObjects)."
             },
             "shared": {
               "type": "boolean",

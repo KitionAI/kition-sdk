@@ -106,6 +106,7 @@ export type KitEngineRequest =
   | { method: 'invoke'; name: string; args: unknown[] }
   | { method: 'tool'; name: KitToolMethod; args: unknown[]; settled: boolean; quiet?: boolean }
   | { method: 'saveWithReplica' }
+  | { method: 'replicaSnapshot' }
   | { method: 'replicaVersion' }
   | { method: 'replicaExport'; since: ArrayBuffer }
   | { method: 'replicaImport'; changes: ArrayBuffer; blobs: ArrayBuffer }
@@ -359,6 +360,15 @@ export class KitEngine {
   async saveWithReplica() {
     const saved = (await this.call({ method: 'saveWithReplica' })) as { bytes: ArrayBuffer; replica: KitSavedReplica | null; revision: number }
     return { bytes: new Uint8Array(saved.bytes), replica: saved.replica, revision: saved.revision }
+  }
+
+  /**
+   * The replica alone (its snapshot, blobs and the version the snapshot holds), without the file's
+   * bytes: what a commenter's comments are kept in, since a read-only document is not saved. Null
+   * when the engine keeps no replica.
+   */
+  async replicaSnapshot() {
+    return (await this.call({ method: 'replicaSnapshot' })) as KitSavedReplica | null
   }
 
   /** The replica's version; the engine makes its replica now if it has none yet. */

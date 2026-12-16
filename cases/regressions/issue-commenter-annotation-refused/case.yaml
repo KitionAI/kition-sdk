@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-commenter-annotation-refused
+feature: sdk.editor.read-only
+intent: >-
+  A PDF comment is an annotation on its page, so its comment.add also changes the page, the root's
+  overlay and an Annotation object, and the comment backstop, which accepted only CommentThread and
+  Comment objects, refused a commenter's post. A kit declares the objects and fields its comments
+  are made of (`collaboration.comments.objects`, KitModuleManifest.commentObjects); the backstop
+  accepts exactly those, and still refuses an edit command and a comment command that changes
+  anything undeclared.
+layer: gate
+source:
+  kind: issue
+  from: "kition-plan plans/2026-12-16-comments-by-hand.md section 5.1, 5 (pdf's commenter refused)"
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/touched.test.ts] }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs, -t, the objects a comment is made of] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-16"
+timeout_s: 120

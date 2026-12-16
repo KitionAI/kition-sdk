@@ -528,8 +528,18 @@ A kit on the Kit Data Model (engine contract 2) adds these fields to the fields 
 - **K13** `collaboration.leases` lists the scopes the kit leases (M21).
   `comments.commands` lists the engine commands that write only comment
   threads (M23), never the history or a `file` command: what a commenter's
-  read-only session runs, with Undo and Redo of what they ran. Only these
-  two are read. `collaboration.merge` (merge classes, from when documents
+  read-only session runs, with Undo and Redo of what they ran.
+  `comments.objects` lists, by type, the objects a comment command changes
+  besides `CommentThread` and `Comment`, with the fields of theirs it
+  changes, for a kit whose comment is also an object of its content (a PDF
+  comment is an `Annotation` in its `Page`'s `annotations`, written into the
+  root's `overlay`): `{ "Pdf": ["overlay", "comments"], "Page":
+  ["annotations"], "Annotation": ["body"] }`. A commenter's comment command
+  may make and delete objects of these types and change only these fields of
+  the others; anything else it changes is taken back and the command
+  refused. The editor passes it on as `KitModuleManifest.commentObjects`;
+  `tools/check-manifest.mjs` checks that it names types and fields of the
+  KDM schema. Only these three are read. `collaboration.merge` (merge classes, from when documents
   merged concurrently) is optional and not read: a document's changes form
   one line and a draft merges by the data model's rules (section 6.6); a
   manifest that still lists it checks as before.

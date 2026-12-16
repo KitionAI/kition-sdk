@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-commenter-comments-lost
+feature: sdk.editor.read-only
+dimension: data-safety
+intent: >-
+  What a person who may only comment wrote was lost when the document closed: their comments live
+  in the replica, which the frame wrote only with a save of the file, and a read-only document is
+  not saved. Once a comment command changed the replica, the replica alone is written under the
+  stamp of the file as it was read (no file write), the SDK's hosts keep it for a read-only
+  document, and the next opening has it.
+layer: gate
+source:
+  kind: issue
+  from: "kition-plan plans/2026-12-16-comments-by-hand.md section 5.1, 1 (commenter's comments lost)"
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/commenterReplica.test.tsx] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, -t, commenter writes without saving] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/history.test.ts, -t, commenter writes without a save] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-16"
+timeout_s: 120

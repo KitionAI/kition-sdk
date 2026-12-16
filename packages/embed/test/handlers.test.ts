@@ -201,6 +201,16 @@ describe('capabilities', () => {
     expect((await refusal(handlers.replicaRead!({ path: 'Other.pptx' }))).reason).toBe('not-allowed')
   })
 
+  it('keeps the replica a read-only document’s commenter writes without saving the file, and gives it back (comments-by-hand-1216 shared-2)', async () => {
+    const replicas = memoryReplicaStore()
+    const { handlers, files, onSaved } = setUp({ replicas, readOnly: true })
+    await handlers.replicaWrite!({ path: 'Launch.pptx', snapshot: encode('comments'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(24) })
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(new TextDecoder().decode((await files.storage.read('f1')).bytes)).toBe('hello world')
+    const again = setUp({ replicas, readOnly: true })
+    expect(decode((await again.handlers.replicaRead!({ path: 'Launch.pptx' }))!.snapshot)).toBe('comments')
+  })
+
   it('reports the document’s changes', () => {
     const { handlers, onChanged } = setUp()
     handlers.changed({ dirty: true, revision: 3, title: 'Launch', by: 'agent' })

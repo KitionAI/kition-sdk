@@ -220,6 +220,18 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
     expect(checkFolder({ ...unmodelled, engine: { ...v2.engine, contract: 1 }, capabilities: [] }).out).toContain('comment commands need a KDM schema (model) (platform M23)')
   })
 
+  it('accepts the objects a comment is made of besides the comment types, as types and fields of the schema (comments-by-hand-1216 shared-2)', () => {
+    const commented = { ...schema, types: { ...schema.types, CommentThread: { fields: {} }, Comment: { fields: {} }, Annotation: { fields: { body: { kind: 'text' } } } } }
+    const objects = (declared) => ({ ...v2, collaboration: { ...v2.collaboration, comments: { commands: ['comment.add'], objects: declared } } })
+    expect(checkFolder(objects({ Annotation: ['body'] }), { 'model/schema.json': commented }).code).toBe(0)
+    const wrong = checkFolder(objects({ Annotation: ['color'], Link: ['url'], Comment: ['body'] }), { 'model/schema.json': commented })
+    expect(wrong.code).toBe(1)
+    expect(wrong.out).toContain('"color" is not a field of Annotation')
+    expect(wrong.out).toContain('collaboration.comments.objects.Link')
+    expect(wrong.out).toContain('the comment types need no entry')
+    expect(checkFolder(objects({ Annotation: 'body' }), { 'model/schema.json': commented }).code).toBe(1)
+  })
+
   it('loads a ts-worker engine with --module: prepared from its folder, then checked like a wasm one', () => {
     const tsWorker = { ...v2, distribution: 'default', capabilities: ['kdm'], engine: { ...v2.engine, runtime: 'ts-worker' } }
     const session = ['version', 'exportChanges', 'importChanges', 'snapshot', 'executeAs', 'mergeChanges', 'compareChanges', 'restoreState', 'changesSince', 'modelReply', 'modelBatch', 'modelDescribe']
