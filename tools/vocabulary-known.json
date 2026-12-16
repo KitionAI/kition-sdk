@@ -963,6 +963,8 @@
   "W1|slide|storage|Comment.body|alias|body",
   "W1|slide|storage|Master.listStyles.body|alias|body",
   "W1|slide|storage|WholeMaster.listStyles.body|alias|body",
+  "W1|table|storage|Comment.body|alias|body",
+  "W1|vector|storage|Comment.body|alias|body",
   "X1|film|output|export.resolve ->.settings.alpha|readWrite|alpha",
   "X1|film|output|help.systemReport ->.family|readWrite|family"
  ]
