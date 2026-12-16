@@ -234,7 +234,9 @@ Contract 1 members stay available, so 1.1 hosts keep working. The engine's
 class adds the session members: `version()`, `exportChanges(since)`,
 `importChanges(bytes)`, `snapshot()`, `undo()`, `redo()`, `canUndo()`,
 `canRedo()`, `executeAs(command, params, origin)`, and the static
-`openWithReplica(name, bytes, snapshot, blobs)`; kits whose documents carry
+`openWithReplica(name, bytes, snapshot, blobs, fileUnchanged?)` (`fileUnchanged`: the
+file has not changed since the replica was stored, so the replica's comment threads are kept,
+[data model](../data-model.md) section 7.3); kits whose documents carry
 media add `blobs()`, `addBlobs(bytes)`, and `blobsSince(since)`. The object
 model is `modelDescribe()` and `modelBatch(request)` (JSON text in and out).
 A draft's changes are compared with the document by `compareChanges(changes)`

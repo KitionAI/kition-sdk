@@ -12,13 +12,15 @@ import type { KitModuleReplica, KitSavedReplica } from './kitModule'
  * The stored replica to open `path` with: the host's, whatever the file's stamp (UI-R1). None
  * when nothing is stored or the host failed: the file opens plainly, and the next save stores the
  * replica the engine makes. A snapshot the engine cannot read counts as none (the worker opens the
- * file plainly then).
+ * file plainly then). `fileUnchanged` when `stamp`, the stamp of the file as read now, is the one
+ * the replica was stored under: the file is as it was then, so the stored replica's comments are
+ * the document's (a commenter's live there alone, UI-R7) and the engine keeps them.
  */
-export async function replicaToOpen(host: KitHost, path: string): Promise<KitModuleReplica | null> {
+export async function replicaToOpen(host: KitHost, path: string, stamp?: string | null): Promise<KitModuleReplica | null> {
   if (!host.replicaRead) return null
   try {
     const stored = await host.replicaRead(path)
-    return stored ? { snapshot: stored.snapshot, blobs: stored.blobs } : null
+    return stored ? { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp } : null
   } catch {
     return null
   }

@@ -921,11 +921,15 @@ features:
       - packages/kit-editor/src/engine/commenterReplica.test.tsx
       - packages/kit-editor/src/useKitSession.ts
       - packages/kdm/src/touched.ts
+      - packages/kit-editor/src/engine/replica.ts
+      - packages/kit-editor/src/engine/kitModule.ts
+      - crates/kition-kit/src/session/state.rs
     cases:
       - regressions/issue-read-only-renamed-reads
       - regressions/issue-read-only-reason-hidden
       - regressions/issue-commenter-annotation-refused
       - regressions/issue-commenter-comments-lost
+      - regressions/issue-commenter-comments-reopened
     since: "2026-11-25"
   - id: sdk.editor.file-follow
     title: An editor follows its file changed on disk without losing edits still being sent to the engine

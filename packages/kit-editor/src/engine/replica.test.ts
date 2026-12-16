@@ -33,6 +33,13 @@ describe('replicaToOpen', () => {
     expect(await replicaToOpen(fakeHost(null, stored), 'a.md')).not.toBeNull()
   })
 
+  it('says whether the file is unchanged since the replica was stored, by its stamp', async () => {
+    const stored = new Map([['a.md', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
+    expect((await replicaToOpen(fakeHost('v1', stored), 'a.md', 'v1'))!.fileUnchanged).toBe(true)
+    expect((await replicaToOpen(fakeHost('v9', stored), 'a.md', 'v9'))!.fileUnchanged).toBe(false)
+    expect((await replicaToOpen(fakeHost(null, stored), 'a.md', null))!.fileUnchanged).toBe(false)
+  })
+
   it('opens plainly when nothing is stored or the host fails', async () => {
     const stored = new Map([['a.psd', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
     expect(await replicaToOpen(fakeHost('v1', stored), 'b.psd')).toBeNull()

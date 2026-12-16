@@ -128,6 +128,22 @@ describe("a commenter's comments are kept without saving the file (issue-comment
     expect(writes).toHaveLength(2)
   })
 
+  it('tells the engine the file is unchanged since the replica was stored, so it keeps the replica\'s comments', async () => {
+    commentEngine()
+    const { host } = replicaHost()
+    const current = await openDocument(host, { readOnly: true, canComment: true })
+    await act(async () => void (await current.session.run('comment.add', {})))
+    await settle()
+    // The file is still at the stamp the replica was written under: the stored comments are the document's.
+    commentEngine(['comment.add'])
+    await openDocument(host, { readOnly: true, canComment: true })
+    expect(fake.opened[fake.opened.length - 1]!.stored!.fileUnchanged).toBe(true)
+    // The file changed since (saved elsewhere): the file wins in what its format holds.
+    commentEngine(['comment.add'])
+    await openDocument({ ...host, read: async () => ({ bytes: encode('other').buffer as ArrayBuffer, stamp: 'v3' }) }, { readOnly: true, canComment: true })
+    expect(fake.opened[fake.opened.length - 1]!.stored!.fileUnchanged).toBe(false)
+  })
+
   it('writes nothing for a session that may edit, for a viewer, or a host that keeps no replica', async () => {
     for (const options of [{}, { readOnly: true }]) {
       commentEngine()

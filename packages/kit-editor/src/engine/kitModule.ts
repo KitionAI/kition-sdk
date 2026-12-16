@@ -230,7 +230,16 @@ export interface KitModuleDocument {
 }
 
 /** A stored replica to open a file with: a snapshot and its blobs. */
-export type KitModuleReplica = { snapshot: ArrayBuffer; blobs: ArrayBuffer }
+export type KitModuleReplica = {
+  snapshot: ArrayBuffer
+  blobs: ArrayBuffer
+  /**
+   * The file is as it was when this replica was stored (its stamp is the stored `fileStamp`): the
+   * replica's comment threads are the document's, also where the file lacks them (a commenter's,
+   * Kit UI protocol UI-R7). Passed to `openWithReplica` as its fifth argument.
+   */
+  fileUnchanged?: boolean
+}
 
 /** A replica a save took with the file's bytes: its snapshot, its blobs, and the version the snapshot holds (UI-R6). */
 export type KitSavedReplica = KitModuleReplica & { version: ArrayBuffer }
@@ -282,8 +291,13 @@ export function kitModuleLazyFonts(manifest: KitModuleManifest): LazyFonts | nul
 
 type KitModuleClass = {
   open?: (name: string, bytes: Uint8Array) => KitModuleDocument
-  /** Opens a file with the replica stored for it (a file format that cannot hold one, like PSD). */
-  openWithReplica?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array) => KitModuleDocument
+  /**
+   * Opens a file with the replica stored for it (a file format that cannot hold one, like PSD).
+   * `fileUnchanged`: the file has not changed since the replica was stored, so the engine keeps
+   * the replica's comment threads (`kition_kit::session::take_file_keeping_comments`); an engine
+   * that takes four arguments ignores it.
+   */
+  openWithReplica?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array, fileUnchanged?: boolean) => KitModuleDocument
   create?: (name: string, width: number, height: number) => KitModuleDocument
   contractVersion?: () => number
 }
@@ -300,7 +314,7 @@ function documentClassOf(module: KitModuleExports, manifest: KitModuleManifest) 
 export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, replica: KitModuleReplica | null = null) {
   const documentClass = documentClassOf(module, manifest)
   if (replica && typeof documentClass.openWithReplica === 'function') {
-    return documentClass.openWithReplica(name, bytes, new Uint8Array(replica.snapshot), new Uint8Array(replica.blobs))
+    return documentClass.openWithReplica(name, bytes, new Uint8Array(replica.snapshot), new Uint8Array(replica.blobs), replica.fileUnchanged === true)
   }
   return documentClass.open!(name, bytes)
 }

@@ -311,7 +311,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     try {
       const { bytes, stamp } = await host.read(path)
       if (!isCurrent()) return
-      const stored = await replicaToOpen(host, path)
+      const stored = await replicaToOpen(host, path, stamp)
       if (!isCurrent()) return
       const started = performance.now()
       const name = path.split('/').filter(Boolean).pop() || path
