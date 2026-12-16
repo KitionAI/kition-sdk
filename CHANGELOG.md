@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.4
+
+- Changes since 0.2.3.
+
 ## 0.2.3
 
 - Headless draft saves replace each replica, media and metadata file atomically so an interrupted write preserves its previous contents.

@@ -1,2 +1,2 @@
 /** This package's version, as kit hosts are told it. */
-export const EMBED_VERSION = '0.2.3'
+export const EMBED_VERSION = '0.2.4'
