@@ -644,6 +644,7 @@ export function aliasVerdict(e, concepts) {
     case 'bounds': case 'bbox': return v('frame', 'review', 'may be painted bounds, which is not the frame')
     case 'w':
       if (e.siblings.includes('z')) return null // a quaternion or 4-vector
+      if (e.siblings.includes('u') && e.siblings.includes('v')) return null // the third of three axes u, v, w (a lattice's), named as a set like x, y, z
       return v('width', 'violation')
     case 'h':
       if (e.siblings.includes('s') && e.siblings.some((s) => ['v', 'l', 'b'].includes(s))) return null // a hue
@@ -785,6 +786,15 @@ const quantityKind = (e) => numeric(e) || ['list', 'tuple', 'time', null, 'json'
  */
 export function registeredUnit(e, unit, concepts) {
   return (concepts.exceptions?.units ?? []).find((x) => x.kit === e.kit && x.name === (e.name ?? e.owner) && x.unit === unit)
+}
+
+/**
+ * The registered exception (`exceptions.copies` of the concepts file) that says one kit's definition
+ * is another concept than the shared type it has the members of (film's pixel aspect ratio, `{num,
+ * den}` like kdm.FrameRate), or undefined.
+ */
+export function registeredCopy(kit, definition, shared, concepts) {
+  return (concepts.exceptions?.copies ?? []).find((x) => x.kit === kit && x.definition === definition && x.shared === shared)
 }
 
 /** Unit verdicts for one entry against the kit's units: `[{current, target, severity, check, note}]`. */
@@ -932,6 +942,7 @@ export function analyze(model, concepts) {
       const keys = node.members ? Object.keys(node.members) : null
       for (const [shared, info] of model.sharedShapes) {
         const sameName = shared.split('.').pop() === def
+        if (registeredCopy(part.kit, def, shared, concepts)) continue
         if (keys && keys.length >= 2 && info.keys.length >= 2) {
           // A member counts when the shared type has it with the same kind of value: four strokes or
           // four flags by side are not office.Crop's four ratios.

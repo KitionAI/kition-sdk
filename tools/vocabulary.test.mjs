@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, enumVerdicts, loadConcepts,
-  main, parseTsCatalogue, parseTsType, pointTuple, registeredUnit, stringifyLock, unitHints, unitVerdicts, walkStorage,
+  main, parseTsCatalogue, parseTsType, pointTuple, registeredCopy, registeredUnit, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -438,6 +438,38 @@ describe('what the vocabulary allows', () => {
     const easing = walkStorage('motion', { definitions: { Easing: { oneOf: [{ values: ['hold'] }, { tuple: ['x1', 'y1', 'x2', 'y2'].map((n) => ({ kind: 'number', description: `${n}: a handle` })) }] } } }, 'schema.json')
     const model = { root: null, kits: ['motion'], shared: { types: {} }, sharedShapes: new Map(), parts: [{ kit: 'motion', side: 'storage', file: 'schema.json', ...easing }] }
     expect(analyze(model, concepts).filter((f) => f.rule === 'S5')).toEqual([])
+  })
+
+  // 4.4 bans `target` only as an id's name. doc's crossReference.insert `target` is a heading's text,
+  // a bookmark's name or a caption's number: once its description says it is not an object, it is no
+  // finding; its present description ("text / name / number") does not say so and stays reported.
+  it('takes a target whose description says it is a text, a name or a number and not an object', () => {
+    const param = (description) => aliasVerdict(entry({ kit: 'doc', side: 'param', where: 'param', name: 'target', owner: 'target', kind: 'string', description }), concepts)
+    expect(param("a heading's text, a bookmark's name or a caption's number; not an object")).toBeNull()
+    expect(param('text / name / number')).toMatchObject({ target: 'id', severity: 'violation' })
+  })
+
+  // A lattice's resolution {u, v, w} names its three axes as a set, like x, y, z: its w is no width.
+  it('takes w beside u and v as the third axis, and reports a w beside x and y', () => {
+    const w = (siblings) => aliasVerdict(entry({ kit: 'scene', name: 'w', owner: 'w', kind: 'integer', siblings }), concepts)
+    expect(w(['u', 'v', 'w'])).toBeNull()
+    expect(w(['u', 'w'])).toMatchObject({ target: 'width', severity: 'violation' })
+    expect(w(['x', 'y', 'w', 'h'])).toMatchObject({ target: 'width', severity: 'violation' })
+  })
+
+  // A registered exception (coordinator for the owner, 2026-12-15): film's pixel aspect ratio
+  // {num, den} has kdm.FrameRate's members but is another concept. Only that definition is excepted.
+  it('takes film\'s registered AspectRatio as no copy of kdm.FrameRate and still reports another copy', () => {
+    const rate = { members: { num: { kind: 'integer' }, den: { kind: 'integer' } } }
+    const model = (kit, def) => ({
+      root: null, kits: [kit], shared: { types: { 'kdm.FrameRate': rate } }, sharedShapes: new Map([['kdm.FrameRate', { keys: ['num', 'den'], members: rate.members }]]),
+      parts: [{ kit, side: 'storage', file: 'schema.json', schema: { definitions: { [def]: rate } }, entries: [], tags: [], enums: [] }],
+    })
+    const copies = (kit, def) => analyze(model(kit, def), concepts).filter((f) => f.rule === 'S2' && f.check === 'copy')
+    expect(registeredCopy('film', 'AspectRatio', 'kdm.FrameRate', concepts)).toMatchObject({ kit: 'film', definition: 'AspectRatio' })
+    expect(copies('film', 'AspectRatio')).toEqual([])
+    expect(copies('film', 'Rate')).toMatchObject([{ current: 'Rate', target: 'kdm.FrameRate', severity: 'violation' }])
+    expect(copies('motion', 'AspectRatio')).toMatchObject([{ current: 'AspectRatio', target: 'kdm.FrameRate', severity: 'violation' }])
   })
 })
 

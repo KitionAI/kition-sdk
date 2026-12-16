@@ -546,6 +546,14 @@
   },
   "exceptions": {
     "presetShapeNames": "OOXML preset shape names (rtTriangle, snip1Rect, flowChartProcess, ...) keep their names (section 5)",
+    "copies": [
+      {
+        "kit": "film",
+        "definition": "AspectRatio",
+        "shared": "kdm.FrameRate",
+        "note": "A pixel aspect ratio, a pixel's width over its height as `num / den`: the same members as kdm.FrameRate (frames every so many seconds) but another concept, so not a copy of it. Coordinator for the owner, 2026-12-15."
+      }
+    ],
     "units": [
       {
         "kit": "motion",
