@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-editor-run-context
+feature: sdk.agent.call-context
+intent: >-
+  A run on a file open in an editor that takes no call context (no `context` capability) honours
+  the context its steps need none of instead of refusing it: a step's `on` goes into the command's
+  target parameter, and the run's `target` (or a step's `at.part`) is left out of a step whose
+  command names its part itself (a part parameter, or ids that name their part such as Slide's
+  `shape:<guid>`). Context the editor would have to set (`on` for a selection command, `at.time`,
+  a part a command reads from the editor) is still refused, naming it, and nothing runs.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "Kition Desktop agent session 2026-12-16: slide_run with target {slide:1} and a step's on [shape:...] on an open .pptx was refused, costing a step", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_run_in_an_open_editor_takes_the_context_its_steps_name_themselves }
+  - cargo-test: { package: kition-kits, test: call_context, filter: live_a_run_in_an_open_editor }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-16"

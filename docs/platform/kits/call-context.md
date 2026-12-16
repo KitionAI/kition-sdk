@@ -1134,10 +1134,12 @@ callback's basis values, authorized for that document and revision, in
 Rust's `HistoricalBlobs` reads those supplied bytes; TypeScript callbacks use
 the same map. Missing bytes must answer cannot-say.
 
-Unavailable editor features refuse before execution:
+An editor without the `changes` capability (including editor drafts) cannot
+check a `basis`: a write with one runs unchecked and answers `guardUnavailable`,
+as every read of that editor does.
 
-- No `changes` capability (including editor drafts): a write with `basis`
-  refuses conflict `unknown`, replacing the former applied `guardUnavailable`.
+Other unavailable editor features refuse before execution:
+
 - Missing/malformed premise callbacks, incomplete eager facts, missing model
   inventory, expired checkpoints or unavailable historical bytes: affected
   holds refuse `unknown`; an unrelated change cannot establish a missing fact.

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-editor-basis-unchecked
+feature: sdk.agent.premise-guard
+intent: >-
+  A write with `basis` on a file open in an editor that cannot say what changed (no `changes`
+  capability, or the agent's draft in it) runs unchecked and says so (`guardUnavailable`, and the
+  summary says `basis` was not checked), as every read of that editor already says the write will
+  not be checked; it is no longer refused as conflict `unknown`.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "Kition Desktop agent session 2026-12-16: slide_batch with basis on an open .pptx was refused although every read had answered guardUnavailable", license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [cargo, build, -q, -p, kition-kit-mock]
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: principals_a_server_without_sessions_still_names_its_agent_and_the_editor_path_says_the_guard_is_unavailable }
+  - cargo-test: { package: kition-kits, test: live_editor, filter: guard_an_editor_that_cannot_say_what_changed_keeps_saying_the_guard_is_unavailable }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-16"

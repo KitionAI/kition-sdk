@@ -1143,6 +1143,7 @@ features:
     cases:
       - regressions/issue-check-context-editor-state
       - regressions/issue-declared-part-noun
+      - regressions/issue-editor-run-context
       - regressions/issue-placeholder-arguments
       - regressions/issue-inspect-part-id
       - regressions/issue-run-saves-navigation
@@ -1407,6 +1408,7 @@ features:
       - regressions/issue-reread-ids-in-json
       - regressions/issue-receipt-usable-ids
       - regressions/issue-reread-renumbered
+      - regressions/issue-editor-basis-unchecked
       - sdk.agent.premise-guard/call-premises
       - regressions/issue-declared-hold-scope
       - regressions/issue-c8-fix-16-batch-places
