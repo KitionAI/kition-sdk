@@ -92,6 +92,8 @@
       "property.view": "nothing: it is the editor's view; note_inspect reads the note",
       "image.wanted": "nothing: it is the editor's view; note_inspect reads the note",
       "image.set": "nothing: it is the editor's view; note_inspect reads the note",
+      "card.wanted": "nothing: it is the editor's view; note_inspect reads the note",
+      "card.set": "nothing: it is the editor's view; note_inspect reads the note",
       "select.replace": "text.replace {start, end, text} (positions from text.find)",
       "view.width": "nothing: it is the editor's view; note_inspect reads the note",
       "view.scheme": "nothing: it is the editor's view; note_inspect reads the note",
