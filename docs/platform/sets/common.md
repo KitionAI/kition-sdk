@@ -285,6 +285,47 @@ author, a time, a text, replies, and whether it is resolved.
 - **CM-C6** A kit that writes a file format with threaded comments writes
   replies as replies.
 
+#### Experimental: an anchor named by its quoted text
+
+Experimental: the member names and the rules below may change, without an
+alias, until this form graduates. It is not part of CM-C3's structure: its
+extra members are never stored, and the contract tests do not require it.
+
+A kit with text (it gives its text in document order to
+`kition_kit::comments::quote`, or through `Anchors::segments`) lets
+`comment.add` and `comment.move` take an anchor that names its place by the
+text alone: `{ quote, prefix?, suffix?, occurrence?, ids?, field?, page? }`
+with no `range`. The SDK resolves it to the anchor a person's selection makes
+(`ids`, `field`, `range`, `quote`, `page`) before the kit checks and stores
+it; `prefix`, `suffix` and `occurrence` are read only to find the place.
+
+- `ids`, `field` and `page` keep the search to the text they name; without
+  them the whole document is searched. A match lies inside one run of text
+  (a paragraph, a cell, a shape's text).
+- `quote` matches exactly, character for character (Unicode scalar values,
+  as `range` counts them). `prefix` is the text right before the match and
+  `suffix` the text right after it; white space at their ends does not
+  count, a run of white space compares as one space, and they may reach into
+  the neighbouring text, whose boundary counts as white space.
+- One match: that place. Several: `occurrence` (from 1, in document order,
+  counted among the matches that also fit `prefix` and `suffix`) picks one;
+  one beyond the count is refused with the count (`invalid-value`). Without
+  `occurrence` the call is refused (`invalid-value`) with the candidates,
+  never a guess: at most 10, each with its `occurrence`, the object's `id`,
+  its `page` and about 30 characters `before` and `after` it, and the
+  total.
+- No match: refused (`not-found`). Where the quote occurs once white space,
+  full-width forms of ASCII and curly quote marks are set aside, the refusal
+  gives the document's own text there, to quote instead; it is not used by
+  itself.
+- An empty `quote`, one longer than 1,000 characters, a `prefix` or `suffix`
+  longer than 200, an `occurrence` that is not a whole number from 1, and
+  `prefix`, `suffix` or `occurrence` without `quote` or beside `range` are
+  `invalid-params`. A kit without text refuses the form with the forms it
+  takes.
+- The parameter descriptions of `prefix`, `suffix` and `occurrence` begin
+  with "Experimental:".
+
 ### 5.2 The editor
 
 - **CM-C7** A person starts a thread on the selection from three places: the

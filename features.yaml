@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-15"
+updated: "2026-12-16"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -2986,6 +2986,15 @@ features:
     paths: [crates/kition-kit/src/comments.rs, docs/platform/sets/common.md, tools/check-common.mjs]
     cases: [sdk.kit.comments/one-way, regressions/issue-comment-navigation]
     since: "2026-12-11"
+
+  - id: sdk.kit.comment-quote
+    title: "Experimental: comment.add and comment.move take an anchor named by its quoted text, resolved once in the SDK to the anchor a selection makes, refusing an ambiguous or missing quote with the candidates"
+    dimension: [ai, function]
+    priority: P2
+    status: partial
+    paths: [crates/kition-kit/src/comments/quote.rs, crates/kition-kit/src/comments.rs, docs/platform/sets/common.md]
+    cases: [sdk.kit.comment-quote/resolve]
+    since: "2026-12-16"
 
   - id: sdk.agent.own-undo
     title: An agent's undo undoes the agent's own steps; the undo scope of `edit.undo` and `edit.redo` is set by Kition's tools and closed to agents in every kit

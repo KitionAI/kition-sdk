@@ -5,6 +5,14 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+### Experimental
+
+- `kition_kit::comments::quote`: `comment.add` and `comment.move` can take an anchor named by
+  the text it quotes (`quote` with `prefix`, `suffix` or `occurrence`, no `range`). The SDK
+  resolves it to the anchor a selection makes, and refuses a quote that matches several places
+  (with the candidates) or none (with the document's own text where it is near). A kit opts in
+  through `Anchors::segments`. The names and rules may change without an alias.
+
 ## 0.2.4
 
 - Changes since 0.2.3.

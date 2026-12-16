@@ -1,0 +1,25 @@
+format: 1
+id: sdk.kit.comment-quote/resolve
+feature: sdk.kit.comment-quote
+intent: >-
+  Experimental: an anchor named by its quoted text (`quote`, `prefix`, `suffix`, `occurrence`, no
+  `range`) resolves to the one place inside one run of text, its range in Unicode scalars (CJK and
+  an emoji before it), with a prefix reaching into the run before; several places are refused with
+  at most ten candidates and the total, none with the document's own text where it is near, and
+  `comment.add` and `comment.move` store the anchor a selection makes, never the input-only members.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kit/src/comments/quote.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kit, features: [session], filter: "comments::quote::tests" }
+  - cargo-test: { package: kition-kit, features: [session], filter: "comments::tests::a_quoted" }
+  - cargo-test: { package: kition-kit, features: [session], filter: "comments::tests::a_kit_without_text_refuses_the_quoted_form" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-16"
+timeout_s: 120

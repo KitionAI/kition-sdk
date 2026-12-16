@@ -32,6 +32,8 @@ use crate::kdm::comment::{self, CommentAnchor, NewComment};
 use crate::kdm::{ObjectId, Origin, OriginKind, Replica, Tx};
 use crate::session::{KitError, Result};
 
+pub mod quote;
+
 /// The comment commands, in the order the catalogue lists them.
 pub const COMMANDS: [&str; 7] = ["comment.list", "comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"];
 
@@ -61,6 +63,38 @@ pub trait Anchors {
     /// `not-found` for an object or page the document does not have) with the one form the kit
     /// takes, which a caller can copy.
     fn check(&self, tx: &Tx<'_>, value: &Value) -> Result<CommentAnchor>;
+    /// Experimental ([`quote`]): the document's text in document order, one [`quote::Segment`] for
+    /// each run of text an anchor's `range` can lie in (a paragraph, a cell, a shape's text), so
+    /// that `comment.add` and `comment.move` take an anchor named by the text it quotes. [`write`]
+    /// resolves such an anchor to `{ ids, field, range, quote, page? }` and gives that to
+    /// [`Anchors::check`]. `None`, the default: the kit has no text to quote, and that form is
+    /// refused with the forms the kit takes ([`Anchors::notation`]). A kit that gives its text
+    /// adds the form's members to its schema ([`quote::with_quote`]) and notation
+    /// ([`quote::NOTATION`]).
+    fn segments(&self, tx: &Tx<'_>) -> Result<Option<Vec<quote::Segment>>> {
+        let _ = tx;
+        Ok(None)
+    }
+}
+
+/// The anchor of `comment.add` and `comment.move`: one named by the text it quotes resolved
+/// through [`Anchors::segments`] (experimental, [`quote`]), then checked by the kit.
+fn anchor_of(tx: &Tx<'_>, params: &Value, anchors: &dyn Anchors) -> Result<CommentAnchor> {
+    let value = params.get("anchor").unwrap_or(&Value::Null);
+    if !quote::is_quoted(value) {
+        // Refuses `prefix`, `suffix` or `occurrence` beside a `range`.
+        quote::parse(value)?;
+        return anchors.check(tx, value);
+    }
+    let Some(segments) = anchors.segments(tx)? else {
+        return Err(invalid(format!(
+            "`anchor` names its place by quoted text (`quote` without `range`), which this kit's anchor does not take; it takes {}",
+            anchors.notation()
+        )));
+    };
+    let Some(query) = quote::parse(value)? else { return anchors.check(tx, value) };
+    let found = quote::resolve(&segments, &query)?;
+    anchors.check(tx, &found.value())
 }
 
 /// Who runs a comment command, and now.
@@ -328,7 +362,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
     match command {
         "comment.add" => {
             only(command, params, &["anchor", "body", "name", "author", "created"])?;
-            let anchor = anchors.check(tx, params.get("anchor").unwrap_or(&Value::Null))?;
+            let anchor = anchor_of(tx, params, anchors)?;
             let first = new_comment(params, caller)?;
             let (thread, _) = comment::add_thread(tx, &anchor, &first).map_err(failed)?;
             Ok(json!({ "id": thread_id(&thread) }))
@@ -365,7 +399,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
         "comment.move" => {
             only(command, params, &["id", "anchor"])?;
             let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
-            let anchor = anchors.check(tx, params.get("anchor").unwrap_or(&Value::Null))?;
+            let anchor = anchor_of(tx, params, anchors)?;
             tx.set(&thread, "anchor", serde_json::to_value(&anchor).map_err(|error| invalid(error.to_string()))?)?;
             Ok(json!({}))
         }
@@ -840,6 +874,121 @@ mod tests {
             assert!(!cmd.mutates && cmd.enabled);
             assert_eq!(cmd.schema.unwrap()["id"]["required"] == true, cmd.id == "comment.goto");
             assert_eq!(cmd.output_schema.unwrap()["properties"]["anchor"]["type"], "json");
+        }
+    }
+
+    /// A test kit with text: two paragraphs on one page. Its check takes `{ids, field, range,
+    /// quote?, page?}` and keeps the value it was given.
+    struct Text(std::cell::RefCell<Vec<Value>>);
+
+    const PARAGRAPHS: [(&str, &str); 2] = [("para:1", "甲方👍：交付日期为 3 月 1 日。"), ("para:2", "乙方：交付日期为 3 月 1 日。")];
+
+    impl Anchors for Text {
+        fn schema(&self) -> Value {
+            quote::with_quote(json!({ "type": "object", "x-khp-type": "kdm.CommentAnchor", "properties": { "range": { "type": "object" } } }))
+        }
+        fn notation(&self) -> String {
+            format!("{{ ids: [string], field: \"text\", range: {{ start, end }}, quote?: string, {} }}", quote::NOTATION)
+        }
+        fn check(&self, _tx: &Tx<'_>, value: &Value) -> Result<CommentAnchor> {
+            self.0.borrow_mut().push(value.clone());
+            serde_json::from_value(value.clone()).map_err(|error| invalid(error.to_string()))
+        }
+        fn segments(&self, _tx: &Tx<'_>) -> Result<Option<Vec<quote::Segment>>> {
+            Ok(Some(
+                PARAGRAPHS
+                    .iter()
+                    .map(|(id, text)| quote::Segment { id: (*id).into(), field: "text".into(), page: Some("page:1".into()), text: (*text).into() })
+                    .collect(),
+            ))
+        }
+    }
+
+    fn run_with(doc: &mut Replica, anchors: &dyn Anchors, command: &str, params: Value) -> Result<Value> {
+        let origin = Origin::agent("person:local");
+        let caller = Caller::at(&origin, "2026-12-15T09:30:00Z");
+        doc.transact(&origin, |tx| {
+            write(tx, command, &params, &caller, anchors).map_err(|error| crate::kdm::KdmError::InvalidValue {
+                ty: String::new(),
+                field: String::new(),
+                reason: error.to_string(),
+            })
+        })
+        .map_err(|error| KitError::new(error.to_string()))
+    }
+
+    /// Experimental: `comment.add` and `comment.move` take an anchor named by its quoted text; it is
+    /// resolved before the kit's check, and the stored thread holds the canonical anchor a
+    /// person's selection makes, never `prefix`, `suffix` or `occurrence`.
+    #[test]
+    fn a_quoted_anchor_is_stored_as_a_selection_is() {
+        let mut doc = document();
+        let kit = Text(std::cell::RefCell::default());
+        let added = run_with(
+            &mut doc,
+            &kit,
+            "comment.add",
+            json!({ "anchor": { "quote": "交付日期为 3 月 1 日", "prefix": "乙方：" }, "body": "Which year?" }),
+        )
+        .unwrap();
+        let selection =
+            json!({ "ids": ["para:2"], "field": "text", "range": { "start": 3, "end": 16 }, "quote": "交付日期为 3 月 1 日", "page": "page:1" });
+        assert_eq!(kit.0.borrow().last(), Some(&selection), "the kit checks the canonical anchor");
+        let listed = list(&doc, &json!({})).unwrap();
+        assert_eq!(listed["threads"][0]["anchor"], selection);
+        let thread = added["id"].as_str().unwrap().to_owned();
+        run_with(&mut doc, &kit, "comment.move", json!({ "id": thread, "anchor": { "quote": "交付日期为 3 月 1 日", "occurrence": 1 } })).unwrap();
+        let moved = &list(&doc, &json!({})).unwrap()["threads"][0]["anchor"];
+        assert_eq!(
+            moved,
+            &json!({ "ids": ["para:1"], "field": "text", "range": { "start": 4, "end": 17 }, "quote": "交付日期为 3 月 1 日", "page": "page:1" })
+        );
+        for stored in [&listed["threads"][0]["anchor"], moved] {
+            assert!(quote::INPUT_ONLY.iter().all(|key| stored.get(key).is_none()), "{stored}");
+        }
+        // An anchor with a range is the kit's, as before.
+        let range = json!({ "ids": ["para:1"], "field": "text", "range": { "start": 0, "end": 2 } });
+        run_with(&mut doc, &kit, "comment.add", json!({ "anchor": range, "body": "Who?" })).unwrap();
+        assert_eq!(kit.0.borrow().last(), Some(&range));
+    }
+
+    /// The resolver's refusals reach the caller with their codes; nothing is written.
+    #[test]
+    fn a_quoted_anchor_is_refused_with_the_candidates() {
+        let mut doc = document();
+        let kit = Text(std::cell::RefCell::default());
+        let refused = run_with(&mut doc, &kit, "comment.add", json!({ "anchor": { "quote": "交付日期" }, "body": "?" })).unwrap_err().to_string();
+        assert!(refused.contains("invalid-value: the quote occurs at 2 places") && refused.contains("1. para:1 on page:1"), "{refused}");
+        let refused = run_with(&mut doc, &kit, "comment.add", json!({ "anchor": { "quote": "交付日期", "occurrence": 3 }, "body": "?" }))
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("invalid-value: `occurrence` is 3"), "{refused}");
+        let refused =
+            run_with(&mut doc, &kit, "comment.add", json!({ "anchor": { "quote": "交付日期为3月1日" }, "body": "?" })).unwrap_err().to_string();
+        assert!(refused.contains("not-found: ") && refused.contains("交付日期为 3 月 1 日"), "{refused}");
+        let refused = run_with(&mut doc, &kit, "comment.add", json!({ "anchor": { "prefix": "乙方" }, "body": "?" })).unwrap_err().to_string();
+        assert!(refused.contains("invalid-params: `anchor.prefix` goes with a `quote`"), "{refused}");
+        let refused = run_with(
+            &mut doc,
+            &kit,
+            "comment.add",
+            json!({ "anchor": { "ids": ["para:1"], "field": "text", "range": { "start": 0, "end": 2 }, "occurrence": 1 }, "body": "?" }),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(refused.contains("beside a `range`"), "{refused}");
+        assert!(kit.0.borrow().is_empty(), "nothing reached the kit's check");
+        assert_eq!(list(&doc, &json!({})).unwrap(), json!({ "threads": [] }));
+    }
+
+    /// A kit that gives no text refuses the quoted-text form with the forms it takes.
+    #[test]
+    fn a_kit_without_text_refuses_the_quoted_form() {
+        let mut doc = document();
+        for anchor in [json!({ "quote": "x" }), json!({ "quote": "x", "occurrence": 0 })] {
+            let refused = run_with(&mut doc, &Page, "comment.add", json!({ "anchor": anchor, "body": "?" })).unwrap_err().to_string();
+            assert!(refused.contains("invalid-params: `anchor` names its place by quoted text"), "{refused}");
+            assert!(refused.contains(&Page.notation()), "{refused}");
         }
     }
 
