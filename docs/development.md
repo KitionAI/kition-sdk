@@ -10,6 +10,10 @@ Run `pnpm install` here with `../kition-tessera` present. Root overrides keep th
 live Tessera source in agreement while package dependencies retain public semver ranges.
 The private workspace root is never packed, so registry consumers receive those ranges and
 need no sibling checkout. Tessera must be published before packages that depend on it.
+CI checks out Tessera the same way, beside the SDK: the Tessera branch with the SDK branch's name
+(for a pull request, its head branch; a leading `ci/` is dropped as a second try) when Tessera has
+one, else `main`. A change made in both repositories is tested together on branches of one name,
+before Tessera is released.
 
 The pnpm version used by this checkout does not implement `pack --dry-run`. To inspect the
 actual archive without publishing, run `pnpm pack --json --pack-destination <temporary-folder>`

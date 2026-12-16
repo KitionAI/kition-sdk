@@ -1,0 +1,19 @@
+format: 1
+id: sdk.editor.comments/by-hand
+feature: sdk.editor.comments
+intent: >-
+  A person's comment flow is the same in every kit: a filter pressed with a thread selected holds
+  and deselects the thread it hides; the kit's detail of a thread shows always; the hovered row's
+  thread is known and its marker drawn hovered; sending a comment or leaving its field with Escape
+  gives the keyboard back to the document; New Comment on a place that has a thread opens it for a
+  reply; and a selection's comment button starts a comment there.
+layer: gate
+dimension: function
+source: { kind: issue, from: "kition-plan plans/2026-12-16-comments-by-hand.md H3, H4, H5, H10", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-16"

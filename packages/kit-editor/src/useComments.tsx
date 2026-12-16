@@ -20,10 +20,14 @@
  *   takes it, and come back from `comment.list`. Once a comment that mentions people is posted, a
  *   host that offers `people.notify` is told once (UI-V3, UI-V5): the people (at most 256), the
  *   text (at most 2,000 characters) and the thread's anchor; an edit tells only the people it adds.
+ * - A comment's suggested change (`suggest`: the text it would replace, the new text, how it ended)
+ *   comes with the thread (`KitCommentThreadData`), for the kit's `threadDetail` and `threadActions`.
+ * - The keyboard goes back to the document (the frame's keyboard home) once a comment is sent, and
+ *   after Escape in the new thread's field or a reply field (KitCommon H10), so a kit does nothing.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { MessageSquareIcon } from '@kition/tessera/icons/react'
-import { Button, CommentThread, ICON_STROKE, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentPerson, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
+import { MessageSquareIcon, MessageSquarePlusIcon } from '@kition/tessera/icons/react'
+import { Button, CommentThread, ICON_STROKE, IconButton, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentPerson, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
 import { commentMentions, type CommentMention } from '@kition/kdm'
 import { parseCommentAnchor, SERVICE_MESSAGE_LIMIT, SERVICE_PEOPLE_LIMIT, type KitCommentAnchor, type KitShownThread } from '@kition/kit-ui-protocol'
 import { useKitEditor } from './editor'
@@ -32,6 +36,19 @@ import { mentionsFor } from './mentions'
 
 /** A comment anchor (CM-C3): the same structure as the protocol's and KDM's. */
 export type CommentAnchor = KitCommentAnchor
+
+/**
+ * A comment's suggested change, as a kit's `comment.list` gives it (`suggest`): the text it would
+ * replace (`quote`), the new text (`text`, empty for a deletion), and how it ended once accepted
+ * or rejected.
+ */
+export type CommentSuggest = { text: string; quote: string; outcome?: 'accepted' | 'rejected' }
+
+/** A comment as the frame reads it from `comment.list`: Tessera's comment, with its suggested change. */
+export type KitCommentData = CommentData & { suggest?: CommentSuggest }
+
+/** A thread as the frame reads it from `comment.list`: Tessera's thread, its comments with their suggested changes. */
+export type KitCommentThreadData = Omit<CommentThreadData, 'comments'> & { comments: readonly KitCommentData[] }
 
 export type { CommentMention }
 
@@ -85,9 +102,25 @@ export type CommentsOptions = {
   /** Who may edit or delete a comment (the person's own by default), as Tessera's comment components take them. */
   canEdit?: CommentsPanelProps['canEdit']
   canDelete?: CommentsPanelProps['canDelete']
-  /** The kit's buttons and menu rows on a thread (a review state, a jump to the page). */
-  threadActions?: CommentsPanelProps['threadActions']
-  threadMenu?: CommentsPanelProps['threadMenu']
+  /**
+   * The kit's buttons and menu rows on a thread (a review state, a jump to the page). The buttons
+   * show only while the thread is selected, hovered or has the keyboard; what must always show goes
+   * in `threadDetail`.
+   */
+  threadActions?: (thread: KitCommentThreadData) => ReactNode
+  threadMenu?: (thread: KitCommentThreadData) => ReactNode
+  /**
+   * The kit's content of a thread under its first comment's text, always shown, in the panel and
+   * beside the marker (a suggested change: `thread.comments[0].suggest`'s quote and new text).
+   */
+  threadDetail?: (thread: KitCommentThreadData) => ReactNode
+  /**
+   * The thread that is already at the place New Comment would start one (`anchor`, the
+   * selection's, from `selectionAnchor`): New Comment then opens that thread for a reply in place
+   * of the new thread's field (the panel shows, the thread is selected and its reply field takes
+   * the keyboard). `null` or a thread not listed: a new thread, as without it.
+   */
+  threadAt?: (anchor: CommentAnchor | null) => string | null | undefined | Promise<string | null | undefined>
   /** The panel's first filter: `all` by default. */
   defaultFilter?: CommentsPanelProps['defaultFilter']
   /** The panel's filters (open, resolved, all, mine, unread), the unread threads, its sort and its search. */
@@ -121,7 +154,7 @@ export type CommentsController = {
    * panel then; a viewer of a document without comments gets neither.
    */
   available: boolean
-  threads: readonly CommentThreadData[]
+  threads: readonly KitCommentThreadData[]
   /** The host's own threads to mark (`comments/show`), when it keeps them (`comment-anchors`). */
   hostThreads: readonly KitShownThread[]
   /** Open threads: the number on the comments button (CM-C10). */
@@ -133,9 +166,17 @@ export type CommentsController = {
   setShown: (shown: boolean) => void
   toggle: () => void
   selected: string | null
+  /**
+   * The thread whose row in the panel has the pointer, or null: the frame draws its marker hovered
+   * (`markerProps`), and a kit marks the thread's place (a range's box) while it is set.
+   */
+  hovered: string | null
   /** Selects a thread and shows its anchor (`comment.goto`). */
   select: (thread: string | null) => void
-  /** Starts a thread on the selection (CM-C7) through onNew or the panel's new-thread field. */
+  /**
+   * Starts a thread on the selection (CM-C7) through onNew or the panel's new-thread field; on a
+   * place that has a thread (`threadAt`), opens that thread for a reply.
+   */
   startNew: () => void
   /**
    * Why New Comment cannot start a thread here, or null: the engine's `comment.add` requires an
@@ -168,7 +209,7 @@ function cancelled(error: unknown) {
   return (refusal?.data?.reason ?? refusal?.reason) === 'cancelled'
 }
 
-const NO_THREADS: readonly CommentThreadData[] = []
+const NO_THREADS: readonly KitCommentThreadData[] = []
 /** How long the document's changes pause before the threads are read again, ms. */
 const COMMENTS_PAUSE_MS = 120
 const NO_HOST_THREADS: readonly KitShownThread[] = []
@@ -199,19 +240,28 @@ export function orphansOf(answer: unknown): ReadonlySet<string> {
   return new Set(listOf(answer).flatMap((item) => ((item as { orphaned?: unknown; id?: unknown })?.orphaned === true ? [String((item as { id: unknown }).id)] : [])))
 }
 
-/** The threads of a `comment.list` answer, in Tessera's shape; malformed entries are left out. */
-export function threadsOf(answer: unknown): CommentThreadData[] {
+/** A comment's `suggest` as `comment.list` gives it; a malformed one is left out. */
+function suggestOf(value: unknown): CommentSuggest | undefined {
+  const suggest = value as { text?: unknown; quote?: unknown; outcome?: unknown } | null | undefined
+  if (!suggest || typeof suggest !== 'object' || typeof suggest.text !== 'string' || typeof suggest.quote !== 'string') return undefined
+  const outcome = suggest.outcome === 'accepted' || suggest.outcome === 'rejected' ? suggest.outcome : undefined
+  return { text: suggest.text, quote: suggest.quote, ...(outcome ? { outcome } : {}) }
+}
+
+/** The threads of a `comment.list` answer, in Tessera's shape with each comment's `suggest`; malformed entries are left out. */
+export function threadsOf(answer: unknown): KitCommentThreadData[] {
   const list = listOf(answer)
-  const threads: CommentThreadData[] = []
+  const threads: KitCommentThreadData[] = []
   for (const item of list) {
     const thread = item as { id?: unknown; anchor?: unknown; resolved?: unknown; comments?: unknown }
     if (typeof thread?.id !== 'string' && typeof thread?.id !== 'number') continue
-    const comments: CommentData[] = []
+    const comments: KitCommentData[] = []
     for (const entry of Array.isArray(thread.comments) ? thread.comments : []) {
       const comment = entry as Record<string, unknown>
       if (typeof comment?.id !== 'string' && typeof comment?.id !== 'number') continue
       const mentions = commentMentions(comment.mentions)
-      const data: CommentData & { mentions?: CommentMention[] } = {
+      const suggest = suggestOf(comment.suggest)
+      const data: KitCommentData & { mentions?: CommentMention[] } = {
         id: String(comment.id),
         author: typeof comment.author === 'string' ? comment.author : '',
         ...(typeof comment.name === 'string' && comment.name ? { name: comment.name } : {}),
@@ -219,6 +269,7 @@ export function threadsOf(answer: unknown): CommentThreadData[] {
         created: typeof comment.created === 'string' ? comment.created : '',
         ...(typeof comment.edited === 'string' ? { edited: comment.edited } : {}),
         ...(mentions.length ? { mentions } : {}),
+        ...(suggest ? { suggest } : {}),
       }
       comments.push(data)
     }
@@ -229,11 +280,20 @@ export function threadsOf(answer: unknown): CommentThreadData[] {
 }
 
 /**
+ * What the editor frame gives its comments: `returnKeyboard` gives the keyboard back to the
+ * document (the frame's keyboard home) once the focus has settled.
+ * @internal
+ */
+export type CommentsFrame = { returnKeyboard: () => void }
+
+const NO_FRAME: CommentsFrame = { returnKeyboard: () => undefined }
+
+/**
  * The kit's comments (KitCommon CM-C) for an editor inside `KitEditorProvider`. The editor frame
  * makes one (its comments button, the panel on the right, Mod+Alt+M) and gives it to the kit with
  * `useFrameComments()`; a kit calls it itself only without the frame.
  */
-export function useComments(options: CommentsOptions = {}): CommentsController {
+export function useComments(options: CommentsOptions = {}, frame: CommentsFrame = NO_FRAME): CommentsController {
   const editor = useKitEditor()
   const ui = useUi()
   const { host, session, t } = editor
@@ -250,7 +310,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const newState = ui.state('command:comment.add')
   const canStart = canComment && !newState.hidden && !newState.denied
 
-  const [threads, setThreads] = useState<readonly CommentThreadData[]>(NO_THREADS)
+  const [threads, setThreads] = useState<readonly KitCommentThreadData[]>(NO_THREADS)
   const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
   // The replica version travels with inspect and stays put when only the view changes.
@@ -289,7 +349,14 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
 
   const [shown, setShown] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
   const [newThread, setNewThread] = useState<PanelAnchor | null>(null)
+  // The thread New Comment opened for a reply (`threadAt`): its reply field takes the keyboard.
+  const [replying, setReplying] = useState<string | null>(null)
+  const returnKeyboard = useRef(frame.returnKeyboard)
+  returnKeyboard.current = frame.returnKeyboard
+  /** Gives the keyboard back to the document (KitCommon H10): a comment sent, a field left with Escape. */
+  const keyboardBack = useCallback(() => returnKeyboard.current(), [])
 
   /**
    * Runs a comment command with the host's identity where its schema takes it (CM-C5), and the
@@ -360,6 +427,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     (thread: string | null, reveal?: CommentThreadData) => {
       const token = ++visit.current
       setSelected(thread)
+      setReplying(null)
       if (thread === null) return
       if (hostThreads.some((item) => item.id === thread)) {
         host.activateComment(thread)
@@ -404,8 +472,27 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       toast.info(newDisabledReason)
       return
     }
-    const { onNew, selectionAnchor } = latest.current
+    const { onNew, selectionAnchor, threadAt } = latest.current
     try {
+      if (threadAt) {
+        // The place first: a place that has a thread opens it for a reply.
+        const anchor = (await selectionAnchor?.()) ?? null
+        const existing = await threadAt(anchor)
+        if (existing && threadsNow.current.some((thread) => thread.id === existing)) {
+          setNewThread(null)
+          setShown(true)
+          select(existing)
+          setReplying(existing)
+          return
+        }
+        if (onNew) {
+          if (anchor) await onNew(anchor)
+          return
+        }
+        setShown(true)
+        setNewThread(anchor ? (anchor as PanelAnchor) : {})
+        return
+      }
       if (onNew) {
         const anchor = await selectionAnchor?.()
         if (anchor) await onNew(anchor)
@@ -419,7 +506,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
     } catch (error) {
       if (!cancelled(error)) editor.report(t('commandFailed'), error)
     }
-  }, [canStart, editor, newDisabledReason, t])
+  }, [canStart, editor, newDisabledReason, select, t])
 
   // The shared comment commands (`KitModuleManifest.sharedComments`) take one id per object: the
   // comment's for an edit, the comment's or the thread's for a delete. A kit that has not moved to
@@ -427,6 +514,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const shared = session.sharedComments === true
   const reply = useCallback(
     async (thread: string, body: string, mentions?: readonly CommentMention[]) => {
+      setReplying(null)
       if (await run('comment.reply', { id: thread, body }, mentions)) await notify(mentions, body, threadsNow.current.find((item) => item.id === thread)?.anchor)
     },
     [notify, run],
@@ -461,6 +549,17 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
   const quoteText = options.quoteText
   const shownThreads = useMemo(() => (quoteText ? threads.map((thread) => (thread.anchor.quote ? { ...thread, anchor: { ...thread.anchor, quote: quoteText(thread.anchor.quote) } } : thread)) : threads), [quoteText, threads])
   const shownNewThread = useMemo(() => (quoteText && newThread?.quote ? { ...newThread, quote: quoteText(newThread.quote) } : newThread), [newThread, quoteText])
+  // The kit's parts of a thread, given the thread as the frame read it (with `suggest`): the panel
+  // and a thread draw exactly the threads listed here.
+  const { threadActions, threadMenu, threadDetail } = options
+  const kitThreadParts = useMemo(
+    () => ({
+      ...(threadActions ? { threadActions: (thread: CommentThreadData) => threadActions(thread as KitCommentThreadData) } : {}),
+      ...(threadMenu ? { threadMenu: (thread: CommentThreadData) => threadMenu(thread as KitCommentThreadData) } : {}),
+      ...(threadDetail ? { threadDetail: (thread: CommentThreadData) => threadDetail(thread as KitCommentThreadData) } : {}),
+    }),
+    [threadActions, threadDetail, threadMenu],
+  )
   const panelProps = useMemo<MentioningPanelProps>(
     () => ({
       threads: shownThreads,
@@ -469,14 +568,15 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       selected,
       onSelect: (id) => {
         // Pin presses already start at the anchor. Only a change from the panel needs to reveal it.
-        const thread = selected !== id && options.onActivate ? threads.find((item) => item.id === id) : undefined
+        const thread = id !== null && selected !== id && options.onActivate ? threads.find((item) => item.id === id) : undefined
         select(id, thread && !orphaned(thread) ? thread : undefined)
       },
+      onHover: setHovered,
+      ...(replying !== null && replying === selected ? { focusReply: true } : {}),
       ...(canStart && !newDisabledReason ? { onNew: startNew } : {}),
       ...(options.canEdit ? { canEdit: options.canEdit } : {}),
       ...(options.canDelete ? { canDelete: options.canDelete } : {}),
-      ...(options.threadActions ? { threadActions: options.threadActions } : {}),
-      ...(options.threadMenu ? { threadMenu: options.threadMenu } : {}),
+      ...kitThreadParts,
       ...(options.defaultFilter ? { defaultFilter: options.defaultFilter } : {}),
       ...(options.filters ? { filters: options.filters } : {}),
       ...(options.unreadIds ? { unreadIds: options.unreadIds } : {}),
@@ -493,9 +593,16 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         const anchor = newThread ?? shown
         const { ids, ...rest } = anchor
         void add(body, { ...rest, ...(ids ? { ids: [...ids] } : {}) }, mentions)
+        keyboardBack()
       },
-      onCancelNew: () => setNewThread(null),
-      onReply: (thread, body, mentions) => void reply(thread, body, mentions),
+      onCancelNew: () => {
+        setNewThread(null)
+        keyboardBack()
+      },
+      onReply: (thread, body, mentions) => {
+        void reply(thread, body, mentions)
+        keyboardBack()
+      },
       ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(thread, comment, body, mentions) } : {}),
       onDelete: (thread, comment) => void remove(thread, comment),
       onResolve: (thread, resolved) => void resolve(thread, resolved),
@@ -503,7 +610,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.testId, formatTime, me, newDisabledReason, newThread, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.threadActions, options.threadMenu, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.testId, formatTime, keyboardBack, kitThreadParts, me, newDisabledReason, newThread, replying, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -516,16 +623,21 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         canComment,
         selected: selected === id,
         autoFocus: true,
-        onReply: (body, mentions) => void reply(id, body, mentions),
+        onReply: (body, mentions) => {
+          void reply(id, body, mentions)
+          keyboardBack()
+        },
         ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(id, comment, body, mentions) } : {}),
         onDelete: (comment) => void remove(id, comment),
         onResolve: (resolved) => void resolve(id, resolved),
-        onClose: () => select(null),
+        onClose: () => {
+          select(null)
+          keyboardBack()
+        },
         orphaned: orphaned(thread),
         ...(options.canEdit ? { canEdit: options.canEdit } : {}),
         ...(options.canDelete ? { canDelete: options.canDelete } : {}),
-        ...(options.threadActions ? { threadActions: options.threadActions } : {}),
-        ...(options.threadMenu ? { threadMenu: options.threadMenu } : {}),
+        ...kitThreadParts,
         ...(options.people ? { people: options.people } : {}),
         ...(searchPeople ? { searchPeople } : {}),
         ...(options.renderReactions ? { renderReactions: (comment: CommentData) => options.renderReactions!(thread, comment) } : {}),
@@ -535,7 +647,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, me, options.canDelete, options.canEdit, options.threadActions, options.threadMenu, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+    [canComment, edit, editor.byId, editor.testId, formatTime, keyboardBack, kitThreadParts, me, options.canDelete, options.canEdit, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
   )
 
   const markerProps = useCallback(
@@ -551,6 +663,7 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...(kept && kept.count > 1 ? { count: kept.count } : {}),
         resolved: own ? own.resolved : kept!.resolved,
         selected: selected === id,
+        ...(hovered === id ? { hovered: true } : {}),
         onPress: () => {
           // With `markers: 'kit'` the marker shows the thread itself; the panel stays as it is.
           if (latest.current.panel !== false && latest.current.markers !== 'kit') setShown(true)
@@ -560,7 +673,15 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
           ? {
               renderThread: (close: () => void) => {
                 const props = threadProps(id)
-                return props ? <CommentThread {...props} onClose={close} /> : null
+                return props ? (
+                  <CommentThread
+                    {...props}
+                    onClose={() => {
+                      close()
+                      keyboardBack()
+                    }}
+                  />
+                ) : null
               },
             }
           : {}),
@@ -568,13 +689,13 @@ export function useComments(options: CommentsOptions = {}): CommentsController {
         ...extra,
       }
     },
-    [editor.testId, hostThreads, select, selected, threadProps, threads],
+    [editor.testId, hostThreads, hovered, keyboardBack, select, selected, threadProps, threads],
   )
 
   const openCount = threads.filter((thread) => !thread.resolved).length
   const toggle = useCallback(() => setShown((value) => !value), [])
   const available = options.panel !== false && !ui.state('panel:comments').hidden && listed && !state.hidden && (canComment || threads.length > 0 || hostThreads.length > 0)
-  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
+  return { available, threads, hostThreads, openCount, me, canComment, shown, setShown, toggle, selected, hovered, select, startNew, newDisabledReason, add, reply, edit, resolve, remove, move, refresh, panelProps, threadProps, markerProps }
 }
 
 export const FrameCommentsContext = createContext<CommentsController | null>(null)
@@ -595,5 +716,28 @@ export function CommentsButton({ comments, testId }: { comments: Pick<CommentsCo
       <MessageSquareIcon size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
       {comments.openCount > 0 ? <span className="kui-comments-count">{comments.openCount}</span> : null}
     </Button>
+  )
+}
+
+/** The room between a selection and the comment button below it, px. */
+const SELECTION_GAP = 6
+
+/**
+ * The comment button beside a selection (KitCommon H3): a kit places it by giving the selection's
+ * rectangle, in the coordinates of the nearest positioned box (its overlay over the content), and
+ * it shows below the rectangle's end. A press starts a comment on the selection (the frame's
+ * `startNew`, as New Comment does) and keeps the selection and the keyboard where they are. It
+ * draws nothing outside an `EditorFrame`, for a person who may not comment, or where New Comment
+ * cannot start a thread.
+ */
+export function CommentSelectionButton({ rect, testId }: { rect: { x: number; y: number; width: number; height: number }; testId?: string }) {
+  const editor = useKitEditor()
+  const comments = useFrameComments()
+  if (!comments?.canComment || !comments.panelProps.onNew) return null
+  const label = editor.t('commonNewComment')
+  return (
+    <span className="kui-comment-selection-button" style={{ left: rect.x + rect.width, top: rect.y + rect.height + SELECTION_GAP }} onPointerDown={(event) => event.stopPropagation()}>
+      <IconButton icon={MessageSquarePlusIcon} label={label} variant="secondary" onMouseDown={(event) => event.preventDefault()} onClick={comments.startNew} data-testid={testId ?? `${editor.testId}-comment-selection`} />
+    </span>
   )
 }

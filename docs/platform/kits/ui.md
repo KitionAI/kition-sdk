@@ -256,6 +256,44 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
   `comments/activated`. A kit without the frame calls `useComments(options)` and renders
   `<CommentsPanel {...comments.panelProps} />` and `CommentsButton` itself.
 
+  The same in every kit when a person comments by hand (KitCommon H3, H4, H5, H10):
+
+  - The threads keep each comment's suggested change: `threads` and the kit's callbacks get
+    `KitCommentThreadData`, whose comments are `KitCommentData` with `suggest?: { text, quote,
+    outcome?: 'accepted' | 'rejected' }` as `comment.list` gives it.
+  - `threadDetail: (thread) => ReactNode` draws the kit's content of a thread under its first
+    comment's text, always shown (in the panel's compact rows and beside the marker), such as a
+    suggested change; `threadActions` (shown only while the thread is selected, hovered or has
+    the keyboard) and `threadMenu` take the same `KitCommentThreadData`.
+  - `hovered` is the thread whose row in the panel has the pointer (or `null`); `markerProps`
+    draws that thread's marker hovered, and a kit marks the thread's place (a range's box) while
+    it is set. Tessera's `CommentMarker` takes `hovered` and `pending` (the place of a comment
+    being written).
+  - `threadAt: (anchor) => thread | null` (or a promise of it) names the thread a place already
+    has: New Comment there opens that thread for a reply (the panel shows, the thread is selected,
+    its reply field takes the keyboard) instead of a new thread's field. `anchor` is
+    `selectionAnchor`'s answer, asked first.
+  - Once a comment is sent (a new thread or a reply), and after Escape in the new thread's field or
+    a reply field, the keyboard goes back to the document: the frame's `keyboardHome`, else the
+    frame. This holds in the panel and in a thread beside its marker; a kit does nothing for it.
+  - `CommentSelectionButton` (`rect`, the selection's rectangle in the coordinates of the kit's
+    overlay) is a New Comment button below the selection's end; a press starts a comment on the
+    selection (`startNew`) and keeps the selection. It draws nothing for a person who may not
+    comment.
+
+  ```tsx
+  <EditorFrame tabs={tabs} commentOptions={{
+    selectionAnchor,
+    threadAt: (anchor) => (anchor?.ids?.length === 1 ? threadOfCell(anchor.ids[0]) : null),
+    threadDetail: (thread) => {
+      const change = thread.comments[0]?.suggest
+      return change ? <SuggestedChange quote={change.quote} text={change.text} /> : null
+    },
+  }}>
+    {selectionRect ? <CommentSelectionButton rect={selectionRect} /> : null}
+  </EditorFrame>
+  ```
+
 - **U13** *Shell habits.* The frame draws the rest of `KitCommon`'s shell (CM-S) from the kit's
   commands:
   - Zoom (CM-S2): with a `canvas`, Tessera's `ZoomControl` at the right of the status bar (zoom

@@ -9,7 +9,7 @@ import { createStrings } from './strings'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import type { KitCommand } from './engine/kitModule'
-import { orphansOf, threadsOf, useFrameComments, type CommentAnchor } from './useComments'
+import { CommentSelectionButton, orphansOf, threadsOf, useFrameComments, type CommentAnchor, type CommentsOptions } from './useComments'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -678,5 +678,211 @@ describe('mentions in comments (CM-C11, people.mention, people.notify)', () => {
     await act(async () => panel().onReply!('t1', '@Bo again', MENTIONS))
     await flush()
     expect(quiet.hostService).not.toHaveBeenCalled()
+  })
+})
+
+describe('comments by hand: a suggested change, the always shown detail, row hover, the keyboard back, a place that has a thread, the selection button (comments-by-hand-1216)', () => {
+  const setText = (field: HTMLTextAreaElement, text: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const keyOn = (target: Element, init: KeyboardEventInit) => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+  const newComment = () => act(async () => void document.querySelector('.kui-app')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'µ', code: 'KeyM', ctrlKey: true, altKey: true, bubbles: true })))
+  const home = () => byTestId('home')
+  let comments: ReturnType<typeof useFrameComments> = null
+  function Reader() {
+    comments = useFrameComments()
+    return null
+  }
+  function withOptions(editor: KitEditor, options: CommentsOptions, extra: ReactNode = null) {
+    return (
+      <KitEditorProvider editor={editor}>
+        <EditorFrame tabs={[]} commentOptions={options} keyboardHome={() => document.querySelector<HTMLElement>('[data-testid="home"]')}>
+          <div tabIndex={-1} data-testid="home" />
+          <Markers />
+          <Reader />
+          {extra}
+        </EditorFrame>
+      </KitEditorProvider>
+    )
+  }
+
+  it('keeps a comment’s suggested change in the thread, typed, and leaves out a malformed one', () => {
+    const [thread] = threadsOf([
+      {
+        id: 't9',
+        anchor: { ids: ['p1'] },
+        comments: [
+          { id: 'c1', author: 'a', body: 'Say when', created: 'x', suggest: { text: 'by June', quote: 'in the first half' } },
+          { id: 'c2', author: 'a', body: 'Cut', created: 'x', suggest: { text: '', quote: 'old', outcome: 'accepted' } },
+          { id: 'c3', author: 'a', body: 'x', created: 'x', suggest: { text: 1, quote: 'q' } },
+          { id: 'c4', author: 'a', body: 'x', created: 'x', suggest: { text: 'a', quote: 'b', outcome: 'maybe' } },
+          { id: 'c5', author: 'a', body: 'x', created: 'x' },
+        ],
+      },
+    ])
+    expect(thread.comments.map((comment) => comment.suggest)).toEqual([{ text: 'by June', quote: 'in the first half' }, { text: '', quote: 'old', outcome: 'accepted' }, undefined, { text: 'a', quote: 'b' }, undefined])
+    expect('suggest' in thread.comments[2]).toBe(false)
+  })
+
+  it('gives the kit’s detail and actions the thread with its suggested change, the detail always shown', async () => {
+    const list = [{ ...LIST[0], comments: [{ ...LIST[0].comments[0], suggest: { text: 'by June', quote: 'in the first half' } }] }, LIST[1]]
+    const fake = fakeEditor({ list })
+    render(
+      withOptions(fake.editor, {
+        threadDetail: (thread) => {
+          const change = thread.comments[0]?.suggest
+          return change ? <span data-testid={`detail-${thread.id}`}>{`${change.quote} → ${change.text}`}</span> : null
+        },
+        threadActions: (thread) => <span data-testid={`action-${thread.id}`}>{thread.comments[0]?.suggest?.text ?? '-'}</span>,
+      }),
+    )
+    await flush()
+    click(byTestId('k-comments'))
+    // The panel's compact row shows the detail, under the first comment's text.
+    const row = document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"]')!
+    expect(row.hasAttribute('data-compact')).toBe(true)
+    expect(row.querySelector('[data-testid="detail-t1"]')?.textContent).toBe('in the first half → by June')
+    expect(row.querySelector('[data-testid="action-t1"]')?.textContent).toBe('by June')
+    expect(byTestId('detail-t2')).toBeNull()
+    // Beside the marker too.
+    click(byTestId('k-comment-marker-t1'))
+    expect(byTestId('k-comment-thread')?.querySelector('[data-testid="detail-t1"]')).not.toBeNull()
+  })
+
+  it('keeps the filter the person presses with a thread selected, and deselects the thread it hides', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, {}))
+    await flush()
+    click(byTestId('k-comments'))
+    click(document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"]'))
+    expect(comments!.selected).toBe('t1')
+    click(byTestId('k-comments-panel-filter-resolved'))
+    expect(byTestId('k-comments-panel-filter-resolved')?.getAttribute('aria-pressed')).toBe('true')
+    expect([...document.querySelectorAll('[data-testid="k-comments-panel"] [data-thread]')].map((thread) => (thread as HTMLElement).dataset.thread)).toEqual(['t2'])
+    expect(comments!.selected).toBeNull()
+    expect(byTestId('k-comment-marker-t1')?.hasAttribute('data-selected')).toBe(false)
+  })
+
+  it('says which thread’s row has the pointer, and draws its marker hovered', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, {}))
+    await flush()
+    click(byTestId('k-comments'))
+    const row = document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"]')!
+    act(() => void row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+    expect(comments!.hovered).toBe('t1')
+    expect(byTestId('k-comment-marker-t1')?.hasAttribute('data-hovered')).toBe(true)
+    expect(byTestId('k-comment-marker-t2')?.hasAttribute('data-hovered')).toBe(false)
+    act(() => void row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+    expect(comments!.hovered).toBeNull()
+    expect(byTestId('k-comment-marker-t1')?.hasAttribute('data-hovered')).toBe(false)
+  })
+
+  it('gives the keyboard back to the document once a new comment is sent or left with Escape (H10)', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, {}))
+    await flush()
+    await newComment()
+    let field = byTestId('k-comments-panel-composer-input') as HTMLTextAreaElement
+    expect(document.activeElement).toBe(field)
+    setText(field, 'Shorter, please')
+    keyOn(field, { key: 'Enter', ctrlKey: true, metaKey: true })
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('comment.add', { body: 'Shorter, please', author: 'user:me', name: 'Robin' })
+    expect(document.activeElement).toBe(home())
+    await newComment()
+    field = byTestId('k-comments-panel-composer-input') as HTMLTextAreaElement
+    expect(document.activeElement).toBe(field)
+    keyOn(field, { key: 'Escape' })
+    await flush()
+    expect(byTestId('k-comments-panel-composer-input')).toBeNull()
+    expect(document.activeElement).toBe(home())
+  })
+
+  it('gives the keyboard back once a reply is sent or its field left with Escape, in the panel and beside the marker (H10)', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, {}, <input data-testid="other" />))
+    await flush()
+    click(byTestId('k-comments'))
+    click(document.querySelector('[data-testid="k-comments-panel"] [data-thread="t1"]'))
+    const reply = () => byTestId('k-comments-panel-thread-reply-input') as HTMLTextAreaElement
+    act(() => reply().focus())
+    setText(reply(), 'Agreed')
+    click(byTestId('k-comments-panel-thread-reply-send'))
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('comment.reply', { id: 't1', body: 'Agreed' })
+    expect(document.activeElement).toBe(home())
+    act(() => reply().focus())
+    keyOn(reply(), { key: 'Escape' })
+    await flush()
+    expect(document.activeElement).toBe(home())
+    // Something outside the comments that takes the keyboard meanwhile keeps it.
+    act(() => reply().focus())
+    keyOn(reply(), { key: 'Escape' })
+    act(() => byTestId('other')!.focus())
+    await flush()
+    expect(document.activeElement).toBe(byTestId('other'))
+    // The thread beside its marker: its reply field takes the keyboard, and Escape gives it back.
+    click(byTestId('k-comment-marker-t1'))
+    const beside = byTestId('k-comment-thread-reply-input') as HTMLTextAreaElement
+    act(() => beside.focus())
+    keyOn(beside, { key: 'Escape' })
+    await flush()
+    expect(byTestId('k-comment-thread')).toBeNull()
+    expect(document.activeElement).toBe(home())
+  })
+
+  it('opens the thread a place already has for a reply, in place of a new thread, when the kit says so', async () => {
+    const fake = fakeEditor()
+    const selectionAnchor = vi.fn().mockResolvedValueOnce({ ids: ['shape-1'], label: 'Title' }).mockResolvedValueOnce({ ids: ['p-9'], label: 'Body' })
+    const threadAt = vi.fn((anchor: CommentAnchor | null) => (anchor?.ids?.[0] === 'shape-1' ? 't1' : null))
+    render(withOptions(fake.editor, { selectionAnchor, threadAt }))
+    await flush()
+    await newComment()
+    await flush()
+    expect(threadAt).toHaveBeenCalledWith({ ids: ['shape-1'], label: 'Title' })
+    expect(byTestId('k-comments-panel-new-thread')).toBeNull()
+    expect(comments!.selected).toBe('t1')
+    expect(fake.run).toHaveBeenCalledWith('comment.goto', { id: 't1' })
+    expect(document.activeElement).toBe(byTestId('k-comments-panel-thread-reply-input'))
+    // A place without a thread: the new thread's field, at that place.
+    await newComment()
+    await flush()
+    expect(byTestId('k-comments-panel-new-thread')?.textContent).toContain('Body')
+    expect(document.activeElement).toBe(byTestId('k-comments-panel-composer-input'))
+  })
+
+  it('draws a comment button below a selection’s end that starts a comment there, and keeps the selection', async () => {
+    const fake = fakeEditor()
+    render(withOptions(fake.editor, {}, <CommentSelectionButton rect={{ x: 10, y: 20, width: 100, height: 16 }} />))
+    await flush()
+    const button = byTestId('k-comment-selection')!
+    expect(button.getAttribute('aria-label')).toBe('New Comment')
+    const place = button.parentElement!
+    expect([place.style.left, place.style.top]).toEqual(['110px', '42px'])
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    act(() => void button.dispatchEvent(down))
+    expect(down.defaultPrevented).toBe(true)
+    click(button)
+    await flush()
+    expect(byTestId('k-comments-panel-new-thread')).not.toBeNull()
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    // Nothing for a person who may not comment, nor outside the frame.
+    const viewer = fakeEditor()
+    const host = (viewer.editor as unknown as { host: { readOnly: boolean; init: { document: { comments: { canComment: boolean } } } } }).host
+    host.readOnly = true
+    host.init.document.comments.canComment = false
+    render(withOptions(viewer.editor, {}, <CommentSelectionButton rect={{ x: 0, y: 0, width: 1, height: 1 }} />))
+    await flush()
+    expect(byTestId('k-comment-selection')).toBeNull()
+    render(
+      <KitEditorProvider editor={fakeEditor().editor}>
+        <CommentSelectionButton rect={{ x: 0, y: 0, width: 1, height: 1 }} />
+      </KitEditorProvider>,
+    )
+    expect(byTestId('k-comment-selection')).toBeNull()
   })
 })

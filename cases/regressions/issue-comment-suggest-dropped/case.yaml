@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-comment-suggest-dropped
+feature: sdk.editor.comments
+intent: >-
+  A comment's suggested change (`suggest`: the text it would replace, the new text, how it ended)
+  that comment.list gives stays in the thread the panel and the kit's threadDetail and
+  threadActions get; the frame used to drop it, so a kit read comment.list a second time to show it.
+layer: gate
+source:
+  kind: issue
+  from: "kition-plan plans/2026-12-16-comments-by-hand.md section 1.6 (threadsOf drops suggest)"
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-16"
+timeout_s: 60
