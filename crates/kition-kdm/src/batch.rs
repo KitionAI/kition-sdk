@@ -177,6 +177,118 @@ const OPS: &[(&str, bool)] = &[
     ("command", true),
 ];
 
+/// The origins whose model writes are checked against the value shapes the kit's schema declares
+/// (KitModel M31), before anything is written: a `create`'s fields, the value a `set` leaves in a
+/// register or a map entry, a `map.set` entry, and a mark's value (`text.mark`, `text.insert`'s
+/// attributes). A value whose shape the schema contradicts is refused (`invalid-value`, naming the
+/// operation, the place, what was received and the declared form): an array where an object is
+/// declared, a member a closed object does not list, a value of another kind, a word not in the
+/// list. What the schema leaves open (an undescribed `json` field, a description without members)
+/// is not checked. Every other origin's writes (a person's, an extension's or a script's) are
+/// checked only as [`crate::Schema::check_value`] checks them, so a kit whose own editor sends
+/// forms its schema does not declare keeps working; adding an origin here is the one switch.
+pub const SHAPE_CHECKED_ORIGINS: &[OriginKind] = &[OriginKind::Agent, OriginKind::System];
+
+/// Whether a batch of `kind` has its written values checked against the schema's declared shapes
+/// ([`SHAPE_CHECKED_ORIGINS`]).
+pub fn checks_value_shapes(kind: OriginKind) -> bool {
+    SHAPE_CHECKED_ORIGINS.contains(&kind)
+}
+
+/// The check of written values against the schema's declared shapes ([`SHAPE_CHECKED_ORIGINS`]).
+struct ShapeCheck<'s> {
+    schema: &'s Schema,
+    shared: &'s crate::conformance::SharedTypes,
+}
+
+impl ShapeCheck<'_> {
+    /// The whole value `after` written to register `ty.field`, which held `before`: refused when it
+    /// breaks the declared shape where `before` did not (a value a file already held in another
+    /// shape does not stop a write elsewhere in it).
+    #[allow(clippy::too_many_arguments)]
+    fn register(&self, index: usize, op: &str, ty: &str, field: &str, before: Option<&Value>, after: &Value) -> Result<(), BatchError> {
+        let old = before.map(|before| crate::conformance::field_violations(self.schema, self.shared, ty, field, before)).unwrap_or_default();
+        let new = crate::conformance::field_violations(self.schema, self.shared, ty, field, after);
+        self.refuse(index, op, ty, field, after, new.into_iter().filter(|violation| is_shape(violation) && !old.contains(violation)).collect())
+    }
+
+    /// Entry `key` of map `ty.field` written as `after` (`null`: taken out), which was `before`.
+    #[allow(clippy::too_many_arguments)]
+    fn entry(&self, index: usize, op: &str, ty: &str, field: &str, key: &str, before: &Value, after: &Value) -> Result<(), BatchError> {
+        let one = |value: &Value| if value.is_null() { json!({}) } else { json!({ key: value }) };
+        let (before, after) = (one(before), one(after));
+        let old = crate::conformance::field_violations(self.schema, self.shared, ty, field, &before);
+        let new = crate::conformance::field_violations(self.schema, self.shared, ty, field, &after);
+        self.refuse(index, op, ty, field, &after, new.into_iter().filter(|violation| is_shape(violation) && !old.contains(violation)).collect())
+    }
+
+    /// The value of mark `key` given for text `ty.field`.
+    fn mark(&self, index: usize, op: &str, ty: &str, field: &str, key: &str, value: &Value) -> Result<(), BatchError> {
+        let violations: Vec<(String, String)> =
+            crate::conformance::mark_violations(self.schema, self.shared, ty, field, key, value).into_iter().filter(is_shape).collect();
+        let Some((path, message)) = violations.first() else { return Ok(()) };
+        let place = format!("{ty}.{field}` mark `{key}{}", inner_path(path));
+        let received = shown_value(crate::conformance::value_at(value, path).unwrap_or(value));
+        Err(BatchError::new(
+            BatchErrorCode::InvalidValue,
+            Some(index),
+            format!("`{op}`: `{place}` {message}; received {received}{}", more(violations.len())),
+        ))
+    }
+
+    /// The refusal of the first of `violations` of `whole`, the value written to `ty.field`.
+    #[allow(clippy::too_many_arguments)]
+    fn refuse(&self, index: usize, op: &str, ty: &str, field: &str, whole: &Value, violations: Vec<(String, String)>) -> Result<(), BatchError> {
+        let Some((path, message)) = violations.first() else { return Ok(()) };
+        let received = shown_value(crate::conformance::value_at(whole, path).unwrap_or(whole));
+        let form = crate::conformance::declared_form(self.schema, self.shared, ty, field, path)
+            .map(|form| format!("; the schema declares {form} there"))
+            .unwrap_or_default();
+        Err(BatchError::new(
+            BatchErrorCode::InvalidValue,
+            Some(index),
+            format!("`{op}`: `{ty}.{field}{}` {message}; received {received}{form}{}", inner_path(path), more(violations.len())),
+        ))
+    }
+}
+
+/// Whether a violation ([`crate::conformance::field_violations`]) is one of shape, which a checked
+/// origin's write is refused for: a value of another kind than declared (an array where an object
+/// is), a member a closed object does not list, a word not in the list, a tuple of another length,
+/// an object that takes none or several of its variants. A required member left out, a `null`
+/// member, a number outside its limits and a string's form are not refused here: the KDM's own
+/// value check ([`crate::Schema::check_value`]) keeps the limits it has always applied.
+fn is_shape((_, message): &(String, String)) -> bool {
+    message.starts_with("expects ")
+        || message.starts_with("is not a member here")
+        || (message.starts_with("is `") && message.contains("`, not one of "))
+        || (message.starts_with("has ") && message.contains(" items, not "))
+        || message.starts_with("holds none of ")
+        || message.starts_with("holds more than one of ")
+        || message.starts_with("starts with one of ")
+        || (message.starts_with("needs `") && message.contains("`, one of "))
+}
+
+/// A path into a value after the field's name: `.top`, `[0].color`, nothing for the value itself.
+fn inner_path(path: &str) -> String {
+    match path.chars().next() {
+        None => String::new(),
+        Some('[') => path.to_owned(),
+        Some(_) => format!(".{path}"),
+    }
+}
+
+/// ` (and N more)` after the first of `count` violations.
+fn more(count: usize) -> String {
+    if count > 1 { format!(" (and {} more)", count - 1) } else { String::new() }
+}
+
+/// A received value in an error: its JSON, at most 120 characters.
+fn shown_value(value: &Value) -> String {
+    let text = value.to_string();
+    if text.chars().count() <= 120 { text } else { format!("{}…", text.chars().take(120).collect::<String>()) }
+}
+
 /// The origin of a batch: `{ kind, principal, label? }`, `extension`/`script` when absent. Only
 /// `person`, `agent`, and `extension` may write through the object model.
 pub fn parse_origin(value: Option<&Value>) -> Result<Origin, BatchError> {
@@ -217,6 +329,11 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
         return Err(BatchError::new(BatchErrorCode::ReadOnly, None, "the document is read-only"));
     }
     let schema = target.replica()?.schema().clone();
+    let shapes = if checks_value_shapes(origin.kind) {
+        crate::conformance::published_shared_types().map(|shared| ShapeCheck { schema: &schema, shared })
+    } else {
+        None
+    };
     // Tool ids (rule OM9): objects are named as the kit's tools name them, read again before each
     // run of operations and after the last, since the kit numbers what a batch creates (the
     // replica reads them once per state, `Replica::tool_ids`).
@@ -333,7 +450,7 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
             staged_refs.clone_from(&refs);
             for at in start..index {
                 let op = ops.get(at).ok_or_else(|| BatchError::op(at, "missing"))?;
-                staged.push(apply(tx, &schema, &names, at, op, &mut staged_refs, &mut root, limits.as_ref())?);
+                staged.push(apply(tx, &schema, &names, at, op, &mut staged_refs, &mut root, limits.as_ref(), shapes.as_ref())?);
             }
             Ok(())
         })?;
@@ -848,14 +965,23 @@ fn write_entry(
     inner: &[String],
     value: Value,
     path: &str,
+    shapes: Option<&ShapeCheck<'_>>,
 ) -> Result<(), BatchError> {
     let refuse = |why: String| BatchError::op(index, format!("`field` `{path}`: {why}"));
     let was = tx.map_get(owner, field, key).map_err(|error| refuse(error.to_string()))?;
+    let owner_type = tx.object_type(owner).ok();
+    let checked = |entry: &Value| -> Result<(), BatchError> {
+        match (shapes, &owner_type) {
+            (Some(shapes), Some(ty)) => shapes.entry(index, "set", ty, field, key, &was, entry),
+            _ => Ok(()),
+        }
+    };
     let owns = tx.object_type(owner).ok().and_then(|ty| schema.field(&ty, field).ok().map(|def| def.owns)).unwrap_or(false);
     let value = if owns { value } else { by_object_id(names, &value, &|id| tx.exists(id)) };
     let mut entry = was.clone();
     write_inside(&mut entry, inner, value).map_err(refuse)?;
     if !owns {
+        checked(&entry)?;
         return tx.map_set(owner, field, key, entry).map_err(|error| BatchError::kdm(Some(index), error));
     }
     let exists = |id: &str| tx.exists(&ObjectId::from_string(id));
@@ -897,6 +1023,7 @@ fn write_entry(
             names.show(&ObjectId::from_string(other))
         )));
     }
+    checked(&entry)?;
     tx.map_set(owner, field, key, entry).map_err(|error| BatchError::kdm(Some(index), error))
 }
 
@@ -1064,6 +1191,7 @@ fn apply(
     refs: &mut Refs,
     root: &mut Option<ObjectId>,
     limits: Option<&ValueLimits>,
+    shapes: Option<&ShapeCheck<'_>>,
 ) -> Result<Value, BatchError> {
     let kdm = |error: KdmError| BatchError::kdm(Some(index), error);
     let mut target = |key: &str, refs: &Refs, tx: &Tx<'_>| -> Result<ObjectId, BatchError> {
@@ -1124,6 +1252,13 @@ fn apply(
                 .map(|(name, value)| Ok((name.clone(), ref_value(tx, schema, names, index, ty, &name, value)?)))
                 .collect::<Result<Map<_, _>, BatchError>>()?;
             guard_new(schema, index, ty, &fields)?;
+            if let Some(shapes) = shapes {
+                for (name, value) in &fields {
+                    if schema.field(ty, name).is_ok_and(|def| !def.kind.is_container()) {
+                        shapes.register(index, "create", ty, name, None, value)?;
+                    }
+                }
+            }
             let mut named: Vec<(&str, &Value)> = fields.iter().map(|(name, value)| (name.as_str(), value)).collect();
             named.sort_unstable_by_key(|(name, _)| *name);
             check_refs(tx, schema, index, ty, named)?;
@@ -1185,7 +1320,7 @@ fn apply(
                     let Held { object: held, field: name, entry, inner } = held_path(tx, schema, names, index, &id, field)?;
                     if let Some(key) = entry {
                         guard(tx, schema, names, index, &held, Some(&name))?;
-                        write_entry(tx, schema, names, index, &held, &name, &key, &inner, value, field)?;
+                        write_entry(tx, schema, names, index, &held, &name, &key, &inner, value, field, shapes)?;
                         validate_limits(tx, schema, names, index, &held, limits)?;
                         return Ok(Value::Null);
                     }
@@ -1224,6 +1359,12 @@ fn apply(
             }
             if let Ok(ty) = tx.object_type(&id) {
                 check_refs(tx, schema, index, &ty, [(field, &value)])?;
+                if let Some(shapes) = shapes
+                    && schema.field(&ty, field).is_ok_and(|def| !def.kind.is_container())
+                {
+                    let before = tx.get(&id, field).ok();
+                    shapes.register(index, "set", &ty, field, before.as_ref(), &value)?;
+                }
             }
             tx.set(&id, field, value).map_err(kdm)?;
             validate_limits(tx, schema, names, index, &id, limits)?;
@@ -1327,6 +1468,11 @@ fn apply(
                 .get("attributes")
                 .map(|value| value.as_object().ok_or_else(|| BatchError::op(index, "attributes must be an object")))
                 .transpose()?;
+            if let (Some(shapes), Some(attributes), Ok(ty)) = (shapes, attributes, tx.object_type(&id)) {
+                for (key, value) in attributes {
+                    shapes.mark(index, "text.insert", &ty, field, key, value)?;
+                }
+            }
             tx.batch_text_insert(&id, field, usize_field(index, op, "index")?, str_field(index, op, "text")?, attributes).map_err(kdm)?;
             Ok(Value::Null)
         }
@@ -1361,6 +1507,9 @@ fn apply(
             let key = str_field(index, op, "key")?;
             if name == "text.mark" {
                 let value = op.get("value").cloned().unwrap_or(Value::Null);
+                if let (Some(shapes), Ok(ty)) = (shapes, tx.object_type(&id)) {
+                    shapes.mark(index, "text.mark", &ty, field, key, &value)?;
+                }
                 tx.text_mark(&id, field, start, end, key, value).map_err(kdm)?;
             } else {
                 tx.text_unmark(&id, field, start, end, key).map_err(kdm)?;
@@ -1405,7 +1554,12 @@ fn apply(
             let ty = tx.object_type(&id).map_err(kdm)?;
             let value = ref_value(tx, schema, names, index, &ty, field, value)?;
             check_refs(tx, schema, index, &ty, [(field, &value)])?;
-            tx.map_set(&id, field, str_field(index, op, "key")?, value).map_err(kdm)?;
+            let key = str_field(index, op, "key")?;
+            if let Some(shapes) = shapes {
+                let before = tx.map_get(&id, field, key).unwrap_or(Value::Null);
+                shapes.entry(index, "map.set", &ty, field, key, &before, &value)?;
+            }
+            tx.map_set(&id, field, key, value).map_err(kdm)?;
             validate_limits(tx, schema, names, index, &id, limits)?;
             Ok(Value::Null)
         }

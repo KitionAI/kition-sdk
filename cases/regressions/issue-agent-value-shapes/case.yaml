@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-agent-value-shapes
+feature: sdk.kdm.values
+intent: >-
+  A model batch of an agent or the system writes only values whose shape the kit's schema
+  declares: an array where an object is declared (a page size [500,700], margins
+  [10,20,30,40]), a member a closed object does not list, a value of another kind or a word not
+  in the list is refused before anything is written, naming the operation, the place, what was
+  received and the declared form. Before, `set` and `create` stored them, and the engine then read
+  the tuple by position or as a default. A person's, an extension's or a script's batch writes as
+  before, and what the schema leaves open is never refused.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: value_shapes }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-16"
+timeout_s: 120
