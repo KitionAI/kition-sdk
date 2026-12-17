@@ -505,12 +505,12 @@ fn the_described_comment_thread_types_its_anchor() {
     assert!(typed.undescribed().is_empty(), "{:?}", typed.undescribed());
     assert!(check(&typed, json!({ "ids": ["root"], "field": "title", "range": { "start": 0, "end": 2 }, "page": "p1" })).is_empty());
     assert_eq!(
-        check(&typed, json!({ "ids": ["root"], "node": 7 })),
-        ["t anchor.node: is not a member here (members: `field`, `ids`, `label`, `page`, `point`, `quote`, `range`)"]
+        check(&typed, json!({ "ids": ["root"], "frame": 7 })),
+        ["t anchor.frame: is not a member here (members: `area`, `field`, `ids`, `label`, `node`, `page`, `point`, `quote`, `range`, `time`)"]
     );
     let mut own = described;
-    own["fields"]["anchor"]["members"] = json!({ "node": { "kind": "integer", "optional": true } });
-    assert!(check(&schema(own), json!({ "ids": ["root"], "node": 7 })).is_empty());
+    own["fields"]["anchor"]["members"] = json!({ "frame": { "kind": "integer", "optional": true } });
+    assert!(check(&schema(own), json!({ "ids": ["root"], "frame": 7 })).is_empty());
 }
 
 /// KitModel M23, M31: a kit's `Comment` with `mentions` (`COMMENT_MENTIONS_FIELD_JSON`) leaves no

@@ -564,8 +564,8 @@ speak one version of the replica and draft exchange.
 - **A File menu alone.** A kit whose only tab was its own File drop-down passes `fileTab(editor)`
   and declares no `ui.display`.
 - **Comments.** kit-editor's own `CommentsPanel` is gone: the frame draws Tessera's from
-  `comment.list`, and the anchor is one structure (`{ ids?, field?, range?, point?, page?, quote?,
-  label? }`, `page` a string; no `object`).
+  `comment.list`, and the anchor is one structure (`{ ids?, field?, range?, point?, area?, page?,
+  quote?, label?, time?, node? }`, `page` a string; no `object`).
 
 ## Unused requirement IDs
 

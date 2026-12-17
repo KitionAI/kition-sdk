@@ -128,7 +128,7 @@ name with one more segment (`office.Chart.Series`) is a part of a shared type.
 | `kdm.Tick` | a time or a duration in film and motion, stored as a JSON integer of ticks, 254,016,000,000 a second, within ±2^53 (about 9.85 hours); an agent writes and reads it as a JSON number of seconds, converted exactly at the agent boundary | `KitModel` M29 | `kition_kdm::tick` |
 | `kdm.FrameRate`, `kdm.TimeRange`, `kdm.Keys`, `kdm.Easing` | `{num, den}`; `{start, duration}`; `[{time, value, easing?}]` with `easing` left out (linear), `"hold"` or `[x1, y1, x2, y2]` | `KitModel` M29 | `kition_kdm::time` |
 | `kdm.BlendMode`, `kdm.ColorSpace` | one lower-camel word each; a kit declares the subset it draws in `agent.values` | `KitModel` M29 | `kition_kdm::words` |
-| `kdm.CommentAnchor` | `{ids?, field?, range?, point?, page?, quote?, label?}`; comment threads and comments are the reserved types `CommentThread` and `Comment` | `KitModel` M23, `KitCommon` CM-C3 | `kition_kdm::comment` |
+| `kdm.CommentAnchor` | `{ids?, field?, range?, point?, area?, page?, quote?, label?, time?, node?}`; comment threads and comments are the reserved types `CommentThread` and `Comment` | `KitModel` M23, `KitCommon` CM-C3 | `kition_kdm::comment` |
 | `kdm.AssetRef` | `{"asset":"kition-asset:<sha256>","mime":"image/png","name"?,"size"?}` | `KitModel` M30 | `kition_kdm::asset` |
 | `kdm.Link` | `{"kind":"link"\|"embed"\|"card"\|"media","target":{"path"?,"name"?,"docId"?,"url"?},"view"?:{...}}` | `KitLinks` LR-S1 | `kition_kdm::link` |
 

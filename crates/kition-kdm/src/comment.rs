@@ -79,7 +79,11 @@ pub fn is_comment_type(ty: &str) -> bool {
 /// point in document units relative to the object or the page, `page` the page, slide, sheet or
 /// artboard, `quote` the text the range held then (so an editor finds it again after edits around
 /// it, and shows the thread when the anchor is gone), and `label` a short name of the place
-/// ("B4", "Slide 3"). An anchor names `ids`, a `page`, or both ([`CommentAnchor::names_a_place`]).
+/// ("B4", "Slide 3"). Three members say more of the place where a kit has it: `area` a rectangle
+/// in the units of `point` (a selection's bounds in an image), `time` a time on the composition's
+/// or sequence's time, in ticks, and `node` a node of the kit's own tree by its number, when no
+/// object of the replica stands for it (a design's layer). An anchor names `ids`, a `page`, or
+/// both ([`CommentAnchor::names_a_place`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CommentAnchor {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -91,11 +95,17 @@ pub struct CommentAnchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point: Option<AnchorPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<AnchorArea>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<u64>,
 }
 
 impl CommentAnchor {
@@ -118,9 +128,21 @@ impl CommentAnchor {
                     "description": "A point in document units, relative to the object or the page.",
                     "members": { "x": { "kind": "number" }, "y": { "kind": "number" } }
                 },
+                "area": {
+                    "optional": true,
+                    "description": "A rectangle the thread is about (a selection's bounds), in the units of `point` and relative to the same object or page: its left, its top, its width and its height.",
+                    "members": {
+                        "x": { "kind": "number" },
+                        "y": { "kind": "number" },
+                        "width": { "kind": "number", "minimum": 0 },
+                        "height": { "kind": "number", "minimum": 0 }
+                    }
+                },
                 "page": text("The page, slide, sheet or artboard, by id."),
                 "quote": text("The text the range held when the thread was made."),
-                "label": text("A short name of the place (`B4`, `Slide 3`).")
+                "label": text("A short name of the place (`B4`, `Slide 3`)."),
+                "time": { "type": "kdm.Tick", "optional": true, "description": "The time the thread is about (a frame), on the composition's or sequence's time." },
+                "node": { "kind": "integer", "minimum": 0, "optional": true, "description": "The node of the kit's own document tree the thread is on, by its number, when no object of the replica stands for it (a design's layer)." }
             }
         })
     }
@@ -141,6 +163,16 @@ impl CommentAnchor {
 pub struct AnchorRange {
     pub start: u64,
     pub end: u64,
+}
+
+/// A rectangle in the units of [`AnchorPoint`], relative to the same object or page: its left,
+/// top, width and height.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AnchorArea {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// A point in document units, relative to the anchor's object or its page.
@@ -541,6 +573,40 @@ mod tests {
         // An anchor that names neither objects nor a page reads as none.
         let stored = CommentThread { id: thread, anchor: serde_json::json!({ "object": "root" }), resolved: false, comments: Vec::new() };
         assert_eq!(stored.anchor(), None);
+    }
+
+    /// `area` (photo), `time` (motion) and `node` (design) are members of the one anchor
+    /// (comments-by-hand-1216 D11): stored and read back as they are, and held to their
+    /// description by the conformance check.
+    #[test]
+    fn an_anchor_keeps_its_area_time_and_node() {
+        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let anchor = CommentAnchor {
+            page: Some("image".into()),
+            area: Some(AnchorArea { x: 10.0, y: 20.0, width: 30.5, height: 40.0 }),
+            time: Some(254_016_000_000),
+            node: Some(7),
+            ..CommentAnchor::default()
+        };
+        doc.transact(&Origin::person("a"), |tx| add_thread(tx, &anchor, &said("a", "here", "2026-12-16T09:00:00Z"))).unwrap();
+        let found = threads(&doc).unwrap();
+        assert_eq!(
+            found[0].anchor,
+            serde_json::json!({ "page": "image", "area": { "x": 10, "y": 20, "width": 30.5, "height": 40 }, "time": 254_016_000_000_i64, "node": 7 })
+        );
+        assert_eq!(found[0].anchor(), Some(anchor));
+        let definition = CommentAnchor::definition();
+        assert_eq!(definition["members"]["time"]["type"], "kdm.Tick");
+        assert_eq!(definition["members"]["node"]["kind"], "integer");
+        assert_eq!(definition["members"]["area"]["members"]["width"]["kind"], "number");
+        let types = serde_json::from_value(Value::Object(crate::conformance::kdm_type_definitions())).unwrap();
+        let shared = crate::conformance::SharedTypes::new(types).unwrap();
+        assert_eq!(shared.check_type("kdm.CommentAnchor", &found[0].anchor), Vec::new());
+        assert!(
+            !shared.check_type("kdm.CommentAnchor", &serde_json::json!({ "page": "p", "area": { "x": 1, "y": 2 } })).is_empty(),
+            "an area has its size"
+        );
+        assert!(!shared.check_type("kdm.CommentAnchor", &serde_json::json!({ "page": "p", "time": 1.5 })).is_empty(), "a time is in ticks");
     }
 
     fn with_mentions() -> Arc<Schema> {

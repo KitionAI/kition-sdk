@@ -188,6 +188,15 @@ describe('host services and comment anchors (D4)', () => {
     expect(parseCommentAnchor({ ids: ['a'], page: -1 })).toBeNull()
   })
 
+  it('keeps an anchor\'s area, time and node (comments-by-hand-1216 D11)', () => {
+    const anchor = { page: 'image', area: { x: 4, y: 5.5, width: 20, height: 0 }, time: 254016000000, node: 12 }
+    expect(parseCommentAnchor(anchor)).toEqual(anchor)
+    expect(parseCommentAnchor({ page: 'p', area: { x: 0, y: 0, width: -1, height: 2 } })).toBeNull()
+    expect(parseCommentAnchor({ page: 'p', area: { x: 0, y: 0 } })).toBeNull()
+    expect(parseCommentAnchor({ page: 'p', time: 1.5 })).toBeNull()
+    expect(parseCommentAnchor({ page: 'p', node: -1 })).toBeNull()
+  })
+
   it('checks every service`s params (UI-V3)', () => {
     expect(parseServiceParams({ service: 'people.mention', params: { query: 'an', limit: 5 } })).toEqual({ service: 'people.mention', params: { query: 'an', limit: 5 } })
     expect(parseServiceParams({ service: 'people.mention', params: { query: 'an', limit: 500 } })).toBeNull()
