@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.6
+
+- Changes since 0.2.5.
+
 ## 0.2.5
 
 - A kit's own Paste command (menu, ribbon, context menu) pastes what Cmd+V pastes:
