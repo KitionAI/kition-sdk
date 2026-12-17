@@ -939,14 +939,24 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         }
         self.fonts.asked.extend(wanted.iter().cloned());
         let Ok(answer) = host.request::<FontsMatch>(&FontsMatchParams { font_families: wanted }) else { return };
-        let mut read: HashMap<String, Option<Vec<u8>>> = HashMap::new();
-        let mut files = Vec::new();
+        // Each file once, with the faces lent from it: a collection's faces share its bytes.
+        let mut order: Vec<String> = Vec::new();
+        let mut indices: HashMap<String, Vec<u32>> = HashMap::new();
+        let mut lengths: HashMap<String, u64> = HashMap::new();
         for face in answer.faces {
-            let bytes = read.entry(face.font.clone()).or_insert_with(|| read_lent_font(&host, &face.font, face.byte_length));
-            if let Some(bytes) = bytes {
-                files.push(kition_kit::fonts::FontFile { bytes: bytes.clone(), index: Some(face.index) });
+            if !indices.contains_key(&face.font) {
+                order.push(face.font.clone());
             }
+            indices.entry(face.font.clone()).or_default().push(face.index);
+            lengths.insert(face.font, face.byte_length);
         }
+        let files: Vec<kition_kit::fonts::FontFile> = order
+            .into_iter()
+            .filter_map(|font| {
+                let bytes = read_lent_font(&host, &font, lengths.get(&font).copied().unwrap_or(0))?;
+                Some(kition_kit::fonts::FontFile { bytes, indices: indices.remove(&font).unwrap_or_default() })
+            })
+            .collect();
         if !files.is_empty() {
             D::add_fonts(files);
         }

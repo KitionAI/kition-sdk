@@ -1349,7 +1349,7 @@ export type KitToHost = {
   'host/fetchImage': [{ url: string }, KitFetchImageResult]
   /** The font families the host can lend, each once (capability `lend-fonts`, section 7o): what the kit's font pickers offer besides its own fonts. */
   'host/listFonts': [Record<string, never>, { fontFamilies: KitFontFamilyEntry[] }]
-  /** The faces the host lends for the families a document uses (capability `lend-fonts`, section 7o): every face of a family that asks for no weight and no slant, else the nearest one. Font bytes are transferred. */
+  /** The faces the host lends for the families a document uses (capability `lend-fonts`, section 7o): every face of a family that asks for no weight and no slant, else the nearest one. Font bytes are transferred; faces of one collection share one `ArrayBuffer`. */
   'host/matchFonts': [{ fontFamilies: KitFontUse[] }, { faces: KitLentFace[] }]
 }
 

@@ -149,8 +149,8 @@ fn a_host_lends_the_fonts_a_document_uses_once_each() {
         let given = GIVEN.lock().unwrap();
         assert_eq!(given.0.len(), 2, "the families the host can lend, before any font");
         assert_eq!(given.1.len(), 1, "one call with every face the document uses");
-        let faces: Vec<(usize, Option<u32>)> = given.1[0].iter().map(|file| (file.bytes.len(), file.index)).collect();
-        assert_eq!(faces, [(FILE_CHUNK + 5, Some(0)), (FILE_CHUNK + 5, Some(1))], "a file longer than one read, read whole, for both faces");
+        let files: Vec<(usize, Vec<u32>)> = given.1[0].iter().map(|file| (file.bytes.len(), file.indices.clone())).collect();
+        assert_eq!(files, [(FILE_CHUNK + 5, vec![0, 1])], "a file longer than one read, read whole and once, for both faces");
     }
 
     // A command that leaves the families as they were asks for nothing.
@@ -163,7 +163,7 @@ fn a_host_lends_the_fonts_a_document_uses_once_each() {
     {
         let given = GIVEN.lock().unwrap();
         assert_eq!(given.1.len(), 2);
-        assert_eq!(given.1[1], [FontFile { bytes: b"late".to_vec(), index: Some(0) }]);
+        assert_eq!(given.1[1], [FontFile { bytes: b"late".to_vec(), indices: vec![0] }]);
     }
     // A second document asks only for what no document asked for before: nothing here.
     kit.open(OpenRequest { file: &host.folder.file("b.grid").unwrap(), read_only: false, create: Some(("grid", None)) }).unwrap();

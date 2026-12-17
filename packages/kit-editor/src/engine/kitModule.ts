@@ -303,8 +303,8 @@ type KitModuleClass = {
   openWithReplica?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array, fileUnchanged?: boolean) => KitModuleDocument
   create?: (name: string, width: number, height: number) => KitModuleDocument
   contractVersion?: () => number
-  /** Adds lent font files all at once (engine contract E9b): the files one after another, each one's length, and the face of a collection (negative: every face). */
-  addFonts?: (bytes: Uint8Array, lengths: Uint32Array, indices: Int32Array) => number
+  /** Adds lent font files all at once (engine contract E9b): the files one after another, each one's length, and each file's face indices in turn, each list ended by -1 (`[-1]`: every face). */
+  addFonts?: (bytes: Uint8Array, lengths: Uint32Array, faces: Int32Array) => number
   /** The families the host can lend, as JSON `[{ fontFamily, localName? }]` (engine contract E9b). */
   setFontFamilies?: (families: string) => void
 }

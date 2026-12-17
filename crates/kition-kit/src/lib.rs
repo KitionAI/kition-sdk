@@ -1324,11 +1324,11 @@ macro_rules! __export_kit_document_paste {
                 }
 
                 /// Adds lent font files all at once (`KitDocument::add_fonts`, E9b): `bytes` is the
-                /// files one after another, `lengths[i]` the length of file `i`, and `indices[i]`
-                /// the face of a collection to add, or every face when it is negative.
+                /// files one after another, `lengths[i]` the length of file `i`, and `faces` each
+                /// file's face indices in turn, each list ended by `-1` (`[-1]`: every face).
                 #[wasm_bindgen(js_name = addFonts)]
-                pub fn add_fonts(bytes: Vec<u8>, lengths: Vec<u32>, indices: Vec<i32>) -> u32 {
-                    let files = $crate::fonts::split_files(&bytes, &lengths, &indices);
+                pub fn add_fonts(bytes: Vec<u8>, lengths: Vec<u32>, faces: Vec<i32>) -> u32 {
+                    let files = $crate::fonts::split_files(&bytes, &lengths, &faces);
                     u32::try_from(<$document as $crate::KitDocument>::add_fonts(files)).unwrap_or(u32::MAX)
                 }
 

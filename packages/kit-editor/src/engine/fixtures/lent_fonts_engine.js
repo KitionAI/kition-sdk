@@ -14,8 +14,8 @@ export class FontedDocument extends NotesDocument {
     return new FontedDocument(new TextDecoder().decode(bytes))
   }
 
-  static addFonts(bytes, lengths, indices) {
-    lent.added.push({ bytes: [...bytes], lengths: [...lengths], indices: [...indices] })
+  static addFonts(bytes, lengths, faces) {
+    lent.added.push({ bytes: [...bytes], lengths: [...lengths], faces: [...faces] })
     return lengths.length
   }
 

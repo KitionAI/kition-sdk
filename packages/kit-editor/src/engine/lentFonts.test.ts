@@ -10,12 +10,12 @@ describe('lent fonts', () => {
   const face = (bytes: number[], index = 0) => ({ bytes: new Uint8Array(bytes).buffer, fontFamily: 'Test Song', weight: 400, italic: false, index })
 
   function engine() {
-    const added: { bytes: number[]; lengths: number[]; indices: number[] }[] = []
+    const added: { bytes: number[]; lengths: number[]; faces: number[] }[] = []
     const lists: string[] = []
     const hooks: KitFontHooks = {
-      addFonts: (bytes, lengths, indices) => {
-        added.push({ bytes: [...bytes], lengths: [...lengths], indices: [...indices] })
-        return lengths.length
+      addFonts: (bytes, lengths, faces) => {
+        added.push({ bytes: [...bytes], lengths: [...lengths], faces: [...faces] })
+        return faces.filter((index) => index >= 0).length
       },
       setFontFamilies: (families) => void lists.push(families),
     }
@@ -23,9 +23,12 @@ describe('lent fonts', () => {
   }
 
   it('lists the families once, then asks for each family a document uses once, and gives the engine one batch', async () => {
+    const collection = new Uint8Array([1, 2, 3]).buffer
     const ask = vi.fn<KitFontAsk>(async ({ fontFamilies }) => ({
       fontFamilies: [{ fontFamily: 'Test Song', localName: '测试宋体' }],
-      faces: fontFamilies.some((font) => font.fontFamily === 'Test Song') ? [face([1, 2, 3], 0), face([1, 2, 3], 1)] : [],
+      faces: fontFamilies.some((font) => font.fontFamily === 'Test Song')
+        ? [{ ...face([], 0), bytes: collection }, { ...face([], 1), bytes: collection }]
+        : [],
     }))
     const fonts = new LentFonts(ask)
     const { hooks, added, lists } = engine()
@@ -33,7 +36,7 @@ describe('lent fonts', () => {
     expect(await fonts.lend([{ fontFamily: 'Test Song' }, { fontFamily: 'Test Song' }], hooks)).toBe(2)
     expect(ask).toHaveBeenCalledWith({ list: true, fontFamilies: [{ fontFamily: 'Test Song' }] })
     expect(lists).toEqual(['[{"fontFamily":"Test Song","localName":"测试宋体"}]'])
-    expect(added).toEqual([{ bytes: [1, 2, 3, 1, 2, 3], lengths: [3, 3], indices: [0, 1] }])
+    expect(added, 'a collection once, with both faces').toEqual([{ bytes: [1, 2, 3], lengths: [3], faces: [0, 1, -1] }])
 
     // Nothing new: the page is not asked again.
     expect(await fonts.lend([{ fontFamily: 'Test Song' }], hooks)).toBe(0)
@@ -61,11 +64,12 @@ describe('lent fonts', () => {
     expect(parseFontUses(undefined)).toEqual([])
   })
 
-  it('packs the files one after another with their lengths and faces', () => {
-    const { bytes, lengths, indices } = packFaces([face([9]), face([7, 8], 2)])
+  it('packs each file once, one after another, with its length and its faces', () => {
+    const shared = new Uint8Array([7, 8]).buffer
+    const { bytes, lengths, faces } = packFaces([face([9]), { ...face([], 2), bytes: shared }, { ...face([], 4), bytes: shared }])
     expect([...bytes]).toEqual([9, 7, 8])
     expect([...lengths]).toEqual([1, 2])
-    expect([...indices]).toEqual([0, 2])
+    expect([...faces]).toEqual([0, -1, 2, 4, -1])
   })
 })
 

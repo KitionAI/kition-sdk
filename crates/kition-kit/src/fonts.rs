@@ -9,26 +9,27 @@
 /// types (section 5.1a), so the engine, kition-headless and the host read one shape.
 pub use kition_kit_process_protocol::types::{FontFamilyEntry, FontUse};
 
-/// One font file the host lent.
+/// One font file the host lent, once however many of its faces were lent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FontFile {
     /// The whole file (TTF, OTF or a TTC collection).
     pub bytes: Vec<u8>,
-    /// The one face of a collection to add; every face of the file when `None`.
-    pub index: Option<u32>,
+    /// The faces of a collection to add, by index; every face of the file when empty.
+    pub indices: Vec<u32>,
 }
 
 /// The files of one `addFonts` call: `bytes` holds them one after another, `lengths[i]` is the
-/// length of file `i` and `indices[i]` the face of a collection to add (every face when negative
-/// or missing). A length past the end takes what is left.
+/// length of file `i`, and `faces` lists each file's face indices in turn, each file's list ended
+/// by `-1` (`[-1]` alone: every face of that file). A length past the end takes what is left.
 #[must_use]
-pub fn split_files(bytes: &[u8], lengths: &[u32], indices: &[i32]) -> Vec<FontFile> {
+pub fn split_files(bytes: &[u8], lengths: &[u32], faces: &[i32]) -> Vec<FontFile> {
     let mut start = 0usize;
+    let mut lists = faces.split(|index| *index < 0);
     let mut files = Vec::with_capacity(lengths.len());
-    for (at, length) in lengths.iter().enumerate() {
+    for length in lengths {
         let end = start.saturating_add(usize::try_from(*length).unwrap_or(usize::MAX)).min(bytes.len());
-        let index = indices.get(at).and_then(|index| u32::try_from(*index).ok());
-        files.push(FontFile { bytes: bytes.get(start..end).unwrap_or_default().to_vec(), index });
+        let indices = lists.next().unwrap_or_default().iter().filter_map(|index| u32::try_from(*index).ok()).collect();
+        files.push(FontFile { bytes: bytes.get(start..end).unwrap_or_default().to_vec(), indices });
         start = end;
     }
     files
@@ -60,9 +61,9 @@ mod tests {
 
     #[test]
     fn split_files_cuts_the_concatenated_files() {
-        let files = split_files(b"abcdefg", &[3, 4], &[-1, 2]);
-        assert_eq!(files, vec![FontFile { bytes: b"abc".to_vec(), index: None }, FontFile { bytes: b"defg".to_vec(), index: Some(2) }]);
-        assert_eq!(split_files(b"ab", &[5], &[]), vec![FontFile { bytes: b"ab".to_vec(), index: None }]);
+        let files = split_files(b"abcdefg", &[3, 4], &[-1, 2, 5, -1]);
+        assert_eq!(files, vec![FontFile { bytes: b"abc".to_vec(), indices: vec![] }, FontFile { bytes: b"defg".to_vec(), indices: vec![2, 5] }]);
+        assert_eq!(split_files(b"ab", &[5], &[]), vec![FontFile { bytes: b"ab".to_vec(), indices: vec![] }]);
     }
 
     #[test]

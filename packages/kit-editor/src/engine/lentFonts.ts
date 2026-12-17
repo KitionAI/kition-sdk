@@ -14,7 +14,7 @@ import type { KitFontFamilyEntry, KitFontUse, KitLentFace } from '@kition/kit-ui
 
 /** The engine's font hooks (`kition_kit::export_kit_document!`): static on the document class. */
 export type KitFontHooks = {
-  addFonts: (bytes: Uint8Array, lengths: Uint32Array, indices: Int32Array) => number
+  addFonts: (bytes: Uint8Array, lengths: Uint32Array, faces: Int32Array) => number
   setFontFamilies: ((families: string) => void) | null
 }
 
@@ -42,20 +42,29 @@ export function parseFontUses(json: unknown): KitFontUse[] {
   })
 }
 
-/** The files of one `addFonts` call, one after another, with each file's length and face index. */
+/**
+ * The files of one `addFonts` call: each file once, one after another (faces of one collection
+ * share its `bytes`), each file's length, and each file's face indices in turn, each list ended by
+ * `-1`.
+ */
 export function packFaces(faces: readonly KitLentFace[]) {
-  const total = faces.reduce((sum, face) => sum + face.bytes.byteLength, 0)
-  const bytes = new Uint8Array(total)
-  const lengths = new Uint32Array(faces.length)
-  const indices = new Int32Array(faces.length)
+  const files: { bytes: ArrayBuffer; indices: number[] }[] = []
+  for (const face of faces) {
+    const file = files.find((known) => known.bytes === face.bytes)
+    if (file) file.indices.push(face.index)
+    else files.push({ bytes: face.bytes, indices: [face.index] })
+  }
+  const bytes = new Uint8Array(files.reduce((sum, file) => sum + file.bytes.byteLength, 0))
+  const lengths = new Uint32Array(files.length)
+  const list: number[] = []
   let at = 0
-  faces.forEach((face, i) => {
-    bytes.set(new Uint8Array(face.bytes), at)
-    at += face.bytes.byteLength
-    lengths[i] = face.bytes.byteLength
-    indices[i] = face.index
+  files.forEach((file, i) => {
+    bytes.set(new Uint8Array(file.bytes), at)
+    at += file.bytes.byteLength
+    lengths[i] = file.bytes.byteLength
+    list.push(...file.indices, -1)
   })
-  return { bytes, lengths, indices }
+  return { bytes, lengths, faces: Int32Array.from(list) }
 }
 
 /** What one worker asked its page for: the families it can lend once, then each family once. */
@@ -95,9 +104,9 @@ export class LentFonts {
       }
     }
     if (!answer.faces.length) return 0
-    const { bytes, lengths, indices } = packFaces(answer.faces)
+    const { bytes, lengths, faces } = packFaces(answer.faces)
     try {
-      return hooks.addFonts(bytes, lengths, indices)
+      return hooks.addFonts(bytes, lengths, faces)
     } catch {
       return 0
     }

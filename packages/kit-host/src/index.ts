@@ -262,7 +262,8 @@ export type KitHostHandlers = {
    * `host/listFonts` and `host/matchFonts`: lend the fonts installed where the host runs
    * (capability `lend-fonts`, section 7o; engine contract E9b). Lend the same fonts the host's
    * headless kits are lent (`fonts.*`, Kit Process Protocol section 5.1a), or none to either:
-   * otherwise the page and the agent's kit lay the document out differently (KHP A26).
+   * otherwise the page and the agent's kit lay the document out differently (KHP A26). Faces of
+   * one collection answer one `ArrayBuffer`, so the file crosses once.
    */
   fonts?: {
     list: () => Result<'host/listFonts'>
