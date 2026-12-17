@@ -71,6 +71,9 @@ export function isCommentType(ty: string): boolean {
  * point in document units relative to the object or the page, `page` the page, slide, sheet or
  * artboard, `quote` the text the range held then (so an editor finds it again after edits around
  * it, and shows the thread when the anchor is gone), and `label` a short name of the place.
+ * Where a kit has them: `area` a rectangle in the units of `point` (a selection's bounds), `time`
+ * a time on the composition's or sequence's time in ticks (`kdm.Tick`), and `node` a node of the
+ * kit's own tree by its number, when no object of the replica stands for it.
  * An anchor names `ids`, a `page`, or both.
  */
 export type CommentAnchor = {
@@ -78,9 +81,12 @@ export type CommentAnchor = {
   field?: string
   range?: { start: number; end: number }
   point?: { x: number; y: number }
+  area?: { x: number; y: number; width: number; height: number }
   page?: string
   quote?: string
   label?: string
+  time?: number
+  node?: number
 }
 
 /**

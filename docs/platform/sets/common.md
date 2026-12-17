@@ -271,6 +271,12 @@ author, a time, a text, replies, and whether it is resolved.
 | `page` | string | The page, slide, sheet or artboard |
 | `quote` | string | The anchored text, for showing the thread when the anchor is gone |
 | `label` | string | A short name of the place ("B4", "Slide 3") |
+| `area` | `{ x, y, width, height }` | A rectangle the thread is about (a selection's bounds), in the units of `point`, relative to the same object or page |
+| `time` | integer (`kdm.Tick`) | A time the thread is about, on the composition's or sequence's time |
+| `node` | integer | A node of the kit's own tree, by its number, when no object of the replica stands for it |
+
+`area`, `time` and `node` are for the kits that have such a place (an image's selection, a
+frame of a timeline, a design's layer); every kit reads them back as it wrote them.
 
 - **CM-C4** A thread whose anchor no longer exists is kept and listed with
   its `quote` and `label`; it is not deleted with the content.

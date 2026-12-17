@@ -93,13 +93,16 @@ Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `area` | object: `height`, `width`, `x`, `y` |  |  | A rectangle the thread is about (a selection's bounds), in the units of `point` and relative to the same object or page: its left, its top, its width and its height. |
 | `field` | string |  |  | The field of the first object, when the anchor is inside one. |
 | `ids` | array of string |  |  | The commented objects, by id. |
 | `label` | string |  |  | A short name of the place (`B4`, `Slide 3`). |
+| `node` | integer (≥ 0) |  |  | The node of the kit's own document tree the thread is on, by its number, when no object of the replica stands for it (a design's layer). |
 | `page` | string |  |  | The page, slide, sheet or artboard, by id. |
 | `point` | object: `x`, `y` |  |  | A point in document units, relative to the object or the page. |
 | `quote` | string |  |  | The text the range held when the thread was made. |
 | `range` | object: `end`, `start` |  |  | A range `[start, end)` of characters in a text field when the thread was made, or of cells. |
+| `time` | [`kdm.Tick`](#kdmtick) |  |  | The time the thread is about (a frame), on the composition's or sequence's time. |
 
 ## kdm.CommentMentions
 

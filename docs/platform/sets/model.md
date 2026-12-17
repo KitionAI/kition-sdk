@@ -642,13 +642,15 @@ format page.
   a mention only points into it, inside the body, between characters and over
   no other mention (`kition_kdm::comment::set_mentions` refuses any other). `anchor` is the comment anchor of
   [`KitCommon 1.0`](common.md) CM-C3, one structure in every kit and in the
-  host (Kit UI protocol section 7k): `{ ids?, field?, range?, point?, page?,
-  quote?, label? }`, the commented objects by id, the `field` of the first
+  host (Kit UI protocol section 7k): `{ ids?, field?, range?, point?, area?,
+  page?, quote?, label?, time?, node? }`, the commented objects by id, the `field` of the first
   when the anchor is inside one, a `range` (`{start, end}`, character offsets
   in a `text` field when the thread was made, or cells), a `point` (`{x, y}`
   in document units, relative to the object or the page), the `page` (page,
   slide, sheet or artboard id), the `quote` the range held then and a short
-  `label` of the place; it names `ids`, a `page`, or both, and holds no keys
+  `label` of the place, and where a kit has them an `area` (`{x, y, width,
+  height}` in the units of `point`), a `time` (`kdm.Tick`) and a `node` (a node
+  of the kit's own tree by its number); it names `ids`, a `page`, or both, and holds no keys
   of a kit's own (`kition_kdm::comment::CommentAnchor`, `@kition/sdk/kdm`'s
   `CommentAnchor`). `author` is the principal id of the writer (for comments imported
   from a file, the file's author name), `name` their display name, `created`

@@ -661,6 +661,26 @@
     "kdm.CommentAnchor": {
       "description": "Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.",
       "members": {
+        "area": {
+          "description": "A rectangle the thread is about (a selection's bounds), in the units of `point` and relative to the same object or page: its left, its top, its width and its height.",
+          "members": {
+            "height": {
+              "kind": "number",
+              "minimum": 0
+            },
+            "width": {
+              "kind": "number",
+              "minimum": 0
+            },
+            "x": {
+              "kind": "number"
+            },
+            "y": {
+              "kind": "number"
+            }
+          },
+          "optional": true
+        },
         "field": {
           "description": "The field of the first object, when the anchor is inside one.",
           "kind": "string",
@@ -676,6 +696,12 @@
         "label": {
           "description": "A short name of the place (`B4`, `Slide 3`).",
           "kind": "string",
+          "optional": true
+        },
+        "node": {
+          "description": "The node of the kit's own document tree the thread is on, by its number, when no object of the replica stands for it (a design's layer).",
+          "kind": "integer",
+          "minimum": 0,
           "optional": true
         },
         "page": {
@@ -713,6 +739,11 @@
             }
           },
           "optional": true
+        },
+        "time": {
+          "description": "The time the thread is about (a frame), on the composition's or sequence's time.",
+          "optional": true,
+          "type": "kdm.Tick"
         }
       }
     },

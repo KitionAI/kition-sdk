@@ -6,7 +6,7 @@
  *
  * - a command parameter, or a member of one, that the command's parameter schema marks
  *   `"unit": "tick"` or `"x-khp-type": "kdm.Tick"` (or a shared type holding times, `kdm.TimeRange`,
- *   `kdm.Keys`) is read from the agent's seconds as the nearest tick; any other form is refused;
+ *   `kdm.Keys`, a `kdm.CommentAnchor`'s `time`) is read from the agent's seconds as the nearest tick; any other form is refused;
  * - what a command answers, by its output schema, and the document's details (`ai/inspect`), by
  *   `kit.json` `agent.details`, are written back as the shortest decimal of seconds that reads back
  *   as the same tick; so is a diagnostic's `target.time` and its fix's parameters.
@@ -26,6 +26,8 @@ export const TIMED_SHARED_TYPES: Readonly<Record<string, Record<string, unknown>
   'kdm.Tick': { kind: 'integer', unit: 'tick' },
   'kdm.TimeRange': { members: { start: { type: 'kdm.Tick' }, duration: { type: 'kdm.Tick', minimum: 0 } } },
   'kdm.Keys': { items: { members: { time: { type: 'kdm.Tick' }, value: { kind: 'any' }, easing: { type: 'kdm.Easing', optional: true } } } },
+  // A comment anchor's `time` (a frame of a timeline); its other members hold no time.
+  'kdm.CommentAnchor': { members: { time: { type: 'kdm.Tick', optional: true } } },
 }
 
 type Json = unknown

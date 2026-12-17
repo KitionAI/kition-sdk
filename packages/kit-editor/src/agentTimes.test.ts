@@ -62,12 +62,18 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
     ])
   })
 
+  it('reads a comment anchor\'s time from seconds and leaves its other members', () => {
+    const schema = { type: 'object', properties: { anchor: { 'x-khp-type': 'kdm.CommentAnchor' } } }
+    expect(paramsInTicks(schema, { anchor: { page: 'c1', point: { x: 1.5, y: 2 }, time: 1.5 } })).toEqual({ anchor: { page: 'c1', point: { x: 1.5, y: 2 }, time: 381024000000 } })
+  })
+
   it('knows the shared time types as schemas/shared-types.json describes them', () => {
     const shared = JSON.parse(readFileSync(join(__dirname, '../../../schemas/shared-types.json'), 'utf8')).types as Record<string, { unit?: string; members?: Record<string, { type?: string }>; items?: { members?: Record<string, { type?: string }> } }>
     expect(shared['kdm.Tick'].unit).toBe(TIMED_SHARED_TYPES['kdm.Tick'].unit)
     expect(Object.keys(shared['kdm.TimeRange'].members ?? {}).sort()).toEqual(Object.keys(TIMED_SHARED_TYPES['kdm.TimeRange'].members as object).sort())
     expect(shared['kdm.TimeRange'].members?.start.type).toBe('kdm.Tick')
     expect(shared['kdm.Keys'].items?.members?.time.type).toBe('kdm.Tick')
+    expect(shared['kdm.CommentAnchor'].members?.time.type).toBe('kdm.Tick')
     // Every shared type that holds a time is one this module converts.
     const timed = Object.entries(shared).filter(([, def]) => JSON.stringify(def).includes('"kdm.Tick"') || def.unit === 'tick').map(([name]) => name)
     expect(timed.sort()).toEqual(Object.keys(TIMED_SHARED_TYPES).sort())

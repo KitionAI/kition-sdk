@@ -828,6 +828,9 @@ export const SERVICE_PEOPLE_LIMIT = 256
  * inside one, `range` a range of text or cells in that field, `point` a point in document units
  * relative to the object or the page, `page` the page, slide, sheet or artboard, `quote` the
  * anchored text (shown when the anchor is gone), `label` a short name of the place ("B4", "Slide 3").
+ * Where a kit has them: `area` a rectangle in the units of `point` (a selection's bounds in an
+ * image), `time` a time on the composition's or sequence's time in ticks, and `node` a node of the
+ * kit's own tree by its number, when no object of the replica stands for it (a design's layer).
  * An anchor names `ids`, a `page`, or both.
  */
 export type KitCommentAnchor = {
@@ -835,9 +838,12 @@ export type KitCommentAnchor = {
   field?: string
   range?: { start: number; end: number }
   point?: { x: number; y: number }
+  area?: { x: number; y: number; width: number; height: number }
   page?: string
   quote?: string
   label?: string
+  time?: number
+  node?: number
 }
 export type KitShownThread = { id: string; anchor: KitCommentAnchor; resolved: boolean; count: number }
 
@@ -857,9 +863,10 @@ const isBodyText = (text: string) => !TEXT_CONTROL.test(text) && !BIDI_CONTROL.t
 
 /**
  * `value` as a comment anchor both sides trust (UI-V3): 1 to 256 string ids and a page of one line
- * (at least one of the two), a field of one line, a well-formed range, a point of finite numbers, a
- * quote and label of at most 500 characters; anything malformed is `null`, and keys it does not
- * know are left out.
+ * (at least one of the two), a field of one line, a well-formed range, a point of finite numbers, an
+ * area of finite numbers with a size not below zero, a time and a node that are safe integers (a node
+ * not below zero), a quote and label of at most 500 characters; anything malformed is `null`, and
+ * keys it does not know are left out.
  */
 export function parseCommentAnchor(value: unknown): KitCommentAnchor | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -886,6 +893,21 @@ export function parseCommentAnchor(value: unknown): KitCommentAnchor | null {
     const { x, y } = point ?? {}
     if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
     anchor.point = { x, y }
+  }
+  const area = record.area as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | undefined
+  if (area !== undefined) {
+    const { x, y, width, height } = area ?? {}
+    const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
+    if (!finite(x) || !finite(y) || !finite(width) || !finite(height) || width < 0 || height < 0) return null
+    anchor.area = { x, y, width, height }
+  }
+  if (record.time !== undefined) {
+    if (!Number.isSafeInteger(record.time)) return null
+    anchor.time = record.time as number
+  }
+  if (record.node !== undefined) {
+    if (!Number.isSafeInteger(record.node) || (record.node as number) < 0) return null
+    anchor.node = record.node as number
   }
   if (record.page !== undefined) {
     if (!line(record.page, 256)) return null

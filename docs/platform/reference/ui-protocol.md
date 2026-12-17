@@ -1505,13 +1505,15 @@ permissions, so the same kit behaves as a native part of every host.
   reads the web clipboard API instead. Cmd+V and a file dropped on the frame
   never use the service: the browser's `paste` and `drop` events carry the
   files.
-- An **anchor** is `{ ids?, field?, range?, point?, page?, quote?, label? }`, the one
+- An **anchor** is `{ ids?, field?, range?, point?, area?, page?, quote?, label?, time?, node? }`, the one
   structure of [`KitCommon 1.0`](../sets/common.md) CM-C3, which a document's
   `CommentThread.anchor` also is ([`KitModel`](../sets/model.md) M23): 1 to 256 object
   ids of the selection (`KitPointer 1.0` PT7), the `field` of the first object when the anchor
   is inside one, a `range` `{ start, end }` of text or cells in that field, a `point` `{ x, y }`
   in document units relative to the object or the page, the `page` (a page, slide, sheet or
-  artboard, by its id), the quoted text and a label of at most 500 characters each. It names
+  artboard, by its id), the quoted text and a label of at most 500 characters each, an `area`
+  `{ x, y, width, height }` in the units of `point` (a size not below zero), a `time` in ticks and
+  a `node` number (safe integers). It names
   `ids`, a `page`, or both; `parseCommentAnchor` refuses one that names neither and leaves out
   keys it does not know. A host that keeps comment threads itself lists
   `comment-anchors`; a kit that lists it too sends `comment.create` for a new
