@@ -626,31 +626,25 @@ impl Gate for CommandGate {
         self.role
     }
 
-    /// [`CommandGate::allowed`], then the parameters its schema states (KHP A5, A18): a key the
-    /// schema does not name is refused first, in the words of `refuse_unknown`, so a misspelt
-    /// required key is named rather than reported missing; a command whose top level is open
-    /// (`open_params`) takes any key.
+    /// [`CommandGate::allowed`], then the parameters its schema states (KHP A5, A18), by
+    /// [`kition_kit::schema::call_refusal`], the check a kit's binding applies with
+    /// `refuse_call`: a key the schema does not name is refused first, in the words of
+    /// `refuse_unknown`, so a misspelt required key is named rather than reported missing; a
+    /// command whose top level is open (`open_params`) takes any key.
     fn check(&self, command: &str, params: &Value) -> Result<(), Refusal> {
         let spec = self.allowed(command, params)?;
         let Some(schema) = &spec.schema else { return Ok(()) };
         // An agent is told only the members it is offered, and the one form to write.
-        if !spec.open_params
-            && let Err(message) = kition_kit::schema::refuse_unknown(command, schema, params)
-        {
-            let message = if self.role == Role::Agent {
-                let (withheld, form) = self.withheld(command);
-                let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
-                kition_kit::schema::refuse_unoffered(command, schema, params, &withheld, form.as_deref()).err().unwrap_or(message)
-            } else {
-                message
-            };
-            return Err(Refusal::new(RefusalCode::InvalidParams, command, message));
-        }
-        let errors = kition_kit::schema::param_errors(schema, params.as_object().unwrap_or(&Map::new()));
-        let errors = kition_kit::schema::with_id_forms(schema, errors, &self.id_prefixes);
-        match errors.first() {
-            Some(first) => Err(Refusal { errors: errors.clone(), ..Refusal::new(RefusalCode::InvalidParams, command, first.message.clone()) }),
+        let (withheld, form) = if self.role == Role::Agent { self.withheld(command) } else { (Vec::new(), None) };
+        let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
+        match kition_kit::schema::call_refusal(command, schema, params, spec.open_params, &withheld, form.as_deref()) {
             None => Ok(()),
+            Some(kition_kit::schema::CallRefusal::Unknown(message)) => Err(Refusal::new(RefusalCode::InvalidParams, command, message)),
+            Some(kition_kit::schema::CallRefusal::Params(errors)) => {
+                let errors = kition_kit::schema::with_id_forms(schema, errors, &self.id_prefixes);
+                let message = errors.first().map(|first| first.message.clone()).unwrap_or_default();
+                Err(Refusal { errors, ..Refusal::new(RefusalCode::InvalidParams, command, message) })
+            }
         }
     }
 }

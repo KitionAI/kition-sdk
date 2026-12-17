@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-editor-typed-calls
+feature: sdk.testing.unknown-params
+intent: >-
+  A kit's binding can check a call on the editor path as the headless gate does, with one shared
+  check: `schema::refuse_call` refuses an agent's or the system's call whose value is not of its
+  declared type (an array where an object is declared, a word not in the list, a member a closed
+  object does not list), with the errors as data, and checks a person's call exactly as
+  `refuse_unknown` does.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: refuse_call }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-16"
+timeout_s: 120

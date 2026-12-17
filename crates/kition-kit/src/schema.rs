@@ -1188,6 +1188,55 @@ pub fn refuse_unoffered(command: &str, schema: &Value, params: &Value, withheld:
     Err(unoffered_member(command, unknown, &offered, form))
 }
 
+/// Why a call's parameters are refused ([`call_refusal`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallRefusal {
+    /// A top-level key the schema does not name, in the words of [`refuse_unoffered`].
+    Unknown(String),
+    /// Values that are not what the schema states ([`param_errors`]), in order.
+    Params(Vec<ParamError>),
+}
+
+/// The check of one call's parameters against its command's `ParameterSchemaSpec` (KHP A5, A18),
+/// which kition-headless's gate applies to every call and [`refuse_call`] applies in a kit's own
+/// binding: a key the schema does not name is refused first ([`refuse_unoffered`] with `withheld`
+/// and `form`; not when the top level is `open`, `KitCommand::open_params`), so a misspelt
+/// required key is named rather than reported missing; then each value against its declared type
+/// ([`param_errors`]): an array where an object is declared, a word not in the list, a value of
+/// another kind, a member of a closed object it does not list. `None` when the call is fine.
+#[must_use]
+pub fn call_refusal(command: &str, schema: &Value, params: &Value, open: bool, withheld: &[&str], form: Option<&str>) -> Option<CallRefusal> {
+    if !open && let Err(message) = refuse_unoffered(command, schema, params, withheld, form) {
+        return Some(CallRefusal::Unknown(message));
+    }
+    let errors = param_errors(schema, params.as_object().unwrap_or(&Map::new()));
+    (!errors.is_empty()).then_some(CallRefusal::Params(errors))
+}
+
+/// The origins whose calls [`refuse_call`] checks in full (by the origin's kind, as KDM names it:
+/// `person`, `agent`, `extension`, `import`, `system`). A person's calls through the kit's own
+/// editor are checked only for unknown keys for now: several kits' editors send forms narrower
+/// schemas would refuse. Adding a kind here is the one switch.
+pub const CALL_CHECKED_ORIGINS: &[&str] = &["agent", "system"];
+
+/// The typed check of a call for a kit's binding (its `execute`/`executeAs`), as the headless gate
+/// checks it: for an origin of [`CALL_CHECKED_ORIGINS`], [`call_refusal`] (unknown keys, then each
+/// value's type, enum, constant, items and closed members); for any other origin exactly
+/// [`refuse_unknown`]. `origin` is the kind of the call's origin (`origin.kind.as_str()`). A refusal
+/// of values is a [`refusal`] message, so the binding answers `invalid_params` with `data.errors`
+/// as for an engine's own refusal; an unknown key is [`refuse_unknown`]'s message. Kits adopt it in
+/// place of `refuse_unknown` (`docs/development.md`, "The typed call check").
+pub fn refuse_call(command: &str, schema: &Value, params: &Value, origin: &str) -> Result<(), String> {
+    if !CALL_CHECKED_ORIGINS.contains(&origin) {
+        return refuse_unknown(command, schema, params);
+    }
+    match call_refusal(command, schema, params, false, &[], None) {
+        None => Ok(()),
+        Some(CallRefusal::Unknown(message)) => Err(message),
+        Some(CallRefusal::Params(errors)) => Err(refusal(&errors)),
+    }
+}
+
 /// The refusal of the member `unknown`, which `command` does not take: the offered member it most
 /// resembles, the offered members (`(name, required)`, in order), and the one written form
 /// (`form`, else the command with its offered members). The words of [`refuse_unoffered`], for a

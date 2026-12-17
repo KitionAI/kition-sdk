@@ -114,6 +114,44 @@ a change to `schemas/vocabulary.lock.json`. A film or motion time is declared in
 in the kit's command schema; Kition converts it to the agent's one JSON number of seconds, so a
 `{seconds}` form or a member named `seconds` is a finding.
 
+## Checked values and calls
+
+Two checks refuse a value or a call in the wrong shape, where a kit used to store or run it
+without an error. Both are in crates a kit compiles in, so a kit gets them only when it moves
+its kition-sdk pin; nothing changes for a kit on an older pin.
+
+**Value shapes on model writes** (`kition_kdm::batch`, since the pin that has
+`batch::SHAPE_CHECKED_ORIGINS`). A model batch whose origin is `agent` or `system` writes only
+values whose shape the kit's `model/schema.json` declares: a `create`'s fields, the value a `set`
+leaves in a register or a map entry, a `map.set` entry, and a mark's value. An array where an
+object is declared, a member a closed object does not list, a value of another kind and a word not
+in the list are refused (`invalid-value`, with the operation's index) before anything is written,
+for example ``"`set`: `Page.size` expects an object, not an array; received [500,700]; the schema
+declares a `Size`, an object {height, width} there"``. A member left out, a `null` member and a
+number outside its limits are not this check's (the KDM's value check keeps its limits as
+before). What the schema leaves open (a `json` field
+without `type`, `members` or a description of its value) is not checked, and a `set` is refused
+only for what it breaks, not for a value the file already held in another shape. A person's, an
+extension's and a script's batch are not checked yet: `SHAPE_CHECKED_ORIGINS` is the one switch.
+When you move the pin, run the kit's tests that send agent batches (`origin: {kind: "agent"}`, and
+Kition's `<prefix>_batch` tool, which is always the agent's) and fix the schema or the caller
+where one is refused; `cargo run -p kition-kdm --example check-schema -- <schema.json> --content
+<content.json>` lists every value of a document the schema contradicts.
+
+**The typed call check** (`kition_kit::schema::refuse_call`). The headless gate checks every call's
+parameters against the command's schema: unknown top-level keys, then each value's type, words,
+items and closed members (`schema::call_refusal`, which the gate and `refuse_call` share). A kit's
+WebAssembly binding checks only unknown keys today, with `schema::refuse_unknown`. To check calls
+on the editor path as the gate does, replace that call with
+`schema::refuse_call(command, schema, params, origin.kind.as_str())` where the binding knows the
+origin (`execute_as`); it applies the typed check to the origins in `schema::CALL_CHECKED_ORIGINS`
+(`agent`, `system`) and checks every other origin exactly as `refuse_unknown` does. A refusal of
+values is a `schema::refusal` message, which the binding answers as `invalid_params` with
+`data.errors`. Before you adopt it, check that the schemas your editor's own agent calls meet are
+not narrower than what the engine takes (a parameter declared `boolean` that the editor sends as an
+object, a tuple the engine takes where the schema declares an object): run the kit's agent tests
+and recipes through the editor path. Only then consider adding `person` to the switch.
+
 ## Verifying guarded plans in a linked Slide editor
 
 The linked SDK exports compiled files from `packages/sdk/dist`. Build that package

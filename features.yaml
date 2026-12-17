@@ -1768,9 +1768,11 @@ features:
     paths:
       - crates/kition-kit/src/testing.rs
       - crates/kition-kit/src/schema.rs
+      - crates/kition-kit/tests/refuse_call.rs
     cases:
       - regressions/issue-unknown-params
       - regressions/issue-unreadable-param-notes
+      - regressions/issue-editor-typed-calls
     since: "2026-11-16"
   - id: sdk.testing.ai-cases
     title: Kits check their eval cases with a dry run that calls no model; only a maintainer starts a real run
