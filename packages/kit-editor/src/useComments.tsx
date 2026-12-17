@@ -316,11 +316,14 @@ function placeOf(answer: string | null | undefined): { id?: unknown; anchor?: un
 /**
  * Where an anchor's place starts, as a key: every member of `KitCommentAnchor` that names a place
  * (its objects, field, range start (a range's end is not part of it), point, area, page, time and
- * node). `quote` and `label` name no place. Null for an anchor that names no place.
+ * node). `quote` and `label` name no place. Null for an anchor that names no place within its
+ * page (no objects, field, range, point, area, time or node: a sheet's thread names its cell only in
+ * its id and `label`), so its thread keeps a marker of its own.
  */
 function placeKey(panelAnchor: PanelAnchor): string | null {
   const anchor = panelAnchor as KitCommentAnchor
-  if (!anchor.ids?.length && anchor.page === undefined) return null
+  const within = anchor.field !== undefined || anchor.range !== undefined || anchor.point !== undefined || anchor.area !== undefined || anchor.time !== undefined || anchor.node !== undefined
+  if (!anchor.ids?.length && !within) return null
   const area = anchor.area ? [anchor.area.x, anchor.area.y, anchor.area.width, anchor.area.height] : null
   return JSON.stringify([anchor.ids ?? [], anchor.field ?? null, anchor.range?.start ?? null, anchor.point ? [anchor.point.x, anchor.point.y] : null, area, anchor.page ?? null, anchor.time ?? null, anchor.node ?? null])
 }

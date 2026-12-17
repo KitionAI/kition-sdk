@@ -1116,6 +1116,29 @@ describe('comments by hand, the second batch: the place held, select without mov
     }
   })
 
+  it('keeps a marker for each thread whose anchor names no place within its page (comments-by-hand-1216)', async () => {
+    const thread = (id: string, anchor: object) => ({ id, anchor, resolved: false, comments: [{ id: `c-${id}`, author: 'user:kai', name: 'Kai', body: id, created: '2026-12-01T09:00:00Z' }] })
+    const list = [
+      // A sheet's threads: the cell is in the id and the label only.
+      thread('Sheet1!B2', { page: 'Sheet1', label: 'Sheet1!B2', quote: '12' }),
+      thread('Sheet1!C9', { page: 'Sheet1', label: 'Sheet1!C9:D12' }),
+      thread('Sheet1!E4', { page: 'Sheet1', label: 'Sheet1!E4', quote: '12' }),
+      // One point of one page: still one marker.
+      thread('p1', { page: 'page-1', point: { x: 10, y: 20 } }),
+      thread('p2', { page: 'page-1', point: { x: 10, y: 20 } }),
+      thread('p3', { page: 'page-1', point: { x: 30, y: 20 } }),
+    ]
+    const fake = fakeEditor({ list })
+    render(withOptions(fake.editor, { markers: 'kit', markerVariant: () => 'pin' }))
+    await flush()
+    for (const id of ['Sheet1!B2', 'Sheet1!C9', 'Sheet1!E4', 'p3']) {
+      expect(comments!.markerProps(id)).not.toBeNull()
+      expect(comments!.markerProps(id)?.count).toBeUndefined()
+    }
+    expect(comments!.markerProps('p1')).toMatchObject({ variant: 'pin', count: 2 })
+    expect(comments!.markerProps('p2')).toBeNull()
+  })
+
   it('with keepFocus, the thread beside its marker leaves the keyboard in the document', async () => {
     const fake = fakeEditor()
     render(withOptions(fake.editor, { markers: 'kit' }))
