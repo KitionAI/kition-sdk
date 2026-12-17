@@ -314,12 +314,15 @@ function placeOf(answer: string | null | undefined): { id?: unknown; anchor?: un
 }
 
 /**
- * Where an anchor's place starts, as a key: its objects, field and range start (a range's end is
- * not part of it), or point, and page. Null for an anchor that names no place.
+ * Where an anchor's place starts, as a key: every member of `KitCommentAnchor` that names a place
+ * (its objects, field, range start (a range's end is not part of it), point, area, page, time and
+ * node). `quote` and `label` name no place. Null for an anchor that names no place.
  */
-function placeKey(anchor: PanelAnchor): string | null {
+function placeKey(panelAnchor: PanelAnchor): string | null {
+  const anchor = panelAnchor as KitCommentAnchor
   if (!anchor.ids?.length && anchor.page === undefined) return null
-  return JSON.stringify([anchor.ids ?? [], anchor.field ?? null, anchor.range?.start ?? null, anchor.point ?? null, anchor.page ?? null])
+  const area = anchor.area ? [anchor.area.x, anchor.area.y, anchor.area.width, anchor.area.height] : null
+  return JSON.stringify([anchor.ids ?? [], anchor.field ?? null, anchor.range?.start ?? null, anchor.point ? [anchor.point.x, anchor.point.y] : null, area, anchor.page ?? null, anchor.time ?? null, anchor.node ?? null])
 }
 
 /** An anchor to send, its `ids` a list of its own. */

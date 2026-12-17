@@ -1090,6 +1090,32 @@ describe('comments by hand, the second batch: the place held, select without mov
     expect(comments!.markerProps('c')!.selected).toBe(true)
   })
 
+  it('keeps a marker for each time, node and area of one object (comments-by-hand-1216)', async () => {
+    const thread = (id: string, anchor: object) => ({ id, anchor, resolved: false, comments: [{ id: `c-${id}`, author: 'user:kai', name: 'Kai', body: id, created: '2026-12-01T09:00:00Z' }] })
+    const list = [
+      thread('t1', { ids: ['layer-1'], time: 1000 }),
+      thread('t2', { ids: ['layer-1'], time: 500 }),
+      thread('t3', { ids: ['layer-1'], time: 500 }),
+      thread('n1', { ids: ['doc'], node: 3 }),
+      thread('n2', { ids: ['doc'], node: 4 }),
+      thread('r1', { ids: ['image-1'], area: { x: 0, y: 0, width: 10, height: 10 } }),
+      thread('r2', { ids: ['image-1'], area: { x: 5, y: 0, width: 10, height: 10 } }),
+    ]
+    const fake = fakeEditor({ list })
+    render(withOptions(fake.editor, { markers: 'kit', markerVariant: () => 'pin' }))
+    await flush()
+    // Another time: a marker of its own; the same time: one marker with the count.
+    expect(comments!.markerProps('t1')).not.toBeNull()
+    expect(comments!.markerProps('t1')?.count).toBeUndefined()
+    expect(comments!.markerProps('t2')).toMatchObject({ variant: 'pin', count: 2 })
+    expect(comments!.markerProps('t3')).toBeNull()
+    // Another node, another area: a marker each.
+    for (const id of ['n1', 'n2', 'r1', 'r2']) {
+      expect(comments!.markerProps(id)).not.toBeNull()
+      expect(comments!.markerProps(id)?.count).toBeUndefined()
+    }
+  })
+
   it('with keepFocus, the thread beside its marker leaves the keyboard in the document', async () => {
     const fake = fakeEditor()
     render(withOptions(fake.editor, { markers: 'kit' }))
