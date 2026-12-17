@@ -719,6 +719,9 @@ export function aliasVerdict(e, concepts) {
 
 const ISO_PAPER = /^[abc](?:10|\d)$/
 
+/** A command id's form (commands.md I1, I2): two or three dot-separated lower camelCase segments. */
+export const OPERATION_NAME = /^[a-z][a-zA-Z0-9]*(?:\.[a-z][a-zA-Z0-9]*){1,2}$/
+
 /** The value with every proper name of `exceptions.properNames` taken out where it stands as whole
  * camelCase words (at the start in lower case, elsewhere capitalised). */
 export function withoutProperNames(value, concepts) {
@@ -740,7 +743,9 @@ export function enumVerdicts(values, concepts, origin) {
   const vertical = (set.has('top') || set.has('t')) && (set.has('bottom') || set.has('b'))
   const underline = ['single', 'sng', 'dotted', 'wavy', 'double', 'dbl', 'dash'].some((x) => set.has(x))
   const always = { ...ab.dataLabel, ...ab.dash, ...ab.lineEnd, sng: 'single', dbl: 'double' }
-  const units = new Set(['pt', 'px', 'mm', 'cm', 'in', 'em', 'ex', 'ms', 'm', 's', 'x', 'y', 'z', 'on', 'off', 'no', 'up', 'to', 'or', 'id', 'ok', 'go', 'rgb', 'hsl', 'hsv', 'lab', 'xyz', 'svg', 'pdf', 'png', 'gif', 'jpg', 'csv', 'md', 'tsv', 'zip', 'all', 'any', 'and', 'add', 'new', 'end', 'top', 'row', 'set', 'max', 'min', 'sum', 'avg', 'yes', 'web', 'url', 'raw', 'key', 'cut', 'pen', 'mix'])
+  // Short values that are units, formats or whole words, not abbreviations (`is`, a filter's
+  // operator; `ai`, table's field kind).
+  const units = new Set(['pt', 'px', 'mm', 'cm', 'in', 'em', 'ex', 'ms', 'm', 's', 'x', 'y', 'z', 'on', 'off', 'no', 'up', 'to', 'or', 'is', 'ai', 'id', 'ok', 'go', 'rgb', 'hsl', 'hsv', 'lab', 'xyz', 'svg', 'pdf', 'png', 'gif', 'jpg', 'csv', 'md', 'tsv', 'zip', 'all', 'any', 'and', 'add', 'new', 'end', 'top', 'row', 'set', 'max', 'min', 'sum', 'avg', 'yes', 'web', 'url', 'raw', 'key', 'cut', 'pen', 'mix'])
   for (const value of strings) {
     const push = (target, severity, check, note) => out.push({ value, target, severity: origin === 'description' ? 'review' : severity, check, note })
     if (Object.hasOwn(always, value)) { push(always[value], 'violation', 'abbreviation'); continue }
@@ -774,6 +779,9 @@ export function enumVerdicts(values, concepts, origin) {
       if (/^[-+][a-z]$/.test(value)) { push(`${value[0] === '-' ? 'negative' : 'positive'}${value[1].toUpperCase()}`, 'review', 'case', 'a signed axis'); continue }
       if (/-/.test(value) && /\d/.test(value) && !/[_\s]/.test(value)) { push(camel(value), 'review', 'case', 'a hyphenated name with digits: a standard or format name?'); continue }
       if (/^[a-z]{2,3}(?:-[A-Za-z0-9]+)+$/.test(value) && value.length <= 10 && /-[A-Z]{2}\b|-[A-Z][a-z]{3}\b/.test(value)) { push(null, 'review', 'literal', 'a language tag?'); continue }
+      // An operation's name (`cells.set`, `records.create` of a transaction's ops) has the form of a
+      // command id (commands.md I1, I2), not of an enum word.
+      if (OPERATION_NAME.test(value)) continue
       if (/[/.:#+*=<>(),]/.test(value) || /[^\x20-\x7e]/.test(value)) { push(null, 'review', 'literal', 'not a word: a format literal or a label?'); continue }
       if (/^\d/.test(value)) { push(camel(value), 'review', 'case', 'starts with a digit'); continue }
       push(camel(value), 'violation', 'case')

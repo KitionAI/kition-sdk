@@ -138,6 +138,27 @@ describe('enumVerdicts', () => {
     expect(verdicts(['proresLtBtm'])).toEqual({ proresLtBtm: [null, 'review'] })
   })
 
+  // `is` (a filter's operator) and `ai` (table's field kind) are whole words; other two-letter
+  // values are still read as abbreviations.
+  it('takes is and ai as whole words, not as abbreviations', () => {
+    expect(verdicts(['is', 'isNot', 'contains'])).toEqual({})
+    expect(verdicts(['text', 'number', 'ai'])).toEqual({})
+    expect(verdicts(['is', 'pp'])).toEqual({ pp: [null, 'review'] })
+  })
+
+  // An operation's name in a command id's form (commands.md I1, I2) is a name, not an enum word;
+  // other values with dots are still literals.
+  it('takes an operation name in command id form as a name', () => {
+    expect(verdicts(['cells.set', 'records.create', 'records.delete', 'records.move', 'fields.move'])).toEqual({})
+    expect(verdicts(['layer.mask.add'])).toEqual({})
+    expect(verdicts(['Cells.set', 'cells.set.all.now', 'v1.2', 'cells_set.x'])).toEqual({
+      'Cells.set': [null, 'review'],
+      'cells.set.all.now': [null, 'review'],
+      'v1.2': [null, 'review'],
+      'cells_set.x': [null, 'review'],
+    })
+  })
+
   it('makes every verdict from a description a review', () => {
     expect(enumVerdicts(['h', 'v', 'Hv'], concepts, 'description').every((v) => v.severity === 'review')).toBe(true)
     expect(describedValues('h|v|hv')).toEqual(['h', 'v', 'hv'])
