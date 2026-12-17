@@ -24,6 +24,7 @@ pub mod link;
 pub mod live_port;
 mod marks;
 mod merge;
+pub mod named;
 mod origin;
 mod overlay;
 pub mod projection;

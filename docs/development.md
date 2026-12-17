@@ -116,8 +116,8 @@ in the kit's command schema; Kition converts it to the agent's one JSON number o
 
 ## Checked values and calls
 
-Two checks refuse a value or a call in the wrong shape, where a kit used to store or run it
-without an error. Both are in crates a kit compiles in, so a kit gets them only when it moves
+Three checks refuse a value or a call in the wrong shape, where a kit used to store or run it
+without an error. All three are in crates a kit compiles in, so a kit gets them only when it moves
 its kition-sdk pin; nothing changes for a kit on an older pin.
 
 **Value shapes on model writes** (`kition_kdm::batch`, since the pin that has
@@ -151,6 +151,14 @@ values is a `schema::refusal` message, which the binding answers as `invalid_par
 not narrower than what the engine takes (a parameter declared `boolean` that the editor sends as an
 object, a tuple the engine takes where the schema declares an object): run the kit's agent tests
 and recipes through the editor path. Only then consider adding `person` to the switch.
+
+**Stored structs read by name** (`kition_kdm::named`). serde's derived `Deserialize` takes a JSON
+array for a struct and fills its fields by position. Put
+`#[serde(deserialize_with = "kition_kdm::named::deserialize")]` (or `named::option` on an
+`Option`, or the `Named<T>` wrapper) on a field whose type is a struct, so an array is refused
+there. It applies to the value it reads; a struct nested inside takes its own attribute. Before you
+add it to a stored type, make sure no file holds that value as an array: migrate such files first.
+The SDK's own stored types do not use it yet, since released files may hold arrays there.
 
 ## Verifying guarded plans in a linked Slide editor
 

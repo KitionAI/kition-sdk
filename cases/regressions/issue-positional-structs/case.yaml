@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-positional-structs
+feature: sdk.kdm.values
+intent: >-
+  A kit can read a stored struct by its members' names only: `kition_kdm::named` (a field
+  attribute, an optional field's attribute, a wrapper type and `from_value`) refuses a JSON array
+  where a struct is declared, which serde's derive reads by position, so a value whose members
+  were reordered is refused instead of read wrong.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: named }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-16"
+timeout_s: 120

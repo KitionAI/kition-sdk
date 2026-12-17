@@ -1621,11 +1621,14 @@ features:
       - crates/kition-kdm/src/batch.rs
       - crates/kition-kdm/src/conformance.rs
       - crates/kition-kdm/tests/value_shapes.rs
+      - crates/kition-kdm/src/named.rs
+      - crates/kition-kdm/tests/named.rs
       - packages/kdm/src/schema.ts
       - packages/kdm/test/schema.test.ts
     cases:
       - regressions/issue-enum-values-message
       - regressions/issue-agent-value-shapes
+      - regressions/issue-positional-structs
     since: "2026-11-16"
   - id: sdk.collab.open-tokens
     title: Host-signed open tokens grant one person one file version, verified offline
