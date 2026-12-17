@@ -104,13 +104,14 @@ The engine contract is specified member by member in
   itself (E22). An engine that lays out text with the families a document
   names MAY implement three hooks of `KitDocument`, which
   `export_kit_document!` exports as `fontFamilies()` on the document and the
-  statics `addFonts(bytes, lengths, indices)` and `setFontFamilies(json)` on
+  statics `addFonts(bytes, lengths, faces)` and `setFontFamilies(json)` on
   its class:
   - `font_families()`: the families the document uses, as it stores their
     names, each with the `weight` and `italic` it asks for when it asks for
     one (`kition_kit::fonts::FontUse`).
-  - `add_fonts(files)`: the font files the host lent, for every document of
-    the process, **all at once**: a lookup sees the whole batch or none of it,
+  - `add_fonts(files)`: the font files the host lent, each file once with the
+    indices of its faces to add, for every document of the process, **all at
+    once**: a lookup sees the whole batch or none of it,
     never a family with only some of its styles (which would resolve, and be
     cached as, a synthesized bold or italic). A face the host lent comes
     before a face the kit ships under the same name. From its next call on

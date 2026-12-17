@@ -1691,8 +1691,9 @@ them (engine contract E9b); a page reads no font of the machine itself.
 - `host/matchFonts { fontFamilies: [{ fontFamily, weight?, italic? }] }`
   answers `{ faces: [{ bytes, fontFamily, weight, italic, index }] }`: for
   each family, every face when it asks for no weight and no slant, else the
-  nearest one; `bytes` is the whole font file, transferred, and `index` the
-  face's in a collection.
+  nearest one; `bytes` is the whole font file, transferred (faces of one
+  collection share one `ArrayBuffer`, so the file crosses once), and `index`
+  the face's in a collection.
 - kit-editor asks once a document opened and after each request that may
   change what it uses (a command, a tool, a batch, an import or merge of
   changes), for the families the document uses and has not asked for, and

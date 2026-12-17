@@ -121,9 +121,10 @@ has no `wantsFonts`); `KitEngine.onFonts` tells the page after each one.
 Lent fonts ([engine contract](../kits/engine.md) E9b, optional) are
 `fontFamilies()` on the document, the families it uses as JSON
 `[{ fontFamily, weight?, italic? }]`, and two statics on the class:
-`addFonts(bytes, lengths, indices)`, the font files the host lent one after
-another with each file's length and the face of a collection to add (`-1`:
-every face), all in one call; and `setFontFamilies(json)`, the families the
+`addFonts(bytes, lengths, faces)`, the font files the host lent, each once,
+one after another, with each file's length and each file's face indices in
+turn, every list ended by `-1` (`[-1]` alone: every face of the file), all in
+one call; and `setFontFamilies(json)`, the families the
 host can lend (`[{ fontFamily, localName? }]`). `export_kit_document!` adds all
 three from `KitDocument::font_families`, `add_fonts` and `set_font_families`.
 
