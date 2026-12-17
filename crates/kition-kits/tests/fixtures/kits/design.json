@@ -61,7 +61,6 @@
       "Shift+0", "Shift+1", "Shift+2", "N", "Shift+N",
       "=", "Shift+=", "Cmd+Shift+=", "-", "Shift+-", "Cmd+Shift+-",
       "Cmd+Shift+C", "Cmd+Alt+Enter",
-      { "key": "Cmd+Alt+M", "platform": "other", "reason": "Use as mask" },
       { "key": "Cmd+0", "reason": "Zoom to 100%" },
       { "key": "Cmd+=", "reason": "Zoom in" },
       { "key": "Cmd+-", "reason": "Zoom out" }

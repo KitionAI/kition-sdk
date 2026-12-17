@@ -155,7 +155,7 @@
       "Cmd+;", "Cmd+'", "Cmd+Shift+'", "Cmd+Alt+'",
       { "key": "Cmd+0", "label": "Fit Artboard in Window" }, "Cmd+Alt+0", "Cmd+1",
       "Cmd+S", "Cmd+Alt+S", "Cmd+Shift+N", "Cmd+Shift+P", "Cmd+Alt+P",
-      "Cmd+Shift+E", "Cmd+Alt+Shift+E", "Cmd+C", "Cmd+X", "Cmd+V",
+      "Cmd+Shift+E", "Cmd+Alt+Shift+E", "Cmd+Alt+Shift+M", "Cmd+C", "Cmd+X", "Cmd+V",
       "Escape", "Enter", "+", "Cmd+Enter",
       "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
       "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown",
@@ -274,6 +274,16 @@
       "colorTheme.list": "nothing: a person's setup; an agent's commands use fixed defaults, whatever the preferences",
       "colorTheme.save": "nothing: a person's setup; an agent's commands use fixed defaults, whatever the preferences",
       "command.batch": "vector_run steps, with `as` to name a new object a later step uses",
+      "comment.add": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.delete": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.edit": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.goto": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.list": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.move": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.next": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.previous": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.reply": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
+      "comment.resolve": "nothing for an agent yet: comments are a person's, written in the editor; an agent's comments come later",
       "css.export": "vector_export {path, format}",
       "css.generate": "nothing for an agent: a tool of the person's editor; vector_commands lists what an agent runs",
       "css.selection": "nothing for an agent: a tool of the person's editor; vector_commands lists what an agent runs",
@@ -909,7 +919,11 @@
   },
   "collaboration": {
     "leases": ["page", "object"],
-    "serverValidation": false
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true
+    }
   },
   "objectModel": {
     "namespace": "Vector"
