@@ -128,6 +128,23 @@ describe("a commenter's comments are kept without saving the file (issue-comment
     expect(writes).toHaveLength(2)
   })
 
+  it('keeps its own record of the version written when the host takes the buffers (the frame transfers them)', async () => {
+    commentEngine()
+    const { host, writes } = replicaHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      // As the frame's `host/replicaWrite` does: the buffers are transferred, so they are detached here.
+      const transferring: KitHost = { ...host, replicaWrite: async (path, replica) => host.replicaWrite!(path, structuredClone(replica, { transfer: [replica.snapshot, replica.blobs, replica.version] })) }
+      const current = await openDocument(transferring, { readOnly: true, canComment: true })
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await settle()
+      expect(writes.map((write) => decode(write.snapshot))).toEqual(['comment.add'])
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('tells the engine the file is unchanged since the replica was stored, so it keeps the replica\'s comments', async () => {
     commentEngine()
     const { host } = replicaHost()

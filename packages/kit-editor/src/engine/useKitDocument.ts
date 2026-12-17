@@ -595,8 +595,11 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         const replica = await ordered(() => open.replicaSnapshot())
         const stamp = stampRef.current ?? (await host.stamp(path).catch(() => null))
         if (!replica || !stamp || docRef.current !== open) return
+        // Read before the write: the frame transfers the replica's buffers to the host, which
+        // detaches them here.
+        const version = Array.from(new Uint8Array(replica.version)).join(',')
         await host.replicaWrite!(path, { ...replica, fileStamp: stamp })
-        if (kept.current.doc === open) kept.current = { doc: open, version: Array.from(new Uint8Array(replica.version)).join(',') }
+        if (kept.current.doc === open) kept.current = { doc: open, version }
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)
       } finally {
