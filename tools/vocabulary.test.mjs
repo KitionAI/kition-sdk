@@ -121,6 +121,23 @@ describe('enumVerdicts', () => {
     expect(verdicts(['left', 'center', 'right', 'top', 'middle', 'bottom']).middle[1]).toBe('review')
   })
 
+  // ISO 216 paper sizes (A0-A10, B0-B10, C0-C10) are the names of the sizes, written as words.
+  it('takes ISO paper size names as words, not as abbreviations', () => {
+    expect(verdicts(['a3', 'a4', 'a5', 'b4', 'b5', 'letter', 'legal'])).toEqual({})
+    expect(verdicts(['a0', 'a10', 'c5'])).toEqual({})
+    expect(verdicts(['a4', 'q4', 'pp'])).toEqual({ q4: [null, 'review'], pp: [null, 'review'] })
+    expect(verdicts(['a11', 'd4'])).toEqual({ d4: [null, 'review'] })
+  })
+
+  // A proper name registered in vocabulary-concepts.json (exceptions.properNames) is not read for
+  // abbreviations; the rest of the value still is.
+  it('takes a registered proper name as a name, not as an abbreviation', () => {
+    expect(concepts.exceptions.properNames.find((p) => p.name === 'proresLt')?.note).toMatch(/ProRes/)
+    expect(verdicts(['proresLtHalf', 'proresProxyHalf', 'proresLt'])).toEqual({})
+    expect(verdicts(['ltHalf', 'proresDkHalf', 'halfLt'])).toEqual({ ltHalf: [null, 'review'], proresDkHalf: [null, 'review'], halfLt: [null, 'review'] })
+    expect(verdicts(['proresLtBtm'])).toEqual({ proresLtBtm: [null, 'review'] })
+  })
+
   it('makes every verdict from a description a review', () => {
     expect(enumVerdicts(['h', 'v', 'Hv'], concepts, 'description').every((v) => v.severity === 'review')).toBe(true)
     expect(describedValues('h|v|hv')).toEqual(['h', 'v', 'hv'])

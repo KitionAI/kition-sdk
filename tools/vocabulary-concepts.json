@@ -546,6 +546,12 @@
   },
   "exceptions": {
     "presetShapeNames": "OOXML preset shape names (rtTriangle, snip1Rect, flowChartProcess, ...) keep their names (section 5)",
+    "properNames": [
+      {
+        "name": "proresLt",
+        "note": "Apple ProRes 422 LT, a codec profile's proper name (film's proxy presets proresLtHalf, ...): LT is part of the name, not an abbreviation of light. Coordinator for the owner, 2026-12-16."
+      }
+    ],
     "copies": [
       {
         "kit": "film",

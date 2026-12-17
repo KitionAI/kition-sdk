@@ -717,6 +717,19 @@ export function aliasVerdict(e, concepts) {
   }
 }
 
+const ISO_PAPER = /^[abc](?:10|\d)$/
+
+/** The value with every proper name of `exceptions.properNames` taken out where it stands as whole
+ * camelCase words (at the start in lower case, elsewhere capitalised). */
+export function withoutProperNames(value, concepts) {
+  let rest = String(value)
+  for (const { name } of concepts.exceptions?.properNames ?? []) {
+    const cap = name[0].toUpperCase() + name.slice(1)
+    rest = rest.replace(new RegExp(`(?:^${name}|${cap})(?=[A-Z\\d]|$)`, 'g'), '')
+  }
+  return rest
+}
+
 /** S4/C3 verdicts for one enum: `[{value, target, severity, check, note}]`. */
 export function enumVerdicts(values, concepts, origin) {
   const out = []
@@ -739,7 +752,9 @@ export function enumVerdicts(values, concepts, origin) {
       continue
     }
     if (value === 'heavy' && underline) { push('thick', 'review', 'abbreviation'); continue }
-    const tokens = camelTokens(value)
+    // A registered proper name (a codec profile such as ProRes LT) is a name, not abbreviations;
+    // the rest of the value is still read.
+    const tokens = camelTokens(withoutProperNames(value, concepts))
     const hard = tokens.find((t) => ['lg', 'sm', 'med', 'sng', 'dbl', 'ctr', 'sys'].includes(t))
     if (hard && KEY.test(value)) {
       const expand = { lg: 'long', sm: 'small', med: 'medium', sng: 'single', dbl: 'double', ctr: 'center', sys: 'short' }
@@ -768,6 +783,8 @@ export function enumVerdicts(values, concepts, origin) {
     if (slot) { push(`${slot[1] === 'lt' ? 'light' : 'dark'}${slot[2]}`, 'review', 'abbreviation', 'a theme colour slot; not in the table of section 5 yet'); continue }
     const soft = tokens.find((t) => ['horz', 'vert', 'btm', 'pct', 'rt', 'lt', 'dk'].includes(t))
     if (soft) { push(null, 'review', 'abbreviation', `contains ${soft}`); continue }
+    // ISO 216 paper sizes (A0-A10, B0-B10, C0-C10) are the sizes' names, written as words.
+    if (ISO_PAPER.test(value)) continue
     if (value.length <= 2 && !units.has(value) && !positional) push(null, 'review', 'abbreviation', 'a one- or two-letter value')
   }
   return out
