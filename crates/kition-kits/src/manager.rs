@@ -437,6 +437,9 @@ pub(crate) struct Inner {
     /// Whether kits run under the platform's sandbox (`kition_kit_host::sandbox`, host H14):
     /// `kition-kits-mcp --sandbox` and `kition-kits serve --sandbox` turn it on.
     sandbox: AtomicBool,
+    /// The fonts the headless kits are lent (`fonts`, Kit Process Protocol section 5.1a); none
+    /// unless the program lends the machine's ([`KitManager::with_fonts`]).
+    fonts: Mutex<Option<Arc<dyn kition_kit_host::FontSource>>>,
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
     pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, String>>,
@@ -493,6 +496,7 @@ impl KitManager {
                 headless_drafts: AtomicBool::new(false),
                 editors: AtomicBool::new(false),
                 sandbox: AtomicBool::new(false),
+                fonts: Mutex::new(None),
                 limits: Mutex::new(crate::control::Limits::default()),
                 draft_documents: tokio::sync::Mutex::default(),
                 saves: tokio::sync::broadcast::channel(256).0,
@@ -558,6 +562,20 @@ impl KitManager {
     pub fn with_sandbox(self) -> Self {
         self.inner.sandbox.store(true, Ordering::Relaxed);
         self
+    }
+
+    /// Lends the fonts of `source` to every headless kit it starts from now on (engine contract
+    /// E9b): a program on a person's machine lends the fonts installed there
+    /// ([`kition_kit_host::SystemFonts`]), so a document is laid out with the fonts it names.
+    /// The editor pages it serves must be lent the same fonts (KHP A26).
+    pub fn with_fonts(self, source: Arc<dyn kition_kit_host::FontSource>) -> Self {
+        *self.inner.fonts.lock().unwrap_or_else(PoisonError::into_inner) = Some(source);
+        self
+    }
+
+    /// The fonts the kits are lent, if any ([`KitManager::with_fonts`]).
+    pub fn fonts(&self) -> Option<Arc<dyn kition_kit_host::FontSource>> {
+        self.inner.fonts.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Installs kits that are not installed yet from `supply` when the agent names a file they
@@ -806,12 +824,15 @@ impl KitManager {
         let files = Arc::new(
             KitFiles::open(Arc::clone(&self.inner.grants), kit.id, HOST_PRINCIPAL, manifest).map_err(|error| launch_error(error.to_string()))?,
         );
-        let services: Arc<dyn HostService> = Arc::new(crate::tools::history::Services {
+        let mut services: Arc<dyn HostService> = Arc::new(crate::tools::history::Services {
             files: Arc::clone(&files),
             journals: Arc::clone(&self.inner.journals),
             cache: Arc::clone(&self.inner.history),
             kit: kit.id,
         });
+        if let Some(source) = self.fonts() {
+            services = Arc::new(kition_kit_host::WithFonts::new(services, source));
+        }
         let mut options = LaunchOptions::new(binary);
         // Named so the kit's private folder is refused inside it (KHP A58); the kit gets its files
         // as handles from `files`, never this path.

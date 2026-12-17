@@ -99,6 +99,37 @@ The engine contract is specified member by member in
   the page (`KitEngine.onFonts`), which draws again: kit-editor's `KitCanvas`
   renders the whole view, and an editor that draws the engine's output
   itself asks for it again. Both are optional in contract 1.
+- **E9b** *Lent fonts.* The fonts installed where the host runs reach an
+  engine only as the host lends them; an engine never looks for a font
+  itself (E22). An engine that lays out text with the families a document
+  names MAY implement three hooks of `KitDocument`, which
+  `export_kit_document!` exports as `fontFamilies()` on the document and the
+  statics `addFonts(bytes, lengths, indices)` and `setFontFamilies(json)` on
+  its class:
+  - `font_families()`: the families the document uses, as it stores their
+    names, each with the `weight` and `italic` it asks for when it asks for
+    one (`kition_kit::fonts::FontUse`).
+  - `add_fonts(files)`: the font files the host lent, for every document of
+    the process, **all at once**: a lookup sees the whole batch or none of it,
+    never a family with only some of its styles (which would resolve, and be
+    cached as, a synthesized bold or italic). A face the host lent comes
+    before a face the kit ships under the same name. From its next call on
+    the engine lays out with the new faces, as E9 requires.
+  - `set_font_families(families)`: the families the host can lend, each with
+    its name in the person's language when the font has one; the kit's font
+    pickers offer them beside its own. Choosing one is a command like any
+    other, and its files are lent after the command ran.
+
+  The page's editor (Kit UI protocol section 7o) and `kition-headless` (Kit
+  Process Protocol section 5.1a) drive these hooks the same way: once a
+  document opened and after each request that may change what it uses, they
+  ask the host for the families not asked for before and give the engine what
+  it lends, before the next request runs. The first time, they also pass the
+  list. So a page and an agent's headless kit served by the same host lay a
+  document out with the same faces (KHP A26). A host that lends no fonts (a
+  server, the conformance checks, CI) leaves the engine with its own, and
+  the engine reports a family it replaced as `<kit>.font-substituted` (KHP
+  A39).
 - **E10** A document MAY pin bands that stay in view while the rest
   scrolls: the getters `pinnedLeft` and `pinnedTop` (document pixels, 0 when
   absent) name the columns left of and the rows above which stay put, as a

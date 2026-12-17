@@ -50,6 +50,7 @@ pub mod diagnostics;
 pub mod dispatch;
 pub mod failure;
 pub mod files;
+pub mod fonts;
 pub mod host;
 pub mod outputs;
 pub mod premise;
@@ -800,6 +801,25 @@ pub trait KitDocument: Sized {
     /// exists. Whom each call is for is [`dispatch::role`]. Nothing by default: the page's
     /// worker never calls it.
     fn hosted(&mut self, _hosting: &host::Hosting) {}
+    /// The font families the document uses (engine contract E9b), as it stores their names: what
+    /// its host is asked to lend once it opened and after each command ([`fonts`]). A family the
+    /// engine ships may be listed too; the host lends only what it has. Empty by default: a kit
+    /// that draws no text, or only with its own fonts.
+    fn font_families(&self) -> Vec<fonts::FontUse> {
+        Vec::new()
+    }
+    /// Adds the faces of font files the host lent, for every document of this process, all at
+    /// once: a lookup sees the whole batch or none of it, never a family with only some of its
+    /// styles (engine contract E9b). A lent face comes before a face the kit ships under the same
+    /// name, and the engine lays out with the new faces from its next call on (E9). Answers how
+    /// many faces it added; none by default.
+    fn add_fonts(_files: Vec<fonts::FontFile>) -> usize {
+        0
+    }
+    /// The families the host can lend (engine contract E9b), for every document of this process:
+    /// what the kit's font pickers offer besides its own fonts. Choosing one is a command like any
+    /// other; its files are lent after it ran. Ignored by default.
+    fn set_font_families(_families: &[fonts::FontFamilyEntry]) {}
     /// A snapshot of the editor state that is not the document (the selection, the current part,
     /// the current time, a mode), opaque to hosts, which hand it back to
     /// [`KitDocument::restore_editor_state`]. A host saves it before an agent's call and restores
@@ -987,6 +1007,19 @@ pub fn __restore_editor_state<D: KitDocument>(document: &mut D, state: &str) -> 
 pub fn __set_context<D: KitDocument>(document: &mut D, context: &str) -> Result<(), String> {
     let context: CallContext = serde_json::from_str(context).map_err(|error| format!("the call context is not `{{on?, part?, time?}}`: {error}"))?;
     document.set_context(&context)
+}
+
+#[doc(hidden)]
+pub fn __font_families<D: KitDocument>(document: &D) -> String {
+    serde_json::to_string(&document.font_families()).unwrap_or_else(|_| "[]".into())
+}
+
+#[doc(hidden)]
+pub fn __set_font_families<D: KitDocument>(families: &str) -> Result<(), String> {
+    let families: Vec<fonts::FontFamilyEntry> =
+        serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localName?}}]: {error}"))?;
+    D::set_font_families(&families);
+    Ok(())
 }
 
 /// The commands as the JSON string the JavaScript interface returns.
@@ -1282,6 +1315,28 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = setContext)]
                 pub fn set_context(&mut self, context: &str) -> Result<(), JsError> {
                     $crate::__set_context(&mut self.0, context).map_err(error)
+                }
+
+                /// The font families the document uses, as JSON (`KitDocument::font_families`, E9b).
+                #[wasm_bindgen(js_name = fontFamilies)]
+                pub fn font_families(&self) -> String {
+                    $crate::__font_families(&self.0)
+                }
+
+                /// Adds lent font files all at once (`KitDocument::add_fonts`, E9b): `bytes` is the
+                /// files one after another, `lengths[i]` the length of file `i`, and `indices[i]`
+                /// the face of a collection to add, or every face when it is negative.
+                #[wasm_bindgen(js_name = addFonts)]
+                pub fn add_fonts(bytes: Vec<u8>, lengths: Vec<u32>, indices: Vec<i32>) -> u32 {
+                    let files = $crate::fonts::split_files(&bytes, &lengths, &indices);
+                    u32::try_from(<$document as $crate::KitDocument>::add_fonts(files)).unwrap_or(u32::MAX)
+                }
+
+                /// The families the host can lend, as JSON `[{fontFamily, localName?}]`
+                /// (`KitDocument::set_font_families`, E9b).
+                #[wasm_bindgen(js_name = setFontFamilies)]
+                pub fn set_font_families(families: &str) -> Result<(), JsError> {
+                    $crate::__set_font_families::<$document>(families).map_err(error)
                 }
 
                 #[wasm_bindgen(js_name = premiseRead)]

@@ -15,7 +15,7 @@ export async function createKitFile(
   prepare?: (engine: KitEngine) => Promise<void>,
 ) {
   const name = path.split('/').filter(Boolean).pop() || path
-  const engine = await KitEngine.create(manifest, name, size.width, size.height, host.lend?.(path) ?? null)
+  const engine = await KitEngine.create(manifest, name, size.width, size.height, host.lend?.(path) ?? null, false, host.fonts ?? null)
   try {
     if (prepare) await prepare(engine)
     await host.write(path, await engine.save())

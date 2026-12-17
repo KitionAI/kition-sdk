@@ -1,4 +1,5 @@
 import type { KitCheckpoint, KitCheckpointRequest, KitViewState } from '@kition/kit-ui-protocol'
+import type { KitFonts } from './kitEngine'
 
 export type { KitCheckpoint, KitCheckpointRequest, KitViewState }
 
@@ -57,6 +58,12 @@ export type KitHost = {
    * documents read no other files.
    */
   lend?: (path: string) => { root: string; folder: string } | null
+  /**
+   * The fonts the host lends (the Kit UI protocol's `lend-fonts`, engine contract E9b): asked once
+   * a document opened and after each change, for the families it uses. Absent: the host lends
+   * none, and documents keep the kit's own fonts.
+   */
+  fonts?: KitFonts
 }
 
 /** A version stamp from HTTP headers: the validator, or the time and size. */

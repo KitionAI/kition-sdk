@@ -74,8 +74,11 @@ import {
   parseServiceParams,
   serviceAllowed,
   type KitCommentAnchor,
+  type KitFontFamilyEntry,
+  type KitFontUse,
   type KitHostService,
   type KitHostServices,
+  type KitLentFace,
   type KitShownThread,
 } from '@kition/kit-ui-protocol'
 import { FILES_METHODS, filesCapabilities, openFileSession, serveReveal, type KitFileSession, type KitFilesOptions } from './files'
@@ -93,7 +96,7 @@ export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
 export type { KitClipboardContent, KitClipboardFile, KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
 export type { KitLink, KitLinkKind, KitLinkRef, KitLinksPickParams, KitOpenErrorReason, KitOpenParams, KitOpenResult, KitPickedLink } from '@kition/kit-ui-protocol'
-export type { KitDescribedFile } from '@kition/kit-ui-protocol'
+export type { KitDescribedFile, KitFontFamilyEntry, KitFontUse, KitLentFace } from '@kition/kit-ui-protocol'
 export { isOpenableUrl, linkPathFrom, openErrorReason, parseDescribedFile, parseLinkRef, parseLinksPickParams, parseOpenParams, OPEN_ERROR_REASONS, OPEN_URL_SCHEMES } from '@kition/kit-ui-protocol'
 export type { KitFetchImageErrorReason, KitFetchImageResult, KitFetchImageType } from '@kition/kit-ui-protocol'
 export { FETCH_IMAGE_ERROR_REASONS, FETCH_IMAGE_TYPES, fetchImageErrorReason, isFetchableUrl } from '@kition/kit-ui-protocol'
@@ -255,6 +258,16 @@ export type KitHostHandlers = {
    * `FETCH_IMAGE_ERROR_REASONS`.
    */
   fetchImage?: (params: Params<'host/fetchImage'>) => Result<'host/fetchImage'>
+  /**
+   * `host/listFonts` and `host/matchFonts`: lend the fonts installed where the host runs
+   * (capability `lend-fonts`, section 7o; engine contract E9b). Lend the same fonts the host's
+   * headless kits are lent (`fonts.*`, Kit Process Protocol section 5.1a), or none to either:
+   * otherwise the page and the agent's kit lay the document out differently (KHP A26).
+   */
+  fonts?: {
+    list: () => Result<'host/listFonts'>
+    match: (params: Params<'host/matchFonts'>) => Result<'host/matchFonts'>
+  }
   /**
    * `links/pick`: the host's chooser of existing workspace files to link (capability `links-pick`,
    * section 7i; UI-N2 to UI-N4), never copied. The params arrive checked (`parseLinksPickParams`);
@@ -453,6 +466,21 @@ export type KitConnection = {
   close: () => void
 }
 
+function isFontUse(value: unknown): value is KitFontUse {
+  const font = value as KitFontUse | null
+  return typeof font?.fontFamily === 'string' && font.fontFamily !== '' && (font.weight === undefined || Number.isInteger(font.weight)) && (font.italic === undefined || typeof font.italic === 'boolean')
+}
+
+function isFontFamilyEntry(value: unknown): value is KitFontFamilyEntry {
+  const entry = value as KitFontFamilyEntry | null
+  return typeof entry?.fontFamily === 'string' && entry.fontFamily !== '' && (entry.localName === undefined || typeof entry.localName === 'string')
+}
+
+function isLentFace(value: unknown): value is KitLentFace {
+  const face = value as KitLentFace | null
+  return face?.bytes instanceof ArrayBuffer && typeof face.fontFamily === 'string' && Number.isInteger(face.weight) && typeof face.italic === 'boolean' && Number.isInteger(face.index) && face.index >= 0
+}
+
 function unsupported(method: string): never {
   throw new KitRpcError(-32601, `${method} is not supported by this host`)
 }
@@ -497,6 +525,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   if (handlers.open) capabilities.push('open-file')
   if (handlers.openUrl) capabilities.push('open-url')
   if (handlers.describe) capabilities.push('describe-file')
+  if (handlers.fonts) capabilities.push('lend-fonts')
   const readOnly = options.document.readOnly === true
   if (readOnly) capabilities.push('history-authors')
   if (handlers.pickLinks && !readOnly) capabilities.push('links-pick')
@@ -661,6 +690,18 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       const answer = parseDescribedFile(await handlers.describe({ path: params.path }))
       if (!answer) throw new KitRpcError(-32603, `the host could not describe ${params.path}`)
       return answer
+    })
+    peer.handle('host/listFonts', async () => {
+      if (!handlers.fonts) unsupported('host/listFonts')
+      const answer = await handlers.fonts.list()
+      return { fontFamilies: (Array.isArray(answer?.fontFamilies) ? answer.fontFamilies : []).filter(isFontFamilyEntry) }
+    })
+    peer.handle('host/matchFonts', async (params) => {
+      if (!handlers.fonts) unsupported('host/matchFonts')
+      const fontFamilies = Array.isArray(params?.fontFamilies) ? params.fontFamilies.filter(isFontUse) : null
+      if (!fontFamilies) throw new KitRpcError(-32602, 'host/matchFonts needs fontFamilies: [{ fontFamily, weight?, italic? }]')
+      const answer = await handlers.fonts.match({ fontFamilies })
+      return { faces: (Array.isArray(answer?.faces) ? answer.faces : []).filter(isLentFace) }
     })
     peer.handle('host/fetchImage', async (params) => {
       if (!handlers.fetchImage) unsupported('host/fetchImage')

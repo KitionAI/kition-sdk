@@ -255,6 +255,12 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             },
             lend: () => init.document.lend ?? null,
           }
+          if (init.capabilities.includes('lend-fonts')) {
+            files.fonts = {
+              list: async () => (await peer.request('host/listFonts', {})).fontFamilies ?? [],
+              match: async (fontFamilies) => (await peer.request('host/matchFonts', { fontFamilies })).faces ?? [],
+            }
+          }
           if (replica) {
             files.replicaRead = async (path) => {
               const stored = await peer.request('host/replicaRead', { path })

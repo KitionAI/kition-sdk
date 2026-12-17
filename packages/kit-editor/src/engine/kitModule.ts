@@ -6,6 +6,7 @@
 
 import type { AxisMove } from '@kition/kit-ui-protocol'
 import { LazyFonts, type AddFont } from './lazyFonts'
+import type { KitFontHooks } from './lentFonts'
 
 /** One engine command, as the editor's menus and shortcuts show it. */
 export type KitCommand = {
@@ -117,6 +118,8 @@ export interface KitModuleDocument {
   render(x: number, y: number, scale: number, width: number, height: number): Uint8Array
   /** RGBA8 of the document area (`x0`, `y0`)–(`x1`, `y1`), averaged down to exactly `width` × `height`. */
   renderArea(x0: number, y0: number, x1: number, y1: number, width: number, height: number): Uint8Array
+  /** The font families the document uses, as JSON `[{ fontFamily, weight?, italic? }]` (engine contract E9b); optional. */
+  fontFamilies?(): string
   /** Runs an engine command with JSON parameters; returns its JSON result. */
   execute(command: string, params: string): string
   /** The document as JSON; it includes `canUndo` and `canRedo`. */
@@ -300,6 +303,10 @@ type KitModuleClass = {
   openWithReplica?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array, fileUnchanged?: boolean) => KitModuleDocument
   create?: (name: string, width: number, height: number) => KitModuleDocument
   contractVersion?: () => number
+  /** Adds lent font files all at once (engine contract E9b): the files one after another, each one's length, and the face of a collection (negative: every face). */
+  addFonts?: (bytes: Uint8Array, lengths: Uint32Array, indices: Int32Array) => number
+  /** The families the host can lend, as JSON `[{ fontFamily, localName? }]` (engine contract E9b). */
+  setFontFamilies?: (families: string) => void
 }
 
 function documentClassOf(module: KitModuleExports, manifest: KitModuleManifest) {
@@ -308,6 +315,16 @@ function documentClassOf(module: KitModuleExports, manifest: KitModuleManifest) 
   const version = documentClass.contractVersion?.() ?? 1
   if (version > KIT_CONTRACT_VERSION) throw new Error(`${manifest.module} needs kit engine contract ${version}; this app supports ${KIT_CONTRACT_VERSION}`)
   return documentClass
+}
+
+/** The engine's hooks for lent fonts (engine contract E9b), or null for an engine that takes none. */
+export function kitModuleFontHooks(module: KitModuleExports, manifest: KitModuleManifest): KitFontHooks | null {
+  const documentClass = module[manifest.documentClass] as KitModuleClass | undefined
+  if (typeof documentClass?.addFonts !== 'function') return null
+  return {
+    addFonts: documentClass.addFonts.bind(documentClass),
+    setFontFamilies: typeof documentClass.setFontFamilies === 'function' ? documentClass.setFontFamilies.bind(documentClass) : null,
+  }
 }
 
 /** Opens file bytes with a loaded SDK's document class, with their stored replica when given and the SDK takes one. */

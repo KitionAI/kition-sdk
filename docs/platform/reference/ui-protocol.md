@@ -1680,6 +1680,34 @@ camera path).
   one value per workspace path, in memory for the page load, apart from the replica; it survives
   `devHost.reload()` and `devHost.open()`, and `devHost.history.viewState(path)` answers it.
 
+## 7o. Lent fonts (capability `lend-fonts`)
+
+The fonts installed where the host runs reach a kit only as the host lends
+them (engine contract E9b); a page reads no font of the machine itself.
+
+- `host/listFonts {}` answers `{ fontFamilies: [{ fontFamily, localName? }] }`:
+  the families the host can lend, which the kit's font pickers offer beside
+  its own fonts.
+- `host/matchFonts { fontFamilies: [{ fontFamily, weight?, italic? }] }`
+  answers `{ faces: [{ bytes, fontFamily, weight, italic, index }] }`: for
+  each family, every face when it asks for no weight and no slant, else the
+  nearest one; `bytes` is the whole font file, transferred, and `index` the
+  face's in a collection.
+- kit-editor asks once a document opened and after each request that may
+  change what it uses (a command, a tool, a batch, an import or merge of
+  changes), for the families the document uses and has not asked for, and
+  gives the engine what the host lends in one `addFonts` call before the
+  engine runs the next request; the first time it also asks `host/listFonts`.
+  A failure lends nothing: the document keeps the kit's own fonts.
+  `KitEngine.onFonts` tells the page once the faces are in, and `KitCanvas`
+  draws again.
+- A host lends the page the same fonts it lends its headless kits (Kit Process
+  Protocol section 5.1a, `fonts.*`), or none to either, so the person and the
+  agent see one layout (KHP A26).
+- `@kition/sdk/host`'s `mountKit` routes both to the handler `fonts` (`list`,
+  `match`) and checks what goes each way; `@kition/sdk/editor` passes them to
+  the engine through `KitHost.fonts`.
+
 ## 8. Libraries
 
 - `@kition/sdk/host` (host side): `mountKit(frame, options)` performs the

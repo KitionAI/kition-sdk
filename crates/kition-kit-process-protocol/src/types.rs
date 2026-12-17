@@ -66,6 +66,9 @@ pub const TIME_SECONDS_FEATURE: &str = "time.seconds";
 pub const HOST_SERVICE_FILES: &str = "storage";
 /// The host prints (`storage.print`).
 pub const HOST_SERVICE_FILES_PRINT: &str = "storage.print";
+/// The host lends the fonts installed where it runs (`fonts.list`, `fonts.match`, `fonts.read`;
+/// section 5.1a). A kit never reads a font folder itself (engine contract E22).
+pub const HOST_SERVICE_FONTS: &str = "fonts";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KitInfo {
@@ -572,4 +575,84 @@ pub struct HistoryBlobReadParams {
     pub hash: String,
     pub offset: usize,
     pub length: usize,
+}
+
+/// One font family a document uses, as it names it (`fonts.match`; engine contract E9b): the
+/// name as stored, and the weight and slant it asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontUse {
+    pub font_family: String,
+    /// 100 to 900 (400 regular, 700 bold); any weight when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<u16>,
+    /// Upright or italic; both when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+}
+
+impl FontUse {
+    /// Any face of `font_family`.
+    pub fn family(font_family: impl Into<String>) -> Self {
+        Self { font_family: font_family.into(), weight: None, italic: None }
+    }
+}
+
+/// `fonts.match`: the faces the host lends for the families a document uses.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontsMatchParams {
+    pub font_families: Vec<FontUse>,
+}
+
+/// One face the host lends: read its file with `fonts.read`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LentFace {
+    /// Names the font file for `fonts.read` on this connection; opaque, never a path.
+    pub font: String,
+    /// The face's family as the font names it.
+    pub font_family: String,
+    pub weight: u16,
+    pub italic: bool,
+    /// The face's index in a collection (`.ttc`); 0 in a single font file.
+    pub index: u32,
+    /// The font file's length in bytes.
+    pub byte_length: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontsMatchResult {
+    pub faces: Vec<LentFace>,
+}
+
+/// `fonts.read`: bytes of a font file `fonts.match` answered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontsReadParams {
+    pub font: String,
+    pub offset: u64,
+    /// At most [`FILE_CHUNK`]; the host may answer fewer bytes.
+    pub length: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontsReadResult {
+    /// Base64.
+    pub data: String,
+}
+
+/// One family the host can lend (`fonts.list`): what a font picker offers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontFamilyEntry {
+    pub font_family: String,
+    /// The family's name in the person's language when the font has one ("宋体" for SimSun).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontsListResult {
+    pub font_families: Vec<FontFamilyEntry>,
 }

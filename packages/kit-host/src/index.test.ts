@@ -755,6 +755,42 @@ describe('mountKit', () => {
     for (const url of ['javascript:void 0', 'ftp://a', '//example.com', 'example.com', 42]) expect(isOpenableUrl(url), String(url)).toBe(false)
   })
 
+  it('lends the fonts the host has, checked, and offers none without a handler (lend-fonts)', async () => {
+    const mount = async (fonts: KitHostHandlers['fonts']) => {
+      let offered: string[] = []
+      let kit: KitSidePeer | null = null
+      const frame = fakeFrame((port) => {
+        kit = new KitPeer(port, 'k')
+        kit.handle('ui/initialize', (init) => {
+          offered = init.capabilities
+          return { kit: { id: 'kit.doc', version: '0.1.0' }, capabilities: [] }
+        })
+      })
+      const connection = await mountKit(frame, { origin: '*', host: { name: 't', version: '1' }, document: { path: 'a.docx', name: 'a.docx' }, theme, locale: 'zh-CN', shortcuts: [], handlers: handlers({ fonts }) })
+      return { offered, kit: kit! as KitSidePeer, connection }
+    }
+    const asked: unknown[] = []
+    const { offered, kit, connection } = await mount({
+      list: () => ({ fontFamilies: [{ fontFamily: 'SimSun', localName: '宋体' }, { fontFamily: '' }, { name: 'odd' } as never] }),
+      match: ({ fontFamilies }) => {
+        asked.push(fontFamilies)
+        return { faces: [{ bytes: new ArrayBuffer(4), fontFamily: 'SimSun', weight: 400, italic: false, index: 0 }, { bytes: 'not bytes', fontFamily: 'SimSun', weight: 400, italic: false, index: 0 } as never] }
+      },
+    })
+    expect(offered).toContain('lend-fonts')
+    expect(await kit.request('host/listFonts', {})).toEqual({ fontFamilies: [{ fontFamily: 'SimSun', localName: '宋体' }] })
+    const matched = await kit.request('host/matchFonts', { fontFamilies: [{ fontFamily: 'SimSun' }, { fontFamily: 7 } as never] })
+    expect(matched.faces.map((face) => [face.fontFamily, face.bytes.byteLength])).toEqual([['SimSun', 4]])
+    expect(asked, 'only well-formed uses reach the host').toEqual([[{ fontFamily: 'SimSun' }]])
+    expect(await kit.request('host/matchFonts', {} as never).catch((error: unknown) => error)).toMatchObject({ code: -32602 })
+    connection.close()
+
+    const without = await mount(undefined)
+    expect(without.offered).not.toContain('lend-fonts')
+    expect(await without.kit.request('host/listFonts', {}).catch((error: unknown) => error)).toMatchObject({ code: -32601 })
+    without.connection.close()
+  })
+
   it('describes workspace files for the kit, checked, and refuses without a handler (describe-file)', async () => {
     const mount = async (describe: KitHostHandlers['describe']) => {
       let offered: string[] = []

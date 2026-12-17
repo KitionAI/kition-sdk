@@ -54,7 +54,7 @@
         "appearance": { "enum": ["light", "dark"] },
         "hostServices": {
           "type": "array",
-          "items": { "enum": ["storage", "storage.print", "links", "links.preview", "replica", "history.readBlob"] },
+          "items": { "enum": ["storage", "storage.print", "links", "links.preview", "replica", "history.readBlob", "fonts"] },
           "uniqueItems": true
         },
         "features": {
@@ -528,6 +528,80 @@
       "required": ["handles"],
       "properties": {
         "handles": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "fontUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamily"],
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "italic": { "type": "boolean" }
+      }
+    },
+    "fontsMatchParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamilies"],
+      "properties": {
+        "fontFamilies": { "type": "array", "items": { "$ref": "#/$defs/fontUse" } }
+      }
+    },
+    "lentFace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["font", "fontFamily", "weight", "italic", "index", "byteLength"],
+      "properties": {
+        "font": { "type": "string", "minLength": 1 },
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "italic": { "type": "boolean" },
+        "index": { "type": "integer", "minimum": 0 },
+        "byteLength": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "fontsMatchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["faces"],
+      "properties": {
+        "faces": { "type": "array", "items": { "$ref": "#/$defs/lentFace" } }
+      }
+    },
+    "fontsReadParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["font", "offset", "length"],
+      "properties": {
+        "font": { "type": "string", "minLength": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "length": { "type": "integer", "minimum": 0, "maximum": 8388608 }
+      }
+    },
+    "fontsReadResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data"],
+      "properties": {
+        "data": { "type": "string", "contentEncoding": "base64" }
+      }
+    },
+    "fontFamilyEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamily"],
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "localName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "fontsListResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamilies"],
+      "properties": {
+        "fontFamilies": { "type": "array", "items": { "$ref": "#/$defs/fontFamilyEntry" } }
       }
     },
     "errorData": {

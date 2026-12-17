@@ -630,7 +630,8 @@ them yet.
 - **A37** *(proposed) No network.* A headless executable MUST NOT open
   network connections (the Kit Process Protocol, section 5, says the same for
   every kit); everything it needs, fonts included, is in its package, as
-  [Kit UI protocol](../reference/ui-protocol.md) UI-K1 requires of the page. The Agent-ready suite runs it with the network
+  [Kit UI protocol](../reference/ui-protocol.md) UI-K1 requires of the page, or lent by its host (the machine's
+  fonts: Kit Process Protocol section 5.1a, engine contract E9b). The Agent-ready suite runs it with the network
   denied.
 
 ### 10.2 Verify
@@ -671,7 +672,8 @@ them yet.
     object id;
   - at a `scale` up to 2 (device pixels per document unit, default 1), and
     at most `maxSize` pixels on the longer side, up to 4096;
-  - with the fonts its package ships. When the engine substitutes a font the
+  - with the fonts its package ships and the fonts its host lends (engine
+    contract E9b). When the engine substitutes a font the
     document names, `check()` MUST report it as an `info` diagnostic
     `<kit>.font-substituted`, so the agent knows the preview may differ from
     the application the file was made in.
@@ -738,6 +740,9 @@ them yet.
 
 - Headless kits get files only as handles (`KitFiles 1.2`) and open no
   network connections (A37); hosts pin and verify their executables (H11).
+- Headless kits read no font folder of the machine; a host MAY lend them the
+  fonts installed where it runs (Kit Process Protocol section 5.1a, engine
+  contract E9b), the same ones it lends the kit's editor (A26).
 - Previews, layout, and diagnostics are model context: they are logged
   (A10), and a harness treats all tool output, document text and diagnostic
   messages included, as data, never as instructions. Agents act on

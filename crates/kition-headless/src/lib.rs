@@ -30,7 +30,7 @@ mod test_support;
 pub use folder::HostFolder;
 pub use kition_kit_server::{EmbeddedReplica, FileIdentity};
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,8 +41,10 @@ use kition_kit::schema::{params_schema, value_schema};
 use kition_kit::session::KitSessionDocument;
 use kition_kit::session::model::{self, Exchange, ModelError, ModelErrorCode, ReplicaPort};
 use kition_kit::{KitCommand, KitDocument};
-use kition_kit_server::protocol::methods::FilesResolve;
-use kition_kit_server::protocol::{ErrorData, FileKind, FilesResolveParams, Origin, base64};
+use kition_kit_server::protocol::methods::{FilesResolve, FontsList, FontsMatch, FontsRead};
+use kition_kit_server::protocol::{
+    Empty, ErrorData, FILE_CHUNK, FileKind, FilesResolveParams, FontsMatchParams, FontsReadParams, HOST_SERVICE_FONTS, Origin, base64,
+};
 use kition_kit_server::{
     CommandSummary, Describe, DocumentInfo, ErrorReason, Executed, Host, KitBackend, LaunchConfig, OpenRequest, RpcError, Screenshot,
     ScreenshotRequest, Written, serve,
@@ -347,7 +349,40 @@ pub struct Headless<D> {
     /// model's schema the first time a document has one: what a refusal of a parameter that
     /// names objects says of its id form ([`kition_kit::schema::with_id_forms`]).
     id_prefixes: Option<kition_kit::schema::IdPrefixes>,
+    /// The fonts the host lent this process (engine contract E9b).
+    fonts: LentFonts,
     _doc: PhantomData<fn() -> D>,
+}
+
+/// What a host that serves `fonts` (Kit Process Protocol section 5.1a) was asked for: the
+/// families it can lend once, then each family a document uses once. The engine keeps what it
+/// was given for the life of the process, as the page's does.
+#[derive(Default)]
+struct LentFonts {
+    listed: bool,
+    asked: BTreeSet<kition_kit::fonts::FontUse>,
+}
+
+/// The most bytes one lent font file may have: a font collection larger than this is not read.
+const LENT_FONT_LIMIT: u64 = 256 << 20;
+
+/// The whole font file `font` names (`fonts.read`, chunk by chunk), or `None` when the host
+/// fails a read or the file is larger than [`LENT_FONT_LIMIT`].
+fn read_lent_font(host: &Host, font: &str, byte_length: u64) -> Option<Vec<u8>> {
+    if byte_length > LENT_FONT_LIMIT {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(byte_length).ok()?);
+    while (bytes.len() as u64) < byte_length {
+        let length = (byte_length - bytes.len() as u64).min(FILE_CHUNK as u64);
+        let read = host.request::<FontsRead>(&FontsReadParams { font: font.to_owned(), offset: bytes.len() as u64, length }).ok()?;
+        let chunk = base64::decode(&read.data)?;
+        if chunk.is_empty() {
+            break;
+        }
+        bytes.extend(chunk);
+    }
+    (bytes.len() as u64 == byte_length).then_some(bytes)
 }
 
 type RunAs<D> = fn(&mut D, &str, Value, &kition_kit::kdm::Origin) -> Result<Value, String>;
@@ -858,6 +893,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             run_as: None,
             file_identity: None,
             id_prefixes: None,
+            fonts: LentFonts::default(),
             _doc: PhantomData,
         }
     }
@@ -881,6 +917,205 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         if let Ok(replica) = read(&mut open.doc, &mut open.exchange) {
             self.id_prefixes = Some(kition_kit::schema::tool_id_prefixes(replica.schema()));
         }
+    }
+
+    /// Asks a host that serves `fonts` for what document `index` uses and has not been asked for,
+    /// and gives the engine what it lends, all at once (engine contract E9b): once the document
+    /// opened and after each command that changed it, as the page's editor does. The first time
+    /// it also tells the engine which families the host can lend. A host that fails is a host
+    /// that lends nothing: the document is laid out with the kit's own fonts.
+    fn borrow_fonts(&mut self, index: usize) {
+        let Some(host) = self.host.clone().filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return };
+        if !self.fonts.listed {
+            self.fonts.listed = true;
+            if let Ok(list) = host.request::<FontsList>(&Empty {}) {
+                D::set_font_families(&list.font_families);
+            }
+        }
+        let Some(open) = self.docs.get(index) else { return };
+        let wanted = kition_kit::fonts::not_asked(&open.doc.font_families(), &self.fonts.asked);
+        if wanted.is_empty() {
+            return;
+        }
+        self.fonts.asked.extend(wanted.iter().cloned());
+        let Ok(answer) = host.request::<FontsMatch>(&FontsMatchParams { font_families: wanted }) else { return };
+        let mut read: HashMap<String, Option<Vec<u8>>> = HashMap::new();
+        let mut files = Vec::new();
+        for face in answer.faces {
+            let bytes = read.entry(face.font.clone()).or_insert_with(|| read_lent_font(&host, &face.font, face.byte_length));
+            if let Some(bytes) = bytes {
+                files.push(kition_kit::fonts::FontFile { bytes: bytes.clone(), index: Some(face.index) });
+            }
+        }
+        if !files.is_empty() {
+            D::add_fonts(files);
+        }
+    }
+
+    /// The object model's methods (`KitBackend::model`).
+    fn model_answer(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
+        if method == "model.readBlob" {
+            let id = params["documentId"].as_str().ok_or_else(|| RpcError::invalid_params("documentId required"))?;
+            let index = self.position(id)?;
+            let unavailable = || json!({"available": false, "reason":"missing"});
+            let Some(source) = self.docs.get(index).and_then(|open| open.doc.blob_source()) else { return Ok(unavailable()) };
+            let Some(bytes) = params["hash"].as_str().and_then(|hash| source.get(hash)) else { return Ok(unavailable()) };
+            let offset = params["offset"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= bytes.len());
+            let length = params["length"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= 1024 * 1024);
+            let (Some(offset), Some(length)) = (offset, length) else { return Err(RpcError::invalid_params("invalid blob range")) };
+            return Ok(
+                json!({"available":true,"size":bytes.len(),"data":base64::encode(&bytes[offset..offset.saturating_add(length).min(bytes.len())])}),
+            );
+        }
+        if method == "model.derived" {
+            return self.model_derived(&params);
+        }
+        if method == "model.carried" {
+            return self.model_carried(&params);
+        }
+        let Some(hooks) = &self.model else {
+            return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("{} has no object model", self.kit.id)));
+        };
+        let (describe, batch, open_replica, import, export) = (hooks.describe, hooks.batch, hooks.open, hooks.import, hooks.export);
+        let replica = hooks.replica;
+        let (add_blobs, blobs_since) = (hooks.add_blobs, hooks.blobs_since);
+        if method == "model.open" {
+            let open_replica = open_replica
+                .ok_or_else(|| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this kit cannot open a document from its replica"))?;
+            return self.open_replica(open_replica, &params);
+        }
+        let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
+        let index = self.position(id)?;
+        let file = self.docs.get(index).map(|open| open.file.clone()).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        self.lend_for(file.as_deref());
+        if method == "model.batch" {
+            self.read_id_prefixes(index);
+        }
+        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        let answer = match method {
+            "model.describe" => describe(&mut open.doc, &mut open.exchange).map(|mut answer| {
+                if open.doc.blob_source().is_some() {
+                    answer["blobBytes"] = json!(true);
+                }
+                answer
+            }),
+            // Its `command` operations pass the gate `command.execute` applies, for whom the
+            // batch runs (its `origin`): every one before anything runs, then each again with the
+            // parameters it gets, and what the engine dispatches while one runs.
+            "model.batch" if !command_ops(&params).is_empty() => {
+                let gate = CommandGate::new(&self.kit, open.doc.commands(), batch_role(&params)).with_id_prefixes(self.id_prefixes.as_ref());
+                for (at, command, op_params) in command_ops(&params) {
+                    gate.allowed(&command, &op_params).map_err(|refusal| batch_refusal(&refusal, Some(at)))?;
+                }
+                let answer = dispatch::with_gate(Arc::new(gate), || batch(&mut open.doc, &mut open.exchange, &params, open.read_only));
+                return answer.map_err(|error| match dispatch::take_refusal() {
+                    Some(refusal) => batch_refusal(&refusal, error.index),
+                    None => model_error(&error),
+                });
+            }
+            "model.batch" => batch(&mut open.doc, &mut open.exchange, &params, open.read_only),
+            "model.import" => {
+                let changes = base64_param(&params, "changes")?.ok_or_else(|| RpcError::invalid_params("`changes` is base64 KDM changes"))?;
+                // The media the changes reference (`blobs`, as `model.open` takes them) go in first,
+                // as a page's `addBlobs` before `importChanges`. Damaged blobs refuse the call before
+                // anything is imported; the document stays open.
+                let blobs = base64_param(&params, "blobs")?.unwrap_or_default();
+                if !blobs.is_empty() {
+                    add_blobs(&mut open.doc, &blobs).map_err(|message| RpcError::invalid_params(format!("`blobs`: {message}")))?;
+                }
+                return match import(&mut open.doc, &changes) {
+                    Ok(()) => Ok(json!({})),
+                    Err(message) => {
+                        // The engine may hold part of what it refused: the document is closed.
+                        self.docs.remove(index);
+                        let mut error = RpcError::kit_detail(ErrorReason::InvalidParams, format!("the kit refused the changes: {message}"));
+                        if let Some(Value::Object(data)) = error.data.as_mut() {
+                            data.insert("refused".into(), Value::Bool(true));
+                        }
+                        Err(error)
+                    }
+                };
+            }
+            "model.touchedObjects" => {
+                let batches = params["batches"].as_array().ok_or_else(|| RpcError::invalid_params("batches must be an array"))?;
+                let bytes = batches
+                    .iter()
+                    .map(|batch| batch.as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("each batch must be base64")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let result =
+                    LiveRequest::TouchedObjects(bytes).through(|key| export(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
+                let objects: Vec<Vec<String>> = serde_json::from_slice(&result).map_err(|e| RpcError::internal(e.to_string()))?;
+                Ok(json!({ "objects": objects }))
+            }
+            "model.liveStart" | "model.liveReceive" | "model.liveAccept" => {
+                let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("a live sequence is an unsigned integer"))?;
+                let mut moves = Vec::<kition_kit::axis::AxisMove>::new();
+                let request = if method == "model.liveStart" {
+                    LiveRequest::Start(seq)
+                } else {
+                    let changes = base64_param(&params, "changes")?.ok_or_else(|| RpcError::invalid_params("missing live changes"))?;
+                    if method == "model.liveReceive" {
+                        if let Some(value) = params.get("axisMoves") {
+                            moves = serde_json::from_value(value.clone()).map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                            for movement in &moves {
+                                movement.validate().map_err(RpcError::invalid_params)?;
+                            }
+                        }
+                        if let Some(blobs) = base64_param(&params, "blobs")? {
+                            add_blobs(&mut open.doc, &blobs).map_err(RpcError::invalid_params)?;
+                        }
+                        kition_kit::session::__live_receive(&open.doc, seq, &changes)
+                    } else {
+                        LiveRequest::Accept(seq, changes)
+                    }
+                };
+                request.through(|key| import(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
+                if !moves.is_empty() {
+                    open.doc.remote_axis_moves(&moves);
+                }
+                Ok(json!({}))
+            }
+            "model.export" | "model.liveExport" => {
+                let since = base64_param(&params, "since")?.unwrap_or_default();
+                let changes = if method == "model.liveExport" {
+                    LiveRequest::Export.through(|key| export(&mut open.doc, key), str::to_owned)
+                } else {
+                    export(&mut open.doc, &since)
+                }
+                .map_err(RpcError::internal)?;
+                // The blobs a replica at `since` needs for them, so the changes open elsewhere whole.
+                let blobs = if method == "model.liveExport" && changes.is_empty() {
+                    Vec::new()
+                } else {
+                    blobs_since(&mut open.doc, &since).map_err(RpcError::internal)?
+                };
+                let mut answer = json!({ "changes": base64::encode(&changes) });
+                if method == "model.liveExport" {
+                    let batch = kition_kit::session::LiveExport::from_changes::<D>(changes).map_err(|e| RpcError::internal(e.to_string()))?;
+                    if !batch.axis_moves.is_empty() {
+                        answer["axisMoves"] = json!(batch.axis_moves);
+                    }
+                }
+                if !blobs.is_empty() {
+                    answer["blobs"] = Value::String(base64::encode(&blobs));
+                }
+                return Ok(answer);
+            }
+            "model.save" => return self.save_bytes(index, params.get("format").and_then(Value::as_str)),
+            "model.version" => {
+                let replica = replica(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+                return Ok(json!({ "version": base64::encode(&replica.version().encode()) }));
+            }
+            "model.changes" => {
+                let since = base64_param(&params, "since")?
+                    .ok_or_else(|| RpcError::invalid_params("`since` is a base64 version, as `model.version` answers it"))?;
+                let since = kition_kit::kdm::Version::decode(&since).map_err(|error| RpcError::invalid_params(format!("`since`: {error}")))?;
+                let replica = replica(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+                return Ok(changes_answer(replica, &since));
+            }
+            _ => return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("method not found: {method}"))),
+        };
+        answer.map_err(|error| model_error(&error))
     }
 
     fn host(&self) -> Result<Host, RpcError> {
@@ -997,6 +1232,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             conflict: false,
             exchange: Exchange::new(),
         });
+        self.borrow_fonts(self.docs.len() - 1);
         let info = self.info(self.docs.len() - 1)?;
         Ok(json!({ "documentId": info.id, "title": info.title, "format": info.format, "readOnly": info.read_only }))
     }
@@ -1058,6 +1294,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             return Ok(Executed { changed: false, result: Some(result) });
         }
         let changed = open.doc.revision() != before;
+        if changed {
+            self.borrow_fonts(index);
+        }
         let result = self.reply(id, result)?;
         Ok(Executed { changed, result: (!result.is_null()).then_some(result) })
     }
@@ -1259,6 +1498,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             conflict: false,
             exchange: Exchange::new(),
         });
+        self.borrow_fonts(self.docs.len() - 1);
         self.info(self.docs.len() - 1)
     }
 
@@ -1778,168 +2018,14 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     }
 
     fn model(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
-        if method == "model.readBlob" {
-            let id = params["documentId"].as_str().ok_or_else(|| RpcError::invalid_params("documentId required"))?;
-            let index = self.position(id)?;
-            let unavailable = || json!({"available": false, "reason":"missing"});
-            let Some(source) = self.docs.get(index).and_then(|open| open.doc.blob_source()) else { return Ok(unavailable()) };
-            let Some(bytes) = params["hash"].as_str().and_then(|hash| source.get(hash)) else { return Ok(unavailable()) };
-            let offset = params["offset"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= bytes.len());
-            let length = params["length"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= 1024 * 1024);
-            let (Some(offset), Some(length)) = (offset, length) else { return Err(RpcError::invalid_params("invalid blob range")) };
-            return Ok(
-                json!({"available":true,"size":bytes.len(),"data":base64::encode(&bytes[offset..offset.saturating_add(length).min(bytes.len())])}),
-            );
+        // What a batch or imported changes newly use is lent once they are in (E9b), as after a command.
+        let document =
+            matches!(method, "model.batch" | "model.import").then(|| params.get("documentId").and_then(Value::as_str).map(str::to_owned)).flatten();
+        let answer = self.model_answer(method, params)?;
+        if let Some(index) = document.and_then(|id| self.position(&id).ok()) {
+            self.borrow_fonts(index);
         }
-        if method == "model.derived" {
-            return self.model_derived(&params);
-        }
-        if method == "model.carried" {
-            return self.model_carried(&params);
-        }
-        let Some(hooks) = &self.model else {
-            return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("{} has no object model", self.kit.id)));
-        };
-        let (describe, batch, open_replica, import, export) = (hooks.describe, hooks.batch, hooks.open, hooks.import, hooks.export);
-        let replica = hooks.replica;
-        let (add_blobs, blobs_since) = (hooks.add_blobs, hooks.blobs_since);
-        if method == "model.open" {
-            let open_replica = open_replica
-                .ok_or_else(|| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this kit cannot open a document from its replica"))?;
-            return self.open_replica(open_replica, &params);
-        }
-        let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
-        let index = self.position(id)?;
-        let file = self.docs.get(index).map(|open| open.file.clone()).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
-        self.lend_for(file.as_deref());
-        if method == "model.batch" {
-            self.read_id_prefixes(index);
-        }
-        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
-        let answer = match method {
-            "model.describe" => describe(&mut open.doc, &mut open.exchange).map(|mut answer| {
-                if open.doc.blob_source().is_some() {
-                    answer["blobBytes"] = json!(true);
-                }
-                answer
-            }),
-            // Its `command` operations pass the gate `command.execute` applies, for whom the
-            // batch runs (its `origin`): every one before anything runs, then each again with the
-            // parameters it gets, and what the engine dispatches while one runs.
-            "model.batch" if !command_ops(&params).is_empty() => {
-                let gate = CommandGate::new(&self.kit, open.doc.commands(), batch_role(&params)).with_id_prefixes(self.id_prefixes.as_ref());
-                for (at, command, op_params) in command_ops(&params) {
-                    gate.allowed(&command, &op_params).map_err(|refusal| batch_refusal(&refusal, Some(at)))?;
-                }
-                let answer = dispatch::with_gate(Arc::new(gate), || batch(&mut open.doc, &mut open.exchange, &params, open.read_only));
-                return answer.map_err(|error| match dispatch::take_refusal() {
-                    Some(refusal) => batch_refusal(&refusal, error.index),
-                    None => model_error(&error),
-                });
-            }
-            "model.batch" => batch(&mut open.doc, &mut open.exchange, &params, open.read_only),
-            "model.import" => {
-                let changes = base64_param(&params, "changes")?.ok_or_else(|| RpcError::invalid_params("`changes` is base64 KDM changes"))?;
-                // The media the changes reference (`blobs`, as `model.open` takes them) go in first,
-                // as a page's `addBlobs` before `importChanges`. Damaged blobs refuse the call before
-                // anything is imported; the document stays open.
-                let blobs = base64_param(&params, "blobs")?.unwrap_or_default();
-                if !blobs.is_empty() {
-                    add_blobs(&mut open.doc, &blobs).map_err(|message| RpcError::invalid_params(format!("`blobs`: {message}")))?;
-                }
-                return match import(&mut open.doc, &changes) {
-                    Ok(()) => Ok(json!({})),
-                    Err(message) => {
-                        // The engine may hold part of what it refused: the document is closed.
-                        self.docs.remove(index);
-                        let mut error = RpcError::kit_detail(ErrorReason::InvalidParams, format!("the kit refused the changes: {message}"));
-                        if let Some(Value::Object(data)) = error.data.as_mut() {
-                            data.insert("refused".into(), Value::Bool(true));
-                        }
-                        Err(error)
-                    }
-                };
-            }
-            "model.touchedObjects" => {
-                let batches = params["batches"].as_array().ok_or_else(|| RpcError::invalid_params("batches must be an array"))?;
-                let bytes = batches
-                    .iter()
-                    .map(|batch| batch.as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("each batch must be base64")))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let result =
-                    LiveRequest::TouchedObjects(bytes).through(|key| export(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
-                let objects: Vec<Vec<String>> = serde_json::from_slice(&result).map_err(|e| RpcError::internal(e.to_string()))?;
-                Ok(json!({ "objects": objects }))
-            }
-            "model.liveStart" | "model.liveReceive" | "model.liveAccept" => {
-                let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("a live sequence is an unsigned integer"))?;
-                let mut moves = Vec::<kition_kit::axis::AxisMove>::new();
-                let request = if method == "model.liveStart" {
-                    LiveRequest::Start(seq)
-                } else {
-                    let changes = base64_param(&params, "changes")?.ok_or_else(|| RpcError::invalid_params("missing live changes"))?;
-                    if method == "model.liveReceive" {
-                        if let Some(value) = params.get("axisMoves") {
-                            moves = serde_json::from_value(value.clone()).map_err(|e| RpcError::invalid_params(e.to_string()))?;
-                            for movement in &moves {
-                                movement.validate().map_err(RpcError::invalid_params)?;
-                            }
-                        }
-                        if let Some(blobs) = base64_param(&params, "blobs")? {
-                            add_blobs(&mut open.doc, &blobs).map_err(RpcError::invalid_params)?;
-                        }
-                        kition_kit::session::__live_receive(&open.doc, seq, &changes)
-                    } else {
-                        LiveRequest::Accept(seq, changes)
-                    }
-                };
-                request.through(|key| import(&mut open.doc, key), str::to_owned).map_err(RpcError::invalid_params)?;
-                if !moves.is_empty() {
-                    open.doc.remote_axis_moves(&moves);
-                }
-                Ok(json!({}))
-            }
-            "model.export" | "model.liveExport" => {
-                let since = base64_param(&params, "since")?.unwrap_or_default();
-                let changes = if method == "model.liveExport" {
-                    LiveRequest::Export.through(|key| export(&mut open.doc, key), str::to_owned)
-                } else {
-                    export(&mut open.doc, &since)
-                }
-                .map_err(RpcError::internal)?;
-                // The blobs a replica at `since` needs for them, so the changes open elsewhere whole.
-                let blobs = if method == "model.liveExport" && changes.is_empty() {
-                    Vec::new()
-                } else {
-                    blobs_since(&mut open.doc, &since).map_err(RpcError::internal)?
-                };
-                let mut answer = json!({ "changes": base64::encode(&changes) });
-                if method == "model.liveExport" {
-                    let batch = kition_kit::session::LiveExport::from_changes::<D>(changes).map_err(|e| RpcError::internal(e.to_string()))?;
-                    if !batch.axis_moves.is_empty() {
-                        answer["axisMoves"] = json!(batch.axis_moves);
-                    }
-                }
-                if !blobs.is_empty() {
-                    answer["blobs"] = Value::String(base64::encode(&blobs));
-                }
-                return Ok(answer);
-            }
-            "model.save" => return self.save_bytes(index, params.get("format").and_then(Value::as_str)),
-            "model.version" => {
-                let replica = replica(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
-                return Ok(json!({ "version": base64::encode(&replica.version().encode()) }));
-            }
-            "model.changes" => {
-                let since = base64_param(&params, "since")?
-                    .ok_or_else(|| RpcError::invalid_params("`since` is a base64 version, as `model.version` answers it"))?;
-                let since = kition_kit::kdm::Version::decode(&since).map_err(|error| RpcError::invalid_params(format!("`since`: {error}")))?;
-                let replica = replica(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
-                return Ok(changes_answer(replica, &since));
-            }
-            _ => return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("method not found: {method}"))),
-        };
-        answer.map_err(|error| model_error(&error))
+        Ok(answer)
     }
 
     /// A clean document is read again; one with unsaved edits keeps them and is in conflict when
@@ -2071,6 +2157,8 @@ mod tests;
 
 #[cfg(test)]
 mod comment_tests;
+#[cfg(test)]
+mod font_tests;
 #[cfg(test)]
 mod gate_tests;
 #[cfg(test)]

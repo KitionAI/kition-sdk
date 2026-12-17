@@ -315,7 +315,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!isCurrent()) return
       const started = performance.now()
       const name = path.split('/').filter(Boolean).pop() || path
-      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.replicaWrite ? { stored, follow: true } : null, readOnly, canComment)
+      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.replicaWrite ? { stored, follow: true } : null, readOnly, canComment, host.fonts ?? null)
       setOpenMs(Math.round(performance.now() - started))
       if (!isCurrent()) {
         next.dispose()
@@ -703,7 +703,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!replica) throw new Error("the kit's engine keeps no replica to draft on")
       const name = path.split('/').filter(Boolean).pop() || path
       const owned = bytes.slice().buffer as ArrayBuffer
-      return KitEngine.open(manifest, name, owned, host.lend?.(path) ?? null, { stored: replica, follow: true }, false)
+      return KitEngine.open(manifest, name, owned, host.lend?.(path) ?? null, { stored: replica, follow: true }, false, false, host.fonts ?? null)
     }
     return {
       open: () =>

@@ -5,10 +5,11 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { createKitModuleDocument, forkKitModuleReplica, kitModuleCommands, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleReplica } from './kitModule'
-import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitModelChanges, KitToolMethod } from './kitEngine'
+import { createKitModuleDocument, forkKitModuleReplica, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleReplica } from './kitModule'
+import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { checkAxisMoves } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
+import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
@@ -20,6 +21,64 @@ declare const self: DedicatedWorkerGlobalScope
 let doc: KitModuleDocument | null = null
 /** The engine's lazy fonts (`lazyFonts.ts`), once a document opened. */
 let fonts: LazyFonts | null = null
+/** The engine's hooks for lent fonts (E9b), and whether the page lends any (`open`'s `lendsFonts`). */
+let fontHooks: KitFontHooks | null = null
+let lendsFonts = false
+/** The page's answers to `lendFonts` events, by id. */
+const fontAnswers = new Map<number, (answer: Awaited<ReturnType<KitFontAsk>>) => void>()
+let nextFontAsk = 1
+/** Asks the page, which asks the host (`host/listFonts`, `host/matchFonts`); outside a worker there is no page. */
+const askPage: KitFontAsk = (request) => {
+  if (typeof self === 'undefined' || typeof self.postMessage !== 'function' || typeof window !== 'undefined') return Promise.resolve({ faces: [] })
+  const id = nextFontAsk++
+  return new Promise((resolve) => {
+    fontAnswers.set(id, resolve)
+    post({ lendFonts: { id, ...request } })
+  })
+}
+let lentFonts = new LentFonts(askPage)
+
+/** The requests after which a document may use a family it did not use before. */
+const MAY_USE_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set([
+  'open',
+  'create',
+  'execute',
+  'invoke',
+  'tool',
+  'modelBatch',
+  'replicaImport',
+  'replicaMerge',
+  'replicaRestore',
+  'liveReceive',
+  'liveAccept',
+])
+
+/**
+ * Lends the engine the fonts the document uses and was not lent yet (E9b), before the worker takes
+ * its next request; the page hears how many faces were added, to draw again.
+ */
+async function lendDocumentFonts() {
+  const open = doc
+  if (!lendsFonts || !fontHooks || !open || typeof open.fontFamilies !== 'function') return
+  let uses: ReturnType<typeof parseFontUses>
+  try {
+    uses = parseFontUses(open.fontFamilies())
+  } catch {
+    return
+  }
+  const added = await lentFonts.lend(uses, fontHooks)
+  if (added > 0) post({ lentFaces: added })
+}
+
+/** For the tests: the page to ask instead of a worker's (`handle` runs outside a worker there). */
+export function askFontsWith(ask: KitFontAsk) {
+  lentFonts = new LentFonts(ask)
+}
+
+/** Runs what follows a request: the fonts it made the document use, once it opened or changed. Exported for tests. */
+export async function afterRequest(request: KitEngineRequest) {
+  if (MAY_USE_FONTS.has(request.method)) await lendDocumentFonts()
+}
 /**
  * The file name the document was opened or made with. Saves pass it to the engine, which picks
  * the format from its extension (a `.pptx` saves as PowerPoint, not `.kslide`), as the headless
@@ -719,6 +778,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc?.free()
       followReplica = request.replica?.follow ?? false
       doc = openWithStored(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.replica?.stored ?? null)
+      lendsFonts = request.lendsFonts === true
+      fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
       reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
       docName = request.name
@@ -737,6 +798,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc?.free()
       followReplica = false
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
+      lendsFonts = request.lendsFonts === true
+      fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
       reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
       docName = request.name
@@ -1055,7 +1118,14 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
 
 let queue = Promise.resolve()
 
-self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest }>) => {
+self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } | KitFontsAnswer>) => {
+  // The page's answer to a `lendFonts` event: the worker is waiting for it inside the queue.
+  if ('lentFonts' in event.data) {
+    const { id, ...answer } = event.data.lentFonts
+    fontAnswers.get(id)?.({ fontFamilies: answer.fontFamilies, faces: answer.faces ?? [] })
+    fontAnswers.delete(id)
+    return
+  }
   const { id, request } = event.data
   queue = queue.then(async () => {
     try {
@@ -1073,6 +1143,8 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest }>
       const errors = error instanceof KitParamsError ? error.errors : undefined
       self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error), reason, data, errors, ...step } satisfies KitEngineResponse)
     }
+    // The fonts the host lends for what the document now uses, before the next request (E9b).
+    await afterRequest(request)
     // Text this request laid out may have wanted a face the engine has not got yet.
     fonts?.check()
   })

@@ -198,7 +198,7 @@ Parameters:
 | `locale` | string | BCP 47, for example `en-US` or `zh-CN` (host only) |
 | `appearance` | `light` or `dark` | Host only |
 | `reservedShortcuts` | array of shortcut | Host only; see section 8 |
-| `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), and `replica` (section 5.5) |
+| `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), `replica` (section 5.5), and `fonts` when it lends the fonts installed where it runs (section 5.1a) |
 | `features` | array of string | Optional; protocol features the client asks for on this connection: `time.seconds` (below). A kit lists the ones it grants in this connection's `capabilities.features` and ignores the others |
 
 Result:
@@ -370,6 +370,36 @@ host connection carries them; an agent client never serves them.
 - Writes are staged and committed atomically (FA9); the rules of
   `KitFiles 1.2` sections 2 to 7 hold unchanged. There is no `storage.pick`:
   a headless kit has no person to ask.
+
+### 5.1a Lent fonts (host service `fonts`)
+
+A kit reads no font folder of the machine (engine contract E22). A host that
+lists `fonts` in `hostServices` lends the fonts installed where it runs, by an
+id of its own and never by a path, so they are no grant (KitFiles FA8 does not
+apply) and a sandboxed kit reaches them as it reaches nothing else:
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `fonts.list` | `{}` | `{ fontFamilies: [{ fontFamily, localName? }] }`: every family the host can lend, each once; `localName` is the family's name in another language when the font has one ("宋体" for SimSun) |
+| `fonts.match` | `fontFamilies: [{ fontFamily, weight?, italic? }]`, the families as a document names them | `{ faces: [{ font, fontFamily, weight, italic, index, byteLength }] }`: for each family, every face when it asks for no weight and no slant, else the nearest one (the slant first, then the weight); `font` names the font file on this connection, `index` is the face's in a collection |
+| `fonts.read` | `font`, `offset`, `length` (at most 8 MiB) | `{ data }`, base64; a `font` that `fonts.match` did not answer on this connection fails `-32014 file_not_granted` |
+
+- The host matches names as the platform does (any of the family's names,
+  any case). It answers only fonts installed where it runs, never a file of
+  the workspace.
+- `kition-headless` asks once a document opened and after each command,
+  batch or import that changed it, for the families the document uses that no
+  document of the process asked for before, reads every file whole, and gives
+  the engine all of them in one call (engine contract E9b) before it answers
+  the next request; the first time it also asks `fonts.list`. A host that
+  fails is a host that lends nothing: the document is laid out with the kit's
+  own fonts.
+- A host lends its headless kits the same fonts it lends the editor pages it
+  serves (Kit UI protocol section 7o), or none to either (KHP A26). In
+  `kition-kits`, `KitManager::with_fonts` lends a `FontSource`
+  (`kition_kit_host::SystemFonts`: the machine's fonts); by default it lends
+  none. Exports are then laid out with the fonts of the host's machine; a host
+  that needs exports to be the same on every machine lends none.
 
 ### 5.2 What a host does
 

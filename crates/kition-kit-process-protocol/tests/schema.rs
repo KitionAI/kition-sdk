@@ -276,6 +276,45 @@ fn host_service_shapes_match_the_schema() {
     round_trip("filesReleaseParams", &FilesReleaseParams { handles: vec![HANDLE.into()] });
 }
 
+/// Section 5.1a: the fonts a host lends.
+#[test]
+fn font_service_shapes_match_the_schema() {
+    round_trip(
+        "fontsMatchParams",
+        &FontsMatchParams {
+            font_families: vec![
+                FontUse { font_family: "SimSun".into(), weight: None, italic: None },
+                FontUse { font_family: "Calibri".into(), weight: Some(700), italic: Some(true) },
+            ],
+        },
+    );
+    round_trip(
+        "fontsMatchResult",
+        &FontsMatchResult {
+            faces: vec![LentFace {
+                font: "font1".into(),
+                font_family: "SimSun".into(),
+                weight: 400,
+                italic: false,
+                index: 0,
+                byte_length: 18_000_000,
+            }],
+        },
+    );
+    round_trip("fontsMatchResult", &FontsMatchResult::default());
+    round_trip("fontsReadParams", &FontsReadParams { font: "font1".into(), offset: 0, length: FILE_CHUNK as u64 });
+    round_trip("fontsReadResult", &FontsReadResult { data: "R1JJRA==".into() });
+    round_trip(
+        "fontsListResult",
+        &FontsListResult {
+            font_families: vec![
+                FontFamilyEntry { font_family: "SimSun".into(), local_name: Some("宋体".into()) },
+                FontFamilyEntry { font_family: "Inter".into(), local_name: None },
+            ],
+        },
+    );
+}
+
 #[test]
 fn notification_shapes_match_the_schema() {
     round_trip(

@@ -186,7 +186,7 @@ export type InitializeParams = {
   locale: string
   /** The host's own shortcuts, as `Cmd+N`; the kit forwards them (`host/shortcut`). */
   shortcuts: string[]
-  /** Optional host methods this host serves: `agent`, `pick-file`, `replica`, `checkpoints`, `view-state`, `customize`, `lease`, `presence`, `files`, `files-pick`, `files-open`, `print`, `generate`, `action:<id>`, `open-file`, `open-url`, `describe-file`, `links-pick`, `fetch-image`. */
+  /** Optional host methods this host serves: `agent`, `pick-file`, `replica`, `checkpoints`, `view-state`, `customize`, `lease`, `presence`, `files`, `files-pick`, `files-open`, `print`, `generate`, `action:<id>`, `open-file`, `open-url`, `describe-file`, `links-pick`, `fetch-image`, `lend-fonts`. */
   capabilities: string[]
   /**
    * The capability sets this host serves (Kition platform `docs/platform/index.md` section 3), such as
@@ -1347,7 +1347,33 @@ export type KitToHost = {
   'host/service': [KitServiceParams, KitServiceResult]
   /** Downloads a picture the person pasted or dropped by its web address (capability `fetch-image`, section 7l). */
   'host/fetchImage': [{ url: string }, KitFetchImageResult]
+  /** The font families the host can lend, each once (capability `lend-fonts`, section 7o): what the kit's font pickers offer besides its own fonts. */
+  'host/listFonts': [Record<string, never>, { fontFamilies: KitFontFamilyEntry[] }]
+  /** The faces the host lends for the families a document uses (capability `lend-fonts`, section 7o): every face of a family that asks for no weight and no slant, else the nearest one. Font bytes are transferred. */
+  'host/matchFonts': [{ fontFamilies: KitFontUse[] }, { faces: KitLentFace[] }]
 }
+
+/**
+ * Lent fonts (capability `lend-fonts`, section 7o; engine contract E9b): the fonts installed where
+ * the host runs, which a kit never reads itself. The editor asks once a document opened and after
+ * each command for the families the document uses and has not been lent, and gives the engine
+ * what the host answers, all at once, before it runs the next request; a headless kit asks its
+ * host the same over the Kit Process Protocol (`fonts.list`, `fonts.match`), so the page and the
+ * headless kit lay out with the same faces (KHP A26). The names are the Kit Process Protocol's.
+ */
+export type KitFontUse = {
+  fontFamily: string
+  /** 100 to 900 (400 regular, 700 bold); any weight when absent. */
+  weight?: number
+  /** Upright or italic; both when absent. */
+  italic?: boolean
+}
+
+/** One family the host can lend; `localName` is its name in the person's language when the font has one ("宋体" for SimSun). */
+export type KitFontFamilyEntry = { fontFamily: string; localName?: string }
+
+/** One face the host lends: the whole font file (`index` is the face's in a collection, 0 in a single font file). */
+export type KitLentFace = { bytes: ArrayBuffer; fontFamily: string; weight: number; italic: boolean; index: number }
 
 /** Notifications the kit sends. */
 export type KitNotifications = {

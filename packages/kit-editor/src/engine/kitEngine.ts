@@ -1,5 +1,5 @@
 import type { KitCommand, KitModuleManifest, KitModuleReplica, KitSavedReplica } from './kitModule'
-import type { LiveExport } from '@kition/kit-ui-protocol'
+import type { KitFontFamilyEntry, KitFontUse, KitLentFace, LiveExport } from '@kition/kit-ui-protocol'
 import type { LentFiles } from './lentFiles'
 import type { RasterPins } from './rasterViewport'
 import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type ModelBatchResult, type RestoreOrigin } from '@kition/kit-ui-protocol'
@@ -87,8 +87,8 @@ export type KitEngineSchema = { reads: number; newestAuthor: number | null }
 export type KitEngineReplica = { stored: KitModuleReplica | null; follow: boolean }
 
 export type KitEngineRequest =
-  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; replica?: KitEngineReplica | null; readOnly?: boolean; canComment?: boolean }
-  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean }
+  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; replica?: KitEngineReplica | null; readOnly?: boolean; canComment?: boolean; lendsFonts?: boolean }
+  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean }
   | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null } }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
@@ -145,9 +145,23 @@ export type KitEngineResponse =
 
 /**
  * What the worker tells the page unasked: `fonts`, how many of the manifest's `lazyFonts` the
- * engine has not been given yet, when the document opens and after each one is in.
+ * engine has not been given yet, when the document opens and after each one is in; `lendFonts`,
+ * the fonts it asks the host for (the page answers with a `KitFontsAnswer`), and `lentFaces`, how
+ * many lent faces the engine just added (engine contract E9b).
  */
-export type KitEngineEvent = { fonts: number }
+export type KitEngineEvent =
+  | { fonts: number }
+  | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
+  | { lentFaces: number }
+
+/** The page's answer to a `lendFonts` event: what the host lent (nothing when it lends no fonts or failed). */
+export type KitFontsAnswer = { lentFonts: { id: number; fontFamilies?: KitFontFamilyEntry[]; faces?: KitLentFace[] } }
+
+/** Where the page gets the fonts the host lends (the Kit UI protocol's `lend-fonts`, section 7o). */
+export type KitFonts = {
+  list: () => Promise<KitFontFamilyEntry[]>
+  match: (fontFamilies: KitFontUse[]) => Promise<KitLentFace[]>
+}
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void }
 
@@ -177,6 +191,8 @@ export class KitEngine {
   /** How many of the manifest's `lazyFonts` the engine has not been given yet. */
   fontsPending = 0
 
+  private fonts: KitFonts | null = null
+
   private constructor(private readonly worker: Worker, public info: KitEngineInfo) {}
 
   /**
@@ -187,14 +203,15 @@ export class KitEngine {
    * with `canComment` (a commenter), it still runs the manifest's `commentCommands`, as long as
    * they change only comment objects.
    */
-  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, replica: KitEngineReplica | null = null, readOnly = false, canComment = false) {
+  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, replica: KitEngineReplica | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null) {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
+    engine.fonts = fonts
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
       const stored = replica?.stored
-      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, replica, readOnly, canComment }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
+      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, replica, readOnly, canComment, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()
@@ -206,13 +223,14 @@ export class KitEngine {
    * Starts a worker with a new, empty document made by the kit's SDK; nothing is written yet.
    * `lent` lets it read other files, for example the clip a video project is made from.
    */
-  static async create(manifest: KitModuleManifest, name: string, width: number, height: number, lent: LentFiles | null = null, readOnly = false) {
+  static async create(manifest: KitModuleManifest, name: string, width: number, height: number, lent: LentFiles | null = null, readOnly = false, fonts: KitFonts | null = null) {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
+    engine.fonts = fonts
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
-      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly })) as KitEngineInfo
+      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null })) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()
@@ -233,6 +251,16 @@ export class KitEngine {
   }
 
   private settle(response: KitEngineResponse | KitEngineEvent) {
+    if ('lendFonts' in response) return void this.lendFonts(response.lendFonts)
+    if ('lentFaces' in response) {
+      // The engine lays out with the new faces: what it measures and draws may have changed.
+      void this.refreshInfo()
+        .catch(() => undefined)
+        .then(() => {
+          for (const listener of this.fontListeners) listener()
+        })
+      return
+    }
     if (!('id' in response)) {
       const added = response.fonts < this.fontsPending
       this.fontsPending = response.fonts
@@ -246,6 +274,18 @@ export class KitEngine {
     const failure = engineFailure(response)
     // A premise plan's step that failed on its own stays that step's error.
     waiting.reject(response.step === undefined ? failure : new KitPlanStepError(response.step, response.command, failure))
+  }
+
+  /** Answers the worker's `lendFonts`: what the host lends; nothing when it lends no fonts or fails (the kit's own fonts stay). */
+  private async lendFonts(request: { id: number; list: boolean; fontFamilies: KitFontUse[] }) {
+    const answer: KitFontsAnswer['lentFonts'] = { id: request.id, faces: [] }
+    const transfer: Transferable[] = []
+    if (this.fonts) {
+      if (request.list) answer.fontFamilies = await this.fonts.list().catch(() => [])
+      if (request.fontFamilies.length) answer.faces = await this.fonts.match(request.fontFamilies).catch(() => [])
+      for (const face of answer.faces ?? []) if (!transfer.includes(face.bytes)) transfer.push(face.bytes)
+    }
+    this.worker.postMessage({ lentFonts: answer } satisfies KitFontsAnswer, transfer)
   }
 
   private fail(error: Error) {

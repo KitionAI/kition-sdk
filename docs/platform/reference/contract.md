@@ -118,6 +118,15 @@ engine manifest's `fonts` before a document opens and its `lazyFonts` once
 `wantsFonts()` answers `true` (right after the document opens when the engine
 has no `wantsFonts`); `KitEngine.onFonts` tells the page after each one.
 
+Lent fonts ([engine contract](../kits/engine.md) E9b, optional) are
+`fontFamilies()` on the document, the families it uses as JSON
+`[{ fontFamily, weight?, italic? }]`, and two statics on the class:
+`addFonts(bytes, lengths, indices)`, the font files the host lent one after
+another with each file's length and the face of a collection to add (`-1`:
+every face), all in one call; and `setFontFamilies(json)`, the families the
+host can lend (`[{ fontFamily, localName? }]`). `export_kit_document!` adds all
+three from `KitDocument::font_families`, `add_fonts` and `set_font_families`.
+
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and
 Redo call them. Under engine contract 2 they take an optional `scope` (`"person"`
 or `"agent"`) and otherwise work in the scope of the origin they run as
