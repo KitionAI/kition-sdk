@@ -328,7 +328,9 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
   longer than 200, an `occurrence` that is not a whole number from 1, and
   `prefix`, `suffix` or `occurrence` without `quote` or beside `range` are
   `invalid-params`. A kit without text refuses the form with the forms it
-  takes.
+  takes; an anchor that names its place by `ids` and has none of `prefix`,
+  `suffix` and `occurrence` is that kit's own anchor, whose `quote` is the
+  stored words of its place (CM-C3, a table's cell), and the kit checks it.
 - The parameter descriptions of `prefix`, `suffix` and `occurrence` begin
   with "Experimental:".
 

@@ -68,7 +68,9 @@ pub trait Anchors {
     /// that `comment.add` and `comment.move` take an anchor named by the text it quotes. [`write`]
     /// resolves such an anchor to `{ ids, field, range, quote, page? }` and gives that to
     /// [`Anchors::check`]. `None`, the default: the kit has no text to quote, and that form is
-    /// refused with the forms the kit takes ([`Anchors::notation`]). A kit that gives its text
+    /// refused with the forms the kit takes ([`Anchors::notation`]); an anchor that names its place
+    /// by `ids` and has no `prefix`, `suffix` or `occurrence` is the kit's own (its `quote` the
+    /// stored words of the place) and goes to [`Anchors::check`]. A kit that gives its text
     /// adds the form's members to its schema ([`quote::with_quote`]) and notation
     /// ([`quote::NOTATION`]).
     fn segments(&self, tx: &Tx<'_>) -> Result<Option<Vec<quote::Segment>>> {
@@ -87,6 +89,12 @@ fn anchor_of(tx: &Tx<'_>, params: &Value, anchors: &dyn Anchors) -> Result<Comme
         return anchors.check(tx, value);
     }
     let Some(segments) = anchors.segments(tx)? else {
+        // A kit without text: an anchor that names its place by `ids` and has none of the members
+        // only this form reads is the kit's own, whose `quote` is the stored words of its place
+        // (CM-C3; a table's cell quoted without a range); the kit's check reads it.
+        if names_its_place(value) {
+            return anchors.check(tx, value);
+        }
         return Err(invalid(format!(
             "`anchor` names its place by quoted text (`quote` without `range`), which this kit's anchor does not take; it takes {}",
             anchors.notation()
@@ -95,6 +103,13 @@ fn anchor_of(tx: &Tx<'_>, params: &Value, anchors: &dyn Anchors) -> Result<Comme
     let Some(query) = quote::parse(value)? else { return anchors.check(tx, value) };
     let found = quote::resolve(&segments, &query)?;
     anchors.check(tx, &found.value())
+}
+
+/// Whether `anchor` names its place by `ids` (at least one) and has none of
+/// [`quote::INPUT_ONLY`]: the anchor of a kit without text, not the quoted-text form.
+fn names_its_place(anchor: &Value) -> bool {
+    anchor.get("ids").and_then(Value::as_array).is_some_and(|ids| !ids.is_empty())
+        && quote::INPUT_ONLY.iter().all(|key| anchor.get(*key).is_none_or(Value::is_null))
 }
 
 /// Who runs a comment command, and now.
@@ -990,6 +1005,41 @@ mod tests {
             assert!(refused.contains("invalid-params: `anchor` names its place by quoted text"), "{refused}");
             assert!(refused.contains(&Page.notation()), "{refused}");
         }
+    }
+
+    /// A kit without text whose anchor holds the words of its place (`quote` beside `ids`, no
+    /// `range`, as a table's cell): the kit's own anchor, checked and stored by the kit; the
+    /// members only the quoted-text form reads are still refused.
+    #[test]
+    fn a_kit_without_text_checks_its_own_quote_beside_ids() {
+        struct Cells(std::cell::RefCell<Vec<Value>>);
+        impl Anchors for Cells {
+            fn schema(&self) -> Value {
+                json!({ "type": "object", "x-khp-type": "kdm.CommentAnchor" })
+            }
+            fn notation(&self) -> String {
+                "{ ids: string[], field?: string, quote?: string }".to_owned()
+            }
+            fn check(&self, _tx: &Tx<'_>, value: &Value) -> Result<CommentAnchor> {
+                self.0.borrow_mut().push(value.clone());
+                let ids = value["ids"].as_array().map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+                let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+                Ok(CommentAnchor { ids, field: text("field"), quote: text("quote"), ..CommentAnchor::default() })
+            }
+        }
+        let mut doc = document();
+        let kit = Cells(std::cell::RefCell::default());
+        let anchor = json!({ "ids": ["record:1"], "field": "field:1", "quote": "Ven" });
+        run_with(&mut doc, &kit, "comment.add", json!({ "anchor": anchor, "body": "Which venue?" })).unwrap();
+        assert_eq!(kit.0.borrow().last(), Some(&anchor));
+        assert_eq!(list(&doc, &json!({})).unwrap()["threads"][0]["anchor"]["quote"], "Ven");
+        for refused in
+            [json!({ "quote": "Ven" }), json!({ "ids": [], "quote": "Ven" }), json!({ "ids": ["record:1"], "quote": "Ven", "occurrence": 1 })]
+        {
+            let error = run_with(&mut doc, &kit, "comment.add", json!({ "anchor": refused, "body": "?" })).unwrap_err().to_string();
+            assert!(error.contains("names its place by quoted text"), "{refused}: {error}");
+        }
+        assert_eq!(kit.0.borrow().len(), 1, "nothing else reached the kit's check");
     }
 
     #[test]
