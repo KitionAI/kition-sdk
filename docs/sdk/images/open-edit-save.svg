@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1287" width="960" height="1287" role="img" aria-labelledby="seq-title seq-desc">
+  <title id="seq-title">Opening, editing and saving a document in an embedded editor</title>
+  <desc id="seq-desc">The page mounts the editor; the embed asks your identity provider who the person is and what they may do, reads the file through your storage provider, starts the kit in an iframe and gives it the bytes. While the person edits and comments, the kit reports changes, asks your services for people to mention and to notify, and keeps its replica through your storage. On save, the kit's write reaches your storage with the version it read; your storage refuses a stale version with EmbedConflictError. While the document is open, the kit checks the file's version through your storage.</desc>
+  <style>
+    svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f5f4; stroke: #dfdcd9; stroke-width: 1.25; }
+    .box-accent { fill: #ecebfb; stroke: #5645d4; stroke-width: 1.5; }
+    .title { fill: #1f1f1f; font-size: 14px; font-weight: 600; }
+    .sub { fill: #6b6b6b; font-size: 12px; }
+    .heading { fill: #1f1f1f; font-size: 17px; font-weight: 600; }
+    .life { stroke: #c9c6c2; stroke-width: 1.25; stroke-dasharray: 3 4; }
+    .band { fill: #f1efed; }
+    .phase { fill: #4a4a4a; font-size: 12.5px; font-weight: 600; }
+    .msg { stroke: #5a5a5a; stroke-width: 1.4; fill: none; }
+    .dashed { stroke-dasharray: 5 4; }
+    .lbl { fill: #2b2b2b; font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+    .head { fill: #5a5a5a; }
+    .note { fill: #6b6b6b; font-size: 12px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #17181c; }
+      .box { fill: #23252b; stroke: #3a3d45; }
+      .box-accent { fill: #2a2550; stroke: #8b7ff0; }
+      .title, .heading { fill: #f2f2f2; }
+      .sub, .note { fill: #9a9a9a; }
+      .life { stroke: #4a4d55; }
+      .band { fill: #22242a; }
+      .phase { fill: #c4c4c4; }
+      .msg { stroke: #a8a8a8; }
+      .lbl { fill: #dcdcdc; }
+      .head { fill: #a8a8a8; }
+    }
+  </style>
+  <defs>
+    <marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="960" height="1287"/>
+  <text class="heading" x="12" y="28">Opening, editing and saving a document</text>
+  <rect class="box" x="20" y="44" width="110" height="50" rx="8"/>
+  <text class="title" x="75" y="74" text-anchor="middle">Person</text>
+  <line class="life" x1="75" y1="94" x2="75" y2="1253"/>
+  <rect class="box" x="175" y="44" width="130" height="50" rx="8"/>
+  <text class="title" x="240" y="65" text-anchor="middle">Kit editor</text>
+  <text class="sub" x="240" y="84" text-anchor="middle">iframe</text>
+  <line class="life" x1="240" y1="94" x2="240" y2="1253"/>
+  <rect class="box-accent" x="355" y="44" width="170" height="50" rx="8"/>
+  <text class="title" x="440" y="65" text-anchor="middle">@kition/sdk/embed</text>
+  <text class="sub" x="440" y="84" text-anchor="middle">in your page</text>
+  <line class="life" x1="440" y1="94" x2="440" y2="1253"/>
+  <rect class="box" x="635" y="44" width="130" height="50" rx="8"/>
+  <text class="title" x="700" y="65" text-anchor="middle">Your page</text>
+  <text class="sub" x="700" y="84" text-anchor="middle">your providers</text>
+  <line class="life" x1="700" y1="94" x2="700" y2="1253"/>
+  <rect class="box" x="820" y="44" width="130" height="50" rx="8"/>
+  <text class="title" x="885" y="65" text-anchor="middle">Your server</text>
+  <text class="sub" x="885" y="84" text-anchor="middle">your API</text>
+  <line class="life" x1="885" y1="94" x2="885" y2="1253"/>
+  <rect class="band" x="12" y="112" width="936" height="22" rx="4"/>
+  <text class="phase" x="22" y="127">Open</text>
+  <line class="msg" x1="697" y1="154" x2="443" y2="154" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="148" text-anchor="middle">KitionEmbed.mount(element, options)</text>
+  <line class="msg" x1="443" y1="181" x2="697" y2="181" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="175" text-anchor="middle">identity.permissions, identity.user</text>
+  <line class="msg" x1="703" y1="208" x2="882" y2="208" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="792.5" y="202" text-anchor="middle">who is this, what may they do?</text>
+  <line class="msg" x1="437" y1="235" x2="243" y2="235" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="340" y="229" text-anchor="middle">iframe from kit.url</text>
+  <line class="msg" x1="443" y1="262" x2="697" y2="262" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="256" text-anchor="middle">storage.read(fileId)</text>
+  <line class="msg" x1="703" y1="289" x2="882" y2="289" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="792.5" y="283" text-anchor="middle">the bytes and their version</text>
+  <line class="msg" x1="437" y1="316" x2="243" y2="316" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="310" text-anchor="middle">ui/initialize (bytes, mode)</text>
+  <line class="msg" x1="243" y1="343" x2="437" y2="343" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="337" text-anchor="middle">host/replicaRead</text>
+  <line class="msg" x1="443" y1="370" x2="697" y2="370" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="364" text-anchor="middle">storage.replica.read(fileId)</text>
+  <line class="msg dashed" x1="243" y1="397" x2="437" y2="397" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="340" y="391" text-anchor="middle">document shown</text>
+  <line class="msg dashed" x1="443" y1="424" x2="697" y2="424" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="418" text-anchor="middle">ready() resolves</text>
+  <rect class="band" x="12" y="457" width="936" height="22" rx="4"/>
+  <text class="phase" x="22" y="472">Edit and comment</text>
+  <line class="msg" x1="78" y1="499" x2="237" y2="499" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="157.5" y="493" text-anchor="middle">edits, comments, @</text>
+  <line class="msg" x1="243" y1="526" x2="437" y2="526" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="520" text-anchor="middle">document/changed</text>
+  <line class="msg dashed" x1="443" y1="553" x2="697" y2="553" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="547" text-anchor="middle">'changed' event</text>
+  <line class="msg" x1="243" y1="580" x2="437" y2="580" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="574" text-anchor="middle">host/service people.mention</text>
+  <line class="msg" x1="443" y1="607" x2="697" y2="607" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="601" text-anchor="middle">services['people.mention']</text>
+  <line class="msg" x1="703" y1="634" x2="882" y2="634" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="792.5" y="628" text-anchor="middle">people this person may see</text>
+  <line class="msg" x1="243" y1="661" x2="437" y2="661" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="655" text-anchor="middle">host/replicaWrite</text>
+  <line class="msg" x1="443" y1="688" x2="697" y2="688" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="682" text-anchor="middle">storage.replica.write(fileId, …)</text>
+  <line class="msg" x1="243" y1="715" x2="437" y2="715" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="709" text-anchor="middle">replica/changed</text>
+  <line class="msg" x1="443" y1="742" x2="697" y2="742" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="736" text-anchor="middle">identity.users(ids)</text>
+  <line class="msg dashed" x1="443" y1="769" x2="697" y2="769" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="763" text-anchor="middle">'comments', 'commentChanged'</text>
+  <line class="msg" x1="243" y1="796" x2="437" y2="796" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="790" text-anchor="middle">host/service people.notify</text>
+  <line class="msg" x1="443" y1="823" x2="697" y2="823" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="817" text-anchor="middle">services['people.notify']</text>
+  <line class="msg" x1="703" y1="850" x2="882" y2="850" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="792.5" y="844" text-anchor="middle">notify the people mentioned</text>
+  <rect class="band" x="12" y="883" width="936" height="22" rx="4"/>
+  <text class="phase" x="22" y="898">Save</text>
+  <line class="msg" x1="78" y1="925" x2="237" y2="925" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="157.5" y="919" text-anchor="middle">Save</text>
+  <line class="msg" x1="697" y1="952" x2="443" y2="952" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="946" text-anchor="middle">or: editor.save()</text>
+  <line class="msg" x1="243" y1="979" x2="437" y2="979" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="973" text-anchor="middle">host/write (save)</text>
+  <line class="msg" x1="443" y1="1006" x2="697" y2="1006" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="1000" text-anchor="middle">storage.write(…, expectedVersion)</text>
+  <line class="msg" x1="703" y1="1033" x2="882" y2="1033" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="792.5" y="1027" text-anchor="middle">write if the version still matches</text>
+  <line class="msg dashed" x1="697" y1="1060" x2="443" y2="1060" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="1054" text-anchor="middle">{ version } or EmbedConflictError</text>
+  <line class="msg dashed" x1="443" y1="1087" x2="697" y2="1087" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="1081" text-anchor="middle">'saved' or 'conflict' event</text>
+  <rect class="band" x="12" y="1120" width="936" height="22" rx="4"/>
+  <text class="phase" x="22" y="1135">While open</text>
+  <line class="msg" x1="243" y1="1162" x2="437" y2="1162" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="340" y="1156" text-anchor="middle">host/stamp</text>
+  <line class="msg" x1="443" y1="1189" x2="697" y2="1189" marker-end="url(#seq-arrow)"/>
+  <text class="lbl mono" x="570" y="1183" text-anchor="middle">storage.stamp(fileId)</text>
+  <line class="msg dashed" x1="437" y1="1216" x2="243" y2="1216" marker-end="url(#seq-arrow)"/>
+  <text class="lbl" x="340" y="1210" text-anchor="middle">changed: the kit offers to reload</text>
+  <text class="note" x="12" y="1275">Solid: a call. Dashed: an answer or an event. Your providers and services run in your page and call your own API.</text>
+</svg>
