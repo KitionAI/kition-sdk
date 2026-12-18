@@ -632,6 +632,36 @@ const lineLike = (e) => /^(?:office\.)?Line$|Stroke|Pen$|Outline|Border/.test(e.
 const isFontSize = (e) => /font.?size|^textSize$/i.test(e.owner ?? '') || (/^(size|sz|sizePt|sizePx)$/.test(e.owner ?? '') && textContext(e))
 
 /**
+ * Whether an entry is where a concept with `owners` (the concepts file) has its name: a member of one of
+ * the owner types (`types` in every kit and the shared types, `kitTypes` in one kit) directly, or a
+ * parameter or readout of a command in one of `commandNamespaces`. A concept without owners has its
+ * name everywhere.
+ */
+export function conceptOwns(concept, e) {
+  if (!concept) return false
+  const owners = concept.owners
+  if (!owners) return true
+  if (e.side === 'param' || e.side === 'output') {
+    return (owners.commandNamespaces ?? []).some((ns) => (e.command ?? '').startsWith(`${ns}.`))
+  }
+  const type = (e.typeName ?? '').replace(/^(?:kdm|office)\./, '')
+  if (!e.typeName || parentOf(e.path ?? '') !== e.typeName) return false
+  return (owners.types ?? []).includes(type) || (owners.kitTypes?.[e.kit] ?? []).includes(type)
+}
+
+/** Whether an entry is a member of an object keyed by placeholder roles only (`placeholderRoles` of `text`). */
+const placeholderRole = (e, concepts) => {
+  const roles = concepts.byName.text?.placeholderRoles ?? []
+  return e.siblings.length >= 2 && e.siblings.every((s) => roles.includes(s))
+}
+
+/** The concept an entry's own name is, where that name is the concept's (its owners), or null. */
+const namedConcept = (e, concepts) => {
+  const c = concepts.byName[e.name]
+  return c && conceptOwns(c, e) ? c : null
+}
+
+/**
  * A banned-alias verdict for one named entry: `{concept, target, severity, note}` or null.
  * The contexts here are where an alias is a valid word (the notes of the concept table).
  */
@@ -665,8 +695,10 @@ export function aliasVerdict(e, concepts) {
       if (colorContext(e)) return null
       return v('opacity', 'review', 'alpha outside a colour')
     case 'body':
+      // 7.1-92: a comment's or a note's body is the concept body; a placeholder role is no field's text.
+      if (conceptOwns(concepts.byName.body, e) || placeholderRole(e, concepts)) return null
       if (/^(?:office\.)?TextBody$/.test(e.ref ?? '') || /shape|element|node|layer|item|object|frame|drawing/i.test(e.typeName ?? '')) return v('text', 'violation')
-      return v('text', 'review', 'body of a comment or note, not a shape')
+      return v('text', 'review', 'body outside a comment or a note (7.1-92): the text of something (text), or another thing')
     case 'type':
       if (e.values || e.kind === 'enum') return v('kind', 'violation', 'type used as the kind tag')
       if (/mime|media type|content type/i.test(e.description ?? '')) return null
@@ -869,6 +901,18 @@ const QUANTITY_NAMES = new Set(['x', 'y', 'width', 'height', 'rotation', 'opacit
 /** Names whose kind must agree across kits (C1/S1): the concept table's quantities, one meaning each. */
 const SAME_KIND_NAMES = new Set(['width', 'height', 'rotation', 'opacity', 'fontSize', 'duration', 'delay', 'lineSpacing'])
 
+/**
+ * Whether a kit's definition whose name says colour describes a colour space rather than holding a
+ * colour (S2): an object of named choices and flags only (film's ColorInfo: matrix, transfer,
+ * primaries, range). A colour holds components (numbers, a tuple, a string such as #RRGGBB) or is a
+ * union of colour models; a definition that is neither, or is unknown, counts as a colour.
+ */
+export function describesColourSpace(node) {
+  if (!node || node.variants || node.oneOf || node.format || node.kind || node.tuple || !node.members) return false
+  const members = Object.values(node.members)
+  return members.length > 0 && members.every((m) => Array.isArray(m?.values) || m?.kind === 'boolean')
+}
+
 /** All findings for the loaded kits. */
 export function analyze(model, concepts) {
   const findings = []
@@ -958,6 +1002,8 @@ export function analyze(model, concepts) {
 
   for (const [, uses] of ownColor) {
     const e = uses[0]
+    const definition = model.parts.find((p) => p.kit === e.kit && p.side === 'storage' && p.schema?.definitions?.[e.ref])?.schema.definitions[e.ref]
+    if (describesColourSpace(definition)) continue
     add({ ...e, path: e.ref, name: e.ref, rule: 'S2', check: 'color', current: e.ref, target: COLOR, severity: 'review', note: `the kit's own colour type, used by ${uses.length} value(s): ${uses.slice(0, 4).map((u) => u.path).join(', ')}${uses.length > 4 ? ', ...' : ''}` })
   }
 
@@ -1065,7 +1111,7 @@ export function analyze(model, concepts) {
     for (const part of model.parts.filter((p) => p.kit === kit && (p.side === 'param' || p.side === 'output'))) {
       for (const e of part.entries) {
         if (!e.name) continue
-        let concept = concepts.byName[e.name]?.name ?? null
+        let concept = namedConcept(e, concepts)?.name ?? null
         if (!concept) { const a = aliasVerdict(e, concepts); if (a) concept = a.target }
         if (!concept || ['id', 'name', 'anchor', 'kind'].includes(concept) && e.name === concept) continue
         const m = seen[part.side]
@@ -1332,7 +1378,9 @@ export function buildReport(model, concepts, findings = analyze(model, concepts)
 /** What the lock and the kits say about a word: its concept, and where each kit uses it. */
 export function find(model, concepts, word) {
   const lower = word.toLowerCase()
-  const concept = concepts.concepts.find((c) => c.name.toLowerCase() === lower || c.concept.toLowerCase() === lower || (c.banned ?? []).includes(word) || (c.review ?? []).includes(word))
+  // The concept named so first: a name can also be banned as another concept's alias in some places (body).
+  const concept = concepts.concepts.find((c) => c.name.toLowerCase() === lower || c.concept.toLowerCase() === lower) ??
+    concepts.concepts.find((c) => (c.banned ?? []).includes(word) || (c.review ?? []).includes(word))
   const uses = {}
   for (const part of model.parts) {
     for (const e of part.entries) {
@@ -1344,7 +1392,7 @@ export function find(model, concepts, word) {
       if (u.examples.length < 3) u.examples.push(e.path)
     }
   }
-  return { word, concept: concept ? { name: concept.name, concept: concept.concept, banned: concept.banned, use: concept.name === word ? 'this is the name to use' : `use ${concept.name}` } : null, uses }
+  return { word, concept: concept ? { name: concept.name, concept: concept.concept, banned: concept.banned, ...(concept.owners ? { where: concept.context } : {}), use: concept.name === word ? 'this is the name to use' : `use ${concept.name}` } : null, uses }
 }
 
 function renderText(report) {

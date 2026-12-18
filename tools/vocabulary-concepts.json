@@ -247,7 +247,34 @@
       "banned": [
         "body"
       ],
-      "context": "body is banned only as the text of a shape; a comment's body (kdm Comment.body) and the placeholder role body stay"
+      "context": "body is banned only as the text of a shape; a comment's or a note's body (the concept below, 7.1-92) and the placeholder role body stay",
+      "placeholderRoles": [
+        "title",
+        "body",
+        "other"
+      ],
+      "placeholderRolesContext": "the roles of slide's placeholders (OOXML titleStyle, bodyStyle, otherStyle): an object whose members are only these roles, such as a master's list styles, is keyed by the role, and its member body is the role, not text"
+    },
+    {
+      "concept": "body of a comment or note",
+      "name": "body",
+      "value": "string",
+      "banned": [],
+      "owners": {
+        "types": [
+          "Comment"
+        ],
+        "kitTypes": {
+          "note": [
+            "Note",
+            "Section"
+          ]
+        },
+        "commandNamespaces": [
+          "comment"
+        ]
+      },
+      "context": "Owner, 2026-12-17 (vocabulary.md 7.1-92): the body of a comment and of a note is called body, not text. It is this concept as a member of a comment (the shared kdm.Comment and each kit's stored Comment), as a parameter or readout of a comment.* command (comment.add, comment.edit, comment.reply, ...), and as a member of note's Note and Section (owners). Anywhere else body is the banned alias of text."
     },
     {
       "concept": "effects",

@@ -509,6 +509,70 @@ describe('what the vocabulary allows', () => {
     expect(copies('film', 'Rate')).toMatchObject([{ current: 'Rate', target: 'kdm.FrameRate', severity: 'violation' }])
     expect(copies('motion', 'AspectRatio')).toMatchObject([{ current: 'AspectRatio', target: 'kdm.FrameRate', severity: 'violation' }])
   })
+
+  // 7.1-92 (owner, 2026-12-17): the body of a comment and of a note is called body. It is the
+  // vocabulary's name in a comment (the shared kdm.Comment and each kit's stored Comment), in the
+  // parameters and readouts of the comment.* commands, and in note's Note and Section; text stays
+  // the name of the text of a shape, a cell or a paragraph.
+  it('takes body as the name of a comment\'s or a note\'s body, and still reports body elsewhere', () => {
+    const verdict = (fields) => aliasVerdict(entry({ name: 'body', kind: 'string', ...fields }), concepts)
+    expect(concepts.byName.body).toMatchObject({ name: 'body', banned: [] })
+    for (const kit of ['board', 'pdf', 'vector']) expect(verdict({ kit, path: 'Comment.body', typeName: 'Comment' })).toBeNull()
+    expect(verdict({ kit: 'board', where: 'member', path: 'Comment.body', typeName: 'Comment' })).toBeNull()
+    expect(verdict({ kit: 'sdk', side: 'shared', where: 'member', path: 'kdm.Comment.body', typeName: 'kdm.Comment' })).toBeNull()
+    expect(verdict({ kit: 'note', path: 'Note.body', typeName: 'Note' })).toBeNull()
+    expect(verdict({ kit: 'note', path: 'Section.body', typeName: 'Section' })).toBeNull()
+    for (const command of ['comment.add', 'comment.edit', 'comment.reply', 'comment.addNote']) {
+      expect(verdict({ kit: 'sheet', side: 'param', where: 'param', command, typeName: command, path: `${command} body` })).toBeNull()
+    }
+    expect(verdict({ kit: 'table', side: 'output', where: 'property', command: 'comment.list', typeName: 'comment.list', path: 'comment.list ->.threads[].comments[].body' })).toBeNull()
+    // Not a comment's or a note's body: a member of another type, a type nested in a comment, a
+    // Section of another kit, another command's parameter, the text of a shape.
+    expect(verdict({ kit: 'doc', path: 'Document.body', typeName: 'Document' })).toMatchObject({ target: 'text', severity: 'review' })
+    expect(verdict({ kit: 'doc', path: 'Section.body', typeName: 'Section' })).toMatchObject({ target: 'text', severity: 'review' })
+    expect(verdict({ kit: 'board', where: 'member', path: 'Comment.anchor.body', typeName: 'Comment' })).toMatchObject({ target: 'text' })
+    expect(verdict({ kit: 'slide', side: 'param', where: 'param', command: 'slide.new', typeName: 'slide.new', path: 'slide.new body' })).toMatchObject({ target: 'text', severity: 'review' })
+    expect(verdict({ kit: 'slide', side: 'param', where: 'param', command: 'theme.comment', typeName: 'theme.comment', path: 'theme.comment body' })).toMatchObject({ target: 'text' })
+    expect(verdict({ path: 'Shape.body', typeName: 'Shape', kind: 'ref', ref: 'office.TextBody' })).toMatchObject({ target: 'text', severity: 'violation' })
+    expect(verdict({ kit: 'note', path: 'Shape.body', typeName: 'Shape' })).toMatchObject({ target: 'text', severity: 'violation' })
+  })
+
+  // The concept table keeps the placeholder role body (slide's title, body and other placeholders):
+  // an object keyed by those roles, such as a master's list styles, names a member body for the role.
+  it('takes body as a placeholder role among the roles, and still reports body beside other members', () => {
+    const verdict = (fields) => aliasVerdict(entry({ name: 'body', kind: 'ref', ref: 'office.TextBody.ListStyle', ...fields }), concepts)
+    expect(verdict({ where: 'field', path: 'Master.listStyles.body', typeName: 'Master', siblings: ['title', 'body', 'other'] })).toBeNull()
+    expect(verdict({ where: 'member', path: 'WholeMaster.listStyles.body', typeName: 'WholeMaster', siblings: ['title', 'body'] })).toBeNull()
+    expect(verdict({ side: 'param', where: 'param', command: 'slide.new', path: 'slide.new body', kind: 'string', ref: null, siblings: ['at', 'body', 'layout', 'page', 'title'] })).toMatchObject({ target: 'text' })
+    expect(verdict({ path: 'Placeholder.body', typeName: 'Placeholder', siblings: ['body'] })).toMatchObject({ target: 'text' })
+  })
+
+  // S2 points a kit's own colour type at kdm.Color when it holds a colour: components (numbers, a
+  // tuple, a string such as #RRGGBB) or a tagged union of colour models. A definition of named choices
+  // and flags only (film's ColorInfo: matrix, transfer, primaries, range) describes a colour space.
+  it('takes a description of a colour space as no colour, and still reports a kit\'s own colour value', () => {
+    const ratio = { kind: 'number', unit: 'ratio' }
+    const schema = {
+      types: {
+        VideoStream: { fields: { color: { type: 'ColorInfo' } } },
+        SequenceSettings: { fields: { color: { type: 'ColorPipeline' } } },
+        Swatch: { fields: { color: { type: 'InkColor' } } },
+        Tag: { fields: { color: { type: 'ScreenColor' } } },
+        Label: { fields: { color: { type: 'LabelColor' } } },
+      },
+      definitions: {
+        ColorInfo: { members: { matrix: { values: ['bt601', 'bt709'] }, transfer: { values: ['bt709', 'pq'] }, primaries: { values: ['bt709', 'bt2020'] }, range: { values: ['limited', 'full'] } } },
+        ColorPipeline: { members: { working: { values: ['rec709', 'rec2100Pq'] }, wideGamut: { kind: 'boolean' }, autoToneMap: { kind: 'boolean' } } },
+        InkColor: { tag: 'kind', variants: { rgb: { members: { r: ratio, g: ratio, b: ratio } }, gray: { members: { k: ratio } } } },
+        ScreenColor: { format: 'rgb' },
+        LabelColor: { members: { model: { values: ['rgb', 'gray'] }, value: { kind: 'string' } } },
+      },
+    }
+    const walked = walkStorage('film', schema, 'schema.json')
+    const model = { root: null, kits: ['film'], shared: { types: {} }, sharedShapes: new Map(), parts: [{ kit: 'film', side: 'storage', file: 'schema.json', schema, ...walked }] }
+    const own = analyze(model, concepts).filter((f) => f.rule === 'S2' && f.check === 'color').map((f) => f.current).sort()
+    expect(own).toEqual(['InkColor', 'LabelColor', 'ScreenColor'])
+  })
 })
 
 /** A workspace of five kits whose stored names, shapes and times the vocabulary allows. */
