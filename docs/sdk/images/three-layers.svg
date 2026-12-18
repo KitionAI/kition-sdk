@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-labelledby="layers-title layers-desc">
+  <title id="layers-title">Kition's three layers: KHP, KCA and KDM</title>
+  <desc id="layers-desc">An agent talks to a kit through the Kit Harness Protocol (KHP), over MCP. People and programs reach the same kit through Kition's host protocols, the Kit UI protocol and the Kit Process Protocol. All of them arrive at the Kit Control API (KCA): the kit's command catalogue, its object types and fields, and one vocabulary across the 16 kits. Commands run in the kit's engine, which writes every change as a transaction of the Kit Data Model (KDM). The KDM is saved to the person's file and to the host's store.</desc>
+  <style>
+    svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f5f4; stroke: #dfdcd9; stroke-width: 1.25; }
+    .box-accent { fill: #ecebfb; stroke: #5645d4; stroke-width: 1.5; }
+    .title { fill: #1f1f1f; font-size: 15px; font-weight: 600; }
+    .sub { fill: #4a4a4a; font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .label { fill: #6b6b6b; font-size: 12px; }
+    .tag { fill: #5645d4; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
+    .line { fill: none; stroke: #6b6b6b; stroke-width: 1.5; }
+    .head { fill: #6b6b6b; }
+    .heading { fill: #1f1f1f; font-size: 17px; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #17181c; }
+      .box { fill: #23252b; stroke: #3a3d45; }
+      .box-accent { fill: #2a2550; stroke: #8b7ff0; }
+      .title, .heading { fill: #f2f2f2; }
+      .sub { fill: #c4c4c4; }
+      .label { fill: #9a9a9a; }
+      .tag { fill: #b3aaf7; }
+      .line { stroke: #9a9a9a; }
+      .head { fill: #9a9a9a; }
+    }
+  </style>
+  <defs>
+    <marker id="layers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="960" height="660"/>
+  <text class="heading" x="20" y="30">Kition's three layers</text>
+
+  <!-- Who calls -->
+  <rect class="box" x="20" y="48" width="300" height="60" rx="8"/>
+  <text class="title" x="170" y="72" text-anchor="middle">Agents</text>
+  <text class="sub" x="170" y="93" text-anchor="middle">any MCP harness, or your own</text>
+
+  <rect class="box" x="340" y="48" width="290" height="60" rx="8"/>
+  <text class="title" x="485" y="72" text-anchor="middle">People</text>
+  <text class="sub" x="485" y="93" text-anchor="middle">the kit's editor, menus and keys</text>
+
+  <rect class="box" x="650" y="48" width="290" height="60" rx="8"/>
+  <text class="title" x="795" y="72" text-anchor="middle">Programs</text>
+  <text class="sub" x="795" y="93" text-anchor="middle">your page, kition serve, scripts</text>
+
+  <line class="line" x1="170" y1="110" x2="170" y2="138" marker-end="url(#layers-arrow)"/>
+  <line class="line" x1="485" y1="110" x2="485" y2="138" marker-end="url(#layers-arrow)"/>
+  <line class="line" x1="795" y1="110" x2="795" y2="138" marker-end="url(#layers-arrow)"/>
+
+  <!-- How they talk -->
+  <rect class="box-accent" x="20" y="140" width="300" height="96" rx="8"/>
+  <text class="tag" x="36" y="163">KHP</text>
+  <text class="title" x="78" y="163">Kit Harness Protocol</text>
+  <text class="sub" x="36" y="185">how an agent talks to a kit, over MCP</text>
+  <text class="sub mono" x="36" y="207">inspect · commands · run · check</text>
+  <text class="sub mono" x="36" y="225">create · export · drafts</text>
+
+  <rect class="box" x="340" y="140" width="600" height="96" rx="8"/>
+  <text class="title" x="640" y="165" text-anchor="middle">Kit UI protocol · Kit Process Protocol</text>
+  <text class="sub" x="640" y="188" text-anchor="middle">how a host talks to a kit: the editor in an iframe,</text>
+  <text class="sub" x="640" y="207" text-anchor="middle">the kit's executable started by kition</text>
+  <text class="label" x="640" y="226" text-anchor="middle">Kition's own protocols, not part of KHP</text>
+
+  <line class="line" x1="170" y1="238" x2="170" y2="268" marker-end="url(#layers-arrow)"/>
+  <line class="line" x1="640" y1="238" x2="640" y2="268" marker-end="url(#layers-arrow)"/>
+  <text class="label" x="182" y="258">one set of commands for everyone</text>
+
+  <!-- What can be read and changed -->
+  <rect class="box-accent" x="20" y="270" width="920" height="96" rx="8"/>
+  <text class="tag" x="36" y="294">KCA</text>
+  <text class="title" x="78" y="294">Kit Control API</text>
+  <text class="sub" x="36" y="316">what an agent can read and change</text>
+  <text class="sub mono" x="36" y="338">commands: namespace.action, a schema each · objects: types and fields (describe, query, batch)</text>
+  <text class="sub mono" x="36" y="356">one name, one shape and one unit per concept in all 16 kits</text>
+
+  <line class="line" x1="480" y1="368" x2="480" y2="398" marker-end="url(#layers-arrow)"/>
+
+  <!-- The engine -->
+  <rect class="box" x="20" y="400" width="920" height="60" rx="8"/>
+  <text class="title" x="480" y="424" text-anchor="middle">The kit's engine</text>
+  <text class="sub" x="480" y="445" text-anchor="middle">one Rust code base: WebAssembly in the editor, native headless · rules, recalculation, layout, rendering, checks</text>
+
+  <line class="line" x1="480" y1="462" x2="480" y2="492" marker-end="url(#layers-arrow)"/>
+  <text class="label" x="492" y="482">every change is one transaction</text>
+
+  <!-- How it is stored -->
+  <rect class="box-accent" x="20" y="494" width="920" height="78" rx="8"/>
+  <text class="tag" x="36" y="518">KDM</text>
+  <text class="title" x="78" y="518">Kit Data Model</text>
+  <text class="sub" x="36" y="540">how a document is stored</text>
+  <text class="sub mono" x="36" y="560">objects with ids and fields · changes with an origin · undo per author · drafts</text>
+
+  <line class="line" x1="250" y1="574" x2="250" y2="598" marker-end="url(#layers-arrow)"/>
+  <line class="line" x1="710" y1="574" x2="710" y2="598" marker-end="url(#layers-arrow)"/>
+
+  <rect class="box" x="20" y="600" width="460" height="50" rx="8"/>
+  <text class="title" x="250" y="621" text-anchor="middle">The file</text>
+  <text class="sub" x="250" y="640" text-anchor="middle">.docx, .xlsx, .pptx, .md, ... or a Kition format</text>
+
+  <rect class="box" x="500" y="600" width="440" height="50" rx="8"/>
+  <text class="title" x="720" y="621" text-anchor="middle">The host's store</text>
+  <text class="sub" x="720" y="640" text-anchor="middle">the replica, checkpoints, attachment bytes</text>
+</svg>

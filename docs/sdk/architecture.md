@@ -13,6 +13,10 @@ kits `kition` installs (`kition kit install`, or `kition mcp` on first use).
 
 ![The pieces of a Kition integration: your page with the embed and the kit editor in an iframe, your servers, your kit CDN, and the headless path through the kition command line](images/architecture.svg)
 
+Inside every kit are three layers, each with a page of its own: [KHP](khp.md), how an agent talks
+to a kit; [KCA](kca.md), what an agent can read and change; and [KDM](kdm.md), how a document is
+stored.
+
 ## The pieces
 
 | Piece                                    | Where it runs                                    | Who provides it                                             | What it does                                                                                                                                                                                  |
