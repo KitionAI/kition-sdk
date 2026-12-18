@@ -276,13 +276,25 @@ idempotent and must not write files itself.
 | Change | The operations of one transaction, each addressed by object id and carrying what its inverse needs, with its actor, origin and number (`seq`) |
 | Transaction | The atomic operations one command makes; one change and one undo step; carries an `origin` |
 | Origin | `{ kind: person / agent / extension / import / system, principal, label }` |
-| Object | An addressable entity in the KDM with an `ObjectId` (UUID v7) and a schema type; the id is stable within an opening of the file, and across a reopen where the file or the host's store keeps it ("Ids within an opening and across a reopen" below) |
+| Object | An addressable entity in the KDM with an `ObjectId` (UUID v7, written in 22 base-62 digits) and a schema type; the id is stable within an opening of the file, and across a reopen where the file or the host's store keeps it ("Ids within an opening and across a reopen" below) |
 | Blob | Immutable binary data, addressed by SHA-256 |
 | Version | `(lineage, seq)`: the line of changes a replica is on and how many of its changes the state holds |
 
 **Ids.** The KDM generates every `ObjectId` (UUID v7), so creating an
 object needs no coordination and two documents never share an id by
-accident. A kit engine may keep efficient local ids inside (`u32`, DXF
+accident. It writes the id in the compact form: the UUID's 128-bit value in
+base 62 (`0-9`, `A-Z`, `a-z`, in ASCII order), most significant digit
+first, always 22 digits (left-padded with `0`), such as
+`02ySyoOnP98hlh7rXjzBar`. That is 14 bytes less than the hyphenated UUID
+in every place that names the object, and since the digits are in ASCII
+order and the width is fixed, ids compare by their bytes as their values do,
+so ids keep their creation order. Ids minted before 2026-12-17 are UUIDs in
+lowercase hyphenated form; they read as before, and one document may hold
+both forms (`ObjectId::to_u128` / `objectIdValue` answer the 128-bit value of
+either). The `docId`, the lineage and an actor keep their forms: a host
+names folders and files after the `docId` (`.kition/docs/<docId>/`), and
+base 62 is case-sensitive while many file systems are not, so two ids
+differing only in case would name one folder. A kit engine may keep efficient local ids inside (`u32`, DXF
 handles, PDF object numbers); each kit keeps an `ObjectId ↔ local id` map,
 rebuilt on load and never stored. Import records the source format's ids as
 attributes, so a second import of the same file matches them.
@@ -379,8 +391,8 @@ fingerprinted with each such id read through the pairing, so a value that
 differs only by the ids of paired objects is unchanged. A load answers ids
 in refs, lists and trees by tool ids but ids inside json and maps as the kit
 stored them; the agent tools' server asks the kit for the tool id of each
-string there of the form of a minted id (a UUID) that names no object of the
-read, so a connector naming a shape by its object id names it alike in both
+string there of the form of a minted id (a UUID v7 in the compact form, or
+a UUID) that names no object of the read, so a connector naming a shape by its object id names it alike in both
 reads.
 
 *Renumbered tool ids.* Another program may move tool ids between objects

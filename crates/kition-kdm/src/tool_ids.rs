@@ -20,7 +20,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;
-use uuid::Uuid;
 
 use crate::{FieldKind, ObjectId, Replica, Schema, ToolIdDef};
 
@@ -157,10 +156,10 @@ pub(crate) fn named_ids(value: &Value, exists: &dyn Fn(&ObjectId) -> bool) -> BT
     out
 }
 
-/// Whether `text` is an object id in the form the KDM mints ([`crate::Tx::create`]: a UUID, in
-/// its lowercase hyphenated form), which no word of a reply spells.
+/// Whether `text` is an object id in a form the KDM mints ([`crate::Tx::create`]; see
+/// [`ObjectId::is_minted_form`]), which no word of a reply spells.
 fn minted(text: &str) -> bool {
-    text.len() == 36 && Uuid::try_parse(text).is_ok_and(|uuid| uuid.hyphenated().to_string() == text)
+    ObjectId::is_minted_form(text)
 }
 
 /// Whether a reply member named `name` holds object references ([`ToolIds::show_reply_json`]).
@@ -521,7 +520,7 @@ impl ToolIds {
     /// names an object is read from the text and its place (Kition platform
     /// `docs/platform/kits/call-context.md`, "Exact known references"):
     ///
-    /// - a string or a member name that is an object id the KDM minted (a UUID), or a member name
+    /// - a string or a member name that is an object id the KDM minted (a UUID v7), or a member name
     ///   whose `:`-separated parts all are (a cell keyed `<row id>:<column id>`), wherever it is:
     ///   such a text is no word of the reply;
     /// - any other object id (one the kit chose, such as `project` for a singleton) only as the

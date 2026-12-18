@@ -590,7 +590,7 @@ JSON windows need declared stable identities to distinguish replacement at
 equal times; ordering values alone cannot prove that identity. Content reads
 need their own field/content holds. The identity-confidence hook does not
 improve snapshot pairing, and external bytes are not included in kit-env's
-snapshots or rewards. Raw UUID target/container remapping lasts only within
+snapshots or rewards. Raw object-id target/container remapping lasts only within
 the bounded manager registry; restart/eviction requires a fresh observation.
 
 ## Batch Validation And Replay
@@ -1078,7 +1078,8 @@ on the refs and maps that hold parts of an object, and keeping rows and columns 
 Exact known references inside maps and JSON values/keys also use tool ids in SDK replies
 (`modelReply`, `ToolIds::show_reply`). A reply is the kit's own JSON, so a reference is read
 from the text and its place: a string or a member name that is an object id the KDM minted (a
-UUID; also a member name whose `:`-separated parts all are) wherever it is; any other object id
+UUID v7 in the compact form of 22 base-62 digits, or a UUID; also a member name whose
+`:`-separated parts all are) wherever it is; any other object id
 (one the kit chose, such as `project` for a singleton) only as the value, or an item of the value,
 of a member that holds references: `id`, `ids`, `object`, `objects`, `target`, `targets`,
 `selection`, `parent`, or a name ending in `Id` or `Ids`. A member name that spells a chosen id,

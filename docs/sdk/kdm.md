@@ -40,9 +40,12 @@ has and which fields each type holds.
 | `tree` | object ids in order under parents | groups, outlines, layout items |
 
 **Ids.** The KDM gives every object an id (a UUID v7), so creating an object needs no coordination
-and two documents never share an id by accident. A document has an id of its own, the `docId`,
-which renaming or moving the file does not change. A copy of a file becomes a new document with a
-new `docId`. A kit whose tools name objects by its own short ids (`slide:3`) stores them in a
+and two documents never share an id by accident. It writes the id in 22 base-62 digits
+(`02ySyoOnP98hlh7rXjzBar`), which sort as the ids were created; ids from before 2026-12-17 are
+hyphenated UUIDs and still read. Treat an id as opaque text: compare it exactly (base 62 tells `a`
+from `A`), and do not parse it or check its length. A document has an id of its own, the `docId`,
+a lowercase hyphenated UUID, which renaming or moving the file does not change. A copy of a file
+becomes a new document with a new `docId`. A kit whose tools name objects by its own short ids (`slide:3`) stores them in a
 read-only field its schema names, so an agent sees one id space.
 
 ## The schema
@@ -140,8 +143,8 @@ shortened example from the [data architecture](../platform/data-architecture.md#
 
 ```text
 {"kdm":1,"kit":"kit.slide","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":1,"objects":{
-"0193a5c4-0000-7000-8000-0000000000a1":{"$type":"Slide","shapes":["0193a5c4-0000-7000-8000-0000000000b2"]},
-"0193a5c4-0000-7000-8000-0000000000b2":{"$type":"Paragraph","text":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}]}
+"02ySyoOnP98hlh7rXjzBar":{"$type":"Slide","shapes":["02ySyoOnP98hlh7rXjzBb8"]},
+"02ySyoOnP98hlh7rXjzBb8":{"$type":"Paragraph","text":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}]}
 }}
 ```
 
