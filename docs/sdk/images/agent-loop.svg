@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-labelledby="loop-title loop-desc">
+  <title id="loop-title">The loop an agent runs on every kit</title>
+  <desc id="loop-desc">The agent inspects the document as JSON with ids, finds a command and its schema, runs command steps in the kit's own engine, all or none, and checks the result with diagnostics that have stable codes. It fixes what the check reports and goes round again. Every write answers what it changed and what others changed. Risky work goes to a draft, which the agent marks ready and only a person merges or discards.</desc>
+  <style>
+    svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f5f4; stroke: #dfdcd9; stroke-width: 1.25; }
+    .box-accent { fill: #ecebfb; stroke: #5645d4; stroke-width: 1.5; }
+    .title { fill: #1f1f1f; font-size: 15px; font-weight: 600; }
+    .sub { fill: #4a4a4a; font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .label { fill: #6b6b6b; font-size: 12px; }
+    .line { fill: none; stroke: #6b6b6b; stroke-width: 1.5; }
+    .head { fill: #6b6b6b; }
+    .heading { fill: #1f1f1f; font-size: 17px; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #17181c; }
+      .box { fill: #23252b; stroke: #3a3d45; }
+      .box-accent { fill: #2a2550; stroke: #8b7ff0; }
+      .title, .heading { fill: #f2f2f2; }
+      .sub { fill: #c4c4c4; }
+      .label { fill: #9a9a9a; }
+      .line { stroke: #9a9a9a; }
+      .head { fill: #9a9a9a; }
+    }
+  </style>
+  <defs>
+    <marker id="loop-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="960" height="360"/>
+  <text class="heading" x="20" y="30">The same loop on every kit</text>
+
+  <!-- The loop -->
+  <rect class="box-accent" x="20" y="60" width="205" height="96" rx="8"/>
+  <text class="title" x="122" y="86" text-anchor="middle">Inspect</text>
+  <text class="sub mono" x="122" y="108" text-anchor="middle">&lt;prefix&gt;_inspect · _query</text>
+  <text class="sub" x="122" y="130" text-anchor="middle">the model as JSON, with ids</text>
+
+  <rect class="box-accent" x="255" y="60" width="205" height="96" rx="8"/>
+  <text class="title" x="357" y="86" text-anchor="middle">Find a command</text>
+  <text class="sub mono" x="357" y="108" text-anchor="middle">&lt;prefix&gt;_commands</text>
+  <text class="sub" x="357" y="130" text-anchor="middle">its id and its schema</text>
+
+  <rect class="box-accent" x="490" y="60" width="205" height="96" rx="8"/>
+  <text class="title" x="592" y="86" text-anchor="middle">Run</text>
+  <text class="sub mono" x="592" y="108" text-anchor="middle">&lt;prefix&gt;_run · _batch</text>
+  <text class="sub" x="592" y="130" text-anchor="middle">in the kit's engine, all or none</text>
+
+  <rect class="box-accent" x="725" y="60" width="215" height="96" rx="8"/>
+  <text class="title" x="832" y="86" text-anchor="middle">Check</text>
+  <text class="sub mono" x="832" y="108" text-anchor="middle">&lt;prefix&gt;_check</text>
+  <text class="sub" x="832" y="130" text-anchor="middle">diagnostics with stable codes</text>
+
+  <line class="line" x1="227" y1="108" x2="253" y2="108" marker-end="url(#loop-arrow)"/>
+  <line class="line" x1="462" y1="108" x2="488" y2="108" marker-end="url(#loop-arrow)"/>
+  <line class="line" x1="697" y1="108" x2="723" y2="108" marker-end="url(#loop-arrow)"/>
+
+  <!-- Back to inspect -->
+  <path class="line" d="M832,158 L832,190 L122,190 L122,160" marker-end="url(#loop-arrow)"/>
+  <text class="label" x="477" y="182" text-anchor="middle">fix what the check reports, and go round again</text>
+  <text class="label" x="592" y="210" text-anchor="middle">each write answers what it changed and what others changed</text>
+
+  <!-- Drafts -->
+  <rect class="box" x="255" y="246" width="320" height="86" rx="8"/>
+  <text class="title" x="415" y="272" text-anchor="middle">Draft</text>
+  <text class="sub" x="415" y="294" text-anchor="middle">risky work, kept apart from the file</text>
+  <text class="sub mono" x="415" y="316" text-anchor="middle">&lt;prefix&gt;_draft_ready</text>
+
+  <rect class="box" x="620" y="246" width="320" height="86" rx="8"/>
+  <text class="title" x="780" y="272" text-anchor="middle">A person reviews</text>
+  <text class="sub" x="780" y="294" text-anchor="middle">compares, then merges or discards</text>
+  <text class="sub" x="780" y="316" text-anchor="middle">never a tool the model can call</text>
+
+  <line class="line" x1="577" y1="289" x2="618" y2="289" marker-end="url(#loop-arrow)"/>
+  <line class="line" x1="415" y1="220" x2="415" y2="244" marker-end="url(#loop-arrow)"/>
+  <text class="label" x="40" y="294">with draft: true,</text>
+  <text class="label" x="40" y="312">the same loop edits a draft</text>
+</svg>
