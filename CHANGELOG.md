@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.7
+
+- Changes since 0.2.6.
+
 ## 0.2.6
 
 - Changes since 0.2.5.
