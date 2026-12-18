@@ -433,12 +433,13 @@ format page.
   Kit Process Protocol's `file.identity` and `file.fork`
   ([section 5.6](../reference/kit-process-protocol.md#56-document-identity-and-forks),
   feature `file.identity`).
-- **M8** Objects have KDM ids (UUID strings), unique without coordination. Implementations generate UUID v7 ids and accept any UUID when
-  loading. Engines MAY keep efficient local ids and file-format
+- **M8** Objects have KDM ids (strings), unique without coordination.
+  Implementations generate UUID v7 ids, written in the compact form (C12),
+  and accept any id when loading. Engines MAY keep efficient local ids and file-format
   ids, mapped to KDM ids when loading, and MUST NOT allocate new persistent
   ids from a document-local counter. A host MAY create an object under an id
   it chose (`[A-Za-z0-9][A-Za-z0-9:_-]{0,127}`, unique in the document);
-  generated ids are UUID v7. An engine's own id that its tools show is a
+  generated ids are UUID v7 in the compact form. An engine's own id that its tools show is a
   field of the object, never its KDM id, and its schema names that field as
   the type's tool id ([`KitObjectModel 1.0`](object-model.md) OM9).
 - **M9** Every writable replica session has its own actor id, recorded with
@@ -709,8 +710,8 @@ implementations read it.
 
 ```text
 {"kdm":1,"kit":"kit.board","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":1,"objects":{
-"0193a5c4-0000-7000-8000-0000000000a1":{"$type":"Board","outline":[[0,"0193a5c4-0000-7000-8000-0000000000b2"]],"pages":["0193a5c4-0000-7000-8000-0000000000b2"],"title":"Q4"},
-"0193a5c4-0000-7000-8000-0000000000b2":{"$type":"Page","body":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}],"name":"Page 1"}
+"02ySyoOnP98hlh7rXjzBar":{"$type":"Board","outline":[[0,"02ySyoOnP98hlh7rXjzBb8"]],"pages":["02ySyoOnP98hlh7rXjzBb8"],"title":"Q4"},
+"02ySyoOnP98hlh7rXjzBb8":{"$type":"Page","body":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}],"name":"Page 1"}
 }}
 ```
 
@@ -728,7 +729,7 @@ implementations read it.
 | C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
 | C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new replica) is the same encoding with its `version` (C2); a file never holds one. |
 | C11 | A key is written at most once in each JSON object at any depth (object ids, field names, map keys, keys inside `json` values, mark keys, header keys); a reader refuses bytes that repeat one, after decoding escapes (`"a"` and `"\u0061"` are the same key), and never keeps the first or the last. |
-| C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string; one that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. |
+| C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string. A generated one is the UUID v7's 128-bit value in base 62 (digits `0-9`, `A-Z`, `a-z`, in ASCII order), most significant first, left-padded with `0` to exactly 22 characters, so ids compare by their bytes as their values do; ids generated before 2026-12-17 are UUIDs, and a document may hold both forms. An object id that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. The `docId` and `lineage` keep the hyphenated form because hosts name folders after the `docId`, and file systems that ignore case would join two base-62 ids differing only in case. |
 | C13 | In a file's content, the writer leaves out a list item or a tree node naming no object of the document (a deleted object's list entries stay in the store until the kit removes them), a tree node with its subtree, as reads skip it; a list or tree left with nothing is left out (C5). A file therefore never names a missing object, and a reader refuses a file whose list or tree names one. A snapshot (C10) holds the state exactly, such entries included, so a replica loaded from it at its version holds the same state as the one that wrote it and takes the same later changes. |
 | C14 | Arrays and objects nest at most 127 deep, the outer object counted as 1, so a field's value nests at most 124 deep. The writer refuses a value nested deeper (a reader with a recursion limit of 128 reads every file). |
 | C15 | Reading tolerates exactly these departures from the canonical form, and a save writes the canonical form: JSON whitespace between tokens (`\r`, `\t`, spaces, newlines); keys in any order; any valid JSON string escape (`\/`, `\u0041`, a surrogate pair); a number in any JSON form (`5.0`, `1E2`, `-0`, `1.50`), read as the double it denotes; a missing final newline; runs that are empty, adjacent runs with equal marks (merged), `"attributes":{}` and a mark whose value is `null` (dropped), and runs none of which carries a mark (a string); a container field written empty (`""`, `[]`, `{}`), read as left out. |

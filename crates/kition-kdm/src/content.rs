@@ -1010,7 +1010,7 @@ fn write_scalar(out: &mut Out, value: &Scalar, depth: usize) -> Result<()> {
         Scalar::Int(integer) => write_integer(out, *integer)?,
         Scalar::Big(integer) => return Err(beyond(integer)),
         Scalar::Float(float) => write_float(out, *float)?,
-        Scalar::Short { .. } | Scalar::Uuid(_) | Scalar::Pair(_) | Scalar::Str(_) => {
+        Scalar::Short { .. } | Scalar::Uuid(_) | Scalar::Pair(_) | Scalar::CompactPair(_) | Scalar::Str(_) => {
             value.with_str(|text| write_string(out, text.unwrap_or_default()))
         }
         Scalar::Json(text) => out.push_str(text),

@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { canonicalText, formatNumber } from '../src/canonical'
 import { KdmError } from '../src/errors'
-import { newDocId, newObjectId, uuidFromBytes, uuidToBytes } from '../src/ids'
+import { COMPACT_ID_LENGTH, newDocId, newObjectId, objectIdFromValue, objectIdValue, uuidFromBytes, uuidToBytes, uuidV7 } from '../src/ids'
+import { checkObjectId } from '../src/content'
 import { agent, decodeOrigin, encodeOrigin, person, system, type OriginKind } from '../src/origin'
 import { checkValue, impliedKind, isSharedTypeName, parseSchema, undescribed } from '../src/schema'
 
@@ -211,12 +212,46 @@ describe('schema', () => {
 })
 
 describe('ids', () => {
-  it('makes unique UUID v7 object ids', () => {
+  it('makes unique UUID v7 object ids, in the compact form', () => {
     const ids = new Set(Array.from({ length: 1000 }, newObjectId))
     expect(ids.size).toBe(1000)
-    const first = [...ids][0]
-    expect(first).toHaveLength(36)
-    expect(first[14]).toBe('7')
+    for (const id of ids) {
+      expect(id).toMatch(/^[0-9A-Za-z]{22}$/)
+      const value = objectIdValue(id) ?? -1n
+      expect((value >> 76n) & 0xfn).toBe(7n)
+      expect((value >> 62n) & 0b11n).toBe(0b10n)
+    }
+  })
+
+  it('writes an id later minted so that it sorts later by its bytes', () => {
+    const earlier = objectIdValue(uuidV7(1_794_182_400_000)) ?? 0n
+    const later = objectIdValue(uuidV7(1_794_182_400_001)) ?? 0n
+    const [a, b] = [new TextEncoder().encode(objectIdFromValue(earlier)), new TextEncoder().encode(objectIdFromValue(later))]
+    const at = a.findIndex((byte, index) => byte !== b[index])
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(a[at]).toBeLessThan(b[at])
+  })
+
+  it('round-trips a 128-bit value through the compact form, and reads the hyphenated UUID of the same value', () => {
+    const max = (1n << 128n) - 1n
+    expect(objectIdFromValue(0n)).toBe('0000000000000000000000')
+    expect(objectIdFromValue(max)).toBe('7n42DGM5Tflk9n8mt7Fhc7')
+    expect(objectIdFromValue(0x0193a5c40000700080000000000000a1n)).toBe('02ySyoOnP98hlh7rXjzBar')
+    for (const value of [0n, 1n, 61n, 62n, max, max - 1n, ...Array.from({ length: 200 }, () => objectIdValue(uuidV7()) ?? 0n)]) {
+      const id = objectIdFromValue(value)
+      expect(id).toHaveLength(COMPACT_ID_LENGTH)
+      expect(objectIdValue(id)).toBe(value)
+      expect(objectIdValue(uuidFromBytes(uuidToBytes(value.toString(16).padStart(32, '0'))))).toBe(value)
+    }
+    for (const other of ['zzzzzzzzzzzzzzzzzzzzzz', '7n42DGM5Tflk9n8mt7Fhc8', 'page:1', '', '0193A5C4-0000-7000-8000-0000000000A1', '000000000000000000000-']) {
+      expect(objectIdValue(other)).toBeNull()
+    }
+    expect(() => objectIdFromValue(max + 1n)).toThrow()
+  })
+
+  it('takes object ids in the compact and the hyphenated UUID form side by side in content', () => {
+    for (const id of ['02ySyoOnP98hlh7rXjzBar', '0193a5c4-0000-7000-8000-0000000000a1', 'page:1']) expect(checkObjectId(id, 'an id')).toBe(id)
+    expect(() => checkObjectId('0193A5C4-0000-7000-8000-0000000000A1', 'an id')).toThrow()
   })
 
   it('round-trips document ids through their bytes, in the forms Rust parses', () => {

@@ -71,6 +71,28 @@ fn the_same_steps_save_the_same_bytes_in_a_reproducible_build() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The object ids of a build's snapshot (its first part), in the order the file lists them.
+fn object_ids(saved: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(saved);
+    let snapshot = text.split("\n}}\n").next().unwrap_or_default();
+    snapshot.lines().skip(1).filter_map(|line| line.strip_prefix('"')?.split_once("\":").map(|(id, _)| id.to_owned())).collect()
+}
+
+/// A reproducible build mints its object ids in the compact form (owner, 2026-12-17): the same
+/// counted values as before, written as 22 base-62 digits.
+#[test]
+fn a_reproducible_build_mints_the_same_compact_ids_for_the_same_seed() {
+    let dir = std::env::temp_dir().join(format!("kition-kdm-compact-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let saved = build_in_a_process(&dir.join("0"), &[(SEED, "1794182400")]);
+    std::fs::remove_dir_all(&dir).ok();
+    let ids = object_ids(&saved);
+    assert_eq!(ids, ["3NIxJWyMRVllZgiK8n89XK", "3hzj0WOUK6lnWU6lwGNZxC"], "{}", String::from_utf8_lossy(&saved));
+    for id in &ids {
+        assert!(kition_kdm::ObjectId::is_minted_form(id) && id.len() == 22, "{id}");
+    }
+}
+
 /// A host passes `SOURCE_DATE_EPOCH` to every kit it launches (for timestamps): two kit processes
 /// started with the same epoch still mint different ids.
 #[test]

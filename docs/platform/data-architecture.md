@@ -66,10 +66,19 @@ motion, scene and sheet use it. Slide writes the same layout with its own copy o
 
 ```text
 {"kdm":1,"kit":"kit.slide","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":1,"objects":{
-"0193a5c4-0000-7000-8000-0000000000a1":{"$type":"Slide","shapes":["0193a5c4-0000-7000-8000-0000000000b2"]},
-"0193a5c4-0000-7000-8000-0000000000b2":{"$type":"Paragraph","text":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}]}
+"02ySyoOnP98hlh7rXjzBar":{"$type":"Slide","shapes":["02ySyoOnP98hlh7rXjzBb8"]},
+"02ySyoOnP98hlh7rXjzBb8":{"$type":"Paragraph","text":[{"insert":"Ship "},{"attributes":{"bold":true},"insert":"it"}]}
 }}
 ```
+
+An object id is a UUID v7 written in the compact form: 22 base-62 digits (`0-9`, `A-Z`, `a-z`, in
+that order), most significant first, padded with `0`. It is 14 bytes shorter than the hyphenated
+UUID, in every object line and in every list, tree, `ref` and map that names the object. The digits
+are in ASCII order and the width is fixed, so ids compare by their bytes as their values do: an
+object created later sorts later. Ids written before 2026-12-17 are hyphenated UUIDs; they still
+read, and a file may hold both forms. The `docId` and the lineage stay lowercase hyphenated UUIDs:
+the host names a folder after the `docId` (`.kition/docs/<docId>/`), and base 62 tells `a` from
+`A`, which a case-insensitive file system does not.
 
 A field is one of these kinds:
 
