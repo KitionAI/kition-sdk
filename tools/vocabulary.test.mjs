@@ -510,6 +510,55 @@ describe('what the vocabulary allows', () => {
     expect(copies('motion', 'AspectRatio')).toMatchObject([{ current: 'AspectRatio', target: 'kdm.FrameRate', severity: 'violation' }])
   })
 
+  // S2 compares every value definition of a kit (the schema's definitions) with every top-level shared
+  // type (kdm.X, office.X) by name. An enum whose words are all the shared enum's is the same concept
+  // copied (refer to the shared type, declare the subset in kit.json agent.values); other content
+  // under the same name wants another name. A definition that is exactly the shared one, a kit's
+  // object type (the schema's types) and a kit's own frame box are not reported.
+  it('reports a kit value definition named like any top-level shared type, telling a copied concept from other content', () => {
+    const shared = {
+      'kdm.BlendMode': { values: ['normal', 'multiply', 'screen', 'plusDarker'] },
+      'kdm.ColorSpace': { values: ['srgb', 'displayP3'] },
+      'kdm.Easing': { values: ['linear', 'easeIn'] },
+      'office.Frame': { members: { x: { kind: 'number', unit: 'pt' }, y: { kind: 'number', unit: 'pt' }, width: { kind: 'number', unit: 'pt' }, height: { kind: 'number', unit: 'pt' }, rotation: { kind: 'number', optional: true }, flipH: { kind: 'boolean', optional: true }, flipV: { kind: 'boolean', optional: true } } },
+      'office.Table': { members: { rows: { kind: 'json' }, columns: { kind: 'json' } } },
+      'office.Chart.Text': { members: { size: { kind: 'number' } } },
+    }
+    const px = { kind: 'number', unit: 'px' }
+    const model = (kit, schema) => ({
+      root: null, kits: [kit], shared: { types: shared },
+      sharedShapes: new Map(Object.entries(shared).filter(([, t]) => t.members).map(([name, t]) => [name, { keys: Object.keys(t.members), members: t.members }])),
+      parts: [{ kit, side: 'storage', file: 'schema.json', schema, entries: [], tags: [], enums: [] }],
+    })
+    const s2 = (kit, schema) => analyze(model(kit, schema), concepts).filter((f) => f.rule === 'S2' && f.check === 'copy')
+    // The same concept copied: every word is the shared enum's.
+    const blend = s2('photo', { definitions: { BlendMode: { values: ['normal', 'multiply'] } } })
+    expect(blend).toMatchObject([{ kit: 'photo', current: 'BlendMode', target: 'kdm.BlendMode', severity: 'review' }])
+    expect(blend[0].note).toMatch(/same concept copied/)
+    expect(blend[0].note).toMatch(/agent\.values/)
+    expect(s2('motion', { definitions: { ColorSpace: { values: ['srgb'] } } })).toMatchObject([{ current: 'ColorSpace', target: 'kdm.ColorSpace' }])
+    // The same name, other content: a word the shared enum lacks, or another shape.
+    for (const definition of [{ values: ['normal', 'weird'] }, { members: { mode: { kind: 'string' }, amount: { kind: 'number' } } }]) {
+      const found = s2('design', { definitions: { BlendMode: definition } })
+      expect(found).toMatchObject([{ current: 'BlendMode', severity: 'review' }])
+      expect(found[0].note).toMatch(/same name, other content/)
+      expect(found[0].target).toMatch(/another name/)
+    }
+    expect(s2('design', { definitions: { Easing: { members: { name: { kind: 'string' }, points: { kind: 'json' } } } } })[0].note).toMatch(/same name, other content/)
+    // Exactly the shared definition, an object type, a nested shared type's last name: nothing.
+    expect(s2('vector', { definitions: { BlendMode: shared['kdm.BlendMode'] } })).toEqual([])
+    expect(s2('doc', { types: { Table: { fields: { rows: { kind: 'json' }, columns: { kind: 'json' } } } } })).toEqual([])
+    expect(s2('doc', { definitions: { Text: { members: { size: { kind: 'number' } , font: { kind: 'string' } } } } })).toEqual([])
+    // The kit's own frame: a box {x, y, width, height} in the kit's length unit, or a box with a
+    // transform; a box of other names is still reported.
+    expect(s2('photo', { definitions: { Frame: { members: { x: px, y: px, width: px, height: px } } } })).toEqual([])
+    const int = { kind: 'integer', unit: 'px' }
+    expect(s2('vector', { definitions: { Frame: { members: { x: int, y: int, width: int, height: int } } } })).toEqual([])
+    expect(s2('design', { definitions: { Frame: { members: { transform: { kind: 'json' }, width: px, height: px } } } })).toEqual([])
+    expect(s2('board', { definitions: { Frame: { members: { left: px, top: px, right: px, bottom: px } } } })).toMatchObject([{ current: 'Frame', target: expect.stringMatching(/another name/) }])
+    expect(s2('board', { definitions: { Frame: { members: { x: px, y: px, width: px, height: px, border: { kind: 'string' } } } } })).toMatchObject([{ current: 'Frame' }])
+  })
+
   // 7.1-92 (owner, 2026-12-17): the body of a comment and of a note is called body. It is the
   // vocabulary's name in a comment (the shared kdm.Comment and each kit's stored Comment), in the
   // parameters and readouts of the comment.* commands, and in note's Note and Section; text stays
@@ -535,6 +584,16 @@ describe('what the vocabulary allows', () => {
     expect(verdict({ kit: 'slide', side: 'param', where: 'param', command: 'theme.comment', typeName: 'theme.comment', path: 'theme.comment body' })).toMatchObject({ target: 'text' })
     expect(verdict({ path: 'Shape.body', typeName: 'Shape', kind: 'ref', ref: 'office.TextBody' })).toMatchObject({ target: 'text', severity: 'violation' })
     expect(verdict({ kit: 'note', path: 'Shape.body', typeName: 'Shape' })).toMatchObject({ target: 'text', severity: 'violation' })
+  })
+
+  // Decision (coordinator for the owner, 2026-12-18): pdf's Annotation is a PDF annotation, the
+  // comment of a PDF (its replies, author and review state; comment.add writes it), and its body is
+  // the annotation's text (/Contents): a comment's body under 7.1-92.
+  it('takes pdf\'s Annotation.body as a comment\'s body, and still reports Annotation.body in another kit', () => {
+    const verdict = (fields) => aliasVerdict(entry({ name: 'body', kind: 'string', ...fields }), concepts)
+    expect(verdict({ kit: 'pdf', path: 'Annotation.body', typeName: 'Annotation' })).toBeNull()
+    expect(verdict({ kit: 'doc', path: 'Annotation.body', typeName: 'Annotation' })).toMatchObject({ target: 'text', severity: 'review' })
+    expect(verdict({ kit: 'pdf', path: 'Page.body', typeName: 'Page' })).toMatchObject({ target: 'text', severity: 'review' })
   })
 
   // The concept table keeps the placeholder role body (slide's title, body and other placeholders):

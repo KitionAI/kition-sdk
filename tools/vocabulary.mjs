@@ -845,6 +845,38 @@ export function registeredUnit(e, unit, concepts) {
   return (concepts.exceptions?.units ?? []).find((x) => x.kit === e.kit && x.name === (e.name ?? e.owner) && x.unit === unit)
 }
 
+/** Whether two JSON values are the same, members in any order. */
+const sameJson = (a, b) => {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false
+  const ka = Object.keys(a)
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameJson(a[k], b[k]))
+}
+
+/** Whether a kit's enum definition holds only words of the shared enum (the same concept copied). */
+const copiedWords = (node, sharedNode) =>
+  Array.isArray(node?.values) && Array.isArray(sharedNode?.values) && node.values.length > 0 && node.values.every((w) => sharedNode.values.includes(w))
+
+/**
+ * Whether a kit's definition named after the concept `frame` (the shared office.Frame's name) is the
+ * kit's own frame: a box whose members are the concept's ({x, y, width, height, rotation?, flipH?,
+ * flipV?}, `value` of the concepts file) in the kit's own length unit, with width and height, and
+ * placed either by x and y or by a transform in their stead (`placedBy` of the concept). Such a box
+ * is the kit's frame, not a copy of office.Frame (photo and vector in px, design by its transform).
+ */
+export function kitFrame(def, node, concepts) {
+  const concept = concepts.byName?.frame
+  if (!concept || def.split('.').pop() !== `${concept.name[0].toUpperCase()}${concept.name.slice(1)}`) return false
+  const box = (concept.value ?? '').replace(/[{}?\s]/g, '').split(',').filter(Boolean)
+  const placedBy = concept.placedBy ?? []
+  const keys = Object.keys(node?.members ?? {})
+  if (!keys.includes('width') || !keys.includes('height')) return false
+  if (!keys.every((k) => box.includes(k) || placedBy.includes(k))) return false
+  const byXY = keys.includes('x') && keys.includes('y')
+  const byOther = keys.some((k) => placedBy.includes(k))
+  return byXY !== byOther
+}
+
 /**
  * The registered exception (`exceptions.copies` of the concepts file) that says one kit's definition
  * is another concept than the shared type it has the members of (film's pixel aspect ratio, `{num,
@@ -1016,23 +1048,38 @@ export function analyze(model, concepts) {
   }
 
   // S2: kit definitions that copy a shared type
+  const copied = new Set()
   for (const part of model.parts.filter((p) => p.side === 'storage')) {
     for (const [def, node] of Object.entries(part.schema?.definitions ?? {})) {
       const keys = node.members ? Object.keys(node.members) : null
       for (const [shared, info] of model.sharedShapes) {
-        const sameName = shared.split('.').pop() === def
         if (registeredCopy(part.kit, def, shared, concepts)) continue
         if (keys && keys.length >= 2 && info.keys.length >= 2) {
           // A member counts when the shared type has it with the same kind of value: four strokes or
           // four flags by side are not office.Crop's four ratios.
           const inter = keys.filter((k) => info.keys.includes(k) && sameValueKind(node.members[k], info.members[k])).length
           const jaccard = inter / new Set([...keys, ...info.keys]).size
-          if (jaccard === 1) { add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'violation', note: 'same members as the shared type' }); continue }
-          if (jaccard >= 0.6 && inter >= 3) { add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'review', note: `members overlap ${Math.round(jaccard * 100)}%` }); continue }
+          if (jaccard === 1) { copied.add(`${part.kit}|${def}|${shared}`); add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'violation', note: 'same members as the shared type' }); continue }
+          if (jaccard >= 0.6 && inter >= 3) { copied.add(`${part.kit}|${def}|${shared}`); add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'review', note: `members overlap ${Math.round(jaccard * 100)}%` }); continue }
         }
-        if (sameName && ['Color', 'Fill', 'Line', 'Shadow', 'Glow', 'Gradient', 'Hyperlink', 'Crop', 'Effects', 'Geom', 'Reflection', 'Picture'].includes(def)) {
-          add({ kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, target: shared, severity: 'review', note: 'the kit defines a type of the same name' })
-        }
+      }
+    }
+  }
+
+  // S2: a kit's value definition (the schema's definitions, not its object types) with the name of a
+  // top-level shared type (kdm.X, office.X), unless it is exactly the shared definition or the kit's
+  // own frame box. An enum whose words are all the shared enum's is the same concept copied; anything
+  // else is the same name with other content.
+  const topShared = Object.entries(model.shared?.types ?? {}).filter(([name]) => name.split('.').length === 2)
+  for (const part of model.parts.filter((p) => p.side === 'storage')) {
+    for (const [def, node] of Object.entries(part.schema?.definitions ?? {})) {
+      for (const [shared, sharedNode] of topShared) {
+        if (shared.split('.').pop() !== def.split('.').pop()) continue
+        if (copied.has(`${part.kit}|${def}|${shared}`) || registeredCopy(part.kit, def, shared, concepts)) continue
+        if (sameJson(node, sharedNode) || kitFrame(def, node, concepts)) continue
+        const finding = { kit: part.kit, side: 'storage', file: part.file, path: def, name: def, rule: 'S2', check: 'copy', current: def, severity: 'review' }
+        if (copiedWords(node, sharedNode)) add({ ...finding, target: shared, note: `the same concept copied: every word is ${shared}'s; refer to ${shared} and declare the words the kit takes in kit.json agent.values` })
+        else add({ ...finding, target: `another name than ${shared}`, note: `the same name, other content: the kit's ${def} is not ${shared}; give it another name` })
       }
     }
   }

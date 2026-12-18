@@ -180,7 +180,11 @@
         "bounds",
         "bbox"
       ],
-      "note": "bounds/bbox may be painted bounds, a different read value"
+      "note": "bounds/bbox may be painted bounds, a different read value",
+      "placedBy": [
+        "transform"
+      ],
+      "kitBox": "A kit's definition Frame whose members are this concept's, with width and height and placed either by x and y or by a transform in their stead (placedBy), is the kit's own frame in its own length unit (photo and vector {x, y, width, height} in px, design {transform, width, height}), not a copy of office.Frame (S2). Coordinator for the owner, 2026-12-18."
     },
     {
       "concept": "width",
@@ -268,13 +272,16 @@
           "note": [
             "Note",
             "Section"
+          ],
+          "pdf": [
+            "Annotation"
           ]
         },
         "commandNamespaces": [
           "comment"
         ]
       },
-      "context": "Owner, 2026-12-17 (vocabulary.md 7.1-92): the body of a comment and of a note is called body, not text. It is this concept as a member of a comment (the shared kdm.Comment and each kit's stored Comment), as a parameter or readout of a comment.* command (comment.add, comment.edit, comment.reply, ...), and as a member of note's Note and Section (owners). Anywhere else body is the banned alias of text."
+      "context": "Owner, 2026-12-17 (vocabulary.md 7.1-92): the body of a comment and of a note is called body, not text. It is this concept as a member of a comment (the shared kdm.Comment and each kit's stored Comment), as a parameter or readout of a comment.* command (comment.add, comment.edit, comment.reply, ...), as a member of note's Note and Section, and as a member of pdf's Annotation, a PDF annotation (the comment of a PDF), whose body is the annotation's text (owners; coordinator for the owner, 2026-12-18). Anywhere else body is the banned alias of text."
     },
     {
       "concept": "effects",
