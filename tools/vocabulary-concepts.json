@@ -93,7 +93,7 @@
     },
     "note": {
       "format": ".md",
-      "length": null,
+      "length": "px",
       "fontSize": null,
       "time": "ms"
     },
@@ -164,6 +164,23 @@
         "Unix seconds",
         "Unix milliseconds"
       ]
+    },
+    "paper": {
+      "use": "mm",
+      "note": "A paper size is a physical size in millimetres in every kit, the one length not in the kit's own unit (vocabulary.md 7.1-77, 7.1-97): a length whose path or description says paper or page setup may be mm; a value named paper in another unit is a violation."
+    },
+    "screen": {
+      "namespaces": [
+        "cursor",
+        "modal",
+        "paint",
+        "particleEdit",
+        "presence",
+        "sculpt",
+        "select",
+        "view"
+      ],
+      "note": "A pixel of the viewport or the screen (a pointer, a cursor, a brush radius, a circle selection, a modal drag, the size of a view or a preview, a detail size on screen) is not a document length: a pixel in a parameter of these namespaces, or described as a viewport, view, screen or preview pixel, or as pixels at the render size, is no length finding. Coordinator for the owner, 2026-12-18 (vocabulary triage of 2026-12-17)."
     }
   },
   "concepts": [
@@ -574,7 +591,16 @@
     "film": {
       "item": {
         "name": "project item",
-        "note": "Film's object type for an entry of the project panel. A command that acts on a project item takes `id`; a command that acts on another object (a clip, a sequence, a monitor) and refers to a project item names it `item` (commands.md P2). Owner, 2026-12-15."
+        "note": "Film's object type for an entry of the project panel. A command that acts on a project item takes `id`; a command that acts on another object (a clip, a sequence, a monitor) and refers to a project item names it `item` (commands.md P2). Owner, 2026-12-15.",
+        "namespace": "item",
+        "rule": "A parameter `item` of an `item.*` command is the command's own object and takes `id` (a violation); `item` in another namespace's command names a project item it refers to and is no finding (7.1-87). In a parameter whose command is unknown it is a review."
+      }
+    },
+    "scene": {
+      "object": {
+        "name": "scene object",
+        "namespace": "object",
+        "note": "Scene's object type, the `Object` of its stored model (a mesh, a camera, a light, an armature...), named as film names its project item `item`. A command of another namespace (constraint, nla, mode, modifier, shapeKey, multires, driver...) that refers to an object names it `object` (commands.md P2); only an `object.*` command acting on one takes `id`. Coordinator for the owner, 2026-12-18 (vocabulary triage of 2026-12-17)."
       }
     }
   },
@@ -607,6 +633,224 @@
         "name": "focalLength",
         "unit": "mm",
         "note": "A camera lens's physical focal length, which sets the angle of view together with the film size: millimetres, as paper sizes are (7.1-77), not a length on the canvas. scene keeps its camera's lens and sensor in metres, its one length unit. Owner, 2026-12-15."
+      },
+      {
+        "kit": "sheet",
+        "path": "CommentThread.shape.anchor",
+        "name": "anchor",
+        "unit": "px",
+        "decision": "7.1-98",
+        "note": "The anchor of a legacy (VML) note box: the 8 integers the file wrote, kept only to write it back."
+      }
+    ],
+    "codes": [
+      {
+        "decision": "7.1-16",
+        "kits": [
+          "film",
+          "motion"
+        ],
+        "values": [
+          "hq",
+          "lt",
+          "proxy"
+        ],
+        "note": "ProRes profile names (422 HQ, LT, Proxy) are the codec's proper names."
+      },
+      {
+        "decision": "7.1-22",
+        "kits": [
+          "sheet"
+        ],
+        "values": [
+          "1900",
+          "1904"
+        ],
+        "pattern": "^[3-5][A-Z][A-Za-z]+\\d?$",
+        "note": "The date systems 1900 and 1904, and the icon set names that start with their number of icons (3Arrows, 4Rating, 5Quarters), are the industry's codes."
+      },
+      {
+        "decision": "7.1-72",
+        "kits": [
+          "film"
+        ],
+        "values": [
+          "pq",
+          "hlg"
+        ],
+        "note": "Colour pipeline standard codes (PQ, HLG)."
+      },
+      {
+        "decision": "7.1-72",
+        "kits": [
+          "note"
+        ],
+        "values": [
+          "lf",
+          "crlf",
+          "a4",
+          "letter"
+        ],
+        "note": "Line ending codes and paper names."
+      },
+      {
+        "decision": "7.1-72",
+        "kits": [
+          "pdf"
+        ],
+        "values": [
+          "aes-128",
+          "aes-256",
+          "rc4-40",
+          "rc4-128",
+          "1b",
+          "2b",
+          "3b",
+          "1a",
+          "2a",
+          "3a",
+          "2u",
+          "3u"
+        ],
+        "note": "PDF encryption algorithms and PDF/A conformance levels, as the PDF standards write them."
+      },
+      {
+        "decision": "7.1-72",
+        "kits": [
+          "cad"
+        ],
+        "values": [
+          "jis",
+          "NaN",
+          "inf",
+          "-inf"
+        ],
+        "note": "cad's drafting standard code and the values a system variable takes as the DXF writes them."
+      },
+      {
+        "decision": "7.1-72",
+        "kits": [
+          "scene"
+        ],
+        "values": [
+          "-x",
+          "-y",
+          "-z",
+          "2d",
+          "3d"
+        ],
+        "note": "Signed axes and the 2D/3D dimension codes."
+      },
+      {
+        "decision": "7.1-72",
+        "kits": [
+          "table"
+        ],
+        "pattern": "^\\d+x\\d+$",
+        "note": "An image size code in pixels, width x height (1024x1024)."
+      },
+      {
+        "decision": "T11",
+        "kits": [
+          "film"
+        ],
+        "values": [
+          "dv",
+          "3dl",
+          "en"
+        ],
+        "pattern": "^\\d+x\\d+$",
+        "note": "Standard names: the DV tape format, the .3dl LUT format, an ISO 639 language code, a grid of n x n views (2x2). Coordinator for the owner, 2026-12-18 (vocabulary triage of 2026-12-17)."
+      },
+      {
+        "decision": "T11",
+        "kits": [
+          "layout"
+        ],
+        "values": [
+          "qr",
+          "q",
+          "ha",
+          "x4"
+        ],
+        "note": "Standard names: a QR code, the Japanese type units Q and ha (0.25 mm), the PDF/X-4 standard. Coordinator for the owner, 2026-12-18 (vocabulary triage of 2026-12-17)."
+      },
+      {
+        "decision": "T11",
+        "kits": [
+          "motion"
+        ],
+        "values": [
+          "ui",
+          "xy"
+        ],
+        "note": "The user interface (a node's UI metadata) and the two axes x and y together. Coordinator for the owner, 2026-12-18 (vocabulary triage of 2026-12-17)."
+      },
+      {
+        "decision": "T11",
+        "kits": [
+          "scene"
+        ],
+        "values": [
+          "ik",
+          "ln",
+          "uv"
+        ],
+        "note": "Standard names: inverse kinematics, the natural logarithm, UV texture coordinates. Coordinator for the owner, 2026-12-18 (vocabulary triage of 2026-12-17)."
+      }
+    ],
+    "keptForWriteBack": [
+      {
+        "kit": "doc",
+        "names": [
+          "colorKept",
+          "capsKept",
+          "highlightKept",
+          "shadingKept",
+          "strikethroughKept",
+          "verticalAlignSet"
+        ],
+        "decision": "7.1-93",
+        "note": "What the .docx wrote (its own spelling, or that a value was set explicitly), kept only to write the file back without loss; an agent reads it and never writes it. Not a second name of the concept beside it."
+      },
+      {
+        "kit": "sheet",
+        "names": [
+          "textKept"
+        ],
+        "decision": "7.1-93",
+        "note": "What the .xlsx wrote for a shape's text, kept only to write the file back without loss."
+      }
+    ],
+    "kinds": [
+      {
+        "kit": "sdk",
+        "type": "office.Stroke.End",
+        "names": [
+          "width",
+          "length"
+        ],
+        "kind": "enum",
+        "decision": "7.1-94",
+        "note": "An arrowhead's size class relative to the line (small, medium, large), not a length."
+      },
+      {
+        "kit": "cad",
+        "names": [
+          "opacity"
+        ],
+        "kind": "object",
+        "decision": "7.1-95",
+        "note": "cad's opacity may be byLayer or byBlock ({kind, amount}), as cad's colour and line type follow the layer or the block."
+      }
+    ],
+    "names": [
+      {
+        "kit": "doc",
+        "path": "Document.body",
+        "name": "body",
+        "decision": "7.1-96",
+        "note": "The document's main story, a list of blocks (the .docx w:body); not the text of an object and not a comment's body."
       }
     ]
   }

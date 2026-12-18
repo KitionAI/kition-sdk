@@ -3,8 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
-  aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, enumVerdicts, loadConcepts,
-  main, parseTsCatalogue, parseTsType, pointTuple, registeredColourType, registeredCopy, registeredUnit, stringifyLock, unitHints, unitVerdicts, walkStorage,
+  aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, effectiveHints, enumVerdicts, loadConcepts,
+  main, parseTsCatalogue, parseTsType, pointTuple, registeredCode, registeredColourType, registeredCopy, registeredKind, registeredName, registeredUnit,
+  sameNameKind, SETTLED, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -290,7 +291,7 @@ describe('analyze', () => {
   it('finds the stored forms one way per thing removes: positional tuples, abbreviations, one concept stored two ways', () => {
     expect(findings.find((f) => f.rule === 'S5' && f.path.endsWith('.crop'))).toMatchObject({ current: '[number, number, number, number]', severity: 'violation' })
     expect(findings.some((f) => f.rule === 'S5' && f.path.includes('.points'))).toBe(false)
-    expect(findings.find((f) => f.rule === 'S6' && f.current === 'firstCol')).toMatchObject({ target: 'col -> column', severity: 'review' })
+    expect(findings.find((f) => f.rule === 'S6' && f.current === 'firstCol')).toMatchObject({ target: 'col -> column', severity: 'violation' })
     expect(findings.find((f) => f.rule === 'S7' && f.current === 'underlineStyle')).toMatchObject({ check: 'secondMember', target: 'underline' })
     expect(findings.find((f) => f.rule === 'S7' && f.current === 'firstRow')).toMatchObject({ check: 'twoNames', target: 'headerRow', severity: 'violation' })
     expect(findings.some((f) => f.rule === 'S7' && f.current === 'headerRow')).toBe(false)
@@ -720,5 +721,248 @@ describe('analyze: what the vocabulary allows across kits', () => {
     expect(copies.find((f) => f.current === 'Crop' && f.severity === 'violation')).toMatchObject({ target: 'office.Crop' })
     expect(copies.every((f) => f.current === 'Crop')).toBe(true)
     expect(copies.some((f) => ['Sides', 'SideFlags', 'SidePriorities'].includes(f.current))).toBe(false)
+  })
+})
+
+// The vocabulary triage of 2026-12-17 (19 rules the check learns, T1-T19, and the exceptions of
+// vocabulary.md 7.1-93 to 7.1-98): each rule reads what a declaration says, and still reports the
+// same name or unit where the declaration says something else.
+describe('the triage of 2026-12-17: what the check learns', () => {
+  const param = (fields) => entry({ side: 'param', where: 'param', ...fields })
+  const alias = (fields, context) => aliasVerdict(entry({ owner: fields.name, ...fields }), concepts, context)
+  const hints = (fields) => {
+    const e = entry({ kind: 'number', ...fields })
+    return effectiveHints({ ...e, hints: unitHints(e.description) }, concepts)
+  }
+  const storage = (kit, schema) => ({ kit, side: 'storage', file: 'schema.json', schema, ...walkStorage(kit, schema, 'schema.json') })
+  const run = (kit, parts) => analyze({ root: null, kits: [kit], shared: { types: {} }, sharedShapes: new Map(), parts }, concepts)
+
+  it('T1: takes a target that lists where pixels go, or beside a url, as no id', () => {
+    const target = (fields) => alias(param({ kit: 'photo', name: 'target', command: 'edit.fill', path: 'edit.fill target', ...fields }))
+    expect(target({ kind: 'json', description: 'Where the pixels go: "pixels" (the layer, by default), "mask", "quickMask", or {"channel": i}.' })).toBeNull()
+    expect(target({ kind: 'json', description: '"pixels"|{"channel":i}|"quickMask"?' })).toBeNull()
+    expect(target({ kind: 'string', command: 'slice.new', siblings: ['url', 'target', 'altText'] })).toBeNull()
+    expect(target({ kind: 'json', description: 'The layer to fill' })).toMatchObject({ target: 'id', severity: 'review' })
+    expect(target({ kind: 'string' })).toMatchObject({ target: 'id', severity: 'violation' })
+  })
+
+  it('T2, 7.1-87: takes an object type\'s word as its name in another namespace, and asks for id in its own', () => {
+    expect(concepts.objectTypes.scene.object).toMatchObject({ name: 'scene object', namespace: 'object' })
+    const object = (command) => alias(param({ kit: 'scene', name: 'object', kind: 'json', command, path: `${command} object` }))
+    for (const command of ['constraint.add', 'nla.pushDown', 'mode.set', 'modifier.setImage', 'shapeKey.add', 'multires.applyBase']) expect(object(command)).toBeNull()
+    expect(object('object.rename')).toMatchObject({ target: 'id', severity: 'violation' })
+    expect(object('object.order')).toMatchObject({ target: 'id', severity: 'violation' })
+    const item = (command) => alias(param({ kit: 'film', name: 'item', kind: 'integer', command, path: `${command} item` }))
+    expect(item('clip.replaceFromBin')).toBeNull()
+    expect(item('item.rename')).toMatchObject({ target: 'id', severity: 'violation' })
+    // A kit without the type still reports the word as an id's name.
+    expect(alias(param({ kit: 'cad', name: 'object', kind: 'string', command: 'constraint.add' }))).toMatchObject({ target: 'id', severity: 'violation' })
+  })
+
+  it('T3: takes a target aimed at, stored under the same name, or a moved end\'s destination as no id', () => {
+    const scene = { storedTypes: (name) => (name === 'target' ? ['ConstraintData', 'KeyingPath'] : []) }
+    const film = { storedTypes: (name) => (name === 'target' ? ['AudioMixing', 'TrackSend'] : []) }
+    const target = (fields, context) => alias(param({ name: 'target', kind: 'json', ...fields }), context)
+    expect(target({ kit: 'scene', command: 'light.studio', description: 'What the lights point at; or a point [x, y, z] in metres: an object id, "object:<n>"' }, scene)).toBeNull()
+    expect(target({ kit: 'scene', command: 'constraint.add', description: 'The target: an object (its id or name), or `{object, bone?}` as inspect reads it' }, scene)).toBeNull()
+    expect(target({ kit: 'film', command: 'audioMixing.autoMatch', description: 'lufs?' }, film)).toBeNull()
+    expect(target({ kit: 'design', command: 'board.reattach', commandDescription: 'Moves one end of a connector to another layer or a free page point.' })).toBeNull()
+    // Without the stored member, or naming another object (a submix), or an id: still reported.
+    expect(target({ kit: 'scene', command: 'light.studio', description: 'What the lights point at; or a point [x, y, z] in metres: an object id' })).toMatchObject({ target: 'id' })
+    expect(target({ kit: 'film', command: 'mixer.addSend', description: 'destination submix id, S1 ordinal or case-insensitive name' }, film)).toMatchObject({ target: 'id' })
+    expect(target({ kit: 'design', command: 'widget.click', commandDescription: 'Clicks a target of a widget so its plugin redraws it.', description: 'an id (a number, or its digits as text)' })).toMatchObject({ target: 'id' })
+    expect(target({ kit: 'design', command: 'arrange.reorder', commandDescription: 'Moves one selected layer into another\'s visual slot.', description: 'an id' })).toMatchObject({ target: 'id' })
+  })
+
+  it('T4, T7: takes KHP\'s preview sizes, a raster scale and a rate per pixel or per point as no length', () => {
+    expect(hints({ kit: 'doc', side: 'param', command: 'file.render', name: 'maxSize', description: 'The longer side at most, in pixels.' })).toEqual([])
+    expect(hints({ kit: 'layout', side: 'output', command: 'file.render', name: 'width', description: 'the image\'s width in pixels' })).toEqual([])
+    expect(hints({ kit: 'cad', side: 'param', command: 'file.export', name: 'scale', description: 'Raster scale: at 1 the space\'s extents are 1200 x 800 pixels.' })).toEqual([])
+    expect(hints({ kit: 'doc', side: 'param', command: 'file.export', name: 'scale', description: 'Formats: png. Pixels per point, from 0.1 to 8.' })).toEqual([])
+    expect(hints({ kit: 'scene', side: 'param', command: 'render.image', name: 'samples', description: 'Samples per pixel side, 1 to 4 (2)' })).toEqual([])
+    expect(hints({ kit: 'scene', side: 'param', command: 'object.addText', name: 'resolution', description: 'Points per curved segment of each letter (12)' })).toEqual([])
+    // A size in pixels of another command, or a length in points, is still read.
+    expect(hints({ kit: 'doc', side: 'param', command: 'image.resize', name: 'maxSize', description: 'The longer side at most, in pixels.' })).toEqual(['px'])
+    expect(hints({ kit: 'scene', side: 'param', command: 'text.add', name: 'size', description: 'The size in points' })).toEqual(['pt'])
+  })
+
+  it('T5: takes a picture\'s own pixels (7.1-2) as no second length unit', () => {
+    const declared = (fields) => unitVerdicts(entry({ kind: 'integer', unit: 'px', unitDeclared: true, ...fields }), concepts.kitUnits.slide, concepts)
+    expect(declared({ name: 'pixelWidth', owner: 'pixelWidth', path: 'MediaClip.pixelWidth' })).toEqual([])
+    expect(declared({ kit: 'layout', name: 'width', owner: 'width', path: 'Asset.pixels.width' })).toEqual([])
+    expect(hints({ kit: 'cad', kind: 'list', description: 'The clip boundary in pixels from the image\'s top left corner, y down.' })).toEqual([])
+    expect(declared({ kit: 'scene', name: 'width', owner: 'width', path: 'RenderSettings.width' })).toHaveLength(1)
+  })
+
+  it('T6: takes a pixel of the viewport or the screen as no document length', () => {
+    expect(concepts.units.screen.namespaces).toContain('view')
+    const screen = (command, description, name = 'radius') => hints({ kit: 'scene', side: 'param', command, name, description })
+    expect(screen('paint.brush', 'Radius in pixels (50)')).toEqual([])
+    expect(screen('view.resize', 'Pixels', 'width')).toEqual([])
+    expect(screen('compositor.preview', 'The longer side of the preview in pixels, 16 to 2048 (480)', 'size')).toEqual([])
+    expect(screen('render.set', 'Freestyle lines\' width in pixels at the render size, 0 to 64 (1)', 'lineThickness')).toEqual([])
+    expect(screen('camera.move', 'A viewport pixel [x, y]', 'at')).toEqual([])
+    // The render's own size in pixels is a picture's size (pixelWidth, 7.1-2), still reported.
+    expect(screen('render.set', 'Pixels', 'width')).toEqual(['px'])
+  })
+
+  it('T8: takes a ratio that says how it reads as a percentage, and a quoted or named percent, as a ratio', () => {
+    for (const description of ['1 = 100%', 'image size, 1 = 100%', '-1 to 1; a ratio, 1 is +100%', 'of the type size, 1.2 = 120%', '1 shows a composition pixel as a screen pixel; 0.5 is 50%',
+      '0.01 to 10; of the text size, 1 for 100%', 'How many cells; with `percent`, their share as a ratio, 0 to 1.', 'a partial Style, such as {numberFormat: "0.0%"}',
+      'A conditional format\'s threshold: the lowest or highest value, a number, a percent, a percentile, or a formula.', 'The decimals shown in percent.']) {
+      expect(hints({ description }).filter((h) => h === 'percent' || h === 'ratio')).toEqual([])
+    }
+    expect(hints({ description: '0 to 200; a color distance, not a share; tones: 0..100 %=20' })).toEqual(['percent'])
+    expect(hints({ description: 'Horizontal percent.' })).toEqual(['percent'])
+    expect(hints({ description: 'Opacity, 0-100 %' })).toEqual(['percent'])
+  })
+
+  it('T9: takes note\'s document pixel as its length unit', () => {
+    expect(concepts.kitUnits.note.length).toBe('px')
+    const note = (unit) => unitVerdicts(entry({ kit: 'note', side: 'param', name: 'width', owner: 'width', unit, unitDeclared: true }), concepts.kitUnits.note, concepts)
+    expect(note('px')).toEqual([])
+    expect(note('pt')[0]).toMatchObject({ current: 'pt', target: 'px', severity: 'violation' })
+  })
+
+  it('T10, T11: takes registered codes and acronyms, MIME types, placeholders, paths and user names as values, not words', () => {
+    expect(registeredCode('motion', 'hq', concepts)).toMatchObject({ decision: '7.1-16' })
+    expect(registeredCode('sheet', '3Arrows', concepts)).toMatchObject({ decision: '7.1-22' })
+    expect(registeredCode('sheet', '1904', concepts)).toMatchObject({ decision: '7.1-22' })
+    expect(registeredCode('pdf', 'aes-256', concepts)).toMatchObject({ decision: '7.1-72' })
+    expect(registeredCode('table', '1024x1024', concepts)).toMatchObject({ decision: '7.1-72' })
+    expect(registeredCode('scene', 'uv', concepts)).toBeTruthy()
+    expect(registeredCode('film', '2x2', concepts)).toBeTruthy()
+    // Only in the kit that registered it, and only the registered spelling.
+    expect(registeredCode('photo', 'hq', concepts)).toBeUndefined()
+    expect(registeredCode('photo', '16', concepts)).toBeUndefined()
+    expect(registeredCode('film', 'DV', concepts)).toBeUndefined()
+    const verdicts = (values, origin = 'enum') => enumVerdicts(values, concepts, origin).map((v) => v.value)
+    expect(verdicts(['image/png', 'image/svg+xml', '<path name>', 'lib:<id>', 'builtin:<id>', '/path/to/profile.icc'])).toEqual([])
+    expect(verdicts(['n', 'auto'], 'description')).toEqual([])
+    expect(verdicts(['n', 'auto'])).toEqual(['n'])
+    const enums = (kit, name, values) => run(kit, [{ kit, side: 'param', file: null, entries: [], tags: [], enums: [{ kit, side: 'param', command: 'x.y', path: `x.y ${name}`, values, origin: 'enum', name, siblings: [] }] }])
+    expect(enums('scene', 'kind', ['ik', 'copyLocation'])).toEqual([])
+    expect(enums('layout', 'parent', ['A'])).toEqual([])
+    expect(enums('photo', 'mode', ['8', '16', '32']).map((f) => [f.current, f.severity]).sort()).toEqual([['16', 'violation'], ['32', 'violation'], ['8', 'violation']])
+    expect(enums('layout', 'role', ['A']).map((f) => f.current)).toEqual(['A'])
+  })
+
+  it('T12: reports a suffix only where it restates the stem\'s value', () => {
+    const second = (members) => run('cad', [storage('cad', { types: { T: { fields: members } } })]).filter((f) => f.rule === 'S7').map((f) => f.current)
+    expect(second({ plot: { kind: 'boolean' }, plotStyle: { kind: 'string' } })).toEqual([])
+    expect(second({ pattern: { kind: 'string' }, patternLines: { kind: 'list', items: { kind: 'json' } } })).toEqual([])
+    expect(second({ warichu: { kind: 'boolean' }, warichuLines: { kind: 'integer' } })).toEqual([])
+    expect(second({ underline: { kind: 'boolean' }, underlineStyle: { values: ['double', 'wavy'] } })).toEqual(['underlineStyle'])
+    expect(second({ spaceBefore: { kind: 'number', unit: 'pt' }, spaceBeforeLines: { kind: 'number' } })).toEqual(['spaceBeforeLines'])
+    expect(second({ align: { values: ['left', 'auto'] }, alignAuto: { kind: 'boolean' } })).toEqual(['alignAuto'])
+  })
+
+  it('T13: takes a font effect, an outline level, a Font object, a hue range and an OS family as no alias', () => {
+    expect(alias({ kit: 'sheet', name: 'outline', kind: 'boolean', siblings: ['outline', 'shadow'] })).toBeNull()
+    expect(alias({ kit: 'sheet', name: 'outline', kind: null, where: 'derived', description: 'Normalized row outline level' })).toBeNull()
+    expect(alias({ kit: 'sheet', name: 'outline', kind: 'json' })).toMatchObject({ target: 'stroke' })
+    expect(alias({ kit: 'sheet', side: 'output', name: 'font', kind: 'object', members: ['bold', 'fontFamily', 'fontSize'] })).toBeNull()
+    expect(alias({ kit: 'sheet', name: 'font', kind: 'ref', ref: 'Font' }, { definition: (ref) => (ref === 'Font' ? { members: { fontFamily: { kind: 'string' } } } : undefined) })).toBeNull()
+    expect(alias({ kit: 'sheet', name: 'font', kind: 'boolean', path: 'Style.excludes.font' })).toBeNull()
+    expect(alias({ kit: 'sheet', name: 'font', kind: 'ref', ref: 'Other', typeName: 'Run' }, { definition: () => ({ members: { name: { kind: 'string' } } }) })).toMatchObject({ target: 'fontFamily' })
+    expect(alias({ kit: 'photo', name: 'bounds', kind: 'object', members: ['start', 'fullStart', 'fullEnd', 'end'] })).toBeNull()
+    expect(alias({ kit: 'scene', name: 'bounds', kind: 'list', where: 'derived' })).toMatchObject({ target: 'frame' })
+    expect(alias({ kit: 'photo', name: 'bounds', kind: 'object', members: ['x', 'y', 'width', 'height'] })).toMatchObject({ target: 'frame' })
+    expect(alias({ kit: 'film', side: 'output', name: 'family', kind: 'string', siblings: ['os', 'arch', 'family'] })).toBeNull()
+    expect(alias({ kit: 'film', side: 'output', name: 'family', kind: 'string', siblings: ['name'] })).toMatchObject({ target: 'fontFamily' })
+  })
+
+  it('T14: takes body as a region beside header, footer or heading, a placeholder\'s role and a component\'s role', () => {
+    const body = (fields) => alias({ name: 'body', kind: 'string', ...fields })
+    expect(body({ kit: 'layout', side: 'param', where: 'param', command: 'style.table.add', siblings: ['header', 'body', 'footer'] })).toBeNull()
+    expect(body({ kit: 'doc', side: 'param', where: 'param', command: 'theme.fonts', siblings: ['body', 'heading'] })).toBeNull()
+    expect(body({ kit: 'slide', side: 'param', where: 'param', command: 'slide.new', description: 'the text of the layout\'s first other placeholder, the body role', siblings: ['at', 'body', 'layout', 'page', 'title'] })).toBeNull()
+    expect(body({ kit: 'slide', side: 'param', where: 'property', command: 'slide.new', siblings: ['action', 'body', 'component', 'title'] })).toBeNull()
+    expect(body({ kit: 'slide', side: 'param', where: 'param', command: 'slide.new', siblings: ['at', 'body', 'layout', 'page', 'title'] })).toMatchObject({ target: 'text' })
+  })
+
+  it('T15: takes a type that is a MIME type or an option\'s data type as no kind tag', () => {
+    const type = (fields) => alias({ name: 'type', kind: 'string', side: 'param', where: 'property', ...fields })
+    expect(type({ kit: 'board', parentDescription: 'A edit.copy payload (application/x-kition-board+json)', siblings: ['elements', 'type', 'version'] })).toBeNull()
+    expect(type({ kit: 'vector', side: 'output', siblings: ['default', 'description', 'type', 'value'] })).toBeNull()
+    expect(type({ kit: 'layout', side: 'output', siblings: ['name', 'type', 'value'] })).toMatchObject({ target: 'kind' })
+  })
+
+  it('T16: compares a quantity\'s kind across kits only where the value is the quantity', () => {
+    const kind = (fields) => sameNameKind(entry({ side: 'param', ...fields }), concepts.kitUnits[fields.kit ?? 'slide'], concepts)
+    expect(kind({ kit: 'film', name: 'duration', kind: 'boolean', command: 'media.relink', path: 'media.relink match.duration' })).toBeNull()
+    expect(kind({ kit: 'scene', name: 'rotation', kind: 'boolean', command: 'object.applyTransform' })).toBeNull()
+    expect(kind({ kit: 'film', name: 'fontSize', kind: 'enum', values: ['small', 'large'], command: 'project.view.set' })).toBeNull()
+    expect(kind({ kit: 'vector', side: 'storage', name: 'rotation', kind: 'object', members: ['min', 'max'] })).toBe('number')
+    expect(kind({ kit: 'pdf', name: 'rotation', kind: 'enum', values: [0, 90, 180, 270] })).toBe('number')
+    expect(kind({ kit: 'scene', name: 'rotation', kind: 'list', description: 'Rotation in degrees, XYZ Euler [x, y, z]' })).toBe('number')
+    // A lock flag named opacity and an orientation named rotation are other things: still compared.
+    expect(kind({ kit: 'photo', name: 'opacity', kind: 'boolean', command: 'layer.lockLayers' })).toBe('boolean')
+    expect(kind({ kit: 'design', side: 'storage', name: 'rotation', kind: 'enum', values: ['portrait', 'landscape'] })).toBe('enum')
+    expect(kind({ kit: 'slide', name: 'rotation', kind: 'list', description: 'Rotation in degrees, XYZ Euler [x, y, z]' })).toBe('list')
+    expect(alias(param({ kit: 'cad', name: 'rotate', kind: 'boolean', command: 'object.array' }))).toBeNull()
+    expect(alias(param({ kit: 'cad', name: 'rotate', kind: 'boolean', command: 'object.move' }))).toMatchObject({ target: 'rotation', severity: 'review' })
+  })
+
+  it('T17: takes a compound physical unit as no time or angle', () => {
+    expect(hints({ kit: 'scene', description: 'An impulse in newton seconds.' })).toEqual([])
+    expect(hints({ kit: 'scene', kind: 'list', description: 'Per axis a stiffness in newton metres per radian (the physics works in radians)' })).toEqual([])
+    expect(hints({ kit: 'scene', description: 'A delay in seconds.' })).toEqual(['s'])
+  })
+
+  it('T18: takes the keys of a map by number as keys, not member names', () => {
+    const keys = (members) => run('sdk', [{ kit: 'sdk', side: 'shared', file: 'shared-types.json', ...walkStorage('sdk', { types: { 'office.ListStyle': { members: { levels: { members } } } } }, 'shared-types.json', 'shared') }])
+      .filter((f) => f.check === 'keyCase').map((f) => [f.current, f.severity])
+    expect(keys({ 1: { kind: 'json' }, 2: { kind: 'json' }, 9: { kind: 'json' } })).toEqual([])
+    expect(keys({ 'kept.tz': { kind: 'json' }, value: { kind: 'json' } })).toEqual([['kept.tz', 'violation']])
+  })
+
+  it('T19: takes pixels and points that are things, a share of another quantity and a text size in the kit\'s length as no unit', () => {
+    expect(hints({ kit: 'cad', kind: 'list', description: '`clipped` applies the clip boundary, `transparent` lets transparent pixels show what is behind.' })).toEqual([])
+    expect(hints({ kit: 'doc', description: '0 to 1; the picture\'s pixels\' opacity is multiplied by it; 0.5 by default' })).toEqual([])
+    expect(hints({ kit: 'photo', kind: 'list', description: 'reconstructAll; lassoMask: 1 freezes the polygon in points, 0 thaws it' })).toEqual([])
+    expect(hints({ kit: 'cad', description: 'Pick reach in drawing units; default 0.5% of the space extents.' })).toEqual([])
+    const size = entry({ kit: 'scene', name: 'fontSize', owner: 'fontSize', unit: 'm', unitDeclared: true })
+    expect(unitVerdicts(size, concepts.kitUnits.scene, concepts)).toEqual([])
+    expect(unitVerdicts({ ...size, unit: 'pt' }, concepts.kitUnits.scene, concepts)).toHaveLength(1)
+  })
+
+  it('7.1-93 to 7.1-96: takes the registered kept values, arrow size classes, cad\'s opacity and doc\'s Document.body', () => {
+    expect(registeredName(entry({ kit: 'doc', name: 'colorKept' }), concepts)).toMatchObject({ decision: '7.1-93' })
+    expect(registeredName(entry({ kit: 'sheet', name: 'textKept' }), concepts)).toMatchObject({ decision: '7.1-93' })
+    expect(registeredName(entry({ kit: 'vector', name: 'colorKept' }), concepts)).toBeUndefined()
+    const kept = (kit) => run(kit, [storage(kit, { types: { CharProps: { fields: { color: { type: 'kdm.Color' }, colorKept: { kind: 'string' } } } } })]).filter((f) => f.rule === 'S7').map((f) => f.current)
+    expect(kept('doc')).toEqual([])
+    expect(kept('slide')).toEqual(['colorKept'])
+    expect(registeredKind(entry({ kit: 'sdk', side: 'shared', name: 'width', path: 'office.Stroke.End.width', typeName: 'office.Stroke.End' }), 'enum', concepts)).toMatchObject({ decision: '7.1-94' })
+    expect(registeredKind(entry({ kit: 'sdk', side: 'shared', name: 'width', path: 'office.Line.width', typeName: 'office.Line' }), 'enum', concepts)).toBeUndefined()
+    expect(sameNameKind(entry({ kit: 'cad', side: 'param', name: 'opacity', kind: 'object', members: ['amount', 'kind'] }), concepts.kitUnits.cad, concepts)).toBeNull()
+    expect(sameNameKind(entry({ kit: 'board', side: 'param', name: 'opacity', kind: 'object', members: ['amount', 'kind'] }), concepts.kitUnits.board, concepts)).toBe('object')
+    const body = (kit, type) => run(kit, [storage(kit, { types: { [type]: { fields: { body: { kind: 'list', items: { kind: 'json' } } } } } })]).filter((f) => f.rule === 'W1').map((f) => f.path)
+    expect(body('doc', 'Document')).toEqual([])
+    expect(body('doc', 'Section')).toEqual(['Section.body'])
+  })
+
+  it('7.1-97, 7.1-98: takes a paper size in millimetres in every kit, and sheet\'s legacy note anchor', () => {
+    expect(concepts.units.paper.use).toBe('mm')
+    const cad = (fields) => unitVerdicts(entry({ kit: 'cad', unit: 'mm', unitDeclared: true, ...fields }), concepts.kitUnits.cad, concepts)
+    expect(cad({ name: 'width', owner: 'width', path: 'LayoutRecord.page.width', description: 'The paper\'s width, portrait.' })).toEqual([])
+    expect(cad({ name: 'bottom', owner: 'bottom', path: 'LayoutRecord.page.margins.bottom' })).toEqual([])
+    expect(cad({ side: 'param', name: 'height', owner: 'height', path: 'plot.pageSetup height', command: 'plot.pageSetup' })).toEqual([])
+    expect(cad({ name: 'width', owner: 'width', path: 'Insert.width' })[0]).toMatchObject({ current: 'mm', target: 'drawing' })
+    // photo's paper in points is a finding to fix: a violation, to millimetres.
+    const paper = entry({ kit: 'photo', side: 'param', where: 'param', name: 'paper', owner: 'paper', kind: 'json', path: 'file.print paper', command: 'file.print', hints: ['pt'], description: '"letter|a4"|[w,h] pt' })
+    expect(unitVerdicts(paper, concepts.kitUnits.photo, concepts)[0]).toMatchObject({ current: 'pt', target: 'mm', severity: 'violation' })
+    expect(unitVerdicts({ ...paper, hints: ['mm'] }, concepts.kitUnits.photo, concepts)).toEqual([])
+    const anchor = entry({ kit: 'sheet', name: 'anchor', owner: 'anchor', path: 'CommentThread.shape.anchor', kind: 'list', hints: ['px'] })
+    expect(registeredUnit(anchor, 'px', concepts)).toMatchObject({ decision: '7.1-98' })
+    expect(registeredUnit({ ...anchor, path: 'Shape.anchor' }, 'px', concepts)).toBeUndefined()
+  })
+
+  it('makes a settled check\'s finding a violation, and keeps the comparisons with shared types a review', () => {
+    expect(SETTLED.has('S6 abbreviation')).toBe(true)
+    expect([...SETTLED].some((x) => x.startsWith('S2 '))).toBe(false)
+    const found = run('photo', [storage('photo', { types: { Layer: { fields: { colIndex: { kind: 'integer' } } } } })])
+    expect(found.find((f) => f.rule === 'S6')).toMatchObject({ current: 'colIndex', severity: 'violation' })
   })
 })

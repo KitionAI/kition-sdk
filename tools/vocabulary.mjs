@@ -484,7 +484,7 @@ export function walkStorage(kit, schema, file, side = 'storage') {
     const timeDisplay = node.display?.kind === 'time' || (node.kind === 'time' && node.perSecond)
     const unit = timeDisplay ? 'tick' : normalizeUnit(node.unit)
     const entry = {
-      kit, side, file, path: at, name, owner: name ?? ctx.owner, where: ctx.where, typeName: ctx.typeName, siblings: ctx.siblings ?? [],
+      kit, side, file, path: at, name, owner: name ?? ctx.owner, where: ctx.where, typeName: ctx.typeName, siblings: ctx.siblings ?? [], parentDescription: ctx.parentDescription ?? null,
       kind, unit, unitDeclared: Boolean(unit), hints: unit ? [] : unitHints(node.description), direction: angleDirection(node.description),
       values: node.values ?? null, ref: typeof node.type === 'string' ? node.type : null, description: node.description ?? null,
       minimum: node.minimum ?? null, maximum: node.maximum ?? null, defaultNull: Object.hasOwn(node, 'default') && node.default === null, format: node.format ?? null,
@@ -498,7 +498,7 @@ export function walkStorage(kit, schema, file, side = 'storage') {
     if (Array.isArray(node.values)) out.enums.push({ kit, side, file, path: at, values: node.values, origin: 'values', name: entry.owner, siblings: entry.siblings })
     if (node.tag !== undefined) out.tags.push({ kit, side, file, path: at, tag: node.tag })
     const child = (sub, subAt, subName, where, siblings) =>
-      visit(sub, subAt, subName, { ...ctx, owner: subName ?? entry.owner, where, siblings, parentPath: at })
+      visit(sub, subAt, subName, { ...ctx, owner: subName ?? entry.owner, where, siblings, parentPath: at, parentDescription: node.description ?? null })
     for (const [key, where] of [['members', 'member'], ['marks', 'mark']]) {
       if (node[key] && typeof node[key] === 'object') {
         const names = Object.keys(node[key])
@@ -548,7 +548,7 @@ export function walkJson(kit, side, file, command, root, rootIsProperties) {
     if (!node || typeof node !== 'object' || Array.isArray(node)) return
     const unit = normalizeUnit(node.unit)
     const entry = {
-      kit, side, file, command, path: at, name, owner: name ?? ctx.owner, where: ctx.where, typeName: command, siblings: ctx.siblings ?? [],
+      kit, side, file, command, path: at, name, owner: name ?? ctx.owner, where: ctx.where, typeName: command, siblings: ctx.siblings ?? [], parentDescription: ctx.parentDescription ?? null,
       kind: jsonKind(node), unit, unitDeclared: Boolean(unit), hints: unit ? [] : unitHints(node.description), direction: angleDirection(node.description),
       values: Array.isArray(node.enum) ? node.enum : null, ref: node.ref ?? (typeof node.$ref === 'string' ? node.$ref : null), description: node.description ?? null,
       minimum: node.minimum ?? null, maximum: node.maximum ?? null, defaultNull: false, format: typeof node.format === 'string' ? node.format : null,
@@ -563,7 +563,7 @@ export function walkJson(kit, side, file, command, root, rootIsProperties) {
       const listed = describedValues(node.description)
       if (listed) out.enums.push({ kit, side, file, command, path: at, values: listed, origin: 'description', name: entry.owner, siblings: entry.siblings })
     }
-    const child = (sub, subAt, subName, where, siblings) => visit(sub, subAt, subName, { ...ctx, owner: subName ?? entry.owner, where, siblings })
+    const child = (sub, subAt, subName, where, siblings) => visit(sub, subAt, subName, { ...ctx, owner: subName ?? entry.owner, where, siblings, parentDescription: node.description ?? null })
     if (node.properties && typeof node.properties === 'object') {
       const names = Object.keys(node.properties)
       for (const [n, v] of Object.entries(node.properties)) child(v, `${at}.${n}`, n, 'property', names)
@@ -661,17 +661,43 @@ const namedConcept = (e, concepts) => {
   return c && conceptOwns(c, e) ? c : null
 }
 
+// The members a frame or a box is made of: a `bounds` with none of them is another thing (a hue range).
+const BOX_MEMBERS = new Set(['x', 'y', 'z', 'width', 'height', 'left', 'top', 'right', 'bottom', 'min', 'max', 'minimum', 'maximum'])
+// A `body` beside these is a region or a role of the same object: a table style's body (beside its
+// header and footer), a theme's body font (beside its heading font).
+const BODY_REGIONS = new Set(['header', 'footer', 'heading'])
+// A description of a `target` that lists places where pixels go (photo's "pixels", "mask",
+// "quickMask", {"channel": i}): a place in the image, not an object's id.
+const PIXEL_PLACES = /"(?:pixels|quickMask)"|\{\s*"channel"/
+// A `target` that is aimed at (a camera, a light, a constraint looks at it; it may be a point) or a
+// level to reach (a loudness in LUFS).
+const AIMED_AT = /\b(?:looks? at|points? at|aim(?:s|ed)? at|track(?:s|ed)?)\b|\ba point \[x, y|\{object, bone\?\}|\blufs\b|\bthe target: an object\b/i
+/** The value a font holds is a Font object (its members name the family) or the definition it refers to is one. */
+const fontObject = (e, context) => {
+  const members = e.members ?? Object.keys(context.definition?.(e.ref)?.members ?? {})
+  return members.includes('fontFamily')
+}
+/** A command's namespace (`object` of `object.rename`), or null. */
+const namespaceOf = (command) => (typeof command === 'string' && command.includes('.') ? command.split('.')[0] : null)
+/** A command's last segment (`array` of `object.array`). */
+const actionOf = (command) => (typeof command === 'string' ? command.split('.').pop() : '')
+
 /**
  * A banned-alias verdict for one named entry: `{concept, target, severity, note}` or null.
  * The contexts here are where an alias is a valid word (the notes of the concept table).
+ * `context` is what the kit says elsewhere: `storedTypes(name)`, the kit's stored types with a member of
+ * that name; `definition(ref)`, the definition a reference names.
  */
-export function aliasVerdict(e, concepts) {
+export function aliasVerdict(e, concepts, context = {}) {
   const n = e.name
   if (!n) return null
   const v = (target, severity, note) => ({ concept: concepts.byName[target]?.concept ?? target, target, severity, note })
   switch (n) {
     case 'xfrm': case 'rect': case 'box': return v('frame', 'violation')
-    case 'bounds': case 'bbox': return v('frame', 'review', 'may be painted bounds, which is not the frame')
+    case 'bounds': case 'bbox':
+      // An object none of whose members is a coordinate or a size (a hue range's start and end) is not a box.
+      if (e.members?.length && !e.members.some((m) => BOX_MEMBERS.has(m))) return null
+      return v('frame', 'review', 'may be painted bounds, which is not the frame')
     case 'w':
       if (e.siblings.includes('z')) return null // a quaternion or 4-vector
       if (e.siblings.includes('u') && e.siblings.includes('v')) return null // the third of three axes u, v, w (a lattice's), named as a set like x, y, z
@@ -680,7 +706,10 @@ export function aliasVerdict(e, concepts) {
       if (e.siblings.includes('s') && e.siblings.some((s) => ['v', 'l', 'b'].includes(s))) return null // a hue
       return v('height', 'violation')
     case 'rot': return v('rotation', 'violation')
-    case 'rotate': return v('rotation', e.kind === 'boolean' ? 'review' : 'violation', e.kind === 'boolean' ? 'a flag, check what it means' : undefined)
+    case 'rotate':
+      // A switch of an array or apply command (rotate the copies, apply the rotation) is no angle.
+      if (e.kind === 'boolean' && /^(?:array|apply|match)/.test(actionOf(e.command))) return null
+      return v('rotation', e.kind === 'boolean' ? 'review' : 'violation', e.kind === 'boolean' ? 'a flag, check what it means' : undefined)
     case 'geom': return v('geometry', 'violation')
     case 'line':
       if (lineLike(e)) return v('stroke', 'violation')
@@ -688,6 +717,9 @@ export function aliasVerdict(e, concepts) {
       return null
     case 'outline':
       if (lineLike(e)) return v('stroke', 'violation')
+      // A boolean outline is a font's hollow effect (beside shadow, condense); an outline level is a
+      // row's or a column's grouping depth.
+      if (e.kind === 'boolean' || /\boutline level\b/i.test(e.description ?? '')) return null
       if (['json', 'any', 'boolean', null, 'object', 'ref'].includes(e.kind) && !numeric(e)) return v('stroke', 'review', 'outline as a shape or text outline?')
       return null
     case 'transparency': return v('opacity', 'violation')
@@ -697,11 +729,21 @@ export function aliasVerdict(e, concepts) {
     case 'body':
       // 7.1-92: a comment's or a note's body is the concept body; a placeholder role is no field's text.
       if (conceptOwns(concepts.byName.body, e) || placeholderRole(e, concepts)) return null
+      // A region or a role of its object: beside header, footer or heading (a table style's body, a
+      // theme's body font); a placeholder's role (described so); a component's text roles (beside
+      // title and component).
+      if (e.siblings.some((s) => BODY_REGIONS.has(s))) return null
+      if (/\bbody role\b|\bplaceholder\b/i.test(e.description ?? '')) return null
+      if (e.siblings.includes('title') && e.siblings.includes('component')) return null
       if (/^(?:office\.)?TextBody$/.test(e.ref ?? '') || /shape|element|node|layer|item|object|frame|drawing/i.test(e.typeName ?? '')) return v('text', 'violation')
       return v('text', 'review', 'body outside a comment or a note (7.1-92): the text of something (text), or another thing')
     case 'type':
       if (e.values || e.kind === 'enum') return v('kind', 'violation', 'type used as the kind tag')
       if (/mime|media type|content type/i.test(e.description ?? '')) return null
+      // A MIME type, said by the value's own or its object's description (`application/x-...+json`),
+      // or an option's data type beside its default and value (a JSON-schema-like readout).
+      if (/\b(?:application|image|text|audio|video)\/[\w.+-]+/.test(`${e.description ?? ''} ${e.parentDescription ?? ''}`)) return null
+      if (e.siblings.includes('default') && e.siblings.includes('value')) return null
       if (e.kind === 'string' || e.kind === 'json' || e.kind === null) return v('kind', 'review', 'type as a free string: a kind or a media type?')
       return null
     case 'visible': return v('hidden', 'violation', 'the opposite of hidden')
@@ -711,10 +753,15 @@ export function aliasVerdict(e, concepts) {
       return null
     case 'font':
       if (e.kind === 'string') return v('fontFamily', 'violation')
+      // A Font object (it names the family in its member fontFamily) or a flag about the font part.
+      if (e.kind === 'boolean' || fontObject(e, context)) return null
       if (textContext(e) || e.kind === 'json' || e.kind === null) return v('fontFamily', 'review', 'font as an object or unknown value')
       return null
     case 'typeface': return v('fontFamily', 'violation')
-    case 'family': return textContext(e) ? v('fontFamily', 'violation') : v('fontFamily', 'review', 'family outside a text context')
+    case 'family':
+      // The operating system's family beside the system and the architecture.
+      if (e.siblings.includes('os') || e.siblings.includes('arch')) return null
+      return textContext(e) ? v('fontFamily', 'violation') : v('fontFamily', 'review', 'family outside a text context')
     case 'strike': return v('strikethrough', 'violation')
     case 'colour': return v('color', 'violation')
     case 'anchor': {
@@ -734,8 +781,27 @@ export function aliasVerdict(e, concepts) {
       // command acting on an object of that type takes `id`, and one acting on another object names the
       // object of that type it refers to by the type's name (commands.md P2). Which of the two a command
       // is, its schema does not say.
+      // The command's id says which: a command of the type's own namespace acts on one.
       const type = concepts.objectTypes?.[e.kit]?.[n]
-      if (type) return v('id', 'review', `${n} names ${e.kit}'s object type (${type.name}): a command acting on one takes \`id\`; one acting on another object keeps \`${n}\` for it (commands.md P2)`)
+      if (type) {
+        const ns = namespaceOf(e.command)
+        if (ns && type.namespace && ns !== type.namespace) return null
+        if (ns && ns === type.namespace) return v('id', 'violation', `an ${type.namespace}.* command acts on ${e.kit}'s ${type.name}: its own object takes \`id\` (commands.md P2)`)
+        return v('id', 'review', `${n} names ${e.kit}'s object type (${type.name}): a command acting on one takes \`id\`; one acting on another object keeps \`${n}\` for it (commands.md P2)`)
+      }
+      if (n === 'target') {
+        // Where pixels go (a layer's pixels, its mask, a channel), or a link's HTML target beside its url.
+        if (PIXEL_PLACES.test(e.description ?? '') || e.siblings.includes('url')) return null
+        // A connector end's destination, beside the end it moves, or as the command says (it moves
+        // something to another object or to a free point).
+        if (e.siblings.includes('end') && e.siblings.includes('side')) return null
+        if (/\bmoves?\b[^.]*\bto\b[^.]*\bpoint\b/i.test(e.commandDescription ?? '')) return null
+        // A role the kit stores under the same name, in the type of the command's namespace (a
+        // constraint's target, the loudness Auto-Match aims at), that is aimed at or reached.
+        const ns = namespaceOf(e.command)?.toLowerCase()
+        const stored = context.storedTypes?.('target') ?? []
+        if (AIMED_AT.test(e.description ?? '') && (stored.some((t) => ns && t.toLowerCase().startsWith(ns)) || (stored.length && /\bpoint\b/.test(e.description ?? '')))) return null
+      }
       // Section 4.4 bans these only as the name of an id: a parameter whose description says it is a
       // point, a cell range (A1) or not an object is another thing (a look-at point, a fill range, a
       // link's HTML target), unless it also takes an id.
@@ -799,6 +865,10 @@ export function enumVerdicts(values, concepts, origin) {
       push(words.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w)).join(''), 'violation', 'abbreviation')
       continue
     }
+    // T11: not a word of the enum but a value of another form: a MIME type, a placeholder of the
+    // catalogue's own (`<path name>`, `lib:<id>`), a file path; in a description, `n` standing for a number.
+    if (/^[a-z]+\/[\w.+-]+$/.test(value) || /^(?:[a-z]+:)?<[^<>]+>$/.test(value) || /^(?:\/|\.{1,2}\/|~\/)\S+$/.test(value)) continue
+    if (origin === 'description' && value === 'n') continue
     if (!KEY.test(value)) {
       if (value === '') continue
       // A template's placeholder (`{index}` of a file-name pattern such as "row-{index}") is a token of
@@ -842,7 +912,28 @@ const quantityKind = (e) => numeric(e) || ['list', 'tuple', 'time', null, 'json'
  * the film size), or undefined.
  */
 export function registeredUnit(e, unit, concepts) {
-  return (concepts.exceptions?.units ?? []).find((x) => x.kit === e.kit && x.name === (e.name ?? e.owner) && x.unit === unit)
+  return (concepts.exceptions?.units ?? []).find((x) => x.kit === e.kit && (x.path ? x.path === e.path : x.name === (e.name ?? e.owner)) && x.unit === unit)
+}
+
+/**
+ * The registered code (`exceptions.codes` of the concepts file: a standard's code or acronym, or a
+ * decision of vocabulary.md 7.1) that is one kit's enum value as it is, or undefined.
+ */
+export function registeredCode(kit, value, concepts) {
+  return (concepts.exceptions?.codes ?? []).find((x) => (!x.kits || x.kits.includes(kit)) &&
+    ((x.values ?? []).includes(value) || (x.pattern && new RegExp(x.pattern).test(value))))
+}
+
+/** The registered name (`exceptions.names`, `exceptions.keptForWriteBack`) that lets one kit's member keep its name, or undefined. */
+export function registeredName(e, concepts) {
+  const x = (concepts.exceptions?.names ?? []).find((x) => x.kit === e.kit && x.path === e.path && x.name === e.name)
+  return x ?? (concepts.exceptions?.keptForWriteBack ?? []).find((x) => x.kit === e.kit && x.names.includes(e.name))
+}
+
+/** The registered kind (`exceptions.kinds`) that lets one kit's quantity name hold another kind of value, or undefined. */
+export function registeredKind(e, kind, concepts) {
+  return (concepts.exceptions?.kinds ?? []).find((x) => x.kit === e.kit && x.names.includes(e.name) && x.kind === kind &&
+    (!x.type || e.typeName === x.type || (e.path ?? '').startsWith(`${x.type}.`)))
 }
 
 /** Whether two JSON values are the same, members in any order. */
@@ -894,8 +985,64 @@ export function registeredColourType(kit, definition, concepts) {
   return (concepts.exceptions?.colorTypes ?? []).find((x) => x.kit === kit && x.definition === definition)
 }
 
+// What a description says beside a unit's name that makes the name no unit of the value. Each is
+// taken out of the description before its units are read (`effectiveHints`).
+const NOT_THE_VALUES_UNIT = [
+  // T8: a ratio that says how it reads as a percentage ("1 = 100%", "0.5 is 50%", "1 for 100%",
+  // "1.2 = 120%"), or a percent only quoted as an example ("0.0%") or named as a kind of threshold.
+  /[-+]?\d+(?:\.\d+)?\s*(?:=|is|for)\s*[-+]?\d+(?:\.\d+)?\s*%/gi,
+  /"[^"]*"/g,
+  /\bpercent(?:age|ile)?s?\b\s*(?:and|or|\||,)?(?=\s*(?:percentile|formula|\||,|or\b|\)|\}))/gi,
+  /\{\s*"?kind"?:\s*"?percent"?\s*\}/gi,
+  /\bshown in percent\b/gi,
+  // T8, T19: a default or a share given as a percentage of another quantity ("0.5% of the space
+  // extents", "6 % of its diagonal").
+  /\d+(?:\.\d+)?\s*%\s*of\b/gi,
+  // T19: pixels or points that are things, not a unit: an image's own pixels, a polygon's points.
+  /\b(?:transparent|opaque) pixels\b/gi,
+  /\bpicture's pixels'?/gi,
+  /\b(?:polygon|lasso|outline|path) in points\b/gi,
+]
+// T4, T7: a rate or a density ("pixels per point", "samples per pixel", "points per curved
+// segment", "72 gives one point per pixel") is no length.
+const RATE = /\b(?:pixels?|points?|samples?|dots?)\s+per\b|\bper\s+(?:(?:preview|render|picture|document|drawing)\s+)?(?:pixel|point|inch)\b/i
+// T17: a compound physical unit (newton seconds, newton metres per radian) is no time or angle.
+const COMPOUND = /\bnewtons?\b/i
+// T5: the size or a coordinate of a picture in its own pixels (7.1-2).
+const PICTURE_PIXELS = /\bpixels?\s+from\s+the\s+(?:image|picture)|\b(?:image|picture|raster image)'s\s+size\s+in\s+pixels/i
+// T6: a pixel of the screen.
+const SCREEN_PIXELS = /\b(?:viewport|view|screen|preview)(?:'s)?\b[^.;]*\bpixels?\b|\bpixels?\b[^.;]*\b(?:viewport|screen|render size)\b/i
+
+/**
+ * The units a description gives the entry's value, without the units it names for something else:
+ * a ratio read as a percentage, a quoted example, a share of another quantity, a picture's own
+ * pixels, a rate (per pixel), a compound physical unit, a pixel of the screen or of a picture.
+ */
+export function effectiveHints(e, concepts) {
+  if (!e.hints?.length) return e.hints ?? []
+  let text = e.description ?? ''
+  for (const rx of NOT_THE_VALUES_UNIT) text = text.replace(rx, ' ')
+  let hints = unitHints(text)
+  // A ratio said in words: "a ratio", "as ratios, 0 to 1", "a fraction".
+  if (/\b(?:a|as)\s+(?:ratio|fraction)s?\b|\bratios?,?\s+0\s+to\s+1\b/i.test(text)) hints = hints.filter((h) => h !== 'percent')
+  if (RATE.test(text)) hints = hints.filter((h) => unitCategory(h) !== 'length')
+  if (COMPOUND.test(text)) hints = hints.filter((h) => !['time', 'angle'].includes(unitCategory(h)))
+  if (pictureSize(e) || screenPixel(e, concepts)) hints = hints.filter((h) => h !== 'px')
+  return hints
+}
+
+/** T5, T4: a picture's size in its own pixels (7.1-2): a pixel* name, a member of pixels, a picture's coordinates; KHP's preview (file.render's scale and maxSize, its picture's width and height). */
+const pictureSize = (e) => /^pixels?(?:[A-Z]|$)/.test(e.name ?? '') || /(?:^|\.)pixels\.\w+$/.test(e.path ?? '') || PICTURE_PIXELS.test(e.description ?? '') ||
+  (e.command === 'file.render' && (['scale', 'maxSize'].includes(e.name) || (e.side === 'output' && ['width', 'height'].includes(e.name)))) ||
+  (/^file\.(?:export|render)/.test(e.command ?? '') && e.name === 'scale' && /\braster\b|\bpng\b/i.test(e.description ?? ''))
+/** T6: a pixel of the viewport or the screen: a parameter of a command that works on the screen, or one described so. */
+const screenPixel = (e, concepts) => (e.side === 'param' || e.side === 'output') &&
+  ((concepts?.units?.screen?.namespaces ?? []).includes(namespaceOf(e.command)) || SCREEN_PIXELS.test(e.description ?? ''))
+/** 7.1-77, 7.1-97: a paper's size or margin, by its path or description; `named` only the value called paper. */
+const paperContext = (e) => /(?:^|[ .])(?:paper|page|pageSetup)(?:[ .]|$)|\bplot\.pageSetup\b/.test(e.path ?? '') || /\bpaper/i.test(e.description ?? '') || e.name === 'paper'
+
 /** Unit verdicts for one entry against the kit's units: `[{current, target, severity, check, note}]`. */
-export function unitVerdicts(e, kitUnits) {
+export function unitVerdicts(e, kitUnits, concepts) {
   const out = []
   if (!kitUnits) return out
   // A unit from a description counts only on a value that can hold a quantity.
@@ -907,6 +1054,14 @@ export function unitVerdicts(e, kitUnits) {
     if (cat === 'length' || u === 'emu' || u === 'twip') {
       const font = isFontSize(e)
       const target = font ? kitUnits.fontSize : kitUnits.length
+      // 7.1-77, 7.1-97: a paper size is millimetres in every kit; the value called paper in another unit is a violation.
+      const paper = concepts?.units?.paper?.use
+      if (paper && u === paper && paperContext(e)) continue
+      if (paper && e.name === 'paper' && u !== paper) { out.push({ current: u, target: paper, severity: 'violation', check: 'length', note: `${from}; a paper size is ${paper} in every kit (7.1-97)` }); continue }
+      // A kit without a font-size unit sizes its text in its length unit (scene's text object in metres).
+      if (font && (target === null || target === undefined) && u === kitUnits.length) continue
+      // A picture's own pixels (7.1-2) and a pixel of the screen are no document length.
+      if (u === 'px' && (pictureSize(e) || screenPixel(e, concepts))) continue
       if (target === null || target === undefined) { out.push({ current: u, target: null, severity: 'review', check: 'length', note: `${from}; the kit has no ${font ? 'font-size' : 'length'} unit in section 3.1` }); continue }
       if (target === 'drawing') { if (u !== 'drawing') out.push({ current: u, target: 'drawing', severity: 'review', check: 'length', note: `${from}; cad uses the drawing's units` }); continue }
       if (u === target) continue
@@ -936,6 +1091,39 @@ export function unitVerdicts(e, kitUnits) {
   return out
 }
 
+// S7 (T12): a suffix restates the stem's value only as a flag of how it was written (Kept, Set,
+// Auto, Raw), a rule or a choice of its style (an enum: underlineStyle beside underline), or a unit
+// (Lines, Pct, Percent, Share) of the same number. A free string naming a style (plotStyle beside the
+// boolean plot, headingStyle beside the heading's text) or a list or count of something else
+// (patternLines, seriesLines, warichuLines) is another property.
+const UNIT_SUFFIX = new Set(['Lines', 'Pct', 'Percent', 'Share'])
+function restatesStem(e, suffix, stem) {
+  if (suffix === 'Style') return Boolean(e.values)
+  if (UNIT_SUFFIX.has(suffix)) return numeric(e) && (!stem || numeric(stem) || stem.kind === null)
+  return true
+}
+// Parameters whose values are names a user gives (layout's parent page, by its prefix A).
+const USER_NAMED = new Set(['parent'])
+
+/**
+ * The kind of value an entry holds when names are compared across kits (S1, C1), or null when it
+ * does not count: a switch of an apply, match or array command (apply the rotation, match by
+ * duration) and a control of the editor's view or preferences say nothing about the quantity; an
+ * object {min, max} is a range of it and a numeric enum (0, 90, 180, 270) is a number; a kit with 3D
+ * angles gives a rotation as Euler [x, y, z]; a registered kind (7.1-94, 7.1-95) is the kit's.
+ */
+export function sameNameKind(e, kitUnits, concepts) {
+  const k = numeric(e) ? 'number' : e.kind
+  if (!k) return null
+  if (registeredKind(e, k, concepts)) return null
+  if (k === 'boolean' && (/^(?:array|apply|match)/.test(actionOf(e.command)) || /\bmatch\.\w+$/.test(e.path ?? ''))) return null
+  if (/^(?:view|prefs)\.|\.view\./.test(e.command ?? '')) return null
+  if (k === 'object' && e.members?.length === 2 && e.members.includes('min') && e.members.includes('max')) return 'number'
+  if (k === 'enum' && (e.values ?? []).length && e.values.every((x) => typeof x === 'number')) return 'number'
+  if (k === 'list' && kitUnits?.angle3d && /\bEuler\b/.test(e.description ?? '')) return 'number'
+  return k
+}
+
 const DATE_NAMES = /^(created|edited|modified|updated|deleted|lastModified|timestamp|date|dateTime)$|(created|updated|modified|edited|deleted|saved|opened|resolved)(At|Date)$/i
 const QUANTITY_NAMES = new Set(['x', 'y', 'width', 'height', 'rotation', 'opacity', 'fontSize', 'duration', 'start', 'end', 'delay', 'angle', 'scale', 'lineSpacing', 'time', 'size', 'radius', 'offset', 'spacing', 'indent'])
 /** Names whose kind must agree across kits (C1/S1): the concept table's quantities, one meaning each. */
@@ -953,6 +1141,15 @@ export function describesColourSpace(node) {
   return members.length > 0 && members.every((m) => Array.isArray(m?.values) || m?.kind === 'boolean')
 }
 
+// The checks whose heuristic findings are settled: the review of every finding of 2026-12-17 (the
+// vocabulary triage) found each one that the rules above still report to be a real thing to change,
+// so they are violations. Only S2's comparisons with the shared types stay a review.
+export const SETTLED = new Set([
+  'S1 crossKitKind', 'S3 dateTime', 'S3 ratio', 'S3 time', 'S3 length', 'S3 keyCase', 'S3 unitInName', 'S4 abbreviation', 'S4 case', 'S4 literal', 'S4 number', 'S4 word',
+  'S6 abbreviation', 'S7 secondMember', 'S7 twoNames', 'C1 time', 'C1 unitInName', 'C1 angleDirection', 'C1 crossKitKind', 'C1 ratio', 'C1 length', 'C1 fontSize', 'C1 angle',
+  'C2 alias', 'C2 tag', 'C3 word', 'C3 literal', 'C3 case', 'C3 number', 'C3 abbreviation', 'C4 paramVsField', 'X1 readWrite', 'W1 alias', 'W3 keyCase',
+])
+
 /** All findings for the loaded kits. */
 export function analyze(model, concepts) {
   const findings = []
@@ -961,10 +1158,27 @@ export function analyze(model, concepts) {
     findings.push({
       id: [rule, f.kit, f.side, f.path, f.check, f.current ?? ''].join('|'),
       rule, ...(LOCK_GAPS[rule] ? { lockGap: LOCK_GAPS[rule] } : {}),
-      severity: f.severity, kit: f.kit, side: f.side, check: f.check, file: f.file ? rel(model.root, f.file) : null,
+      severity: f.severity === 'review' && SETTLED.has(`${rule} ${f.check}`) ? 'violation' : f.severity, kit: f.kit, side: f.side, check: f.check, file: f.file ? rel(model.root, f.file) : null,
       path: f.path, ...(f.command ? { command: f.command } : {}), name: f.name ?? null, current: f.current ?? null, target: f.target ?? null,
       ...(f.note ? { note: f.note } : {}),
     })
+  }
+  // The units a description gives each value, without those it names for something else.
+  for (const part of model.parts) for (const e of part.entries) if (!e.unitDeclared) e.hints = effectiveHints(e, concepts)
+  // What each kit stores, for the alias verdicts: the types with a member of a name, and the definitions.
+  const storedTypesOf = new Map()
+  for (const part of model.parts.filter((p) => p.side === 'storage')) {
+    const names = new Map()
+    for (const e of part.entries) if (e.name) { if (!names.has(e.name)) names.set(e.name, new Set()); names.get(e.name).add(e.typeName) }
+    storedTypesOf.set(part.kit, names)
+  }
+  const contexts = new Map()
+  const contextOf = (kit) => {
+    if (!contexts.has(kit)) {
+      const definitions = model.parts.find((p) => p.kit === kit && p.side === 'storage')?.schema?.definitions ?? {}
+      contexts.set(kit, { storedTypes: (name) => [...(storedTypesOf.get(kit)?.get(name) ?? [])], definition: (ref) => (ref ? definitions[ref] ?? model.shared?.types?.[ref] : undefined) })
+    }
+    return contexts.get(kit)
   }
   const unitsOf = (kit) => (kit === 'sdk' ? { length: 'pt', fontSize: 'pt', time: 'ms' } : concepts.kitUnits[kit])
   // The one colour type (section 3: `units.color.use`), and the namespaces of the shared types.
@@ -980,14 +1194,16 @@ export function analyze(model, concepts) {
   const ownColor = new Map() // "kit Ref" -> entries that use a kit's own colour type
   for (const part of model.parts) {
     const storageSide = part.side === 'storage' || part.side === 'shared'
+    const byPath = new Map(part.entries.map((e) => [e.path, e]))
     for (const e of part.entries) {
       if (e.name !== null && !['variant', 'item'].includes(e.where)) {
-        if (!KEY.test(e.name)) {
+        // A map keyed by number (a list style's levels "1" to "9") has keys, not member names.
+        if (!KEY.test(e.name) && !(e.siblings.length && e.siblings.every((s) => /^\d+$/.test(s)))) {
           const hard = /[_\-\s]/.test(e.name) || /^[A-Z]/.test(e.name)
           const derived = e.where === 'derived'
           add({ ...e, rule: storageSide ? 'S3' : 'W3', check: 'keyCase', current: e.name, target: hard ? camel(e.name) : null, severity: hard && !derived ? 'violation' : 'review', note: derived ? 'a derived (premise) name, not stored' : hard ? undefined : 'not a plain key (dots or digits)' })
         }
-        const alias = aliasVerdict(e, concepts)
+        const alias = registeredName(e, concepts) ? null : aliasVerdict(e, concepts, contextOf(e.kit))
         if (alias) add({ ...e, rule: storageSide ? 'W1' : 'C2', check: 'alias', current: e.name, target: alias.target, severity: alias.severity, note: alias.note })
         const suffix = /[a-z](Pt|Px|Ms|Deg|Rad|Pct|Percent|Emu|Twips?|Seconds|Secs?|S)$/.exec(e.name)
         if (suffix && (numeric(e) || e.kind === null || e.kind === 'list' || e.kind === 'tuple') && !/^(?:has|is)[A-Z]/.test(e.name) && !(suffix[1] === 'S' && !/[a-z]{2}S$/.test(e.name))) {
@@ -1004,12 +1220,12 @@ export function analyze(model, concepts) {
         const short = camelTokens(e.name).filter((t) => Object.hasOwn(ABBREVIATIONS, t))
         if (short.length) add({ ...e, rule: 'S6', check: 'abbreviation', current: e.name, target: short.map((t) => `${t} -> ${ABBREVIATIONS[t]}`).join(', '), severity: 'review', note: 'a member name in a file format\'s abbreviation, not the word' })
         const second = SECOND_WAY.exec(e.name)
-        if (second && e.siblings.includes(second[1])) add({ ...e, rule: 'S7', check: 'secondMember', current: e.name, target: second[1], severity: 'review', note: `\`${e.name}\` beside \`${second[1]}\`: one concept stored in two members` })
+        if (second && e.siblings.includes(second[1]) && !registeredName(e, concepts) && restatesStem(e, second[2], byPath.get(`${parentOf(e.path)}.${second[1]}`))) add({ ...e, rule: 'S7', check: 'secondMember', current: e.name, target: second[1], severity: 'review', note: `\`${e.name}\` beside \`${second[1]}\`: one concept stored in two members` })
       }
       if (storageSide && e.tickString) add({ ...e, rule: 'S3', check: 'time', current: 'ticks as a decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'section 3.2 and decision 3: one spelling, a JSON integer' })
       if (storageSide && e.twoSpellings) add({ ...e, rule: 'S3', check: 'time', current: 'integer or decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'two spellings of one value; decision 3 keeps only the integer' })
       if (e.defaultNull && storageSide) add({ ...e, rule: 'S3', check: 'null', current: 'default null', target: 'leave the value out', severity: 'violation' })
-      for (const u of unitVerdicts(e, unitsFor(e)).filter((u) => !registeredUnit(e, u.current, concepts))) add({ ...e, rule: storageSide ? 'S3' : 'C1', check: u.check, current: u.current, target: u.target, severity: u.severity, note: u.note })
+      for (const u of unitVerdicts(e, unitsFor(e), concepts).filter((u) => !registeredUnit(e, u.current, concepts))) add({ ...e, rule: storageSide ? 'S3' : 'C1', check: u.check, current: u.current, target: u.target, severity: u.severity, note: u.note })
       if (storageSide && e.name && DATE_NAMES.test(e.name) && numeric(e) && !(e.unit && unitCategory(e.unit) === 'time' && /duration/i.test(e.description ?? ''))) {
         add({ ...e, rule: 'S3', check: 'dateTime', current: e.kind, target: 'ISO 8601 string', severity: /unix|epoch|since 1970/i.test(e.description ?? '') ? 'violation' : 'review' })
       }
@@ -1035,6 +1251,9 @@ export function analyze(model, concepts) {
       // KHP's error codes are the protocol's words (kebab-case by the KHP specification), not the kit's.
       if (part.side === 'output' && /\berror(?:s\[\])?\.code$/.test(en.path)) continue
       for (const v of enumVerdicts(en.values, concepts, en.origin)) {
+        // A registered code (a standard's code or acronym, a decision of 7.1), and the names a user
+        // gives (a parent page's prefix, A), are values as they are.
+        if (registeredCode(en.kit, v.value, concepts) || (USER_NAMED.has(en.name) && !KEY.test(v.value))) continue
         add({ ...en, path: `${en.path} = ${v.value}`, rule: storageSide ? 'S4' : 'C3', check: v.check, current: v.value, target: v.target, severity: v.severity, note: [en.origin === 'description' ? 'listed in a description' : null, en.origin === 'variants' ? 'a variant name' : null, v.note].filter(Boolean).join('; ') || undefined })
       }
     }
@@ -1125,7 +1344,7 @@ export function analyze(model, concepts) {
       if (SAME_KIND_NAMES.has(name)) {
         const kinds = new Map()
         for (const e of list) {
-          const k = numeric(e) ? 'number' : e.kind
+          const k = sameNameKind(e, unitsFor(e), concepts)
           if (!k || ['json', 'any', 'union', 'other', 'ref'].includes(k)) continue
           if (!kinds.has(k)) kinds.set(k, new Set())
           kinds.get(k).add(e.kit)
@@ -1280,6 +1499,7 @@ export function buildModel({ root, kits = KITS, catalogues = [], idMap = null, c
     for (const [id, c] of [...k.commands].sort(([a], [b]) => a.localeCompare(b))) {
       if (c.params) {
         const w = walkJson(kit, 'param', c.paramsFrom, id, c.params, true)
+        for (const e of w.entries) e.commandDescription = c.description ?? null
         params.entries.push(...w.entries); params.enums.push(...w.enums); params.tags.push(...w.tags)
       }
       if (c.output) {
