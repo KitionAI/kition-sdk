@@ -1,5 +1,5 @@
 //! The values a timeline writes besides a time (decisions-batch3 F4-F6, time-and-layers rows 2-5):
-//! a frame rate `kdm.FrameRate` (`{num, den}`), a time range `kdm.TimeRange` (`{start, duration}`),
+//! a frame rate `kdm.FrameRate` (`{numerator, denominator}`), a time range `kdm.TimeRange` (`{start, duration}`),
 //! and a property's keys `kdm.Keys` (`[{time, value, easing?}]`, each `easing` a `kdm.Easing`:
 //! left out for linear, `"hold"`, or a CSS cubic-bezier `[x1, y1, x2, y2]`). Times and durations in
 //! them are `kdm.Tick` ([`crate::tick`]): stored in ticks, written and read by an agent in seconds.
@@ -12,49 +12,52 @@ use serde_json::{Map, Value, json};
 
 use crate::tick::Tick;
 
-/// A frame rate, exact: `num` frames every `den` seconds (`{num: 30000, den: 1001}` is 29.97).
+/// A frame rate, exact: `numerator` frames every `denominator` seconds (`{numerator: 30000,
+/// denominator: 1001}` is 29.97).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FrameRate {
-    pub num: u32,
-    pub den: u32,
+    pub numerator: u32,
+    pub denominator: u32,
 }
 
 impl FrameRate {
-    /// `num` frames every `den` seconds; both above 0.
-    pub fn new(num: u32, den: u32) -> Result<FrameRate, String> {
-        if num == 0 || den == 0 {
-            return Err(format!("a frame rate is {{num, den}} with both above 0, not {{num: {num}, den: {den}}}"));
+    /// `numerator` frames every `denominator` seconds; both above 0.
+    pub fn new(numerator: u32, denominator: u32) -> Result<FrameRate, String> {
+        if numerator == 0 || denominator == 0 {
+            return Err(format!(
+                "a frame rate is {{numerator, denominator}} with both above 0, not {{numerator: {numerator}, denominator: {denominator}}}"
+            ));
         }
-        Ok(FrameRate { num, den })
+        Ok(FrameRate { numerator, denominator })
     }
 
-    /// The frame rate an agent wrote: `{num, den}`, whole numbers above 0. A number (`29.97`) is
-    /// refused with both examples: a decimal rate is not exact, and Kition does not guess one.
+    /// The frame rate an agent wrote: `{numerator, denominator}`, whole numbers above 0. A number
+    /// (`29.97`) is refused with both examples: a decimal rate is not exact, and Kition does not guess one.
     pub fn from_value(value: &Value) -> Result<FrameRate, String> {
-        let form = "a frame rate is {num, den}: {\"num\": 30, \"den\": 1} for 30 frames a second, {\"num\": 30000, \"den\": 1001} for 29.97";
+        let form = "a frame rate is {numerator, denominator}: {\"numerator\": 30, \"denominator\": 1} for 30 frames a second, {\"numerator\": 30000, \"denominator\": 1001} for 29.97";
         let Value::Object(members) = value else { return Err(format!("{form}, not {value}")) };
-        if let Some(other) = members.keys().find(|key| !matches!(key.as_str(), "num" | "den")) {
+        if let Some(other) = members.keys().find(|key| !matches!(key.as_str(), "numerator" | "denominator")) {
             return Err(format!("{form}; it has no `{other}`"));
         }
         let whole = |key: &str| members.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-        match (whole("num"), whole("den")) {
-            (Some(num), Some(den)) => FrameRate::new(num, den).map_err(|why| format!("{why}; {form}")),
+        match (whole("numerator"), whole("denominator")) {
+            (Some(numerator), Some(denominator)) => FrameRate::new(numerator, denominator).map_err(|why| format!("{why}; {form}")),
             _ => Err(format!("{form}, not {value}")),
         }
     }
 
-    /// `{num, den}`, the one form written and read.
+    /// `{numerator, denominator}`, the one form written and read.
     pub fn to_value(self) -> Value {
-        json!({ "num": self.num, "den": self.den })
+        json!({ "numerator": self.numerator, "denominator": self.denominator })
     }
 
     /// The definition of `kdm.FrameRate` in the description language (`KitModel` M31).
     pub fn definition() -> Value {
         json!({
-            "description": "A frame rate, exact: `num` frames every `den` seconds (`{\"num\": 30, \"den\": 1}`, `{\"num\": 30000, \"den\": 1001}` for 29.97). Written and read the same way; never a decimal number.",
+            "description": "A frame rate, exact: `numerator` frames every `denominator` seconds (`{\"numerator\": 30, \"denominator\": 1}`, `{\"numerator\": 30000, \"denominator\": 1001}` for 29.97). Written and read the same way; never a decimal number.",
             "members": {
-                "num": { "kind": "integer", "minimum": 1, "maximum": 4_294_967_295_u64, "description": "Frames." },
-                "den": { "kind": "integer", "minimum": 1, "maximum": 4_294_967_295_u64, "description": "In this many seconds." }
+                "numerator": { "kind": "integer", "minimum": 1, "maximum": 4_294_967_295_u64, "description": "Frames." },
+                "denominator": { "kind": "integer", "minimum": 1, "maximum": 4_294_967_295_u64, "description": "In this many seconds." }
             }
         })
     }
@@ -286,16 +289,38 @@ mod tests {
     use crate::tick::TICKS_PER_SECOND;
 
     #[test]
-    fn a_frame_rate_is_num_over_den_and_a_number_is_refused_with_both_examples() {
-        assert_eq!(FrameRate::from_value(&json!({ "num": 30000, "den": 1001 })), Ok(FrameRate { num: 30000, den: 1001 }));
-        assert_eq!(FrameRate::new(30, 1).unwrap().to_value(), json!({ "num": 30, "den": 1 }));
+    fn a_frame_rate_is_numerator_over_denominator_and_a_number_is_refused_with_both_examples() {
+        assert_eq!(FrameRate::from_value(&json!({ "numerator": 30000, "denominator": 1001 })), Ok(FrameRate { numerator: 30000, denominator: 1001 }));
+        assert_eq!(FrameRate::new(30, 1).unwrap().to_value(), json!({ "numerator": 30, "denominator": 1 }));
         let refused = FrameRate::from_value(&json!(29.97)).unwrap_err();
-        assert!(refused.contains("{\"num\": 30, \"den\": 1}") && refused.contains("{\"num\": 30000, \"den\": 1001}"), "{refused}");
-        for refused in
-            [json!({ "num": 0, "den": 1 }), json!({ "num": 30 }), json!({ "num": 30, "den": 1, "fps": 30 }), json!({ "num": 29.97, "den": 1 })]
-        {
+        assert!(
+            refused.contains("{\"numerator\": 30, \"denominator\": 1}") && refused.contains("{\"numerator\": 30000, \"denominator\": 1001}"),
+            "{refused}"
+        );
+        for refused in [
+            json!({ "numerator": 0, "denominator": 1 }),
+            json!({ "numerator": 30 }),
+            json!({ "numerator": 30, "denominator": 1, "fps": 30 }),
+            json!({ "numerator": 29.97, "denominator": 1 }),
+        ] {
             assert!(FrameRate::from_value(&refused).is_err(), "{refused}");
         }
+    }
+
+    /// vocab-1218: the members are the words `numerator` and `denominator`; a value round-trips, and
+    /// the abbreviated members of the old form are no frame rate (no reader is kept for them).
+    #[test]
+    fn a_frame_rate_round_trips_by_its_whole_word_members() {
+        for (numerator, denominator) in [(30, 1), (30000, 1001), (24000, 1001), (25, 1)] {
+            let rate = FrameRate::new(numerator, denominator).unwrap();
+            let value = rate.to_value();
+            assert_eq!(value, json!({ "numerator": numerator, "denominator": denominator }));
+            assert_eq!(FrameRate::from_value(&value), Ok(rate));
+        }
+        assert!(FrameRate::from_value(&json!({ "num": 30, "den": 1 })).is_err());
+        let mut members = FrameRate::definition()["members"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        members.sort();
+        assert_eq!(members, ["denominator", "numerator"]);
     }
 
     #[test]
