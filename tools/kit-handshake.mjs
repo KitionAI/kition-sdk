@@ -19,7 +19,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const TIMEOUT_MS = 20_000
+// KIT_HANDSHAKE_TIMEOUT_MS raises the limit where the first launch is slow for a reason that is
+// not the kit's: an Intel executable run under Rosetta on a fresh Apple Silicon VM (kit-package.yml).
+const TIMEOUT_MS = Number(process.env.KIT_HANDSHAKE_TIMEOUT_MS) > 0 ? Number(process.env.KIT_HANDSHAKE_TIMEOUT_MS) : 20_000
 
 /** A fresh endpoint the kit listens on: a socket in a private folder, or a random pipe name. */
 function endpoint() {
