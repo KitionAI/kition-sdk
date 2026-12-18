@@ -67,7 +67,9 @@
         "silhouetteAlpha",
         "silhouetteLuma",
         "alphaAdd",
-        "luminescentPremultiplied"
+        "luminescentPremultiplied",
+        "plusDarker",
+        "plusLighter"
       ]
     },
     "kdm.Color": {

@@ -21,7 +21,7 @@ Bytes the document names but does not hold: a picture, a clip, a font, a kept pa
 
 How a layer or an effect combines with what is below it, one word (member `blend`). A kit draws a subset, which it declares in kit.json `agent.values`.
 
-Value: one of `normal`, `dissolve`, `darken`, `multiply`, `colorBurn`, `linearBurn`, `darkerColor`, `lighten`, `screen`, `colorDodge`, `linearDodge`, `lighterColor` and 27 more.
+Value: one of `normal`, `dissolve`, `darken`, `multiply`, `colorBurn`, `linearBurn`, `darkerColor`, `lighten`, `screen`, `colorDodge`, `linearDodge`, `lighterColor` and 29 more.
 
 ## kdm.Color
 

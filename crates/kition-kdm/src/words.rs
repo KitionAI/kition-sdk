@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 /// Every blend mode a kit may draw, one word each. A kit draws a subset ([`word`]). `linearDodge`
 /// is the one word for "linear dodge (add)"; `add` stays only while motion's renderer draws it
 /// differently from `linearDodge` (time-and-layers T-6, checked by a pixel test in motion).
+/// `plusDarker` is `max(0, backdrop + source - 1)` and `plusLighter` is `min(1, backdrop + source)`,
+/// each on colours premultiplied by their opacity and composited through the W3C general formula
+/// (design draws them; a format without them falls back to `multiply` and `screen`).
 pub const BLEND_MODES: &[&str] = &[
     "normal",
     "dissolve",
@@ -49,6 +52,8 @@ pub const BLEND_MODES: &[&str] = &[
     "silhouetteLuma",
     "alphaAdd",
     "luminescentPremultiplied",
+    "plusDarker",
+    "plusLighter",
 ];
 
 /// Every colour space a kit may name, one word each (`rec2100Pq`, not `rec2100-pq`). "Automatic"
@@ -101,6 +106,9 @@ mod tests {
         let refused = word(&json!("hardMix"), BLEND_MODE_TYPE, BLEND_MODES, Some(&["normal", "multiply"])).unwrap_err();
         assert!(refused.contains("does not draw") && refused.contains("`normal`, `multiply`"), "{refused}");
         assert!(word(&json!("linearDodgeAdd"), BLEND_MODE_TYPE, BLEND_MODES, None).unwrap_err().contains("one word"));
+        assert_eq!(word(&json!("plusDarker"), BLEND_MODE_TYPE, BLEND_MODES, None), Ok("plusDarker"));
+        assert_eq!(word(&json!("plusLighter"), BLEND_MODE_TYPE, BLEND_MODES, Some(&["normal", "plusLighter"])), Ok("plusLighter"));
+        assert!(word(&json!("plusDarker"), BLEND_MODE_TYPE, BLEND_MODES, Some(&["normal", "plusLighter"])).unwrap_err().contains("does not draw"));
         assert!(word(&json!("rec2100-pq"), COLOR_SPACE_TYPE, COLOR_SPACES, None).is_err());
         assert_eq!(word(&json!("rec2100Pq"), COLOR_SPACE_TYPE, COLOR_SPACES, None), Ok("rec2100Pq"));
     }
