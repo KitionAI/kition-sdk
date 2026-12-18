@@ -227,11 +227,14 @@ impl TimeRange {
     }
 }
 
-/// A frame rate as an exact rational (`num / den` frames per second).
+/// A frame rate as an exact rational (`num / den` frames per second). Stored as `kdm.FrameRate`,
+/// `{numerator, denominator}` (the vocabulary's whole words).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrameRate {
+    #[serde(rename = "numerator")]
     pub num: i64,
+    #[serde(rename = "denominator")]
     pub den: i64,
 }
 
@@ -633,6 +636,18 @@ pub const SAMPLE_RATES: [i64; 6] = [32_000, 44_100, 48_000, 88_200, 96_000, 192_
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// vocab-1218: a frame rate is stored as `kdm.FrameRate`, `{numerator, denominator}`; it
+    /// round-trips, reads as kition-kdm's frame rate, and the abbreviated members are refused.
+    #[test]
+    fn a_frame_rate_is_stored_as_numerator_and_denominator() {
+        let rate = FrameRate::FPS_29_97;
+        let value = serde_json::to_value(rate).unwrap();
+        assert_eq!(value, serde_json::json!({ "numerator": 30000, "denominator": 1001 }));
+        assert_eq!(serde_json::from_value::<FrameRate>(value.clone()).unwrap(), rate);
+        assert_eq!(kition_kdm::time::FrameRate::from_value(&value).unwrap().to_value(), value);
+        assert!(serde_json::from_value::<FrameRate>(serde_json::json!({ "num": 30000, "den": 1001 })).is_err());
+    }
 
     /// Damaged files and projects can carry zero / negative rates and timebases, and users or
     /// agents can type huge timecodes: these used to panic (division by zero, overflow,
