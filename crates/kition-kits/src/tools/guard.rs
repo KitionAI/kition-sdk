@@ -5256,12 +5256,8 @@ fn nested_tree(flat: &Value, parent: Option<&str>) -> Value {
     )
 }
 
-/// Whether `text` has the form of an object id kition-kdm mints: the compact form of a UUID v7
-/// (22 base-62 digits), or a UUID (8-4-4-4-12 hex digits), the form ids were minted in before.
+/// Whether `text` has the form of an object id kition-kdm mints (a UUID: 8-4-4-4-12 hex digits).
 fn minted_form(text: &str) -> bool {
-    if kition_kdm::ObjectId::is_minted_form(text) {
-        return true;
-    }
     let groups: Vec<&str> = text.split('-').collect();
     groups.len() == 5
         && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, length)| group.len() == length && group.chars().all(|c| c.is_ascii_hexdigit()))

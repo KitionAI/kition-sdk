@@ -117,7 +117,7 @@ impl<'a> Tx<'a> {
     }
 
     /// Creates an object of type `ty` with its register fields; container fields start empty.
-    /// Its id is a new UUID v7, in the compact form ([`ObjectId::new`]).
+    /// Its id is a new UUID v7.
     pub fn create(&mut self, ty: &str, fields: Map<String, Value>) -> Result<ObjectId> {
         self.create_as(ty, None, fields)
     }

@@ -112,63 +112,19 @@ impl ActorId {
 
 /// The stable identity of one object in a document, unique across all replicas.
 ///
-/// An id is text; ids compare by their UTF-8 bytes. [`ObjectId::new`] mints a UUID v7 and writes
-/// it in the compact form ([`ObjectId::from_u128`]): 22 base-62 digits. An id in that form, or a
-/// UUID in lowercase hyphenated form (the form ids were minted in before 2026-12-17, which every
-/// reader still takes), is held inline, without an allocation of its own: a document of a million
-/// objects holds a million of them, and a list of ids as many again.
+/// An id is text; ids compare by their UTF-8 bytes. One that is a UUID in lowercase hyphenated
+/// form (every id [`ObjectId::new`] makes) is held as its 36 bytes inline, without an allocation
+/// of its own: a document of a million objects holds a million of them, and a list of ids as
+/// many again.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct ObjectId(IdText);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum IdText {
-    /// An id in the compact form ([`compact_value`]), its ASCII bytes. An id of that form is
-    /// always held this way, so equal ids are equal values.
-    Compact([u8; COMPACT_LEN]),
-    /// A UUID in lowercase hyphenated form ([`is_lower_uuid`]), its ASCII bytes; likewise.
+    /// A UUID in lowercase hyphenated form ([`is_lower_uuid`]), its ASCII bytes. An id of that
+    /// form is always held this way, so equal ids are equal values.
     Uuid([u8; 36]),
     Text(Box<str>),
-}
-
-/// The digits of the compact form, in ASCII order: base 62, so `0` is 0 and `z` is 61.
-const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-/// The length of the compact form: 62^22 > 2^128, so every 128-bit value has 22 digits.
-pub(crate) const COMPACT_LEN: usize = 22;
-
-/// The compact form of a 128-bit value: its base-62 digits ([`DIGITS`]), most significant
-/// first, left-padded with `0` to [`COMPACT_LEN`]. Since the digits are in ASCII order and the
-/// width is fixed, two ids in this form compare by their bytes as their values compare, so ids
-/// minted later (UUID v7: the time first) sort later.
-pub(crate) fn compact_text(value: u128) -> [u8; COMPACT_LEN] {
-    let mut text = [b'0'; COMPACT_LEN];
-    let mut rest = value;
-    for slot in text.iter_mut().rev() {
-        let digit = usize::try_from(rest % 62).unwrap_or_default();
-        *slot = DIGITS.get(digit).copied().unwrap_or(b'0');
-        rest /= 62;
-    }
-    text
-}
-
-/// The value of a digit of the compact form.
-fn digit_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'A'..=b'Z' => Some(byte - b'A' + 10),
-        b'a'..=b'z' => Some(byte - b'a' + 36),
-        _ => None,
-    }
-}
-
-/// The 128-bit value of `text` in the compact form ([`compact_text`]): exactly [`COMPACT_LEN`]
-/// digits of [`DIGITS`] whose value fits 128 bits; `None` for any other text. Each value has one
-/// such text, so `compact_text(compact_value(text)?) == text`.
-pub(crate) fn compact_value(text: &[u8]) -> Option<u128> {
-    if text.len() != COMPACT_LEN {
-        return None;
-    }
-    text.iter().try_fold(0_u128, |value, byte| value.checked_mul(62)?.checked_add(u128::from(digit_value(*byte)?)))
 }
 
 /// Whether `text` is a UUID in lowercase hyphenated form (`8-4-4-4-12` lowercase hex digits):
@@ -181,81 +137,36 @@ pub(crate) fn is_lower_uuid(text: &[u8]) -> bool {
         })
 }
 
-/// Whether a 128-bit value has the version (7) and variant (RFC 9562) bits of a UUID v7, as every
-/// id [`ObjectId::new`] mints has (a counted one in a reproducible build too).
-fn is_v7(value: u128) -> bool {
-    (value >> 76) & 0xF == 7 && (value >> 62) & 0b11 == 0b10
-}
-
-impl IdText {
-    fn of(text: &str) -> Option<Self> {
-        let bytes = text.as_bytes();
-        if let Ok(compact) = <[u8; COMPACT_LEN]>::try_from(bytes)
-            && compact_value(&compact).is_some()
-        {
-            return Some(Self::Compact(compact));
-        }
-        match <[u8; 36]>::try_from(bytes) {
-            Ok(uuid) if is_lower_uuid(&uuid) => Some(Self::Uuid(uuid)),
-            _ => None,
-        }
-    }
-}
-
 impl ObjectId {
-    /// A new id. UUID v7 (unique without coordination and roughly creation-ordered; counted in a
-    /// reproducible build, [`reproducible`]) in the compact form ([`ObjectId::from_u128`]).
+    /// A new id. UUID v7: unique without coordination and roughly creation-ordered; counted in a
+    /// reproducible build ([`reproducible`]).
     pub fn new() -> Self {
-        Self::from_u128(reproducible::uuid().unwrap_or_else(Uuid::now_v7).as_u128())
-    }
-
-    /// The id of a 128-bit value (a UUID's), in the compact form: 22 base-62 digits
-    /// (`0-9`, `A-Z`, `a-z`, in that order), most significant first, left-padded with `0`.
-    pub fn from_u128(value: u128) -> Self {
-        Self(IdText::Compact(compact_text(value)))
+        let uuid = reproducible::uuid().unwrap_or_else(Uuid::now_v7);
+        let mut text = [0_u8; 36];
+        uuid.hyphenated().encode_lower(&mut text);
+        Self(IdText::Uuid(text))
     }
 
     pub fn from_string(id: impl Into<String>) -> Self {
         let id: String = id.into();
-        IdText::of(&id).map_or_else(|| Self(IdText::Text(id.into_boxed_str())), Self)
+        match <[u8; 36]>::try_from(id.as_bytes()) {
+            Ok(text) if is_lower_uuid(&text) => Self(IdText::Uuid(text)),
+            _ => Self(IdText::Text(id.into_boxed_str())),
+        }
     }
 
-    /// [`ObjectId::from_string`] of borrowed text, allocating only for an id in neither the compact
-    /// form nor a UUID's lowercase hyphenated form.
+    /// [`ObjectId::from_string`] of borrowed text, allocating only for an id that is not a UUID in
+    /// lowercase hyphenated form.
     pub(crate) fn from_text(id: &str) -> Self {
-        IdText::of(id).map_or_else(|| Self(IdText::Text(id.into())), Self)
-    }
-
-    /// The 128-bit value of an id in the compact form or a UUID in lowercase hyphenated form (the
-    /// UUID's value: `ObjectId::from_u128(value)` is the same id in the compact form); `None` for
-    /// an id in any other form (one a host chose, such as `page:1`).
-    pub fn to_u128(&self) -> Option<u128> {
-        Self::value_of(self.as_str())
-    }
-
-    /// [`ObjectId::to_u128`] of an id's text.
-    pub fn value_of(text: &str) -> Option<u128> {
-        let bytes = text.as_bytes();
-        if let Some(value) = compact_value(bytes) {
-            return Some(value);
+        match <[u8; 36]>::try_from(id.as_bytes()) {
+            Ok(text) if is_lower_uuid(&text) => Self(IdText::Uuid(text)),
+            _ => Self(IdText::Text(id.into())),
         }
-        if is_lower_uuid(bytes) {
-            return Uuid::try_parse(text).ok().map(|uuid| uuid.as_u128());
-        }
-        None
-    }
-
-    /// Whether `text` has the form of an id the KDM mints: the compact form of a UUID v7, or (as
-    /// it minted ids before 2026-12-17) a UUID in lowercase hyphenated form.
-    pub fn is_minted_form(text: &str) -> bool {
-        let bytes = text.as_bytes();
-        compact_value(bytes).is_some_and(is_v7) || is_lower_uuid(bytes)
     }
 
     pub fn as_str(&self) -> &str {
         match &self.0 {
-            // Always ASCII ([`compact_text`], [`is_lower_uuid`]).
-            IdText::Compact(text) => std::str::from_utf8(text).unwrap_or_default(),
+            // Always ASCII ([`is_lower_uuid`]).
             IdText::Uuid(text) => std::str::from_utf8(text).unwrap_or_default(),
             IdText::Text(text) => text,
         }
@@ -264,7 +175,6 @@ impl ObjectId {
     /// The id's UTF-8 bytes.
     pub(crate) fn as_bytes(&self) -> &[u8] {
         match &self.0 {
-            IdText::Compact(text) => text,
             IdText::Uuid(text) => text,
             IdText::Text(text) => text.as_bytes(),
         }

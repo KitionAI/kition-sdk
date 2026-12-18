@@ -140,22 +140,6 @@ describe('loading', () => {
     expect(load(content([`"page:1":{"$type":"Page","name":"a"}`])).exists('page:1')).toBe(true)
   })
 
-  it('reads object ids in the compact form beside ids in the hyphenated UUID form', () => {
-    const compact = '02ySyoOnP98hlh7rXjzBar'
-    const both = load(content([
-      `"${compact}":{"$type":"Page","name":"new","next":"${B1}"}`,
-      `"${A1}":{"$type":"Board","pages":["${B1}","${compact}"],"title":"a","vars":{"${compact}:${compact}":1,"${B1}:${B1}":2}}`,
-      `"${B1}":{"$type":"Page","name":"old","next":"${compact}"}`,
-    ]))
-    expect(both.list(A1, 'pages')).toEqual([B1, compact])
-    expect(both.get(B1, 'next')).toBe(compact)
-    expect(both.get(compact, 'next')).toBe(B1)
-    expect(both.mapGet(A1, 'vars', `${compact}:${compact}`)).toBe(1)
-    expect(both.objectsOfType('Page').sort()).toEqual([compact, B1].sort())
-    // Only ids in the hyphenated form, as every file before 2026-12-17.
-    expect(doc().list(A1, 'pages')).toEqual([B1, B2, B3])
-  })
-
   it('refuses a list or tree naming no object of the document, a depth jump and a node named twice', () => {
     const ghost = '0193a5c4-0000-7000-8000-0000000000ee'
     expect(reasonOf(() => load(content([`"${A1}":{"$type":"Board","pages":["${ghost}"],"title":"a"}`])))).toBe('encoding')

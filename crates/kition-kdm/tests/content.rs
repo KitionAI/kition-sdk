@@ -581,42 +581,6 @@ fn a_uuid_not_in_lowercase_hyphenated_form_is_refused() {
     load(file(&[&format!("\"{lower}\":{{\"$type\":\"Page\",\"name\":\"x\",\"next\":\"{lower}\"}}")]).as_bytes());
 }
 
-// ---- C12: object ids in the compact form and in the hyphenated UUID form ----
-
-#[test]
-fn object_ids_in_the_compact_form_and_the_hyphenated_uuid_form_load_side_by_side() {
-    // Ids minted since 2026-12-17 are UUID v7 values in the compact form (22 base-62 digits);
-    // ids minted before are UUIDs in lowercase hyphenated form. A file may hold both.
-    let new = "02ySyoOnP98hlh7rXjzBar";
-    let old = "0193a5c4-0000-7000-8000-0000000000b1";
-    let both = file(&[
-        &format!("\"{old}\":{{\"$type\":\"Page\",\"name\":\"old\",\"next\":\"{new}\"}}"),
-        &format!("\"{new}\":{{\"$type\":\"Page\",\"name\":\"new\",\"next\":\"{old}\"}}"),
-        &format!(
-            "\"a\":{{\"$type\":\"Board\",\"outline\":[[0,\"{new}\"],[1,\"{old}\"]],\"pages\":[\"{old}\",\"{new}\"],\"title\":\"T\",\"vars\":{{\"{old}:{old}\":2,\"{new}:{old}\":3,\"{new}:{new}\":1}}}}"
-        ),
-    ]);
-    let replica = load(both.as_bytes());
-    assert_eq!(replica.list(&id("a"), "pages").unwrap(), vec![id(old), id(new)]);
-    assert_eq!(replica.get(&id(new), "next").unwrap(), json!(old));
-    assert_eq!(replica.get(&id(old), "next").unwrap(), json!(new));
-    assert_eq!(replica.map_get(&id("a"), "vars", &format!("{new}:{new}")).unwrap(), json!(1));
-    assert_eq!(id(new).to_u128(), id(old).to_u128().map(|value| value - 0xb1 + 0xa1));
-    // Saved again, the same bytes: each id keeps the form it was written in.
-    assert_bytes(&resaved(both.as_bytes()), both.as_bytes(), "both forms");
-    // A file of hyphenated ids only (every file before 2026-12-17) loads and saves as it was.
-    let only_old = file(&[&format!("\"{old}\":{{\"$type\":\"Page\",\"name\":\"old\",\"next\":\"{old}\"}}")]);
-    assert_bytes(&resaved(only_old.as_bytes()), only_old.as_bytes(), "hyphenated ids");
-    // An object created in it takes an id in the compact form, beside the old one.
-    let mut replica = load(only_old.as_bytes());
-    let created = replica.transact(&person(), |tx| tx.create("Page", fields(json!({ "name": "added", "next": old })))).unwrap();
-    assert_eq!(created.as_str().len(), 22);
-    assert!(ObjectId::is_minted_form(created.as_str()));
-    let saved = text(&replica.content_snapshot().unwrap());
-    assert!(saved.contains(&format!("\"{created}\":{{\"$type\":\"Page\"")) && saved.contains(&format!("\"{old}\":")), "{saved}");
-    load(saved.as_bytes());
-}
-
 #[test]
 fn an_unknown_key_in_the_header_or_a_run_is_refused() {
     let page = r#""p":{"$type":"Page","name":"x"}"#;

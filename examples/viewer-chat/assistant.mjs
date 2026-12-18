@@ -59,11 +59,8 @@ export function passagesOf(value) {
   return found
 }
 
-/**
- * An object id the object model answers with (`section:1`, `page:p4`, a minted id in 22 base-62
- * digits, or one minted before 2026-12-17 as a hyphenated UUID), worth reading next.
- */
-const OBJECT_ID = /^([a-z][\w-]*:[\w.!:-]+|[0-9A-Za-z]{22}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
+/** An object id the object model answers with (`section:1`, `page:p4`), worth reading next. */
+const OBJECT_ID = /^([a-z][\w-]*:[\w.!:-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 
 /**
  * What a person can read of the document: the strings of `<prefix>_inspect` and, when the kit
