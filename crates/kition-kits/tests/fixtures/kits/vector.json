@@ -15,7 +15,7 @@
   ],
   "id": "kit.vector",
   "name": "Vector",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -198,6 +198,24 @@
         "cmyk",
         "gray",
         "lab"
+      ],
+      "kdm.BlendMode": [
+        "normal",
+        "darken",
+        "multiply",
+        "colorBurn",
+        "lighten",
+        "screen",
+        "colorDodge",
+        "overlay",
+        "softLight",
+        "hardLight",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity"
       ]
     },
     "editorOnly": {

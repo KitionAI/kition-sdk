@@ -15,7 +15,7 @@
   "level": "basic",
   "id": "kit.motion",
   "name": "Motion",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -166,6 +166,7 @@
     "on": "none",
     "values": {
       "kdm.Color": ["rgb", "rgbFloat"],
+      "kdm.ColorSpace": ["srgb", "rec709", "rec2020", "displayP3", "acesCg", "aces2065", "rec2100Pq", "rec2100Hlg"],
       "kdm.BlendMode": ["normal", "dissolve", "dancingDissolve", "darken", "multiply", "colorBurn", "classicColorBurn", "linearBurn", "darkerColor", "add", "lighten", "screen", "colorDodge", "classicColorDodge", "linearDodge", "lighterColor", "overlay", "softLight", "hardLight", "linearLight", "vividLight", "pinLight", "hardMix", "difference", "classicDifference", "exclusion", "subtract", "divide", "hue", "saturation", "color", "luminosity", "stencilAlpha", "stencilLuma", "silhouetteAlpha", "silhouetteLuma", "alphaAdd", "luminescentPremultiplied"]
     },
     "editorOnly": {
