@@ -209,7 +209,8 @@ impl PictureFill {
 pub struct KeptRel {
     /// The id the kept XML uses for it (`rId3`).
     pub id: String,
-    /// The full relationship type URI.
+    /// The full relationship type URI, written `relationshipType` (the OOXML `Type` of a relationship).
+    #[serde(rename = "relationshipType")]
     pub rel_type: String,
     /// The target part, by the kit's own id for its media.
     pub media: String,

@@ -809,15 +809,15 @@
       ]
     },
     "kdm.FrameRate": {
-      "description": "A frame rate, exact: `num` frames every `den` seconds (`{\"num\": 30, \"den\": 1}`, `{\"num\": 30000, \"den\": 1001}` for 29.97). Written and read the same way; never a decimal number.",
+      "description": "A frame rate, exact: `numerator` frames every `denominator` seconds (`{\"numerator\": 30, \"denominator\": 1}`, `{\"numerator\": 30000, \"denominator\": 1001}` for 29.97). Written and read the same way; never a decimal number.",
       "members": {
-        "den": {
+        "denominator": {
           "description": "In this many seconds.",
           "kind": "integer",
           "maximum": 4294967295,
           "minimum": 1
         },
-        "num": {
+        "numerator": {
           "description": "Frames.",
           "kind": "integer",
           "maximum": 4294967295,
@@ -3332,7 +3332,7 @@
       "variants": {
         "acc": {
           "members": {
-            "chr": {
+            "character": {
               "format": "char"
             },
             "e": {
@@ -3362,48 +3362,48 @@
               }
             },
             "hide": {
-              "default": [
-                false,
-                false,
-                false,
-                false
-              ],
-              "tuple": [
-                {
+              "default": {
+                "bottom": false,
+                "left": false,
+                "right": false,
+                "top": false
+              },
+              "members": {
+                "bottom": {
                   "kind": "boolean"
                 },
-                {
+                "left": {
                   "kind": "boolean"
                 },
-                {
+                "right": {
                   "kind": "boolean"
                 },
-                {
+                "top": {
                   "kind": "boolean"
                 }
-              ]
+              }
             },
             "strikethrough": {
-              "default": [
-                false,
-                false,
-                false,
-                false
-              ],
-              "tuple": [
-                {
+              "default": {
+                "diagonalDown": false,
+                "diagonalUp": false,
+                "horizontal": false,
+                "vertical": false
+              },
+              "members": {
+                "diagonalDown": {
                   "kind": "boolean"
                 },
-                {
+                "diagonalUp": {
                   "kind": "boolean"
                 },
-                {
+                "horizontal": {
                   "kind": "boolean"
                 },
-                {
+                "vertical": {
                   "kind": "boolean"
                 }
-              ]
+              }
             }
           }
         },
@@ -3460,7 +3460,7 @@
         },
         "frac": {
           "members": {
-            "den": {
+            "denominator": {
               "items": {
                 "type": "office.Math.Node"
               }
@@ -3474,7 +3474,7 @@
                 "noBar"
               ]
             },
-            "num": {
+            "numerator": {
               "items": {
                 "type": "office.Math.Node"
               }
@@ -3497,7 +3497,7 @@
         },
         "groupChr": {
           "members": {
-            "chr": {
+            "character": {
               "format": "char"
             },
             "e": {
@@ -3529,7 +3529,7 @@
         },
         "matrix": {
           "members": {
-            "colJc": {
+            "columnAlign": {
               "default": [],
               "items": {
                 "values": [
@@ -3552,7 +3552,7 @@
         },
         "nary": {
           "members": {
-            "chr": {
+            "character": {
               "format": "char"
             },
             "e": {
@@ -4118,7 +4118,7 @@
           "description": "The target, by the kit's media id.",
           "kind": "string"
         },
-        "relType": {
+        "relationshipType": {
           "description": "The relationship type URI.",
           "kind": "string"
         },

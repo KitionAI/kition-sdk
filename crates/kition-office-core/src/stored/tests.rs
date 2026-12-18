@@ -178,8 +178,22 @@ fn t2_t8_picture_fills() {
     };
     same(
         &Fill::Picture(Box::new(full)),
-        r#"{"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
+        r#"{"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relationshipType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}"#,
     );
+}
+
+/// vocab-1218: a kept relationship's type is written as the word, `relationshipType`; the
+/// abbreviated member is refused.
+#[test]
+fn a_kept_relationship_writes_its_type_as_a_word() {
+    let rel = KeptRel {
+        id: "rId3".into(),
+        rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image".into(),
+        media: "8".into(),
+        rels: Vec::new(),
+    };
+    same(&rel, r#"{"id":"rId3","relationshipType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}"#);
+    assert!(serde_json::from_str::<KeptRel>(r#"{"id":"rId3","relType":"x","media":"8"}"#).is_err());
 }
 
 #[test]

@@ -223,8 +223,12 @@ pub enum ColJc {
 }
 
 /// A math node. Written as an object tagged by `kind` (the node's kind in lower camel case), its
-/// members in lower camel case (`degHide`, `limLoc`, `colJc`); a member not set is left out. A
-/// fraction's and a script's own form (`bar`, `skewed`; `sup`, `sub`) is their member `form`.
+/// members in lower camel case (`degHide`, `limLoc`); a member not set is left out. A fraction's
+/// and a script's own form (`bar`, `skewed`; `sup`, `sub`) is their member `form`. Members are whole
+/// words where OMML abbreviates: a fraction's `numerator` and `denominator` (OMML `m:num`,
+/// `m:den`), an operator's, an accent's and a group character's `character` (`m:chr`), a matrix's
+/// `columnAlign` (`m:mcJc`), a border box's `hide` and `strikethrough` by name. The OMML reader and
+/// writer keep OMML's own names and convert at that boundary.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum MNode {
@@ -233,7 +237,9 @@ pub enum MNode {
     Frac {
         #[serde(default, rename = "form")]
         kind: FracKind,
+        #[serde(rename = "numerator")]
         num: Arg,
+        #[serde(rename = "denominator")]
         den: Arg,
     },
     /// `m:sSup`, `m:sSub`, `m:sSubSup`, `m:sPre`.
@@ -256,6 +262,7 @@ pub enum MNode {
     },
     /// `m:nary`: ∑ ∫ ∏ … with limits and an operand.
     Nary {
+        #[serde(rename = "character")]
         chr: char,
         /// `None`: Word's default (integrals take sub/sup limits, the rest under/over).
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -302,6 +309,7 @@ pub enum MNode {
     },
     /// `m:acc`: accent over the base.
     Acc {
+        #[serde(rename = "character")]
         chr: char,
         e: Arg,
     },
@@ -310,12 +318,14 @@ pub enum MNode {
         top: bool,
         e: Arg,
     },
-    /// `m:borderBox`. `hide`: top, bottom, left, right. `strike` (`strikethrough`): horizontal, vertical,
-    /// bottom-left→top-right, top-left→bottom-right.
+    /// `m:borderBox`. `hide`: top, bottom, left, right (OMML `m:hideTop`, `m:hideBot`, `m:hideLeft`,
+    /// `m:hideRight`), written `{top, bottom, left, right}`. `strike` (`strikethrough`): horizontal,
+    /// vertical, bottom-left→top-right, top-left→bottom-right (`m:strikeH`, `m:strikeV`,
+    /// `m:strikeBLTR`, `m:strikeTLBR`), written `{horizontal, vertical, diagonalUp, diagonalDown}`.
     BorderBox {
-        #[serde(default)]
+        #[serde(default, with = "border_sides")]
         hide: [bool; 4],
-        #[serde(default, rename = "strikethrough")]
+        #[serde(default, rename = "strikethrough", with = "border_strikes")]
         strike: [bool; 4],
         e: Arg,
     },
@@ -325,6 +335,7 @@ pub enum MNode {
     },
     /// `m:groupChr`: a stretched character (brace, arrow) under or over the base.
     GroupChr {
+        #[serde(rename = "character")]
         chr: char,
         top: bool,
         e: Arg,
@@ -336,7 +347,7 @@ pub enum MNode {
     /// `m:m`.
     Matrix {
         rows: Vec<Vec<Arg>>,
-        #[serde(default)]
+        #[serde(default, rename = "columnAlign")]
         col_jc: Vec<ColJc>,
     },
     /// `m:phant`.
@@ -355,6 +366,62 @@ pub enum MNode {
 
 fn yes() -> bool {
     true
+}
+
+/// A border box's four sides as named flags, `{top, bottom, left, right}`; in the tree, in that order.
+mod border_sides {
+    use serde::{Deserializer, Serializer};
+
+    const NAMES: [&str; 4] = ["top", "bottom", "left", "right"];
+
+    pub fn serialize<S: Serializer>(flags: &[bool; 4], serializer: S) -> Result<S::Ok, S::Error> {
+        super::write_named_flags(flags, NAMES, serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[bool; 4], D::Error> {
+        super::read_named_flags(deserializer, NAMES)
+    }
+}
+
+/// A border box's four strike lines as named flags, `{horizontal, vertical, diagonalUp,
+/// diagonalDown}` (diagonalUp from the bottom left to the top right, diagonalDown from the top left
+/// to the bottom right); in the tree, in that order.
+mod border_strikes {
+    use serde::{Deserializer, Serializer};
+
+    const NAMES: [&str; 4] = ["horizontal", "vertical", "diagonalUp", "diagonalDown"];
+
+    pub fn serialize<S: Serializer>(flags: &[bool; 4], serializer: S) -> Result<S::Ok, S::Error> {
+        super::write_named_flags(flags, NAMES, serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[bool; 4], D::Error> {
+        super::read_named_flags(deserializer, NAMES)
+    }
+}
+
+/// Four flags written as an object with a member for each name, every member written.
+fn write_named_flags<S: serde::Serializer>(flags: &[bool; 4], names: [&str; 4], serializer: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut map = serializer.serialize_map(Some(names.len()))?;
+    for (name, on) in names.iter().zip(flags) {
+        map.serialize_entry(name, on)?;
+    }
+    map.end()
+}
+
+/// Four flags read from an object with exactly a member for each name (no list, no other member).
+fn read_named_flags<'de, D: serde::Deserializer<'de>>(deserializer: D, names: [&str; 4]) -> Result<[bool; 4], D::Error> {
+    use serde::de::Error;
+    let members = std::collections::BTreeMap::<String, bool>::deserialize(deserializer)?;
+    if let Some(other) = members.keys().find(|key| !names.contains(&key.as_str())) {
+        return Err(D::Error::custom(format!("unknown member `{other}`, expected {}", names.join(", "))));
+    }
+    let mut flags = [false; 4];
+    for (flag, name) in flags.iter_mut().zip(names) {
+        *flag = *members.get(name).ok_or_else(|| D::Error::custom(format!("missing member `{name}`")))?;
+    }
+    Ok(flags)
 }
 
 /// A row holds an equation-number mark (`#`) in a top-level run.
@@ -862,12 +929,75 @@ mod tests {
         );
         assert_eq!(json[2]["subHide"], serde_json::json!(true));
         assert!(json[2].get("limLoc").is_none());
-        assert_eq!(json[3]["colJc"], serde_json::json!(["left"]));
+        assert_eq!(json[3]["columnAlign"], serde_json::json!(["left"]));
         assert_eq!(json[4]["zeroWid"], serde_json::json!(true));
         let text = json.to_string();
         assert!(!text.contains("null") && !text.contains('_'), "{text}");
         let back: Vec<MNode> = serde_json::from_value(json).unwrap();
         assert_eq!(back, nodes);
+    }
+
+    /// vocab-1218: the members OMML abbreviates are whole words, and a border box's sides and strike
+    /// lines are named flags; each round-trips, and the abbreviated members are refused.
+    #[test]
+    fn abbreviated_omml_members_are_written_as_words_and_round_trip() {
+        let nodes = vec![
+            MNode::Frac { kind: FracKind::Bar, num: vec![run("a")], den: vec![run("b")] },
+            MNode::Nary {
+                chr: '∑',
+                lim_loc: None,
+                grow: false,
+                sub_hide: false,
+                sup_hide: false,
+                sub: Vec::new(),
+                sup: Vec::new(),
+                e: vec![run("i")],
+            },
+            MNode::Acc { chr: '\u{0302}', e: vec![run("x")] },
+            MNode::GroupChr { chr: '\u{23DF}', top: false, e: vec![run("y")] },
+            MNode::Matrix { rows: vec![vec![vec![run("1")], vec![run("2")]]], col_jc: vec![ColJc::Left, ColJc::Right] },
+            MNode::BorderBox { hide: [true, false, false, true], strike: [false, true, true, false], e: vec![run("z")] },
+        ];
+        let json = serde_json::to_value(&nodes).unwrap();
+        assert_eq!(json[0]["numerator"], serde_json::json!([{ "kind": "run", "text": "a" }]));
+        assert_eq!(json[0]["denominator"], serde_json::json!([{ "kind": "run", "text": "b" }]));
+        assert!(json[0].get("num").is_none() && json[0].get("den").is_none());
+        assert_eq!(json[1]["character"], serde_json::json!("∑"));
+        assert_eq!(json[2]["character"], serde_json::json!("\u{0302}"));
+        assert_eq!(json[3]["character"], serde_json::json!("\u{23DF}"));
+        assert!((1..4).all(|i| json[i].get("chr").is_none()));
+        assert_eq!(json[4]["columnAlign"], serde_json::json!(["left", "right"]));
+        assert!(json[4].get("colJc").is_none());
+        assert_eq!(json[5]["hide"], serde_json::json!({ "top": true, "bottom": false, "left": false, "right": true }));
+        assert_eq!(json[5]["strikethrough"], serde_json::json!({ "horizontal": false, "vertical": true, "diagonalUp": true, "diagonalDown": false }));
+        let back: Vec<MNode> = serde_json::from_value(json).unwrap();
+        assert_eq!(back, nodes);
+        // A border box with neither member is all sides shown and no strike line.
+        let plain: MNode = serde_json::from_value(serde_json::json!({ "kind": "borderBox", "e": [] })).unwrap();
+        assert_eq!(plain, MNode::BorderBox { hide: [false; 4], strike: [false; 4], e: Vec::new() });
+        for old in [
+            serde_json::json!({ "kind": "frac", "num": [], "den": [] }),
+            serde_json::json!({ "kind": "acc", "chr": "^", "e": [] }),
+            serde_json::json!({ "kind": "borderBox", "hide": [true, false, false, false], "e": [] }),
+            serde_json::json!({ "kind": "borderBox", "hide": { "top": true }, "e": [] }),
+            serde_json::json!({ "kind": "borderBox", "strikethrough": { "horizontal": true, "vertical": false, "diagonalUp": false, "diagonalDown": false, "bltr": true }, "e": [] }),
+        ] {
+            assert!(serde_json::from_value::<MNode>(old.clone()).is_err(), "{old}");
+        }
+    }
+
+    /// The OMML boundary keeps OMML's names: a border box's named flags go to the OMML element each
+    /// position means, and back.
+    #[test]
+    fn border_box_flags_keep_their_omml_names() {
+        let node = MNode::BorderBox { hide: [true, false, false, true], strike: [false, false, true, false], e: vec![run("z")] };
+        let xml = omml::write(std::slice::from_ref(&node));
+        for name in ["m:hideTop", "m:hideRight", "m:strikeBLTR"] {
+            assert!(xml.contains(name), "{name} in {xml}");
+        }
+        for name in ["m:hideBot", "m:hideLeft", "m:strikeH", "m:strikeV", "m:strikeTLBR"] {
+            assert!(!xml.contains(name), "{name} in {xml}");
+        }
     }
 
     #[test]

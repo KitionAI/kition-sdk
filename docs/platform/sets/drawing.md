@@ -464,8 +464,12 @@ defines and keep their names; colour transforms are full words (`luminanceMultip
 - An equation (`office.Math`, `kition_office_core::math`) is aligned by `align`
   (`centerAsGroup`, the default, `center`, `left`, `right`; OMML's `m:jc`) and tags its nodes by
   `kind`; a fraction's and a script's own form is their member `form`; its
-  members are lower camel case (`degHide`, `limLoc`, `colJc`) and a member
-  not set is left out.
+  members are lower camel case (`degHide`, `limLoc`) and a member
+  not set is left out. Where OMML abbreviates, a member is the whole word:
+  `numerator` and `denominator` of a fraction, `character` of an operator, an
+  accent and a group character, `columnAlign` of a matrix; a border box's
+  `hide` is `{top, bottom, left, right}` and its `strikethrough`
+  `{horizontal, vertical, diagonalUp, diagonalDown}`.
 - An ink stroke (section 7) leaves `color` out when the stroke has none of
   its own.
 - A text body's `paragraphs`, a paragraph's `runs` and a run's `text` are
@@ -626,7 +630,7 @@ A fill is an object with one member, the fill's kind (`KitDrawing` DR7, DR23).
 
 ```json
 {"picture":{"media":"7"}}
-{"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
+{"picture":{"media":"7","crop":{"left":0.1,"right":0.1},"mode":{"kind":"tile","scaleX":0.5,"scaleY":0.5,"flip":"both","align":"center"},"adjust":{"brightness":0.2,"contrast":-0.1,"grayscale":true,"opacity":0.5},"rotateWithShape":false,"ext":"<a:extLst/>","extRels":[{"id":"rId3","relationshipType":"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image","media":"8"}]}}
 ```
 
 ### 10.3 Line (`office.Stroke`)
@@ -839,7 +843,7 @@ A picture's mode is tagged by `kind`:
 | `stretch` | `fillRect` (`{left, top, right, bottom}` insets, fractions; default `{}`, the whole box) |
 | `tile` | `offsetX`, `offsetY` (offset, points, default 0), `scaleX`, `scaleY` (scale, fraction, default 1), `flip` (`none`, `horizontal`, `vertical`, `both`; default `none`), `align` (rectangle point, default `topLeft`) |
 
-A KeptRel is a relationship that kept XML names: `id` (`rId3`), `relType` (the full URI),
+A KeptRel is a relationship that kept XML names: `id` (`rId3`), `relationshipType` (the full URI),
 `media` (the target, by the kit's media id) and `rels` (the target's own relationships, left out
 when empty).
 

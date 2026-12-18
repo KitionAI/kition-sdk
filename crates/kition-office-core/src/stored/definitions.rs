@@ -531,7 +531,7 @@ fn pictures(put: &mut impl FnMut(&str, Value)) {
         described(
             object(json!({
                 "id": described(string(), "The relationship id (`rId3`)."),
-                "relType": described(string(), "The relationship type URI."),
+                "relationshipType": described(string(), "The relationship type URI."),
                 "media": described(string(), "The target, by the kit's media id."),
                 "rels": described(optional(array_of(typed("office.Picture.KeptRel"))), "The target's own relationships."),
             })),
@@ -1275,11 +1275,11 @@ fn other(put: &mut impl FnMut(&str, Value)) {
                     "fontFamily": optional(string()),
                     "brk": optional(whole(0, 255)),
                 })),
-                "frac": object(json!({ "form": defaulting(words(&["bar", "skewed", "linear", "noBar"]), json!("bar")), "num": arg(), "den": arg() })),
+                "frac": object(json!({ "form": defaulting(words(&["bar", "skewed", "linear", "noBar"]), json!("bar")), "numerator": arg(), "denominator": arg() })),
                 "script": object(json!({ "form": words(&["sup", "sub", "subSup", "pre"]), "base": arg(), "sub": arg_default(), "sup": arg_default() })),
                 "rad": object(json!({ "deg": arg_default(), "degHide": flagged(false), "e": arg() })),
                 "nary": object(json!({
-                    "chr": char_member(),
+                    "character": char_member(),
                     "limLoc": optional(words(&["undOvr", "subSup"])),
                     "grow": flagged(false),
                     "subHide": flagged(false),
@@ -1298,17 +1298,23 @@ fn other(put: &mut impl FnMut(&str, Value)) {
                 })),
                 "func": object(json!({ "name": arg(), "e": arg() })),
                 "lim": object(json!({ "upper": boolean(), "e": arg(), "lim": arg() })),
-                "acc": object(json!({ "chr": char_member(), "e": arg() })),
+                "acc": object(json!({ "character": char_member(), "e": arg() })),
                 "bar": object(json!({ "top": boolean(), "e": arg() })),
                 "borderBox": object(json!({
-                    "hide": defaulting(json!({ "tuple": [boolean(), boolean(), boolean(), boolean()] }), json!([false, false, false, false])),
-                    "strikethrough": defaulting(json!({ "tuple": [boolean(), boolean(), boolean(), boolean()] }), json!([false, false, false, false])),
+                    "hide": defaulting(
+                        object(json!({ "top": boolean(), "bottom": boolean(), "left": boolean(), "right": boolean() })),
+                        json!({ "top": false, "bottom": false, "left": false, "right": false })
+                    ),
+                    "strikethrough": defaulting(
+                        object(json!({ "horizontal": boolean(), "vertical": boolean(), "diagonalUp": boolean(), "diagonalDown": boolean() })),
+                        json!({ "horizontal": false, "vertical": false, "diagonalUp": false, "diagonalDown": false })
+                    ),
                     "e": arg(),
                 })),
                 "boxed": object(json!({ "e": arg() })),
-                "groupChr": object(json!({ "chr": char_member(), "top": boolean(), "e": arg() })),
+                "groupChr": object(json!({ "character": char_member(), "top": boolean(), "e": arg() })),
                 "eqArr": object(json!({ "rows": array_of(arg()) })),
-                "matrix": object(json!({ "rows": array_of(array_of(arg())), "colJc": defaulting(array_of(words(&["center", "left", "right"])), json!([])) })),
+                "matrix": object(json!({ "rows": array_of(array_of(arg())), "columnAlign": defaulting(array_of(words(&["center", "left", "right"])), json!([])) })),
                 "phant": object(json!({ "show": flagged(true), "zeroWid": flagged(false), "zeroAsc": flagged(false), "zeroDesc": flagged(false), "e": arg() }))
             }
         }),

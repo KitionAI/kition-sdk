@@ -118,12 +118,12 @@ Value: one of `hold`, or [number (≥ 0, ≤ 1), number, number (≥ 0, ≤ 1), 
 
 ## kdm.FrameRate
 
-A frame rate, exact: `num` frames every `den` seconds (`{"num": 30, "den": 1}`, `{"num": 30000, "den": 1001}` for 29.97). Written and read the same way; never a decimal number.
+A frame rate, exact: `numerator` frames every `denominator` seconds (`{"numerator": 30, "denominator": 1}`, `{"numerator": 30000, "denominator": 1001}` for 29.97). Written and read the same way; never a decimal number.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `den` | integer (≥ 1, ≤ 4294967295) |  | required | In this many seconds. |
-| `num` | integer (≥ 1, ≤ 4294967295) |  | required | Frames. |
+| `denominator` | integer (≥ 1, ≤ 4294967295) |  | required | In this many seconds. |
+| `numerator` | integer (≥ 1, ≤ 4294967295) |  | required | Frames. |
 
 ## kdm.Keys
 
@@ -742,18 +742,18 @@ Value: object tagged by `kind`: `acc`, `bar`, `borderBox`, `boxed`, `delim`, `eq
 
 Told apart by `kind`:
 
-- `acc`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode)
+- `acc`: `character`: one character; `e`: array of [`office.Math.Node`](#officemathnode)
 - `bar`: `e`: array of [`office.Math.Node`](#officemathnode); `top`: boolean
-- `borderBox`: `e`: array of [`office.Math.Node`](#officemathnode); `hide`: [boolean, boolean, boolean, boolean] (optional); `strikethrough`: [boolean, boolean, boolean, boolean] (optional)
+- `borderBox`: `e`: array of [`office.Math.Node`](#officemathnode); `hide`: object: `bottom`, `left`, `right`, `top` (optional); `strikethrough`: object: `diagonalDown`, `diagonalUp`, `horizontal`, `vertical` (optional)
 - `boxed`: `e`: array of [`office.Math.Node`](#officemathnode)
 - `delim`: `beg`: one character (optional); `elems`: array of array of [`office.Math.Node`](#officemathnode); `end`: one character (optional); `grow`: boolean (optional); `sep`: one character (optional); `shpMatch`: boolean (optional)
 - `eqArr`: `rows`: array of array of [`office.Math.Node`](#officemathnode)
-- `frac`: `den`: array of [`office.Math.Node`](#officemathnode); `form`: one of `bar`, `skewed`, `linear`, `noBar` (optional); `num`: array of [`office.Math.Node`](#officemathnode)
+- `frac`: `denominator`: array of [`office.Math.Node`](#officemathnode); `form`: one of `bar`, `skewed`, `linear`, `noBar` (optional); `numerator`: array of [`office.Math.Node`](#officemathnode)
 - `func`: `e`: array of [`office.Math.Node`](#officemathnode); `name`: array of [`office.Math.Node`](#officemathnode)
-- `groupChr`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `top`: boolean
+- `groupChr`: `character`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `top`: boolean
 - `lim`: `e`: array of [`office.Math.Node`](#officemathnode); `lim`: array of [`office.Math.Node`](#officemathnode); `upper`: boolean
-- `matrix`: `colJc`: array of one of `center`, `left`, `right` (optional); `rows`: array of array of array of [`office.Math.Node`](#officemathnode)
-- `nary`: `chr`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `grow`: boolean (optional); `limLoc`: one of `undOvr`, `subSup` (optional); `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `subHide`: boolean (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional); `supHide`: boolean (optional)
+- `matrix`: `columnAlign`: array of one of `center`, `left`, `right` (optional); `rows`: array of array of array of [`office.Math.Node`](#officemathnode)
+- `nary`: `character`: one character; `e`: array of [`office.Math.Node`](#officemathnode); `grow`: boolean (optional); `limLoc`: one of `undOvr`, `subSup` (optional); `sub`: array of [`office.Math.Node`](#officemathnode) (optional); `subHide`: boolean (optional); `sup`: array of [`office.Math.Node`](#officemathnode) (optional); `supHide`: boolean (optional)
 - `phant`: `e`: array of [`office.Math.Node`](#officemathnode); `show`: boolean (optional); `zeroAsc`: boolean (optional); `zeroDesc`: boolean (optional); `zeroWid`: boolean (optional)
 - `rad`: `deg`: array of [`office.Math.Node`](#officemathnode) (optional); `degHide`: boolean (optional); `e`: array of [`office.Math.Node`](#officemathnode)
 - `run`: `brk`: integer (≥ 0, ≤ 255) (optional); `color`: [`kdm.Color`](#kdmcolor) (optional); `fontFamily`: string (optional); `fontSize`: number (optional); `lit`: boolean (optional); `nor`: boolean (optional); `scr`: one of `roman`, `script`, `fraktur`, `doubleStruck`, `sansSerif`, `monospace` (optional); `sty`: one of `plain`, `bold`, `italic`, `boldItalic` (optional); `text`: string
@@ -860,7 +860,7 @@ A relationship that kept XML names.
 | --- | --- | --- | --- | --- |
 | `id` | string |  | required | The relationship id (`rId3`). |
 | `media` | string |  | required | The target, by the kit's media id. |
-| `relType` | string |  | required | The relationship type URI. |
+| `relationshipType` | string |  | required | The relationship type URI. |
 | `rels` | array of [`office.Picture.KeptRel`](#officepicturekeptrel) |  |  | The target's own relationships. |
 
 ## office.Picture.Mode
