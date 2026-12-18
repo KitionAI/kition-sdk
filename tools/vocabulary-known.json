@@ -134,6 +134,7 @@
   "C1|sheet|param|view.zoom zoom|ratio|percent",
   "C1|slide|param|file.export scale|length|px",
   "C1|slide|param|file.render maxSize|length|px",
+  "C2|board|param|edit.paste payload.type|alias|type",
   "C2|cad|param|object.array rotate|alias|rotate",
   "C2|design|param|arrange.reorder target|alias|target",
   "C2|design|param|board.reattach target|alias|target",
