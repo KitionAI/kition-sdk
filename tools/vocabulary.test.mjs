@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, enumVerdicts, loadConcepts,
-  main, parseTsCatalogue, parseTsType, pointTuple, registeredCopy, registeredUnit, stringifyLock, unitHints, unitVerdicts, walkStorage,
+  main, parseTsCatalogue, parseTsType, pointTuple, registeredColourType, registeredCopy, registeredUnit, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -572,6 +572,25 @@ describe('what the vocabulary allows', () => {
     const model = { root: null, kits: ['film'], shared: { types: {} }, sharedShapes: new Map(), parts: [{ kit: 'film', side: 'storage', file: 'schema.json', schema, ...walked }] }
     const own = analyze(model, concepts).filter((f) => f.rule === 'S2' && f.check === 'color').map((f) => f.current).sort()
     expect(own).toEqual(['InkColor', 'LabelColor', 'ScreenColor'])
+  })
+
+  // Owner, 2026-12-17: layout's InkColor (a print ink value: rgb, cmyk or gray components, gray as
+  // black ink) is the kit's own type, registered in `exceptions.colorTypes`; the same definition in
+  // another kit, and layout's DisplayColor, are still reported.
+  it('takes layout\'s registered InkColor as the kit\'s own colour type and still reports another', () => {
+    const ratio = { kind: 'number', unit: 'ratio' }
+    const ink = { tag: 'kind', variants: { rgb: { members: { r: ratio, g: ratio, b: ratio } }, cmyk: { members: { c: ratio, m: ratio, y: ratio, k: ratio } }, gray: { members: { k: ratio } } } }
+    const own = (kit) => {
+      const schema = {
+        types: { Swatch: { fields: { color: { type: 'InkColor' } } }, Layer: { fields: { color: { type: 'DisplayColor' } } } },
+        definitions: { InkColor: ink, DisplayColor: { format: 'rgb' } },
+      }
+      const model = { root: null, kits: [kit], shared: { types: {} }, sharedShapes: new Map(), parts: [{ kit, side: 'storage', file: 'schema.json', schema, ...walkStorage(kit, schema, 'schema.json') }] }
+      return analyze(model, concepts).filter((f) => f.rule === 'S2' && f.check === 'color').map((f) => f.current).sort()
+    }
+    expect(registeredColourType('layout', 'InkColor', concepts)).toMatchObject({ kit: 'layout', definition: 'InkColor' })
+    expect(own('layout')).toEqual(['DisplayColor'])
+    expect(own('photo')).toEqual(['DisplayColor', 'InkColor'])
   })
 })
 

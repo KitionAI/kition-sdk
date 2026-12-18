@@ -854,6 +854,14 @@ export function registeredCopy(kit, definition, shared, concepts) {
   return (concepts.exceptions?.copies ?? []).find((x) => x.kit === kit && x.definition === definition && x.shared === shared)
 }
 
+/**
+ * The registered exception (`exceptions.colorTypes` of the concepts file) that lets one kit keep its
+ * own colour type beside kdm.Color (layout's print ink value, InkColor), or undefined.
+ */
+export function registeredColourType(kit, definition, concepts) {
+  return (concepts.exceptions?.colorTypes ?? []).find((x) => x.kit === kit && x.definition === definition)
+}
+
 /** Unit verdicts for one entry against the kit's units: `[{current, target, severity, check, note}]`. */
 export function unitVerdicts(e, kitUnits) {
   const out = []
@@ -1003,7 +1011,7 @@ export function analyze(model, concepts) {
   for (const [, uses] of ownColor) {
     const e = uses[0]
     const definition = model.parts.find((p) => p.kit === e.kit && p.side === 'storage' && p.schema?.definitions?.[e.ref])?.schema.definitions[e.ref]
-    if (describesColourSpace(definition)) continue
+    if (describesColourSpace(definition) || registeredColourType(e.kit, e.ref, concepts)) continue
     add({ ...e, path: e.ref, name: e.ref, rule: 'S2', check: 'color', current: e.ref, target: COLOR, severity: 'review', note: `the kit's own colour type, used by ${uses.length} value(s): ${uses.slice(0, 4).map((u) => u.path).join(', ')}${uses.length > 4 ? ', ...' : ''}` })
   }
 

@@ -587,6 +587,13 @@
         "note": "A pixel aspect ratio, a pixel's width over its height as `num / den`: the same members as kdm.FrameRate (frames every so many seconds) but another concept, so not a copy of it. Coordinator for the owner, 2026-12-15."
       }
     ],
+    "colorTypes": [
+      {
+        "kit": "layout",
+        "definition": "InkColor",
+        "note": "A print ink value: a tagged union of rgb, cmyk and gray whose components are fractions, gray being the amount of black ink (0 white, 1 black), used for swatches, gradient stops and paper. kdm.Color has rgb, cmyk and gray bases too, but with gray as lightness and alpha and transforms; layout keeps the ink value as its own type, named so it does not collide with a shared type, and it is not a copy of kdm.Color. Owner, 2026-12-17."
+      }
+    ],
     "units": [
       {
         "kit": "motion",
