@@ -231,8 +231,9 @@ export function isFileChangedError(error: unknown): error is FileChangedError {
 /**
  * A problem with the document's data the host keeps beside its file (its KDM state), which the
  * person must be told of once per document session (`useKitDocument`'s `dataProblem`):
- * - `unreadable`: a KDM state is stored but the host could not read it. The document opened from its
- *   file without its comments and history, and no KDM state is written over the stored one for the
+ * - `unreadable`: a KDM state is stored but the host could not read it, or the engine could not take
+ *   it in (its snapshot does not open, its comments part could not be reconciled). The document
+ *   opened from its file without what it lacks, and no KDM state is written over the stored one for the
  *   rest of the session (the file still saves), so a retry or a newer kit can read it;
  * - `unkept`: the host could not store the KDM state (or the engine could not take it), so comments
  *   of a format without comments, or a commenter's (UI-R7), may not be kept.
@@ -332,17 +333,23 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const { bytes, stamp } = await host.read(path)
       if (!isCurrent()) return
       let unreadable = false
-      const stored = await kdmStateToOpen(host, path, stamp, () => void (unreadable = true))
+      const found = await kdmStateToOpen(host, path, stamp, () => void (unreadable = true))
       if (!isCurrent()) return
+      // A stored KDM state, or the comments part alone (no KDM state of this kit is kept, #7).
+      const stored = found && 'snapshot' in found ? found : null
+      const comments = found && !('snapshot' in found) ? found.comments : null
       const started = performance.now()
       const name = path.split('/').filter(Boolean).pop() || path
-      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true } : null, readOnly, canComment, host.fonts ?? null, commentName)
+      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true, ...(comments ? { comments } : {}) } : null, readOnly, canComment, host.fonts ?? null, commentName)
       setOpenMs(Math.round(performance.now() - started))
       if (!isCurrent()) {
         next.dispose()
         return
       }
-      if (unreadable) {
+      // Stored data the host could not read, or the engine could not take in (a snapshot that does
+      // not open, a comments part it could not reconcile, #1), is not written over in this session.
+      if (unreadable || next.storedUnread) {
+        if (next.storedUnread) console.warn('[kit] the stored document data did not come in; it is not overwritten in this session:', next.storedUnread)
         kdmStateHeld.current = true
         setDataProblem('unreadable')
       }

@@ -33,7 +33,7 @@ vi.mock('./kitEngine', () => ({
 const encode = (text: string) => new TextEncoder().encode(text)
 
 /** An engine whose every command moves its KDM state's version; it saves its file and takes its KDM state on request. */
-function engine() {
+function engine(opened: { storedUnread?: string; partOwed?: boolean } = {}) {
   let version = 0
   const snapshot = () => ({ revision: version, dirty: version > 0, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, kdmState: new Uint8Array([version]) })
   const kdmState = () => ({ snapshot: encode(`state ${version}`).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer })
@@ -50,6 +50,7 @@ function engine() {
     markSaved: vi.fn(async () => undefined),
     liveUpdate: vi.fn(async () => null),
     dispose: vi.fn(),
+    ...opened,
   }
   fake.engines.push(open)
   return open
@@ -135,5 +136,51 @@ describe('a stored KDM state the host cannot read is not overwritten, and the pe
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [] }
+
+/** A host that reads `stored` back; every write is recorded. */
+function readableHost(stored: Awaited<ReturnType<NonNullable<KitHost['kdmStateRead']>>>) {
+  const { host, files, writes } = unreadableHost()
+  return { host: { ...host, kdmStateRead: async () => stored }, files, writes }
+}
+
+describe('stored data the engine cannot take in is not overwritten either (document-data-1218 review fix #1)', () => {
+  it('holds a stored KDM state whose snapshot did not open in the engine, and says so', async () => {
+    const open = engine({ storedUnread: 'the stored KDM state does not open: schema 9' })
+    const { host, files, writes } = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host, {})
+      expect(fake.opened[0]!.stored).not.toBeNull()
+      expect(current.session.dataProblem).toBe('unreadable')
+      await act(async () => void (await current.session.run('text.insert', {})))
+      await act(async () => void (await current.session.save()))
+      await settle()
+      expect(files).toHaveLength(1)
+      expect(writes).toEqual([])
+      expect(open.saveWithKdmState).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('opens with an engine that took the stored data in as before', async () => {
+    engine()
+    const { host } = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
+    const current = await openDocument(host, {})
+    expect(current.session.dataProblem).toBeNull()
+  })
+})
+
+describe('the comments part alone opens with the file (document-data-1218 review fix #7)', () => {
+  it('gives the engine the part kept without a KDM state of this kit, to reconcile', async () => {
+    engine()
+    const { host } = readableHost({ comments })
+    const current = await openDocument(host, {})
+    expect(fake.opened[0]).toEqual({ stored: null, follow: true, comments })
+    expect(current.session.dataProblem).toBeNull()
   })
 })

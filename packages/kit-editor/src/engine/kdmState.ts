@@ -12,7 +12,7 @@
  * newer kit can still read it; and a KDM state the host could not store (`writeWithKdmState`'s
  * `unkept`) is reported. The editor tells the person of both (`useKitDocument`'s `dataProblem`).
  */
-import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitViewState } from './kitHost'
+import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitStoredComments, KitViewState } from './kitHost'
 import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
 
 /**
@@ -26,12 +26,17 @@ import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
  * the KDM state was stored under: the file is as it was then, so the stored KDM state's comments are
  * the document's (a commenter's live there alone, UI-R7) and the engine keeps them. `comments` is the
  * comments part stored with it (UI-R8), which the engine reconciles into the document once it opened.
+ * When the host keeps a comments part and no KDM state of this kit (another kit's state, or none,
+ * #7), the part alone (`{ comments }`): the file opens plainly and the engine reconciles the part,
+ * so the next save keeps those comments instead of deleting them.
  */
-export async function kdmStateToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleKdmState | null> {
+export async function kdmStateToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleKdmState | KitStoredComments | null> {
   if (!host.kdmStateRead) return null
   try {
     const stored = await host.kdmStateRead(path)
-    return stored ? { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp, comments: stored.comments ?? null } : null
+    if (!stored) return null
+    if (!('snapshot' in stored)) return stored.comments ? { comments: stored.comments } : null
+    return { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp, comments: stored.comments ?? null }
   } catch (error) {
     console.warn('[kit] could not read the stored document KDM state; it is not overwritten in this session', error)
     unreadable?.(error)

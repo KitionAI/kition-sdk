@@ -322,13 +322,15 @@ async function sha256Hex(bytes: Uint8Array) {
 /**
  * The comments part to store with the KDM state, taken now: the engine's `comment.list` answer
  * (the threads, with each comment's mentions), `role` `home` when the file's extension is one of
- * `commentsHome` and `mirror` otherwise, and the file's hash. `null` when the engine lists no
- * comments, the document has none, or the file's hash is not known (a document never read or
- * saved); a part that does not check fails, so the save reports the KDM state as not kept.
+ * `commentsHome` and `mirror` otherwise, and the file's hash. `null` when the document has none
+ * (the stored part is deleted); `undefined` when this save makes no part (the engine lists no
+ * comments, or the file's hash is not known: a document never read or saved), so the write leaves
+ * the part out and the host keeps the stored one (another kit's, one this engine cannot read). A
+ * part that does not check fails, so the save reports the KDM state as not kept.
  */
-function commentsPart(open: KitModuleDocument): KitionComments | null {
+function commentsPart(open: KitModuleDocument): KitionComments | null | undefined {
   listsComments ??= kitModuleCommands(open.commands()).some((command) => command.id === 'comment.list')
-  if (!listsComments || !fileSha256) return null
+  if (!listsComments || !fileSha256) return undefined
   // A kit's comment.list answers `{ threads }` or the bare array of threads (KitCommon CM-C).
   const answer = JSON.parse(open.execute('comment.list', '{}')) as { threads?: unknown[] } | unknown[]
   const threads = Array.isArray(answer) ? answer : answer?.threads
@@ -343,14 +345,16 @@ function commentsPart(open: KitModuleDocument): KitionComments | null {
  * Brings the opened document's comment threads in line with the stored comments part (UI-R8):
  * the engine's `reconcileComments` (`export_kit_session!`), once, whether or not the stored
  * snapshot opened. An engine without it keeps the threads its open gave (the file's, or the
- * snapshot's); a failure is logged and leaves the document as it opened.
+ * snapshot's). A failure leaves the document as it opened and is told (`unread`): the stored part
+ * may hold comments the document now lacks, so the editor does not write over it (#1).
  */
-function reconcileStoredComments(open: KitModuleDocument, stored: KitionComments | null | undefined) {
+function reconcileStoredComments(open: KitModuleDocument, stored: KitionComments | null | undefined, unread: (why: string) => void) {
   if (!stored || typeof open.reconcileComments !== 'function') return
   try {
     open.reconcileComments(JSON.stringify(stored))
   } catch (error) {
     console.warn('[kit] the stored comments part could not be brought into the document', error)
+    unread(`the stored comments part could not be brought into the document: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -819,15 +823,17 @@ function finishClosed(open: KitModuleDocument, result: unknown) {
 }
 
 /**
- * Opens file bytes with their stored KDM state when given; a snapshot the engine cannot read counts
- * as none (UI-R1): the file opens plainly.
+ * Opens file bytes with their stored KDM state when given. A snapshot the engine cannot read opens
+ * the file plainly (UI-R1) and is told (`unread`): it may be the only copy of the document's
+ * comments and history, so the editor does not write over it in this session (#1).
  */
-function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleKdmState | null) {
+function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleKdmState | null, unread: (why: string) => void) {
   if (!stored) return openKitModuleDocument(sdk, manifest, name, bytes)
   try {
     return openKitModuleDocument(sdk, manifest, name, bytes, stored)
   } catch (error) {
     console.warn('[kit] the stored KDM state does not open; the file opens without it', error)
+    unread(`the stored KDM state does not open: ${error instanceof Error ? error.message : String(error)}`)
     return openKitModuleDocument(sdk, manifest, name, bytes)
   }
 }
@@ -845,8 +851,11 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fileSha256 = await sha256Hex(opened)
       listsComments = null
       commentsHome = request.manifest.commentsHome ?? []
-      doc = openWithStored(sdk, request.manifest, request.name, opened, request.kdmState?.stored ?? null)
-      reconcileStoredComments(doc, request.kdmState?.stored?.comments)
+      const unread: string[] = []
+      const stored = request.kdmState?.stored ?? null
+      doc = openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why))
+      // The part stored with the KDM state, or alone (no KDM state of this kit is stored, #7).
+      reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why))
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
@@ -858,7 +867,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       setup(doc, request.manifest)
       start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
       followFonts(request.manifest)
-      return { value: sent(info(doc)) }
+      const value = sent(info(doc))
+      return { value: unread.length ? { ...value, storedUnread: unread.join('; ') } : value }
     }
     case 'create': {
       const sdk = await loadKitModule(request.manifest)
@@ -1005,7 +1015,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // The file's bytes, then the store's snapshot, its blobs and the version it holds, all in this
       // one step: a checkpoint keeps exactly the saved state (UI-R6), never a later one.
       const bytes = open.save(docName)
-      let kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer; comments: KitionComments | null } | null = null
+      let kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer; comments?: KitionComments | null } | null = null
       let kdmStateError: string | undefined
       if (keepsKdmState(open)) {
         try {
@@ -1014,7 +1024,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
           const version = member(open, 'version')().buffer as ArrayBuffer
           // The comments part goes with the KDM state in one commit, for the file just saved.
           fileSha256 = await sha256Hex(bytes)
-          kdmState = { snapshot, blobs, version, comments: commentsPart(open) }
+          const comments = commentsPart(open)
+          kdmState = { snapshot, blobs, version, ...(comments !== undefined ? { comments } : {}) }
         } catch (error) {
           // The file still saves; the KDM state is not kept, and the editor says so (`kdmStateError`).
           kdmStateError = error instanceof Error ? error.message : String(error)
@@ -1029,12 +1040,14 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // engine that keeps one and fails to take it fails the call, so the comments are not lost unseen.
       const open = opened()
       if (!keepsKdmState(open)) return { value: null }
+      // A commenter's write carries the comments part too, for the file as it was read; none made
+      // (`undefined`) leaves the stored one as it is.
+      const comments = commentsPart(open)
       const kdmState = {
         snapshot: member(open, 'snapshot')().buffer as ArrayBuffer,
         blobs: member(open, 'blobs')().buffer as ArrayBuffer,
         version: member(open, 'version')().buffer as ArrayBuffer,
-        // A commenter's write carries the comments part too, for the file as it was read.
-        comments: commentsPart(open),
+        ...(comments !== undefined ? { comments } : {}),
       }
       return { value: kdmState, transfer: [kdmState.snapshot, kdmState.blobs, kdmState.version] }
     }

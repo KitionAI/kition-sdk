@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+/**
+ * The engine worker with the document data the host stored (document-data-1218 review fixes #1,
+ * #7, #13): a stored snapshot that does not open, or a comments part that cannot be reconciled, is
+ * told to the page (`storedUnread`), which then writes nothing over it; a comments part stored
+ * without a KDM state of this kit is reconciled into the document opened from its file; a stored
+ * KDM state without a comments part, for a document with comments, asks the page to write the part
+ * once (`partOwed`); and a save that makes no comments part leaves it out rather than deleting the
+ * stored one.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import type { KitionComments } from '@kition/kit-ui-protocol'
+import type { KitEngineKdmState } from './kitEngine'
+import type { KitModuleManifest } from './kitModule'
+
+const fake = vi.hoisted(() => ({ doc: null as unknown, refuseStored: false }))
+vi.mock('./kitModule', async (actual) => ({
+  ...(await actual<typeof import('./kitModule')>()),
+  loadKitModule: async () => ({}),
+  openKitModuleDocument: (_sdk: unknown, _manifest: unknown, _name: unknown, _bytes: unknown, stored: unknown) => {
+    if (stored && fake.refuseStored) throw new Error('schema 9 is newer than this engine')
+    return fake.doc
+  },
+}))
+
+const { handle } = await import('./kitEngine.worker')
+
+const part = (threads: unknown[]): KitionComments => ({ format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads }) as KitionComments
+const thread = { id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }
+
+/** A document that lists `threads` (or no comments at all), keeps a KDM state, and records reconciles. */
+function fakeDocument(threads: unknown[] | null, reconcile?: (part: string) => string) {
+  const reconciled: string[] = []
+  fake.doc = {
+    width: 1,
+    height: 1,
+    revision: 0n,
+    dirty: false,
+    render: () => new Uint8Array(),
+    renderArea: () => new Uint8Array(),
+    execute: (command: string) => (command === 'comment.list' ? JSON.stringify({ threads: threads ?? [] }) : '{}'),
+    inspect: () => '{}',
+    commands: () => JSON.stringify(threads ? [{ id: 'comment.list', title: 'Comments', menu: [], shortcut: null, enabled: true, mutates: false }] : []),
+    save: () => new Uint8Array([1]),
+    markSaved: () => undefined,
+    free: () => undefined,
+    snapshot: () => new Uint8Array([7]),
+    blobs: () => new Uint8Array(0),
+    version: () => new Uint8Array([1]),
+    reconcileComments: (text: string) => {
+      reconciled.push(text)
+      return reconcile ? reconcile(text) : '{}'
+    },
+  }
+  return reconciled
+}
+
+const stored = (comments?: KitionComments | null) => ({ snapshot: new Uint8Array([7]).buffer, blobs: new ArrayBuffer(0), ...(comments !== undefined ? { comments } : {}) })
+
+async function open(kdmState: KitEngineKdmState) {
+  return (await handle({ method: 'open', manifest: { kitId: 'kit.test' } as KitModuleManifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partOwed?: boolean }
+}
+
+describe('the engine worker and the stored document data', () => {
+  it('tells the page a stored snapshot that does not open (#1)', async () => {
+    fakeDocument([])
+    fake.refuseStored = true
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const answer = await open({ stored: stored(null), follow: true })
+      expect(answer.storedUnread).toContain('schema 9 is newer')
+    } finally {
+      fake.refuseStored = false
+      warn.mockRestore()
+    }
+  })
+
+  it('tells the page a comments part it could not reconcile (#1)', async () => {
+    fakeDocument([], () => {
+      throw new Error('anchor names no page')
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const answer = await open({ stored: stored(part([thread])), follow: true })
+      expect(answer.storedUnread).toContain('anchor names no page')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('opens with the stored data as before, and says nothing', async () => {
+    fakeDocument([thread])
+    const answer = await open({ stored: stored(part([thread])), follow: true })
+    expect(answer.storedUnread).toBeUndefined()
+  })
+
+  it('reconciles a comments part stored without a KDM state of this kit into the file it opened (#7)', async () => {
+    const reconciled = fakeDocument([thread])
+    const answer = await open({ stored: null, follow: true, comments: part([thread]) })
+    expect(reconciled).toEqual([JSON.stringify(part([thread]))])
+    expect(answer.storedUnread).toBeUndefined()
+  })
+
+  it('leaves the comments part out of a save that makes none, and deletes it when the document has none (#7)', async () => {
+    fakeDocument(null)
+    await open({ stored: null, follow: true })
+    const unmade = (await handle({ method: 'saveWithKdmState' })).value as { kdmState: Record<string, unknown> }
+    expect('comments' in unmade.kdmState).toBe(false)
+    expect('comments' in ((await handle({ method: 'kdmStateSnapshot' })).value as Record<string, unknown>)).toBe(false)
+    fakeDocument([])
+    await open({ stored: null, follow: true })
+    const none = (await handle({ method: 'saveWithKdmState' })).value as { kdmState: Record<string, unknown> }
+    expect(none.kdmState.comments).toBeNull()
+    fakeDocument([thread])
+    await open({ stored: null, follow: true })
+    const kept = (await handle({ method: 'saveWithKdmState' })).value as { kdmState: { comments: KitionComments } }
+    expect(kept.kdmState.comments.threads).toHaveLength(1)
+  })
+})

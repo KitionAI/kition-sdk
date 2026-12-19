@@ -1,5 +1,5 @@
 import type { KitCommand, KitModuleManifest, KitModuleKdmState, KitSavedKdmState } from './kitModule'
-import type { KitFontFamilyEntry, KitFontUse, KitLentFace, LiveExport } from '@kition/kit-ui-protocol'
+import type { KitFontFamilyEntry, KitFontUse, KitionComments, KitLentFace, LiveExport } from '@kition/kit-ui-protocol'
 import type { LentFiles } from './lentFiles'
 import type { RasterPins } from './rasterViewport'
 import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type ModelBatchResult, type RestoreOrigin } from '@kition/kit-ui-protocol'
@@ -83,8 +83,12 @@ export type KitModelChanges = { changes: StateDiff; version: string } | { change
 /** A KDM state's schema versions: what it reads, and the newest its changes name (`null`: none). */
 export type KitEngineSchema = { reads: number; newestAuthor: number | null }
 
-/** How a document opens with a KDM state: a stored one to open with, and whether `info` follows it. */
-export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: boolean }
+/**
+ * How a document opens with a KDM state: a stored one to open with, and whether `info` follows it.
+ * `comments`: the comments part stored without a KDM state of this kit (`host/kdmStateRead`
+ * answered `{ comments }`), which the engine reconciles into the document opened from its file.
+ */
+export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: boolean; comments?: KitionComments | null }
 
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean }
@@ -190,6 +194,12 @@ export class KitEngine {
   private readonly fontListeners = new Set<() => void>()
   /** How many of the manifest's `lazyFonts` the engine has not been given yet. */
   fontsPending = 0
+  /**
+   * Why the stored document data given to `open` did not come in (its snapshot does not open in
+   * this engine, or its comments part could not be reconciled), or `null`: the stored data may be
+   * the only copy of the document's comments, so the editor writes no KDM state over it (#1).
+   */
+  storedUnread: string | null = null
 
   private fonts: KitFonts | null = null
 
@@ -212,7 +222,10 @@ export class KitEngine {
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
       const stored = kdmState?.stored
-      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
+      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string }
+      const { storedUnread, ...info } = answer
+      engine.info = info
+      engine.storedUnread = storedUnread ?? null
       return engine
     } catch (error) {
       engine.dispose()

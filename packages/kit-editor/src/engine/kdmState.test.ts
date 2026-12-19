@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { KitHost, KitStoredKdmState, KitWrittenKdmState } from './kitHost'
+import type { KitHost, KitStoredComments, KitStoredKdmState, KitWrittenKdmState } from './kitHost'
+import type { KitModuleKdmState } from './kitModule'
 import { deleteCheckpoint, listCheckpoints, readCheckpoint, readViewState, kdmStateToOpen, updateCheckpoint, writeViewState, writeWithKdmState } from './kdmState'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
+/** What `kdmStateToOpen` found, as a stored KDM state (the cases here store one). */
+const state = (found: KitModuleKdmState | KitStoredComments | null) => found as KitModuleKdmState
 
 /** A host whose file is at `stamp` and which stores KDM states in `stored`. */
 function fakeHost(stamp: string | null, stored: Map<string, KitStoredKdmState> = new Map(), overrides: Partial<KitHost> = {}): KitHost {
@@ -22,14 +25,14 @@ describe('kdmStateToOpen', () => {
   it('opens with the stored KDM state', async () => {
     const stored = new Map([['a.psd', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
     const kdmState = await kdmStateToOpen(fakeHost('v1', stored), 'a.psd')
-    expect(new Uint8Array(kdmState!.snapshot)).toEqual(new Uint8Array([7]))
-    expect(new Uint8Array(kdmState!.blobs)).toEqual(new Uint8Array([8]))
+    expect(new Uint8Array(state(kdmState).snapshot)).toEqual(new Uint8Array([7]))
+    expect(new Uint8Array(state(kdmState).blobs)).toEqual(new Uint8Array([8]))
   })
 
   it('opens with the stored KDM state whatever the file\'s stamp since (UI-R1)', async () => {
     const stored = new Map([['a.md', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
     const kdmState = await kdmStateToOpen(fakeHost('v9', stored), 'a.md')
-    expect(new Uint8Array(kdmState!.snapshot)).toEqual(new Uint8Array([7]))
+    expect(new Uint8Array(state(kdmState).snapshot)).toEqual(new Uint8Array([7]))
     expect(await kdmStateToOpen(fakeHost(null, stored), 'a.md')).not.toBeNull()
   })
 
@@ -43,9 +46,15 @@ describe('kdmStateToOpen', () => {
 
   it('says whether the file is unchanged since the KDM state was stored, by its stamp', async () => {
     const stored = new Map([['a.md', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
-    expect((await kdmStateToOpen(fakeHost('v1', stored), 'a.md', 'v1'))!.fileUnchanged).toBe(true)
-    expect((await kdmStateToOpen(fakeHost('v9', stored), 'a.md', 'v9'))!.fileUnchanged).toBe(false)
-    expect((await kdmStateToOpen(fakeHost(null, stored), 'a.md', null))!.fileUnchanged).toBe(false)
+    expect(state(await kdmStateToOpen(fakeHost('v1', stored), 'a.md', 'v1')).fileUnchanged).toBe(true)
+    expect(state(await kdmStateToOpen(fakeHost('v9', stored), 'a.md', 'v9')).fileUnchanged).toBe(false)
+    expect(state(await kdmStateToOpen(fakeHost(null, stored), 'a.md', null)).fileUnchanged).toBe(false)
+  })
+
+  it('opens with the comments part alone when no KDM state of this kit is kept (#7)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [] }
+    expect(await kdmStateToOpen(fakeHost('v1', new Map(), { kdmStateRead: async () => ({ comments }) }), 'a.md', 'v1')).toEqual({ comments })
+    expect(await kdmStateToOpen(fakeHost('v1', new Map(), { kdmStateRead: async () => ({ comments: null as never }) }), 'a.md', 'v1')).toBeNull()
   })
 
   it('opens plainly when nothing is stored or the host fails', async () => {

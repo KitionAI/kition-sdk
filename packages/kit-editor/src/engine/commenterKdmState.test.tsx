@@ -120,7 +120,7 @@ describe("a commenter's comments are kept without saving the file (issue-comment
     expect(writes.map((write) => decode(write.snapshot))).toEqual(['comment.add', 'comment.add,comment.reply'])
     // Opened again: the stored KDM state, with both comments, is what the document opens with.
     const stored = await kdmStateToOpen(host, 'a.kpdf')
-    commentEngine(decode(stored!.snapshot).split(','))
+    commentEngine(decode((stored as KitModuleKdmState).snapshot).split(','))
     await openDocument(host, { readOnly: true, canComment: true })
     expect(decode(fake.opened[fake.opened.length - 1]!.stored!.snapshot)).toBe('comment.add,comment.reply')
     // Nothing new: nothing written on opening.

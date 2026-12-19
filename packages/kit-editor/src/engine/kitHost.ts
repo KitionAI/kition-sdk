@@ -5,10 +5,18 @@ export type { KitCheckpoint, KitCheckpointRequest, KitionComments, KitViewState 
 
 /**
  * A document's KDM state (snapshot and blobs), the stamp of the file it was saved with, and the
- * comments part stored with it in the same commit (`comments.json`, Kit UI protocol UI-R8; absent
- * or `null`: none).
+ * comments part stored with it in the same commit (`comments.json`, Kit UI protocol UI-R8). Read:
+ * absent or `null` when there is none. Written: `null` deletes the stored part; absent leaves it as
+ * it is (the save made no part, so it does not delete one it never read).
  */
 export type KitStoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; comments?: KitionComments | null }
+
+/**
+ * The comments part the host keeps for a document that has no KDM state of this kit (none was
+ * stored, or another kit's is): `host/kdmStateRead`'s `{ comments }`. The document opens from its
+ * file and the engine reconciles the part into it.
+ */
+export type KitStoredComments = { comments: KitionComments }
 
 /** A KDM state as a save writes it: the stored KDM state and `version`, the KDM state version its snapshot holds, taken with it (UI-R6). */
 export type KitWrittenKdmState = KitStoredKdmState & { version: ArrayBuffer }
@@ -43,9 +51,10 @@ export type KitHost = {
   write: (path: string, bytes: Uint8Array, expected?: string | null) => Promise<string | null | void>
   /**
    * The document's KDM state as the host stored it at the last save (the Kit UI protocol's `kdm-state`
-   * capability), whatever the file's stamp since, or null. Absent: the host keeps no KDM states.
+   * capability), whatever the file's stamp since; its comments part alone when no KDM state of this
+   * kit is stored; or null. Absent: the host keeps no KDM states.
    */
-  kdmStateRead?: (path: string) => Promise<KitStoredKdmState | null>
+  kdmStateRead?: (path: string) => Promise<KitStoredKdmState | KitStoredComments | null>
   /**
    * Stores the document's KDM state with the stamp of the file it belongs to, and its comments part
    * (`kdmState.comments`) in the same commit; with `checkpoint` (and

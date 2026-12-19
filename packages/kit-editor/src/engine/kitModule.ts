@@ -273,7 +273,9 @@ export type KitModuleKdmState = {
   /**
    * The comments part stored with the KDM state (`comments.json`, Kit UI protocol UI-R8): reconciled
    * into the document once it opened (`reconcileComments`), also when the snapshot does not open.
-   * In a save's KDM state (`KitSavedKdmState`), the part the save took with it; `null`: none.
+   * In a save's KDM state (`KitSavedKdmState`), the part the save took with it: `null` when the
+   * document has none (the stored one is deleted); absent when the save made none (the engine lists
+   * no comments), so the write leaves the part out and the host keeps the stored one.
    */
   comments?: KitionComments | null
 }
