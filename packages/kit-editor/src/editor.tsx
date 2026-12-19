@@ -352,6 +352,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     commonFile: 'File',
     commentNeedsPlace: 'Select where the comment goes first',
     commentsNotKept: 'Your comments stay only while this document is open: this app does not keep them',
+    documentDataUnreadable: 'Could not read the data kept with this document. Its comments and history are not shown, and they will not be overwritten. Comments you add now may not be kept',
+    documentDataNotKept: 'Could not keep the data of this document. Comments the file cannot hold may not be kept',
     commentPlaceHint: 'Click where the comment goes. Esc cancels',
     factName: 'Name',
     factTitle: 'Title',
@@ -680,6 +682,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     commonFile: '文件',
     commentNeedsPlace: '请先选择批注的位置',
     commentsNotKept: '你的批注只在文档打开期间保留：此应用不保存它们',
+    documentDataUnreadable: '无法读取随此文档保存的数据。其批注和历史记录不会显示，也不会被覆盖。现在添加的批注可能不会被保留',
+    documentDataNotKept: '无法保存此文档的数据。文件本身无法容纳的批注可能不会被保留',
     commentPlaceHint: '点击批注要放的位置，按 Esc 取消',
     factName: '名称',
     factTitle: '标题',
@@ -706,7 +710,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
  * fails the kit).
  */
 export const SHARED_STRING_KEYS: readonly string[] = Object.keys(KIT_UI_CATALOGS['en-US']).filter(
-  (key) => key.startsWith('common') || key.startsWith('fact') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'commentPlaceHint'].includes(key),
+  (key) => key.startsWith('common') || key.startsWith('fact') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'documentDataUnreadable', 'documentDataNotKept', 'commentPlaceHint'].includes(key),
 )
 
 /** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`); a kit key that would shadow a shared one is left out. */
@@ -835,6 +839,15 @@ export function useKitEditorState<T>(
   useEffect(() => {
     if (doc) void doc.commands().then(setCommands)
   }, [doc])
+
+  // The host's data of the document could not be read or kept (`KitDataProblem`): told once per
+  // problem in the document session, since the session's `dataProblem` moves only to a new one.
+  const dataProblem = session.dataProblem ?? null
+  const latestT = useRef(t)
+  latestT.current = t
+  useEffect(() => {
+    if (dataProblem) toast.warning(latestT.current(dataProblem === 'unreadable' ? 'documentDataUnreadable' : 'documentDataNotKept'))
+  }, [dataProblem])
 
   /** The document and change the list of disabled commands (`disabled`) was read for. */
   const [listed, setListed] = useState<{ doc: unknown; revision: number } | null>(null)

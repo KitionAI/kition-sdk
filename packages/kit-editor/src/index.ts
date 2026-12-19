@@ -174,7 +174,7 @@ export { deleteCheckpoint, listCheckpoints, readCheckpoint, readViewState, updat
 export type { KitCheckpoint, KitCheckpointRequest, KitCheckpoints, KitHost, KitStoredReplica, KitViewState, KitViewStates, KitWrittenReplica } from './engine/kitHost'
 export { CHECKPOINT_DESCRIPTION_LIMIT, CHECKPOINT_ERROR_REASONS, CHECKPOINT_LABEL_LIMIT, CHECKPOINT_LIST_LIMIT, KIT_CHECKPOINT_ORIGIN, VIEW_STATE_BYTES_LIMIT, VIEW_STATE_ERROR_REASONS, VIEW_STATE_JSON_LIMIT, historyErrorReason } from '@kition/kit-ui-protocol'
 export type { KitCheckpointErrorReason, KitViewStateErrorReason } from '@kition/kit-ui-protocol'
-export type { KitChange, KitDocumentOptions, KitRefresh, KitRepaint, KitRepaints, KitRunOptions } from './engine/useKitDocument'
+export type { KitChange, KitDataProblem, KitDocumentOptions, KitRefresh, KitRepaint, KitRepaints, KitRunOptions } from './engine/useKitDocument'
 export { RESERVED_SHORTCUTS, bindableShortcut, commandForShortcut, commandShortcuts, shortcutMatches, type CtrlShortcuts } from './engine/kitShortcuts'
 export { oneInFlight } from './oneInFlight'
 export { kitLeases, leaseHeldByOther, scopesCollide, useLease, useLeases, withObjectLease, type KitLease, type KitLeases, type LeaseOptions, type LeaseOutcome, type LeasePermission } from './lease'

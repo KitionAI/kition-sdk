@@ -304,6 +304,11 @@ function member<K extends 'version' | 'exportChanges' | 'importChanges' | 'snaps
   return method.bind(open) as NonNullable<KitModuleDocument[K]>
 }
 
+/** Whether the engine's document can be kept as a replica (it has the snapshot members a save takes). */
+function keepsReplica(open: KitModuleDocument) {
+  return typeof open.snapshot === 'function' && typeof open.blobs === 'function' && typeof open.version === 'function'
+}
+
 /** The SDK's own `docId` (`replica/info`), or `null` when the
  * engine's document has none. */
 export function replicaDocId(open: KitModuleDocument): string | null {
@@ -934,26 +939,28 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // one step: a checkpoint keeps exactly the saved state (UI-R6), never a later one.
       const bytes = open.save(docName)
       let replica: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer } | null = null
-      try {
-        const snapshot = member(open, 'snapshot')().buffer as ArrayBuffer
-        const blobs = member(open, 'blobs')().buffer as ArrayBuffer
-        replica = { snapshot, blobs, version: member(open, 'version')().buffer as ArrayBuffer }
-      } catch {
-        // A document its engine cannot hold in a replica still saves; no replica is kept.
+      let replicaError: string | undefined
+      if (keepsReplica(open)) {
+        try {
+          const snapshot = member(open, 'snapshot')().buffer as ArrayBuffer
+          const blobs = member(open, 'blobs')().buffer as ArrayBuffer
+          replica = { snapshot, blobs, version: member(open, 'version')().buffer as ArrayBuffer }
+        } catch (error) {
+          // The file still saves; the replica is not kept, and the editor says so (`replicaError`).
+          replicaError = error instanceof Error ? error.message : String(error)
+        }
       }
       const transfer: Transferable[] = [bytes.buffer, ...(replica ? [replica.snapshot, replica.blobs, replica.version] : [])]
-      return { value: { bytes: bytes.buffer, replica, revision: Number(open.revision) }, transfer }
+      return { value: { bytes: bytes.buffer, replica, revision: Number(open.revision), ...(replicaError !== undefined ? { replicaError } : {}) }, transfer }
     }
     case 'replicaSnapshot': {
       // The replica alone, with the version it holds, and no file bytes: what a commenter's comments
-      // are kept in (a read-only document is not saved). Null for an engine that keeps none.
+      // are kept in (a read-only document is not saved). Null for an engine that keeps none; an
+      // engine that keeps one and fails to take it fails the call, so the comments are not lost unseen.
       const open = opened()
-      try {
-        const replica = { snapshot: member(open, 'snapshot')().buffer as ArrayBuffer, blobs: member(open, 'blobs')().buffer as ArrayBuffer, version: member(open, 'version')().buffer as ArrayBuffer }
-        return { value: replica, transfer: [replica.snapshot, replica.blobs, replica.version] }
-      } catch {
-        return { value: null }
-      }
+      if (!keepsReplica(open)) return { value: null }
+      const replica = { snapshot: member(open, 'snapshot')().buffer as ArrayBuffer, blobs: member(open, 'blobs')().buffer as ArrayBuffer, version: member(open, 'version')().buffer as ArrayBuffer }
+      return { value: replica, transfer: [replica.snapshot, replica.blobs, replica.version] }
     }
     case 'replicaVersion': {
       const version = member(opened(), 'version')()

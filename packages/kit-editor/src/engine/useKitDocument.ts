@@ -226,6 +226,17 @@ export function isFileChangedError(error: unknown): error is FileChangedError {
   return error instanceof Error && error.name === 'FileChangedError'
 }
 
+/**
+ * A problem with the document's data the host keeps beside its file (its replica), which the
+ * person must be told of once per document session (`useKitDocument`'s `dataProblem`):
+ * - `unreadable`: a replica is stored but the host could not read it. The document opened from its
+ *   file without its comments and history, and no replica is written over the stored one for the
+ *   rest of the session (the file still saves), so a retry or a newer kit can read it;
+ * - `unkept`: the host could not store the replica (or the engine could not take it), so comments
+ *   of a format without comments, or a commenter's (UI-R7), may not be kept.
+ */
+export type KitDataProblem = 'unreadable' | 'unkept'
+
 /** How often an active tab checks whether something else (the agent) replaced the file. */
 const FILE_CHECK_MS = 2000
 
@@ -244,6 +255,8 @@ function errorText(error: unknown) {
  * (`replicaRead`, `replicaWrite`): the document then opens with the stored replica (UI-R1).
  * `options.readOnly` opens it for viewing: the engine refuses edits and `save` refuses to write;
  * `options.canComment` (a commenter) lets the manifest's `commentCommands` through all the same.
+ * `dataProblem` says the host's replica could not be read or kept (`KitDataProblem`): the editor
+ * tells the person; it moves only to a problem not told yet in the session (the path).
  * See `KitDocumentOptions` for the rest.
  */
 export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, path: string, active: boolean, describe: (info: KitEngineInfo) => T, options: KitDocumentOptions = {}) {
@@ -266,6 +279,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [dataProblem, setDataProblem] = useState<KitDataProblem | null>(null)
+  /** The stored replica could not be read in this session (the path): no replica is written over it. */
+  const replicaHeld = useRef(false)
+  const unkept = useCallback(() => setDataProblem((problem) => problem ?? 'unkept'), [])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
   const repaints = repaintsRef.current
@@ -311,7 +328,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     try {
       const { bytes, stamp } = await host.read(path)
       if (!isCurrent()) return
-      const stored = await replicaToOpen(host, path, stamp)
+      let unreadable = false
+      const stored = await replicaToOpen(host, path, stamp, () => void (unreadable = true))
       if (!isCurrent()) return
       const started = performance.now()
       const name = path.split('/').filter(Boolean).pop() || path
@@ -320,6 +338,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!isCurrent()) {
         next.dispose()
         return
+      }
+      if (unreadable) {
+        replicaHeld.current = true
+        setDataProblem('unreadable')
       }
       const previous = docRef.current
       docRef.current = next
@@ -347,6 +369,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   useEffect(() => () => {
     docRef.current?.dispose()
     docRef.current = null
+    replicaHeld.current = false
+    setDataProblem(null)
   }, [path])
 
   /** Commands and tool calls sent and not answered yet: `checkFile` waits for them before it reads `dirty`. */
@@ -537,12 +561,20 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         setConflict(true)
         throw new FileChangedError(path)
       }
-      const { bytes, replica, revision } = await ordered(async () => (host.replicaWrite ? open.saveWithReplica() : { ...(await open.serialize()), replica: null }))
+      // A stored replica that could not be read is not written over (`replicaHeld`): the file alone saves.
+      const keepsReplica = Boolean(host.replicaWrite) && !replicaHeld.current
+      const saved = await ordered(async () => (keepsReplica ? open.saveWithReplica() : { ...(await open.serialize()), replica: null }))
+      const { bytes, replica, revision } = saved
+      if ('replicaError' in saved && saved.replicaError !== undefined) {
+        console.warn('[kit] the engine could not take the document replica to store', saved.replicaError)
+        unkept()
+      }
       let recorded: KitCheckpoint | null = null
       const view = viewStateRef.current?.()
       stampRef.current = await writeWithReplica(host, path, bytes, replica, known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
+        unkept,
       })
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
@@ -554,7 +586,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       busyRef.current = false
       setSaving(false)
     }
-  }, [host, ordered, path, readOnly, refresh])
+  }, [host, ordered, path, readOnly, refresh, unkept])
   /** Writes the document back to its workspace file. */
   const save = useCallback(async () => {
     await saveWith()
@@ -574,7 +606,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   // (UI-R1), which shows the comments. Written as soon as the change is in (one write at a time, the
   // last change written after the one in flight), so it is kept before the document closes. Not
   // when the host keeps the replica live (`replica/liveStart`, it has the comments), nor for a
-  // session that may edit, whose replica goes with each save as before.
+  // session that may edit, whose replica goes with each save as before. Nor over a stored replica
+  // that could not be read (`replicaHeld`). A failure is told to the person (`dataProblem`).
   const live = useRef(false)
   /** The replica version the host holds for this document: the one opened with, then each written. */
   const kept = useRef<{ doc: KitEngine | null; version: string | null }>({ doc: null, version: null })
@@ -584,7 +617,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const writing = useRef<{ running: Promise<void> | null; again: boolean }>({ running: null, again: false })
   const keepComments = useCallback(() => {
     const open = docRef.current
-    if (!open || !host.replicaWrite || live.current) return
+    if (!open || !host.replicaWrite || live.current || replicaHeld.current) return
     const held = writing.current
     if (held.running) {
       held.again = true
@@ -602,6 +635,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         if (kept.current.doc === open) kept.current = { doc: open, version }
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)
+        if (docRef.current === open) unkept()
       } finally {
         held.running = null
         if (held.again) {
@@ -610,7 +644,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
       }
     })()
-  }, [host, ordered, path])
+  }, [host, ordered, path, unkept])
   useEffect(() => {
     if (!keepsComments || replicaNow === null || replicaNow === kept.current.version) return
     keepComments()
@@ -780,5 +814,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, replica, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, replica, model, draft, reopen, keepMine, checkFile, holdFile }
 }

@@ -4,24 +4,36 @@
  * document: the engine opens it with the stored replica and records a file that differs as one
  * `import` change (UI-R1); every failure here degrades to opening the file plainly, never to
  * losing or blocking it.
+ *
+ * A failure is never silent, though: for a file whose format has no place for comments (`.md`,
+ * `.html`, `.dxf`) and for a commenter (UI-R7), the stored replica is the only copy of the comment
+ * threads. A stored replica the host could not read (`replicaToOpen`'s `unreadable`) is therefore
+ * not overwritten for the rest of that document session (the file still saves), so a retry or a
+ * newer kit can still read it; and a replica the host could not store (`writeWithReplica`'s
+ * `unkept`) is reported. The editor tells the person of both (`useKitDocument`'s `dataProblem`).
  */
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitViewState } from './kitHost'
 import type { KitModuleReplica, KitSavedReplica } from './kitModule'
 
 /**
  * The stored replica to open `path` with: the host's, whatever the file's stamp (UI-R1). None
- * when nothing is stored or the host failed: the file opens plainly, and the next save stores the
- * replica the engine makes. A snapshot the engine cannot read counts as none (the worker opens the
+ * when nothing is stored: the file opens plainly, and the next save stores the replica the engine
+ * makes. None too when the host failed to read what it stores, but then `unreadable` is called
+ * (with the error, also logged): the file still opens plainly (UI-R1), and the caller must not
+ * write a replica over the stored one in that session, since it may be the only copy of the
+ * document's comments. A snapshot the engine cannot read counts as none (the worker opens the
  * file plainly then). `fileUnchanged` when `stamp`, the stamp of the file as read now, is the one
  * the replica was stored under: the file is as it was then, so the stored replica's comments are
  * the document's (a commenter's live there alone, UI-R7) and the engine keeps them.
  */
-export async function replicaToOpen(host: KitHost, path: string, stamp?: string | null): Promise<KitModuleReplica | null> {
+export async function replicaToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleReplica | null> {
   if (!host.replicaRead) return null
   try {
     const stored = await host.replicaRead(path)
     return stored ? { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp } : null
-  } catch {
+  } catch (error) {
+    console.warn('[kit] could not read the stored document replica; it is not overwritten in this session', error)
+    unreadable?.(error)
     return null
   }
 }
@@ -34,6 +46,8 @@ export type SaveExtras = {
   recorded?: (checkpoint: KitCheckpoint | null) => void
   /** The person's view state, written after the file (capability `view-state`); a failure is only logged. */
   viewState?: KitViewState | null
+  /** Hears that the host failed to store the replica (the error is also logged); the file is saved all the same. */
+  unkept?: (error: unknown) => void
 }
 
 /**
@@ -41,7 +55,8 @@ export type SaveExtras = {
  * holds) under the stamp the write answered, or the file's stamp after it, with
  * `extras.checkpoint` recorded in the same replica write at that version (UI-R6): edits made while
  * the writes are pending are not in it. A
- * replica the host cannot store is left out: the file is saved, and it opens plainly next time.
+ * replica the host cannot store is left out: the file is saved, the failure goes to
+ * `extras.unkept`, and the replica stored before (if any) is what opens next time.
  * Then the view state: a failed write never fails the save. Answers the file's new stamp.
  */
 export async function writeWithReplica(host: KitHost, path: string, bytes: Uint8Array, replica: KitSavedReplica | null, expected?: string | null, extras: SaveExtras = {}): Promise<string | null> {
@@ -54,6 +69,7 @@ export async function writeWithReplica(host: KitHost, path: string, bytes: Uint8
       recorded = (extras.checkpoint && answer) || null
     } catch (error) {
       console.warn('[kit] could not store the document replica', error)
+      extras.unkept?.(error)
     }
   }
   extras.recorded?.(recorded)

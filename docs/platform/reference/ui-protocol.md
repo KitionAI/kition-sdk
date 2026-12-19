@@ -696,10 +696,17 @@ bytes, the replica's line of changes and its position on it; equal versions are 
   unreadable snapshot is treated as none, and MUST NOT stop the file from opening. Comments are
   the exception: when the file's stamp is the snapshot's `fileStamp` (the file has not changed
   since), or its format has no place for comments, the kit keeps the snapshot's comment threads
-  (data model section 7.3), so a commenter's comments (UI-R7) survive reopening.
+  (data model section 7.3), so a commenter's comments (UI-R7) survive reopening. Since the
+  snapshot may be the only copy of those comments, a `host/replicaRead` that fails (the host
+  keeps a snapshot it cannot read) MUST NOT let the kit write over it: the file opens all the
+  same, but for the rest of that document session the kit sends no `host/replicaWrite` (its saves
+  write the file alone), so a retry or a newer kit can still read the snapshot, and the kit tells
+  the person that the document's comments and history are not shown and will not be overwritten.
 - **UI-R2** After a save (`host/write`), the kit stores the replica taken with
   the saved bytes, never a later one, under the stamp `host/write` answered. A
-  failed `host/replicaWrite` MUST NOT fail the save.
+  failed `host/replicaWrite` MUST NOT fail the save, and is not silent: the kit tells the person
+  once per document session that the document's data could not be kept, so comments its file
+  cannot hold (and a commenter's, UI-R7) may be lost.
 - **UI-R3** The host keeps a replica with its document's identity: it follows
   renames and moves of the file, and a copy of the file starts without one.
   It MUST confine `path` like every other host call (UI-H2).

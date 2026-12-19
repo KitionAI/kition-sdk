@@ -395,17 +395,18 @@ export class KitEngine {
    * The document as file bytes with its replica and the replica's version taken at the same
    * moment (null when the engine has none to give), so the stored replica holds exactly what the
    * file does and a checkpoint names exactly that version (UI-R6), and the revision they hold (see
-   * `serialize`).
+   * `serialize`). `replicaError` when the engine keeps a replica but failed to take it: the bytes
+   * still save, and no replica is kept with them.
    */
   async saveWithReplica() {
-    const saved = (await this.call({ method: 'saveWithReplica' })) as { bytes: ArrayBuffer; replica: KitSavedReplica | null; revision: number }
-    return { bytes: new Uint8Array(saved.bytes), replica: saved.replica, revision: saved.revision }
+    const saved = (await this.call({ method: 'saveWithReplica' })) as { bytes: ArrayBuffer; replica: KitSavedReplica | null; revision: number; replicaError?: string }
+    return { bytes: new Uint8Array(saved.bytes), replica: saved.replica, revision: saved.revision, ...(saved.replicaError !== undefined ? { replicaError: saved.replicaError } : {}) }
   }
 
   /**
    * The replica alone (its snapshot, blobs and the version the snapshot holds), without the file's
    * bytes: what a commenter's comments are kept in, since a read-only document is not saved. Null
-   * when the engine keeps no replica.
+   * when the engine keeps no replica; rejects when it keeps one and failed to take it.
    */
   async replicaSnapshot() {
     return (await this.call({ method: 'replicaSnapshot' })) as KitSavedReplica | null
