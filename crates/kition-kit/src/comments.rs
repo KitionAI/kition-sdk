@@ -220,10 +220,10 @@ impl Caller {
     /// The same caller with the display name `name` when the caller is a person (the name the host
     /// gives the person the session serves, `document.comments.name`); an agent keeps its own name.
     pub fn with_person_name(mut self, name: Option<&str>) -> Self {
-        if self.person {
-            if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
-                self.name = Some(name.to_owned());
-            }
+        if self.person
+            && let Some(name) = name.filter(|name| !name.trim().is_empty())
+        {
+            self.name = Some(name.to_owned());
         }
         self
     }
