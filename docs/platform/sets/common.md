@@ -290,6 +290,43 @@ frame of a timeline, a design's layer); every kit reads them back as it wrote th
   never a default of the kit's ("<Kit> User").
 - **CM-C6** A kit that writes a file format with threaded comments writes
   replies as replies.
+- **CM-C12** One permission rule, by the person's role (the host's
+  permission: `edit`; `comment`, a commenter, `document.readOnly` with
+  `document.comments.canComment`; `view`), in every kit and every host:
+
+  | Action | `edit` | `comment` | `view` |
+  | --- | --- | --- | --- |
+  | Write a comment, reply | yes | yes | no |
+  | Change a comment's text (`comment.edit`) | their own | their own | no |
+  | Delete a comment | any | their own | no |
+  | Delete a thread | any | only when every comment in it is theirs | no |
+  | Move a thread (`comment.move`) | any | only when every comment in it is theirs | no |
+  | Resolve, reopen | yes | yes | no |
+
+  The shared commands (`kition_kit::comments::write`) apply it with the
+  caller's `Role` (`Caller::with_role`; a kit session's
+  `KitSession::comment_caller`, whose role the editor sets with
+  `setCommentRole` when the document opens; `edit` by default, as for a
+  headless session, which the host opens only for one who may edit). A
+  refusal for someone else's comment is `invalid-params: … only its author …`,
+  and every write of one who may only view is `read-only`. The editor's
+  panel shows only what the rule allows (Edit on their own comments, Delete
+  on any for `edit`, on their own for `comment`). An agent has the role of
+  the person it acts for. There is no per-kit or per-host switch; a host
+  that wants a stricter rule (only authors delete) gives the person a
+  narrower role.
+- **CM-C13** `comment.add`, `comment.reply` and `comment.edit` take the
+  people the text mentions, `mentions` (`kdm.CommentMentions`:
+  `{ person, name, start, length }`, `start` and `length` in UTF-16 code
+  units of `body`), and refuse (`invalid-params`) mentions outside the body,
+  inside a character, overlapping, or not covering `@` followed by `name`
+  (letter case aside). An edit replaces the comment's mentions (none when it
+  gives none). Every kit keeps them: its `Comment` type declares the field
+  `mentions` (`kition_kdm::comment::COMMENT_MENTIONS_FIELD_JSON`), and
+  `comment.list` and the comments part give them back. `person` is the
+  host's user id: a kit writes only the name into a file format (`@Name`,
+  the format's own mention markup without ids); the comments part keeps the
+  ids, and a mirror part gives them back on opening.
 
 #### Experimental: an anchor named by its quoted text
 

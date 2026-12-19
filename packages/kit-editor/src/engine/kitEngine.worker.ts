@@ -527,8 +527,15 @@ function post(event: KitEngineEvent) {
   if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof window === 'undefined') self.postMessage(event)
 }
 
+/** The comment role a session's person has (`setCommentRole`): edit, or, read-only, comment or view. */
+export function commentRole(asReadOnly: boolean, canComment: boolean): 'edit' | 'comment' | 'view' {
+  return asReadOnly ? (canComment ? 'comment' : 'view') : 'edit'
+}
+
 function start(asReadOnly: boolean, canComment: boolean, manifest: KitModuleManifest) {
   readOnly = asReadOnly
+  // The engine applies the one comment permission rule by this role (KitCommon CM-C).
+  if (doc && typeof doc.setCommentRole === 'function') doc.setCommentRole(commentRole(asReadOnly, canComment))
   comments = commentCommands(manifest.commentCommands, asReadOnly && canComment)
   commentObjects = commentObjectsOf(manifest.commentObjects)
   audit = null

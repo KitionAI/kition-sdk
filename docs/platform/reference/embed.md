@@ -266,8 +266,9 @@ Every member is optional.
 
 With an identity (or in `comment` mode) the kit is told who comments
 (`document.comments`): `me` is `user().id`, `name` its name, `canComment`
-false only in `view` mode, and `othersReadOnly` true (the
-threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) rule M23).
+false only in `view` mode. What they may do with others' comments follows
+from the mode by one rule ([`KitCommon`](../sets/common.md) CM-C12): in
+`edit` mode they delete any comment, in `comment` mode only their own.
 
 ### `EmbedEditor`
 

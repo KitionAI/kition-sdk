@@ -139,7 +139,12 @@ export type CommentsOptions = {
    * kit and the host keep is left as it is.
    */
   quoteText?: (quote: string) => string
-  /** Who may edit or delete a comment (the person's own by default), as Tessera's comment components take them. */
+  /**
+   * Who may edit or delete a comment, as Tessera's comment components take them. By default the one
+   * rule the shared comment commands apply (KitCommon CM-C12, `commentRights`): the text of the
+   * person's own comments only; any comment deleted by one who may edit the document, only their own
+   * by a commenter. A kit overrides them only for comment commands of its own.
+   */
   canEdit?: CommentsPanelProps['canEdit']
   canDelete?: CommentsPanelProps['canDelete']
   /**
@@ -390,6 +395,17 @@ export type CommentsFrame = { returnKeyboard: () => void }
 const NO_FRAME: CommentsFrame = { returnKeyboard: () => undefined }
 
 /**
+ * The one comment permission rule (KitCommon CM-C12) as the panel offers it, for the person `me`:
+ * they edit the text of their own comments only; one who may edit the document (`editsDocument`,
+ * not read-only) deletes any comment, a commenter only their own. The shared comment commands
+ * refuse the rest.
+ */
+export function commentRights(me: string | null, editsDocument: boolean): { canEdit: (comment: CommentData) => boolean; canDelete: (comment: CommentData) => boolean } {
+  const own = (comment: CommentData) => me !== null && comment.author === me
+  return { canEdit: own, canDelete: (comment) => editsDocument || own(comment) }
+}
+
+/**
  * The kit's comments (KitCommon CM-C) for an editor inside `KitEditorProvider`. The editor frame
  * makes one (its comments button, the panel on the right, Mod+Alt+M) and gives it to the kit with
  * `useFrameComments()`; a kit calls it itself only without the frame.
@@ -408,6 +424,10 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   // kit that declares none for it offers no New Comment, whatever the host allows.
   const commenting = host.readOnly !== true || (editor.comments?.has('comment.add') ?? false)
   const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add') && commenting
+  // The one permission rule (CM-C12) unless the kit gives its own: what the engine refuses is not offered.
+  const rights = useMemo(() => commentRights(me, host.readOnly !== true), [host.readOnly, me])
+  const canEdit = options.canEdit ?? rights.canEdit
+  const canDelete = options.canDelete ?? rights.canDelete
   // `comment.add` that needs a place it cannot take from the selection (CM-C7).
   const addSchema = (editor.byId.get('comment.add')?.schema ?? {}) as Record<string, { required?: boolean }>
   const newDisabledReason = canComment && (options.onNew || addSchema.anchor?.required === true) && !options.selectionAnchor ? t('commentNeedsPlace') : null
@@ -796,8 +816,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       onHover: setHovered,
       ...(replying !== null && replying === selected ? { focusReply: true } : {}),
       ...(canStart && !newDisabledReason ? { onNew: startNew } : {}),
-      ...(options.canEdit ? { canEdit: options.canEdit } : {}),
-      ...(options.canDelete ? { canDelete: options.canDelete } : {}),
+      canEdit,
+      canDelete,
       ...kitThreadParts,
       ...(options.defaultFilter ? { defaultFilter: options.defaultFilter } : {}),
       ...(options.filters ? { filters: options.filters } : {}),
@@ -849,7 +869,7 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       ...(formatTime ? { formatTime } : {}),
       testId: `${editor.testId}-comments-panel`,
     }),
-    [add, canComment, canStart, edit, editor.testId, formatTime, keyboardBack, kitThreadParts, me, newDisabledReason, newThread, replying, shownNewThread, shownThreads, options.canDelete, options.canEdit, options.defaultFilter, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, choose, select, selected, startNew, threads],
+    [add, canComment, canStart, edit, editor.testId, formatTime, keyboardBack, kitThreadParts, me, newDisabledReason, newThread, replying, shownNewThread, shownThreads, canDelete, canEdit, options.defaultFilter, options.filters, options.unreadIds, options.sort, options.searchable, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, choose, select, selected, startNew, threads],
   )
 
   const threadProps = useCallback(
@@ -875,8 +895,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         },
         orphaned: orphaned(thread),
         ...(suggesting === true ? { suggestions: true } : {}),
-        ...(options.canEdit ? { canEdit: options.canEdit } : {}),
-        ...(options.canDelete ? { canDelete: options.canDelete } : {}),
+        canEdit,
+        canDelete,
         ...kitThreadParts,
         ...(options.people ? { people: options.people } : {}),
         ...(searchPeople ? { searchPeople } : {}),
@@ -887,7 +907,7 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         testId: `${editor.testId}-comment-thread`,
       }
     },
-    [canComment, edit, editor.byId, editor.testId, formatTime, keyboardBack, kitThreadParts, me, options.canDelete, options.canEdit, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
+    [canComment, edit, editor.byId, editor.testId, formatTime, keyboardBack, kitThreadParts, me, canDelete, canEdit, options.people, searchPeople, options.renderReactions, renderMentions, options.onActivate, orphaned, remove, reply, resolve, selected, threads],
   )
 
   // Open threads whose places start at one place, by thread: the threads there, in list order.

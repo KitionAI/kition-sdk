@@ -163,7 +163,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const sentLocale = locale
     const sentUi = ui
     // Who comments, for a kit that keeps comment threads, once the page names the person.
-    const comments = options.identity || openMode === 'comment' ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view', othersReadOnly: true } : undefined
+    const comments = options.identity || openMode === 'comment' ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view' } : undefined
     const mounted = await dependencies.mountKit(next, {
       signal: abandon.signal,
       origin,

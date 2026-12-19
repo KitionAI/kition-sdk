@@ -2450,7 +2450,22 @@ features:
       - packages/embed-server/src/server.ts
     cases:
       - sdk.host.comments-part/commit
+      - regressions/issue-unreadable-kdm-state
     since: "2026-12-18"
+  - id: sdk.editor.comment-rights
+    title: "One comment permission rule by the person's role (edit, comment, view), applied by the shared comment commands and offered alike by the panel, and mentions taken, checked and kept by comment.add, comment.reply and comment.edit (KitCommon CM-C12, CM-C13)"
+    dimension: [collab, function]
+    priority: P0
+    status: partial
+    paths:
+      - crates/kition-kit/src/comments.rs
+      - crates/kition-kit/src/session/web.rs
+      - packages/kit-editor/src/useComments.tsx
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+    gap: "Kits that run their own comment commands (doc, sheet, slide, table, pdf, design) and kits that build their Caller without the session's role keep their own rules until they move to the shared commands and KitSession::comment_caller"
+    cases:
+      - sdk.editor.comment-rights/one-rule
+    since: "2026-12-19"
   - id: sdk.cli.gateway
     title: "kition gateway --workspace serves one workspace's kits on 127.0.0.1 as the one process that holds them: a JSON ready line on stdout without the token, a 0600 lockfile under KITION_HOME/run/ with the token, one gateway per canonical workspace (exit 3 for a second, a stale lockfile replaced), and a clean stop on SIGINT, SIGTERM, SIGHUP, stdin closing (--stdin-lifetime) or idleness (--idle-timeout); kition doctor names the running gateways"
     dimension: [platform, ai]

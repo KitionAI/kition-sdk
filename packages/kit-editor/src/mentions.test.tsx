@@ -53,7 +53,7 @@ function fakeEditor() {
       readOnly: false,
       exports: [],
       permissions: { download: true, export: true, share: true },
-      init: { locale: 'en-US', capabilities: [], document: { path: 'Deck.kslide', comments: { me: 'user:me', name: 'Robin', canComment: true, othersReadOnly: false } } },
+      init: { locale: 'en-US', capabilities: [], document: { path: 'Deck.kslide', comments: { me: 'user:me', name: 'Robin', canComment: true } } },
       declaration: null,
       peer: { handle() {} },
       kitFiles: { canPick: false, canPrint: false, canReveal: false },

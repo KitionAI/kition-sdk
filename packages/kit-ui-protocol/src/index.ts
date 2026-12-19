@@ -76,8 +76,12 @@ export type KitUiConfig = {
 /** One element of a kit's editor, as `ui/elements` lists it. */
 export type KitUiElement = { id: string; kind: string; label: string; parent: string | null; hidden: boolean; disabled: boolean }
 
-/** `KitDocumentInit.comments`: who comments in this session, and how. */
-export type KitCommentAccess = { me: string | null; name?: string; canComment: boolean; othersReadOnly: boolean }
+/**
+ * `KitDocumentInit.comments`: who comments in this session, and whether they may. What they may do
+ * with others' comments follows from their role (KitCommon CM-C12): `edit` without `readOnly`,
+ * `comment` with `readOnly` and `canComment`, `view` otherwise.
+ */
+export type KitCommentAccess = { me: string | null; name?: string; canComment: boolean }
 
 /**
  * Where in a document (`KitLinks 1.0` section 2): a diagnostic target's shape

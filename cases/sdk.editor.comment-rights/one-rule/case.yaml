@@ -1,0 +1,23 @@
+format: 1
+id: sdk.editor.comment-rights/one-rule
+feature: sdk.editor.comment-rights
+intent: >-
+  Every kit and host applies one comment permission rule by the person's role: who may edit and who
+  may comment both write, reply, resolve and reopen and change only their own comments' text; who
+  may edit deletes any comment or thread, a commenter only their own (a thread only when every
+  comment in it is theirs); a viewer changes nothing (read-only). The shared commands enforce it with
+  the role the editor tells the engine, the panel offers only what it allows, and the shared commands
+  take, check and keep the people a comment mentions.
+layer: gate
+dimension: collab
+source: { kind: synthetic, from: "kition-plan plans/2026-12-18-document-data/04 sections 4 and 5 (document-data-1218 phase 7)", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, filter: "comments::tests::one_permission_rule_by_role" }
+  - cargo-test: { package: kition-kit, filter: "comments::tests::the_shared_commands_keep_mentions" }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, -t, one comment permission rule] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts, -t, the comment role the engine is told] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-19"
+timeout_s: 60

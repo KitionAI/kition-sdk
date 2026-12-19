@@ -87,7 +87,7 @@ async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, c
   const initialized = hostPeer.request('ui/initialize', {
     protocol: KIT_UI_PROTOCOL,
     host: { name: 'host', version: '1' },
-    document: { path: 'a.psd', name: 'a.psd', bytes: new ArrayBuffer(1), version: 'v1', ...(readOnly ? { readOnly } : {}), ...(canComment ? { comments: { me: 'carol', canComment: true, othersReadOnly: false } } : {}) },
+    document: { path: 'a.psd', name: 'a.psd', bytes: new ArrayBuffer(1), version: 'v1', ...(readOnly ? { readOnly } : {}), ...(canComment ? { comments: { me: 'carol', canComment: true } } : {}) },
     theme: { colorScheme: 'light', tokens: {} },
     locale: 'en-US',
     shortcuts: [],

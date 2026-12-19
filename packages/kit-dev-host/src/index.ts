@@ -320,8 +320,8 @@ export const DEV_PERSON = { id: 'user:local', name: 'Local User' }
 /** The document's `readOnly` and `comments` for a `?role=` of `viewer` or `commenter`, and the person's identity for another. */
 export function roleInit(role: string | null, me: { id: string; name: string } = DEV_PERSON) {
   // The person writing: their own comments are theirs (KitCommon CM-C5), a viewer and a commenter read only.
-  if (role !== 'viewer' && role !== 'commenter') return { comments: { me: me.id, name: me.name, canComment: true, othersReadOnly: false } }
-  return { readOnly: true, comments: { me: `dev-${role}`, name: role === 'viewer' ? 'Viewer' : 'Commenter', canComment: role === 'commenter', othersReadOnly: false } }
+  if (role !== 'viewer' && role !== 'commenter') return { comments: { me: me.id, name: me.name, canComment: true } }
+  return { readOnly: true, comments: { me: `dev-${role}`, name: role === 'viewer' ? 'Viewer' : 'Commenter', canComment: role === 'commenter' } }
 }
 
 /** `path` with `.` and `..` segments resolved; `null` when it climbs above the workspace. */

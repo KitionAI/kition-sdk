@@ -97,7 +97,7 @@ describe('KitEmbed 1.1', () => {
     expect(permissions).toHaveBeenCalledWith('f1')
     expect(editor.mode).toBe('comment')
     expect(mounted().document.readOnly).toBe(true)
-    expect(mounted().document.comments).toEqual({ me: 'u1', name: 'Ann', canComment: true, othersReadOnly: true })
+    expect(mounted().document.comments).toEqual({ me: 'u1', name: 'Ann', canComment: true })
     // A commenter's kit takes comments, never content, and nothing is saved.
     expect(() => kit.last().edit('x')).toThrow(/read-only/)
     kit.last().comment('Looks good')

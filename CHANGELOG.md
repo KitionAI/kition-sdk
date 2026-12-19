@@ -86,6 +86,26 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   the file's identity and never in a link.
 - Breaking: `kition_office_core::docid` (the Kition document id in an OOXML custom XML part) is
   removed with its feature `sdk.office.doc-id`: an interchange file carries no Kition identity.
+- Breaking: one comment permission rule by the person's role (KitCommon CM-C12), in the shared
+  comment commands: `edit` and `comment` write, reply, resolve and reopen and change only their own
+  comments' text; `edit` deletes and moves any comment or thread, `comment` only their own (a thread
+  only when every comment in it is theirs); `view` changes nothing (`read-only`). Someone else's
+  comment is refused as `invalid-params: … only its author …`. `kition_kit::comments::Role`,
+  `Caller::role` and `Caller::with_role` (`edit` by default); `KitSession::set_comment_role`,
+  `comment_role` and `comment_caller(origin)`, and the kit module member `setCommentRole(role)` from
+  `export_kit_session!`, which `@kition/kit-editor` calls when a document opens (`edit`; `comment`
+  or `view` when read-only). `comment.delete` and `comment.move` take `author` like `comment.edit`.
+  The panel's default `canEdit`/`canDelete` follow the same rule (`commentRights`): any comment's
+  Delete for one who may edit, their own for a commenter.
+- Breaking: `document.comments.othersReadOnly` is removed from the Kit UI protocol (no kit read it;
+  the role decides); the embed and the dev host no longer send it.
+- `comment.add`, `comment.reply` and `comment.edit` take `mentions` (`kdm.CommentMentions`) and keep
+  them (KitCommon CM-C13): refused when outside the body, inside a character, overlapping, or not
+  covering `@` and the name; an edit replaces them. A kit keeps them by declaring the field
+  `mentions` on `Comment` (`COMMENT_MENTIONS_FIELD_JSON`); without it a comment with mentions is
+  refused by name.
+- `kition gateway`'s page stores a commenter's KDM state for a read-only document (UI-R7) instead of
+  dropping it.
 
 ## 0.2.8
 

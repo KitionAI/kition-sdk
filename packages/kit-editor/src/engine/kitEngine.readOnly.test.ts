@@ -770,3 +770,23 @@ describe('a command that edits only with some parameters (KitCommon §3.1)', () 
     expect(refusedReadOnly({ id: 'file.properties', mutates: true }, new Set(), { set: {} })).toBe(true)
   })
 })
+
+describe('the comment role the engine is told (one permission rule, document-data-1218 phase 7)', () => {
+  it('tells an engine with setCommentRole edit, comment or view as the session opens', async () => {
+    const roles: string[] = []
+    for (const [readOnly, canComment] of [
+      [false, false],
+      [true, true],
+      [true, false],
+    ] as const) {
+      fakeDocument()
+      ;(fake.doc as { setCommentRole?: (role: string) => void }).setCommentRole = (role) => void roles.push(role)
+      await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, kdmState: null, readOnly, canComment })
+    }
+    expect(roles).toEqual(['edit', 'comment', 'view'])
+    // An engine without it opens as before.
+    fakeDocument()
+    await open(true)
+    expect(roles).toHaveLength(3)
+  })
+})

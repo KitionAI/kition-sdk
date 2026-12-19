@@ -74,8 +74,8 @@ unchanged with a newer embed.
 - **EM9** (1.1) A person's mode is `edit`, `comment`, or `view`: the
   stricter of the `permissions` option and `permissions(fileId)`. `comment` opens the document read-only
   with `document.comments.canComment` (rule M23); the kit is told who
-  comments (`document.comments`) whenever the page names the person, with
-  `othersReadOnly`.
+  comments (`document.comments`) whenever the page names the person; what
+  they may do with others' comments follows from the mode ([`KitCommon`](common.md) CM-C12).
 - **EM10** (1.1) The `ui` option is the UI protocol's configuration
   ([Kit UI protocol](../reference/ui-protocol.md) section 9: `hide`, `disable`, `add`, `personal`) with `toolbar: 'none'`
   (hides `tab:*`: the ribbon tabs, and the menu tabs a kit draws in their place,

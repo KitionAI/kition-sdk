@@ -132,11 +132,14 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   the session.
 - `document.comments`, when present, is who comments and
   how, for a kit that keeps comment threads ([`KitModel 1.0`](../sets/model.md) M23):
-  `{ me, name, canComment, othersReadOnly }`. `me` is the person's principal
+  `{ me, name, canComment }`. `me` is the person's principal
   id (a comment's `author`; `null` when unknown), `name` their display name,
-  `canComment` whether they may write comments (false for a viewer), and
-  `othersReadOnly` that the document is not co-edited now, so threads others
-  opened are read-only history. A commenter of a shared document opens with
+  and `canComment` whether they may write comments (false for a viewer).
+  What they may do with others' comments follows from their role alone
+  (`edit` without `readOnly`, `comment` with `readOnly` and `canComment`,
+  `view` otherwise), by the one rule of [`KitCommon`](../sets/common.md)
+  CM-C12, which the shared comment commands apply (the editor tells the
+  engine the role, `setCommentRole`). A commenter of a shared document opens with
   `readOnly: true` and `canComment: true`: the kit refuses every edit of the
   content (UI-K7) but still writes comment threads: it runs the
   commands its `kit.json` lists as `collaboration.comments.commands` (Kit Harness

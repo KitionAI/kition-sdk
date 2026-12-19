@@ -231,6 +231,14 @@ export interface KitModuleDocument {
    */
   reconcileComments?(part: string): string
   /**
+   * What the person may do with comments, for the shared comment commands' one permission rule
+   * (`KitSession::comment_caller`): `edit` (the default), `comment` (a commenter: their own comments
+   * only, to edit, delete or move) or `view` (no comment write). The editor sets it once the
+   * document opened, from `document.readOnly` and `document.comments.canComment`
+   * (`export_kit_session!`).
+   */
+  setCommentRole?(role: 'edit' | 'comment' | 'view'): void
+  /**
    * The editor state that is not the document (selection, current part, current time), as JSON
    * (`KitDocument::editor_state`); `"null"` for a kit that keeps none. Optional: engines before
    * the call context have none.

@@ -9,7 +9,7 @@ import { createStrings } from './strings'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import type { KitCommand } from './engine/kitModule'
-import { CommentSelectionButton, orphansOf, threadsOf, useFrameComments, type CommentAnchor, type CommentsOptions } from './useComments'
+import { CommentSelectionButton, commentRights, orphansOf, threadsOf, useFrameComments, type CommentAnchor, type CommentsOptions } from './useComments'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -65,7 +65,7 @@ function fakeEditor({ commands = COMMENT_COMMANDS, list = LIST as unknown, comme
       readOnly: false,
       exports: [],
       permissions: { download: true, export: true, share: true },
-      init: { locale: 'en-US', capabilities: [], document: { path: 'Deck.kslide', comments: { me: 'user:me', name: 'Robin', canComment: true, othersReadOnly: false } } },
+      init: { locale: 'en-US', capabilities: [], document: { path: 'Deck.kslide', comments: { me: 'user:me', name: 'Robin', canComment: true } } },
       declaration: null,
       peer: { handle() {} },
       kitFiles: { canPick: false, canPrint: false, canReveal: false },
@@ -1216,5 +1216,22 @@ describe('comments by hand, the second batch: the place held, select without mov
     await flush()
     await newComment()
     expect(byTestId('k-comments-panel-composer-suggestion')).toBeNull()
+  })
+})
+
+describe('the panel offers what the one comment permission rule allows (KitCommon CM-C12)', () => {
+  const mine = { id: 'comment:1', author: 'user:me', body: 'Mine', created: '2026-12-19T09:00:00Z' }
+  const theirs = { id: 'comment:2', author: 'user:bo', body: 'Theirs', created: '2026-12-19T09:00:00Z' }
+  it('lets one who may edit delete any comment, and edit only their own', () => {
+    const rights = commentRights('user:me', true)
+    expect([rights.canEdit(mine), rights.canEdit(theirs)]).toEqual([true, false])
+    expect([rights.canDelete(mine), rights.canDelete(theirs)]).toEqual([true, true])
+  })
+  it('lets a commenter edit and delete only their own, and a session without a person neither', () => {
+    const rights = commentRights('user:me', false)
+    expect([rights.canEdit(mine), rights.canEdit(theirs)]).toEqual([true, false])
+    expect([rights.canDelete(mine), rights.canDelete(theirs)]).toEqual([true, false])
+    const nobody = commentRights(null, false)
+    expect([nobody.canEdit(mine), nobody.canDelete(mine)]).toEqual([false, false])
   })
 })
