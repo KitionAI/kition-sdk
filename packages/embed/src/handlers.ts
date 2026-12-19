@@ -6,8 +6,9 @@
  * `kdm-state`) only when the page gives `storage.documentData`.
  */
 import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
+import { mergeCommentParts } from './documentData'
 import { EmbedConflictError } from './errors'
-import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
+import type { DocumentChange, DocumentDataStore, EmbedNotice, KitionComments, StorageProvider } from './types'
 
 /**
  * The document once named: by the page, or by the storage's `info`. A new document made from a
@@ -250,13 +251,26 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     }
     handlers.kdmStateWrite = async ({ path, comments, ...kdmState }) => {
       ownDocument(path)
-      // Over the data's version the editor last saw: a commit over another editor's is refused
-      // (`conflict`), so the kit says the data was not kept rather than losing the other's comments.
+      // Over the data's version the editor last saw. A commit over another editor's (two people
+      // commenting at once) re-reads the data, merges the comments parts by id (`mergeCommentParts`:
+      // neither one's comments are lost) and commits once more over the version it read (KitEmbed
+      // R3); refused again, the kit says the data was not kept (`conflict`) and the page hears it.
       const expected = version.data !== undefined ? version.data : (await documentData.read(file.id, [])).version ?? null
-      try {
+      const commit = (parts: { comments?: KitionComments | null }, over: string | null) =>
         // A part the kit did not make (`comments` absent) is left out of the commit: the kept one stays.
-        const committed = await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), ...(comments !== undefined ? { comments } : {}) }, { fileVersion: kdmState.fileStamp, expected })
-        version.data = committed.version
+        documentData.commit(file.id, { kdmState: storedKdmState(kdmState), ...parts }, { fileVersion: kdmState.fileStamp, expected: over })
+      try {
+        version.data = (await commit(comments !== undefined ? { comments } : {}, expected)).version
+        return
+      } catch (error) {
+        if (!(error instanceof EmbedConflictError)) throw error
+      }
+      const theirs = await documentData.read(file.id, ['comments'])
+      // From now on over the version read, so one lost race does not refuse every later commit.
+      version.data = theirs.version ?? null
+      try {
+        const merged = comments === undefined ? {} : { comments: mergeCommentParts(comments, theirs.comments ?? null) }
+        version.data = (await commit(merged, version.data)).version
       } catch (error) {
         if (error instanceof EmbedConflictError) {
           files.onConflict?.(error)
