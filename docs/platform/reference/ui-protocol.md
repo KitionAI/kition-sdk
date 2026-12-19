@@ -661,8 +661,8 @@ and saves the file alone. `kdmState/info` and narrower
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
-| `host/kdmStateRead` | kit to host | `{ path }` | `{ snapshot, blobs, fileStamp }` or `null` |
-| `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, checkpoint? }` | `{ checkpoint? }` (`checkpoint`: section 7m) |
+| `host/kdmStateRead` | kit to host | `{ path }` | `{ snapshot, blobs, fileStamp, comments? }` or `null` |
+| `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, comments?, checkpoint? }` | `{ checkpoint? }` (`checkpoint`: section 7m) |
 | `kdmState/version` | host to kit | `{}` | `{ version }` |
 | `kdmState/export` | host to kit | `{ since }` | `{ changes, blobs }` |
 | `kdmState/import` | host to kit | `{ changes, blobs }` | `{ damage }` |
@@ -729,6 +729,25 @@ bytes, the KDM state's line of changes and its position on it; equal versions ar
   refuse only a `checkpoint` with it (`read-only`). A host without `kdm-state` keeps no comment of a
   commenter past the session; the kit tells the person so. A host that keeps the KDM state live
   (`live-editing`) gets no such write: its copy has the comments.
+- **UI-R8** `comments` is the document's comments part (`comments.json`, document-data standard
+  section 5; `KitionComments`, `kition-comments/1`): `{ format, role, file: { sha256 }, threads }`,
+  `threads` the kit's `comment.list` answer, each comment with its `mentions`, `file.sha256` the
+  SHA-256 of the file's content it was taken with (the bytes just saved, or as read for a
+  commenter's write), and `role` `home` for a file whose format has no place for comments (the
+  kit's `kit.json` `collaboration.comments.home`) and `mirror` otherwise. The kit sends it with every
+  `host/kdmStateWrite` (a save's and a commenter's, UI-R7), absent or `null` when the document has no
+  threads. The host stores the KDM state and the part as one commit: a reader never sees the new
+  part with the old KDM state or the other way round, a write without a part deletes the stored
+  one, and `host/kdmStateRead` answers the part stored with the KDM state. The host checks the part
+  (`parseKitionComments`: the format, ids, each anchor as `parseCommentAnchor` checks it, mentions
+  against their body, the sizes) and refuses one that does not check (`-32602`), storing nothing.
+  The part is public data a host may read without the kit (an inbox, unread counts, search). On
+  opening, the kit's engine reconciles the stored part into the document once, whether or not the
+  snapshot opened (`reconcileComments`, `kition_kit::comments::reconciled`): for `home` the part
+  wins (missing threads and comments are made under their own ids, changed ones written, others
+  deleted, as one `system` change labelled `comments`); for `mirror` the file wins, and the part only
+  gives back the authors' and mentioned people's user ids the file cannot hold, matched by comment
+  id. An engine without `reconcileComments` keeps the threads its open gave.
 
 ### Ordered co-editing (capability `live-editing`)
 
@@ -1599,7 +1618,7 @@ with a KDM state write. A kit uses them only when listed.
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
-| `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, checkpoint? }` | `{ checkpoint? }` |
+| `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, comments?, checkpoint? }` | `{ checkpoint? }` |
 | `host/checkpointList` | kit to host | `{ path, labelled?, before?, limit? }` | `{ checkpoints, more }` |
 | `host/checkpointUpdate` | kit to host | `{ path, id, label?, description? }` | `{ checkpoint }` |
 | `host/checkpointDelete` | kit to host | `{ path, id }` | `{}` |

@@ -211,6 +211,12 @@ export type WriteMode = 'save' | 'export' | 'create'
 export type StoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }
 
 /**
+ * The stored KDM state with the comments part written with it (`host/kdmStateRead`'s answer, and
+ * what `host/kdmStateWrite` stores): `comments` absent or `null` when the document has none.
+ */
+export type KdmStateAndComments = StoredKdmState & { comments?: KitionComments | null }
+
+/**
  * A KDM state as the kit writes it (`host/kdmStateWrite`): the stored KDM state and `version`, the
  * version `snapshot` holds (UI-R6), as `kdmState/version` encodes it. A host fills a checkpoint's
  * `version` with it.
@@ -923,6 +929,104 @@ export function parseCommentAnchor(value: unknown): KitCommentAnchor | null {
 }
 
 /**
+ * The comments part of a document's data, `comments.json` (document-data standard section 5;
+ * section 7, UI-R8): the threads as `comment.list` reads them, with each comment's mentions.
+ * `role` says which copy is authoritative: `home` for a file whose format has no place for comments
+ * (`.md`, `.html`, `.dxf`; the part is their home), `mirror` for one that holds them (the file
+ * wins). `file.sha256` is the SHA-256 of the file's content when the part was written (lowercase
+ * hex). A host reads it without the kit (an inbox, unread counts, search). The Rust
+ * `kition_kdm::comments_part` is the same format with the same checks.
+ */
+export type KitionComments = { format: typeof KITION_COMMENTS_FORMAT; role: 'home' | 'mirror'; file: { sha256: string }; threads: KitionCommentThread[] }
+/** One thread of the comments part: `id` is `thread:…` for a kit on the shared comment commands; `anchor` is kept as the kit stores it. */
+export type KitionCommentThread = { id: string; anchor: KitCommentAnchor & Record<string, unknown>; resolved: boolean; orphaned?: boolean; comments: KitionComment[] }
+/** One comment of the comments part: `id` is `comment:…` for a kit on the shared comment commands; `mentions` as `kdm.CommentMentions`. */
+export type KitionComment = { id: string; author: string; name?: string; body: string; created?: string; mentions?: Array<{ person: string; name: string; start: number; length: number }> }
+
+export const KITION_COMMENTS_FORMAT = 'kition-comments/1'
+/** The largest comments part, in bytes of JSON (UTF-8). */
+export const COMMENTS_PART_LIMIT = 8 * 1024 * 1024
+/** The most threads a comments part holds, and the most comments of one thread. */
+export const COMMENTS_PART_THREADS_LIMIT = 10_000
+export const COMMENTS_PART_COMMENTS_LIMIT = 1_000
+/** The longest id, author and `created`, in UTF-16 code units; the longest body and name, in characters. */
+export const COMMENTS_PART_ID_LIMIT = 256
+export const COMMENTS_PART_BODY_LIMIT = 10_000
+export const COMMENTS_PART_NAME_LIMIT = 200
+
+/** Whether `mentions` fit `body`: each names a person, covers 1+ units inside it, between characters, and none overlaps another. */
+function mentionsFit(body: string, mentions: Array<{ person: string; start: number; length: number }>) {
+  const bounds = new Set<number>([0])
+  let at = 0
+  for (const char of body) {
+    at += char.length
+    bounds.add(at)
+  }
+  let end = 0
+  for (const mention of [...mentions].sort((a, b) => a.start - b.start)) {
+    const stop = mention.start + mention.length
+    if (!mention.person.trim() || mention.length < 1 || stop > at || !bounds.has(mention.start) || !bounds.has(stop) || mention.start < end) return false
+    end = stop
+  }
+  return true
+}
+
+/**
+ * `value` as a comments part both sides trust, or `null`: the format, a 64-digit lowercase hex
+ * `file.sha256`, at most 10,000 threads of 1 to 1,000 comments, ids of one line (each once), each
+ * anchor as `parseCommentAnchor` checks it (kept as written, a kit's own members too), bodies,
+ * names and authors within their limits, mentions that fit their body; members it does not know
+ * are left out. The whole part is refused for one problem, as the Rust `comments_part::parse` does.
+ */
+export function parseKitionComments(value: unknown): KitionComments | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const file = record.file as { sha256?: unknown } | null | undefined
+  if (record.format !== KITION_COMMENTS_FORMAT || (record.role !== 'home' && record.role !== 'mirror')) return null
+  if (!file || typeof file.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(file.sha256)) return null
+  if (!Array.isArray(record.threads) || record.threads.length > COMMENTS_PART_THREADS_LIMIT) return null
+  const line = (text: unknown, limit: number): text is string => typeof text === 'string' && text.length > 0 && text.length <= limit && isLineText(text)
+  const ids = new Set<string>()
+  const once = (id: unknown): id is string => line(id, COMMENTS_PART_ID_LIMIT) && !ids.has(id) && Boolean(ids.add(id))
+  const threads: KitionCommentThread[] = []
+  for (const item of record.threads as unknown[]) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+    const thread = item as Record<string, unknown>
+    if (!once(thread.id) || !parseCommentAnchor(thread.anchor)) return null
+    if (thread.resolved !== undefined && typeof thread.resolved !== 'boolean') return null
+    if (!Array.isArray(thread.comments) || !thread.comments.length || thread.comments.length > COMMENTS_PART_COMMENTS_LIMIT) return null
+    const comments: KitionComment[] = []
+    for (const entry of thread.comments as unknown[]) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+      const comment = entry as Record<string, unknown>
+      if (!once(comment.id) || typeof comment.author !== 'string' || comment.author.length > COMMENTS_PART_ID_LIMIT || !isLineText(comment.author)) return null
+      if (typeof comment.body !== 'string' || [...comment.body].length > COMMENTS_PART_BODY_LIMIT || !isBodyText(comment.body.replace(/\r/g, ''))) return null
+      if (comment.name !== undefined && comment.name !== null && (typeof comment.name !== 'string' || [...comment.name].length > COMMENTS_PART_NAME_LIMIT || !isLineText(comment.name))) return null
+      if (comment.created !== undefined && comment.created !== null && !line(comment.created, COMMENTS_PART_ID_LIMIT)) return null
+      const mentions = comment.mentions ?? []
+      if (!Array.isArray(mentions)) return null
+      const read: NonNullable<KitionComment['mentions']> = []
+      for (const mention of mentions as unknown[]) {
+        const { person, name, start, length } = (mention ?? {}) as Record<string, unknown>
+        if (typeof person !== 'string' || typeof name !== 'string' || !Number.isSafeInteger(start) || !Number.isSafeInteger(length) || (start as number) < 0) return null
+        read.push({ person, name, start: start as number, length: length as number })
+      }
+      if (!mentionsFit(comment.body, read)) return null
+      comments.push({
+        id: comment.id,
+        author: comment.author,
+        ...(typeof comment.name === 'string' ? { name: comment.name } : {}),
+        body: comment.body,
+        ...(typeof comment.created === 'string' ? { created: comment.created } : {}),
+        ...(read.length ? { mentions: read.sort((a, b) => a.start - b.start) } : {}),
+      })
+    }
+    threads.push({ id: thread.id, anchor: thread.anchor as KitionCommentThread['anchor'], resolved: thread.resolved === true, ...(thread.orphaned === true ? { orphaned: true } : {}), comments })
+  }
+  return { format: KITION_COMMENTS_FORMAT, role: record.role, file: { sha256: file.sha256 }, threads }
+}
+
+/**
  * Checks a `host/service` request against UI-V3: a defined service and its params' shapes and
  * limits. Answers the params as checked, or `null`.
  */
@@ -1275,13 +1379,14 @@ export type KitToHost = {
   'host/write': [{ path: string; bytes: ArrayBuffer; mode: WriteMode; expected?: string | null }, { path: string; version: string }]
   'host/pick': [{ purpose: string; accept: string[] }, { path: string | null }]
   'host/openAgent': [{ prompt?: string }, Record<string, never>]
-  'host/kdmStateRead': [{ path: string }, StoredKdmState | null]
+  'host/kdmStateRead': [{ path: string }, KdmStateAndComments | null]
   /**
-   * Stores the KDM state, `version` the version its snapshot holds (UI-R6); with `checkpoint`
-   * (capability `checkpoints`, section 7m) it also records a checkpoint at that `version`, in the
-   * same step, and answers it.
+   * Stores the KDM state, `version` the version its snapshot holds (UI-R6), and the comments part
+   * `comments` in the same commit (UI-R8; absent or `null`: the document has none, and a stored
+   * one is deleted); with `checkpoint` (capability `checkpoints`, section 7m) it also records a
+   * checkpoint at that `version`, in the same step, and answers it.
    */
-  'host/kdmStateWrite': [{ path: string; checkpoint?: KitCheckpointRequest } & WrittenKdmState, { checkpoint?: KitCheckpoint }]
+  'host/kdmStateWrite': [{ path: string; checkpoint?: KitCheckpointRequest; comments?: KitionComments | null } & WrittenKdmState, { checkpoint?: KitCheckpoint }]
   /** The document's checkpoints, newest first: only labelled ones with `labelled`, older than the checkpoint `before`, at most `limit` (capability `checkpoints`). */
   'host/checkpointList': [{ path: string; labelled?: boolean; before?: string; limit?: number }, { checkpoints: KitCheckpoint[]; more: boolean }]
   /** Renames or redescribes one of the kit's own checkpoints (`origin: "kit"`); an empty string removes the field. */

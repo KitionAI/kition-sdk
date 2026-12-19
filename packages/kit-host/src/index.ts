@@ -71,8 +71,11 @@ import {
   HOST_SERVICE_CAPABILITY_PREFIX,
   HOST_SERVICES,
   parseCommentAnchor,
+  parseKitionComments,
   parseServiceParams,
   serviceAllowed,
+  type KdmStateAndComments,
+  type KitionComments,
   type KitCommentAnchor,
   type KitFontFamilyEntry,
   type KitFontUse,
@@ -94,6 +97,8 @@ export { moveRectangle, type AxisMove, type CellRect, type LiveExport } from '@k
 export { colourOf, personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
+export { COMMENTS_PART_LIMIT, KITION_COMMENTS_FORMAT, parseKitionComments } from '@kition/kit-ui-protocol'
+export type { KitionComment, KitionCommentThread } from '@kition/kit-ui-protocol'
 export type { KitClipboardContent, KitClipboardFile, KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
 export type { KitLink, KitLinkKind, KitLinkRef, KitLinksPickParams, KitOpenErrorReason, KitOpenParams, KitOpenResult, KitPickedLink } from '@kition/kit-ui-protocol'
 export type { KitDescribedFile, KitFontFamilyEntry, KitFontUse, KitLentFace } from '@kition/kit-ui-protocol'
@@ -102,7 +107,7 @@ export type { KitFetchImageErrorReason, KitFetchImageResult, KitFetchImageType }
 export { FETCH_IMAGE_ERROR_REASONS, FETCH_IMAGE_TYPES, fetchImageErrorReason, isFetchableUrl } from '@kition/kit-ui-protocol'
 export type { KitCheckpoint, KitCheckpointErrorReason, KitCheckpointRequest, KitViewState, KitViewStateErrorReason } from '@kition/kit-ui-protocol'
 export { CHECKPOINT_DESCRIPTION_LIMIT, CHECKPOINT_ERROR_REASONS, CHECKPOINT_LABEL_LIMIT, CHECKPOINT_LIST_LIMIT, KIT_CHECKPOINT_ORIGIN, VIEW_STATE_BYTES_LIMIT, VIEW_STATE_ERROR_REASONS, VIEW_STATE_JSON_LIMIT, historyErrorReason } from '@kition/kit-ui-protocol'
-export type { DocumentState, DraftComparison, DraftInfo, DraftOrigin, DraftSummary, InitializeResult, KitDocumentInit, KitLease, KitPeerPresence, KitPresence, KitPresenceCaret, KitSchemaReport, KitTheme, KitUiConfig, KitUiElement, ModelBatchParams, ModelBatchResult, RestoreOrigin, StoredKdmState, WrittenKdmState }
+export type { DocumentState, DraftComparison, DraftInfo, DraftOrigin, DraftSummary, InitializeResult, KitDocumentInit, KitLease, KitPeerPresence, KitPresence, KitPresenceCaret, KitSchemaReport, KitTheme, KitUiConfig, KitUiElement, ModelBatchParams, ModelBatchResult, RestoreOrigin, KdmStateAndComments, KitionComments, StoredKdmState, WrittenKdmState }
 
 type Params<M extends keyof KitToHost> = KitToHost[M][0]
 type Result<M extends keyof KitToHost> = KitToHost[M][1] | Promise<KitToHost[M][1]>
@@ -119,11 +124,15 @@ export type KitHostHandlers = {
   /**
    * The document's stored KDM state and its keeping (capability `kdm-state`, with `kdmStateWrite`):
    * `null` when none is stored. Answer the stored one whatever its `fileStamp` (UI-R1): the kit
-   * opens with it and records a file that differs as one `import` change.
+   * opens with it and records a file that differs as one `import` change. Answer the comments part
+   * stored with it as `comments` (UI-R8).
    */
   kdmStateRead?: (params: Params<'host/kdmStateRead'>) => Result<'host/kdmStateRead'>
   /**
    * `params.version` (checked: an `ArrayBuffer`) is the version `params.snapshot` holds (UI-R6).
+   * `params.comments` (checked: `parseKitionComments`; `null` when the kit sent none) is the
+   * comments part: store it with the KDM state in one commit, and delete a stored one when it is
+   * `null` (UI-R8).
    * With `checkpoints` served, `params.checkpoint` (checked: lengths, origin `kit`) asks to record
    * a checkpoint keeping this snapshot and its blobs, in the same step; answer it as
    * `{ checkpoint }`, its `version` this one.
@@ -575,7 +584,11 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       if (!kdmStateRead || !kdmStateWrite) unsupported('host/kdmStateWrite')
       // The version comes with the snapshot it names (UI-R6): a write without it stores nothing.
       if (!isArrayBuffer(params?.version)) throw new KitRpcError(-32602, "host/kdmStateWrite needs the KDM state's version (the version its snapshot holds)")
-      const { checkpoint: asked, ...kdmState } = params
+      // The comments part is public data the host keeps and shows: checked whole (UI-R8).
+      const comments = params.comments == null ? null : parseKitionComments(params.comments)
+      if (params.comments != null && !comments) throw new KitRpcError(-32602, 'host/kdmStateWrite: the comments part is not a kition-comments/1 part')
+      const { checkpoint: asked, ...written } = params
+      const kdmState = { ...written, comments }
       // A checkpoint asked of a host without them is no checkpoint; the KDM state is still stored.
       if (asked === undefined || !checkpoints) {
         await kdmStateWrite(kdmState)

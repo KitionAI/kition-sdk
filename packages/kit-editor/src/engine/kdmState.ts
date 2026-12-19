@@ -24,13 +24,14 @@ import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
  * document's comments. A snapshot the engine cannot read counts as none (the worker opens the
  * file plainly then). `fileUnchanged` when `stamp`, the stamp of the file as read now, is the one
  * the KDM state was stored under: the file is as it was then, so the stored KDM state's comments are
- * the document's (a commenter's live there alone, UI-R7) and the engine keeps them.
+ * the document's (a commenter's live there alone, UI-R7) and the engine keeps them. `comments` is the
+ * comments part stored with it (UI-R8), which the engine reconciles into the document once it opened.
  */
 export async function kdmStateToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleKdmState | null> {
   if (!host.kdmStateRead) return null
   try {
     const stored = await host.kdmStateRead(path)
-    return stored ? { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp } : null
+    return stored ? { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp, comments: stored.comments ?? null } : null
   } catch (error) {
     console.warn('[kit] could not read the stored document KDM state; it is not overwritten in this session', error)
     unreadable?.(error)
@@ -52,7 +53,7 @@ export type SaveExtras = {
 
 /**
  * Writes the file, then `kdmState` (taken with the file's bytes, with the version its snapshot
- * holds) under the stamp the write answered, or the file's stamp after it, with
+ * holds, and the comments part taken with it, stored in the same commit) under the stamp the write answered, or the file's stamp after it, with
  * `extras.checkpoint` recorded in the same KDM state write at that version (UI-R6): edits made while
  * the writes are pending are not in it. A
  * KDM state the host cannot store is left out: the file is saved, the failure goes to

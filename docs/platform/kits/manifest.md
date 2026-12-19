@@ -539,7 +539,16 @@ A kit on the Kit Data Model (engine contract 2) adds these fields to the fields 
   the others; anything else it changes is taken back and the command
   refused. The editor passes it on as `KitModuleManifest.commentObjects`;
   `tools/check-manifest.mjs` checks that it names types and fields of the
-  KDM schema. Only these three are read. `collaboration.merge` (merge classes, from when documents
+  KDM schema. `comments.home` lists the file extensions (lowercase, with
+  their dot: `[".md", ".html"]`) whose files have no place for comments, so
+  the document's comments part (`comments.json`, Kit UI protocol UI-R8) is
+  their home: the editor writes the part with `role: "home"` and, on
+  opening, brings the KDM state's threads in line with it. A file of any
+  other extension holds its own comments (`.docx`, `.pdf`, a `.k*` file): its
+  part is a `mirror`, and only gives back the user ids the file cannot hold.
+  Absent: every file is a mirror (a kit that has not declared it keeps
+  today's behaviour, with its file authoritative). The editor passes it on as
+  `KitModuleManifest.commentsHome`. Only these are read. `collaboration.merge` (merge classes, from when documents
   merged concurrently) is optional and not read: a document's changes form
   one line and a draft merges by the data model's rules (section 6.6); a
   manifest that still lists it checks as before.

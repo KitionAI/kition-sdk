@@ -4,7 +4,7 @@
  * sdk.ui.view-state): offered only with the embedder's handlers, checked before them.
  */
 import { describe, expect, it } from 'vitest'
-import { KIT_UI_PROTOCOL, KitPeer, isHello, type KitCheckpoint, type KitSidePeer } from '@kition/kit-ui-protocol'
+import { KIT_UI_PROTOCOL, KitPeer, isHello, type KitCheckpoint, type KitionComments, type KitSidePeer } from '@kition/kit-ui-protocol'
 import { CHECKPOINT_DESCRIPTION_LIMIT, CHECKPOINT_LABEL_LIMIT, VIEW_STATE_BYTES_LIMIT, VIEW_STATE_JSON_LIMIT, historyErrorReason, mountKit, type KitHostHandlers } from './index'
 
 function fromKit(source: unknown, data: unknown) {
@@ -164,6 +164,20 @@ describe('checkpoints (capability checkpoints)', () => {
     expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), version: 'BA==' } as never))).toBe(-32602)
     expect(kdmStates).toHaveLength(1)
     expect(checkpoints).toHaveLength(4)
+    connection.close()
+  })
+
+  it('hands the handler the comments part checked, and refuses one that does not check (UI-R8, document-data-1218 phase 5A)', async () => {
+    const { kdmStates, handlers } = store()
+    const { kit, connection } = await mount(handlers)
+    const comments = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] } satisfies KitionComments
+    await kit.request('host/kdmStateWrite', { ...kdmState(), comments })
+    expect((kdmStates[0] as { comments: unknown }).comments).toEqual(comments)
+    await kit.request('host/kdmStateWrite', kdmState())
+    expect((kdmStates[1] as { comments: unknown }).comments).toBeNull()
+    const noPlace = { ...comments, threads: [{ ...comments.threads[0], anchor: { quote: 'x' } }] }
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), comments: noPlace } as never))).toBe(-32602)
+    expect(kdmStates).toHaveLength(2)
     connection.close()
   })
 

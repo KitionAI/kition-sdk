@@ -14,6 +14,7 @@ import {
   HOST_SERVICE_CAPABILITY_PREFIX,
   KitRpcError,
   parseCommentAnchor,
+  parseKitionComments,
   parseDescribedFile,
   parseDocumentPermissions,
   parseKitView,
@@ -264,7 +265,11 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           if (kdmState) {
             files.kdmStateRead = async (path) => {
               const stored = await peer.request('host/kdmStateRead', { path })
-              return stored && stored.snapshot instanceof ArrayBuffer && stored.blobs instanceof ArrayBuffer && typeof stored.fileStamp === 'string' ? stored : null
+              if (!(stored && stored.snapshot instanceof ArrayBuffer && stored.blobs instanceof ArrayBuffer && typeof stored.fileStamp === 'string')) return null
+              // The comments part is checked like any host data; one that does not check is none (and said so).
+              const comments = stored.comments == null ? null : parseKitionComments(stored.comments)
+              if (stored.comments != null && !comments) console.warn('[kit] the host answered a comments part that is not a kition-comments/1 part; it is left out')
+              return { snapshot: stored.snapshot, blobs: stored.blobs, fileStamp: stored.fileStamp, comments }
             }
             files.kdmStateWrite = async (path, stored, checkpoint) => {
               const answer = await peer.request('host/kdmStateWrite', { path, ...stored, ...(checkpoint && checkpoints ? { checkpoint } : {}) }, { transfer: true })

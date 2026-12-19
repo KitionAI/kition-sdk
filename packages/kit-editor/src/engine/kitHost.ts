@@ -1,10 +1,14 @@
-import type { KitCheckpoint, KitCheckpointRequest, KitViewState } from '@kition/kit-ui-protocol'
+import type { KitCheckpoint, KitCheckpointRequest, KitionComments, KitViewState } from '@kition/kit-ui-protocol'
 import type { KitFonts } from './kitEngine'
 
-export type { KitCheckpoint, KitCheckpointRequest, KitViewState }
+export type { KitCheckpoint, KitCheckpointRequest, KitionComments, KitViewState }
 
-/** A document's KDM state (snapshot and blobs) and the stamp of the file it was saved with. */
-export type KitStoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }
+/**
+ * A document's KDM state (snapshot and blobs), the stamp of the file it was saved with, and the
+ * comments part stored with it in the same commit (`comments.json`, Kit UI protocol UI-R8; absent
+ * or `null`: none).
+ */
+export type KitStoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; comments?: KitionComments | null }
 
 /** A KDM state as a save writes it: the stored KDM state and `version`, the KDM state version its snapshot holds, taken with it (UI-R6). */
 export type KitWrittenKdmState = KitStoredKdmState & { version: ArrayBuffer }
@@ -43,7 +47,8 @@ export type KitHost = {
    */
   kdmStateRead?: (path: string) => Promise<KitStoredKdmState | null>
   /**
-   * Stores the document's KDM state with the stamp of the file it belongs to; with `checkpoint` (and
+   * Stores the document's KDM state with the stamp of the file it belongs to, and its comments part
+   * (`kdmState.comments`) in the same commit; with `checkpoint` (and
    * `checkpoints`) records a checkpoint keeping this snapshot, at `kdmState.version` (the version
    * the snapshot holds), in the same step and answers it.
    */

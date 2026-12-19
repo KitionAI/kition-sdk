@@ -4,7 +4,7 @@
  * worker, one client, and one document hook serve every kit.
  */
 
-import type { AxisMove } from '@kition/kit-ui-protocol'
+import type { AxisMove, KitionComments } from '@kition/kit-ui-protocol'
 import { LazyFonts, type AddFont } from './lazyFonts'
 import type { KitFontHooks } from './lentFonts'
 
@@ -102,6 +102,13 @@ export type KitModuleManifest = {
    * form; without it, the kit's own commands' (`{id: thread, comment}`) until the kit moves.
    */
   sharedComments?: boolean
+  /**
+   * The file extensions (lowercase, with their dot) whose files hold no comments, so the comments
+   * part is their home: the kit's `kit.json` `collaboration.comments.home` (`[".md"]`). A document
+   * of another extension writes its comments part as a `mirror` of its file. See
+   * `docs/platform/kits/manifest.md` K13.
+   */
+  commentsHome?: readonly string[]
 }
 
 /** One open document, as every kit module exposes it to JavaScript. */
@@ -218,6 +225,12 @@ export interface KitModuleDocument {
   /** What changed since the version `since`: `{"changes": StateDiff}`, or `{"changes": null, "unavailable"}` when the KDM state's log does not hold it. */
   changesSince?(since: Uint8Array): string
   /**
+   * Brings the comment threads in line with the comments part the host stored (`comments.json`'s
+   * JSON text): `home`, the part wins; `mirror`, it only gives back user ids the file cannot hold.
+   * One `system` change labelled `comments`; answers the damage JSON (`export_kit_session!`).
+   */
+  reconcileComments?(part: string): string
+  /**
    * The editor state that is not the document (selection, current part, current time), as JSON
    * (`KitDocument::editor_state`); `"null"` for a kit that keeps none. Optional: engines before
    * the call context have none.
@@ -242,6 +255,12 @@ export type KitModuleKdmState = {
    * Kit UI protocol UI-R7). Passed to `openWithKdmState` as its fifth argument.
    */
   fileUnchanged?: boolean
+  /**
+   * The comments part stored with the KDM state (`comments.json`, Kit UI protocol UI-R8): reconciled
+   * into the document once it opened (`reconcileComments`), also when the snapshot does not open.
+   * In a save's KDM state (`KitSavedKdmState`), the part the save took with it; `null`: none.
+   */
+  comments?: KitionComments | null
 }
 
 /** A KDM state a save took with the file's bytes: its snapshot, its blobs, and the version the snapshot holds (UI-R6). */

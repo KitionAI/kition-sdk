@@ -33,6 +33,14 @@ describe('kdmStateToOpen', () => {
     expect(await kdmStateToOpen(fakeHost(null, stored), 'a.md')).not.toBeNull()
   })
 
+  it('opens with the comments part stored with the KDM state, for the engine to reconcile (UI-R8)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [] }
+    const stored = new Map([['a.md', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1', comments }]])
+    expect((await kdmStateToOpen(fakeHost('v1', stored), 'a.md', 'v1'))!.comments).toEqual(comments)
+    const without = new Map([['a.md', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
+    expect((await kdmStateToOpen(fakeHost('v1', without), 'a.md', 'v1'))!.comments).toBeNull()
+  })
+
   it('says whether the file is unchanged since the KDM state was stored, by its stamp', async () => {
     const stored = new Map([['a.md', { snapshot: bytes(7), blobs: bytes(8), fileStamp: 'v1' }]])
     expect((await kdmStateToOpen(fakeHost('v1', stored), 'a.md', 'v1'))!.fileUnchanged).toBe(true)

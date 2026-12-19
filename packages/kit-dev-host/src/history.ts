@@ -11,7 +11,7 @@
  * write carries (base64, UI-R6). The store hands the stored KDM state over whatever its `fileStamp`
  * (UI-R1): the kit opens with it and records a file that differs as one `import` change.
  */
-import { KitRpcError, KIT_CHECKPOINT_ORIGIN, type KitCheckpoint, type KitHostHandlers, type KitViewState, type StoredKdmState } from '@kition/kit-host'
+import { KitRpcError, KIT_CHECKPOINT_ORIGIN, type KitCheckpoint, type KitHostHandlers, type KdmStateAndComments, type KitViewState } from '@kition/kit-host'
 
 /** The most unlabelled checkpoints kept per document; older ones are thinned. Labelled ones are kept apart. */
 export const DEV_UNLABELLED_CHECKPOINTS = 100
@@ -36,7 +36,7 @@ export function base64(bytes: ArrayBuffer) {
 
 /** The KDM state, its checkpoints and the view state of every document of one dev-host page load. */
 export class DevHistory {
-  private kdmStates = new Map<string, StoredKdmState>()
+  private kdmStates = new Map<string, KdmStateAndComments>()
   private entries = new Map<string, Entry[]>()
   private views = new Map<string, KitViewState>()
   private nextId = 1
@@ -60,9 +60,9 @@ export class DevHistory {
   }
 
   /** The stored KDM state of `path`, or `null`. */
-  kdmState(path: string): StoredKdmState | null {
+  kdmState(path: string): KdmStateAndComments | null {
     const stored = this.kdmStates.get(path)
-    return stored ? { snapshot: stored.snapshot.slice(0), blobs: stored.blobs.slice(0), fileStamp: stored.fileStamp } : null
+    return stored ? { snapshot: stored.snapshot.slice(0), blobs: stored.blobs.slice(0), fileStamp: stored.fileStamp, comments: stored.comments ? structuredClone(stored.comments) : null } : null
   }
 
   /** Every checkpoint of `path`, newest first. */
@@ -136,8 +136,9 @@ export class DevHistory {
     }
     return {
       kdmStateRead: ({ path: wanted }) => this.kdmState(wanted),
-      kdmStateWrite: ({ path: wanted, snapshot, blobs, fileStamp, version, checkpoint }) => {
-        this.kdmStates.set(wanted, { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp })
+      kdmStateWrite: ({ path: wanted, snapshot, blobs, fileStamp, version, checkpoint, comments }) => {
+        // The comments part goes with the KDM state, in the same write (UI-R8).
+        this.kdmStates.set(wanted, { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, comments: comments ? structuredClone(comments) : null })
         if (!checkpoint) return
         const recorded = this.record(wanted, base64(version), { ...checkpoint, origin: KIT_CHECKPOINT_ORIGIN })
         return recorded ? { checkpoint: recorded } : {}
