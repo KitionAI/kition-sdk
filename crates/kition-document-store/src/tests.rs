@@ -280,6 +280,77 @@ fn removes_the_stores_it_replaced() {
     assert!(ok(remove_replaced(&root)).is_empty());
 }
 
+/// Writes `content` to the workspace file `path` and a KDM state for it, the way a host does: the
+/// id the store gives the path, the meta naming the path and its stamp.
+fn document(store: &DocumentStore, path: &str, content: &[u8], stamp: &str) -> String {
+    ok(fs::write(store.root().join(path), content));
+    let file_id = ok(store.assign_file_id(path));
+    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": path, "fileStamp": stamp });
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    file_id
+}
+
+fn recorded(root: &Path, file_id: &str) -> Value {
+    let bytes = ok(fs::read(root.join(DATA_DIR).join(file_id).join("meta.json")));
+    let manifest: Value = ok(serde_json::from_slice(&bytes).map_err(io::Error::other));
+    manifest["file"].clone()
+}
+
+#[test]
+fn records_the_bound_file_as_kition_desktop_does() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let file_id = document(&store, "a.md", b"hello", "s1");
+    let file = recorded(&root, &file_id);
+    assert_eq!(file["sha256"], "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    assert_eq!(file["size"], 5);
+    assert!(file["written"].as_u64().is_some_and(|written| written > 0));
+    // The same stamp keeps the recorded hash; another stamp hashes the file again.
+    ok(fs::write(root.join("a.md"), b"changed"));
+    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "s1" });
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    assert_eq!(recorded(&root, &file_id)["size"], 5);
+    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "s2" });
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    assert_eq!(recorded(&root, &file_id)["size"], 7);
+}
+
+#[test]
+fn recognises_a_file_renamed_outside_kition() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let file_id = document(&store, "a.md", b"hello", "s1");
+    ok(fs::rename(root.join("a.md"), root.join("b.md")));
+    assert_eq!(ok(store.recognize("b.md")), Some(file_id.clone()));
+    let index = ok(store.read_index());
+    assert_eq!(index.entries.into_iter().collect::<Vec<_>>(), vec![("b.md".to_owned(), file_id.clone())], "the old path is forgotten");
+    // A host that only asks for an id gets the document back the same way.
+    ok(fs::rename(root.join("b.md"), root.join("c.md")));
+    assert_eq!(ok(store.assign_file_id("c.md")), file_id);
+}
+
+#[test]
+fn a_copy_and_other_content_are_new_documents() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let file_id = document(&store, "a.md", b"hello", "s1");
+    // A copy of a live document is a new document (I1).
+    ok(fs::write(root.join("copy.md"), b"hello"));
+    assert_eq!(ok(store.recognize("copy.md")), None);
+    assert_ne!(ok(store.assign_file_id("copy.md")), file_id);
+    // Of two copies of a file renamed away, the first one asked about gets it back (C5).
+    ok(fs::remove_file(root.join("a.md")));
+    ok(fs::remove_file(root.join("copy.md")));
+    ok(fs::write(root.join("x.md"), b"hello"));
+    ok(fs::write(root.join("y.md"), b"hello"));
+    assert_eq!(ok(store.recognize("x.md")), Some(file_id.clone()));
+    assert_ne!(ok(store.assign_file_id("y.md")), file_id);
+    // Another content is no match; a file that is not there is not recognised.
+    ok(fs::write(root.join("z.md"), b"other"));
+    assert_eq!(ok(store.recognize("z.md")), None);
+    assert_eq!(ok(store.recognize("missing.md")), None);
+}
+
 /// A stored state that does not read is not written over by the store's own write (#26); deleting
 /// the entry, the person's choice, is the way out.
 #[test]

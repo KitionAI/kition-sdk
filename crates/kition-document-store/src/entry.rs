@@ -1,7 +1,8 @@
 //! One document's stored KDM state (manifest format 3, the format Kition Desktop's store writes):
 //!
 //! ```text
-//! <fileId>/meta.json        the manifest: the writer's meta, the state's hash, its version, its blobs
+//! <fileId>/meta.json        the manifest: the writer's meta, the state's hash, its version, its blobs,
+//!                           and the bound file's content hash and size (`recognize`)
 //! <fileId>/state.bin        the last written snapshot, opaque bytes, replaced whole
 //! <fileId>/comments.json    the comments part (`kition-comments/1`), written with the state
 //! <fileId>/blobs/<sha256>   the KDM state's blobs (see `blobs`)
@@ -38,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::blobs::{self, BlobRecord};
+use crate::recognize::{BoundFile, bound_file};
 use crate::safety::{assert_safe, invalid, read_confined, write_atomically};
 use crate::{ENTRY_OTHER_FORMAT, check_meta, damaged, sha256_hex};
 
@@ -77,6 +79,10 @@ pub(crate) struct Stored {
     /// The comments part written with the state; none: the document has no comments part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comments: Option<FileRecord>,
+    /// The workspace file the state is bound to, as of this write: its content's hash and size, so
+    /// a file renamed outside Kition is recognised (`recognize`). None: it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<BoundFile>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -294,6 +300,7 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
         version: input.version.to_owned(),
         blobs,
         comments: input.comments.map(FileRecord::of),
+        file: bound_file(root, input.meta, current.as_ref().map(|manifest| &manifest.current)),
     };
     if let Some(mut manifest) = current {
         // Named before the rename, so the state is never one the manifest does not know.
@@ -392,7 +399,8 @@ mod tests {
         let before = ok(fs::read(dir.join(META_FILE)));
         // Step 1 done: the manifest names the pending state; the old one is still in place.
         let mut pending = manifest(&root, &dir);
-        pending.pending = Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "v2".into(), blobs: None, comments: None });
+        pending.pending =
+            Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "v2".into(), blobs: None, comments: None, file: None });
         ok(write_manifest(&root, &dir, &pending));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.version), (b"one".to_vec(), "v1".into()));
@@ -487,8 +495,14 @@ mod tests {
         let (old, new) = (comments('a'), comments('b'));
         put_with(&root, &dir, 1, b"one", Some(&old));
         let mut pending = manifest(&root, &dir);
-        pending.pending =
-            Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "2".into(), blobs: None, comments: Some(FileRecord::of(&new)) });
+        pending.pending = Some(Stored {
+            meta: meta(2),
+            state: FileRecord::of(b"two"),
+            version: "2".into(),
+            blobs: None,
+            comments: Some(FileRecord::of(&new)),
+            file: None,
+        });
         ok(write_manifest(&root, &dir, &pending));
         ok(fs::write(dir.join(COMMENTS_NEXT), &new));
         // Before the state's rename: the old write, its own comments.
@@ -512,8 +526,14 @@ mod tests {
         put_with(&root, &dir, 1, b"one", Some(&a));
         // Write 2 stopped after renaming its state, before renaming its comments.
         let mut stopped = manifest(&root, &dir);
-        stopped.pending =
-            Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "2".into(), blobs: None, comments: Some(FileRecord::of(&b)) });
+        stopped.pending = Some(Stored {
+            meta: meta(2),
+            state: FileRecord::of(b"two"),
+            version: "2".into(),
+            blobs: None,
+            comments: Some(FileRecord::of(&b)),
+            file: None,
+        });
         ok(write_manifest(&root, &dir, &stopped));
         ok(fs::write(dir.join(COMMENTS_NEXT), &b));
         ok(fs::write(dir.join(STATE_FILE), b"two"));
@@ -525,8 +545,14 @@ mod tests {
         assert_eq!(manifest(&root, &dir).current.version, "2", "the manifest names write 2");
         ok(fs::write(dir.join(COMMENTS_NEXT), &c));
         let mut third = settled;
-        third.pending =
-            Some(Stored { meta: meta(3), state: FileRecord::of(b"three"), version: "3".into(), blobs: None, comments: Some(FileRecord::of(&c)) });
+        third.pending = Some(Stored {
+            meta: meta(3),
+            state: FileRecord::of(b"three"),
+            version: "3".into(),
+            blobs: None,
+            comments: Some(FileRecord::of(&c)),
+            file: None,
+        });
         ok(write_manifest(&root, &dir, &third));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.version, entry.comments), (b"two".to_vec(), "2".to_owned(), Some(b.clone())));
@@ -545,8 +571,14 @@ mod tests {
         let (a, b) = (comments('a'), comments('b'));
         put_with(&root, &dir, 1, b"one", Some(&a));
         let mut stopped = manifest(&root, &dir);
-        stopped.pending =
-            Some(Stored { meta: meta(2), state: FileRecord::of(b"one"), version: "2".into(), blobs: None, comments: Some(FileRecord::of(&b)) });
+        stopped.pending = Some(Stored {
+            meta: meta(2),
+            state: FileRecord::of(b"one"),
+            version: "2".into(),
+            blobs: None,
+            comments: Some(FileRecord::of(&b)),
+            file: None,
+        });
         ok(write_manifest(&root, &dir, &stopped));
         ok(fs::write(dir.join(COMMENTS_FILE), &b));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));

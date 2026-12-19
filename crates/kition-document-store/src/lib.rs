@@ -8,7 +8,8 @@
 //!   index.lock               held while the index changes (`lock::FileLock`)
 //!   store.lock               the one writer of the host's parts (`lock::StoreLock`)
 //!   <fileId>/                one document (`:` written `%3A`)
-//!     meta.json              the manifest (format 3): the writer's meta, the state's hash and version
+//!     meta.json              the manifest (format 3): the writer's meta, the state's hash and version,
+//!                            the bound file's content hash and size (`recognize`)
 //!     state.bin              the KDM state's snapshot, opaque bytes
 //!     comments.json          the comments part (`kition-comments/1`), written with `state.bin`
 //!     blobs/<sha256>         the KDM state's blobs
@@ -21,7 +22,8 @@
 //! The formats are Kition Desktop's (its `.kition/docs/` store), so a Desktop store moves here by
 //! renaming the folder. A file's id is a random UUID the index gives it the first time a host
 //! needs one; it stays with the file when the file is renamed or moved (the host updates the
-//! index) and a copy gets its own.
+//! index, or, when the file moved outside Kition, the store recognises its content:
+//! [`DocumentStore::recognize`]) and a copy gets its own.
 //!
 //! Who writes what: the process holding `store.lock` writes `meta.json`, `state.bin`,
 //! `comments.json`, `blobs/`, `history.json` and `states/` ([`Access::Writer`]); any process may add
@@ -39,6 +41,7 @@ mod blobs;
 mod entry;
 mod history;
 pub mod lock;
+mod recognize;
 mod safety;
 
 use std::collections::{BTreeMap, HashMap};
@@ -57,6 +60,7 @@ pub use history::{
     MAX_LABELLED_CHECKPOINTS, Page,
 };
 pub use lock::{FileLock, STORE_BUSY, STORE_READ_ONLY, StoreLock};
+pub use recognize::BoundFile;
 pub use safety::normalize_relative;
 
 use safety::{assert_safe, invalid, join_relative, read_confined, remove_folder, write_atomically};
@@ -329,25 +333,56 @@ impl DocumentStore {
         Ok(self.read_index()?.entries.remove(&path))
     }
 
-    /// The id of the workspace file `path`, given now (a new UUID) when it has none.
+    /// The id of the workspace file `path`, given now when it has none: the id of the document
+    /// whose file went away with the same content ([`DocumentStore::recognize`]), else a new UUID.
     pub fn assign_file_id(&self, path: &str) -> io::Result<String> {
         let path = normalize_relative(path)?;
         if let Some(file_id) = self.read_index()?.entries.remove(&path) {
             return Ok(file_id);
         }
-        self.with_index(|index| {
-            let mut entries = match read_confined(&self.root, index)? {
-                None => BTreeMap::new(),
-                Some(bytes) => parse_index(&bytes)?,
-            };
-            if let Some(file_id) = entries.get(&path) {
-                return Ok(file_id.clone());
+        self.with_index(|index| self.bind(index, &path, true))?.ok_or_else(|| io::Error::other("no file id was given"))
+    }
+
+    /// The id of the workspace file `path`: the index's, or the id of the document whose file was
+    /// renamed, moved or restored outside Kition with the same content, now bound to `path` (its
+    /// old paths forgotten); `None` when it is a new document. Kition Desktop's store recognises
+    /// files the same way, from the same manifest field (document-data standard section 6).
+    pub fn recognize(&self, path: &str) -> io::Result<Option<String>> {
+        let path = normalize_relative(path)?;
+        if let Some(file_id) = self.read_index()?.entries.remove(&path) {
+            return Ok(Some(file_id));
+        }
+        if recognize::workspace_file(&self.root, &path).is_none() {
+            return Ok(None);
+        }
+        self.with_index(|index| self.bind(index, &path, false))
+    }
+
+    /// Under the index lock: the index's id for `path`, or the recognised one bound now, or (with
+    /// `mint`) a new UUID bound now.
+    fn bind(&self, index: &Path, path: &str, mint: bool) -> io::Result<Option<String>> {
+        let mut entries = match read_confined(&self.root, index)? {
+            None => BTreeMap::new(),
+            Some(bytes) => parse_index(&bytes)?,
+        };
+        if let Some(file_id) = entries.get(path) {
+            return Ok(Some(file_id.clone()));
+        }
+        let recognised = match recognize::workspace_file(&self.root, path) {
+            Some(absolute) => recognize::recognize(&self.root, &entries, &absolute, |file_id| self.entry_dir(file_id).ok())?,
+            None => None,
+        };
+        let file_id = match recognised {
+            Some(file_id) => {
+                entries.retain(|_, bound| *bound != file_id);
+                file_id
             }
-            let file_id = uuid::Uuid::new_v4().to_string();
-            entries.insert(path, file_id.clone());
-            write_atomically(index, &index_bytes(&entries)?)?;
-            Ok(file_id)
-        })
+            None if mint => uuid::Uuid::new_v4().to_string(),
+            None => return Ok(None),
+        };
+        entries.insert(path.to_owned(), file_id.clone());
+        write_atomically(index, &index_bytes(&entries)?)?;
+        Ok(Some(file_id))
     }
 
     /// Replaces the index when it is still at `expected_version` (`None`: no index yet) and
