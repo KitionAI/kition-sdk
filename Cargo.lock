@@ -1259,6 +1259,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-document-store"
+version = "0.2.8"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "kition-env"
 version = "0.2.8"
 dependencies = [

@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-16"
+updated: "2026-12-18"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -2424,6 +2424,16 @@ features:
       - sdk.host.kits-http/routes
       - regressions/issue-mcp-http-connections
     since: "2026-11-19"
+  - id: sdk.host.document-store
+    title: "The workspace's document data is one SDK crate (kition-document-store) every local host shares: .kition/data/ with the path-to-fileId index, each document's KDM state, blobs, checkpoints and agent drafts in its fileId's folder, one writer of the host's parts by store.lock, short locks that let an agent keep drafts beside Kition Desktop, crash-safe writes, and reads that fail as errors instead of an empty store"
+    dimension: [data-safety, platform]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-document-store/**
+    cases:
+      - sdk.host.document-store/store
+    since: "2026-12-18"
   - id: sdk.cli.gateway
     title: "kition gateway --workspace serves one workspace's kits on 127.0.0.1 as the one process that holds them: a JSON ready line on stdout without the token, a 0600 lockfile under KITION_HOME/run/ with the token, one gateway per canonical workspace (exit 3 for a second, a stale lockfile replaced), and a clean stop on SIGINT, SIGTERM, SIGHUP, stdin closing (--stdin-lifetime) or idleness (--idle-timeout); kition doctor names the running gateways"
     dimension: [platform, ai]

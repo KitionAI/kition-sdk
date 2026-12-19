@@ -1,0 +1,26 @@
+format: 1
+id: sdk.host.document-store/store
+feature: sdk.host.document-store
+intent: >-
+  The document store keeps what a document's file cannot hold under .kition/data/<fileId>/: a
+  file gets one random id however many processes ask at once; a KDM state write survives being
+  killed at any point and reads back as one written version; only the store lock's holder writes
+  the host's parts while any process keeps drafts under a short lock; checkpoints list, page,
+  rename, delete and read back their states; and a damaged manifest, state, blob, history or
+  index is an error that is never written over, a folder of another format is left in place, and
+  the stores it replaced (.kition/replicas, .kition/drafts) are removed.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-document-store/src
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-document-store }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-18"
+timeout_s: 60

@@ -1,0 +1,22 @@
+[package]
+name = "kition-document-store"
+description = "The workspace's document data (.kition/data/): the path-to-fileId index, each document's KDM state, blobs, checkpoints and agent drafts, with one writer per store."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+hex = "0.4"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
