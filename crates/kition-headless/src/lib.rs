@@ -43,11 +43,12 @@ use kition_kit::session::model::{self, Exchange, KdmStatePort, ModelError, Model
 use kition_kit::{KitCommand, KitDocument};
 use kition_kit_server::protocol::methods::{FilesResolve, FontsList, FontsMatch, FontsRead};
 use kition_kit_server::protocol::{
-    Empty, ErrorData, FILE_CHUNK, FileKind, FilesResolveParams, FontsMatchParams, FontsReadParams, HOST_SERVICE_FONTS, Origin, base64,
+    Empty, ErrorData, FILE_CHUNK, FileKind, FilesResolveParams, FontsMatchParams, FontsReadParams, HOST_SERVICE_FONTS, InstantiateFormatParams,
+    InstantiatedFormat, Origin, base64,
 };
 use kition_kit_server::{
     CommandSummary, Describe, DocumentInfo, ErrorReason, Executed, Host, KitBackend, LaunchConfig, OpenRequest, RpcError, Screenshot,
-    ScreenshotRequest, Written, serve,
+    ScreenshotRequest, TemplateFormat, Written, serve,
 };
 use serde_json::{Map, Value, json};
 
@@ -117,6 +118,13 @@ pub struct KitInfo {
     /// the agent's own name with its commands and `kit.initialize` says so. Opt-in, so a manifest
     /// that lists exactly what `kit.initialize` answers stays true.
     pub agent_label: bool,
+    /// The template formats (`KitTemplates 1.0` TF1, platform K27): each format `id` with
+    /// `instantiatesAs`, and the `id` it names.
+    pub instantiates: Vec<(String, String)>,
+    /// The manifest lists the feature `template.instantiate` (`headless.features`): the kit serves
+    /// it through [`KitDocument::instantiate_format`] (with [`Headless::with_file_identity`], since it
+    /// forks first). Opt-in, as `agent_label` is.
+    pub templates: bool,
 }
 
 impl KitInfo {
@@ -182,6 +190,18 @@ impl KitInfo {
             agent_label: manifest["headless"]["features"]
                 .as_array()
                 .is_some_and(|features| features.iter().any(|feature| feature == kition_kit_server::protocol::AGENT_LABEL_FEATURE)),
+            instantiates: manifest["formats"]
+                .as_array()
+                .map(|formats| {
+                    formats
+                        .iter()
+                        .filter_map(|format| Some((format["id"].as_str()?.to_owned(), format["instantiatesAs"].as_str()?.to_owned())))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            templates: manifest["headless"]["features"]
+                .as_array()
+                .is_some_and(|features| features.iter().any(|feature| feature == kition_kit_server::protocol::TEMPLATE_FEATURE)),
             opened: manifest["agent"]["editorOnly"]
                 .as_object()
                 .map(|commands| commands.iter().filter(|(_, instead)| **instead == Value::Bool(false)).map(|(id, _)| id.clone()).collect())
@@ -1432,6 +1452,24 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         self.file_identity.clone()
     }
 
+    fn template_formats(&self) -> Option<Vec<TemplateFormat>> {
+        self.kit.templates.then(|| {
+            self.kit
+                .formats
+                .iter()
+                .map(|(id, extensions)| TemplateFormat {
+                    id: id.clone(),
+                    extensions: extensions.clone(),
+                    instantiates_as: self.kit.instantiates.iter().find(|(template, _)| template == id).map(|(_, document)| document.clone()),
+                })
+                .collect()
+        })
+    }
+
+    fn instantiate_format(&mut self, bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, RpcError> {
+        D::instantiate_format(bytes, format, params).map_err(|error| RpcError::kit_detail(ErrorReason::TemplateInvalid, error))
+    }
+
     fn capabilities(&self) -> Value {
         let formats: Vec<&str> = self.kit.formats.iter().map(|(id, _)| id.as_str()).collect();
         let mut features = vec!["view.describe", "file.check"];
@@ -2175,3 +2213,5 @@ mod font_tests;
 mod gate_tests;
 #[cfg(test)]
 mod hosting_tests;
+#[cfg(test)]
+mod template_tests;

@@ -1,0 +1,18 @@
+[package]
+name = "kition-package"
+description = "The Kition package (kition-package/1 and /2): a document with the attachments it refers to, read and written for templates and copies that leave their storage."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kition-kdm = { path = "../kition-kdm" }
+serde_json = { workspace = true }
+# The same version and features as kition-container's.
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

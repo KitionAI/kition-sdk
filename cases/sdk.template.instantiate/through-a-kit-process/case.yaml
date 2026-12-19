@@ -1,0 +1,26 @@
+format: 1
+id: sdk.template.instantiate/through-a-kit-process
+feature: sdk.template.instantiate
+intent: >-
+  A host calls template.instantiate on a real kit process through kition-kit-host's
+  HeadlessKit::instantiate (the mock kit's own implementation, a second kit side): the feature is
+  listed only when served; a template holding a KDM state gives documents whose file.identity
+  differ from each other and from the template's; a .mocktpl is written as the kit's text format
+  with macros_dropped in lossy; attachments from the template's package and from an assets package,
+  and a kept home comments part, come back as a package the host reads with kition_package::unpack;
+  a file of no format of the kit is -32050 template_unsupported and another kit's package -32051
+  template_invalid, and a failed call writes nothing and never replaces a file. Its shapes match
+  schemas/kit-process-protocol.schema.json both ways, a bare result carrying no id (TP3), and the
+  two error reasons round-trip with their codes.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B3), license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-kit-host, test: template_instantiate }
+  - cargo-test: { package: kition-kit-process-protocol, test: schema }
+  - cargo-test: { package: kition-kit-process-protocol, filter: codes_round_trip }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

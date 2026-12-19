@@ -1,0 +1,19 @@
+format: 1
+id: sdk.template.manifest/instantiates-as
+feature: sdk.template.manifest
+intent: >-
+  tools/check-manifest.mjs checks the template side of a manifest (KitTemplates 1.0): instantiatesAs
+  names another format of the same manifest, never the format itself, and that format has none
+  (K27); template.instantiate is listed in headless.features only beside file.identity (TI1, K9);
+  with --module, a kit with a template format or the feature fails without the engine's static
+  instantiateFormat, and any other kit is warned (K3b, E23).
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B2), license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs, -t, template formats]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

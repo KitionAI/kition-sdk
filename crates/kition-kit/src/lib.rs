@@ -29,6 +29,10 @@
 //!     A command that names what it acts on by a place (a track, a time) declares
 //!     [`KitCommand::places`] and the kit answers [`KitDocument::under`]; one whose effect does
 //!     not depend on where its target is says [`KitCommand::position_independent`].
+//! 12. If the kit has template formats (manifest formats with `instantiatesAs`), or its files keep
+//!     created and modified times, a revision, comments or document properties, answer
+//!     [`KitDocument::instantiate_format`] ([`template`], `KitTemplates 1.0`); every other kit
+//!     makes documents from templates with the default.
 //!
 //! ```ignore
 //! struct SketchDocument { /* the engine's session */ }
@@ -58,6 +62,7 @@ pub mod raster;
 pub mod schema;
 #[cfg(feature = "session")]
 pub mod session;
+pub mod template;
 pub mod testing;
 pub mod text;
 pub mod tools;
@@ -763,6 +768,24 @@ pub trait KitDocument: Sized {
     fn exports() -> Vec<&'static str> {
         Vec::new()
     }
+    /// The template `bytes`, in the manifest format `format`, written as a new document (engine
+    /// rule E23, `KitTemplates 1.0` TF2): in the document format `params.instantiates_as` names
+    /// when `format` is a template format (the content type and whatever else in the file marks
+    /// it as a template), else in `format`. It also applies what only the format's code can (TI4,
+    /// TI5): the comments the file holds kept or dropped (`params.comments`), `params.properties`
+    /// where the format holds them (answering those written), and `params.now` as the created and
+    /// modified time with the revision started again where the format has them. Whatever the
+    /// document format cannot hold is one entry of `lossy` (TF3), never left out silently.
+    ///
+    /// A pure function (TF4): no IO, no host call, no clock, no open document; the same arguments
+    /// give the same bytes in the WebAssembly engine and the native one. It changes no KDM internal
+    /// id and copies no attachment: the SDK forks before it (TI1) and carries the attachments after
+    /// it (TI3). Bytes it cannot read are an error. By default the bytes as they are, in their own
+    /// format ([`template::InstantiatedFormat::unchanged`]): right for a kit with no template
+    /// format whose files keep no times, revision, comments or properties.
+    fn instantiate_format(bytes: &[u8], format: &str, _params: &template::InstantiateFormatParams) -> Result<template::InstantiatedFormat, String> {
+        Ok(template::InstantiatedFormat::unchanged(bytes, format))
+    }
     /// What is wrong with the document (standard 2.0 A21): broken references, overflowing text,
     /// formula errors. It must not change the document (neither revision nor dirty state) and
     /// should be quick enough to run after every agent step. None by default.
@@ -1142,8 +1165,9 @@ macro_rules! __export_live_kdm_state {
 
 /// Exports a [`KitDocument`] to JavaScript as the class Kition loads, with exactly the members of
 /// the kit engine contract: `open`, `create`, `width`, `height`, `revision`, `dirty`, `render`,
-/// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `check`, `takeOutput`, and
-/// `contractVersion`.
+/// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `check`, `takeOutput`,
+/// `contractVersion`, and the static `instantiateFormat` (engine rule E23, manifest rule K3b),
+/// which answers an `InstantiatedFormat` (`bytes`, `report`).
 ///
 /// `export_kit_document!(PhotoDocument as "PhotoDocument")` defines
 /// `__kition_kit_export::WebDocument`, a wrapper with the document in `.0`; add the kit's own
@@ -1183,6 +1207,27 @@ macro_rules! __export_kit_document_paste {
 
             #[wasm_bindgen(js_name = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             pub struct WebDocument(pub(crate) $document);
+
+            /// What `instantiateFormat` answers (engine rule E23): the new document's bytes and the
+            /// report `{format, lossy, properties?}` as JSON.
+            #[wasm_bindgen(wasm_bindgen = $crate::__wasm_bindgen)]
+            pub struct InstantiatedFormat {
+                bytes: Vec<u8>,
+                report: String,
+            }
+
+            #[wasm_bindgen(wasm_bindgen = $crate::__wasm_bindgen)]
+            impl InstantiatedFormat {
+                #[wasm_bindgen(getter)]
+                pub fn bytes(&self) -> Vec<u8> {
+                    self.bytes.clone()
+                }
+
+                #[wasm_bindgen(getter)]
+                pub fn report(&self) -> String {
+                    self.report.clone()
+                }
+            }
 
             $crate::__export_live_kdm_state!($document, $js_name);
 
@@ -1337,6 +1382,17 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = setFontFamilies)]
                 pub fn set_font_families(families: &str) -> Result<(), JsError> {
                     $crate::__set_font_families::<$document>(families).map_err(error)
+                }
+
+                /// The template `bytes` (manifest format `format`) as a new document
+                /// (`KitDocument::instantiate_format`, engine rule E23): `params` is
+                /// `{instantiatesAs?, now, properties?, comments?}` as JSON; the answer holds the
+                /// bytes and the report `{format, lossy, properties?}` as JSON.
+                #[wasm_bindgen(js_name = instantiateFormat)]
+                pub fn instantiate_format(bytes: &[u8], format: &str, params: &str) -> Result<InstantiatedFormat, JsError> {
+                    $crate::template::instantiate_json::<$document>(bytes, format, params)
+                        .map(|(bytes, report)| InstantiatedFormat { bytes, report })
+                        .map_err(error)
                 }
 
                 #[wasm_bindgen(js_name = premiseRead)]

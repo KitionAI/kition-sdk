@@ -567,3 +567,53 @@ describe('check-manifest common (platform K26)', () => {
     expect(checkManifest({ ...example, common: '1.0', commonExempt: [{ rule: 'CM-F', reason: 'No export' }, { rule: 'CM-F7', reason: 'No dialog' }] }).out).toContain('"CM-F7" is inside the group CM-F, which is exempt already')
   })
 })
+
+describe('check-manifest template formats (KitTemplates 1.0: platform K27, K3b, K9)', () => {
+  const template = (format) => ({ ...example, formats: [...example.formats, { id: 'gridtpl', extensions: ['gridtpl'], role: 'edit', ...format }] })
+
+  it('accepts a template format that names another format of the manifest', () => {
+    const result = checkManifest(template({ instantiatesAs: 'grid' }))
+    expect(result.out).not.toContain('instantiatesAs')
+    expect(result.code).toBe(0)
+  })
+
+  it('refuses instantiatesAs naming no format, the format itself, or another template format', () => {
+    const unknown = checkManifest(template({ instantiatesAs: 'sheet' }))
+    expect(unknown.code).toBe(1)
+    expect(unknown.out).toContain('formats.gridtpl.instantiatesAs: "sheet" is no format of this manifest (platform K27)')
+    const itself = checkManifest(template({ instantiatesAs: 'gridtpl' }))
+    expect(itself.out).toContain('names the format itself')
+    const chain = checkManifest({
+      ...example,
+      formats: [...example.formats, { id: 'a', extensions: ['a'], role: 'view', instantiatesAs: 'b' }, { id: 'b', extensions: ['b'], role: 'view', instantiatesAs: 'grid' }],
+    })
+    expect(chain.code).toBe(1)
+    expect(chain.out).toContain('"b" is a template format itself')
+    const malformed = checkManifest(template({ instantiatesAs: 'Grid Doc' }))
+    expect(malformed.code).toBe(1)
+  })
+
+  it('takes template.instantiate in headless.features only beside file.identity (TI1)', () => {
+    const headless = (features) => checkManifest({ ...example, headless: { executable: 'kit-grid', protocol: 'kition-kit/1', features } })
+    expect(headless(['file.identity', 'template.instantiate']).code).toBe(0)
+    const alone = headless(['template.instantiate'])
+    expect(alone.code).toBe(1)
+    expect(alone.out).toContain('lists template.instantiate without file.identity')
+  })
+
+  it('needs instantiateFormat on the built module of a kit with a template format, and warns for the others (K3b)', () => {
+    // The grid's engine tools are not this test's: the module has none, so the manifest claims none.
+    const tsWorker = (manifest) => ({ ...manifest, capabilities: [], engine: { ...manifest.engine, runtime: 'ts-worker' } })
+    const engine = (statics) => `export class ${example.engine.class} { static contractVersion() { return 1 } ${statics} }`
+    const extras = Object.keys(example.extras ?? {}).map((name) => `${name}() {}`).join(' ')
+    const module = (statics) => ({ [`engine/${example.engine.module}.js`]: engine(`${statics} ${extras}`) })
+    const missing = checkFolder(tsWorker(template({ instantiatesAs: 'grid' })), module(''), ['--module', '$DIR/engine'])
+    expect(missing.code).toBe(1)
+    expect(missing.out).toContain('FAIL engine.class: the module has no static instantiateFormat')
+    const present = checkFolder(tsWorker(template({ instantiatesAs: 'grid' })), module('static instantiateFormat() {}'), ['--module', '$DIR/engine'])
+    expect(present.code).toBe(0)
+    const plain = checkFolder(tsWorker(example), module(''), ['--module', '$DIR/engine'])
+    expect(plain.code).toBe(0)
+    expect(plain.out).toContain('WARN engine.class: the module has no static instantiateFormat')
+  })
+})

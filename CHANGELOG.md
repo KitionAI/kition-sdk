@@ -5,6 +5,30 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `KitTemplates 1.0`, kit and headless side: a new document from a template.
+  - The engine contract member `instantiate_format(bytes, format, params)` (engine rule E23):
+    `KitDocument::instantiate_format`, exported by `export_kit_document!` as the static
+    `instantiateFormat(bytes, format, params)` (JSON params `{instantiatesAs?, now, properties?,
+    comments?}`; answers an `InstantiatedFormat` with `bytes` and the JSON `report` `{format,
+    lossy, properties?}`). The default answers the bytes it was given, so a kit without template
+    formats needs nothing. Types in `kition_kit::template`.
+  - The manifest's format member `instantiatesAs` (K27) in `schemas/kit.schema.json`;
+    `tools/check-manifest.mjs` checks that it names another format of the manifest that has none
+    itself, that `template.instantiate` is listed only beside `file.identity`, and, with
+    `--module`, that the module has `instantiateFormat` (K3b: a failure for a kit with a template
+    format or the feature, a warning for the others).
+  - The Kit Process Protocol request `template.instantiate` (feature `template.instantiate`;
+    errors `-32050 template_unsupported`, `-32051 template_invalid`), answered by
+    `kition-kit-server` for every kit that gives `KitBackend::template_formats` and its file
+    identity: fork, the kit's format function, attachments, one commit to a `create` handle. A
+    new document that carries attachments or a kept comments part is written as a
+    `kition-package/2`. `kition-headless` serves it when the manifest lists the feature;
+    `kition-kit-host` calls it with `HeadlessKit::instantiate`; the mock kit answers it with
+    `KITION_KIT_MOCK_TEMPLATES=1`.
+  - The new crate `kition-package` reads and writes `kition-package/1` and `/2` (a document with
+    the attachments it refers to) and composes what an instantiation writes.
+  - `kition-kit-process-protocol` now depends on `kition-kdm` always (the result lists
+    `kdm.AssetRef`s); its `seconds` feature no longer adds it.
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

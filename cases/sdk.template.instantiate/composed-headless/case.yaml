@@ -1,0 +1,26 @@
+format: 1
+id: sdk.template.instantiate/composed-headless
+feature: sdk.template.instantiate
+intent: >-
+  kition-kit-server composes template.instantiate for a kition-headless backend over a folder host
+  (KitTemplates 1.0 TI1 to TI6): a template that holds a KDM state gives new documents whose
+  internal ids differ from each other and from the template's, and no id is reported; a template
+  format is written as the format its instantiatesAs names, with its losses in lossy, the time of
+  instantiation, only the properties the format holds, and its comments dropped unless kept;
+  attachments from the template's package and from assets are written as a package with the new
+  document, a missing one reported and never fatal; a home comments part goes along only with
+  keep, bound to the new bytes; a file of no format of the kit is template_unsupported, a damaged
+  file or KDM state and another kit's package template_invalid, an engine that does not convert
+  template_unsupported, and none of these, nor a target that exists, writes anything; a kit
+  without the feature or without its file identity answers method not found, and kit.initialize
+  lists template.instantiate only beside file.identity.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B3), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: template_tests }
+  - cargo-test: { package: kition-kit-server, filter: template }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

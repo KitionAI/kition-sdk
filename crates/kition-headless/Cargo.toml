@@ -22,3 +22,4 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 grid-kit = { path = "../../examples/grid-kit" }
+kition-package = { path = "../kition-package" }

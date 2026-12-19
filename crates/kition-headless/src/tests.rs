@@ -702,6 +702,8 @@ fn notes_kit() -> KitInfo {
         editor_only: Vec::new(),
         opened: Vec::new(),
         agent_label: false,
+        instantiates: Vec::new(),
+        templates: false,
     }
 }
 

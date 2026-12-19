@@ -10,7 +10,11 @@ use serde_json::{Map, Value};
 
 use crate::identity::FileIdentity;
 use crate::protocol::methods::{self, HostServiceMethod};
-use crate::protocol::{Appearance, ErrorReason, FILE_CHUNK, FileStat, FilesReadParams, FilesWriteParams, Origin, RpcError, ScreenshotScope, base64};
+use crate::protocol::{
+    Appearance, ErrorReason, FILE_CHUNK, FileStat, FilesReadParams, FilesWriteParams, InstantiateFormatParams, InstantiatedFormat, Origin, RpcError,
+    ScreenshotScope, base64,
+};
+use crate::template::TemplateFormat;
 
 /// Sends one request to the host and waits for its answer, from a backend's worker thread.
 pub trait HostCall: Send + Sync {
@@ -375,6 +379,24 @@ pub trait KitBackend: Send + 'static {
     /// claim they carry no identity.
     fn file_identity(&self) -> Option<FileIdentity> {
         None
+    }
+
+    /// The kit's formats for `template.instantiate` (`KitTemplates 1.0`): each manifest format with
+    /// its extensions and, for a template format, the format it instantiates as (`instantiatesAs`,
+    /// TF1). `None`, the default: the kit serves no `template.instantiate`. With a list, and with
+    /// [`KitBackend::file_identity`] (the first step is the fork, TI1), `kit.initialize` lists the
+    /// feature `template.instantiate` and the server answers it ([`crate::template`]).
+    fn template_formats(&self) -> Option<Vec<TemplateFormat>> {
+        None
+    }
+
+    /// The engine contract member `instantiate_format` (engine rule E23, TF2) of the kit's native
+    /// engine: the template `bytes` in the manifest format `format` written as a new document, in
+    /// `params.instantiates_as` when given, with what only the format's code applies (TI4, TI5).
+    /// A pure function of its arguments; bytes it cannot read are `template_invalid`. By default
+    /// the bytes as they are, in their own format.
+    fn instantiate_format(&mut self, bytes: &[u8], format: &str, _params: &InstantiateFormatParams) -> Result<InstantiatedFormat, RpcError> {
+        Ok(InstantiatedFormat::unchanged(bytes, format))
     }
 
     /// The host saw the file change on disk. Returns the new state when it changed: reloaded when

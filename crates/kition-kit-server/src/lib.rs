@@ -21,6 +21,7 @@ pub mod identity;
 mod reply;
 mod seconds;
 mod server;
+pub mod template;
 
 pub use backend::{
     CommandSummary, Describe, DocumentInfo, Executed, FileBytes, Host, HostCall, KitBackend, MODEL_FEATURES, Notifier, OpenRequest, Screenshot,
@@ -31,3 +32,4 @@ pub use kition_kit_process_protocol as protocol;
 pub use protocol::launch::LAUNCH_ARG;
 pub use protocol::{ErrorReason, PROTOCOL_VERSION, RpcError};
 pub use server::{LaunchConfig, LaunchError, serve};
+pub use template::TemplateFormat;

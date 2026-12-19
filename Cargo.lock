@@ -1294,6 +1294,7 @@ dependencies = [
  "kition-kit",
  "kition-kit-host",
  "kition-kit-server",
+ "kition-package",
  "png 0.17.16",
  "serde_json",
  "tokio",
@@ -1350,7 +1351,9 @@ version = "0.2.8"
 dependencies = [
  "fontdb",
  "hex",
+ "kition-kdm",
  "kition-kit-process-protocol",
+ "kition-package",
  "landlock",
  "rand 0.9.5",
  "seccompiler",
@@ -1370,6 +1373,7 @@ dependencies = [
  "kition-kit",
  "kition-kit-host",
  "kition-kit-process-protocol",
+ "kition-package",
  "serde",
  "serde_json",
  "tempfile",
@@ -1396,6 +1400,7 @@ version = "0.2.8"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
+ "kition-package",
  "serde",
  "serde_json",
  "thiserror",
@@ -1810,6 +1815,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "kition-package"
+version = "0.2.8"
+dependencies = [
+ "kition-kdm",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]

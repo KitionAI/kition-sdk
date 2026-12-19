@@ -1,0 +1,21 @@
+format: 1
+id: sdk.template.instantiate/package-format
+feature: sdk.template.instantiate
+intent: >-
+  kition-package reads and writes the package a template travels in (KitTemplates 1.0 TA6, TA7):
+  kition-package/1 and /2 are packages and any other ZIP is not; an unknown package format, a
+  manifest that does not read, a missing or climbing document and a comments part that does not
+  read are refused; an object whose bytes do not hash to its name is left out; a text package's
+  links come back as kition-asset references; references are found in bytes and in deflated
+  entries; an instance with attachments or a kept home comments part (rebound to the new bytes)
+  is written as a package of only the objects it uses, missing ones reported, and any other as
+  its plain file.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B3), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-package }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

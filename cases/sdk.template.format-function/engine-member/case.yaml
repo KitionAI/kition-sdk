@@ -1,0 +1,18 @@
+format: 1
+id: sdk.template.format-function/engine-member
+feature: sdk.template.format-function
+intent: >-
+  The engine contract member instantiate_format (engine rule E23, KitTemplates 1.0 TF2), as the
+  page's static instantiateFormat runs it: a kit without template formats answers the bytes it was
+  given in their own format with an empty lossy; a kit with one writes the document format, reports
+  what it could not keep, applies the time, the properties and the comments choice it is given; an
+  answer in another format than the one asked for, and params that do not read, are refused.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B2), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: template }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

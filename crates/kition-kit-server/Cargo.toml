@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 kition-kdm = { path = "../kition-kdm" }
+kition-package = { path = "../kition-package" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio", "seconds"] }
 
 serde = { workspace = true }

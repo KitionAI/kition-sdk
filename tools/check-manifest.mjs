@@ -18,8 +18,8 @@
 // With --module (a wasm-pack output folder, or a ts-worker engine's folder), it also loads the
 // built engine and checks that the manifest matches it: the class exists, contractVersion()
 // matches engine.contract, a contract 2 engine has the session members (the change exchange, and
-// the drafts, restore, receipt and object-model members export_kit_session! writes: K3a), and
-// every declared extra exists. A kit runs it on its built engine from web/package.json, as a test
+// the drafts, restore, receipt and object-model members export_kit_session! writes: K3a), it has
+// the instantiation member instantiateFormat (K3b), and every declared extra exists. A kit runs it on its built engine from web/package.json, as a test
 // script CI runs after the engine build:
 //
 //   "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
@@ -106,6 +106,19 @@ for (const created of manifest.creates ?? []) {
 // An edit format may also be in `exports` (K5): its export writes a new file that is not the open
 // document; Save and Save As write the document.
 
+// Template formats (platform K27, KitTemplates 1.0 TF1): instantiatesAs names another format of the
+// same manifest, which itself has none (no chains).
+const formatList = Array.isArray(manifest.formats) ? manifest.formats : []
+const formatIds = new Map(formatList.map((format) => [format?.id, format]))
+const templateFormats = formatList.filter((format) => typeof format?.instantiatesAs === 'string')
+for (const format of templateFormats) {
+  const target = formatIds.get(format.instantiatesAs)
+  const where = `formats.${format.id}.instantiatesAs`
+  if (format.instantiatesAs === format.id) fail(where, `names the format itself; it names the document format a template is written in ${PLATFORM('K27')}`)
+  else if (!target) fail(where, `"${format.instantiatesAs}" is no format of this manifest ${PLATFORM('K27')}`)
+  else if (typeof target.instantiatesAs === 'string') fail(where, `"${format.instantiatesAs}" is a template format itself; a document format has no instantiatesAs ${PLATFORM('K27')}`)
+}
+
 // The tier the kit claims (K19) and what it asks of the manifest (K16) and the package (K17).
 const level = manifest.level ?? 'basic'
 const agentReady = level === 'agent-ready' || level === 'agent-ready-complete'
@@ -123,6 +136,11 @@ if (agentReady) {
   if (level === 'agent-ready-complete' && !beside('agent/guide.md')) {
     warn('agent/guide.md', `not beside kit.json; the package of an agent-ready-complete kit must contain its guide ${KHP('K17')}`)
   }
+}
+// template.instantiate forks first (KitTemplates 1.0 TI1): the executable that serves it serves
+// file.identity, and kition-kit-server lists the one only beside the other (platform K9).
+if (serves('template.instantiate') && !serves('file.identity')) {
+  fail('headless.features', `lists template.instantiate without file.identity; an instance is forked first (KitTemplates TI1) ${PLATFORM('K9')}`)
 }
 // agent.editorOnly (platform K21): what an agent uses instead of each command, or `false` for a
 // command or parameter Kition closes to agents in every kit, which opens it for the kit's agents.
@@ -395,6 +413,14 @@ if (moduleDir && manifest.engine) {
       for (const member of CONTRACT_2_SESSION) {
         if (typeof Document.prototype[member] !== 'function') fail('engine.contract', `a contract 2 module has ${member}, as export_kit_session! writes it ${PLATFORM('K3a')}`)
       }
+    }
+    // The instantiation member (engine rule E23, K3b), which export_kit_document! writes. A kit with a
+    // template format, or one whose executable serves template.instantiate, fails without it; for
+    // the others a missing member is a warning until every kit is built on an SDK that writes it.
+    if (typeof Document.instantiateFormat !== 'function') {
+      const message = `the module has no static instantiateFormat, as export_kit_document! writes it ${PLATFORM('K3b, E23')}`
+      if (templateFormats.length || serves('template.instantiate')) fail('engine.class', message)
+      else warn('engine.class', message)
     }
     // The engine-tools capability is a fixed set of members (docs/platform/kits/ui.md, U8a).
     if ((manifest.capabilities ?? []).includes('engine-tools')) {

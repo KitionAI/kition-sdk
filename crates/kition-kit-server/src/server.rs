@@ -643,6 +643,15 @@ async fn request<B: KitBackend>(
             })
             .await
         }
+        "template.instantiate" => {
+            let request: p::TemplateInstantiateParams = reply::params(params)?;
+            let host = host_of(shared);
+            with_backend(shared, move |b| {
+                let kit = b.kit_id().to_owned();
+                crate::template::instantiate(&host, b, &kit, request).map(|result| json!(result))
+            })
+            .await
+        }
         "file.text" => {
             let request: p::DocumentTextParams = reply::params(params)?;
             let limit = request.limit.unwrap_or(p::DOCUMENT_TEXT_LIMIT);
@@ -920,7 +929,8 @@ fn context_params(params: Value, members: &[&str]) -> Result<(String, serde_json
 }
 
 /// `kit.initialize`'s `capabilities`: the backend's, with the object model's features when it
-/// serves one and `file.identity` when it says how its files carry their identity.
+/// serves one, `file.identity` when it says how its files carry their identity, and
+/// `template.instantiate` when it also gives its template formats.
 fn capabilities_of<B: KitBackend>(backend: &mut B) -> Value {
     let serves = backend.serves_model();
     let mut capabilities = with_model_features(backend.capabilities(), serves);
@@ -930,6 +940,15 @@ fn capabilities_of<B: KitBackend>(backend: &mut B) -> Value {
         && !features.iter().any(|known| known == p::DOCUMENT_IDENTITY_FEATURE)
     {
         features.push(Value::String(p::DOCUMENT_IDENTITY_FEATURE.to_owned()));
+    }
+    // `template.instantiate` forks first (TI1): it needs the kit's file identity.
+    if backend.template_formats().is_some()
+        && backend.file_identity().is_some()
+        && let Some(object) = capabilities.as_object_mut()
+        && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
+        && !features.iter().any(|known| known == p::TEMPLATE_FEATURE)
+    {
+        features.push(Value::String(p::TEMPLATE_FEATURE.to_owned()));
     }
     if backend.takes_agent_label()
         && let Some(object) = capabilities.as_object_mut()
@@ -984,6 +1003,74 @@ mod tests {
         assert_eq!(with_model_features(capabilities.clone(), false), capabilities);
         assert_eq!(with_model_features(capabilities, true)["features"], json!(["view.describe", "model.batch", "model.describe"]));
         assert_eq!(with_model_features(json!({ "surfaces": [] }), true)["features"], json!(["model.describe", "model.batch"]));
+    }
+
+    /// A backend that only says what it serves.
+    struct Serving {
+        identity: bool,
+        templates: bool,
+    }
+
+    impl KitBackend for Serving {
+        fn kit_id(&self) -> &str {
+            "kit.test"
+        }
+        fn kit_version(&self) -> &str {
+            "0.0.0"
+        }
+        fn capabilities(&self) -> Value {
+            json!({ "surfaces": ["headless"], "features": ["view.describe"] })
+        }
+        fn set_host(&mut self, _: Host) {}
+        fn open(&mut self, _: OpenRequest<'_>) -> Result<DocumentInfo, RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn document(&mut self, _: &str) -> Result<DocumentInfo, RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn documents(&mut self) -> Vec<DocumentInfo> {
+            Vec::new()
+        }
+        fn activate(&mut self, _: &str) -> Result<(), RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn save(&mut self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<(DocumentInfo, Written), RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn export(&mut self, _: &str, _: &str, _: &str, _: Option<&serde_json::Map<String, Value>>) -> Result<Written, RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn close(&mut self, _: &str, _: bool) -> Result<(), RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn commands(&mut self, _: Option<&str>) -> Result<Vec<crate::backend::CommandSummary>, RpcError> {
+            Ok(Vec::new())
+        }
+        fn execute(&mut self, _: &str, _: &str, _: serde_json::Map<String, Value>, _: Origin) -> Result<crate::backend::Executed, RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn screenshot(&mut self, _: &str, _: &ScreenshotRequest) -> Result<crate::backend::Screenshot, RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn describe(&mut self, _: &str) -> Result<crate::backend::Describe, RpcError> {
+            Err(RpcError::kit(ErrorReason::DocumentNotFound))
+        }
+        fn file_identity(&self) -> Option<crate::FileIdentity> {
+            self.identity.then_some(crate::FileIdentity::NotEmbedded)
+        }
+        fn template_formats(&self) -> Option<Vec<crate::TemplateFormat>> {
+            self.templates.then(Vec::new)
+        }
+    }
+
+    /// `template.instantiate` is listed by a kit that gives its template formats and its file
+    /// identity (the first step is the fork, TI1), and by no other.
+    #[test]
+    fn the_template_feature_needs_the_formats_and_the_file_identity() {
+        let features = |identity: bool, templates: bool| capabilities_of(&mut Serving { identity, templates })["features"].clone();
+        assert_eq!(features(true, true), json!(["view.describe", "file.identity", "template.instantiate"]));
+        assert_eq!(features(false, true), json!(["view.describe"]));
+        assert_eq!(features(true, false), json!(["view.describe", "file.identity"]));
     }
 
     #[test]
