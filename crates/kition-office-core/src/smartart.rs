@@ -290,17 +290,28 @@ fn shape<E: Xml>(
         let fill = fill_of(sp, sppr, theme);
         let (stroke, stroke_width) = line_of(sp, sppr, theme);
         let geom = sppr.and_then(|p| p.qchild("a:prstGeom"));
+        // A shape of its own outline (the elbow lines joining an organisation chart's boxes).
+        let custom = sppr.and_then(|p| p.qchild("a:custGeom"));
         let prst = geom.and_then(|g| g.qattr("prst")).unwrap_or("rect");
         let adjusted = geom.and_then(|g| g.qchild("a:avLst")).is_some_and(|l| l.qchildren("a:gd").next().is_some());
-        match SIMPLE_PRESETS.contains(&prst).then_some(prst).filter(|_| !adjusted && (!turned || prst == "ellipse")) {
+        match SIMPLE_PRESETS.contains(&prst).then_some(prst).filter(|_| custom.is_none() && !adjusted && (!turned || prst == "ellipse")) {
             Some(prst) => out.push(Item::Preset { rect, prst: prst.to_string(), fill, stroke, stroke_width }),
             None => {
                 // Flip in the box, then turn about its centre (clockwise, y down).
                 let centre = Vec2::new(x0 + w / 2.0, y0 + h / 2.0);
                 let flip = Affine::new([if flip_h { -1.0 } else { 1.0 }, 0.0, 0.0, if flip_v { -1.0 } else { 1.0 }, 0.0, 0.0]);
                 let place = Affine::translate(centre) * Affine::rotate(rot.to_radians()) * flip * Affine::translate(Vec2::new(-w / 2.0, -h / 2.0));
-                let adj: Vec<f64> = adjust_values(geom);
-                for sub in preset_geometry(prst, &adj, w, h).map(|g| g.paths).unwrap_or_default() {
+                let geometry = match custom {
+                    Some(cg) => {
+                        let paths: Vec<crate::model::CustomPath> = crate::custgeom::read_cust_geom(cg, b[2], b[3])
+                            .into_iter()
+                            .map(|p| crate::model::CustomPath { width: p.width, height: p.height, d: p.d, filled: p.filled, stroked: p.stroked })
+                            .collect();
+                        crate::display::custom_geometry(&paths, w, h)
+                    }
+                    None => preset_geometry(prst, &adjust_values(geom), w, h),
+                };
+                for sub in geometry.map(|g| g.paths).unwrap_or_default() {
                     let segs = segments(&(place * sub.path));
                     if segs.is_empty() {
                         continue;
@@ -733,6 +744,23 @@ mod tests {
         let Item::Path { segs, .. } = &out[0] else { panic!("path: {out:?}") };
         let b = bounds(segs);
         assert!((b[2] - b[0] - 200.0).abs() < 0.1 && (b[3] - 125.0).abs() < 0.1, "{b:?}");
+    }
+
+    #[test]
+    fn custom_outlines_are_drawn_as_their_own_paths() {
+        // An elbow line 200 x 100 pt: down the right side, across, then down at the left; no fill
+        // and no box around it.
+        let body = r#"<dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:pathLst><a:path w="200" h="100"><a:moveTo><a:pt x="200" y="0"/></a:moveTo><a:lnTo><a:pt x="200" y="80"/></a:lnTo><a:lnTo><a:pt x="0" y="80"/></a:lnTo><a:lnTo><a:pt x="0" y="100"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:ln w="12700"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln></dsp:spPr></dsp:sp>"#;
+        let out = items(body, 400.0, 400.0);
+        assert_eq!(out.len(), 1, "{out:?}");
+        let Item::Path { segs, fill, stroke, .. } = &out[0] else { panic!("path: {out:?}") };
+        assert_eq!((*fill, *stroke), (None, Some(Rgb(0, 0, 255))));
+        assert!(!segs.contains(&Seg::Close), "an open line: {segs:?}");
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let points: Vec<(f32, f32)> =
+            segs.iter().filter_map(|s| if let Seg::Move(x, y) | Seg::Line(x, y) = *s { Some((x, y)) } else { None }).collect();
+        let expected = [(200.0, 0.0), (200.0, 80.0), (0.0, 80.0), (0.0, 100.0)];
+        assert!(points.len() == 4 && points.iter().zip(expected).all(|(p, e)| near(p.0, e.0) && near(p.1, e.1)), "{points:?}");
     }
 
     #[test]
