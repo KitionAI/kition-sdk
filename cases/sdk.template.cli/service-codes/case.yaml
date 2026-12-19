@@ -1,0 +1,21 @@
+format: 1
+id: sdk.template.cli/service-codes
+feature: sdk.template.cli
+intent: >-
+  The Kits Service answers template.new's refusals under codes of its own, -32053
+  template_unsupported and -32054 template_invalid, apart from the codes it gives kit_unavailable
+  (-32050), call_timeout (-32051) and memory_limit (-32052), so a client tells them apart by code
+  too (KITS_SERVICE_TEMPLATE_CODES in the Node client); and it sends template.instantiate only to a
+  kit that lists the feature template.instantiate (H19), answering template_unsupported otherwise,
+  with nothing written.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B6-fix), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: template_refusals_have_codes_of_their_own }
+  - cargo-test: { package: kition-kits, test: serve, filter: template }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/headless.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 180
+since: "2026-12-19"

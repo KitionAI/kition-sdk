@@ -246,6 +246,9 @@ pub(crate) struct RunningKit {
     saves: tokio::sync::broadcast::Sender<SavedFile>,
     /// The kit takes the agent's own name with its commands (`command.agentLabel`).
     agent_labels: bool,
+    /// The kit lists the feature `template.instantiate` (`KitTemplates 1.0`): only then is it sent
+    /// (host rule H19: a host reads the feature and never probes by calling).
+    templates: bool,
 }
 
 struct InFlight<'a> {
@@ -933,6 +936,7 @@ impl KitManager {
                     .map_err(|_| KitError::Timeout { name: kit.name, method: "kit.initialize".into() })?
                     .map_err(|error| launch_error(format!("kit.initialize failed: {error}")))?;
                 let labels = result.capabilities.features.iter().any(|feature| feature == AGENT_LABEL_FEATURE);
+                let templates = result.capabilities.features.iter().any(|feature| feature == kition_kit_process_protocol::TEMPLATE_FEATURE);
                 if result.kit.id != kit.id {
                     return Err(launch_error(format!("the executable is `{}`, not `{}`", result.kit.id, kit.id)));
                 }
@@ -946,11 +950,11 @@ impl KitManager {
                         manifest: kit.version,
                     });
                 }
-                Ok::<_, KitError>((Arc::new(client), labels))
+                Ok::<_, KitError>((Arc::new(client), labels, templates))
             }
         };
-        let (host, agent_labels) = connect(Role::Host).await?;
-        let (agent, _) = connect(Role::Agent).await?;
+        let (host, agent_labels, templates) = connect(Role::Host).await?;
+        let (agent, _, _) = connect(Role::Agent).await?;
         let versions: Versions = Arc::default();
         tokio::spawn(watch_notifications(Arc::clone(&host), Arc::clone(&versions)));
         // The agent connection receives the same notifications; drain them.
@@ -974,6 +978,7 @@ impl KitManager {
             memory_reported: AtomicBool::new(false),
             saves: self.inner.saves.clone(),
             agent_labels,
+            templates,
         })
     }
 
@@ -1743,6 +1748,19 @@ impl KitManager {
             return Err(KitError::InvalidPath(format!("`{target}` exists: a new document never replaces a file")));
         }
         let running = self.running_at(kit, None).await?;
+        // H19: a kit that does not list the feature is not asked; it makes no document from a template.
+        if !running.templates {
+            return Err(KitError::Kit {
+                reason: Some(ErrorReason::TemplateUnsupported),
+                message: format!(
+                    "{} makes no documents from templates: it does not list the feature {}",
+                    kit.name,
+                    kition_kit_process_protocol::TEMPLATE_FEATURE
+                ),
+                errors: Vec::new(),
+                step: None,
+            });
+        }
         let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| {
             stat.map(|stat| stat.handle).map_err(|error| {
                 let error = file_error(&error);

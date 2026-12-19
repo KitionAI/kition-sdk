@@ -23,6 +23,13 @@ import type { CommandMap, ModelObject } from './proxy'
 export const KITS_SERVICE_VERSION = 1
 
 /**
+ * The Kits Service's codes of `template.new`'s refusals (`KitTemplates 1.0` section 10), with the
+ * reasons `template_unsupported` and `template_invalid`. The Kit Process Protocol answers them as
+ * -32050 and -32051, which this service gives `kit_unavailable` and `call_timeout`.
+ */
+export const KITS_SERVICE_TEMPLATE_CODES = { template_unsupported: -32053, template_invalid: -32054 } as const
+
+/**
  * An error the service answered: `reason` is the Kit Process Protocol's (`file_conflict`,
  * `command_not_found`, …) or the service's (`kit_unavailable`, `invalid_path`, `unknown_kit`).
  */
@@ -240,7 +247,8 @@ export class KitsService {
    * package of one), as `kition template new` makes it: the kit writes the document, or a package of
    * it with the attachments it refers to, in the format a template format instantiates as. `path`
    * must not exist; nothing is written when the kit refuses (`template_unsupported`,
-   * `template_invalid`).
+   * `template_invalid`, codes `KITS_SERVICE_TEMPLATE_CODES`), or does not list the feature
+   * `template.instantiate` (`template_unsupported`).
    */
   async templateNew(template: string, path: string, options: TemplateNewOptions = {}): Promise<TemplateNewResult> {
     const { assets, ...rest } = options

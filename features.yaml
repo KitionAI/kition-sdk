@@ -3168,7 +3168,8 @@ features:
       - schemas/kits-service.schema.json
       - packages/script/src/headless.ts
       - packages/script/test/headless.test.ts
-    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service]
+      - packages/script/src/node.ts
+    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service, sdk.template.cli/service-codes]
     since: "2026-12-19"
 
   - id: sdk.template.page-services
@@ -3199,7 +3200,7 @@ features:
       - packages/kit-editor/src/hostTemplate.test.ts
       - crates/kition-kdm/src/file_fork.rs
       - crates/kition-kit-server/src/identity.rs
-    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id]
+    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id, sdk.template.page-instantiate/present-skipped]
     since: "2026-12-19"
 
   - id: sdk.template.gallery

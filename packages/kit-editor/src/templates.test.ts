@@ -154,6 +154,34 @@ describe('instantiating a template in the page (section 3)', () => {
     expect(result.comments).toBeNull()
   })
 
+  it('skips an object the storage already holds: not put again, not listed as copied, not missing (TA2)', async () => {
+    const held = await hashOf(objectBytes)
+    const fresh = await hashOf(text('another picture'))
+    const bytes = await packageOf({
+      'kition.json': json({ format: 'kition-package/2', kit: 'kit.doc', document: 'document/Report.kdot' }),
+      'document/Report.kdot': text(`kition-asset:${held} kition-asset:${fresh}`),
+      [`objects/sha256/${held}`]: objectBytes,
+      [`objects/sha256/${fresh}`]: text('another picture'),
+    })
+    const put: string[] = []
+    const result = await instantiateTemplate({
+      kit: 'kit.doc',
+      formats: FORMATS,
+      engine: engine().engine,
+      name: 'Report.kdot',
+      bytes,
+      putAsset: async (data) => {
+        const hash = await hashOf(data)
+        put.push(hash)
+        return hash
+      },
+      hasAsset: async (hash) => hash === held,
+    })
+    expect(put).toEqual([fresh])
+    expect(result.assets.copied.map((ref) => ref.asset)).toEqual([`kition-asset:${fresh}`])
+    expect(result.assets.missing).toEqual([])
+  })
+
   it('keeps a package\'s home comments part only with keep, bound to the new bytes; a mirror part is not carried (TI5)', async () => {
     const pack = (role: 'home' | 'mirror') => packageOf({ 'kition.json': json({ format: 'kition-package/2', kit: 'kit.doc', document: 'document/N.md' }), 'document/N.md': text('# n'), 'comments.json': comments(role) })
     const kept = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine: engine().engine, name: 'N.md', bytes: await pack('home'), comments: 'keep' })
@@ -309,7 +337,8 @@ describe('the page flows (TH4, TH5, TH7)', () => {
     })
     const { opened: shown, result } = await openTemplate(host, 'inv', { kit: 'kit.doc', formats: FORMATS, engine: engine().engine, now: '2026-12-19T09:30:00Z' })
     expect(shown).toBe(true)
-    expect(requests.map((request) => request.service)).toEqual(['template.read', 'asset.put'])
+    // TA2: the storage is asked first; the object is put only because it does not hold it.
+    expect(requests.map((request) => request.service)).toEqual(['template.read', 'asset.get', 'asset.put'])
     expect(opened).toEqual([{ name: 'Invoice.kdoc', mime: 'application/x-kdoc', bytes: `kition-asset:${hash}|new` }])
     expect(result.assets.copied).toHaveLength(1)
     expect(store.has(hash)).toBe(true)

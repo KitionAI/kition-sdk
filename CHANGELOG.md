@@ -77,6 +77,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     (`holdNewDialog`, `templateGestureAllowed`). `openTemplate` takes an engine loader and
     `saveAsTemplate` a bytes loader, so the gesture is taken before they wait. A kit gets all of it
     by passing `formats` and `engine` to `connectHost`.
+  - The Kits Service answers `template.new`'s refusals under its own codes, `-32053
+    template_unsupported` and `-32054 template_invalid` (the Kit Process Protocol's -32050 and
+    -32051 are the service's `kit_unavailable` and `call_timeout`); `KITS_SERVICE_TEMPLATE_CODES`
+    in `@kition/sdk/script/node`. `KitManager::instantiate` sends `template.instantiate` only to a
+    kit that lists the feature (H19), else `template_unsupported`.
+  - `instantiateTemplate` asks the storage first (`hasAsset`, `asset.get`): an object it already
+    holds is not put again and not listed in `assets.copied` (TA2).
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

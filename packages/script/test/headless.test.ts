@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { BatchError, parseSchema, type BatchRequest, type Origin } from '@kition/kdm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KitProtocolConnection, KitProtocolError, KitsService, openHeadless } from '../src/node'
+import { KITS_SERVICE_TEMPLATE_CODES, KitProtocolConnection, KitProtocolError, KitsService, openHeadless } from '../src/node'
 import type { ModelList, ModelObject, ModelText } from '../src/index'
 import { FakeKitModel } from './fakeKitModel'
 
@@ -65,7 +65,7 @@ async function fakeService() {
       return state()
     }
     if (method === 'template.new') {
-      if (params.template === 'notes.txt') throw { code: -32050, message: 'template unsupported', data: { reason: 'template_unsupported', detail: 'notes.txt is in no format this kit instantiates' } }
+      if (params.template === 'notes.txt') throw { code: -32053, message: 'template unsupported', data: { reason: 'template_unsupported', detail: 'notes.txt is in no format this kit instantiates' } }
       return { name: (params.path as string).split('/').at(-1), version: 'v1', format: 'test', lossy: [{ code: 'macros_dropped', detail: 'No macros.' }], assets: { copied: [], missing: [] } }
     }
     if (params.kit !== 'kit.test') throw { code: -32602, message: 'unknown kit', data: { reason: 'unknown_kit' } }
@@ -189,7 +189,7 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
     expect(made).toEqual({ name: 'flat.test', version: 'v1', format: 'test', lossy: [{ code: 'macros_dropped', detail: 'No macros.' }], assets: { copied: [], missing: [] } })
     await fake.service.templateNew('a.testtpl', 'b.test')
     expect(fake.calls.at(-1)).toEqual({ method: 'template.new', params: { template: 'a.testtpl', path: 'b.test' } })
-    await expect(fake.service.templateNew('notes.txt', 'c.test')).rejects.toMatchObject({ name: 'KitProtocolError', reason: 'template_unsupported' })
+    await expect(fake.service.templateNew('notes.txt', 'c.test')).rejects.toMatchObject({ name: 'KitProtocolError', reason: 'template_unsupported', code: KITS_SERVICE_TEMPLATE_CODES.template_unsupported })
   })
 
   it('answers object-model errors as BatchError, others as KitProtocolError, and a conflict as an event', async () => {

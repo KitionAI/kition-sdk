@@ -105,6 +105,7 @@ export async function openKitPackage(dir: string): Promise<KitPackage> {
 
 export {
   HeadlessDocument,
+  KITS_SERVICE_TEMPLATE_CODES,
   KITS_SERVICE_VERSION,
   KitProtocolConnection,
   KitProtocolError,

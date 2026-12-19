@@ -1,0 +1,17 @@
+format: 1
+id: sdk.template.page-instantiate/present-skipped
+feature: sdk.template.page-instantiate
+intent: >-
+  TA2 in the page: for each hash the new document refers to, the storage is asked first (asset.get);
+  an object it already holds is not put again and not listed in assets.copied, nor missing; an absent
+  one is put from the package and listed as copied only once the host kept it under that hash.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B6-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, skips an object the storage already holds] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, reads the chosen template] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

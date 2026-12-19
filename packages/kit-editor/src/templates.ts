@@ -276,7 +276,7 @@ export type InstantiateTemplateOptions = {
    * computed. Absent: the host keeps no attachments, and every reference is missing.
    */
   putAsset?: (bytes: Uint8Array, mime: string) => Promise<string>
-  /** Whether the new document's storage already holds `hash` (TA7: looked for before it is missing). */
+  /** Whether the new document's storage already holds `hash`: such an object is not put again nor listed as copied (TA2). */
   hasAsset?: (hash: string) => Promise<boolean>
 }
 
@@ -325,10 +325,13 @@ export async function instantiateTemplate(options: InstantiateTemplateOptions): 
   const lossy = Array.isArray(report.lossy) ? (report.lossy as Array<{ code: string; detail: string }>).filter((entry) => typeof entry?.code === 'string' && typeof entry?.detail === 'string').map(({ code, detail }) => ({ code, detail })) : []
   const properties = report.properties && typeof report.properties === 'object' && Object.keys(report.properties).length ? (report.properties as { author?: string; title?: string }) : undefined
 
-  // TA1 to TA4: every hash the new document refers to, put from the package when it is there.
+  // TA1 to TA4: every hash the new document refers to. One the storage already holds is skipped
+  // (TA2: nothing written, not listed as copied); an absent one is put from the package when it is
+  // there and listed as copied only once the host kept it under that hash; any other is missing.
   const copied: KitTemplateAssetRef[] = []
   const missing: KitTemplateAssetRef[] = []
   for (const hash of [...(await documentAssetHashes(bytes))].sort()) {
+    if (options.hasAsset && (await options.hasAsset(hash).catch(() => false))) continue
     const object = unpacked?.objects.get(hash)
     if (object && options.putAsset) {
       const stored = await options.putAsset(object.bytes, object.mime).catch(() => null)
@@ -337,7 +340,6 @@ export async function instantiateTemplate(options: InstantiateTemplateOptions): 
         continue
       }
     }
-    if (options.hasAsset && (await options.hasAsset(hash).catch(() => false))) continue
     missing.push({ asset: `${ASSET_REF_PREFIX}${hash}`, mime: DEFAULT_MIME })
   }
 
