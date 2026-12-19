@@ -64,6 +64,10 @@ async function fakeService() {
       path = params.path as string
       return state()
     }
+    if (method === 'template.new') {
+      if (params.template === 'notes.txt') throw { code: -32050, message: 'template unsupported', data: { reason: 'template_unsupported', detail: 'notes.txt is in no format this kit instantiates' } }
+      return { name: (params.path as string).split('/').at(-1), version: 'v1', format: 'test', lossy: [{ code: 'macros_dropped', detail: 'No macros.' }], assets: { copied: [], missing: [] } }
+    }
     if (params.kit !== 'kit.test') throw { code: -32602, message: 'unknown kit', data: { reason: 'unknown_kit' } }
     if (params.documentId !== '7') throw { code: -32010, message: 'document not found', data: { reason: 'document_not_found' } }
     switch (method) {
@@ -168,6 +172,24 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
     expect(fake.calls.at(-1)).toMatchObject({ method: 'command.execute', params: { origin: 'system', originLabel: 'emailsync' } })
     await file.saveAs(join(fake.dir, 'copy.test'))
     expect(fake.calls.at(-1)).toMatchObject({ method: 'documents.saveAs', params: { path: 'copy.test' } })
+  })
+
+  it('makes a new document from a template by workspace paths (template.new)', async () => {
+    const fake = await fakeService().then(async (fake) => ({ ...fake, service: await fake.open() }))
+    const made = await fake.service.templateNew(join(fake.dir, 'templates', 'lease.testtpl'), 'contracts/flat.test', {
+      kit: 'kit.test',
+      properties: { title: 'Flat 4' },
+      comments: 'keep',
+      assets: join(fake.dir, 'pictures.zip'),
+    })
+    expect(fake.calls.at(-1)).toEqual({
+      method: 'template.new',
+      params: { template: 'templates/lease.testtpl', path: 'contracts/flat.test', kit: 'kit.test', properties: { title: 'Flat 4' }, comments: 'keep', assets: 'pictures.zip' },
+    })
+    expect(made).toEqual({ name: 'flat.test', version: 'v1', format: 'test', lossy: [{ code: 'macros_dropped', detail: 'No macros.' }], assets: { copied: [], missing: [] } })
+    await fake.service.templateNew('a.testtpl', 'b.test')
+    expect(fake.calls.at(-1)).toEqual({ method: 'template.new', params: { template: 'a.testtpl', path: 'b.test' } })
+    await expect(fake.service.templateNew('notes.txt', 'c.test')).rejects.toMatchObject({ name: 'KitProtocolError', reason: 'template_unsupported' })
   })
 
   it('answers object-model errors as BatchError, others as KitProtocolError, and a conflict as an event', async () => {

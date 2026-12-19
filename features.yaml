@@ -3151,3 +3151,22 @@ features:
       - examples/grid-kit-headless/tests/templates.rs
     cases: [sdk.template.conformance/kit-check]
     since: "2026-12-19"
+
+  - id: sdk.template.cli
+    title: A new document from a template from the command line (`kition template new`), the Kits Service API (`template.new`) and Node (`KitsService.templateNew`), each running the kit's `template.instantiate`
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/commands/template.rs
+      - crates/kition-cli/src/commands/help.rs
+      - crates/kition-cli/src/main.rs
+      - crates/kition-cli/tests/template.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/serve.rs
+      - crates/kition-kits/tests/serve.rs
+      - schemas/kits-service.schema.json
+      - packages/script/src/headless.ts
+      - packages/script/test/headless.test.ts
+    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service]
+    since: "2026-12-19"

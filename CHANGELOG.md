@@ -36,6 +36,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     `TemplateProbe` counts comments and past in the kit's files (`kdm_comments` for those kept in
     a KDM state). It checks internal ids, formats and losses, no history, comments only with
     `keep`, attachments, byte-standard `.md`, `.html` and `.dxf`, and the refusals.
+  - `kition template new <kit> <template> <file> [--author] [--title] [--comments keep|drop]
+    [--assets <package>]`: the installed kit makes the new document (or a package of it with its
+    attachments) and the result is printed as JSON. The Kits Service API's `template.new`
+    (`schemas/kits-service.schema.json`; error reasons `template_unsupported`,
+    `template_invalid`) and `KitsService.templateNew(template, path, options)` in
+    `@kition/sdk/script/node` do the same by workspace paths.
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

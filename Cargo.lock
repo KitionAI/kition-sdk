@@ -1228,6 +1228,7 @@ dependencies = [
  "kition-kits",
  "kition-kits-http",
  "kition-media-assembly",
+ "kition-package",
  "rand 0.9.5",
  "semver",
  "serde",

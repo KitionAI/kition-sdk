@@ -116,6 +116,9 @@ export {
   type LaunchOptions,
   type OpenedHeadless,
   type OpenHeadlessOptions,
+  type TemplateAsset,
+  type TemplateNewOptions,
+  type TemplateNewResult,
 } from './headless'
 export { createAgentRelay, type AgentRelay, type RelayMessage } from './agentRelay'
 export {

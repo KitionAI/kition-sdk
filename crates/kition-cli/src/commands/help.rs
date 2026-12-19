@@ -16,6 +16,7 @@ kits:
   kition kit info <kit> [--json]           a kit's versions, files, protocol and agent tools
   kition kit add <path>                    put a kit built or copied here into the store
   kition kit pack <kit> [--out <folder>]   write the kit in use as an archive for kit add
+  kition template new <kit> <template> <file>  a new document from a template
 
 agents:
   kition agent add <claude|codex|cursor>   register kition mcp as the agent's MCP server kition
@@ -36,8 +37,7 @@ troubleshooting:
 
 environment:
   KITION_HOME    where kits are kept (default ~/.kition): kits/<kit>/<version>/
-  KITION_INDEX   the kit index: an https address or a file (default the npm package
-                 @kition/kits, which lists every published kit's npm packages)
+  KITION_INDEX   the kit index: an https address or a file (default the npm package @kition/kits)
   KITION_NPM_REGISTRY  the npm registries kits and the index come from, tried first (one address,
                  or several with commas); then npm's own setting (@kition:registry or registry in
                  ~/.npmrc, npm_config_registry), then registry.npmjs.org, then registry.npmmirror.com
@@ -227,6 +227,33 @@ kition gateway url prints such an address for the gateway already serving the fo
 opens the review of the agent's draft of the file.
 ";
 
+pub const TEMPLATE: &str = "\
+usage: kition template <command> [options]
+
+  new <kit> <template> <file>   a new document from a template, made by the kit
+
+kition template <command> --help for one command.
+";
+
+const TEMPLATE_NEW: &str = "\
+usage: kition template new <kit> <template> <file> [--author <name>] [--title <title>]
+                           [--comments keep|drop] [--assets <package>]
+
+Makes the new document <file> from <template> with the installed kit <kit> (its short name or
+kit id), which reads the template and writes the new file itself: a document of the kit, or a
+package of one with the attachments it refers to; a template format (.dotx) is written as its
+document format. The new document has no history and a new internal id where its format keeps
+one. <file> must not exist: nothing is ever replaced, and nothing is written when the kit
+refuses. On success it prints the result as JSON: name, version, format, lossy (what the
+document format could not hold, each a code and a sentence), assets (copied, missing: an
+attachment no package held, which never fails) and properties (those written).
+
+  --author <name>       the author's name, in formats that hold one
+  --title <title>       the title, in formats that hold one
+  --comments keep|drop  keep the template's comments (default drop)
+  --assets <package>    a package whose objects give attachment bytes beside the template's
+";
+
 /// The usage of `kition <path>` (`["kit", "install"]`), when it has one of its own.
 pub fn of(path: &[&str]) -> Option<&'static str> {
     Some(match path {
@@ -278,6 +305,8 @@ resolution by default. Set params.width to request a resized still.
   kition media concat first.mp4 --params '{\"files\":[\"second.mp4\"]}' --output joined.mp4
 "
         }
+        ["template"] => TEMPLATE,
+        ["template", "new"] => TEMPLATE_NEW,
         ["doctor"] => DOCTOR,
         ["gateway"] => GATEWAY,
         _ => return None,
@@ -288,6 +317,7 @@ resolution by default. Set params.width to request a resized still.
 pub const COMMANDS: &[(&str, &[&str])] = &[
     ("kit", &["list", "install", "upgrade", "remove", "info", "add", "pack"]),
     ("agent", &["add", "remove", "list"]),
+    ("template", &["new"]),
     ("mcp", &[]),
     ("serve", &[]),
     ("gateway", &[]),

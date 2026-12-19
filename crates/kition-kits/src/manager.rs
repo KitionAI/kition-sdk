@@ -32,6 +32,19 @@ pub enum FileWrite<'a> {
     New,
 }
 
+/// The optional parameters of [`KitManager::instantiate`] (`KitTemplates 1.0` TI5): the properties
+/// to write, whether the template's comments are kept, and the workspace path of a package whose
+/// `objects/` give attachment bytes.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct TemplateRequest {
+    #[serde(default)]
+    pub properties: Option<kition_kit_process_protocol::TemplateProperties>,
+    #[serde(default)]
+    pub comments: Option<kition_kit_process_protocol::TemplateComments>,
+    #[serde(default)]
+    pub assets: Option<String>,
+}
+
 /// Who is asking: a person in a kit tab or the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Caller {
@@ -1670,6 +1683,60 @@ impl KitManager {
             }
         }
         Ok(view)
+    }
+
+    /// `template.instantiate` (Kit Process Protocol section 5.7, `KitTemplates 1.0`): the new
+    /// workspace file `path` made from the workspace file `template` by `kit` (by default the kit
+    /// that opens the template), with a `create` handle (it never replaces a file) and a `read`
+    /// handle on the template and on `assets`. The kit writes the document, or a package of it with
+    /// the attachments it refers to; the answer is the kit's.
+    pub async fn instantiate(
+        &self,
+        caller: Caller,
+        kit: Option<&str>,
+        template: &str,
+        path: &str,
+        request: TemplateRequest,
+    ) -> Result<kition_kit_process_protocol::TemplateInstantiateResult, KitError> {
+        let inside = |path: &str| -> Result<String, KitError> {
+            self.relative(&self.resolve(path)?).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))
+        };
+        let template = inside(template)?;
+        let kit = match kit {
+            Some(id) => self.definition(id)?,
+            None => self.kit_for_path(&template).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{template}`: name the kit")))?,
+        };
+        if !self.resolve(&template)?.is_file() {
+            return Err(KitError::InvalidPath(format!("`{template}` does not exist")));
+        }
+        let target = inside(path)?;
+        if self.resolve(&target)?.symlink_metadata().is_ok() {
+            return Err(KitError::InvalidPath(format!("`{target}` exists: a new document never replaces a file")));
+        }
+        let running = self.running_at(kit, None).await?;
+        let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| {
+            stat.map(|stat| stat.handle).map_err(|error| {
+                let error = file_error(&error);
+                KitError::Kit {
+                    reason: error.reason(),
+                    message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
+                    errors: Vec::new(),
+                    step: None,
+                }
+            })
+        };
+        let assets = match request.assets.as_deref() {
+            Some(assets) => Some(granted(running.files.document(&inside(assets)?, true, false))?),
+            None => None,
+        };
+        let params = kition_kit_process_protocol::TemplateInstantiateParams {
+            file: granted(running.files.document(&template, true, false))?,
+            target: granted(running.files.export(&target))?,
+            properties: request.properties,
+            comments: request.comments,
+            assets,
+        };
+        running.call::<methods::TemplateInstantiate>(caller, &params).await.map_err(|error| KitError::from_client(kit, error))
     }
 
     /// The document's file read again, its unsaved edits dropped: how a conflict is resolved in

@@ -8,6 +8,7 @@ pub mod kit;
 pub mod media;
 mod media_native;
 pub mod progress;
+pub mod template;
 
 use std::collections::BTreeMap;
 

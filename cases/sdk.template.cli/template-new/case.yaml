@@ -1,0 +1,25 @@
+format: 1
+id: sdk.template.cli/template-new
+feature: sdk.template.cli
+intent: >-
+  kition template new <kit> <template> <file> makes the new document with the installed kit's
+  headless executable (the mock kit, its .mocktpl a template format written as its text format),
+  serving the deepest folder that holds the template, the new file and the attachments package,
+  and prints the result as JSON: name, version, format, lossy with macros_dropped, assets, and no
+  id. With --comments keep and --assets, the template package's and the assets package's objects
+  and the kept comments part come back as a package. A new file that exists, a template the kit
+  refuses (template_unsupported), a kit without the feature, a kit not installed and a missing
+  template each fail with a message and write nothing; argument mistakes point at the command's
+  usage, and kition template and kition template new have their own.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B5), license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-cli, test: template }
+  - cargo-test: { package: kition-cli, test: usage }
+  - cargo-test: { package: kition-cli, filter: the_workspace_is_the_deepest_folder_holding_every_file }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

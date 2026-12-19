@@ -144,6 +144,35 @@ export type HeadlessOpenOptions = {
   create?: { options?: Record<string, unknown> }
 }
 
+/** The options of `KitsService.templateNew` (`KitTemplates 1.0` TI5). */
+export type TemplateNewOptions = {
+  /** The kit that makes the document (`kit.doc`); by default the kit that opens the template. */
+  kit?: string
+  /** The author's name and the title, written in formats that hold them. */
+  properties?: { author?: string; title?: string }
+  /** Keep the template's comments; `drop` by default. */
+  comments?: 'keep' | 'drop'
+  /** A package (absolute, or relative to the workspace) whose objects give attachment bytes. */
+  assets?: string
+}
+
+/** An attachment a new document refers to (`kition-asset:<sha256>`). */
+export type TemplateAsset = { asset: string; mime: string; name?: string; size?: number }
+
+/**
+ * What `KitsService.templateNew` made: the file's name and committed version, the format written,
+ * what the document format could not hold, the attachments copied with it and those no package
+ * held (which never fail), and the properties written. No id: the file is a new document.
+ */
+export type TemplateNewResult = {
+  name: string
+  version: string
+  format: string
+  lossy: Array<{ code: string; detail: string }>
+  assets: { copied: TemplateAsset[]; missing: TemplateAsset[] }
+  properties?: { author?: string; title?: string }
+}
+
 /** `kition-kits serve` for one workspace, with this process as its host. */
 export class KitsService {
   private constructor(
@@ -204,6 +233,23 @@ export class KitsService {
   async create(path: string, options: HeadlessOpenOptions['create'] = {}): Promise<HeadlessDocument> {
     const state = await this.connection.request<HeadlessDocumentState>('documents.create', { path: this.relative(path), options: options.options ?? {} })
     return new HeadlessDocument(this, state)
+  }
+
+  /**
+   * A new document at `path` made from the workspace file `template` (a document of the kit, or a
+   * package of one), as `kition template new` makes it: the kit writes the document, or a package of
+   * it with the attachments it refers to, in the format a template format instantiates as. `path`
+   * must not exist; nothing is written when the kit refuses (`template_unsupported`,
+   * `template_invalid`).
+   */
+  async templateNew(template: string, path: string, options: TemplateNewOptions = {}): Promise<TemplateNewResult> {
+    const { assets, ...rest } = options
+    return this.connection.request<TemplateNewResult>('template.new', {
+      template: this.relative(template),
+      path: this.relative(path),
+      ...rest,
+      ...(assets ? { assets: this.relative(assets) } : {}),
+    })
   }
 
   /** Ends the service, which shuts its kits down (documents close unsaved), and waits for it. */

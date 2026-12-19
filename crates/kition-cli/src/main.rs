@@ -5,7 +5,7 @@ mod commands;
 
 use std::process::ExitCode;
 
-use commands::{agent, doctor, gateway, help, kit};
+use commands::{agent, doctor, gateway, help, kit, template};
 use kition_cli::index::{self, Source};
 use kition_cli::{VERSION, relay, supply};
 
@@ -39,6 +39,7 @@ fn main() -> ExitCode {
         Some("kit") => kit::run(rest),
         Some("media") => commands::media::run(rest),
         Some("agent") => agent::run(rest),
+        Some("template") => template::run(rest),
         Some("doctor") => doctor::run(rest),
         Some("mcp") => mcp(rest.to_vec()),
         Some("gateway") => gateway_command(rest.to_vec()),
