@@ -25,15 +25,18 @@
 //! write never stages over, or names as pending, the only record of the state on disk.
 //!
 //! The store never deletes what it cannot read. A folder whose manifest is of another format (an
-//! older layout, or a newer Kition's) reads as no entry and is left in place; a write to it is
-//! refused (`ENTRY_OTHER_FORMAT`). A manifest that does not read, a state the manifest does not
+//! older layout, or a newer Kition's) reads as no entry and is left in place. A save over it first
+//! sets that folder's data aside, whole, in `<fileId>.format-<n>/` beside it (`set_aside`: never
+//! deleted, logged; the drafts stay with the document), so the document keeps saving its state,
+//! comments and history, as Kition Desktop's store does; `write` itself still refuses one
+//! (`ENTRY_OTHER_FORMAT`). A manifest that does not read, a state the manifest does not
 //! name, comments it does not name, or a missing blob is `STORE_DAMAGED`, for reads and writes alike, so the caller tells the
 //! person (document-data standard D18) instead of opening the document as if it had no state.
 //! Deleting the entry (`DocumentStore::delete_entry`, the person's choice) is the way out.
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -322,6 +325,57 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
     let manifest = Manifest { format: FORMAT, current: next, pending: None };
     write_manifest(root, dir, &manifest)?;
     Ok(Written { version: manifest.current.version, blobs: manifest.current.blobs })
+}
+
+/// What a document folder holds that is not its stored state: an agent's drafts, which stay with
+/// the document.
+const NOT_STATE: [&str; 2] = [crate::DRAFTS_DIR, crate::DRAFTS_LOCK];
+
+/// Before a save: when `dir`'s manifest is of another format (an older layout, a newer Kition's),
+/// moves what the folder holds but drafts to the first `<folder>.format-<n>[.<k>]` beside it that
+/// holds no manifest (one a stopped move left is finished), the manifest last, so the save writes a
+/// new entry and the old data is kept. Answers where it went. A manifest that does not read is left
+/// in place (the write refuses it). Callers serialise access to the entry.
+pub(crate) fn set_aside(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<PathBuf>> {
+    let Some(bytes) = read_confined(root, &dir.join(META_FILE))? else {
+        return Ok(None);
+    };
+    let format = serde_json::from_slice::<Value>(&bytes).ok().and_then(|value| value.get("format").and_then(Value::as_u64));
+    let Some(format) = format.filter(|format| *format != FORMAT) else {
+        return Ok(None);
+    };
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(invalid("a document folder has a parent"));
+    };
+    let name = name.to_string_lossy();
+    let mut kept = parent.join(format!("{name}.format-{format}"));
+    let mut n = 1;
+    loop {
+        assert_safe(root, &kept, true)?;
+        if read_confined(root, &kept.join(META_FILE))?.is_none() {
+            break;
+        }
+        n += 1;
+        kept = parent.join(format!("{name}.format-{format}.{n}"));
+    }
+    fs::create_dir_all(&kept)?;
+    let mut items = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let item = item?.file_name();
+        let text = item.to_string_lossy();
+        if text != META_FILE && !NOT_STATE.contains(&text.as_ref()) {
+            items.push(item);
+        }
+    }
+    items.push(META_FILE.into());
+    for item in items {
+        let (from, to) = (dir.join(&item), kept.join(&item));
+        assert_safe(root, &from, true)?;
+        assert_safe(root, &to, true)?;
+        fs::rename(&from, &to)?;
+    }
+    eprintln!("document data: the stored data of {file_id} is of format {format}; it is kept in {} and the document saves anew", kept.display());
+    Ok(Some(kept))
 }
 
 /// The blobs the stored state names, so they survive a collection.

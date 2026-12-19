@@ -368,3 +368,57 @@ fn a_damaged_state_is_not_written_over() {
     ok(store.write_entry(W, FILE, save(&first, b"two", "v2", None)));
     assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"two"));
 }
+
+/// A save over document data of another format (an older layout) keeps it whole beside the entry,
+/// in `<fileId>.format-<n>/`, the drafts staying with the document, and writes a new entry; reads
+/// still answer no entry and leave it in place, as Kition Desktop's store does.
+#[test]
+fn keeps_an_entry_of_an_older_layout_aside_and_saves_anew() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let folder = root.join(DATA_DIR).join(FILE);
+    ok(fs::create_dir_all(folder.join("changes")));
+    ok(fs::create_dir_all(folder.join(DRAFTS_DIR)));
+    ok(fs::write(folder.join("drafts/d.json"), b"{}"));
+    let old = json!({
+        "format": 2, "meta": meta(FILE, "a.md"),
+        "snapshot": { "sha256": sha256_hex(b"snap"), "size": 4, "seq": 1 },
+        "changes": [{ "sha256": sha256_hex(b"c"), "size": 1, "seq": 2 }],
+        "head": { "seq": 2, "version": "0a" },
+    });
+    let old_history: &[u8] = b"{\"format\":1,\"checkpoints\":[{\"id\":\"old\",\"time\":1,\"origin\":\"save\",\"version\":\"0a\",\"seq\":1}]}";
+    ok(fs::write(folder.join("meta.json"), old.to_string()));
+    ok(fs::write(folder.join("snapshot.bin"), b"snap"));
+    ok(fs::write(folder.join("changes/2.bin"), b"c"));
+    ok(fs::write(folder.join("history.json"), old_history));
+    // It reads as no entry, and a read leaves it in place.
+    assert_eq!(ok(store.read_entry(FILE)), None);
+    assert_eq!(ok(fs::read(folder.join("meta.json"))), old.to_string().into_bytes());
+    // The next save keeps the old data whole beside the entry (drafts stay) and writes a new entry.
+    let new = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&new, b"new", "v1", None)));
+    let kept = root.join(DATA_DIR).join(format!("{FILE}.format-2"));
+    assert_eq!(file_names(&kept), vec!["changes", "history.json", "meta.json", "snapshot.bin"]);
+    assert_eq!(ok(fs::read(kept.join("meta.json"))), old.to_string().into_bytes());
+    assert_eq!(ok(fs::read(kept.join("changes/2.bin"))), b"c".to_vec());
+    assert_eq!(ok(fs::read(kept.join("history.json"))), old_history.to_vec());
+    assert_eq!(file_names(&folder), vec!["drafts", "meta.json", "state.bin"]);
+    assert_eq!(ok(fs::read(folder.join("drafts/d.json"))), b"{}".to_vec());
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"new"));
+    assert_eq!(
+        ok(store.draft_folders()).into_iter().map(|(file_id, _)| file_id).collect::<Vec<_>>(),
+        vec![FILE.to_owned()],
+        "the kept folder is no document"
+    );
+    // A later save writes over the new entry; the kept data stays. A second old entry goes beside it.
+    ok(store.write_entry(W, FILE, save(&new, b"newer", "v2", None)));
+    assert_eq!(ok(fs::read(kept.join("meta.json"))), old.to_string().into_bytes());
+    ok(fs::remove_file(folder.join("state.bin")));
+    ok(fs::write(folder.join("meta.json"), old.to_string()));
+    ok(store.write_entry(W, FILE, save(&new, b"third", "v3", None)));
+    assert_eq!(ok(fs::read(root.join(DATA_DIR).join(format!("{FILE}.format-2.2")).join("meta.json"))), old.to_string().into_bytes());
+    // A manifest that does not read is not set aside, nor written over.
+    ok(fs::write(folder.join("meta.json"), b"{ not json"));
+    assert!(store.write_entry(W, FILE, save(&new, b"fourth", "v4", None)).err().is_some_and(|error| is_damaged(&error)));
+    assert_eq!(ok(fs::read(folder.join("meta.json"))), b"{ not json".to_vec());
+}

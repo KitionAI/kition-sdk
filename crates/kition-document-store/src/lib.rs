@@ -33,7 +33,8 @@
 //! The store holds user data (comments of files that have no place for them, version history,
 //! drafts) and never deletes what it cannot read: a read that fails is an error
 //! ([`STORE_DAMAGED`], [`ENTRY_OTHER_FORMAT`]) for the caller to tell the person about
-//! (standard D18), not an empty store.
+//! (standard D18), not an empty store. A save over a document's data of another format keeps that
+//! data aside in `<fileId>.format-<n>/` and writes anew; damaged data is not written over.
 
 #![forbid(unsafe_code)]
 
@@ -80,14 +81,14 @@ pub const INDEX_CONFLICT: &str = "DOCUMENT_INDEX_CONFLICT";
 /// Something the store holds does not read (an error of kind `InvalidData`).
 pub const STORE_DAMAGED: &str = "DOCUMENT_STORE_DAMAGED";
 /// A document's stored state or history is of a format this store does not write; it is left in
-/// place and not written over.
+/// place and not written over (a save sets it aside first, [`DocumentStore::write_entry`]).
 pub const ENTRY_OTHER_FORMAT: &str = "DOCUMENT_ENTRY_OTHER_FORMAT";
 /// The most checkpoints one page lists (Kit UI protocol `CHECKPOINT_LIST_LIMIT`).
 pub const LIST_LIMIT: usize = 200;
 
 const INDEX_FILE: &str = "index.json";
 const INDEX_LOCK: &str = "index.lock";
-const DRAFTS_LOCK: &str = "drafts.lock";
+pub(crate) const DRAFTS_LOCK: &str = "drafts.lock";
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE: &str = "*\n!.gitignore\n";
 const MAX_FILE_ID_LEN: usize = 128;
@@ -425,6 +426,8 @@ impl DocumentStore {
         access.check()?;
         self.guards.exclusive(&dir, || {
             ensure_store(&self.root)?;
+            // Data of another format is kept aside, so the document saves anew.
+            entry::set_aside(&self.root, &dir, file_id)?;
             // A history that does not read is not written over, nor its blobs collected.
             history::check_readable(&self.root, &dir)?;
             let written = entry::write(&self.root, &dir, file_id, &save.write)?;
