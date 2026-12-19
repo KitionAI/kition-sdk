@@ -3200,7 +3200,7 @@ features:
       - packages/kit-editor/src/hostTemplate.test.ts
       - crates/kition-kdm/src/file_fork.rs
       - crates/kition-kit-server/src/identity.rs
-    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id, sdk.template.page-instantiate/present-skipped]
+    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id, sdk.template.page-instantiate/present-skipped, sdk.template.page-instantiate/held-inside]
     since: "2026-12-19"
 
   - id: sdk.template.gallery

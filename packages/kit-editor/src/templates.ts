@@ -241,6 +241,30 @@ export async function documentAssetHashes(bytes: Uint8Array) {
   return found
 }
 
+/**
+ * The attachments a ZIP document carries inside itself (TA1, TA2; document data D15): the hash of
+ * every entry whose last name segment is an attachment hash and whose bytes hash to it (a kit's own
+ * container keeps them as `assets/<hash>`). They travel with the file's bytes: neither copied nor
+ * missing when a template is instantiated. Empty for any other document.
+ */
+export async function heldAssetHashes(bytes: Uint8Array) {
+  const held = new Set<string>()
+  if (!looksLikeZip(bytes)) return held
+  let zip
+  try {
+    zip = openZip(bytes)
+  } catch {
+    return held
+  }
+  for (const entry of zip?.entries.slice(0, ZIP_MAX_ENTRIES) ?? []) {
+    const name = (entry.name.split('/').pop() ?? '').toLowerCase()
+    if (!ASSET_HASH.test(name) || entry.size > MAX_SCANNED_ENTRY) continue
+    const data = await entryBytes(bytes, entry, MAX_SCANNED_ENTRY).catch(() => null)
+    if (data && (await sha256Hex(data)) === name) held.add(name)
+  }
+  return held
+}
+
 const extensionOf = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '')
 const baseOf = (name: string) => (name.includes('.') && name.lastIndexOf('.') > 0 ? name.slice(0, name.lastIndexOf('.')) : name)
 
@@ -328,9 +352,13 @@ export async function instantiateTemplate(options: InstantiateTemplateOptions): 
   // TA1 to TA4: every hash the new document refers to. One the storage already holds is skipped
   // (TA2: nothing written, not listed as copied); an absent one is put from the package when it is
   // there and listed as copied only once the host kept it under that hash; any other is missing.
+  // One the file carries inside itself travels with its bytes: neither copied nor missing (D15).
   const copied: KitTemplateAssetRef[] = []
   const missing: KitTemplateAssetRef[] = []
-  for (const hash of [...(await documentAssetHashes(bytes))].sort()) {
+  const referred = [...(await documentAssetHashes(bytes))].sort()
+  const held = referred.length ? await heldAssetHashes(bytes) : new Set<string>()
+  for (const hash of referred) {
+    if (held.has(hash)) continue
     if (options.hasAsset && (await options.hasAsset(hash).catch(() => false))) continue
     const object = unpacked?.objects.get(hash)
     if (object && options.putAsset) {

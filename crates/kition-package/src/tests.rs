@@ -181,3 +181,23 @@ fn a_zip_document_holds_the_attachments_whose_entries_hash_to_their_names() {
     assert_eq!(held_objects(&document), BTreeSet::from([hash.clone()]));
     assert!(held_objects(format!("kition-asset:{hash}").as_bytes()).is_empty(), "a document that is no ZIP holds none");
 }
+
+#[test]
+fn an_attachment_the_document_carries_inside_is_neither_copied_nor_missing() {
+    let (hash, object) = picture();
+    let wrong = sha256_hex(b"other bytes");
+    let absent = "f".repeat(64);
+    let content = format!("kition-asset:{hash} kition-asset:{wrong} kition-asset:{absent}");
+    let document = zip_of(&[
+        ("content.json", content.as_bytes()),
+        (&format!("assets/{hash}"), &object.bytes),
+        (&format!("assets/{wrong}"), b"not the other bytes"),
+    ]);
+    // Even a source that holds it does not make it copied: it travels with the file's bytes (D15).
+    let template: Objects = [(hash.clone(), object)].into_iter().collect();
+    let composed = compose("kit.photo", "new.kphoto", document.clone(), None, &[&template]).unwrap();
+    assert!(composed.copied.is_empty(), "{:?}", composed.copied);
+    let missing: BTreeSet<String> = composed.missing.iter().map(|asset| asset.asset.clone()).collect();
+    assert_eq!(missing, BTreeSet::from([format!("kition-asset:{wrong}"), format!("kition-asset:{absent}")]));
+    assert!(!composed.packed && composed.bytes == document, "nothing carried: the document itself");
+}

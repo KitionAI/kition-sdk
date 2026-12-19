@@ -1,0 +1,21 @@
+format: 1
+id: sdk.template.page-instantiate/held-inside
+feature: sdk.template.page-instantiate
+intent: >-
+  An attachment a template's file carries inside itself (a kit's ZIP container with an
+  assets/<hash> entry whose bytes hash to its name; document data D15) travels with the file's
+  bytes: instantiating it, in the page (instantiateTemplate) and headless (kition-package compose,
+  which template.instantiate runs), lists it neither in assets.copied nor in assets.missing and puts
+  nothing, even when a source holds it. A referenced hash the file does not hold (an entry whose
+  bytes do not hash to its name, or no entry), and that no package or storage holds, is missing as
+  before.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B4-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, leaves out an attachment the file carries inside itself] }
+  - cargo-test: { package: kition-package, filter: an_attachment_the_document_carries_inside }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

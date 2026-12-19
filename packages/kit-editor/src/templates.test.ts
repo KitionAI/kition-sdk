@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KitRpcError, type KitHostService } from '@kition/kit-ui-protocol'
 import {
   documentAssetHashes,
+  heldAssetHashes,
   holdNewDialog,
   instantiateTemplate,
   KitTemplateError,
@@ -180,6 +181,44 @@ describe('instantiating a template in the page (section 3)', () => {
     expect(put).toEqual([fresh])
     expect(result.assets.copied.map((ref) => ref.asset)).toEqual([`kition-asset:${fresh}`])
     expect(result.assets.missing).toEqual([])
+  })
+
+  it('leaves out an attachment the file carries inside itself: neither copied nor missing (TA1, TA2, D15)', async () => {
+    const inside = await hashOf(objectBytes)
+    const wrong = await hashOf(text('the real bytes'))
+    const absent = 'f'.repeat(64)
+    const content = text(`{"tile":"kition-asset:${inside}","other":"kition-asset:${wrong}","gone":"kition-asset:${absent}"}`)
+    // A kit's own ZIP container with its attachment as `assets/<hash>`; one entry's bytes do not hash to its name.
+    const bytes = writeZip([
+      { name: 'content.json', bytes: content },
+      { name: `assets/${inside}`, bytes: objectBytes },
+      { name: `assets/${wrong}`, bytes: text('other bytes') },
+    ])
+    const unchanged: KitTemplateEngine = { forkFile: (file) => file, instantiateFormat: (file, format) => ({ bytes: file, report: JSON.stringify({ format, lossy: [] }) }) }
+    const put: string[] = []
+    const result = await instantiateTemplate({
+      kit: 'kit.doc',
+      formats: FORMATS,
+      engine: unchanged,
+      name: 'Tiles.kdoc',
+      bytes,
+      putAsset: async (data) => {
+        const hash = await hashOf(data)
+        put.push(hash)
+        return hash
+      },
+      hasAsset: async () => false,
+    })
+    expect(put).toEqual([])
+    expect(result.assets).toEqual({
+      copied: [],
+      missing: [
+        { asset: `kition-asset:${wrong}`, mime: 'application/octet-stream' },
+        { asset: `kition-asset:${absent}`, mime: 'application/octet-stream' },
+      ].sort((a, b) => a.asset.localeCompare(b.asset)),
+    })
+    expect([...(await heldAssetHashes(bytes))]).toEqual([inside])
+    expect([...(await heldAssetHashes(content))]).toEqual([])
   })
 
   it('keeps a package\'s home comments part only with keep, bound to the new bytes; a mirror part is not carried (TI5)', async () => {
