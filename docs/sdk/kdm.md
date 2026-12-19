@@ -43,9 +43,11 @@ has and which fields each type holds.
 and two documents never share an id by accident. It writes the id in 22 base-62 digits
 (`02ySyoOnP98hlh7rXjzBar`), which sort as the ids were created; ids from before 2026-12-17 are
 hyphenated UUIDs and still read. Treat an id as opaque text: compare it exactly (base 62 tells `a`
-from `A`), and do not parse it or check its length. A document has an id of its own, the `docId`,
-a lowercase hyphenated UUID, which renaming or moving the file does not change. A copy of a file
-becomes a new document with a new `docId`. A kit whose tools name objects by its own short ids (`slide:3`) stores them in a
+from `A`), and do not parse it or check its length. A KDM state also carries an internal id, the
+`docId` (a lowercase hyphenated UUID), which only tells which document a change belongs to: a
+change made in another document's KDM state is refused. It is not the file's identity: the host
+gives that (its `fileId`, kept when the file is renamed or moved, new for a copy), keeps the
+document's data under it, and never keys data or links by the `docId`. A kit whose tools name objects by its own short ids (`slide:3`) stores them in a
 read-only field its schema names, so an agent sees one id space.
 
 ## The schema
