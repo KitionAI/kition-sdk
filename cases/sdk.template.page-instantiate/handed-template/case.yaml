@@ -1,0 +1,23 @@
+format: 1
+id: sdk.template.page-instantiate/handed-template
+feature: sdk.template.page-instantiate
+intent: >-
+  When a host hands a template in place of a document (`document.template`, EM35), the kit editor
+  instantiates it in the page before it opens, opens the result under the document format's name
+  with no version, lists the capability `template`, and fails `ui/initialize` with `template-
+  unsupported` for a file of no format of the kit.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/hostTemplate.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/hostTemplate.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

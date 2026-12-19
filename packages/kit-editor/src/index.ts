@@ -244,6 +244,8 @@ export { loadPhrases, parsePhrases, parseRustPhrases, catalogNames, withPhrases,
 export { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons, toolIcon } from './toolIcons'
 export { AUTOSAVE_MS, autosaveSwitch, type AutosaveOptions } from './frame/Autosave'
 export { ASSET_REF_PREFIX, assetHashOf, assetRef, assetUrl, getAsset, hostKeepsAssets, putAsset, putAssetRef } from './assets'
+export { documentAssetHashes, instantiatedName, instantiateTemplate, KitTemplateError, listTemplates, newDocumentFlow, openTemplate, packTemplate, saveAsTemplate, scanAssetHashes, templateAssetStore, templateFormatOf, templateNow, unpackTemplatePackage, type InstantiateTemplateOptions, type KitInstantiatedTemplate, type KitManifestFormat, type KitPackageObject, type KitTemplateAssetRef, type KitTemplateEngine, type KitTemplateHost, type KitTemplatePackage } from './templates'
+export { isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, type KitTemplate, type KitTemplateEntry, type KitTemplateErrorReason, type KitTemplateList } from '@kition/kit-ui-protocol'
 export { guardFileDrops, pasteFromMenu, readClipboard, rememberPastePlace, type KitClipboard } from './paste'
 export { createLinkReporter, LINKS_REPORT_MS, type LinkReporter } from './links'
 /** Tessera Icons, for kits that take everything from kit-editor (`TesseraIcons.StarIcon`); bundlers keep only the icons used. */

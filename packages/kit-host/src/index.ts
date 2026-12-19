@@ -73,6 +73,8 @@ import {
   parseCommentAnchor,
   parseKitionComments,
   parseServiceParams,
+  parseTemplate,
+  parseTemplateList,
   serviceAllowed,
   type KdmStateAndComments,
   type KitionComments,
@@ -97,6 +99,8 @@ export { moveRectangle, type AxisMove, type CellRect, type LiveExport } from '@k
 export { colourOf, personColor, PERSON_COLORS, type KitPeerPresenceInput, type KitPresenceRange } from '@kition/kit-ui-protocol'
 export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
+export { TEMPLATE_CATEGORY_LIMIT, TEMPLATE_ERROR_REASONS, TEMPLATE_ID_LIMIT, TEMPLATE_LIST_LIMIT, TEMPLATE_NAME_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, isTemplateName, isTemplateThumbnail, parseTemplate, parseTemplateList } from '@kition/kit-ui-protocol'
+export type { KitTemplate, KitTemplateEntry, KitTemplateErrorReason, KitTemplateList } from '@kition/kit-ui-protocol'
 export { COMMENTS_PART_LIMIT, KITION_COMMENTS_FORMAT, parseKitionComments } from '@kition/kit-ui-protocol'
 export type { KitionComment, KitionCommentThread } from '@kition/kit-ui-protocol'
 export type { KitClipboardContent, KitClipboardFile, KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
@@ -770,6 +774,15 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       if (!run) throw new KitRpcError(-32000, `this host does not serve ${String(service)}`, { reason: 'not-allowed' })
       const checked = parseServiceParams(params)
       if (!checked) throw new KitRpcError(-32602, `bad params for ${String(service)}`)
+      // The host checks what it hands out as the kit does (UI-V9): a template list over its limits,
+      // or a template without a plain name and bytes, is the host's failure, not the kit's.
+      if (checked.service === 'template.list' || checked.service === 'template.read') {
+        return Promise.resolve(run(checked.params)).then((answer) => {
+          const parsed = checked.service === 'template.list' ? parseTemplateList(answer) : parseTemplate(answer)
+          if (!parsed) throw new KitRpcError(-32000, `the host's ${checked.service} answer does not check (UI-V9)`, { reason: 'failed' })
+          return parsed
+        }) as never
+      }
       return run(checked.params) as never
     })
     peer.on('comments/activated', (params) => {

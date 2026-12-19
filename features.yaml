@@ -3170,3 +3170,59 @@ features:
       - packages/script/test/headless.test.ts
     cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service]
     since: "2026-12-19"
+
+  - id: sdk.template.page-services
+    title: The Kit UI protocol host services `template.list`, `template.read` and `template.save` (KitTemplates 1.0 section 5, UI-V4, UI-V9), the template list and template checked on both sides, and a kit's own edit formats opened new without `files.create` (FA19 as amended, TH6)
+    dimension: [function, security]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-ui-protocol/src/index.test.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-host/src/index.test.ts
+      - packages/kit-host/src/files.ts
+      - packages/kit-host/src/files.test.ts
+    cases: [sdk.template.page-services/protocol, sdk.template.page-services/host-checks, sdk.template.page-services/own-edit-formats]
+    since: "2026-12-19"
+
+  - id: sdk.template.page-instantiate
+    title: A template instantiated in the page by `@kition/sdk/editor` (KitTemplates 1.0 TH5, TA1 to TA9), a package unpacked, attachments put with `asset.put`, the result opened as a new, unsaved document, Save as Template packing the document, and a template handed in place of a document
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/templates.ts
+      - packages/kit-editor/src/templates.test.ts
+      - packages/kit-editor/src/zip.ts
+      - packages/kit-editor/src/host.ts
+      - packages/kit-editor/src/hostTemplate.test.ts
+    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template]
+    since: "2026-12-19"
+
+  - id: sdk.template.embed
+    title: The embed's new document from a template (`mount({ template, templates })`, KitEmbed 1.11 EM35), and the kit's template services from the page's provider
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/embed/src/mount.ts
+      - packages/embed/src/handlers.ts
+      - packages/embed/src/types.ts
+      - packages/embed/src/errors.ts
+      - packages/embed/test/embed111.test.ts
+    cases: [sdk.template.embed/new-document]
+    since: "2026-12-19"
+
+  - id: sdk.template.dev-host
+    title: The development host's templates (`templates` and `formats` options of `@kition/sdk/dev-host`), so a kit tries its New dialog and Save as Template locally
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/kit-dev-host/src/devTemplates.ts
+      - packages/kit-dev-host/src/devTemplates.test.ts
+      - packages/kit-dev-host/src/index.ts
+      - packages/kit-dev-host/src/index.test.ts
+    cases: [sdk.template.dev-host/templates-option]
+    since: "2026-12-19"

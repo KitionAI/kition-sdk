@@ -9,7 +9,7 @@ import type { MemoryFile } from './memoryFiles'
 /** Where `devHostWorkspace()` (workspaceServer.mjs) serves the workspace, from the site's root. */
 export const WORKSPACE_PATH = '/__kition-dev-workspace'
 
-const KEYS = ['workspace', 'empty', 'download', 'add', 'choose', 'chooseMany', 'fromComputer', 'noMatch', 'cancel', 'ok', 'lendFailed', 'save', 'saveAs', 'saveFolder', 'openTab', 'openGone'] as const
+const KEYS = ['workspace', 'empty', 'download', 'add', 'choose', 'chooseMany', 'fromComputer', 'noMatch', 'cancel', 'ok', 'lendFailed', 'save', 'saveAs', 'saveFolder', 'saveAsTemplate', 'openTab', 'openGone'] as const
 
 export type DevHostStrings = Record<(typeof KEYS)[number], string>
 
@@ -30,6 +30,7 @@ export const STRINGS: Record<'en-US' | 'zh-CN', DevHostStrings> = {
     save: 'Save',
     saveAs: 'Save as',
     saveFolder: 'Save into a new folder',
+    saveAsTemplate: 'Save as template',
     openTab: 'Open {name} in a new tab',
     openGone: 'The document to open is gone: the tab that made it was closed.',
   },
@@ -48,6 +49,7 @@ export const STRINGS: Record<'en-US' | 'zh-CN', DevHostStrings> = {
     save: '保存',
     saveAs: '另存为',
     saveFolder: '存到新文件夹',
+    saveAsTemplate: '存为模板',
     openTab: '在新标签页中打开 {name}',
     openGone: '要打开的文档已不在：生成它的标签页已关闭。',
   },

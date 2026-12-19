@@ -313,6 +313,19 @@ describe('openFileSession', () => {
     expect(late).toEqual([false])
   })
 
+  it('files/openDocument: bytes in one of the kit\'s own edit formats open without files.create, nothing else does (FA19 as amended, TH6)', async () => {
+    const { storage } = workspace({})
+    const opened: string[] = []
+    // A kit that declares no `files`: only its own edit formats (kit.json `formats` with role `edit`).
+    const files = session(storage, { manifest: { edit: ['docx', 'Dotx'] }, openDocument: async (document) => (opened.push(document.name), true) })
+    expect(await files.serve('files/openDocument', { bytes: encode('PK'), name: 'Letter.docx' })).toEqual({ opened: true })
+    expect(await files.serve('files/openDocument', { bytes: encode('PK'), name: 'Letter.DOTX' })).toEqual({ opened: true })
+    expect(opened).toEqual(['Letter.docx', 'Letter.DOTX'])
+    expect(await refused(files.serve('files/openDocument', { bytes: encode('%PDF'), name: 'a.pdf' }))).toBe('not-allowed')
+    // It counts for this request alone: files/create still follows the create list.
+    expect(await refused(files.serve('files/create', { suggestedName: 'Letter.docx' }))).toBe('not-allowed')
+  })
+
   it('grant: an agent reads and creates on the host\'s policy, and replaces a file only with approval (FA13, FA17)', async () => {
     const { storage } = workspace({ 'in/a.pdf': 'A', 'talks/Other.pdf': 'other', 'in/.hidden/x.pdf': 'h' })
     const log = vi.fn()

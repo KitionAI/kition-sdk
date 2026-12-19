@@ -36,6 +36,34 @@ afterEach(() => {
 const alice: KitPeerPresence = { principal: 'p1', name: 'Alice', color: '#d4456b', selection: ['shape-1'] }
 
 describe('startDevHost', () => {
+  it('serves the template services with templates, and opens the kit\'s own edit formats new without kitFiles (KitTemplates 1.0, FA19)', async () => {
+    page()
+    startDevHost({
+      templates: [{ id: 'letter', name: 'Letter.kdot', bytes: new Uint8Array([1]).buffer, thumbnail: 'data:image/png;base64,iVBORw0KGgo=' }],
+      formats: [{ id: 'kdoc', extensions: ['kdoc'], role: 'edit' }, { id: 'kdot', extensions: ['.KDOT'], role: 'edit' }, { id: 'pdf', extensions: ['pdf'], role: 'view' }],
+    })
+    await window.devHost.open('a.kdoc', new ArrayBuffer(1))
+    const options = mounted.calls[0]!.options
+    expect(options.capabilitySets).toContain('KitTemplates 1.0')
+    expect(options.files?.manifest).toEqual({ edit: ['kdoc', 'kdot'] })
+    const services = options.handlers.services!
+    expect(await services['template.list']!({} as never)).toEqual({ templates: [{ id: 'letter', name: 'Letter.kdot', thumbnail: 'data:image/png;base64,iVBORw0KGgo=' }] })
+    expect((await services['template.read']!({ id: 'letter' })).name).toBe('Letter.kdot')
+    expect(await services['template.save']!({ name: 'Mine.kdoc', bytes: new ArrayBuffer(2) })).toEqual({ id: 'saved-1' })
+    window.devHost.templates!.saveAnswer = false
+    expect(await Promise.resolve(services['template.save']!({ name: 'Two.kdoc', bytes: new ArrayBuffer(2) })).catch((error: { data?: { reason?: string } }) => error.data?.reason)).toBe('cancelled')
+    expect(window.devHost.templates!.saved.map((saved) => saved.name)).toEqual(['Mine.kdoc'])
+
+    // ?templates=0 serves none.
+    mounted.calls = []
+    page('?templates=0')
+    startDevHost({ templates: [{ id: 'letter', name: 'Letter.kdot', bytes: new ArrayBuffer(1) }] })
+    await window.devHost.open('a.kdoc', new ArrayBuffer(1))
+    expect(mounted.calls[0]!.options.handlers.services?.['template.list']).toBeUndefined()
+    expect(mounted.calls[0]!.options.files).toBeUndefined()
+    expect(window.devHost.templates).toBeNull()
+  })
+
   it('with ?modes= allows only those display modes and opens in the first', async () => {
     expect(modesInit('classic')).toEqual({ allowed: ['classic'], default: 'classic' })
     expect(modesInit('menus, classic')).toEqual({ allowed: ['menus', 'classic'], default: 'menus' })

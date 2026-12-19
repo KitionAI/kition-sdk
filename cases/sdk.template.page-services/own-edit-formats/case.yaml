@@ -1,0 +1,23 @@
+format: 1
+id: sdk.template.page-services/own-edit-formats
+feature: sdk.template.page-services
+intent: >-
+  `files/openDocument` opens bytes in one of the kit's own `role: edit` formats as a new document
+  even when the kit declares no `files`, as a document made from a template is opened (FA19 as
+  amended, TH6); any other extension is still refused, and `files/create` still follows the
+  manifest's create list.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-host/src/files.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/files.test.ts, -t, "own edit formats"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

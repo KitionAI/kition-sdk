@@ -221,7 +221,23 @@ export type EmbedOptions = {
    * `unsupported-file`. Give it or `kit`, not both.
    */
   kits?: EmbedKitRoute[]
-  file: EmbedFile
+  /** The document. Give it or `template`, not both. */
+  file?: EmbedFile
+  /**
+   * Instead of `file` (`KitEmbed 1.11`, EM35; `KitTemplates 1.0`): a new, unsaved document made from
+   * this template of the page's. Needs `templates` and a `storage` with `create`. Until the first
+   * save there is no file id: the mode is `edit`, `identity.permissions` and `storage.documentData`
+   * are not called, and the first save calls `storage.create`; then the editor asks
+   * `identity.permissions` with the new file id and opens again on the saved file, its document data
+   * kept from then on.
+   */
+  template?: { id: string }
+  /**
+   * The page's templates (`KitEmbed 1.11`, EM35): what `template` is read from, and, with a `file`
+   * too, the kit's `template.list`, `template.read`, and (with `save`, for a person who may download
+   * or export) `template.save` (Kit UI protocol section 7k, UI-V8, UI-V9).
+   */
+  templates?: TemplateProvider
   storage: StorageProvider
   /** Who the person is: the author of their comments, and what they may do. */
   identity?: IdentityProvider
@@ -258,6 +274,26 @@ export type EmbedOptions = {
    * `editor.comments.show` marks them, and `activated` hears the person click a marker.
    */
   comments?: { activated: (threadId: string) => void }
+}
+
+/**
+ * One template the page lists (`TemplateProvider.list`, Kit UI protocol UI-V9): `id` 1 to 256
+ * characters, `name` 1 to 255 and `category` at most 100, plain text; `thumbnail` a base64 `data:`
+ * URL of a PNG, JPEG or WebP picture of at most 262 144 characters, else it is not shown.
+ */
+export type TemplateEntry = { id: string; name: string; thumbnail?: string; category?: string }
+
+/**
+ * The page's templates (`KitEmbed 1.11`, EM35). `read` answers the template's document, or a
+ * package of it with its attachments (`KitTemplates 1.0` TA6), under its file name, or `null` for an
+ * id it does not know or this person may not use. `save` keeps a document as a template once the
+ * page confirmed it with the person (UI-V5; `name` is a suggestion); throwing an error whose `reason`
+ * is `cancelled` answers the kit that the person declined.
+ */
+export type TemplateProvider = {
+  list: () => Promise<TemplateEntry[]>
+  read: (id: string) => Promise<{ name: string; bytes: ArrayBuffer | Uint8Array } | null>
+  save?: (name: string, bytes: Uint8Array) => Promise<{ id: string }>
 }
 
 /** `EmbedOptions.services`: one handler per host service the page serves. */

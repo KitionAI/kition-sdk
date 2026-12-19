@@ -1,0 +1,26 @@
+format: 1
+id: sdk.template.embed/new-document
+feature: sdk.template.embed
+intent: >-
+  `mount` with `template` refuses a `file` too, a missing `templates` and a storage without
+  `create`, and an id the provider does not know (`not-found`); the kit gets the template to
+  instantiate, the mode is `edit`, and neither `identity.permissions` nor `storage.documentData`
+  is called before the first save; the first save calls `storage.create` once, after which
+  permissions are asked with the new file id and the document data is kept; a kit that does not
+  instantiate is closed with `template-unsupported`; with a `file`, `templates` serves the kit's
+  template services.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/embed/test/embed111.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

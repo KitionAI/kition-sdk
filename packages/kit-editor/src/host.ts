@@ -19,6 +19,8 @@ import {
   parseDocumentPermissions,
   parseKitView,
   parseWatermark,
+  parseTemplate,
+  parseTemplateList,
   type InitializeParams,
   type KitCommentAnchor,
   type KitDescribedFile,
@@ -46,6 +48,8 @@ import { createStrings, HOST_WRITE_CATALOGS } from './strings'
 import type { KitUiDeclaration } from './uiCatalog'
 import type { KitEditorOnly } from './editorOnly'
 import { guardFileDrops, rememberPastePlace } from './paste'
+import { loadKitModule, type KitModuleManifest } from './engine/kitModule'
+import { instantiateTemplate, KitTemplateError, templateAssetStore, type KitInstantiatedTemplate, type KitManifestFormat, type KitTemplateEngine } from './templates'
 
 export type { InitializeParams, KitTheme }
 
@@ -163,6 +167,18 @@ export type HostConnection = {
    * no version of its own (UI-V2).
    */
   service: <S extends KitHostService>(service: S, params: KitHostServices[S][0]) => Promise<KitHostServices[S][1]>
+  /** The kit's manifest `formats`, as passed to `connectHost` (`KitTemplates 1.0` TF1); empty when it passed none. */
+  formats: readonly KitManifestFormat[]
+  /**
+   * The engine's static `instantiateFormat` (E23), loaded once on first use; `null` when the kit
+   * passed no `engine` to `connectHost` or its engine has none.
+   */
+  templateEngine: () => Promise<KitTemplateEngine | null>
+  /**
+   * The template the host handed in place of a document (`document.template`, EM35), as it was
+   * instantiated: the document open now is its result, new and unsaved. `null` for a host's file.
+   */
+  template: KitInstantiatedTemplate | null
   /** The host keeps comment threads itself and marks them through the kit: both the host and the kit list the capability `comment-anchors`. */
   commentAnchors: boolean
   /** Hears the host's threads to mark (`comments/show`), checked: the whole list each time. Answers an unsubscribe. */
@@ -213,7 +229,16 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * honors UI configuration).
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
-export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> } }): Promise<HostConnection> {
+export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> }; formats?: readonly KitManifestFormat[]; engine?: KitModuleManifest }): Promise<HostConnection> {
+  // Templates (`KitTemplates 1.0`): the kit's formats and its engine's static `instantiateFormat`.
+  let engineLoad: Promise<KitTemplateEngine | null> | null = null
+  const templateEngine = () =>
+    (engineLoad ??= kit.engine
+      ? loadKitModule(kit.engine).then((module) => {
+          const documentClass = module[kit.engine!.documentClass] as Partial<KitTemplateEngine> | undefined
+          return typeof documentClass?.instantiateFormat === 'function' ? { instantiateFormat: documentClass.instantiateFormat.bind(documentClass) } : null
+        })
+      : Promise.resolve(null))
   // From the start, a file dropped where the kit takes none never opens in place of the editor,
   // and a Paste from a menu reaches where the person was (paste.ts).
   const stopGuards = [guardFileDrops(window), rememberPastePlace(window)]
@@ -232,8 +257,11 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
       if (event.data.id != null && event.data.id !== id) return
       window.removeEventListener('message', onMessage)
       const peer: KitSidePeer = new KitPeer(event.ports[0], 'k')
-      peer.handle('ui/initialize', (init) =>
-        new Promise((answer, refuse) => {
+      peer.handle('ui/initialize', async (request) => {
+        // A template handed in place of a document (EM35) is instantiated first, and the kit opens its result.
+        const handed = request.document.template === true ? await instantiateHanded(request) : null
+        const init = handed ? handed.init : request
+        return new Promise((answer, refuse) => {
           // The document's own bytes come with the request; the first read of its path uses them.
           let initial: ArrayBuffer | null = init.document.bytes ?? null
           const kdmState = init.capabilities.includes('kdm-state') && (kit.capabilities ?? []).includes('kdm-state')
@@ -355,7 +383,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             ...(kit.agent?.editorOnly ? { editorOnly: kit.agent.editorOnly } : {}),
             ...(kit.agent?.details && typeof kit.agent.details === 'object' ? { agentDetails: kit.agent.details } : {}),
             opened: (extra = []) => {
-              const declared = [...(kit.capabilities ?? ['ai']).filter(name => name !== 'history-authors' || connection.historyAuthors), ...(kit.ui ? ['ui-config'] : [])]
+              const declared = [...(kit.capabilities ?? ['ai']).filter(name => name !== 'history-authors' || connection.historyAuthors), ...(kit.ui ? ['ui-config'] : []), ...(handed ? ['template'] : [])]
               answer({ kit: { id: kit.id, version: kit.version }, capabilities: [...declared, ...extra.filter((name) => !declared.includes(name))] })
             },
             failed: (error) => refuse(error),
@@ -385,9 +413,19 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             hasService: (service) => init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`),
             service: async (service, params) => {
               if (!init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`)) throw new KitRpcError(-32000, `the host does not serve ${service}`, { reason: 'not-allowed' })
-              const transfer = service === 'file.saveAs'
-              return (await peer.request('host/service', { service, params } as never, transfer ? { transfer: true } : undefined)) as never
+              const transfer = service === 'file.saveAs' || service === 'template.save'
+              const answer = await peer.request('host/service', { service, params } as never, transfer ? { transfer: true } : undefined)
+              // Both sides check what a host hands out (UI-V9): a template list or template that does not check is the host's failure.
+              if (service === 'template.list' || service === 'template.read') {
+                const parsed = service === 'template.list' ? parseTemplateList(answer) : parseTemplate(answer)
+                if (!parsed) throw new KitRpcError(-32000, `the host's ${service} answer does not check`, { reason: 'failed' })
+                return parsed as never
+              }
+              return answer as never
             },
+            formats: kit.formats ?? [],
+            templateEngine,
+            template: handed?.result ?? null,
             // Both sides: the host keeps threads itself and the kit declares it anchors them; a kit
             // that keeps threads in its document (M23) keeps doing so with such a host.
             commentAnchors: init.capabilities.includes('comment-anchors') && (kit.capabilities ?? []).includes('comment-anchors'),
@@ -419,8 +457,26 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           }
           if (init.capabilities.includes('presence')) kitPresence(connection)
           resolve(connection)
-        }),
-      )
+        })
+      })
+
+      /** The template `document.bytes` hold, instantiated (EM35): the init the kit opens, a new and unsaved document. */
+      const instantiateHanded = async (init: InitializeParams) => {
+        const engine = await templateEngine().catch(() => null)
+        const formats = kit.formats ?? []
+        if (!engine || !formats.length || !init.document.bytes) throw new KitRpcError(-32000, 'this kit does not instantiate templates in the page', { reason: 'template-unsupported' })
+        const store = templateAssetStore({ hasService: (service) => init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`), service: (service, params) => peer.request('host/service', { service, params } as never) as never })
+        let result: KitInstantiatedTemplate
+        try {
+          result = await instantiateTemplate({ kit: kit.id, formats, engine, name: init.document.name, bytes: new Uint8Array(init.document.bytes), comments: 'drop', ...store })
+        } catch (error) {
+          if (error instanceof KitTemplateError) throw new KitRpcError(-32000, error.message, { reason: error.reason })
+          throw error
+        }
+        const { template: _template, ...document } = init.document
+        const bytes = result.bytes.slice().buffer as ArrayBuffer
+        return { result, init: { ...init, document: { ...document, path: result.name, name: result.name, bytes, version: null } } }
+      }
     }
     window.addEventListener('message', onMessage)
     announce()

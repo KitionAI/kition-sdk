@@ -64,8 +64,13 @@ export type KitFilesStorage = {
   unsaved?: (ref: KitFileRef) => boolean | Promise<boolean>
 }
 
-/** What a kit may ask for, from its manifest's `files` (K15): extensions without the dot. */
-export type KitFilesManifest = { read?: string[]; create?: string[]; folders?: boolean; print?: boolean }
+/**
+ * What a kit may ask for, from its manifest's `files` (K15): extensions without the dot. `edit` are
+ * the extensions of the kit's own `formats` with `role: edit`: `files/openDocument` takes bytes
+ * under them as if `create` listed them (`KitFiles 1.2` FA19 as amended in edition 2026.12;
+ * `KitTemplates 1.0` TH6), and nothing else does.
+ */
+export type KitFilesManifest = { read?: string[]; create?: string[]; folders?: boolean; print?: boolean; edit?: string[] }
 
 /** What `files/openDocument` opens (FA19): the kit's bytes, or a file of the host's storage. */
 export type KitOpenedDocument = ({ bytes: Uint8Array; name: string; mime?: string } | { ref: KitFileRef; name: string }) & { placement: 'tab' | 'window'; gesture: boolean }
@@ -290,6 +295,7 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
   const { storage } = options
   const id = mintHandle().slice(FILE_HANDLE_PREFIX.length)
   const manifest = { read: normalize(options.manifest?.read), create: normalize(options.manifest?.create), folders: options.manifest?.folders === true, print: options.manifest?.print === true }
+  const edit = normalize(options.manifest?.edit)
   const nameOf = storage.name ?? defaultName
   const gesture = options.gesture ?? defaultGesture
   const table = new Map<string, Grant>()
@@ -546,7 +552,9 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     }
     if (!isArrayBuffer(params.bytes) || typeof params.name !== 'string') throw badParams('openDocument takes bytes and a name, or a handle')
     const name = sanitizeFileName(params.name)
-    checkCreate(name)
+    // A kit's own edit formats count as created here alone (FA19 as amended): a new document of
+    // its own kind, such as one made from a template, opens without `files.create`.
+    if (!edit.includes(extensionOf(name))) checkCreate(name)
     const size = params.bytes.byteLength
     if (options.quota?.perSession !== undefined && sessionWritten + size > options.quota.perSession) throw fileError('quota', 'this document passes the host\'s cap')
     sessionWritten += size

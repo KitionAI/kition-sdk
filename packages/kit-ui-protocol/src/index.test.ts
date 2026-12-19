@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { HOST_SERVICES, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -277,5 +277,80 @@ describe('host services and the document`s permissions (UI-V3, UI-V4)', () => {
     expect(parseServiceParams({ service: 'comment.create', params: { anchor: { ids: ['p'] }, text: 'evil\u2066' } })).toBeNull()
     expect(parseServiceParams({ service: 'people.notify', params: { people: ['u1'], message: 'bell\u0007' } })).toBeNull()
     expect(parseServiceParams({ service: 'file.rename', params: { name: 'a\u202egpj.exe' } })).toBeNull()
+  })
+})
+
+describe('the template services (KitTemplates 1.0 TH1 to TH7, UI-V4, UI-V9)', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+
+  it('lists template.list, template.read and template.save among the host services', () => {
+    expect(HOST_SERVICES).toEqual(expect.arrayContaining(['template.list', 'template.read', 'template.save']))
+  })
+
+  it('lets anyone list and read templates, and only a person who may download or export save one', () => {
+    const viewer = { readOnly: true, permissions: { download: false, export: false, share: false } }
+    const exporter = { readOnly: true, permissions: { download: false, export: true, share: false } }
+    expect(serviceAllowed('template.list', viewer)).toBe(true)
+    expect(serviceAllowed('template.read', viewer)).toBe(true)
+    expect(serviceAllowed('template.save', viewer)).toBe(false)
+    expect(serviceAllowed('template.save', exporter)).toBe(true)
+    expect(serviceAllowed('template.save', { readOnly: false })).toBe(true)
+  })
+
+  it('checks the params: an id of 1 to 256 characters, a name that is one plain last segment, bytes as an ArrayBuffer', () => {
+    expect(parseServiceParams({ service: 'template.list', params: { anything: 1 } })).toEqual({ service: 'template.list', params: {} })
+    expect(parseServiceParams({ service: 'template.read', params: { id: 'tpl-1' } })).toEqual({ service: 'template.read', params: { id: 'tpl-1' } })
+    expect(parseServiceParams({ service: 'template.read', params: { id: '' } })).toBeNull()
+    expect(parseServiceParams({ service: 'template.read', params: { id: 'x'.repeat(257) } })).toBeNull()
+    expect(parseServiceParams({ service: 'template.read', params: { id: 'a\nb' } })).toBeNull()
+    const bytes = new ArrayBuffer(3)
+    expect(parseServiceParams({ service: 'template.save', params: { name: 'Letter.docx', bytes } })).toEqual({ service: 'template.save', params: { name: 'Letter.docx', bytes } })
+    expect(parseServiceParams({ service: 'template.save', params: { name: 'a/Letter.docx', bytes } })).toBeNull()
+    expect(parseServiceParams({ service: 'template.save', params: { name: 'x'.repeat(256), bytes } })).toBeNull()
+    expect(parseServiceParams({ service: 'template.save', params: { name: 'Letter\u202e.docx', bytes } })).toBeNull()
+    expect(parseServiceParams({ service: 'template.save', params: { name: 'Letter.docx', bytes: new Uint8Array(3) } })).toBeNull()
+  })
+
+  it('takes a thumbnail only as a bounded data: picture of PNG, JPEG or WebP', () => {
+    expect(isTemplateThumbnail(png)).toBe(true)
+    expect(isTemplateThumbnail('data:image/jpeg;base64,/9j/4AAQ')).toBe(true)
+    expect(isTemplateThumbnail('data:image/webp;base64,UklGRg==')).toBe(true)
+    expect(isTemplateThumbnail('https://example.com/a.png')).toBe(false)
+    expect(isTemplateThumbnail('blob:https://example.com/1')).toBe(false)
+    expect(isTemplateThumbnail('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false)
+    expect(isTemplateThumbnail('data:image/png,raw')).toBe(false)
+    expect(isTemplateThumbnail(`data:image/png;base64,${'A'.repeat(TEMPLATE_THUMBNAIL_LIMIT)}`)).toBe(false)
+  })
+
+  it('parses a template list: bad entries left out, a bad thumbnail dropped, more than 1 000 refused', () => {
+    const list = parseTemplateList({
+      templates: [
+        { id: 'a', name: 'Letter', thumbnail: png, category: 'Office' },
+        { id: 'b', name: 'Memo', thumbnail: 'https://tracker.example/pixel.png' },
+        { id: '', name: 'No id' },
+        { id: 'c', name: '' },
+        { id: 'd', name: 'Long category', category: 'x'.repeat(101) },
+        { id: 'a', name: 'Same id again' },
+        { id: 'e', name: '<b>Bold</b>' },
+      ],
+    })
+    expect(list).toEqual({
+      templates: [
+        { id: 'a', name: 'Letter', thumbnail: png, category: 'Office' },
+        { id: 'b', name: 'Memo' },
+        { id: 'e', name: '<b>Bold</b>' },
+      ],
+    })
+    expect(parseTemplateList({ templates: Array.from({ length: TEMPLATE_LIST_LIMIT }, (_, index) => ({ id: `t${index}`, name: 'T' })) })?.templates).toHaveLength(TEMPLATE_LIST_LIMIT)
+    expect(parseTemplateList({ templates: Array.from({ length: TEMPLATE_LIST_LIMIT + 1 }, (_, index) => ({ id: `t${index}`, name: 'T' })) })).toBeNull()
+    expect(parseTemplateList({})).toBeNull()
+    expect(parseTemplateList([])).toBeNull()
+  })
+
+  it('parses a template read: a plain last-segment name and ArrayBuffer bytes', () => {
+    const bytes = new ArrayBuffer(2)
+    expect(parseTemplate({ name: 'Budget.xltx', bytes })).toEqual({ name: 'Budget.xltx', bytes })
+    expect(parseTemplate({ name: '../Budget.xltx', bytes })).toBeNull()
+    expect(parseTemplate({ name: 'Budget.xltx', bytes: 'AAAA' })).toBeNull()
   })
 })

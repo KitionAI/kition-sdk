@@ -8,7 +8,7 @@
  * bytes and its KDM state (E5).
  */
 import { KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
-import { SERVICE_ERROR_REASONS } from '@kition/kit-ui-protocol'
+import { isTemplateName, SERVICE_ERROR_REASONS, TEMPLATE_ERROR_REASONS } from '@kition/kit-ui-protocol'
 import { createAgentPort, type AgentPort } from './agent'
 import { blobBackedDocumentData } from './blobs'
 import type { CommentReader } from './comments'
@@ -17,7 +17,7 @@ import { EmbedError } from './errors'
 import { routeKit } from './kitRoutes'
 import { fetchPackageSchema, kitSchemaLoader } from './schemas'
 import { kitTheme } from './theme'
-import type { EmbedCommand, EmbedKit, EmbedCommentThread, EmbedEditor, EmbedEvents, EmbedModelPort, EmbedOptions, EmbedServices, EmbedShownThread, EmbedUi, EmbedUser, PermissionMode } from './types'
+import type { EmbedCommand, EmbedKit, EmbedCommentThread, EmbedEditor, EmbedEvents, EmbedModelPort, EmbedOptions, EmbedServices, EmbedShownThread, EmbedUi, EmbedUser, PermissionMode, TemplateProvider } from './types'
 import { People, kitUiConfig, strictestMode } from './ui'
 import { EMBED_VERSION } from './version'
 
@@ -87,10 +87,24 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   if (!options.storage.stamp && !options.storage.info) throw new Error('the storage needs stamp or info')
   // No alias: a page still giving the old store would lose its documents' data unseen.
   if ('replica' in options.storage) throw new TypeError('storage.replica was replaced by storage.documentData ({ read(fileId, parts), commit(fileId, parts, { fileVersion, expected }) }, parts kdmState and comments): give storage.documentData')
-  if (!options.file.name && !options.storage.info) throw new Error('the file needs a name, or the storage info to name it')
+  // EM35: a new document from a template instead of a file.
+  if (options.file && options.template) throw new TypeError('give the file or the template, not both')
+  if (!options.file && !options.template) throw new TypeError('give the file, or the template to make a new document from')
+  if (options.template && !options.templates) throw new TypeError('a template needs templates, the page\'s template provider')
+  if (options.template && !options.storage.create) throw new TypeError('a template needs a storage with create: the first save makes a new file')
+  if (options.file && !options.file.name && !options.storage.info) throw new Error('the file needs a name, or the storage info to name it')
   const storage = options.storage
-  // The document's name comes from the page, or from `storage.info` before the kit opens.
-  let file: NamedFile = { id: options.file.id, name: options.file.name ?? '' }
+  // The template the new document is made from (EM35): read before anything opens, so an unknown id rejects `mount`.
+  let handed: { name: string; bytes: ArrayBuffer } | null = null
+  if (options.template) {
+    const read = await options.templates!.read(options.template.id)
+    if (!read) throw new EmbedError('not-found', `the page's templates have no template ${options.template.id}`)
+    if (!isTemplateName(read.name) || !(Object.prototype.toString.call(read.bytes) === '[object ArrayBuffer]' || ArrayBuffer.isView(read.bytes))) throw new EmbedError('template-invalid', `the template ${options.template.id} has no file name and bytes`)
+    handed = { name: read.name, bytes: toArrayBuffer(read.bytes) }
+  }
+  // The document's name comes from the page, or from `storage.info` before the kit opens. A new
+  // document has no id until its first save (`''`), and the template's name until the kit names it.
+  let file: NamedFile = handed ? { id: '', name: handed.name } : { id: options.file!.id, name: options.file!.name ?? '' }
   // With `kits` (EM32), the file's name picks the kit, so a name `storage.info` gives is read first.
   let named: string | null = null
   if (options.kits && !file.name) {
@@ -115,7 +129,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   let theme = kitTheme(options.theme)
   let locale = options.locale ?? globalThis.navigator?.language ?? 'en-US'
-  let mode: PermissionMode = strictestMode(options.permissions?.mode)
+  // Until a new document's first save there is no file to ask about: the person edits it (EM35).
+  let mode: PermissionMode = handed ? 'edit' : strictestMode(options.permissions?.mode)
   let ui: EmbedUi | undefined = options.ui
   // What the person last hid themselves (`host/customize`).
   let personal: { hide: string[] } | null = null
@@ -139,6 +154,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   // a blob store, the KDM state's blobs go there instead of inside the stored KDM state.
   const kept = storage.documentData ?? null
   const documentData = kept && storage.blob ? blobBackedDocumentData(kept, storage.blob) : kept
+  // A document made from a template that is not saved yet: no file id, so no document data (EM35, TH8).
+  const unsaved = () => file.id === ''
   // `kdmState/changed` of whichever frame is current, for the object model.
   const kdmStateListeners = new Set<(version: Uint8Array | null) => void>()
 
@@ -156,7 +173,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const next = createFrame(entry, file.name, options.display?.permissions)
     frame = next
     element.append(next)
-    const read = await storage.read(file.id)
+    const template = unsaved() ? handed : null
+    const read = template ? { bytes: template.bytes.slice(0), version: null } : await storage.read(file.id)
     if (destroyed || abandon.signal.aborted) throw new Error('the editor was closed')
     version.current = read.version
     const sentTheme = theme
@@ -173,6 +191,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         name: file.name,
         bytes: toArrayBuffer(read.bytes),
         version: read.version,
+        // The kit instantiates the template and opens the result as a new, unsaved document.
+        ...(template ? { template: true as const } : {}),
         ...(readOnly ? { readOnly: true } : {}),
         ...(lend ? { lend } : {}),
         ...(comments ? { comments } : {}),
@@ -183,15 +203,16 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       locale: sentLocale,
       shortcuts: [...(options.shortcuts ?? [])],
       ui: kitUiConfig(sentUi, elements, personal),
-      capabilitySets: [...EMBED_CAPABILITY_SETS],
+      capabilitySets: [...EMBED_CAPABILITY_SETS, ...(options.templates ? ['KitTemplates 1.0'] : [])],
       timeoutMs: options.timeoutMs,
       handlers: {
         ...createHandlers({
           file,
           storage,
-          documentData,
+          documentData: template ? null : documentData,
           readOnly,
           version,
+          onCreated: () => void firstSaved(),
           onSaved: (saved) => emit('saved', { version: saved }),
           // A viewer's document cannot change: what a kit reports while it is shown (a selection,
           // a scroll moving its revision) is no change of the document.
@@ -200,7 +221,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           onConflict: (error) => emit('conflict', error),
         }),
         // The page's services and the comment threads it keeps (KitEmbed 1.7, EM29 and EM30).
-        ...(options.services ? { services: pageServices(options.services) } : {}),
+        ...(options.services || options.templates ? { services: pageServices({ ...(options.templates ? templateServices(options.templates) : {}), ...options.services }) } : {}),
         ...(options.comments ? { comments: { activated: (id: string) => options.comments?.activated(id) } } : {}),
         schema: (report) => emit('newerKit', report),
         draftChanged: (info) => emit('draft', info),
@@ -225,6 +246,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     if (mounted.kit.id !== kit.id) {
       mounted.close()
       throw new Error(`the kit at ${kit.url} is ${mounted.kit.id}, not ${kit.id}`)
+    }
+    // A kit that opened the template itself instead of instantiating it must not be saved from.
+    if (template && !mounted.capabilities.includes('template')) {
+      mounted.close()
+      throw new EmbedError('template-unsupported', `the ${kit.id} editor does not make documents from templates`)
     }
     if (mounted.capabilities.includes('kdm-state')) {
       mounted.kdmState.onChanged((changed) => {
@@ -294,9 +320,37 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   /** The threads the page keeps, as last shown (EM30). */
   let shownThreads: EmbedShownThread[] | null = null
+  /**
+   * After a new document's first save (EM35): it is a file now. The person's mode is asked with its
+   * id, and the editor opens again on the saved file, so its document data is kept from here on.
+   */
+  async function firstSaved() {
+    if (destroyed) return
+    if (options.identity?.permissions) mode = strictestMode(options.permissions?.mode, (await options.identity.permissions(file.id))?.mode)
+    if (storage.lend) lend = lendLocation(await storage.lend(file.id))
+    if (destroyed || (!documentData && mode === 'edit')) return
+    connection?.close()
+    connection = null
+    dropFrame()
+    await open(mode).catch((error) => console.error('[kition-embed] could not open the saved document again', error))
+  }
+
+  /** A refusal of the kit's opening, as the page hears it: a template the kit cannot make a document of names why (EM35). */
+  const openingError = (error: unknown) => {
+    const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
+    return handed && (TEMPLATE_ERROR_REASONS as readonly unknown[]).includes(reason) ? new EmbedError(reason as 'template-unsupported' | 'template-invalid', error instanceof Error ? error.message : String(reason)) : error
+  }
+
   const ready = (async () => {
+    if (handed) {
+      if (options.identity?.user) user = await options.identity.user()
+      await open(mode).catch((error: unknown) => {
+        throw openingError(error)
+      })
+      return
+    }
     if (named) file = { id: file.id, name: named }
-    else if (!options.file.name) {
+    else if (!options.file!.name) {
       const info = await storage.info!(file.id)
       if (!info?.name) throw new Error(`the storage has no file ${file.id}`)
       file = { id: file.id, name: info.name }
@@ -478,7 +532,29 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       kdmStateListeners.clear()
     },
   }
+  // `mount` with a template rejects when the kit cannot make a document of it (EM35).
+  if (handed) {
+    try {
+      await ready
+    } catch (error) {
+      editor.destroy()
+      throw error
+    }
+  }
   return editor
+}
+
+/** The kit's template services from the page's provider (EM35; Kit UI protocol section 7k): an unknown id is `not-found`. */
+function templateServices(templates: TemplateProvider): EmbedServices {
+  return {
+    'template.list': async () => ({ templates: await templates.list() }),
+    'template.read': async ({ id }) => {
+      const read = await templates.read(id)
+      if (!read) throw Object.assign(new Error(`no template ${id}`), { reason: 'not-found' })
+      return { name: read.name, bytes: toArrayBuffer(read.bytes) }
+    },
+    ...(templates.save ? { 'template.save': ({ name, bytes }) => templates.save!(name, new Uint8Array(bytes)) } : {}),
+  }
 }
 
 /**

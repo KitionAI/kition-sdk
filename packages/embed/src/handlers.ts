@@ -9,7 +9,10 @@ import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState }
 import { EmbedConflictError } from './errors'
 import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
 
-/** The document once named: by the page, or by the storage's `info`. */
+/**
+ * The document once named: by the page, or by the storage's `info`. A new document made from a
+ * template (EM35) has the `id` `''` until its first save gives it one.
+ */
 export type NamedFile = { id: string; name: string }
 
 export type DocumentFiles = {
@@ -31,6 +34,11 @@ export type DocumentFiles = {
    * does not tell.
    */
   gesture?: () => boolean
+  /**
+   * The document's first save made it a file (EM35): `storage.create` answered its id, now in
+   * `file`. Called after the save has answered the kit.
+   */
+  onCreated?: (file: NamedFile) => void
 }
 
 const userActivation = () => (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
@@ -75,8 +83,9 @@ function refuse(reason: 'not-allowed' | 'conflict' | 'not-found' | 'no-gesture',
 }
 
 export function toArrayBuffer(bytes: ArrayBuffer | Uint8Array): ArrayBuffer {
-  if (bytes instanceof ArrayBuffer) return bytes
-  return bytes.slice().buffer as ArrayBuffer
+  // An ArrayBuffer of any realm (a page's own, or another window's) is one already.
+  if (Object.prototype.toString.call(bytes) === '[object ArrayBuffer]') return bytes as ArrayBuffer
+  return (bytes as Uint8Array).slice().buffer as ArrayBuffer
 }
 
 /** The file's version without its bytes: `storage.stamp`, else the version `storage.info` tells. */
@@ -92,10 +101,30 @@ function storedKdmState(kdmState: StoredKdmState): StoredKdmState {
 
 export function createHandlers(files: DocumentFiles): KitHostHandlers {
   const { file, storage, documentData, version } = files
-  const documentPath = normalizePath(file.name)
-  const isDocument = (path: string) => normalizePath(path) === documentPath
+  // The names the kit knows its document by: the file's, and for a document made from a template
+  // the name the kit gave it, kept after the first save named the file.
+  const documentPaths = new Set([normalizePath(file.name)])
+  const isDocument = (path: string) => documentPaths.has(normalizePath(path))
+  const unsaved = () => file.id === ''
   const ownDocument = (path: string) => {
     if (!isDocument(path)) refuse('not-allowed', `${path} is not this editor's document`)
+  }
+
+  /** The first save of a new document made from a template (EM35): a new file through `storage.create`. */
+  async function create(path: string, data: Uint8Array) {
+    if (!storage.create) refuse('not-allowed', 'this page does not take new files')
+    const name = normalizePath(path).split('/').pop() || file.name
+    const created = await storage.create(name, data)
+    file.id = created.fileId
+    file.name = created.name ?? name
+    documentPaths.add(normalizePath(path))
+    documentPaths.add(normalizePath(file.name))
+    version.current = created.version ?? (await stampOf(storage, file.id).catch(() => null))
+    version.written = version.current ? { version: version.current, bytes: data } : null
+    version.known = data
+    files.onSaved(version.current ?? '')
+    queueMicrotask(() => files.onCreated?.(file))
+    return { path: file.name, version: version.current ?? '' }
   }
 
   async function save(data: Uint8Array, expected: string | null | undefined) {
@@ -131,6 +160,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
   const handlers: KitHostHandlers = {
     read: async ({ path, offset, length }) => {
       ownDocument(path)
+      if (unsaved()) refuse('not-found', `${file.name} is not saved yet`)
       const read = await storage.read(file.id)
       version.current = read.version
       version.known = read.bytes instanceof Uint8Array ? read.bytes : new Uint8Array(read.bytes)
@@ -139,9 +169,16 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       const bytes = offset != null || length != null ? whole.slice(start, length != null ? start + length : undefined) : whole
       return { bytes, version: read.version, size: whole.byteLength }
     },
-    stamp: async ({ path }) => ({ version: isDocument(path) ? await stampOf(storage, file.id) : null }),
+    stamp: async ({ path }) => ({ version: isDocument(path) && !unsaved() ? await stampOf(storage, file.id) : null }),
     write: async ({ path, bytes, mode, expected }) => {
       const data = new Uint8Array(bytes)
+      if (mode === 'save' && unsaved()) {
+        // The kit saves its new document under the name it gave it (the template's, with the
+        // document format's extension): the first save makes the file.
+        const first = (version.saving ?? Promise.resolve()).then(() => (unsaved() ? create(path, data) : save(data, expected).then((saved) => ({ path: file.name, version: saved }))))
+        version.saving = first.catch(() => undefined)
+        return first
+      }
       if (mode === 'save') {
         ownDocument(path)
         if (files.readOnly) refuse('not-allowed', `${file.name} is open read-only`)

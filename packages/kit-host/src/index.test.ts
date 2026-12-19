@@ -1382,6 +1382,58 @@ describe('mountKit with files', () => {
     expect(await kit!.request('host/service', { service: 'access.request', params: { perm: 'edit' } })).toEqual({ requested: true })
     connection.close()
   })
+
+  it('serves the template services, checks what the host hands out, and offers template.save only with download or export (KitTemplates 1.0, UI-V9)', async () => {
+    const open = async (permissions: { download: boolean; export: boolean; share: boolean }, list: unknown) => {
+      let offered: string[] = []
+      let kit: KitSidePeer | null = null
+      const frame = fakeFrame((port) => {
+        kit = new KitPeer(port, 'k')
+        kit.handle('ui/initialize', (init) => {
+          offered = init.capabilities
+          return { kit: { id: 'kit.doc', version: '0.1.0' }, capabilities: [] }
+        })
+      })
+      const saved: Array<{ name: string; size: number }> = []
+      const connection = await mountKit(frame, {
+        origin: '*',
+        host: { name: 'One', version: '1' },
+        document: { path: 'a.docx', name: 'a.docx', permissions },
+        theme,
+        locale: 'en-US',
+        shortcuts: [],
+        handlers: handlers({
+          services: {
+            'template.list': () => list as never,
+            'template.read': ({ id }) => (id === 'letter' ? { name: 'Letter.dotx', bytes: new ArrayBuffer(4) } : ({ name: '../x', bytes: new ArrayBuffer(0) } as never)),
+            'template.save': ({ name, bytes }) => (saved.push({ name, size: bytes.byteLength }), { id: 'new-1' }),
+          },
+        }),
+      })
+      return { offered, kit: kit! as KitSidePeer, connection, saved }
+    }
+    const thumbnail = 'data:image/png;base64,iVBORw0KGgo='
+    const full = await open({ download: true, export: false, share: false }, { templates: [{ id: 'letter', name: 'Letter', thumbnail }, { id: 'memo', name: 'Memo', thumbnail: 'https://example.com/m.png' }, { id: '', name: 'Bad' }] })
+    expect(full.offered).toEqual(expect.arrayContaining(['service:template.list', 'service:template.read', 'service:template.save']))
+    expect(await full.kit.request('host/service', { service: 'template.list', params: {} })).toEqual({ templates: [{ id: 'letter', name: 'Letter', thumbnail }, { id: 'memo', name: 'Memo' }] })
+    const read = (await full.kit.request('host/service', { service: 'template.read', params: { id: 'letter' } })) as { name: string; bytes: ArrayBuffer }
+    expect(read.name).toBe('Letter.dotx')
+    expect(read.bytes.byteLength).toBe(4)
+    // A host answer that does not check is the host's failure.
+    expect(await full.kit.request('host/service', { service: 'template.read', params: { id: 'other' } }).catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'failed' } })
+    expect(await full.kit.request('host/service', { service: 'template.save', params: { name: 'Mine.docx', bytes: new ArrayBuffer(2) } })).toEqual({ id: 'new-1' })
+    expect(full.saved).toEqual([{ name: 'Mine.docx', size: 2 }])
+    full.connection.close()
+
+    const tooMany = { templates: Array.from({ length: 1001 }, (_, index) => ({ id: `t${index}`, name: 'T' })) }
+    const viewer = await open({ download: false, export: false, share: false }, tooMany)
+    expect(viewer.offered).toEqual(expect.arrayContaining(['service:template.list', 'service:template.read']))
+    expect(viewer.offered).not.toContain('service:template.save')
+    expect(await viewer.kit.request('host/service', { service: 'template.list', params: {} }).catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'failed' } })
+    expect(await viewer.kit.request('host/service', { service: 'template.save', params: { name: 'Mine.docx', bytes: new ArrayBuffer(2) } }).catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'not-allowed' } })
+    expect(viewer.saved).toEqual([])
+    viewer.connection.close()
+  })
 })
 
 it('negotiates live-editing on both sides and carries the exact export through acknowledgement', async () => {

@@ -4,9 +4,12 @@ export class EmbedError extends Error {
     /**
      * `conflict`: see `EmbedConflictError`; `unsupported`: the kit does not offer it (drafts);
      * `read-only`: the person may not do it; `no-draft`: there is no draft to merge or discard;
-     * `unsupported-file` (`KitionViewer.mount`, EM32): no listed kit opens the file.
+     * `unsupported-file` (`KitionViewer.mount`, EM32): no listed kit opens the file;
+     * `not-found`, `template-unsupported`, `template-invalid` (`mount` with `template`, EM35): the
+     * page's `templates` does not know the id, the kit does not instantiate the template's format,
+     * or the template does not read.
      */
-    readonly code: 'conflict' | 'unsupported' | 'read-only' | 'no-draft' | 'unsupported-file',
+    readonly code: 'conflict' | 'unsupported' | 'read-only' | 'no-draft' | 'unsupported-file' | 'not-found' | 'template-unsupported' | 'template-invalid',
     message: string,
   ) {
     super(message)

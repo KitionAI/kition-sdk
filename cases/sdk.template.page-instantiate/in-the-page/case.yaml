@@ -1,0 +1,27 @@
+format: 1
+id: sdk.template.page-instantiate/in-the-page
+feature: sdk.template.page-instantiate
+intent: >-
+  A template is instantiated in the page as headless does it: a template format is written in its
+  document format with `now` and the comments dropped by default, under the template's name with
+  the document format's extension; a package is unpacked (another kit's or a damaged one is
+  `template-invalid`, a ZIP without `kition.json` is a document), the objects the new document
+  refers to are put with `asset.put`, a mismatched one is left out and every reference found
+  nowhere is listed missing; the result opens as a new, unsaved document through
+  `files/openDocument`; and Save as Template sends the document itself, or a package with its
+  attachments when it refers to any.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/templates.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

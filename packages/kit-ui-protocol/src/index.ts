@@ -137,6 +137,17 @@ export type KitDocumentInit = {
   comments?: KitCommentAccess
   create?: { width: number; height: number }
   /**
+   * `bytes` are a template named `name` (a document or a package of it, `KitTemplates 1.0`), not a
+   * file of the host's (the embed's `mount({ template })`, EM35): the kit instantiates them in the
+   * page (section 3, the template's comments dropped, attachments put with `asset.put`) and opens
+   * the result as a new, unsaved document, named after the template with the document format's
+   * extension; its first save is a `host/write` of `mode` `save` under that name, which the host
+   * stores as a new file. A kit that does so lists the capability `template` in its answer; a host
+   * that finds it missing closes the kit. A template the kit cannot instantiate fails
+   * `ui/initialize` with `error.data.reason` `template-unsupported` or `template-invalid`.
+   */
+  template?: true
+  /**
    * Lent files (standard E5): a same-origin URL of the workspace root that serves ranged reads,
    * and the document's folder in it, for the engine's synchronous reads of linked files.
    */
@@ -678,7 +689,7 @@ export type KitionHostActions = {
  * each service it serves as the capability `service:<id>`.
  */
 export const HOST_SERVICE_CAPABILITY_PREFIX = 'service:'
-export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete', 'asset.put', 'asset.get', 'file.sendCopy', 'clipboard.read'] as const
+export const HOST_SERVICES = ['file.pick', 'image.insert', 'people.mention', 'people.notify', 'share.open', 'file.rename', 'file.saveAs', 'access.request', 'editor.close', 'comment.create', 'file.new', 'file.open', 'file.move', 'file.reveal', 'file.history', 'file.delete', 'asset.put', 'asset.get', 'file.sendCopy', 'clipboard.read', 'template.list', 'template.read', 'template.save'] as const
 export type KitHostService = (typeof HOST_SERVICES)[number]
 
 /** A file on the system clipboard (`clipboard.read`): its name, type and bytes. */
@@ -736,7 +747,88 @@ export type KitHostServices = {
    * `text` or `html` when the clipboard holds nothing the host can give.
    */
   'clipboard.read': [Record<string, never>, KitClipboardContent]
+  /**
+   * The templates the host lets this person start a document of this kit from (`KitTemplates 1.0`
+   * TH1), in the host's order. Sent from the gesture that opens the New dialog, and again while it
+   * shows (UI-V1). Both sides check the answer (`parseTemplateList`, UI-V9).
+   */
+  'template.list': [Record<string, never>, KitTemplateList]
+  /** One template: its document, or a package of it with its attachments (TA6). An unknown or forbidden `id` is `not-found`. */
+  'template.read': [{ id: string }, KitTemplate]
+  /**
+   * File ▸ Save as Template…: the host keeps `bytes` as a template once the person confirms it in
+   * the host's own dialog (UI-V5; `name` is a suggestion); a package when the document refers to
+   * attachments (TA9). Needs `download` or `export` (UI-V4); declined is `cancelled`.
+   */
+  'template.save': [{ name: string; bytes: ArrayBuffer }, { id: string }]
 }
+
+/** One template the host lists (`template.list`, UI-V9): `name` and `category` are plain text; `thumbnail` a `data:` picture. */
+export type KitTemplateEntry = { id: string; name: string; thumbnail?: string; category?: string }
+export type KitTemplateList = { templates: KitTemplateEntry[] }
+/** A template as `template.read` answers it: its display name (a last segment) and its bytes. */
+export type KitTemplate = { name: string; bytes: ArrayBuffer }
+
+/** The limits of a template list (UI-V9). */
+export const TEMPLATE_LIST_LIMIT = 1000
+export const TEMPLATE_ID_LIMIT = 256
+export const TEMPLATE_NAME_LIMIT = 255
+export const TEMPLATE_CATEGORY_LIMIT = 100
+export const TEMPLATE_THUMBNAIL_LIMIT = 262144
+
+const TEMPLATE_THUMBNAIL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+
+/**
+ * Whether `url` is a template thumbnail a kit shows (UI-V9, TH3): a base64 `data:` URL of a PNG,
+ * JPEG or WebP picture, at most 262 144 characters. Anything else (a web address, a `blob:` URL,
+ * another type, a longer one) is shown without a picture, and never fetched.
+ */
+export function isTemplateThumbnail(url: unknown): url is string {
+  return typeof url === 'string' && url.length <= TEMPLATE_THUMBNAIL_LIMIT && TEMPLATE_THUMBNAIL.test(url)
+}
+
+/** A template's display name (UI-V9): 1 to 255 characters of one line, a last segment (no `/` or `\\`, not `.` or `..`). */
+export function isTemplateName(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= TEMPLATE_NAME_LIMIT && isLineText(name) && !/[/\\]/.test(name) && name !== '.' && name !== '..'
+}
+
+const isTemplateId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= TEMPLATE_ID_LIMIT && isLineText(id)
+
+/**
+ * `value` as a template list both sides trust (`template.list`, UI-V9): `null` for anything not a
+ * `{ templates: [...] }` of at most 1 000 entries. An entry without a valid `id` (1 to 256
+ * characters) or `name` (1 to 255), or with a `category` over 100 characters, is left out; a
+ * thumbnail that is not a `data:` PNG, JPEG or WebP picture within its limit is dropped and the
+ * entry kept without a picture. `name` and `category` are plain text, shown as text only.
+ */
+export function parseTemplateList(value: unknown): KitTemplateList | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const list = (value as { templates?: unknown }).templates
+  if (!Array.isArray(list) || list.length > TEMPLATE_LIST_LIMIT) return null
+  const templates: KitTemplateEntry[] = []
+  const seen = new Set<string>()
+  for (const item of list as unknown[]) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const { id, name, thumbnail, category } = item as Record<string, unknown>
+    if (!isTemplateId(id) || seen.has(id) || typeof name !== 'string' || name.length === 0 || name.length > TEMPLATE_NAME_LIMIT || !isLineText(name)) continue
+    if (category !== undefined && (typeof category !== 'string' || category.length > TEMPLATE_CATEGORY_LIMIT || !isLineText(category))) continue
+    seen.add(id)
+    templates.push({ id, name, ...(isTemplateThumbnail(thumbnail) ? { thumbnail } : {}), ...(typeof category === 'string' && category ? { category } : {}) })
+  }
+  return { templates }
+}
+
+/** `value` as a template a kit trusts (`template.read`, UI-V9): a display name and `ArrayBuffer` bytes; `null` otherwise. */
+export function parseTemplate(value: unknown): KitTemplate | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { name, bytes } = value as Record<string, unknown>
+  if (!isTemplateName(name) || Object.prototype.toString.call(bytes) !== '[object ArrayBuffer]') return null
+  return { name, bytes: bytes as ArrayBuffer }
+}
+
+/** The reasons a template is refused besides a host service's (`KitTemplates 1.0` section 10): no format the kit instantiates, or bytes that do not read. */
+export const TEMPLATE_ERROR_REASONS = ['template-unsupported', 'template-invalid'] as const
+export type KitTemplateErrorReason = (typeof TEMPLATE_ERROR_REASONS)[number]
 export type KitServiceParams<S extends KitHostService = KitHostService> = { [K in S]: { service: K; params: KitHostServices[K][0] } }[S]
 export type KitServiceResult<S extends KitHostService = KitHostService> = KitHostServices[S][1]
 
@@ -792,7 +884,8 @@ export type KitServiceErrorReason = (typeof SERVICE_ERROR_REASONS)[number]
  * Which services a document's permissions allow (UI-V4): comments, mentions and notices need
  * comment rights, inserting and renaming need edit rights, save-as needs download or export,
  * sharing needs share; moving and deleting the file and reading the clipboard need edit rights; requesting access,
- * closing, and the host's new, open, reveal and history need nothing.
+ * closing, and the host's new, open, reveal and history need nothing. Listing and reading templates
+ * need nothing; saving one as a template needs download or export, as save-as does (`KitTemplates 1.0` TH7).
  */
 export function serviceAllowed(service: KitHostService, document: { readOnly?: boolean; comments?: { canComment?: boolean } | null; permissions?: unknown }) {
   const edit = document.readOnly !== true
@@ -812,6 +905,7 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
     case 'clipboard.read':
       return edit
     case 'file.saveAs':
+    case 'template.save':
       return take.download || take.export
     case 'share.open':
       return take.share
@@ -823,6 +917,8 @@ export function serviceAllowed(service: KitHostService, document: { readOnly?: b
     case 'file.history':
     case 'asset.get':
     case 'file.sendCopy':
+    case 'template.list':
+    case 'template.read':
       return true
   }
 }
@@ -1066,7 +1162,12 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
     case 'file.delete':
     case 'file.sendCopy':
     case 'clipboard.read':
+    case 'template.list':
       return { service, params: {} } as KitServiceParams
+    case 'template.read':
+      return isTemplateId(params.id) ? ({ service, params: { id: params.id } } as KitServiceParams) : null
+    case 'template.save':
+      return Object.prototype.toString.call(params.bytes) === '[object ArrayBuffer]' && isTemplateName(params.name) ? ({ service, params: { name: params.name, bytes: params.bytes } } as KitServiceParams) : null
     case 'file.rename':
       return optionalString('name') ? ({ service, params } as KitServiceParams) : null
     case 'file.saveAs':

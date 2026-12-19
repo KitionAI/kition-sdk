@@ -1,0 +1,25 @@
+format: 1
+id: sdk.template.page-services/protocol
+feature: sdk.template.page-services
+intent: >-
+  The Kit UI protocol lists `template.list`, `template.read` and `template.save` as host services:
+  listing and reading need nothing, saving needs download or export; a read takes an id of 1 to
+  256 characters and a save one plain last-segment name and ArrayBuffer bytes; and
+  `parseTemplateList` keeps at most 1 000 templates, leaves out an entry without a valid id or
+  name, and drops any thumbnail that is not a bounded `data:` PNG, JPEG or WebP picture, so a kit
+  never fetches a web address for the gallery.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-ui-protocol/src/index.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-ui-protocol/src/index.test.ts, -t, "the template services"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

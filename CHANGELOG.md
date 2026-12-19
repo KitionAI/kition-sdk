@@ -42,6 +42,23 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     (`schemas/kits-service.schema.json`; error reasons `template_unsupported`,
     `template_invalid`) and `KitsService.templateNew(template, path, options)` in
     `@kition/sdk/script/node` do the same by workspace paths.
+- `KitTemplates 1.0`, page side (KitEmbed 1.11):
+  - Kit UI protocol host services `template.list`, `template.read` and `template.save`
+    (`@kition/sdk/protocol`: `KitTemplateEntry`, `parseTemplateList`, `parseTemplate`,
+    `isTemplateThumbnail`, the UI-V9 limits; `serviceAllowed` gives `template.save` only with
+    download or export). `mountKit` checks the template list and template it hands out.
+    `KitDocumentInit.template` hands the kit a template in place of a document; the kit lists the
+    capability `template` when it instantiated it.
+  - `files/openDocument` takes bytes in one of the kit's own edit formats without `files.create`
+    (`KitFilesManifest.edit`, FA19 as amended).
+  - `@kition/sdk/editor`: `instantiateTemplate`, `unpackTemplatePackage`, `packTemplate`,
+    `openTemplate`, `saveAsTemplate`, `listTemplates`, `newDocumentFlow`; `connectHost` takes the
+    kit's `formats` and `engine` and instantiates a handed template before it opens
+    (`HostConnection.template`, `templateEngine()`).
+  - `@kition/sdk/embed`: `mount(element, { kit, template: { id }, templates, storage, identity })`
+    (EM35; errors `not-found`, `template-unsupported`, `template-invalid`); with a `file`,
+    `templates` serves the kit's template services.
+  - `@kition/sdk/dev-host`: the `templates` and `formats` options (`window.devHost.templates`).
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

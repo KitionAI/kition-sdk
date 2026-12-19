@@ -1,0 +1,23 @@
+format: 1
+id: sdk.template.page-services/host-checks
+feature: sdk.template.page-services
+intent: >-
+  `mountKit` offers `service:template.save` only to a person who may download or export and
+  refuses it otherwise as `not-allowed`, and checks what its own `template.list` and
+  `template.read` hand out as the kit does (UI-V9): a list over 1 000 templates or a template
+  without a plain name is answered `failed`, never passed to the kit.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-host/src/index.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/index.test.ts, -t, "serves the template services"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

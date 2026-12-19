@@ -1,0 +1,25 @@
+format: 1
+id: sdk.template.dev-host/templates-option
+feature: sdk.template.dev-host
+intent: >-
+  The development host serves the template services from its `templates` option, lists what the
+  kit saved after them, confirms a save and answers a declined one `cancelled`, answers an unknown
+  id `not-found`, serves none with `?templates=0`, and opens the kit's own edit formats (its
+  `formats` option) as new documents without `kitFiles`.
+layer: gate
+source:
+  kind: synthetic
+  from: packages/kit-dev-host/src/devTemplates.test.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/devTemplates.test.ts]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/index.test.ts, -t, "serves the template services"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-19"

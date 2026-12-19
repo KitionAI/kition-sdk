@@ -81,6 +81,7 @@ import { checkNoPaths, type PathLeak } from './checkNoPaths'
 import { base64, DevHistory, type DevCheckpointRecord } from './history'
 import { memoryFilesStorage, type MemoryFile } from './memoryFiles'
 import { askName, DocumentHandoff, downloadBytes, OPEN_DOCUMENT_PARAM } from './devFiles'
+import { DevTemplates, type DevTemplate } from './devTemplates'
 import { DevHostActions, hostActionsParam, type ScriptedHostAction } from './devActions'
 import type { KitionHostActionId } from '@kition/kit-host'
 import { chooseFiles, devHostStrings, folderOf, freePath, WORKSPACE_PATH, WorkspaceFiles, workspacePanel } from './workspace'
@@ -88,6 +89,7 @@ import { chooseFiles, devHostStrings, folderOf, freePath, WORKSPACE_PATH, Worksp
 export { checkNoPaths, isMimeType, isPathShaped, type PathLeak } from './checkNoPaths'
 export { memoryFilesStorage, type MemoryFile } from './memoryFiles'
 export { askName, DocumentHandoff, downloadBytes, OPEN_DOCUMENT_PARAM } from './devFiles'
+export { DevTemplates, type DevSavedTemplate, type DevTemplate } from './devTemplates'
 export { DEV_PRINTER, DevHostActions, hostActionsParam, type ScriptedHostAction } from './devActions'
 export { WORKSPACE_PATH, WorkspaceFiles, formatSize } from './workspace'
 export { DEV_LABELLED_CHECKPOINTS, DEV_UNLABELLED_CHECKPOINTS, DevHistory, type DevCheckpointRecord } from './history'
@@ -174,6 +176,20 @@ export type DevHostOptions = {
   checkpoints?: boolean
   /** Keeps the person's view state of each document (capability `view-state`, section 7n), as `?view-state=1` does. */
   viewState?: boolean
+  /**
+   * The host's templates (`KitTemplates 1.0` section 5): serves `template.list`, `template.read`
+   * and `template.save` (capability set `KitTemplates 1.0`), each a file of the kit's package
+   * (`url`, relative to the page) or bytes, with an optional `data:` thumbnail and a category. What
+   * the kit saves as a template is listed after them. `?templates=0` serves none. With
+   * `?file-services=1` the host lists `file.new` too, which wins over the gallery (UI-V8).
+   */
+  templates?: DevTemplate[]
+  /**
+   * The kit manifest's `formats` (`kit.json`): `files/openDocument` opens bytes in one of its
+   * `role: edit` formats as a new document without `kitFiles` (FA19 as amended, TH6), which is how
+   * a document made from a template opens (in a new tab of this page).
+   */
+  formats?: ReadonlyArray<{ id: string; extensions: readonly string[]; role?: string }>
 }
 
 /** A `host/open` or `host/openUrl` the editor sent, as `mountKit` checked it. */
@@ -291,6 +307,12 @@ export type DevHost = {
   mails: DevHostActions['mails']
   /** The command `document.beforeClose` named last; null when withdrawn or never named. */
   readonly beforeClose: DevHostActions['beforeClose']
+  /**
+   * The templates served (with `templates`): `entries` listed, `saved` by the kit, `requests` the
+   * kit sent, and `saveAnswer`, what an unattended Save as Template confirmation answers (`false`:
+   * the person declined). `null` when no templates are served.
+   */
+  templates: DevTemplates | null
   /** Queues the link chooser's next answers (`links/pick`), one per pick; with none queued it answers as the `pick` option says (`first`: the `pickable` files). */
   scriptLinkPick: (...answers: ScriptedLinkPick[]) => void
   /** Every `links/pick` the editor sent, as `mountKit` checked it. */
@@ -429,7 +451,17 @@ export function startDevHost(options: DevHostOptions = {}) {
   const downloading = downloadParam === '1' ? true : downloadParam === '0' ? false : (options.download ?? pickMode === 'chooser')
   const downloads: Array<{ path: string; size: number }> = []
   const openedDocuments: DevHost['openedDocuments'] = []
-  const handoff = options.kitFiles ? new DocumentHandoff() : null
+  // A kit's own edit formats open as new documents without `kitFiles` (FA19 as amended).
+  const editExtensions = (options.formats ?? []).filter((format) => format.role === 'edit').flatMap((format) => format.extensions.map((extension) => extension.replace(/^\./, '').toLowerCase()))
+  const servesFiles = Boolean(options.kitFiles) || editExtensions.length > 0
+  const handoff = servesFiles ? new DocumentHandoff() : null
+  // The host's templates, confirmed as a host confirms a save (UI-V5): by the person, or unattended by `saveAnswer`.
+  const devTemplates =
+    options.templates && search.get('templates') !== '0'
+      ? new DevTemplates(options.templates, {
+          ...(pickMode === 'chooser' ? { confirm: (name: string) => askName({ title: strings.saveAsTemplate, value: name, purpose: 'template.save' }, strings) } : {}),
+        })
+      : null
   /** The workspace as KitFiles storage: every commit is listed, and downloaded for a person. */
   const kitStorage = (() => {
     const storage = memoryFilesStorage(files, () => folderOf(documentPath), folders)
@@ -560,6 +592,7 @@ export function startDevHost(options: DevHostOptions = {}) {
           // says when it is asked to add a picture). `?file-services=1` adds the host's File rows.
           // `?file-services=1`: Kition Desktop's File rows (CM-S1; no version history or sharing, which Kition One serves). Each only says in the status what a host would do.
           services: {
+            ...(devTemplates ? devTemplates.services() : {}),
             ...(new URLSearchParams(location.search).get('assets') === '0'
               ? {}
               : {
@@ -669,13 +702,14 @@ export function startDevHost(options: DevHostOptions = {}) {
           ...(servesCheckpoints ? { checkpoints: kept.checkpoints } : {}),
           ...(servesViewState ? { viewState: kept.viewState } : {}),
         },
-        ...(options.kitFiles
+        ...(devTemplates ? { capabilitySets: ['KitTemplates 1.0'] } : {}),
+        ...(servesFiles
           ? {
               files: {
                 storage: kitStorage,
                 kit: 'dev-kit',
                 principal: 'dev-person',
-                manifest: options.kitFiles,
+                manifest: editExtensions.length ? { ...options.kitFiles, edit: editExtensions } : options.kitFiles!,
                 pick: async (params: KitFilesPickParams) => {
                   const next = picks.shift()
                   if (next) return typeof next === 'function' ? next(params) : next
@@ -837,6 +871,7 @@ export function startDevHost(options: DevHostOptions = {}) {
     describes,
     scriptLinkPick: (...answers) => void linkPickAnswers.push(...answers),
     linkPicks,
+    templates: devTemplates,
     downloads,
     openedDocuments,
     hostActionsServed: hostActions.served,
