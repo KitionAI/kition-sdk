@@ -38,7 +38,6 @@
     "lib/kition.mjs",
     "lib/live.mjs",
     "lib/mcp.mjs",
-    "lib/reviews.mjs",
     "lib/routes.mjs",
     "lib/tools.mjs",
     "lib/workspaces.mjs",

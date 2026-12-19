@@ -96,14 +96,12 @@ describe('a review card', () => {
     expect(cardState(file({}), { exists: false })).toBe('missing')
   })
 
-  it('follows the draft the gateway lists, and what the person did to it', () => {
+  it('follows the draft the gateway lists', () => {
     const drafted = file({ draft: true })
     expect(cardState(drafted, {})).toBe('draft-open')
     expect(cardState(drafted, { draft: { state: 'open', stale: false } })).toBe('draft-open')
     expect(cardState(drafted, { draft: { state: 'ready', stale: false } })).toBe('draft-ready')
     expect(cardState(drafted, { draft: { state: 'ready', stale: true } })).toBe('stale')
-    expect(cardState(drafted, { draft: null, outcome: 'merged' })).toBe('merged')
-    expect(cardState(drafted, { draft: null, outcome: 'discarded' })).toBe('discarded')
     expect(cardState(drafted, { draft: null })).toBe('draft-gone')
     expect(cardState(drafted, { draft: null, exists: false })).toBe('missing')
   })
@@ -112,28 +110,15 @@ describe('a review card', () => {
     expect(cardActions('draft-open')).toEqual(['open', 'review', 'merge', 'discard'])
     expect(cardActions('stale')).toEqual(['open', 'review', 'overwrite', 'discard'])
     expect(cardActions('live')).toEqual(['open'])
-    expect(cardActions('merged')).toEqual(['open'])
     expect(cardActions('missing')).toEqual([])
   })
 })
 
-describe('what the person did to a turn’s draft, from the host’s records', async () => {
-  const { outcomeFor, draftedAt } = await import('../plugins/deepseek-harness/kition-kits/src/client/turn')
+describe('a turn’s drafts and the live window', async () => {
+  const { draftedAt } = await import('../plugins/deepseek-harness/kition-kits/src/client/turn')
   const placement = await import('../plugins/deepseek-harness/kition-kits/src/client/placement')
   const { liveWindowRect } = placement
   const { hasLiveContent } = await import('../plugins/deepseek-harness/kition-kits/src/client/turn')
-  const review = (at: number, outcome: 'merged' | 'discarded', session: string | null = null, turn: number | null = null) => ({ path: 'a.md', outcome, at, session, turn })
-
-  it('takes a card’s own record first, else the first editor review after the turn drafted and before a later turn drafted again', () => {
-    const drafts: Array<[number, number]> = [[2, 100], [5, 500]]
-    const reviews = [review(200, 'merged'), review(600, 'discarded'), review(700, 'merged', 's', 5)]
-    expect(outcomeFor(reviews, 's', 'a.md', 2, drafts)?.outcome).toBe('merged')
-    expect(outcomeFor(reviews, 's', 'a.md', 5, drafts)?.outcome).toBe('merged')
-    expect(outcomeFor([review(600, 'discarded')], 's', 'a.md', 5, drafts)?.outcome).toBe('discarded')
-    // A draft merged outside DeepSeek Harness leaves no record: nothing is guessed.
-    expect(outcomeFor([], 's', 'a.md', 2, drafts)).toBeNull()
-    expect(outcomeFor([review(50, 'merged')], 's', 'a.md', 2, drafts)).toBeNull()
-  })
 
   it('knows when a turn drafted', () => {
     const op = (time: number, draft = true) => ({ callId: String(time), action: 'run', phase: 'done' as const, writes: true, live: false, draft, created: false, time })

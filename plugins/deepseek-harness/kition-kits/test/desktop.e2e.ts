@@ -178,7 +178,7 @@ test('the app’s CLI installs the plugin into the Desktop profile; a .ktable op
     const card = page.locator('[data-kition-card="tasks.ktable"]').last()
     await expect(card).toHaveAttribute('data-state', 'draft-open', { timeout: 120_000 })
     await card.locator('[data-kition-card-action="merge"]').click()
-    await expect(card).toHaveAttribute('data-state', 'merged', { timeout: 60_000 })
+    await expect(card).toHaveAttribute('data-state', 'draft-gone', { timeout: 60_000 })
     await expect.poll(() => fs.readFileSync(path.join(base, 'home/Documents/deepseek-harness/default-workspace/tasks.ktable')).includes(DRAFTED), { timeout: 30_000 }).toBe(true)
     await expect(table.getByText('5 records')).toBeVisible({ timeout: 60_000 })
     await page.screenshot({ path: path.join(shots, 'dsh-desktop-card-merged.png') })

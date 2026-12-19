@@ -98,6 +98,13 @@ export class Gateways {
     const found = findKition(this.env)
     if (found.missing) throw new GatewayError('kition-missing', missingMessage(found), { reason: found.reason, platform: found.platform })
     if (found.error) throw new GatewayError('kition-invalid', `${found.error}. Unset it, or point it at a kition executable, and restart DeepSeek Harness.`)
+    // The review records an earlier version kept with the workspace are no longer kept (owner
+    // decision D-3, 2026-12-18): deleted once.
+    const reviews = `${workspace}/.kition/dsh-reviews.json`
+    if (fs.existsSync(reviews)) {
+      fs.rmSync(reviews, { force: true })
+      this.log(`removed ${reviews}: draft reviews are no longer recorded`)
+    }
     const args = ['gateway', '--workspace', workspace, '--stdin-lifetime', ...kitOptions(this.env)]
     this.log(`starting ${found.file} ${args.join(' ')}`)
     const child = spawn(found.file, args, { env: this.env, stdio: ['pipe', 'pipe', 'pipe'] })

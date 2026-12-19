@@ -145,9 +145,7 @@ export type CardState =
   | 'draft-open'
   | 'draft-ready'
   | 'stale' // a draft whose file changed since it began: Merge and overwrite
-  | 'merged'
-  | 'discarded'
-  | 'draft-gone' // the draft is no longer there, nobody here merged or discarded it
+  | 'draft-gone' // the draft is no longer there: merged or discarded
   | 'missing' // the file is gone
 
 /**
@@ -157,9 +155,6 @@ export type CardState =
  */
 export const hasLiveContent = (file: KitTurnFile) => file.operations.some((operation) => operation.writes && operation.action !== 'create' && operation.phase !== 'failed')
 
-/** A review the host recorded (lib/reviews.mjs): the person's Merge or Discard of a draft. */
-export type Review = { path: string; outcome: 'merged' | 'discarded'; at: number; session: string | null; turn: number | null; by?: string }
-
 /** When the turn last drafted the file (its last draft write's result), or null. */
 export function draftedAt(file: KitTurnFile): number | null {
   const times = file.operations.filter((operation) => operation.writes && operation.draft && operation.phase === 'done' && typeof operation.time === 'number').map((operation) => operation.time!)
@@ -167,27 +162,10 @@ export function draftedAt(file: KitTurnFile): number | null {
 }
 
 /**
- * What the person did to the draft one turn made of `path`: the review recorded for that session
- * and turn (a card's), else the first review recorded after the turn drafted it and before any
- * later turn drafted it again (the editor's own review, or a card's from before turns were kept).
- * `drafts` are every turn of the session that drafted `path`: `[turn, draftedAt]`.
- */
-export function outcomeFor(reviews: readonly Review[], sessionId: string, path: string, turn: number, drafts: ReadonlyArray<readonly [number, number | null]>): Review | null {
-  const own = reviews.filter((review) => review.path === path)
-  const exact = own.find((review) => review.session === sessionId && review.turn === turn)
-  if (exact) return exact
-  const at = drafts.find(([candidate]) => candidate === turn)?.[1]
-  if (at == null) return null
-  const next = drafts.map(([, time]) => time).filter((time): time is number => time != null && time > at).sort((a, b) => a - b)[0] ?? Infinity
-  return own.find((review) => review.turn === null && review.at >= at && review.at < next) ?? null
-}
-
-/**
  * The card of `file`: `null` when the turn only read it. `draft` is the gateway's current draft of
- * the file (`undefined` while unknown), `outcome` what the person did to it here, `exists` whether
- * the file is still there.
+ * the file (`undefined` while unknown), `exists` whether the file is still there.
  */
-export function cardState(file: KitTurnFile, now: { draft?: DraftNow; outcome?: 'merged' | 'discarded' | null; exists?: boolean }): CardState | null {
+export function cardState(file: KitTurnFile, now: { draft?: DraftNow; exists?: boolean }): CardState | null {
   const writes = file.operations.filter((operation) => operation.writes)
   if (writes.length === 0) return null
   if (writes.some((operation) => operation.phase === 'pending')) return 'pending'
@@ -196,7 +174,6 @@ export function cardState(file: KitTurnFile, now: { draft?: DraftNow; outcome?: 
   if (done.some((operation) => operation.draft)) {
     if (now.draft) return now.draft.stale ? 'stale' : now.draft.state === 'ready' ? 'draft-ready' : 'draft-open'
     if (now.draft === undefined) return 'draft-open'
-    if (now.outcome) return now.outcome
     return now.exists === false ? 'missing' : 'draft-gone'
   }
   if (now.exists === false) return 'missing'

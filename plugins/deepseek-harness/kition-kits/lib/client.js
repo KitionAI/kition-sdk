@@ -31,7 +31,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 }) : target, mod));
 let react = require("react");
 react = __toESM(react);
-// plugins/deepseek-harness/kition-kits/src/client/address.ts
+// src/client/address.ts
 /**
 * DeepSeek Harness's file addresses, as its right sidebar names a file (the tab's content id):
 * `dsh-resource://file/session/<session id>/<path>` (a path relative to the session's workspace
@@ -78,7 +78,7 @@ function extensionOf(path) {
 function isGatewayPageMessage(data) {
 	return typeof data === "object" && data !== null && data.kitionGatewayPage === 1 && typeof data.type === "string";
 }
-// plugins/deepseek-harness/kition-kits/src/client/frame.ts
+// src/client/frame.ts
 /**
 * The editor page's frame in a DeepSeek Harness tab and the host's side of its `postMessage`
 * protocol (kition-sdk docs/sdk/gateway-page.md): it tells the page the theme and the language,
@@ -221,7 +221,7 @@ var PageFrame = class {
 		window.removeEventListener("message", this.listener);
 	}
 };
-// plugins/deepseek-harness/kition-kits/src/client/gateway.ts
+// src/client/gateway.ts
 /** The host module's route `path`, relative to where DeepSeek Harness is served. */
 var route = (path) => new URL(path, document.baseURI).href;
 /** Asks the host module to open a session's file: its gateway started, the page's address. */
@@ -281,15 +281,9 @@ async function gatewayJson(key, path, init = {}) {
 	if (!response.ok) throw new GatewayError(envelope?.message ?? `the gateway answered ${response.status}`, response.status, envelope?.data?.reason ?? envelope?.error ?? null);
 	return envelope?.data ?? null;
 }
-var post = (key, path, body, origin) => gatewayJson(key, path, {
+var post = (key, path, body) => gatewayJson(key, path, {
 	method: "POST",
-	headers: {
-		"Content-Type": "application/json",
-		...origin ? {
-			"Kition-Dsh-Session": origin.session,
-			"Kition-Dsh-Turn": String(origin.turn)
-		} : {}
-	},
+	headers: { "Content-Type": "application/json" },
 	body: JSON.stringify(body)
 });
 var compare = (key, path) => gatewayJson(key, `api/v1/kits/drafts/compare?${new URLSearchParams({
@@ -297,12 +291,12 @@ var compare = (key, path) => gatewayJson(key, `api/v1/kits/drafts/compare?${new 
 	previews: "true"
 })}`);
 /** The person's Merge (with `overwrite`, over a file that changed since the draft began). */
-var merge = (key, path, overwrite = false, origin) => post(key, "api/v1/kits/drafts/merge", {
+var merge = (key, path, overwrite = false) => post(key, "api/v1/kits/drafts/merge", {
 	path,
 	overwrite
-}, origin);
+});
 /** The person's Discard. */
-var discard = (key, path, origin) => post(key, "api/v1/kits/drafts/discard", { path }, origin);
+var discard = (key, path) => post(key, "api/v1/kits/drafts/discard", { path });
 /** Whether the workspace file is still there. */
 async function exists(key, path) {
 	const response = await fetch(route(`kition/w/${key}/kit-files/${path.split("/").map(encodeURIComponent).join("/")}`), {
@@ -417,44 +411,7 @@ function draftsOf(key) {
 	if (!watch) watches.set(key, watch = new DraftsWatch(key));
 	return watch;
 }
-/**
-* The person's reviews of the session's workspace's drafts, as the host module records them (every
-* Merge and Discard through it, from a card or the editor's own review), followed: asked again when
-* a draft changes or the person reviews one.
-*/
-var ReviewsWatch = class {
-	sessionId;
-	reviews = [];
-	listeners = /* @__PURE__ */ new Set();
-	asked = false;
-	constructor(sessionId) {
-		this.sessionId = sessionId;
-	}
-	subscribe(listener) {
-		this.listeners.add(listener);
-		if (!this.asked) this.refresh();
-		return () => this.listeners.delete(listener);
-	}
-	async refresh() {
-		this.asked = true;
-		try {
-			const response = await fetch(route(`kition/api/reviews?${new URLSearchParams({ session: this.sessionId })}`), {
-				credentials: "same-origin",
-				cache: "no-store"
-			});
-			const answer = await response.json();
-			if (response.ok && Array.isArray(answer.reviews)) this.reviews = answer.reviews;
-		} catch {}
-		for (const listener of [...this.listeners]) listener();
-	}
-};
-var reviewWatches = /* @__PURE__ */ new Map();
-function reviewsOf(sessionId) {
-	let watch = reviewWatches.get(sessionId);
-	if (!watch) reviewWatches.set(sessionId, watch = new ReviewsWatch(sessionId));
-	return watch;
-}
-/** Every turn shown that drafted each session's file, and when: what a review without a turn is matched against. */
+/** Every turn shown that drafted each session's file, and when. */
 var draftingTurns = /* @__PURE__ */ new Map();
 var draftingListeners = /* @__PURE__ */ new Set();
 var draftingVersion = 0;
@@ -480,7 +437,7 @@ var draftingTurnOf = (sessionId, path) => {
 	const turns = draftingTurnsOf(sessionId, path).map(([turn]) => turn);
 	return turns.length ? Math.max(...turns) : null;
 };
-// plugins/deepseek-harness/kition-kits/src/client/i18n.ts
+// src/client/i18n.ts
 /** The browser module's words, in English and Chinese, as DeepSeek Harness's locale service takes them. */
 var NAMESPACE = "kitionKits";
 var en = {
@@ -517,8 +474,6 @@ var en = {
 	stateDraftOpen: "Draft, for your review",
 	stateDraftReady: "Draft ready for your review",
 	stateStale: "Draft — the file changed since it began",
-	stateMerged: "Merged",
-	stateDiscarded: "Discarded",
 	stateDraftGone: "The draft is no longer there",
 	stateMissing: "The file was deleted",
 	stateKitionMissing: "Kition cannot run here; open the file for why",
@@ -575,8 +530,6 @@ var zh = {
 	stateDraftOpen: "草稿，等你审阅",
 	stateDraftReady: "草稿已就绪，等你审阅",
 	stateStale: "草稿：文件在起草之后又改过",
-	stateMerged: "已合入",
-	stateDiscarded: "已丢弃",
 	stateDraftGone: "草稿已经不在了",
 	stateMissing: "文件已被删除",
 	stateKitionMissing: "Kition 无法在这里运行；打开文件查看原因",
@@ -764,7 +717,7 @@ var _kit_extensions_default = {
 		"view": true
 	}
 };
-// plugins/deepseek-harness/kition-kits/src/client/kits.ts
+// src/client/kits.ts
 /**
 * Which kit opens which file, and how DeepSeek Harness is told. The table of the extensions each
 * published kit opens is generated at build time (build-client.mjs) from the kits' manifests: those
@@ -982,24 +935,8 @@ function draftedAt(file) {
 	return times.length ? Math.max(...times) : null;
 }
 /**
-* What the person did to the draft one turn made of `path`: the review recorded for that session
-* and turn (a card's), else the first review recorded after the turn drafted it and before any
-* later turn drafted it again (the editor's own review, or a card's from before turns were kept).
-* `drafts` are every turn of the session that drafted `path`: `[turn, draftedAt]`.
-*/
-function outcomeFor(reviews, sessionId, path, turn, drafts) {
-	const own = reviews.filter((review) => review.path === path);
-	const exact = own.find((review) => review.session === sessionId && review.turn === turn);
-	if (exact) return exact;
-	const at = drafts.find(([candidate]) => candidate === turn)?.[1];
-	if (at == null) return null;
-	const next = drafts.map(([, time]) => time).filter((time) => time != null && time > at).sort((a, b) => a - b)[0] ?? 1e400;
-	return own.find((review) => review.turn === null && review.at >= at && review.at < next) ?? null;
-}
-/**
 * The card of `file`: `null` when the turn only read it. `draft` is the gateway's current draft of
-* the file (`undefined` while unknown), `outcome` what the person did to it here, `exists` whether
-* the file is still there.
+* the file (`undefined` while unknown), `exists` whether the file is still there.
 */
 function cardState(file, now) {
 	const writes = file.operations.filter((operation) => operation.writes);
@@ -1010,7 +947,6 @@ function cardState(file, now) {
 	if (done.some((operation) => operation.draft)) {
 		if (now.draft) return now.draft.stale ? "stale" : now.draft.state === "ready" ? "draft-ready" : "draft-open";
 		if (now.draft === void 0) return "draft-open";
-		if (now.outcome) return now.outcome;
 		return now.exists === false ? "missing" : "draft-gone";
 	}
 	if (now.exists === false) return "missing";
@@ -1038,7 +974,7 @@ function cardActions(state) {
 		default: return ["open"];
 	}
 }
-// plugins/deepseek-harness/kition-kits/src/client/dialog.ts
+// src/client/dialog.ts
 var STYLE_ID = "kition-kits-dialog-style";
 var STYLE = `
 .kition-dialog-backdrop { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.35); }
@@ -1126,7 +1062,7 @@ function liveWindowRect(viewport, conversation) {
 		height
 	};
 }
-// plugins/deepseek-harness/kition-kits/src/client/index.ts
+// src/client/index.ts
 /**
 * @kition/dsh-kits, the browser module: a Kition kit's file opens in the kit's own editor in
 * DeepSeek Harness's right sidebar, and the person reviews what an agent did to kit files at the
@@ -1356,7 +1292,6 @@ function KitionView(props) {
 			},
 			reviewed: () => {
 				draftsOf(opened.key).refresh();
-				if (sessionId) reviewsOf(sessionId).refresh();
 			}
 		}, environment.scheme, environment.language);
 		remember(page.state);
@@ -1657,8 +1592,6 @@ var STATE_WORDS = {
 	"draft-open": "stateDraftOpen",
 	"draft-ready": "stateDraftReady",
 	stale: "stateStale",
-	merged: "stateMerged",
-	discarded: "stateDiscarded",
 	"draft-gone": "stateDraftGone",
 	missing: "stateMissing"
 };
@@ -1705,9 +1638,6 @@ function FileCard(props) {
 	react.useSyncExternalStore(subscribePages, () => pages.size);
 	const drafted = file.operations.some((operation) => operation.writes && operation.draft && operation.phase === "done");
 	if (drafted) noteDraftingTurn(sessionId, file.path, turn, draftedAt(file));
-	const reviews = react.useMemo(() => reviewsOf(sessionId), [sessionId]);
-	useWatch(react.useMemo(() => (listener) => reviews.subscribe(listener), [reviews]), () => reviews.reviews);
-	react.useEffect(() => watch ? watch.subscribe(() => void reviews.refresh()) : void 0, [watch, reviews]);
 	const listedKey = listed ? `${listed.state}:${listed.stale}:${listed.updated ?? ""}` : String(listed);
 	react.useEffect(() => {
 		if (!key) return;
@@ -1726,10 +1656,8 @@ function FileCard(props) {
 	]);
 	react.useSyncExternalStore(subscribeDraftingTurns, draftingVersionNow);
 	const latest = draftingTurnOf(sessionId, file.path) === turn;
-	const kept = (drafted ? outcomeFor(reviews.reviews, sessionId, file.path, turn, draftingTurnsOf(sessionId, file.path)) : null)?.outcome ?? null;
 	const state = cardState(file, {
-		draft: kept ? null : watch?.drafts ? latest ? listed : null : void 0,
-		outcome: kept,
+		draft: watch?.drafts ? latest ? listed : null : void 0,
 		exists: fileThere
 	});
 	if (state === null) return null;
@@ -1740,10 +1668,6 @@ function FileCard(props) {
 		shown = workspace.error === "kition-missing" || workspace.error === "kition-invalid" ? "kition-missing" : "gateway-down";
 		words = env.t(shown === "kition-missing" ? "stateKitionMissing" : "stateGatewayDown");
 	}
-	const origin = {
-		session: sessionId,
-		turn
-	};
 	const act = (run) => async () => {
 		if (!key) return;
 		setBusy(true);
@@ -1755,7 +1679,6 @@ function FileCard(props) {
 		} finally {
 			setBusy(false);
 			watch?.refresh();
-			reviews.refresh();
 		}
 	};
 	const actions = workspace.phase === "failed" ? [] : cardActions(state);
@@ -1840,8 +1763,8 @@ function FileCard(props) {
 		switch (action) {
 			case "open": return button(env.t("actionOpen"), action, () => props.open(file.path), false);
 			case "review": return button(env.t("actionReview"), action, () => reviewInSidebar(sessionId, file.path), false);
-			case "merge": return button(env.t("actionMerge"), action, act(() => merge(key, file.path, false, origin)), busy, true);
-			case "overwrite": return button(env.t("actionOverwrite"), action, act(() => merge(key, file.path, true, origin)), busy, true);
+			case "merge": return button(env.t("actionMerge"), action, act(() => merge(key, file.path, false)), busy, true);
+			case "overwrite": return button(env.t("actionOverwrite"), action, act(() => merge(key, file.path, true)), busy, true);
 			case "discard": return button(env.t("actionDiscard"), action, () => {
 				ask(env.t("confirmDiscard", { name: baseName(file.path) }), [{
 					id: "discard",
@@ -1851,7 +1774,7 @@ function FileCard(props) {
 					id: "keep",
 					label: env.t("keepDraft")
 				}]).then((choice) => {
-					if (choice === "discard") act(() => discard(key, file.path, origin))();
+					if (choice === "discard") act(() => discard(key, file.path))();
 				});
 			}, busy);
 		}

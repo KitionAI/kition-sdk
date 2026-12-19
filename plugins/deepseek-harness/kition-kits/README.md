@@ -45,16 +45,15 @@ What it adds:
 - **A review card at the end of each turn.** Each kit file the turn changed gets a card in the chat:
   its name and kit, a picture of the draft, what changed (objects created, changed, deleted), and
   where it stands: edited live in the open editor, edited, created, a draft for your review (ready,
-  or stale when the file changed since it began), merged, discarded, the draft gone, the file
+  or stale when the file changed since it began), the draft gone (merged or discarded), the file
   deleted; or that Kition is not installed or does not answer, with Try again. Open opens the file
   in the sidebar; Review opens the editor's review of the draft in the right sidebar's tab (a live
   window moves there). Merge, Discard and, for a stale draft, Merge and overwrite are yours: buttons
   in the card, never an agent's tool (KHP A14). The card follows the draft as it changes, the open
-  editor takes a merge, and a conversation opened again shows its cards. What you did to a draft
-  (merged, discarded, by you, when) is recorded with the workspace, in `.kition/dsh-reviews.json`,
-  so every browser shows it; a draft merged or
-  discarded elsewhere (the CLI, another editor) shows as no longer there, which is all the plugin
-  knows of it.
+  editor takes a merge, and a conversation opened again shows its cards. A draft that was merged or
+  discarded, here or elsewhere (the CLI, another editor), shows as no longer there: the plugin
+  keeps no record of reviews (an earlier version's `.kition/dsh-reviews.json` is deleted when a
+  workspace's gateway starts).
 - **The agent's drafts, for you to review.** An agent's draft (`draft: true`) leaves the file as it
   is; the editor shows a banner ("An agent drafted changes to this file — Review") with the
   comparison and the pictures before and after, and Merge and Discard. `/drafts-list`,
@@ -258,9 +257,7 @@ DeepSeek Harness bundles have no settings form, so the options are environment v
   each turn's kit tool calls and results; the turn's tail (`conversation.chat.turnTail`) shows a
   card per file the turn changed, with the gateway's drafts (followed through its bridge's
   `kit/draftsChanged`, the pages' messages, and every 10 seconds) and their comparison. Merge and
-  Discard go through the proxy from the person's click in the card, which records them
-  (`lib/reviews.mjs`, `GET /kition/api/reviews?session=<id>`); the card shows the record of its
-  session and turn, else the latest of the file's records made after its draft. The settings card
+  Discard go through the proxy from the person's click in the card. The settings card
   is on the plugin's page (`plugins.bundle.config`), bound to the host row's settings
   (`configForms`). Questions (closing unsaved edits, discarding a draft) are a small dialog in the
   page, not the browser's `confirm`, which stops the page (in Desktop it is a native window).

@@ -433,7 +433,7 @@ test('review cards: the first edit of a file not open runs live in the live wind
   await page.screenshot({ path: path.join(shots, 'dsh-card-review.png') })
   await reviewing.getByTestId('dialog-close').click()
   await one.locator('[data-kition-card-action="merge"]').click()
-  await expect(one).toHaveAttribute('data-state', 'merged', { timeout: 60_000 })
+  await expect(one).toHaveAttribute('data-state', 'draft-gone', { timeout: 60_000 })
   await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain(DRAFT_ONE)
   await expect.poll(() => inspected(pageFrame(page, 'notes/cards.md')!), { timeout: 60_000 }).toContain(DRAFT_ONE)
   await page.screenshot({ path: path.join(shots, 'dsh-card-merged.png') })
@@ -444,7 +444,7 @@ test('review cards: the first edit of a file not open runs live in the live wind
   await expect(two).toHaveAttribute('data-state', 'draft-open', { timeout: 120_000 })
   await two.locator('[data-kition-card-action="discard"]').click()
   await page.locator('[data-kition-dialog-choice="discard"]').click()
-  await expect(two).toHaveAttribute('data-state', 'discarded', { timeout: 60_000 })
+  await expect(two).toHaveAttribute('data-state', 'draft-gone', { timeout: 60_000 })
   expect(fs.readFileSync(file, 'utf8')).not.toContain(DRAFT_TWO)
 
   // A draft whose file changed since it began: Merge and overwrite.
@@ -455,19 +455,19 @@ test('review cards: the first edit of a file not open runs live in the live wind
   await expect(three).toHaveAttribute('data-state', 'stale', { timeout: 60_000 })
   await expect(three.locator('[data-kition-card-action="merge"]')).toHaveCount(0)
   await three.locator('[data-kition-card-action="overwrite"]').click()
-  await expect(three).toHaveAttribute('data-state', 'merged', { timeout: 60_000 })
+  await expect(three).toHaveAttribute('data-state', 'draft-gone', { timeout: 60_000 })
   await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain(DRAFT_THREE)
   await page.screenshot({ path: path.join(shots, 'dsh-card-overwrite.png') })
 
-  // A draft merged outside DeepSeek Harness (the command line): its card says only that the draft is gone.
+  // A draft merged outside DeepSeek Harness (the command line): its card says the draft is gone, as for any other.
   await say(page, 'Card draft four')
   const four = card(page, 'notes/cards.md')
   await expect(four).toHaveAttribute('data-state', 'draft-open', { timeout: 120_000 })
   execFileSync(process.execPath, [path.join(plugin, 'bin/kits-mcp.mjs'), 'drafts', 'merge', 'notes/cards.md', '--workspace', workspace, '--overwrite'], { env: isolated(base, { KITION_KITS_MCP: kition, KITION_INDEX: index }), stdio: 'pipe' })
   await expect(four).toHaveAttribute('data-state', 'draft-gone', { timeout: 60_000 })
 
-  // The conversation loaded again, and in another browser, shows the same cards: the host keeps the reviews.
-  const expected = ['live', 'merged', 'discarded', 'merged', 'draft-gone']
+  // The conversation loaded again, and in another browser, shows the same cards.
+  const expected = ['live', 'draft-gone', 'draft-gone', 'draft-gone', 'draft-gone']
   const states = (on: Page) => on.locator('[data-kition-card="notes/cards.md"]').evaluateAll((cards) => cards.map((element) => element.getAttribute('data-state')))
   // The web UI keeps the open session in the browser, not in its address: the other browser picks it in the list.
   const row = await page.locator('[role="treeitem"][aria-selected="true"][data-row-key^="session:"]').first().getAttribute('data-row-key')
@@ -560,7 +560,7 @@ test('in Chinese and dark, in a narrower window: the cards, a tab’s marks, the
     await expect(page.locator('[data-kition-dialog]')).toContainText(chinese)
     await page.screenshot({ path: path.join(shots, 'dsh-zh-dark-dialog.png') })
     await page.locator('[data-kition-dialog-choice="discard"]').click()
-    await expect(drafted).toHaveAttribute('data-state', 'discarded', { timeout: 60_000 })
+    await expect(drafted).toHaveAttribute('data-state', 'draft-gone', { timeout: 60_000 })
     // The settings card, on the plugin's page.
     await page.locator('a, button, [role="link"], [role="button"]').filter({ hasText: /^插件$/ }).first().click()
     await page.getByText('@kition/dsh-kits', { exact: true }).first().click()

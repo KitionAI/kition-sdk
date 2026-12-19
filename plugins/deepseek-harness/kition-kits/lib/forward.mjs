@@ -42,16 +42,12 @@ export function answerJson(res, status, body) {
  * @param {{ url: string, token: string }} gateway
  * @param {string} rest
  * @param {() => void} [unreachable]
- * @param {{ body?: Buffer, answered?: (status: number) => void }} [options] `body`: the request's
- *   body, already read; `answered` hears the gateway's status
  */
-export function forward(req, res, gateway, rest, unreachable = () => {}, { body, answered } = {}) {
+export function forward(req, res, gateway, rest, unreachable = () => {}) {
   const target = new URL(rest, gateway.url)
   const headers = gatewayHeaders(req.headers, gateway.url, gateway.token)
-  if (body) headers['content-length'] = String(body.length)
-  else if (req.headers['content-length'] !== undefined) headers['content-length'] = req.headers['content-length']
+  if (req.headers['content-length'] !== undefined) headers['content-length'] = req.headers['content-length']
   const upstream = http.request(target, { method: req.method, headers }, (answer) => {
-    answered?.(answer.statusCode ?? 0)
     const headers = browserHeaders(answer.headers)
     // An event stream must reach the browser event by event: nothing on the way may compress
     // (DeepSeek Harness's web server gzips plugin routes) or buffer it.
@@ -73,9 +69,6 @@ export function forward(req, res, gateway, rest, unreachable = () => {}, { body,
   res.on('close', () => {
     if (!res.writableFinished) upstream.destroy()
   })
-  if (body) upstream.end(body)
-  else {
-    req.pipe(upstream)
-    req.on('error', () => upstream.destroy())
-  }
+  req.pipe(upstream)
+  req.on('error', () => upstream.destroy())
 }

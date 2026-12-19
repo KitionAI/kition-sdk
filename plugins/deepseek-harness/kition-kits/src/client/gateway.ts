@@ -4,7 +4,6 @@
  * and the person's Merge and Discard. Every call is made from the person's own action in this
  * page (a click); none is offered to an agent (KHP A14).
  */
-import type { Review } from './turn'
 
 /** `reason`, `platform`: why no kition can run (`unsupported`, `omitted`, `no-cli`, `folder`), for `kition-missing`. */
 export type Opened = { phase: 'opening' } | { phase: 'open'; page: string; key: string; path: string } | { phase: 'failed'; error: string; message: string; reason?: string; platform?: string }
@@ -53,13 +52,10 @@ export async function gatewayJson<T>(key: string, path: string, init: RequestIni
   return (envelope?.data ?? null) as T
 }
 
-/** Where a review comes from: the card of a session's turn (the host records it so). */
-export type Origin = { session: string; turn: number }
-
-const post = (key: string, path: string, body: unknown, origin?: Origin) =>
+const post = (key: string, path: string, body: unknown) =>
   gatewayJson(key, path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(origin ? { 'Kition-Dsh-Session': origin.session, 'Kition-Dsh-Turn': String(origin.turn) } : {}) },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
 
@@ -74,9 +70,9 @@ export type Comparison = {
 
 export const compare = (key: string, path: string) => gatewayJson<Comparison>(key, `api/v1/kits/drafts/compare?${new URLSearchParams({ path, previews: 'true' })}`)
 /** The person's Merge (with `overwrite`, over a file that changed since the draft began). */
-export const merge = (key: string, path: string, overwrite = false, origin?: Origin) => post(key, 'api/v1/kits/drafts/merge', { path, overwrite }, origin)
+export const merge = (key: string, path: string, overwrite = false) => post(key, 'api/v1/kits/drafts/merge', { path, overwrite })
 /** The person's Discard. */
-export const discard = (key: string, path: string, origin?: Origin) => post(key, 'api/v1/kits/drafts/discard', { path }, origin)
+export const discard = (key: string, path: string) => post(key, 'api/v1/kits/drafts/discard', { path })
 
 /** Whether the workspace file is still there. */
 export async function exists(key: string, path: string) {
@@ -187,45 +183,7 @@ export function draftsOf(key: string) {
 
 /* -------------------------------------------------------------------------------------------- */
 
-/**
- * The person's reviews of the session's workspace's drafts, as the host module records them (every
- * Merge and Discard through it, from a card or the editor's own review), followed: asked again when
- * a draft changes or the person reviews one.
- */
-class ReviewsWatch {
-  reviews: Review[] = []
-  private readonly listeners = new Set<() => void>()
-  private asked = false
-
-  constructor(readonly sessionId: string) {}
-
-  subscribe(listener: () => void) {
-    this.listeners.add(listener)
-    if (!this.asked) void this.refresh()
-    return () => this.listeners.delete(listener)
-  }
-
-  async refresh() {
-    this.asked = true
-    try {
-      const response = await fetch(route(`kition/api/reviews?${new URLSearchParams({ session: this.sessionId })}`), { credentials: 'same-origin', cache: 'no-store' })
-      const answer = await response.json()
-      if (response.ok && Array.isArray(answer.reviews)) this.reviews = answer.reviews
-    } catch {
-      // Asked again with the next change.
-    }
-    for (const listener of [...this.listeners]) listener()
-  }
-}
-
-const reviewWatches = new Map<string, ReviewsWatch>()
-export function reviewsOf(sessionId: string) {
-  let watch = reviewWatches.get(sessionId)
-  if (!watch) reviewWatches.set(sessionId, (watch = new ReviewsWatch(sessionId)))
-  return watch
-}
-
-/** Every turn shown that drafted each session's file, and when: what a review without a turn is matched against. */
+/** Every turn shown that drafted each session's file, and when. */
 const draftingTurns = new Map<string, Map<number, number | null>>()
 const draftingListeners = new Set<() => void>()
 let draftingVersion = 0
@@ -245,7 +203,7 @@ export function subscribeDraftingTurns(listener: () => void) {
   return () => draftingListeners.delete(listener)
 }
 export const draftingVersionNow = () => draftingVersion
-export const draftingTurnsOf = (sessionId: string, path: string): Array<[number, number | null]> => [...(draftingTurns.get(`${sessionId}:${path}`) ?? new Map()).entries()]
+const draftingTurnsOf = (sessionId: string, path: string): Array<[number, number | null]> => [...(draftingTurns.get(`${sessionId}:${path}`) ?? new Map()).entries()]
 /** The latest turn shown that drafted the file. */
 export const draftingTurnOf = (sessionId: string, path: string) => {
   const turns = draftingTurnsOf(sessionId, path).map(([turn]) => turn)

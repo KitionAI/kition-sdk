@@ -22,10 +22,10 @@
 import * as React from 'react'
 import { baseName, extensionOf, parseFileAddress } from './address'
 import { makeFrame, PageFrame, type Language, type PageState, type Scheme } from './frame'
-import { compare, discard, draftingTurnOf, draftingTurnsOf, draftingVersionNow, draftsOf, exists, merge, noteDraftingTurn, openFile, reviewsOf, route, subscribeDraftingTurns, type Comparison, type Opened } from './gateway'
+import { compare, discard, draftingTurnOf, draftingVersionNow, draftsOf, exists, merge, noteDraftingTurn, openFile, route, subscribeDraftingTurns, type Comparison, type Opened } from './gateway'
 import { en, fill, NAMESPACE, zh, type Key } from './i18n'
 import { kitName, KIT_EXTENSIONS, KIT_FORMATS, PREVIEW_EXTENSIONS, TAB_EXTENSIONS } from './kits'
-import { cardActions, cardState, draftedAt, hasLiveContent, kitTurnDefinition, outcomeFor, type CardState, type KitTurnData, type KitTurnFile } from './turn'
+import { cardActions, cardState, draftedAt, hasLiveContent, kitTurnDefinition, type CardState, type KitTurnData, type KitTurnFile } from './turn'
 import { ask } from './dialog'
 import { liveWindowRect } from './placement'
 
@@ -243,7 +243,6 @@ function KitionView(props: ViewProps) {
         },
         reviewed: () => {
           void draftsOf(opened.key).refresh()
-          if (sessionId) void reviewsOf(sessionId).refresh()
         },
       },
       environment.scheme,
@@ -457,8 +456,6 @@ const STATE_WORDS: Record<CardState, Key> = {
   'draft-open': 'stateDraftOpen',
   'draft-ready': 'stateDraftReady',
   stale: 'stateStale',
-  merged: 'stateMerged',
-  discarded: 'stateDiscarded',
   'draft-gone': 'stateDraftGone',
   missing: 'stateMissing',
 }
@@ -500,11 +497,6 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
   React.useSyncExternalStore(subscribePages, () => pages.size)
   const drafted = file.operations.some((operation) => operation.writes && operation.draft && operation.phase === 'done')
   if (drafted) noteDraftingTurn(sessionId, file.path, turn, draftedAt(file))
-  // The person's reviews, as the host recorded them: the same in every browser.
-  const reviews = React.useMemo(() => reviewsOf(sessionId), [sessionId])
-  const subscribeReviews = React.useMemo(() => (listener: () => void) => reviews.subscribe(listener), [reviews])
-  useWatch(subscribeReviews, () => reviews.reviews)
-  React.useEffect(() => (watch ? watch.subscribe(() => void reviews.refresh()) : undefined), [watch, reviews])
   // The file's existence and the draft's comparison, asked again as the draft changes.
   const listedKey = listed ? `${listed.state}:${listed.stale}:${listed.updated ?? ''}` : String(listed)
   React.useEffect(() => {
@@ -518,12 +510,10 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
     }
   }, [key, file.path, listedKey, drafted])
 
-  // The draft the gateway lists now is the latest drafting turn's: an older turn's card shows what the person did to its own.
+  // The draft the gateway lists now is the latest drafting turn's: an older turn's draft is gone.
   React.useSyncExternalStore(subscribeDraftingTurns, draftingVersionNow)
   const latest = draftingTurnOf(sessionId, file.path) === turn
-  const review = drafted ? outcomeFor(reviews.reviews, sessionId, file.path, turn, draftingTurnsOf(sessionId, file.path)) : null
-  const kept = review?.outcome ?? null
-  const state = cardState(file, { draft: kept ? null : watch?.drafts ? (latest ? listed : null) : undefined, outcome: kept, exists: fileThere })
+  const state = cardState(file, { draft: watch?.drafts ? (latest ? listed : null) : undefined, exists: fileThere })
   if (state === null) return null
   const kit = file.kit?.replace(/^kit\./, '') ?? KIT_EXTENSIONS[extensionOf(file.path)] ?? null
   let words = env.t(STATE_WORDS[state])
@@ -532,7 +522,6 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
     shown = workspace.error === 'kition-missing' || workspace.error === 'kition-invalid' ? 'kition-missing' : 'gateway-down'
     words = env.t(shown === 'kition-missing' ? 'stateKitionMissing' : 'stateGatewayDown')
   }
-  const origin = { session: sessionId, turn }
   const act = (run: () => Promise<unknown>) => async () => {
     if (!key) return
     setBusy(true)
@@ -544,7 +533,6 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
     } finally {
       setBusy(false)
       void watch?.refresh()
-      void reviews.refresh()
     }
   }
   const actions = workspace.phase === 'failed' ? [] : cardActions(state)
@@ -582,16 +570,16 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
                 case 'review':
                   return button(env.t('actionReview'), action, () => reviewInSidebar(sessionId, file.path), false)
                 case 'merge':
-                  return button(env.t('actionMerge'), action, act(() => merge(key!, file.path, false, origin)), busy, true)
+                  return button(env.t('actionMerge'), action, act(() => merge(key!, file.path, false)), busy, true)
                 case 'overwrite':
-                  return button(env.t('actionOverwrite'), action, act(() => merge(key!, file.path, true, origin)), busy, true)
+                  return button(env.t('actionOverwrite'), action, act(() => merge(key!, file.path, true)), busy, true)
                 case 'discard':
                   return button(env.t('actionDiscard'), action, () => {
                     void ask(env.t('confirmDiscard', { name: baseName(file.path) }), [
                       { id: 'discard', label: env.t('actionDiscard'), danger: true },
                       { id: 'keep', label: env.t('keepDraft') },
                     ]).then((choice) => {
-                      if (choice === 'discard') void act(() => discard(key!, file.path, origin))()
+                      if (choice === 'discard') void act(() => discard(key!, file.path))()
                     })
                   }, busy)
               }
