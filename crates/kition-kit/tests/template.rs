@@ -160,3 +160,103 @@ fn the_engine_says_whether_it_cannot_write_or_cannot_read_the_template() {
     assert!(error.message.contains("not text"), "{error}");
     assert_eq!(TemplateError::from("no").reason(), kition_kit_process_protocol::ErrorReason::TemplateInvalid);
 }
+
+/// A kit whose files are a header line, a zero byte and the document's KDM state, with comment
+/// threads in it: it forks with `session::fork_embedded` and instantiates with
+/// `session::instantiate_embedded` (TI5: the comments dropped unless kept).
+mod embedded {
+    use std::sync::Arc;
+
+    use kition_kit::kdm::comment::{
+        COMMENT_THREAD_TYPE, COMMENT_THREAD_TYPE_JSON, COMMENT_TYPE, COMMENT_TYPE_JSON, CommentAnchor, NewComment, add_thread,
+    };
+    use kition_kit::kdm::{ActorId, DocId, KdmState, Origin, Schema};
+
+    use super::*;
+
+    fn schema() -> Arc<Schema> {
+        let text = format!(
+            r#"{{ "kdm": 1, "kit": "kit.notes", "schemaVersion": 1, "root": "Page", "types": {{
+                "Page": {{ "fields": {{ "title": {{ "kind": "string" }} }} }},
+                "CommentThread": {COMMENT_THREAD_TYPE_JSON}, "Comment": {COMMENT_TYPE_JSON} }} }}"#
+        );
+        Arc::new(Schema::parse(&text).unwrap())
+    }
+
+    fn find(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        if !file.starts_with(b"NOTES") {
+            return Err("not a notes file".into());
+        }
+        Ok(file.iter().position(|byte| *byte == 0).map(|at| file[at + 1..].to_vec()))
+    }
+
+    fn replace(file: &[u8], content: &[u8]) -> Result<Vec<u8>, String> {
+        let at = file.iter().position(|byte| *byte == 0).unwrap_or(file.len());
+        Ok([&file[..at], &[0], content].concat())
+    }
+
+    document!(Notes);
+    impl KitDocument for Notes {
+        basics!();
+        fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError> {
+            kition_kit::session::instantiate_embedded(bytes, format, params, schema(), find, replace)
+        }
+        fn fork_file(bytes: &[u8], _format: &str) -> Result<Vec<u8>, String> {
+            kition_kit::session::fork_embedded(bytes, schema(), find, replace)
+        }
+    }
+
+    fn reviewed() -> (Vec<u8>, DocId) {
+        let mut kdm_state = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        kdm_state
+            .transact(&Origin::person("person:ann"), |tx| {
+                let mut fields = serde_json::Map::new();
+                fields.insert("title".into(), "Lease".into());
+                let page = tx.create("Page", fields)?;
+                let anchor = CommentAnchor { ids: vec![page.to_string()], ..CommentAnchor::default() };
+                let note = NewComment { author: "ann".into(), name: None, body: "Replace the name".into(), created: None };
+                add_thread(tx, &anchor, &note).map(|_| ())
+            })
+            .unwrap();
+        ([b"NOTES 1\0".as_slice(), &kdm_state.content_snapshot().unwrap()].concat(), kdm_state.doc_id())
+    }
+
+    fn loaded(file: &[u8]) -> KdmState {
+        KdmState::load(schema(), &find(file).unwrap().unwrap(), ActorId::random()).unwrap()
+    }
+
+    #[test]
+    fn an_embedded_kdm_state_loses_its_comments_unless_they_are_kept() {
+        let (template, id) = reviewed();
+        let forked = Notes::fork_file(&template, "notes").unwrap();
+        let forked_id = loaded(&forked).doc_id();
+        assert_ne!(forked_id, id, "the fork is a new document");
+
+        let (dropped, report) = instantiate_json::<Notes>(&forked, "notes", &params(json!({ "now": "2026-12-19T09:30:00Z" }))).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&report).unwrap(), json!({ "format": "notes", "lossy": [] }));
+        let document = loaded(&dropped);
+        assert!(document.objects_of_type(COMMENT_THREAD_TYPE).is_empty() && document.objects_of_type(COMMENT_TYPE).is_empty());
+        assert_eq!((document.doc_id(), document.objects_of_type("Page").len()), (forked_id, 1), "the same document, its content kept");
+
+        let kept = json!({ "now": "2026-12-19T09:30:00Z", "comments": "keep" });
+        let (kept, _) = instantiate_json::<Notes>(&forked, "notes", &params(kept)).unwrap();
+        assert_eq!(kept, forked, "with keep the document is the fork");
+
+        // A file without a KDM state, and one that holds no comment, come back as they were.
+        let (plain, _) = instantiate_json::<Notes>(b"NOTES 1", "notes", &params(json!({ "now": "2026-12-19T09:30:00Z" }))).unwrap();
+        assert_eq!(plain, b"NOTES 1");
+        let session = kition_kit::session::drop_embedded_comments(&dropped, schema(), find, replace).unwrap();
+        assert_eq!(session, dropped);
+    }
+
+    #[test]
+    fn a_template_format_or_a_damaged_file_is_refused() {
+        let asked = json!({ "instantiatesAs": "notes", "now": "2026-12-19T09:30:00Z" });
+        let error = instantiate_json::<Notes>(b"NOTES 1", "notestpl", &params(asked)).unwrap_err();
+        assert_eq!((error.reason, error.code), ("template_unsupported", -32050));
+        let error = instantiate_json::<Notes>(b"NOTES 1\0not KDM", "notes", &params(json!({ "now": "2026-12-19T09:30:00Z" }))).unwrap_err();
+        assert_eq!((error.reason, error.code), ("template_invalid", -32051));
+        let error = instantiate_json::<Notes>(b"other", "notes", &params(json!({ "now": "2026-12-19T09:30:00Z" }))).unwrap_err();
+        assert_eq!(error.reason, "template_invalid");
+    }
+}

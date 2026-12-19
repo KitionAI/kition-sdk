@@ -10,7 +10,9 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::*;
-use crate::template_ready::{Template, TemplateProbe, check, check_executable};
+use kition_kit::template::{InstantiateFormatParams, InstantiatedFormat, TemplateError};
+
+use crate::template_ready::{Page, Template, TemplateProbe, check, check_executable, check_with_page};
 use crate::template_tests::{CardFile, Cards, card_with_state, picture};
 use crate::test_support::lent_turn;
 
@@ -95,6 +97,126 @@ fn every_rule_broken_and_every_wrong_declaration_is_named() {
     let unlisted = || Headless::<Cards>::new(KitInfo::from_manifest(&manifest, &[], &[]).unwrap());
     let failures = check(&manifest, &samples(), &CardProbe, unlisted).unwrap_err();
     assert!(failures[0].starts_with("the kit does not serve template.instantiate"), "{failures:#?}");
+}
+
+/// The card kit's page fork: its KDM state copied under a new id through the container functions
+/// of its headless file identity, as `session::fork_embedded` runs it.
+fn card_fork(bytes: &[u8], _format: &str) -> Result<Vec<u8>, String> {
+    kition_kit::session::fork_embedded(bytes, CardFile.schema(), |file| CardFile.kdm_state(file), |file, content| CardFile.replace(file, content))
+}
+
+/// A page fork that writes a card of its own: a new id, but not the template's content.
+fn card_fork_anew(bytes: &[u8], _format: &str) -> Result<Vec<u8>, String> {
+    let text = String::from_utf8_lossy(bytes);
+    Ok(match text.split_once("\n%%card-kdm%%\n") {
+        Some((body, _)) => card_with_state(body),
+        None => bytes.to_vec(),
+    })
+}
+
+/// A format function that writes the template's format and keeps everything: no conversion, no
+/// loss reported, the comments kept with `drop`.
+fn keeps_everything(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError> {
+    Ok(InstantiatedFormat::unchanged(bytes, params.instantiates_as.as_deref().unwrap_or(format)))
+}
+
+#[test]
+fn the_page_forks_and_instantiates_as_headless_does() {
+    let _turn = lent_turn();
+    check_with_page(MANIFEST, &samples(), &CardProbe, Page::new(card_fork, Cards::instantiate_format), cards).unwrap();
+
+    // The engine's default fork_file (the bytes unchanged) on files that embed a KDM state.
+    let failures = check_with_page(MANIFEST, &samples(), &CardProbe, Page::of::<Cards>(), cards).unwrap_err();
+    assert_eq!(failures, ["page: fork_file of lease.card keeps the template's internal id (TI1)"], "{failures:#?}");
+
+    // A fork under a new id that does not hold the template's content.
+    let failures = check_with_page(MANIFEST, &samples(), &CardProbe, Page::new(card_fork_anew, Cards::instantiate_format), cards).unwrap_err();
+    assert!(
+        failures.iter().any(|failure| failure.starts_with("page: fork_file of lease.card holds other content than the headless fork")),
+        "{failures:#?}"
+    );
+    assert!(failures.iter().all(|failure| failure.starts_with("page: ")), "{failures:#?}");
+
+    // A format function that keeps the comments with `drop` and reports no loss.
+    let failures = check_with_page(MANIFEST, &samples(), &CardProbe, Page::new(card_fork, keeps_everything), cards).unwrap_err();
+    let named = |start: &str, holds: &str| failures.iter().any(|failure| failure.starts_with(start) && failure.contains(holds));
+    assert!(named("page: the document instantiate_format made from lease.cardtpl with comments: \"drop\" holds 1 comments", "TI5"), "{failures:#?}");
+    assert!(named("page: instantiate_format reported the losses {} for lease.cardtpl", "TF3"), "{failures:#?}");
+    assert!(failures.iter().all(|failure| failure.starts_with("page: ")), "{failures:#?}");
+}
+
+/// A kit whose files are ZIP containers that carry their attachments inside (`assets/<hash>`),
+/// with no KDM state in them.
+struct Bundles;
+
+impl KitDocument for Bundles {
+    fn open(_: &str, _: &[u8]) -> Result<Self, String> {
+        Ok(Self)
+    }
+    fn create(_: &str, _: u32, _: u32) -> Result<Self, String> {
+        Ok(Self)
+    }
+    fn width(&self) -> u32 {
+        1
+    }
+    fn height(&self) -> u32 {
+        1
+    }
+    fn revision(&self) -> u64 {
+        0
+    }
+    fn dirty(&self) -> bool {
+        false
+    }
+    fn render(&self, _: f64, _: f64, _: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        Ok(vec![0; (width * height * 4) as usize])
+    }
+    fn render_area(&self, _: i32, _: i32, _: i32, _: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        Ok(vec![0; (width * height * 4) as usize])
+    }
+    fn execute(&mut self, command: &str, _: Value) -> Result<Value, String> {
+        Err(format!("unknown command {command}"))
+    }
+    fn inspect(&self) -> Result<Value, String> {
+        Ok(json!({}))
+    }
+    fn commands(&self) -> Vec<KitCommand> {
+        Vec::new()
+    }
+    fn save(&self, _: Option<&str>) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+    fn mark_saved(&mut self) {}
+}
+
+fn bundle(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in entries {
+        writer.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_file_that_carries_its_attachments_inside_needs_no_objects() {
+    let _turn = lent_turn();
+    const BUNDLES: &str = r#"{
+      "id": "kit.bundles", "version": "0.1.0",
+      "formats": [{ "id": "bundle", "extensions": ["bundle"], "role": "edit" }],
+      "headless": { "executable": "kit-bundles", "protocol": "kition-kit/1", "features": ["file.identity", "template.instantiate"] }
+    }"#;
+    let kit = || Headless::<Bundles>::new(KitInfo::from_manifest(BUNDLES, &[], &[]).unwrap()).with_file_identity(FileIdentity::NotEmbedded);
+    let (hash, object) = picture(b"tile bytes");
+    let content = format!("{{\"tile\":\"kition-asset:{hash}\"}}");
+    let inside = bundle(&[("content.json", content.as_bytes()), (&format!("assets/{hash}"), &object.bytes)]);
+    check(BUNDLES, &[Template::new("tiled.bundle", inside)], &(), kit).unwrap();
+
+    // The control: the same file without the attachment's entry still has to give its objects.
+    let without = bundle(&[("content.json", content.as_bytes())]);
+    let failures = check(BUNDLES, &[Template::new("tiled.bundle", without)], &(), kit).unwrap_err();
+    assert!(failures.iter().any(|failure| failure.starts_with("setup: tiled.bundle refers to attachments")), "{failures:#?}");
 }
 
 /// The mock's own `template.instantiate`, through its executable (`check_executable`), with files

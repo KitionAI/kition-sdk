@@ -1,0 +1,22 @@
+format: 1
+id: sdk.template.format-function/embedded-comments
+feature: sdk.template.format-function
+intent: >-
+  A kit whose files embed the document's KDM state answers instantiate_format with
+  kition_kit::session::instantiate_embedded and the container functions its fork_file gives
+  fork_embedded (KitTemplates 1.0 TI5): with comments drop (the default) every comment thread and
+  comment leaves the KDM state (drop_embedded_comments, kition_kdm::file_fork::drop_comments), the
+  document id and every other object stay and the rest of the container is kept; with keep the
+  bytes are the fork's; a file with no KDM state or no comment comes back unchanged; a template
+  format is template_unsupported and a damaged KDM state or a file that is not the kit's
+  template_invalid.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B4-fix), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: template, filter: embedded }
+  - cargo-test: { package: kition-kdm, filter: comments_are_dropped_from_the_same_document }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

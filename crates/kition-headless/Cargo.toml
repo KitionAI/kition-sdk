@@ -24,3 +24,5 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 grid-kit = { path = "../../examples/grid-kit" }
+# `template_ready_tests` writes a kit's ZIP container that carries its attachments inside.
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

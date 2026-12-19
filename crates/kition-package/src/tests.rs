@@ -162,3 +162,22 @@ fn the_time_of_an_instance_is_iso_utc() {
     assert_eq!(iso(0), "1970-01-01T00:00:00Z");
     assert_eq!(iso(1_797_672_600), "2026-12-19T09:30:00Z");
 }
+
+#[test]
+fn a_zip_document_holds_the_attachments_whose_entries_hash_to_their_names() {
+    let (hash, object) = picture();
+    let wrong = sha256_hex(b"other bytes");
+    let content = format!("{{\"tile\":\"kition-asset:{hash}\",\"other\":\"kition-asset:{wrong}\"}}");
+    let document = zip_of(&[
+        ("content.json", content.as_bytes()),
+        (&format!("assets/{hash}"), &object.bytes),
+        // Bytes that do not hash to their name are not held (TA2).
+        (&format!("assets/{wrong}"), b"not the other bytes"),
+        ("assets/readme", b"no hash"),
+    ]);
+    let mut referred = BTreeSet::new();
+    scan_document(&document, &mut referred);
+    assert_eq!(referred, BTreeSet::from([hash.clone(), wrong]));
+    assert_eq!(held_objects(&document), BTreeSet::from([hash.clone()]));
+    assert!(held_objects(format!("kition-asset:{hash}").as_bytes()).is_empty(), "a document that is no ZIP holds none");
+}

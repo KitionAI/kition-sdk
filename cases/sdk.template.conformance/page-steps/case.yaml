@@ -1,0 +1,24 @@
+format: 1
+id: sdk.template.conformance/page-steps
+feature: sdk.template.conformance
+intent: >-
+  A kit's conformance test given its engine (template_ready::check_with_page with
+  Page::of::<MyDocument>()) also checks the page's own steps on every sample: fork_file of a file
+  that holds a KDM state carries a new internal id each time, refuses the template's changes and
+  holds the content of the headless fork; of any other file it is the bytes unchanged;
+  instantiate_format changes no internal id, writes the format the template instantiates as with
+  the losses declared, leaves the comments out with drop and keeps them all with keep. The default
+  fork_file on files that embed a KDM state, a fork that writes other content, and a format function
+  that keeps the comments with drop and reports no loss are each named. A sample whose ZIP
+  container carries the attachments it refers to inside itself (assets/<hash>, held_objects) needs
+  no objects; without them it is still asked for them.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B4-fix), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: template_ready_tests }
+  - cargo-test: { package: kition-package, filter: a_zip_document_holds_the_attachments }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

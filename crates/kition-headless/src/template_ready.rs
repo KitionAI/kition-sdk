@@ -43,8 +43,20 @@
 //!    package of another kit's document `template_invalid`, a target that exists is never replaced, and a refused
 //!    call writes nothing.
 //!
+//! 7. `page` (TI1, TI5, TF4; only with [`check_with_page`]): the page's own steps, the engine's
+//!    [`KitDocument::fork_file`] and [`KitDocument::instantiate_format`], on every sample's
+//!    document: a fork of a file that holds a KDM state carries a new internal id each time,
+//!    refuses the template's changes and holds the content the headless fork holds; a fork of any
+//!    other file is its bytes unchanged; `instantiate_format` changes no internal id, writes the
+//!    format the template instantiates as with the losses the sample declares, leaves the
+//!    comments out with `drop` (the default) and keeps them all with `keep`, and its document opens.
+//!
+//! A sample whose file refers to attachments it carries inside itself (a kit's ZIP container with
+//! `assets/<hash>` entries, [`held_objects`]) needs no objects: they travel with its bytes.
+//!
 //! [`check`] runs it in process against the kit's backend ([`crate::Headless`]), which reads and
-//! writes the workspace through a [`HostFolder`] as a host serves it; [`check_executable`] runs it
+//! writes the workspace through a [`HostFolder`] as a host serves it; [`check_with_page`] adds the
+//! page's checks, given the engine's document type ([`Page::of`]); [`check_executable`] runs it
 //! against a kit's headless executable, as Kition's `kition-kit-conformance` does for Kit Process
 //! Protocol check 16 (there the KDM states cannot be loaded, so `ids` compares `file.identity`
 //! only).
@@ -54,12 +66,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use kition_kit::KitDocument;
 use kition_kit::kdm::{ActorId, KdmError, KdmState, Version};
+use kition_kit::template::{InstantiateFormatParams, InstantiatedFormat, TemplateError};
 use kition_kit_host::{HeadlessKit, LaunchOptions, TemplateOptions};
 use kition_kit_server::protocol::{TemplateComments, TemplateInstantiateParams, TemplateInstantiateResult, TemplateProperties};
 use kition_kit_server::template::{TemplateFormat, format_of};
 use kition_kit_server::{ErrorReason, KitBackend, OpenRequest, RpcError};
-use kition_package::{Object, Objects, PackRequest};
+use kition_package::PackRequest;
+/// The package types and readers a kit's conformance test uses, so it needs no `kition-package`
+/// dependency of its own: an attachment's [`Object`], a sample's [`Objects`], [`scan_document`]
+/// (the hashes a document refers to) and [`held_objects`] (those it carries inside itself).
+pub use kition_package::{Object, Objects, held_objects, scan_document};
 use serde_json::{Value, json};
 
 use crate::{EmbeddedKdmState, FileIdentity, HostFolder};
@@ -145,9 +163,59 @@ pub fn kdm_comments(kdm_state: &dyn EmbeddedKdmState, file: &[u8]) -> Result<usi
     Ok(loaded.objects_of_type(kition_kit::kdm::comment::COMMENT_TYPE).len())
 }
 
+/// The page's side of a kit's engine (`KitTemplates 1.0` TF4): the two pure functions the SDK's
+/// editor runs where headless runs `template.instantiate`, the engine's static `forkFile` and
+/// `instantiateFormat`. [`Page::of`] takes them from the kit's document type.
+#[derive(Clone, Copy)]
+pub struct Page {
+    fork_file: fn(&[u8], &str) -> Result<Vec<u8>, String>,
+    instantiate_format: fn(&[u8], &str, &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError>,
+}
+
+impl Page {
+    /// The engine of the kit's document type `D`: [`KitDocument::fork_file`] and
+    /// [`KitDocument::instantiate_format`], what `export_kit_document!` exports to the page.
+    pub fn of<D: KitDocument>() -> Self {
+        Self { fork_file: D::fork_file, instantiate_format: D::instantiate_format }
+    }
+
+    /// An engine given as its two functions.
+    pub fn new(
+        fork_file: fn(&[u8], &str) -> Result<Vec<u8>, String>,
+        instantiate_format: fn(&[u8], &str, &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError>,
+    ) -> Self {
+        Self { fork_file, instantiate_format }
+    }
+}
+
 /// Runs every check against the kit's backend `kit()` and returns every failure. `manifest` is the
-/// kit's `kit.json`; `templates` its samples; `probe` reads what only the kit can.
+/// kit's `kit.json`; `templates` its samples; `probe` reads what only the kit can. The backend
+/// forks with its own file identity, so the page's fork is not checked here: a kit whose engine
+/// has a `fork_file` or an `instantiate_format` of its own runs [`check_with_page`].
 pub fn check<B: KitBackend>(manifest: &str, templates: &[Template], probe: &dyn TemplateProbe, kit: impl FnOnce() -> B) -> Result<(), Vec<String>> {
+    in_process(manifest, templates, probe, None, kit)
+}
+
+/// [`check`], and the page's checks (`page`, check 7) on the engine `page`, usually
+/// `Page::of::<MyDocument>()`: its `fork_file` forks as the backend's file identity does and its
+/// `instantiate_format` follows TI5 and TF2, as the SDK's editor runs them.
+pub fn check_with_page<B: KitBackend>(
+    manifest: &str,
+    templates: &[Template],
+    probe: &dyn TemplateProbe,
+    page: Page,
+    kit: impl FnOnce() -> B,
+) -> Result<(), Vec<String>> {
+    in_process(manifest, templates, probe, Some(page), kit)
+}
+
+fn in_process<B: KitBackend>(
+    manifest: &str,
+    templates: &[Template],
+    probe: &dyn TemplateProbe,
+    page: Option<Page>,
+    kit: impl FnOnce() -> B,
+) -> Result<(), Vec<String>> {
     let (formats, kit_id) = read_manifest(manifest)?;
     let workspace = Workspace::new("in-process")?;
     let folder = HostFolder::new(&workspace.root).map_err(|error| vec![format!("the workspace cannot be served: {}", error.message)])?;
@@ -159,7 +227,7 @@ pub fn check<B: KitBackend>(manifest: &str, templates: &[Template], probe: &dyn 
         return Err(failures);
     }
     let mut driver = InProcess { backend, folder, kit_id: kit_id.clone() };
-    failures.extend(run(&mut driver, &workspace.root, &kit_id, &formats, templates, probe));
+    failures.extend(run(&mut driver, &workspace.root, &kit_id, &formats, templates, probe, page));
     if failures.is_empty() { Ok(()) } else { Err(failures) }
 }
 
@@ -184,7 +252,7 @@ pub fn check_executable(
         return Err(vec!["the kit does not list the feature template.instantiate".into()]);
     }
     let mut driver = Executable { runtime, kit: Some(kit) };
-    let failures = run(&mut driver, &workspace.root, &kit_id, &formats, templates, probe);
+    let failures = run(&mut driver, &workspace.root, &kit_id, &formats, templates, probe, None);
     if let Some(kit) = driver.kit.take() {
         driver.runtime.block_on(kit.shutdown(Duration::from_secs(5)));
     }
@@ -261,6 +329,10 @@ trait Driver {
     fn refuse_each_other(&self, a: &[u8], b: &[u8]) -> Option<Result<(), String>>;
     /// Whether the kit's files keep a KDM state, when the driver knows.
     fn embeds_kdm_states(&self) -> Option<bool>;
+    /// The kit's file identity, when the driver runs it in process.
+    fn file_identity(&self) -> Option<FileIdentity> {
+        None
+    }
 }
 
 struct InProcess<B> {
@@ -320,6 +392,10 @@ impl<B: KitBackend> Driver for InProcess<B> {
 
     fn embeds_kdm_states(&self) -> Option<bool> {
         Some(self.embedded().is_some())
+    }
+
+    fn file_identity(&self) -> Option<FileIdentity> {
+        self.backend.file_identity()
     }
 }
 
@@ -426,6 +502,7 @@ fn run(
     formats: &[TemplateFormat],
     templates: &[Template],
     probe: &dyn TemplateProbe,
+    page: Option<Page>,
 ) -> Vec<String> {
     let mut failures = Vec::new();
     let mut samples = Vec::new();
@@ -446,7 +523,8 @@ fn run(
         };
         let mut referred = BTreeSet::new();
         kition_package::scan_document(&template.bytes, &mut referred);
-        if template.objects.is_empty() && !referred.is_empty() {
+        // Attachments the file carries inside itself travel with its bytes (TA1, TA2).
+        if template.objects.is_empty() && !referred.is_empty() && !referred.is_subset(&held_objects(&template.bytes)) {
             failures.push(format!("setup: {} refers to attachments: give their objects (Template::objects)", template.name));
             continue;
         }
@@ -656,6 +734,133 @@ fn run(
 
     // 6. refusals
     failures.extend(refusals(driver, root, &samples));
+
+    // 7. page
+    if let Some(page) = page {
+        failures.extend(page_steps(driver, root, &samples, probe, page));
+    }
+    failures
+}
+
+/// 7: the page's `fork_file` and `instantiate_format` on each sample's document, against the
+/// backend's file identity (the headless fork).
+fn page_steps(driver: &mut dyn Driver, root: &Path, samples: &[Sample<'_>], probe: &dyn TemplateProbe, page: Page) -> Vec<String> {
+    let mut failures = Vec::new();
+    let Some(identity) = driver.file_identity() else { return failures };
+    let id_of = |file: &[u8]| identity.identity(file).map(|id| id.map(|id| id.to_string())).map_err(|error| error.message);
+    let objects = |file: &[u8]| -> Result<Value, String> {
+        let FileIdentity::Embedded(embedded) = &identity else { return Ok(Value::Null) };
+        let bytes = embedded.kdm_state(file).map_err(|error| error.message)?.ok_or("it holds no KDM state")?;
+        let loaded = KdmState::load(embedded.schema(), &bytes, ActorId::random()).map_err(|error| error.to_string())?;
+        Ok(loaded.state_json().map_err(|error| error.to_string())?.get("objects").cloned().unwrap_or(Value::Null))
+    };
+    for (index, sample) in samples.iter().enumerate() {
+        let name = &sample.template.name;
+        let template = &sample.template.bytes[..];
+        let own = &sample.own.id;
+        // TI1: the page's fork beside the headless fork.
+        let forked = match (page.fork_file)(template, own) {
+            Ok(forked) => forked,
+            Err(error) => {
+                failures.push(format!("page: fork_file refused {name}: {error} (TI1)"));
+                continue;
+            }
+        };
+        let template_id = match id_of(template) {
+            Ok(id) => id,
+            Err(error) => {
+                failures.push(format!("page: the identity of {name} does not read: {error}"));
+                continue;
+            }
+        };
+        let forked_id = match id_of(&forked) {
+            Ok(id) => id,
+            Err(error) => {
+                failures.push(format!("page: fork_file of {name} gives a file whose identity does not read: {error} (TI1)"));
+                continue;
+            }
+        };
+        match (&template_id, &forked_id) {
+            (None, _) => {
+                if forked != template {
+                    failures.push(format!("page: fork_file changed {name}, which holds no KDM state (TI1)"));
+                }
+            }
+            (Some(_), None) => failures.push(format!("page: fork_file of {name} gives a file that holds no KDM state (TI1)")),
+            (Some(template_id), Some(forked_id)) if template_id == forked_id => {
+                failures.push(format!("page: fork_file of {name} keeps the template's internal id (TI1)"));
+            }
+            (Some(_), Some(forked_id)) => {
+                let again = (page.fork_file)(template, own).map_err(|error| error.to_string()).and_then(|again| id_of(&again));
+                if again.as_ref().ok().and_then(Option::as_ref) == Some(forked_id) {
+                    failures.push(format!("page: fork_file of {name} gives the same internal id twice (TI1)"));
+                }
+                if let Some(Err(error)) = driver.refuse_each_other(template, &forked) {
+                    failures.push(format!("page: the template {name} and the page's fork do not refuse each other's changes: {error} (TP3)"));
+                }
+                let headless = identity.fork(template).map_err(|error| error.message);
+                match (headless.and_then(|(headless, _)| objects(&headless)), objects(&forked)) {
+                    (Ok(one), Ok(other)) if one == other => {}
+                    (Ok(_), Ok(_)) => failures.push(format!("page: fork_file of {name} holds other content than the headless fork (TI1, TF4)")),
+                    (Err(error), _) | (_, Err(error)) => failures.push(format!("page: the forks of {name} do not load: {error}")),
+                }
+            }
+        }
+        // TI2, TI5: the format function on the page's fork.
+        for comments in [TemplateComments::Drop, TemplateComments::Keep] {
+            let keep = comments == TemplateComments::Keep;
+            if keep && sample.template.comments == 0 {
+                continue;
+            }
+            let label = if keep { "keep" } else { "drop" };
+            let params = InstantiateFormatParams {
+                instantiates_as: sample.own.instantiates_as.clone(),
+                now: kition_package::instance::now(),
+                properties: TemplateProperties::default(),
+                comments,
+            };
+            let made = match (page.instantiate_format)(&forked, own, &params) {
+                Ok(made) => made,
+                Err(error) => {
+                    failures.push(format!("page: instantiate_format refused {name} with comments: \"{label}\": {error}"));
+                    continue;
+                }
+            };
+            if made.format != sample.written.id {
+                failures.push(format!("page: instantiate_format wrote {name} as {}, not {} (TF2)", made.format, sample.written.id));
+            }
+            let codes: BTreeSet<String> = made.lossy.iter().map(|lossy| lossy.code.clone()).collect();
+            if codes != sample.template.lossy {
+                failures.push(format!(
+                    "page: instantiate_format reported the losses {codes:?} for {name}, and the sample declares {:?} (TF3)",
+                    sample.template.lossy
+                ));
+            }
+            match id_of(&made.bytes) {
+                Ok(id) if id == forked_id => {}
+                Ok(_) => failures.push(format!("page: instantiate_format changed the internal id of {name}'s fork (TI1)")),
+                Err(error) => failures.push(format!("page: the identity of the document instantiate_format made from {name} does not read: {error}")),
+            }
+            let expected = if keep { sample.template.comments } else { 0 };
+            match probe.comments(&made.bytes, &sample.written.id) {
+                Ok(count) if count == expected => {}
+                Ok(count) => failures.push(format!(
+                    "page: the document instantiate_format made from {name} with comments: \"{label}\" holds {count} comments, not {expected} (TI5)"
+                )),
+                Err(error) => failures.push(format!("page: the probe does not read the comments of the document made from {name}: {error}")),
+            }
+            if !keep {
+                if let Ok(count @ 1..) = probe.history(&made.bytes, &sample.written.id) {
+                    failures.push(format!("page: the document instantiate_format made from {name} keeps {count} of its past (TI4)"));
+                }
+                let plain = sample.target(index, "page");
+                let opened = std::fs::write(root.join(&plain), &made.bytes).map_err(|error| error.to_string()).and_then(|()| driver.opens(&plain));
+                if let Err(error) = opened {
+                    failures.push(format!("page: the document instantiate_format made from {name} does not open: {error}"));
+                }
+            }
+        }
+    }
     failures
 }
 

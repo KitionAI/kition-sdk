@@ -1299,6 +1299,7 @@ dependencies = [
  "png 0.17.16",
  "serde_json",
  "tokio",
+ "zip",
 ]
 
 [[package]]
