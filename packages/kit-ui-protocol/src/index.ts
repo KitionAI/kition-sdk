@@ -1054,8 +1054,8 @@ export const COMMENTS_PART_ID_LIMIT = 256
 export const COMMENTS_PART_BODY_LIMIT = 10_000
 export const COMMENTS_PART_NAME_LIMIT = 200
 
-/** Whether `mentions` fit `body`: each names a person, covers 1+ units inside it, between characters, and none overlaps another. */
-function mentionsFit(body: string, mentions: Array<{ person: string; start: number; length: number }>) {
+/** Whether `mentions` fit `body`: each names a person, covers 1+ units inside it, between characters, `@` and its name (letter case aside), and none overlaps another. */
+function mentionsFit(body: string, mentions: Array<{ person: string; name: string; start: number; length: number }>) {
   const bounds = new Set<number>([0])
   let at = 0
   for (const char of body) {
@@ -1066,6 +1066,8 @@ function mentionsFit(body: string, mentions: Array<{ person: string; start: numb
   for (const mention of [...mentions].sort((a, b) => a.start - b.start)) {
     const stop = mention.start + mention.length
     if (!mention.person.trim() || mention.length < 1 || stop > at || !bounds.has(mention.start) || !bounds.has(stop) || mention.start < end) return false
+    // It covers `@` followed by its name, letter case aside (KitCommon CM-C13, as the Rust reader checks).
+    if (!mention.name.trim() || body.slice(mention.start, stop).toLowerCase() !== `@${mention.name}`.toLowerCase()) return false
     end = stop
   }
   return true

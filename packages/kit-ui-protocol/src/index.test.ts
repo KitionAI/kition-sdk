@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { HOST_SERVICES, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, parseKitionComments, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -352,5 +352,25 @@ describe('the template services (KitTemplates 1.0 TH1 to TH7, UI-V4, UI-V9)', ()
     expect(parseTemplate({ name: 'Budget.xltx', bytes })).toEqual({ name: 'Budget.xltx', bytes })
     expect(parseTemplate({ name: '../Budget.xltx', bytes })).toBeNull()
     expect(parseTemplate({ name: 'Budget.xltx', bytes: 'AAAA' })).toBeNull()
+  })
+})
+
+describe('the comments part (parseKitionComments)', () => {
+  const part = (mention: Record<string, unknown>) => ({
+    format: 'kition-comments/1',
+    role: 'home',
+    file: { sha256: 'a'.repeat(64) },
+    threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: '😀 @Bo look', mentions: [mention] }] }],
+  })
+
+  it('takes a mention that covers `@` and its name, letter case aside (CM-C13)', () => {
+    expect(parseKitionComments(part({ person: 'u7', name: 'Bo', start: 3, length: 3 }))?.threads[0]!.comments[0]!.mentions).toEqual([{ person: 'u7', name: 'Bo', start: 3, length: 3 }])
+    expect(parseKitionComments(part({ person: 'u7', name: 'bo', start: 3, length: 3 }))).not.toBeNull()
+  })
+
+  it('refuses the whole part for a mention that does not cover `@` and its name', () => {
+    expect(parseKitionComments(part({ person: 'u7', name: 'Ada', start: 3, length: 3 }))).toBeNull()
+    expect(parseKitionComments(part({ person: 'u7', name: ' ', start: 3, length: 3 }))).toBeNull()
+    expect(parseKitionComments(part({ person: 'u7', name: 'Bo', start: 4, length: 2 }))).toBeNull()
   })
 })
