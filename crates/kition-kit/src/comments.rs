@@ -369,26 +369,7 @@ fn mentions_param(params: &Value) -> Result<Option<Vec<comment::CommentMention>>
 /// characters, none overlaps another ([`comment::CommentMention::problem`]), and each covers `@`
 /// followed by its `name` (letter case aside, as the panel finds a typed mention).
 pub fn mentions_problem(body: &str, mentions: &[comment::CommentMention]) -> Option<String> {
-    if let Some(problem) = comment::CommentMention::problem(body, mentions) {
-        return Some(problem);
-    }
-    let units: Vec<u16> = body.encode_utf16().collect();
-    for mention in mentions {
-        let (start, stop) = (mention.start as usize, (mention.start + mention.length) as usize);
-        let covered = String::from_utf16_lossy(units.get(start..stop).unwrap_or_default());
-        if mention.name.trim().is_empty() {
-            return Some(format!("the mention of {:?} at {} has no `name`", mention.person, mention.start));
-        }
-        if covered.to_lowercase() != format!("@{}", mention.name).to_lowercase() {
-            return Some(format!(
-                "the mention of {:?} at {} covers {covered:?}, not {:?}",
-                mention.person,
-                mention.start,
-                format!("@{}", mention.name)
-            ));
-        }
-    }
-    None
+    comment::CommentMention::problem(body, mentions).or_else(|| comment::CommentMention::name_problem(body, mentions))
 }
 
 /// Stores the people `comment`'s text mentions, checked against its body ([`mentions_problem`]);
