@@ -36,6 +36,7 @@ use std::marker::PhantomData;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use kition_kit::comments::CommentMembers;
 use kition_kit::dispatch::{self, Gate, Refusal, RefusalCode, Role};
 use kition_kit::kdm::live_port::LiveRequest;
 use kition_kit::schema::{params_schema, value_schema};
@@ -316,7 +317,8 @@ struct ModelHooks<D> {
 type OpenKdmState<D> = fn(&str, &[u8], &[u8]) -> Result<D, String>;
 
 /// How a [`Headless`] serves the document data a host keeps beside a file (document-data standard
-/// section 5; review fix R2), for a document on a KDM session ([`Headless::with_document_data`]):
+/// section 5; review fix R2), for a document on a KDM session ([`Headless::with_document_data`]) or
+/// on a [`KdmStatePort`] with the editor's comment members ([`Headless::with_comment_members`]):
 /// `model.reconcileComments { documentId, part }` brings the comments part the host stored into
 /// the document opened from its file, as an editor does on opening (UI-R8), and answers the damage;
 /// `model.state { documentId }` answers the KDM state the host stores with the part (`snapshot`,
@@ -326,8 +328,9 @@ struct DataHooks<D> {
     state: KdmStateNow<D>,
 }
 
-/// The KDM state's snapshot and the version it holds.
-type KdmStateNow<D> = fn(&D) -> Result<(Vec<u8>, Vec<u8>), String>;
+/// The KDM state's snapshot and the version it holds; the open document's change exchange is the
+/// object model's KDM state of a [`KdmStatePort`].
+type KdmStateNow<D> = fn(&mut D, &mut Exchange) -> Result<(Vec<u8>, Vec<u8>), String>;
 
 /// Brings a comments part into a document; answers the damage.
 type Reconcile<D> = fn(&mut D, &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String>;
@@ -1316,7 +1319,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             let damage = reconcile(&mut open.doc, &part).map_err(|why| RpcError::kit_detail(ErrorReason::InvalidParams, why))?;
             return Ok(json!({ "damage": damage }));
         }
-        let (snapshot, version) = state(&open.doc).map_err(|why| RpcError::kit_detail(ErrorReason::IoError, why))?;
+        let (snapshot, version) = state(&mut open.doc, &mut open.exchange).map_err(|why| RpcError::kit_detail(ErrorReason::IoError, why))?;
         let blobs = match blobs_since {
             Some(blobs_since) => blobs_since(&mut open.doc, &[]).map_err(|why| RpcError::kit_detail(ErrorReason::IoError, why))?,
             None => Vec::new(),
@@ -1477,18 +1480,39 @@ impl<D: KitDocument + KdmStatePort + Send + 'static> Headless<D> {
     }
 }
 
+impl<D: KitDocument + KdmStatePort + CommentMembers + Send + 'static> Headless<D> {
+    /// Serves the document data a host keeps beside a file ([`DOCUMENT_DATA_FEATURES`]) for a kit on
+    /// [`KdmStatePort`] whose document is not on a session (a home format's comments, a `.dxf`'s,
+    /// are otherwise lost when a headless session ends): the comments part reconciled by the
+    /// document's [`CommentMembers::reconcile_comments`], as the editor's `reconcileComments` member
+    /// does, and the KDM state the host stores with it, the object model's ([`Exchange`]): the
+    /// document's changes under its own document id.
+    #[must_use]
+    pub fn with_comment_members(mut self) -> Self {
+        self.data = Some(DataHooks {
+            reconcile: |doc, part| CommentMembers::reconcile_comments(doc, part),
+            state: |doc, exchange| {
+                let kdm_state = exchange.kdm_state(doc).map_err(|error| error.to_string())?;
+                Ok((kdm_state.snapshot().map_err(|error| error.to_string())?, kdm_state.version().encode()))
+            },
+        });
+        self
+    }
+}
+
 impl<D: KitSessionDocument + Send + 'static> Headless<D> {
     /// Serves the document data a host keeps beside a file ([`DOCUMENT_DATA_FEATURES`]): the comments
     /// part reconciled into a document opened from its file, and the KDM state the host stores with
     /// it, from the document's session. [`Headless::with_session_model`] serves them already; a kit on
-    /// [`KdmStatePort`] whose document is also on a session adds them with this.
+    /// [`KdmStatePort`] whose document is also on a session adds them with this; one whose document
+    /// is not, with [`Headless::with_comment_members`].
     #[must_use]
     pub fn with_document_data(mut self) -> Self {
         self.data = Some(DataHooks {
             reconcile: |doc, part| {
                 KitSessionDocument::reconcile_comments(doc, part).map(|damage| serde_json::to_value(damage).unwrap_or(Value::Null))
             },
-            state: |doc| {
+            state: |doc, _| {
                 let session = doc.session();
                 Ok((session.snapshot().map_err(|error| error.to_string())?, session.version().encode()))
             },

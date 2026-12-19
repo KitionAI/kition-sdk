@@ -346,3 +346,121 @@ fn the_host_brings_its_stored_comments_part_in_and_reads_the_state() {
     let refused = plain.model("model.state", json!({ "documentId": info.id })).unwrap_err();
     assert_eq!(refused.code, RpcError::METHOD_NOT_FOUND);
 }
+
+/// A kit on [`KdmStatePort`] whose document is not on a session (cad, vector, sheet): its engine
+/// answers the editor's comment members ([`comments::CommentMembers`]). The session inside is the
+/// fake engine's own; the headless sees only the port and the members.
+struct PortTalk(TalkDocument);
+
+impl KitDocument for PortTalk {
+    fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+        TalkDocument::open(name, bytes).map(Self)
+    }
+    fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
+        TalkDocument::create(name, width, height).map(Self)
+    }
+    fn width(&self) -> u32 {
+        1
+    }
+    fn height(&self) -> u32 {
+        1
+    }
+    fn revision(&self) -> u64 {
+        0
+    }
+    fn dirty(&self) -> bool {
+        false
+    }
+    fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        self.0.render(x, y, scale, width, height)
+    }
+    fn render_area(&self, x0: i32, y0: i32, x1: i32, y1: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        self.0.render_area(x0, y0, x1, y1, width, height)
+    }
+    fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        self.0.execute(command, params)
+    }
+    fn inspect(&self) -> Result<Value, String> {
+        self.0.inspect()
+    }
+    fn commands(&self) -> Vec<KitCommand> {
+        KitDocument::commands(&self.0)
+    }
+    fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+        self.0.save(name)
+    }
+    fn mark_saved(&mut self) {}
+}
+
+impl KdmStatePort for PortTalk {
+    fn model_schema(&self) -> Arc<Schema> {
+        Talk::schema()
+    }
+    fn model_export(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
+        kition_kit::session::__export_changes(&self.0, since)
+    }
+    fn model_import(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.0.0.import_changes(bytes).map(|_| ()).map_err(|error| error.to_string())
+    }
+    fn model_command(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
+        self.0.execute_as(command, params, origin)
+    }
+    fn model_commands(&self) -> Vec<KitCommand> {
+        KitDocument::commands(&self.0)
+    }
+}
+
+impl comments::CommentMembers for PortTalk {
+    fn reconcile_comments(&mut self, part: &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String> {
+        self.0.0.reconcile_comments(part).map(|damage| serde_json::to_value(damage).unwrap_or(Value::Null)).map_err(|error| error.to_string())
+    }
+    fn set_comment_role(&mut self, _role: comments::Role) {}
+    fn set_comment_name(&mut self, _name: &str) {}
+}
+
+/// The document data of a kit on [`KdmStatePort`] whose document is not on a session (a `.dxf`'s,
+/// an `.svg`'s, a `.csv`'s home comments): the host brings its stored comments part in through the
+/// document's comment members, and the KDM state it stores with the part is the document's own
+/// (its id, its version, the comments brought in); without `with_comment_members` neither method
+/// is served, and the home comments were lost when the session ended.
+#[test]
+fn a_kdm_state_port_document_serves_document_data_through_its_comment_members() {
+    let _turn = lent_turn();
+    let root = workspace("port-document-data");
+    std::fs::write(root.join("a.talk"), b"").unwrap();
+    let mut kit = Headless::<PortTalk>::with_kdm_state_port(talk_kit()).with_comment_members();
+    let folder = serve(&mut kit, &root);
+    let info = open(&mut kit, &folder, "a.talk");
+    let part = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": "thread:t1", "anchor": { "ids": ["page"] }, "resolved": false,
+          "comments": [{ "id": "comment:c1", "author": "u_1", "name": "Ann", "body": "Kept beside the file" }] }
+    ] });
+    kit.model("model.reconcileComments", json!({ "documentId": info.id, "part": part })).unwrap();
+    let listed = kit.execute(&info.id, "comment.list", Map::new(), Wire::Agent).unwrap().result.unwrap();
+    assert_eq!(listed["threads"][0]["comments"][0]["body"], "Kept beside the file", "{listed}");
+    // A comment the agent adds after it is in the state the host stores too.
+    kit.execute(&info.id, "comment.add", Map::from_iter([("body".into(), json!("From the agent"))]), Wire::Agent).unwrap();
+    let state = kit.model("model.state", json!({ "documentId": info.id })).unwrap();
+    let snapshot = state["snapshot"].as_str().and_then(base64::decode).unwrap();
+    let stored = KdmState::load(Talk::schema(), &snapshot, ActorId::random()).unwrap();
+    let engine = kit.docs[kit.position(&info.id).unwrap()].doc.0.0.kdm_state();
+    assert_eq!(stored.doc_id(), engine.doc_id(), "the stored state is the document's, under its own id");
+    assert_eq!(state["version"].as_str().and_then(base64::decode), Some(engine.version().encode()), "{state}");
+    let bodies: Vec<String> = comments::list(&stored, &json!({})).unwrap()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|thread| thread["comments"][0]["body"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    assert!(bodies.contains(&"Kept beside the file".to_owned()) && bodies.contains(&"From the agent".to_owned()), "{bodies:?}");
+    assert!(kit.model("model.reconcileComments", json!({ "documentId": info.id, "part": { "format": "other" } })).is_err());
+    let mut plain = Headless::<PortTalk>::with_kdm_state_port(talk_kit());
+    let folder = serve(&mut plain, &root);
+    let info = open(&mut plain, &folder, "a.talk");
+    for method in DOCUMENT_DATA_FEATURES {
+        let refused = plain.model(method, json!({ "documentId": info.id, "part": part })).unwrap_err();
+        assert_eq!(refused.code, RpcError::METHOD_NOT_FOUND, "{method}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
