@@ -15,8 +15,16 @@ import { entryBytes, looksLikeZip, openZip, writeZip, ZIP_MAX_ENTRIES } from './
 /** A format entry of the kit's manifest (`kit.json` `formats`, TF1): a template format has `instantiatesAs`. */
 export type KitManifestFormat = { id: string; extensions: readonly string[]; role?: string; mime?: string; instantiatesAs?: string }
 
-/** The engine's static member (E23, K3b): `params` as JSON, the answer's `report` as JSON `{ format, lossy, properties? }`. */
-export type KitTemplateEngine = { instantiateFormat: (bytes: Uint8Array, format: string, params: string) => { bytes: Uint8Array; report: string } }
+/**
+ * The engine's static members (`export_kit_document!`): `forkFile` (TI1, `KitDocument::fork_file`:
+ * a file that embeds a KDM state under a new internal id, any other unchanged) and
+ * `instantiateFormat` (E23, K3b: `params` as JSON, the answer's `report` as JSON
+ * `{ format, lossy, properties? }`).
+ */
+export type KitTemplateEngine = {
+  forkFile: (bytes: Uint8Array, format: string) => Uint8Array
+  instantiateFormat: (bytes: Uint8Array, format: string, params: string) => { bytes: Uint8Array; report: string }
+}
 
 /** An attachment reference as the result lists it (`kdm.AssetRef`, M30): no `name` (TA1). */
 export type KitTemplateAssetRef = { asset: string; mime: string; size?: number }
@@ -274,12 +282,11 @@ export type InstantiateTemplateOptions = {
 
 /**
  * Instantiates a template in the page (section 3): unpacks a package (TA6, TA7), finds the
- * format (TI2), runs the engine's `instantiateFormat` (TF2), checks its answer, and puts the
- * attachments the new document refers to into the storage (TA1 to TA4). Writes no file: the
- * answer is the new document's bytes, which the caller opens as a new, unsaved document.
- *
- * TI1 (a new internal id) is not applied here: the WebAssembly engine has no fork yet, so a
- * template whose format embeds a KDM state keeps its internal id until a kit engine can fork.
+ * format (TI2), forks the file with the engine's `forkFile` (TI1: the same Rust code as headless
+ * `file.fork`, so a file that embeds a KDM state gets a new internal id), runs the engine's
+ * `instantiateFormat` on the forked bytes (TF2), checks its answer, and puts the attachments the
+ * new document refers to into the storage (TA1 to TA4). Writes no file: the answer is the new
+ * document's bytes, which the caller opens as a new, unsaved document.
  */
 export async function instantiateTemplate(options: InstantiateTemplateOptions): Promise<KitInstantiatedTemplate> {
   const keep = options.comments === 'keep'
@@ -293,9 +300,17 @@ export async function instantiateTemplate(options: InstantiateTemplateOptions): 
   const written = format.instantiatesAs ? options.formats.find((candidate) => candidate.id === format.instantiatesAs) : format
   if (!written) throw unsupported(`${format.id} instantiates as ${format.instantiatesAs}, which is no format of this kit`)
   const params = { ...(format.instantiatesAs ? { instantiatesAs: format.instantiatesAs } : {}), now: options.now ?? templateNow(), properties: options.properties ?? {}, comments: keep ? 'keep' : 'drop' }
+  // TI1 first: the forked bytes are what the format function reads. A KDM state the kit's
+  // container refuses or that does not load is the template's fault, as headless answers it.
+  let forked: Uint8Array
+  try {
+    forked = new Uint8Array(options.engine.forkFile(document, format.id))
+  } catch (error) {
+    throw invalid(error instanceof Error ? error.message : String(error))
+  }
   let answer: { bytes: Uint8Array; report: string }
   try {
-    answer = options.engine.instantiateFormat(document, format.id, JSON.stringify(params))
+    answer = options.engine.instantiateFormat(forked, format.id, JSON.stringify(params))
   } catch (error) {
     const reason = (error as { reason?: unknown } | null)?.reason
     const message = error instanceof Error ? error.message : String(error)

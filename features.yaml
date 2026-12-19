@@ -3197,7 +3197,9 @@ features:
       - packages/kit-editor/src/zip.ts
       - packages/kit-editor/src/host.ts
       - packages/kit-editor/src/hostTemplate.test.ts
-    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template]
+      - crates/kition-kdm/src/file_fork.rs
+      - crates/kition-kit-server/src/identity.rs
+    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id]
     since: "2026-12-19"
 
   - id: sdk.template.embed

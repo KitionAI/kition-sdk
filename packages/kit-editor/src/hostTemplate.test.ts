@@ -10,6 +10,7 @@ const calls: Array<{ format: string; params: Record<string, unknown> }> = []
 vi.mock('./engine/kitModule', () => ({
   loadKitModule: async () => ({
     Doc: {
+      forkFile: (bytes: Uint8Array) => bytes,
       instantiateFormat: (bytes: Uint8Array, format: string, params: string) => {
         const parsed = JSON.parse(params) as Record<string, unknown>
         calls.push({ format, params: parsed })

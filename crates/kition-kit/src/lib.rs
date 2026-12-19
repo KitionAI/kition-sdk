@@ -792,6 +792,20 @@ pub trait KitDocument: Sized {
     ) -> Result<template::InstantiatedFormat, template::TemplateError> {
         Ok(template::InstantiatedFormat::unchanged(bytes, format))
     }
+    /// The file `bytes`, in the manifest format `format`, as a new document (`KitModel` M7a,
+    /// `KitTemplates 1.0` TI1): what the headless executable's `file.fork` writes, for the page,
+    /// where the SDK runs it before [`KitDocument::instantiate_format`]. A file whose format
+    /// embeds the document's KDM state gets a copy of it under a new internal id with no history;
+    /// any other file comes back unchanged, with no Kition id written into it.
+    ///
+    /// A pure function, like `instantiate_format`. A kit whose files embed a KDM state answers it
+    /// with `session::fork_embedded` (feature `session`) and the same container functions its headless executable's
+    /// `EmbeddedKdmState` uses, so the page and headless run one code path
+    /// (`kition_kdm::file_fork::fork_file`). By default the bytes unchanged: right for a kit whose files
+    /// embed no KDM state (it makes one when it opens a file).
+    fn fork_file(bytes: &[u8], _format: &str) -> Result<Vec<u8>, String> {
+        Ok(bytes.to_vec())
+    }
     /// What is wrong with the document (standard 2.0 A21): broken references, overflowing text,
     /// formula errors. It must not change the document (neither revision nor dirty state) and
     /// should be quick enough to run after every agent step. None by default.
@@ -1198,8 +1212,9 @@ macro_rules! __export_live_kdm_state {
 /// Exports a [`KitDocument`] to JavaScript as the class Kition loads, with exactly the members of
 /// the kit engine contract: `open`, `create`, `width`, `height`, `revision`, `dirty`, `render`,
 /// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `check`, `takeOutput`,
-/// `contractVersion`, and the static `instantiateFormat` (engine rule E23, manifest rule K3b),
-/// which answers an `InstantiatedFormat` (`bytes`, `report`).
+/// `contractVersion`, the static `instantiateFormat` (engine rule E23, manifest rule K3b), which
+/// answers an `InstantiatedFormat` (`bytes`, `report`), and the static `forkFile`
+/// ([`KitDocument::fork_file`], `KitTemplates 1.0` TI1).
 ///
 /// `export_kit_document!(PhotoDocument as "PhotoDocument")` defines
 /// `__kition_kit_export::WebDocument`, a wrapper with the document in `.0`; add the kit's own
@@ -1426,6 +1441,15 @@ macro_rules! __export_kit_document_paste {
                     $crate::template::instantiate_json::<$document>(bytes, format, params)
                         .map(|(bytes, report)| InstantiatedFormat { bytes, report })
                         .map_err(|failure| $crate::__template_failure(&failure))
+                }
+
+                /// The file `bytes` (manifest format `format`) as a new document
+                /// (`KitDocument::fork_file`, `KitTemplates 1.0` TI1): a new internal id for a file
+                /// that embeds a KDM state, the same bytes for any other. The SDK runs it before
+                /// `instantiateFormat`.
+                #[wasm_bindgen(js_name = forkFile)]
+                pub fn fork_file(bytes: &[u8], format: &str) -> Result<Vec<u8>, JsError> {
+                    <$document as $crate::KitDocument>::fork_file(bytes, format).map_err(error)
                 }
 
                 #[wasm_bindgen(js_name = premiseRead)]

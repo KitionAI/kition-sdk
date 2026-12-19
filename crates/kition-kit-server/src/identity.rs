@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use kition_kdm::file_fork::FileForkError;
 use kition_kdm::{ActorId, DocId, KdmState, Schema};
 
 use crate::protocol::{ErrorReason, RpcError};
@@ -60,14 +61,17 @@ impl FileIdentity {
     }
 
     /// `file` as a new document: its KDM state replaced by a copy under a new id, which the answer
-    /// gives; a file that carries no identity comes back unchanged, with `None`.
+    /// gives; a file that carries no identity comes back unchanged, with `None`. The copy is
+    /// [`kition_kdm::file_fork::fork_file`], the code the WebAssembly engine's `forkFile` runs too
+    /// (`KitTemplates 1.0` TI1 in a page and headless alike).
     pub fn fork(&self, file: &[u8]) -> Result<(Vec<u8>, Option<DocId>), RpcError> {
         let Self::Embedded(kdm_state) = self else { return Ok((file.to_vec(), None)) };
-        let Some(source) = Self::embedded(kdm_state.as_ref(), file)? else { return Ok((file.to_vec(), None)) };
-        let doc_id = DocId::new();
-        let copy = source.copy_as_new_document(doc_id, ActorId::random()).map_err(|error| RpcError::internal(error.to_string()))?;
-        let content = copy.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?;
-        Ok((kdm_state.replace(file, &content)?, Some(doc_id)))
+        kition_kdm::file_fork::fork_file(file, kdm_state.schema(), |file| kdm_state.kdm_state(file), |file, content| kdm_state.replace(file, content))
+            .map_err(|error| match error {
+                FileForkError::Container(error) => error,
+                FileForkError::Damaged(error) => damaged(error),
+                FileForkError::Copy(error) => RpcError::internal(error.to_string()),
+            })
     }
 }
 

@@ -59,6 +59,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     (EM35; errors `not-found`, `template-unsupported`, `template-invalid`); with a `file`,
     `templates` serves the kit's template services.
   - `@kition/sdk/dev-host`: the `templates` and `formats` options (`window.devHost.templates`).
+  - TI1 in the page: `KitDocument::fork_file(bytes, format)`, exported by `export_kit_document!` as
+    the static `forkFile(bytes, format)`, and `instantiateTemplate` runs it before
+    `instantiateFormat` (`KitTemplateEngine` has both; `connectHost` takes an engine only with
+    both). The default answers the bytes unchanged; a kit whose files embed a KDM state answers it
+    with `kition_kit::session::fork_embedded(file, schema, find, replace)` and the container
+    functions of its `EmbeddedKdmState`. Page and headless fork with one function,
+    `kition_kdm::file_fork::fork_file`, which `FileIdentity::fork` now calls.
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

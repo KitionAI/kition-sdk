@@ -1,0 +1,22 @@
+format: 1
+id: sdk.template.page-instantiate/new-internal-id
+feature: sdk.template.page-instantiate
+intent: >-
+  TI1 in the page as headless applies it: the engine's static forkFile (KitDocument::fork_file,
+  exported by export_kit_document!) runs the same Rust fork as headless file.fork
+  (kition_kdm::file_fork::fork_file): a file that embeds a KDM state gets a copy under a new internal
+  id with no history and the rest of its container kept, a file without one comes back unchanged,
+  a damaged one is refused. instantiateTemplate forks before instantiateFormat, which reads the
+  forked bytes, so two documents made from one template and the template carry three internal
+  ids; a damaged KDM state is template-invalid.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B6-fork), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: file_fork }
+  - cargo-test: { package: kition-kit-server, filter: identity }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, a new internal id in the page] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

@@ -861,3 +861,17 @@ impl<L: Copy + Eq + Hash> IdMap<L> {
 fn json(value: &impl Serialize) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| Value::Null.to_string())
 }
+
+/// [`crate::KitDocument::fork_file`] for a kit whose files embed the document's KDM state
+/// (`KitTemplates 1.0` TI1): `find` answers the KDM state's bytes in `file` (or `None`), `replace`
+/// answers `file` holding the given content in its place, the same functions the kit's headless
+/// `EmbeddedKdmState` calls. The copy is [`kition_kdm::file_fork::fork_file`], the code headless
+/// `file.fork` runs, so a page and the headless executable fork alike.
+pub fn fork_embedded<E: std::fmt::Display>(
+    file: &[u8],
+    schema: Arc<Schema>,
+    find: impl FnOnce(&[u8]) -> Result<Option<Vec<u8>>, E>,
+    replace: impl FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, E>,
+) -> Result<Vec<u8>, String> {
+    kition_kdm::file_fork::fork_file(file, schema, find, replace).map(|(bytes, _)| bytes).map_err(|error| error.to_string())
+}

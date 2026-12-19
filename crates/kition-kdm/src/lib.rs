@@ -19,6 +19,7 @@ pub mod conformance;
 mod content;
 pub mod diff;
 mod error;
+pub mod file_fork;
 pub mod footprint;
 mod ids;
 mod kdm_state;

@@ -35,6 +35,8 @@ const FORMATS: KitManifestFormat[] = [
 function engine(options: { lossy?: Array<{ code: string; detail: string }>; answer?: string; throws?: { reason: string } } = {}) {
   const calls: Array<{ format: string; params: Record<string, unknown> }> = []
   const instantiate: KitTemplateEngine = {
+    // These files embed no KDM state: the fork is the same bytes.
+    forkFile: (bytes) => bytes,
     instantiateFormat: (bytes, format, params) => {
       const parsed = JSON.parse(params) as Record<string, unknown>
       calls.push({ format, params: parsed })
@@ -187,6 +189,65 @@ describe('instantiating a template in the page (section 3)', () => {
   it('finds references in a container\'s compressed entries (TA1)', async () => {
     const hash = 'a'.repeat(64)
     expect([...(await documentAssetHashes(await deflatedZip('content.xml', text(`<img src="kition-asset:${hash}"/>`))))]).toEqual([hash])
+  })
+})
+
+/**
+ * An engine whose `.kdoc` and `.kdot` files embed a KDM state as a first line `id:<internal id>`:
+ * `forkFile` writes a new id there (as `KitDocument::fork_file` does through the shared Rust fork),
+ * leaves other files alone, and refuses a damaged line; `instantiateFormat` records what it was given.
+ */
+function forkingEngine() {
+  const steps: string[] = []
+  const given: string[] = []
+  let next = 0
+  const engine: KitTemplateEngine = {
+    forkFile: (bytes, format) => {
+      steps.push(`fork ${format}`)
+      const body = decode(bytes)
+      if (format === 'md') return bytes
+      if (!body.startsWith('id:')) throw new Error('the file\'s KDM state is damaged')
+      next += 1
+      return text(`id:forked-${next}${body.slice(body.indexOf('\n'))}`)
+    },
+    instantiateFormat: (bytes, format, params) => {
+      steps.push(`instantiate ${format}`)
+      given.push(decode(bytes))
+      return { bytes, report: JSON.stringify({ format: (JSON.parse(params) as { instantiatesAs?: string }).instantiatesAs ?? format, lossy: [] }) }
+    },
+  }
+  return { engine, steps, given }
+}
+
+const internalId = (bytes: Uint8Array) => decode(bytes).split('\n')[0]
+
+describe('a new internal id in the page (TI1)', () => {
+  it('forks the template before the format function, so two documents and the template carry three internal ids', async () => {
+    const { engine, steps, given } = forkingEngine()
+    const template = text('id:template-1\ncontent')
+    const first = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine, name: 'Report.kdot', bytes: template })
+    const second = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine, name: 'Report.kdot', bytes: template })
+    expect(steps).toEqual(['fork kdot', 'instantiate kdot', 'fork kdot', 'instantiate kdot'])
+    // The format function reads the forked bytes, never the template's.
+    expect(given.map((body) => body.split('\n')[0])).toEqual(['id:forked-1', 'id:forked-2'])
+    expect(new Set([internalId(template), internalId(first.bytes), internalId(second.bytes)]).size).toBe(3)
+    expect(decode(first.bytes).endsWith('\ncontent')).toBe(true)
+  })
+
+  it('leaves a file without a KDM state unchanged, and refuses one whose KDM state is damaged as template-invalid', async () => {
+    const { engine } = forkingEngine()
+    const plain = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine, name: 'Notes.md', bytes: text('# notes') })
+    expect(decode(plain.bytes)).toBe('# notes')
+    const refused = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine, name: 'Broken.kdoc', bytes: text('no id') }).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(KitTemplateError)
+    expect((refused as KitTemplateError).reason).toBe('template-invalid')
+  })
+
+  it('forks the document inside a package (TA6)', async () => {
+    const { engine } = forkingEngine()
+    const bytes = await packageOf({ 'kition.json': json({ format: 'kition-package/2', kit: 'kit.doc', document: 'document/Report.kdot' }), 'document/Report.kdot': text('id:template-1\nbody') })
+    const result = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine, name: 'Report.kdot', bytes })
+    expect(internalId(result.bytes)).toBe('id:forked-1')
   })
 })
 
