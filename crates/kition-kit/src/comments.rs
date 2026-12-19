@@ -1085,13 +1085,18 @@ pub fn __set_comment_role_member<D: CommentMembers + ?Sized>(document: &mut D, r
 
 /// What a `mirror` part's comment `written` gives back to the comment the document holds (`held`),
 /// the one rule of [`reconciled`] and [`restorations`]: the `author`'s user id where the document
-/// holds the display name the file gave (its author is empty, its `name`, or `written`'s `name`);
-/// and, when the body is `written`'s, the mentioned people's ids (all of `written`'s mentions when
+/// holds the display name the file gave (its author is empty, its `name`, or `written`'s `name`)
+/// and that name is `written`'s (an id a kit reuses, a sheet's `thread#2` after a reply was
+/// deleted, may name another person's comment now: its author is not given another's id; a comment
+/// with no name at all has nothing to tell them apart and takes it); and, when the body is `written`'s, the mentioned people's ids (all of `written`'s mentions when
 /// the document has none; else each mention at the same place with the same name whose person is
 /// empty or its name). `None` where nothing changes.
 fn restoration(id: String, held: &Held, written: &KitionComment) -> Restoration {
+    let held_names: Vec<&str> = [held.name.as_deref(), Some(held.author.as_str())].into_iter().flatten().filter(|name| !name.is_empty()).collect();
+    let same_person = held_names.is_empty() || written.name.as_deref().is_some_and(|name| held_names.contains(&name));
     let author = (!written.author.is_empty()
         && held.author != written.author
+        && same_person
         && (held.author.is_empty() || Some(&held.author) == held.name.as_ref() || Some(held.author.as_str()) == written.name.as_deref()))
     .then(|| written.author.clone());
     let mentions = if written.mentions.is_empty() || held.body != written.body {
@@ -1775,6 +1780,53 @@ mod tests {
         part.role = CommentsRole::Home;
         assert!(reconcile_own(&mut own, &part).is_err(), "a kit with its own ids keeps its comments in its file");
         assert!(restorations(&json!({}), &KitionComments { role: CommentsRole::Mirror, ..part }).is_err(), "a list has threads");
+    }
+
+    /// An id a kit reuses (a sheet's `thread#2` once the second reply was deleted and another
+    /// written) names another person's comment now: the part's user id goes back only to a comment
+    /// whose name is the one the part wrote with it (document-data-1218 review fix #11).
+    #[test]
+    fn a_user_id_goes_back_only_to_the_same_name() {
+        struct Own {
+            listed: Value,
+            written: Vec<Restoration>,
+        }
+        impl OwnComments for Own {
+            fn comment_list(&self) -> Result<Value> {
+                Ok(self.listed.clone())
+            }
+            fn restore_comments(&mut self, restorations: &[Restoration]) -> Result<()> {
+                self.written.extend_from_slice(restorations);
+                Ok(())
+            }
+        }
+        let mut own = Own {
+            listed: json!({ "threads": [{ "id": "A1", "comments": [
+                { "id": "A1#1", "author": "Ann", "name": "Ann", "body": "First" },
+                { "id": "A1#2", "author": "Bob", "name": "Bob", "body": "Bob's reply" },
+                { "id": "A1#3", "author": "", "body": "No name" },
+            ] }] }),
+            written: Vec::new(),
+        };
+        let part = KitionComments::from_list(
+            CommentsRole::Mirror,
+            &"a".repeat(64),
+            &json!({ "threads": [
+            { "id": "A1", "anchor": { "page": "sheet:1" }, "resolved": false, "comments": [
+                { "id": "A1#1", "author": "u_ann", "name": "Ann", "body": "First" },
+                { "id": "A1#2", "author": "u_cy", "name": "Cy", "body": "Cy's deleted reply" },
+                { "id": "A1#3", "author": "u_dee", "name": "Dee", "body": "No name" },
+            ] },
+        ] }),
+        )
+        .unwrap();
+        assert!(reconcile_own(&mut own, &part).unwrap());
+        let authors: Vec<(String, Option<String>)> = own.written.iter().map(|restored| (restored.id.clone(), restored.author.clone())).collect();
+        assert_eq!(
+            authors,
+            [("A1#1".to_owned(), Some("u_ann".to_owned())), ("A1#3".to_owned(), Some("u_dee".to_owned()))],
+            "Bob's is not given Cy's id"
+        );
     }
 
     /// `export_comment_members!`'s two members: the role is one of three words, refused otherwise
