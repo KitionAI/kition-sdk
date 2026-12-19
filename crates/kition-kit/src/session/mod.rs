@@ -662,10 +662,11 @@ impl<M: KitModel> KitSession<M> {
     }
 
     /// The caller of a shared comment command ([`crate::comments::write`]) run with `origin`, now,
-    /// with this session's comment role and, for a person, the person's name: what a kit passes so
-    /// the one permission rule holds.
+    /// with this session's comment role and, for a person (or an `ai/run` step the editor runs for
+    /// them), the person's name: what a kit passes so the one permission rule holds
+    /// ([`crate::comments::Caller::serving`]).
     pub fn comment_caller(&self, origin: &Origin) -> crate::comments::Caller {
-        crate::comments::Caller::of(origin).with_role(self.comment_role).with_person_name(self.comment_name.as_deref())
+        crate::comments::Caller::serving(origin, self.comment_role, self.comment_name.as_deref())
     }
 
     /// The document's state with its version ([`KdmState::snapshot`]): for the host's store,

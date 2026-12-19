@@ -206,7 +206,10 @@ impl Caller {
             principal: author_of(origin),
             person: origin.kind == OriginKind::Person,
             now: now.into(),
-            name: (origin.kind == OriginKind::Agent).then(|| origin.label.clone()).flatten().filter(|label| !label.trim().is_empty()),
+            name: (origin.kind == OriginKind::Agent)
+                .then(|| origin.label.clone())
+                .flatten()
+                .filter(|label| !label.trim().is_empty() && label != RUN_LABEL),
             role: Role::Edit,
         }
     }
@@ -227,7 +230,26 @@ impl Caller {
         }
         self
     }
+
+    /// The caller of a command run with `origin` in a session that serves the person named `name`
+    /// (`document.comments.name`), with `role`: a person's comments carry that name, and so do
+    /// those of an agent step the kit editor runs for the person (an `ai/run` step, [`RUN_LABEL`]:
+    /// the page running commands as the person's agent names no agent); any other agent keeps its
+    /// own name. What [`crate::session::KitSession::comment_caller`] answers.
+    pub fn serving(origin: &Origin, role: Role, name: Option<&str>) -> Self {
+        let caller = Self::of(origin).with_role(role).with_person_name(name);
+        let run_for_person = origin.kind == OriginKind::Agent && origin.label.as_deref() == Some(RUN_LABEL);
+        match name.filter(|name| run_for_person && !name.trim().is_empty()) {
+            Some(name) => Self { name: Some(name.to_owned()), ..caller },
+            None => caller,
+        }
+    }
 }
+
+/// The label of the origin the kit editor gives an agent's `ai/run` step (`useKitSession`): it
+/// names no agent, so it is never a comment's display name; the comment takes the name of the
+/// person the step runs for ([`Caller::serving`]).
+pub const RUN_LABEL: &str = "ai/run";
 
 /// The principal a comment by `origin` is written as ([`Caller::at`]): an agent acting for the
 /// person `person:<p>` writes as `agent:<p>`; any other origin as its principal.
@@ -1921,6 +1943,34 @@ mod tests {
         assert_eq!(Role::parse("comment"), Some(Role::Comment));
         assert_eq!(Role::parse("owner"), None);
         assert_eq!(Caller::at(&ann, "2026-12-10T09:30:00Z").role, Role::Edit);
+    }
+
+    /// An `ai/run` step the kit editor runs (the page's `editor.commands.run`, as the person's
+    /// agent) writes the person's display name, not the label `ai/run`; a named agent keeps its
+    /// own, and without the person's name the comment has none (document-data-1218 review R6).
+    #[test]
+    fn a_step_the_page_runs_writes_the_persons_name() {
+        let run = Origin::agent("person:robin").with_label(RUN_LABEL);
+        let caller = Caller::serving(&run, Role::Edit, Some("Robin"));
+        assert_eq!((caller.principal.as_str(), caller.name.as_deref(), caller.person), ("agent:robin", Some("Robin"), false));
+        assert_eq!(Caller::serving(&run, Role::Edit, None).name, None, "never `ai/run`");
+        assert_eq!(Caller::at(&run, "2026-12-10T09:30:00Z").name, None);
+        let named = Origin::agent("person:robin").with_label("claude-code-x3k9");
+        assert_eq!(Caller::serving(&named, Role::Edit, Some("Robin")).name.as_deref(), Some("claude-code-x3k9"));
+        let person = Origin::person("person:robin");
+        assert_eq!(Caller::serving(&person, Role::Comment, Some("Robin")).name.as_deref(), Some("Robin"));
+        assert_eq!(Caller::serving(&person, Role::Comment, Some("Robin")).role, Role::Comment);
+        // Written through the shared commands, the comment carries the name.
+        let mut doc = document();
+        let caller = Caller::serving(&run, Role::Edit, Some("Robin"));
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        doc.transact(&run, |tx| {
+            write(tx, "comment.add", &json!({ "anchor": at, "body": "From the page" }), &caller, &Page)
+                .map_err(|error| crate::kdm::KdmError::InvalidValue { ty: String::new(), field: String::new(), reason: error.to_string() })
+        })
+        .unwrap();
+        let comment = &list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0];
+        assert_eq!((comment["author"].clone(), comment["name"].clone()), (json!("agent:robin"), json!("Robin")));
     }
 
     /// A comment whose author is only a name (as a file that keeps names, not user ids, gives it:
