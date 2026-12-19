@@ -279,3 +279,21 @@ fn removes_the_stores_it_replaced() {
     assert!(root.join(".kition/data").is_dir(), "the store itself stays");
     assert!(ok(remove_replaced(&root)).is_empty());
 }
+
+/// A stored state that does not read is not written over by the store's own write (#26); deleting
+/// the entry, the person's choice, is the way out.
+#[test]
+fn a_damaged_state_is_not_written_over() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let first = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&first, b"one", "v1", None)));
+    let dir = root.join(DATA_DIR).join(FILE);
+    ok(fs::write(dir.join("state.bin"), b"tampered"));
+    assert!(store.read_entry(FILE).err().is_some_and(|error| is_damaged(&error)));
+    assert!(store.write_entry(W, FILE, save(&first, b"two", "v2", None)).err().is_some_and(|error| is_damaged(&error)));
+    assert_eq!(ok(fs::read(dir.join("state.bin"))), b"tampered");
+    ok(store.delete_entry(W, FILE));
+    ok(store.write_entry(W, FILE, save(&first, b"two", "v2", None)));
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"two"));
+}

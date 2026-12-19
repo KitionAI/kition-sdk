@@ -19,10 +19,14 @@
 //! public JSON: a write checks it (`kition_kdm::comments_part::parse`) and refuses one that does not
 //! read.
 //!
+//! A write first finishes the one before it (`settle`): one that stopped after renaming its state
+//! becomes the current write, its staged comments renamed into place, so a second interrupted
+//! write never stages over, or names as pending, the only record of the state on disk.
+//!
 //! The store never deletes what it cannot read. A folder whose manifest is of another format (an
 //! older layout, or a newer Kition's) reads as no entry and is left in place; a write to it is
 //! refused (`ENTRY_OTHER_FORMAT`). A manifest that does not read, a state the manifest does not
-//! name, or a missing blob is `STORE_DAMAGED`, for reads and writes alike, so the caller tells the
+//! name, comments it does not name, or a missing blob is `STORE_DAMAGED`, for reads and writes alike, so the caller tells the
 //! person (document-data standard D18) instead of opening the document as if it had no state.
 //! Deleting the entry (`DocumentStore::delete_entry`, the person's choice) is the way out.
 
@@ -156,6 +160,54 @@ fn other_format(file_id: &str, format: Option<u64>) -> io::Error {
     io::Error::other(format!("{ENTRY_OTHER_FORMAT}: the stored state of {file_id} is of {format}; it is left as it is"))
 }
 
+/// The write the folder holds, as its files show: the stored record `state.bin` is of (the
+/// manifest's current state, or the pending one of a write that stopped after renaming its
+/// state), its snapshot, blobs and comments.
+struct Held {
+    stored: Stored,
+    snapshot: Vec<u8>,
+    blobs: Option<Vec<u8>>,
+    comments: Option<Vec<u8>>,
+    /// The comments are still staged in `comments.json.next`.
+    staged: bool,
+    /// It is the manifest's pending write.
+    pending: bool,
+}
+
+/// What the files of `manifest` hold; `STORE_DAMAGED` when they are not a write it names whole.
+/// Of two records naming the same state bytes (a write that changed only the comments), the one
+/// whose comments are there: the current one first.
+fn held(root: &Path, dir: &Path, file_id: &str, manifest: Manifest) -> io::Result<Held> {
+    let Some(snapshot) = read_confined(root, &dir.join(STATE_FILE))? else {
+        return Err(damaged(format!("the state of {file_id} is missing")));
+    };
+    let mut known = false;
+    let candidates = std::iter::once((manifest.current, false)).chain(manifest.pending.map(|pending| (pending, true)));
+    for (stored, pending) in candidates {
+        if !stored.state.matches(&snapshot) {
+            continue;
+        }
+        known = true;
+        let (comments, staged) = match &stored.comments {
+            None => (None, false),
+            Some(record) => match read_comments(root, dir, record) {
+                Some((bytes, staged)) => (Some(bytes), staged),
+                None => continue,
+            },
+        };
+        let blobs = match &stored.blobs {
+            None => None,
+            Some(record) => Some(blobs::load(root, dir, record)?.ok_or_else(|| damaged(format!("a blob of {file_id} is missing or damaged")))?),
+        };
+        return Ok(Held { stored, snapshot, blobs, comments, staged, pending });
+    }
+    Err(damaged(if known {
+        format!("the comments of {file_id} are not the ones its manifest names")
+    } else {
+        format!("the state of {file_id} is not the one its manifest names")
+    }))
+}
+
 /// Reads the entry in `dir`: `None` when there is none or it is of another format; an error when
 /// it is damaged. Callers serialise access to the entry.
 pub(crate) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<Entry>> {
@@ -163,38 +215,51 @@ pub(crate) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<
         Found::Missing | Found::Other(_) => return Ok(None),
         Found::Current(manifest) => *manifest,
     };
-    let Some(snapshot) = read_confined(root, &dir.join(STATE_FILE))? else {
-        return Err(damaged(format!("the state of {file_id} is missing")));
-    };
-    // The state the manifest names, or the pending one of a write that stopped after its rename.
-    let stored = if manifest.current.state.matches(&snapshot) {
-        manifest.current
-    } else {
-        match manifest.pending {
-            Some(pending) if pending.state.matches(&snapshot) => pending,
-            _ => return Err(damaged(format!("the state of {file_id} is not the one its manifest names"))),
-        }
-    };
-    let blobs = match &stored.blobs {
-        None => None,
-        Some(record) => Some(blobs::load(root, dir, record)?.ok_or_else(|| damaged(format!("a blob of {file_id} is missing or damaged")))?),
-    };
-    let comments = match &stored.comments {
-        None => None,
-        Some(record) => {
-            Some(read_comments(root, dir, record).ok_or_else(|| damaged(format!("the comments of {file_id} are not the ones its manifest names")))?)
-        }
-    };
-    Ok(Some(Entry { meta: stored.meta, snapshot, version: stored.version, blobs, comments }))
+    let held = held(root, dir, file_id, manifest)?;
+    Ok(Some(Entry { meta: held.stored.meta, snapshot: held.snapshot, version: held.stored.version, blobs: held.blobs, comments: held.comments }))
 }
 
-/// The comments `record` names: `comments.json`, or the staged comments of a write that stopped
-/// after renaming its state.
-fn read_comments(root: &Path, dir: &Path, record: &FileRecord) -> Option<Vec<u8>> {
-    [COMMENTS_FILE, COMMENTS_NEXT]
+/// The comments `record` names and whether they are still staged: `comments.json`, or the staged
+/// comments of a write that stopped after renaming its state.
+fn read_comments(root: &Path, dir: &Path, record: &FileRecord) -> Option<(Vec<u8>, bool)> {
+    [(COMMENTS_FILE, false), (COMMENTS_NEXT, true)]
         .into_iter()
-        .filter_map(|name| read_confined(root, &dir.join(name)).ok().flatten())
-        .find(|bytes| record.matches(bytes))
+        .filter_map(|(name, staged)| read_confined(root, &dir.join(name)).ok().flatten().map(|bytes| (bytes, staged)))
+        .find(|(bytes, _)| record.matches(bytes))
+}
+
+/// Finishes the write the folder holds before a new one starts: a write that stopped after
+/// renaming its state becomes the current one (its staged comments renamed into place, the
+/// manifest naming it), and one that stopped before is forgotten. A new write then never stages
+/// its comments over, nor names as pending, the only record of the state `state.bin` holds; so two
+/// interrupted writes in a row still leave one of the written versions. A folder that does not
+/// read as a written version is `STORE_DAMAGED`: it is not written over (standard D18).
+fn settle(root: &Path, dir: &Path, file_id: &str, manifest: Manifest) -> io::Result<Manifest> {
+    let had_pending = manifest.pending.is_some();
+    let held = held(root, dir, file_id, manifest)?;
+    let comments_path = dir.join(COMMENTS_FILE);
+    let next_path = dir.join(COMMENTS_NEXT);
+    assert_safe(root, &comments_path, true)?;
+    assert_safe(root, &next_path, true)?;
+    if held.staged {
+        fs::rename(&next_path, &comments_path)?;
+    } else if held.pending && held.stored.comments.is_none() {
+        for stale in [&comments_path, &next_path] {
+            remove_if_there(stale)?;
+        }
+    }
+    let settled = Manifest { format: FORMAT, current: held.stored, pending: None };
+    if had_pending {
+        write_manifest(root, dir, &settled)?;
+    }
+    Ok(settled)
+}
+
+fn remove_if_there(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// Writes a state (see `Write`). Callers serialise access to the entry and check the meta.
@@ -208,6 +273,10 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
     if let Some(comments) = input.comments {
         kition_kdm::comments_part::parse(comments).map_err(|why| invalid(format!("the comments part of {file_id}: {why}")))?;
     }
+    let current = match current {
+        Some(manifest) => Some(settle(root, dir, file_id, manifest)?),
+        None => None,
+    };
     fs::create_dir_all(dir)?;
     let blobs = match input.blobs {
         Some(bundle) => Some(blobs::store(root, dir, bundle)?),
@@ -240,9 +309,7 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
         fs::rename(&next_path, &comments_path)?;
     } else {
         for stale in [&comments_path, &next_path] {
-            if stale.exists() {
-                fs::remove_file(stale)?;
-            }
+            remove_if_there(stale)?;
         }
     }
     let manifest = Manifest { format: FORMAT, current: next, pending: None };
@@ -333,12 +400,13 @@ mod tests {
         ok(fs::write(dir.join(STATE_FILE), b"two"));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.version, entry.meta), (b"two".to_vec(), "v2".into(), meta(2)));
-        // A state the manifest does not know (no pending) is damage, not "no state".
+        // A state the manifest does not know (no pending) is damage, not "no state", and the next
+        // write does not replace it (#26: what does not read is not written over).
         ok(fs::write(dir.join(META_FILE), &before));
         assert!(is_damaged(read(&root, &dir, FILE)));
-        // The next write replaces the state: the manifest itself reads.
-        put(&root, &dir, 3, b"three", "v3");
-        assert!(ok(read(&root, &dir, FILE)).is_some_and(|entry| entry.snapshot == b"three"));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "v3", blobs: None, comments: None })));
+        assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"two");
+        assert_eq!(ok(fs::read(dir.join(META_FILE))), before);
     }
 
     #[test]
@@ -367,6 +435,9 @@ mod tests {
         put(&root, &dir, 1, b"one", "v1");
         ok(fs::remove_file(dir.join(STATE_FILE)));
         assert!(is_damaged(read(&root, &dir, FILE)), "a missing state");
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"x", version: "v", blobs: None, comments: None })));
+        assert!(!dir.join(STATE_FILE).exists(), "a write does not replace a missing state");
+        ok(fs::remove_dir_all(&dir));
         put(&root, &dir, 2, b"two", "v2");
         ok(fs::write(dir.join(META_FILE), b"{ not json"));
         assert!(is_damaged(read(&root, &dir, FILE)), "a manifest that does not read");
@@ -432,6 +503,56 @@ mod tests {
         assert!(is_damaged(read(&root, &dir, FILE)));
     }
 
+    /// The state on disk is the pending write's (its rename done, the manifest not rewritten), and
+    /// a second write stops at the same point: what is left still reads as a written version.
+    #[test]
+    fn two_interrupted_writes_in_a_row_keep_a_written_version() {
+        let (_temp, root, dir) = setup();
+        let (a, b, c) = (comments('a'), comments('b'), comments('c'));
+        put_with(&root, &dir, 1, b"one", Some(&a));
+        // Write 2 stopped after renaming its state, before renaming its comments.
+        let mut stopped = manifest(&root, &dir);
+        stopped.pending =
+            Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "2".into(), blobs: None, comments: Some(FileRecord::of(&b)) });
+        ok(write_manifest(&root, &dir, &stopped));
+        ok(fs::write(dir.join(COMMENTS_NEXT), &b));
+        ok(fs::write(dir.join(STATE_FILE), b"two"));
+        // Write 3 finishes write 2 first, then stops after naming itself pending (its state not
+        // renamed): simulated by settling, staging and naming as `write` does, then stopping.
+        let settled = ok(settle(&root, &dir, FILE, manifest(&root, &dir)));
+        assert_eq!((settled.current.version.as_str(), settled.pending.is_none()), ("2", true));
+        assert_eq!(ok(fs::read(dir.join(COMMENTS_FILE))), b, "write 2's staged comments are renamed into place");
+        assert_eq!(manifest(&root, &dir).current.version, "2", "the manifest names write 2");
+        ok(fs::write(dir.join(COMMENTS_NEXT), &c));
+        let mut third = settled;
+        third.pending =
+            Some(Stored { meta: meta(3), state: FileRecord::of(b"three"), version: "3".into(), blobs: None, comments: Some(FileRecord::of(&c)) });
+        ok(write_manifest(&root, &dir, &third));
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.version, entry.comments), (b"two".to_vec(), "2".to_owned(), Some(b.clone())));
+        // A whole write after that is read as itself.
+        put_with(&root, &dir, 4, b"four", None);
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"four".to_vec(), None));
+        assert_eq!(names(&dir), vec![META_FILE, STATE_FILE]);
+    }
+
+    /// A write that changed only the comments (the same state bytes) and stopped after renaming
+    /// them reads as itself, not as damage.
+    #[test]
+    fn a_comments_only_write_that_stopped_reads_whole() {
+        let (_temp, root, dir) = setup();
+        let (a, b) = (comments('a'), comments('b'));
+        put_with(&root, &dir, 1, b"one", Some(&a));
+        let mut stopped = manifest(&root, &dir);
+        stopped.pending =
+            Some(Stored { meta: meta(2), state: FileRecord::of(b"one"), version: "2".into(), blobs: None, comments: Some(FileRecord::of(&b)) });
+        ok(write_manifest(&root, &dir, &stopped));
+        ok(fs::write(dir.join(COMMENTS_FILE), &b));
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.version, entry.comments), ("2".to_owned(), Some(b)));
+    }
+
     #[test]
     fn a_missing_blob_is_damage() {
         let (_temp, root, dir) = setup();
@@ -442,6 +563,8 @@ mod tests {
         assert_eq!(entry.blobs, Some(bundle));
         ok(fs::remove_dir_all(dir.join(blobs::BLOBS_DIR)));
         assert!(is_damaged(read(&root, &dir, FILE)));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"t", version: "v2", blobs: None, comments: None })));
+        assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"s", "a state whose blob is missing is not written over");
     }
 
     /// The child of `survives_being_killed_mid_write`: writes `c1;...c<n>;` for ever, after
