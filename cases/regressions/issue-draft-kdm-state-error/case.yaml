@@ -1,5 +1,5 @@
 format: 1
-id: regressions/issue-draft-replica-error
+id: regressions/issue-draft-kdm-state-error
 feature: sdk.agent.headless-drafts
 intent: >-
   A headless draft whose kit's KDM state does not fork keeps a copy of the file and says why: the

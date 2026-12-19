@@ -1,5 +1,5 @@
 format: 1
-id: regressions/issue-replica-replacement
+id: regressions/issue-kdm-state-replacement
 feature: sdk.agent.step-premises
 intent: Exchanges follow a replacement document without merging its history with the old document or applying stale edits.
 layer: gate

@@ -262,7 +262,7 @@ features:
     paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/footprint.rs, packages/kdm/src/diff.ts, crates/kition-kits/src/tools/receipts.rs]
     cases: [regressions/issue-c8-fix-20-located-receipts]
     since: "2026-11-16"
-  - id: sdk.agent.replica-reread
+  - id: sdk.agent.kdm-state-reread
     title: Rereads enumerate detached KDM state objects and let kits carry their identities across file reloads
     dimension: [collab, data-safety]
     priority: P1
@@ -479,7 +479,7 @@ features:
       - docs/platform/kits/implementations.md
     cases:
       - sdk.agent.draft-objects/review
-      - regressions/issue-mock-replica-save
+      - regressions/issue-mock-kdm-state-save
       - regressions/issue-embed-agent-principal
     since: "2026-11-16"
   - id: sdk.host.call-deadline
@@ -954,7 +954,7 @@ features:
     cases:
       - regressions/issue-c8-fix-22-step-state
       - regressions/issue-c8-fix-22-plan-advance
-      - regressions/issue-replica-replacement
+      - regressions/issue-kdm-state-replacement
       - regressions/issue-replacement-plan-ids
       - regressions/issue-premise-plan-earlier-steps
       - regressions/issue-premise-plan-invalid-step
@@ -1009,7 +1009,7 @@ features:
       - crates/kition-kits/tests/drafts.rs
       - packages/script/src/drafts.ts
     cases:
-      - regressions/issue-draft-replica-error
+      - regressions/issue-draft-kdm-state-error
       - regressions/issue-c8-fix-18-drafts
       - regressions/issue-drafts-undeclared-kit
       - regressions/issue-mcp-draft-instructions

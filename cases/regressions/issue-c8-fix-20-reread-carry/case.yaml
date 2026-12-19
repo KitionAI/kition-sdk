@@ -1,6 +1,6 @@
 format: 1
 id: regressions/issue-c8-fix-20-reread-carry
-feature: sdk.agent.replica-reread
+feature: sdk.agent.kdm-state-reread
 intent: A kit can keep, re-anchor or drop each KDM-state-only object across rereads; all headless reread routes invoke the hook before replacing the session and keep the previous session if it fails.
 layer: gate
 source: { kind: synthetic, from: SDK regression suite, license: owned }

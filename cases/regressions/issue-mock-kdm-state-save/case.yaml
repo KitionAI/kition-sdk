@@ -1,5 +1,5 @@
 format: 1
-id: regressions/issue-mock-replica-save
+id: regressions/issue-mock-kdm-state-save
 feature: sdk.agent.draft-objects
 intent: The synthetic kit serializes a KDM state draft for merging while preserving stale-file refusal and the person's review workflow.
 layer: gate
