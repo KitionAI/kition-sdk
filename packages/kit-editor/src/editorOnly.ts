@@ -4,7 +4,7 @@
  * steps, live and on the draft, before any step runs, in the words of Kition's agent tools
  * (kition-kits `refuse_editor_only`). Kition closes some in every kit (`AGENT_CLOSED_PARAMS`, as
  * `kition_kit::schema::AGENT_CLOSED`): a comment's author and time, which the kit writes for its
- * caller. A kit opens one of those for its agents with `false`.
+ * caller, and the author a move or delete acts as (an agent's is its caller). A kit opens one of those for its agents with `false`.
  */
 
 /**
@@ -18,6 +18,8 @@ export const AGENT_CLOSED_PARAMS: Readonly<Record<string, string>> = {
   'comment.reply#author': 'comment.reply without it: a comment is written as you',
   'comment.reply#created': 'comment.reply without it: a comment is dated when it is written',
   'comment.edit#author': 'comment.edit without it: a comment is changed as you, and only by its author',
+  'comment.move#author': 'comment.move without it: a thread is moved as you',
+  'comment.delete#author': 'comment.delete without it: a comment is deleted as you',
 }
 
 /** `kit.json`'s `agent.editorOnly`: each key a command, a family (`<namespace>.*`) or `<command>#<parameter>`, with what an agent uses instead, or `false` to open one Kition closes. */

@@ -181,7 +181,8 @@ already do are closed to agents in every kit without a declaration: `file.inspec
 (`<prefix>_export`). The tools still run them for the agent. `file.properties` stays open: it also
 writes a document's title and metadata. An agent's
 comment is written as its caller, when it is written: `author` and `created` of `comment.add` and
-`comment.reply`, and `author` of `comment.edit`, are closed to agents in every kit too. An
+`comment.reply`, and `author` of `comment.edit`, `comment.move` and `comment.delete`, are closed
+to agents in every kit too (an agent moves and deletes comments as its caller). An
 agent's undo undoes the agent's own steps: Kition's tools run every `edit.undo` and `edit.redo` of
 an agent in the agent's undo scope, and `scope` of both is closed to agents in every kit (a step
 that gives it is refused: `edit.undo` without it). A kit's own entry for one of these words the

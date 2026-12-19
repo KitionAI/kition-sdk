@@ -314,8 +314,9 @@ Requirements:
   (`<prefix>_export`, for a kit with `agent.export`). `file.properties` is not
   among them: it also writes a document's title and metadata. A comment's author
   and time are closed the same way: `comment.add#author`, `comment.add#created`,
-  `comment.reply#author`, `comment.reply#created` and `comment.edit#author`. The
-  kit writes an agent's comment as its caller (the agent's origin) at the kit's
+  `comment.reply#author`, `comment.reply#created`, `comment.edit#author`,
+  `comment.move#author` and `comment.delete#author`. The
+  kit writes, moves and deletes an agent's comment as its caller (the agent's origin) at the kit's
   clock, as it does a person's comment written without them, so a kit needs no
   change for it. So is the undo scope, `edit.undo#scope` and `edit.redo#scope`:
   an agent's undo undoes the agent's own steps, because Kition's tools run every

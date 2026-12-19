@@ -28,7 +28,7 @@ const code = (value) => `\`${value}\``
  * the reads its tools already do, a comment's author and time, the undo scope. A kit opens one for
  * its agents with `false` in `agent.editorOnly`.
  */
-export const AGENT_CLOSED = ['file.inspect', 'file.render', 'file.export', 'comment.add#author', 'comment.add#created', 'comment.reply#author', 'comment.reply#created', 'comment.edit#author', 'edit.undo#scope', 'edit.redo#scope']
+export const AGENT_CLOSED = ['file.inspect', 'file.render', 'file.export', 'comment.add#author', 'comment.add#created', 'comment.reply#author', 'comment.reply#created', 'comment.edit#author', 'comment.move#author', 'comment.delete#author', 'edit.undo#scope', 'edit.redo#scope']
 
 /** `agent.editorOnly` with Kition's closures added (the kit's own key wins), as `[key, closed]` pairs. */
 function closures(manifest) {
