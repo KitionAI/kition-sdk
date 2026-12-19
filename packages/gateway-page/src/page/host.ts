@@ -8,8 +8,10 @@
  * - `host/write`: a save writes its own document only, through `PUT /api/v1/kits/files`, atomically
  *   and only over the version the editor holds (`expected`), answering the new version; a new file
  *   or an export goes under a name not taken yet;
- * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps beside its document
- *   (`/api/v1/kits/replicas`); the gateway keeps no checkpoints (no capability `checkpoints`);
+ * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps for its document, in
+ *   the workspace's document data (`/api/v1/kits/kdm-state`); a state the gateway cannot read or
+ *   keep is an error the kit tells the person about, never "none"; the gateway keeps no checkpoints
+ *   (no capability `checkpoints`);
  * - `host/viewStateRead`, `host/viewStateWrite`: the person's view state of the document, in the
  *   gateway's own data outside the workspace (`/api/v1/kits/view-state`).
  */
@@ -88,6 +90,13 @@ export function unpackKdmState(bytes: ArrayBuffer, fileStamp: string): StoredKdm
 }
 
 /** A view state as the gateway keeps it: its JSON's length (8 bytes, little-endian), the JSON, the bytes. */
+/** `bytes` as base64: how a KDM state's version travels (`Kition-Kdm-State-Version`). */
+export function base64(bytes: ArrayBuffer) {
+  let text = ''
+  for (const byte of new Uint8Array(bytes)) text += String.fromCharCode(byte)
+  return btoa(text)
+}
+
 export function packViewState(value: KitViewState) {
   const json = new TextEncoder().encode(JSON.stringify(value.state))
   const bytes = value.bytes ? new Uint8Array(value.bytes) : new Uint8Array(0)
@@ -151,17 +160,17 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
     },
     kdmStateRead: async ({ path: wanted }) => {
       const path = own(wanted)
-      const response = await gateway.fetch(`api/v1/kits/replicas?${new URLSearchParams({ path, kit })}`)
-      if (response.status === 204 || response.status === 404) return null
+      const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`)
+      if (response.status === 204) return null
       if (!response.ok) await read(response)
       return unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '')
     },
-    kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp }) => {
+    kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp, version }) => {
       if (readOnly) return
       const path = own(wanted)
-      const response = await gateway.fetch(`api/v1/kits/replicas?${new URLSearchParams({ path, kit })}`, {
+      const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream', 'Kition-File-Stamp': fileStamp },
+        headers: { 'Content-Type': 'application/octet-stream', 'Kition-File-Stamp': fileStamp, 'Kition-Kdm-State-Version': base64(version) },
         body: packKdmState({ snapshot, blobs }),
       })
       await read(response)

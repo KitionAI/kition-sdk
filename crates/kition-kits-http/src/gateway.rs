@@ -194,6 +194,8 @@ impl Activity {
 /// The gateway app over `kits` (whose workspace it serves) behind `gate`; `identity` is what
 /// `GET /api/v1/gateway` answers; `activity` hears every request but the health probe; `editors`
 /// is the host's store of editor packages (none: the page shows that no editor can be loaded);
+/// the editors' KDM states are kept in the workspace's document data (`.kition/data/`), with the
+/// store's writer lock while no other Kition holds it;
 /// `data` is the gateway's own folder for this workspace, outside it, where it keeps the person's
 /// view state (none: it keeps none).
 pub fn app(
@@ -205,7 +207,22 @@ pub fn app(
     data: Option<std::path::PathBuf>,
     host_token: Option<String>,
 ) -> Router {
-    let mut state = KitsState::new(kits.clone());
+    let mut state = KitsState::new(kits.clone()).with_document_store();
+    if let Some(documents) = &state.documents {
+        if !documents.lock.is_writer() {
+            eprintln!("kition gateway: another Kition writes this workspace's document data: editors' KDM states are read, not kept");
+        }
+        let kept = kition_document_store::StoreLock::keep_alive(&documents.lock, |status| {
+            let writable = status["writable"].as_bool().unwrap_or(false);
+            eprintln!(
+                "kition gateway: the workspace's document data is {}",
+                if writable { "kept by this gateway again" } else { "written by another Kition now: KDM states are not kept" }
+            );
+        });
+        if let Err(error) = kept {
+            eprintln!("kition gateway: cannot keep the document store's lock: {error}");
+        }
+    }
     if let Some(token) = host_token {
         state = state.with_host_token(token);
     }

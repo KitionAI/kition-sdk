@@ -12,7 +12,8 @@
 //! - `PUT /api/v1/kits/files?expected=`: a save over another version than the editor read is
 //!   refused as `file_conflict`; a save answers the file's new version, the `ETag` `/kit-files/`
 //!   answers;
-//! - `/api/v1/kits/replicas`: the KDM state an editor keeps beside its document;
+//! - `/api/v1/kits/kdm-state`: the KDM state an editor keeps for its document, in the workspace's
+//!   document data (`.kition/data/<fileId>/`);
 //! - `/api/v1/kits/view-state`: the person's view state of a document, in the gateway's data folder
 //!   outside the workspace (sdk.ui.view-state).
 
@@ -109,6 +110,11 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with(|_| ()).0
+}
+
+/// [`fixture`], running `before` on the workspace before the gateway opens it.
+fn fixture_with<T>(before: impl FnOnce(&std::path::Path) -> T) -> (Fixture, T) {
     let dir = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     let root = base.join("workspace");
@@ -120,6 +126,7 @@ fn fixture() -> Fixture {
     #[cfg(unix)]
     std::os::unix::fs::symlink(base.join("secret.js"), package.join("link.js")).unwrap();
     let store = Arc::new(Store { root: package, installs: Mutex::default() });
+    let before = before(&root);
     let kits = KitManager::new(Some(root.clone()), vec![(&MOCK, None)]);
     let gate = kition_kits_http::gateway::gate(TOKEN).unwrap();
     let identity = json!({ "protocol": kition_kits_http::gateway::PROTOCOL });
@@ -133,7 +140,7 @@ fn fixture() -> Fixture {
         Some(data.clone()),
         None,
     );
-    Fixture { app, root, data, store, _dir: dir }
+    (Fixture { app, root, data, store, _dir: dir }, before)
 }
 
 async fn get(app: &Router, uri: &str, headers: &[(&str, &str)]) -> support::Answer {
@@ -335,29 +342,73 @@ async fn an_editor_keeps_its_kdm_state_beside_its_document() {
     let f = fixture();
     let mut body = 3u64.to_le_bytes().to_vec();
     body.extend_from_slice(b"snpblobs");
-    let put = |uri: String, body: Vec<u8>| {
+    let put_as = |uri: String, body: Vec<u8>, version: Option<&'static str>| {
         let app = f.app.clone();
-        async move { send(&app, Request::builder().method("PUT").uri(uri).header("kition-file-stamp", "\"5-1\"").body(Body::from(body)).unwrap()).await }
+        async move {
+            let mut request = Request::builder().method("PUT").uri(uri).header("kition-file-stamp", "\"5-1\"");
+            if let Some(version) = version {
+                request = request.header("kition-kdm-state-version", version);
+            }
+            send(&app, request.body(Body::from(body)).unwrap()).await
+        }
     };
+    let put = |uri: String, body: Vec<u8>| put_as(uri, body, Some("AQI="));
     assert_eq!(
-        call(&f.app, "GET", &api("/kits/replicas?path=art/note.mocktext&kit=kit.mock"), None).await.status,
+        call(&f.app, "GET", &api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), None).await.status,
         StatusCode::NO_CONTENT,
         "none kept: no failure"
     );
-    assert_eq!(put(api("/kits/replicas?path=art/note.mocktext&kit=kit.mock"), body.clone()).await.status, StatusCode::OK);
-    let read = call(&f.app, "GET", &api("/kits/replicas?path=art/note.mocktext&kit=kit.mock"), None).await;
+    assert_eq!(put(api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), body.clone()).await.status, StatusCode::OK);
+    let read = call(&f.app, "GET", &api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), None).await;
     assert_eq!((read.status, read.bytes.as_slice(), read.header("kition-file-stamp")), (StatusCode::OK, body.as_slice(), Some("\"5-1\"")));
-    assert!(f.root.join(".kition/replicas").is_dir(), "in the workspace's hidden store");
+    let store = kition_document_store::DocumentStore::new(&f.root);
+    let file_id = store.file_id("art/note.mocktext").unwrap().expect("the file has an id");
+    let entry = store.read_entry(&file_id).unwrap().expect("kept in the workspace's document data");
+    assert_eq!((entry.snapshot.as_slice(), entry.version.as_str()), (&b"snp"[..], "AQI="));
+    assert!(!f.root.join(".kition/replicas").exists(), "not in the store it replaced");
     assert_eq!(
-        call(&f.app, "GET", &api("/kits/replicas?path=art/note.mocktext&kit=kit.other"), None).await.status,
+        call(&f.app, "GET", &api("/kits/kdm-state?path=art/note.mocktext&kit=kit.other"), None).await.status,
         StatusCode::NO_CONTENT,
         "another kit's is not this one's"
     );
-    assert_eq!(put(api("/kits/replicas?path=art/note.mocktext&kit=kit.other"), body.clone()).await.status, StatusCode::BAD_REQUEST);
-    assert_eq!(put(api("/kits/replicas?path=art/note.mocktext&kit=kit.mock"), 99u64.to_le_bytes().to_vec()).await.status, StatusCode::BAD_REQUEST);
-    for outside in ["../x.mocktext", ".kition/replicas/x.mocktext", "/etc/passwd"] {
-        assert_eq!(put(api(&format!("/kits/replicas?path={outside}&kit=kit.mock")), body.clone()).await.status, StatusCode::FORBIDDEN, "{outside}");
+    assert_eq!(put(api("/kits/kdm-state?path=art/note.mocktext&kit=kit.other"), body.clone()).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(put(api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), 99u64.to_le_bytes().to_vec()).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        put_as(api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), body.clone(), None).await.status,
+        StatusCode::BAD_REQUEST,
+        "a write names its version"
+    );
+    for outside in ["../x.mocktext", ".kition/data/x.mocktext", "/etc/passwd"] {
+        assert_eq!(put(api(&format!("/kits/kdm-state?path={outside}&kit=kit.mock")), body.clone()).await.status, StatusCode::FORBIDDEN, "{outside}");
     }
+
+    // A KDM state that does not read is an error, not "none": the kit must not write over it.
+    let meta = f.root.join(".kition/data").join(&file_id).join("meta.json");
+    std::fs::write(&meta, b"{ torn").unwrap();
+    let damaged = call(&f.app, "GET", &api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), None).await;
+    assert_eq!((damaged.status, damaged.reason()), (StatusCode::INTERNAL_SERVER_ERROR, &json!("unreadable")), "{}", damaged.json);
+    let refused = put(api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"), body.clone()).await;
+    assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", refused.json);
+    assert_eq!(std::fs::read(&meta).unwrap(), b"{ torn", "left as it is");
+}
+
+/// While another Kition holds the store's writer lock, the gateway reads the KDM states and keeps
+/// none: a write is refused as `read-only`, so the kit tells the person.
+#[tokio::test]
+async fn the_gateway_keeps_no_kdm_state_while_another_kition_writes_the_store() {
+    let (f, other) = fixture_with(kition_document_store::StoreLock::open);
+    assert!(other.is_writer());
+    let mut body = 1u64.to_le_bytes().to_vec();
+    body.push(b's');
+    let request = Request::builder()
+        .method("PUT")
+        .uri(api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock"))
+        .header("kition-kdm-state-version", "AQ==")
+        .body(Body::from(body))
+        .unwrap();
+    let refused = send(&f.app, request).await;
+    assert_eq!((refused.status, refused.reason()), (StatusCode::CONFLICT, &json!("read-only")), "{}", refused.json);
+    drop(other);
 }
 
 /// A view state body: the JSON's length (8 bytes, little-endian), the JSON, the bytes.
@@ -437,7 +488,7 @@ async fn an_editor_keeps_the_view_state_outside_the_workspace() {
     assert_eq!(send_body("PUT", uri.clone(), second.clone()).await.status, StatusCode::OK);
 
     // Paths are confined like every other route's.
-    for outside in ["../x.mocktext", ".kition/replicas/x.mocktext", "/etc/passwd"] {
+    for outside in ["../x.mocktext", ".kition/data/x.mocktext", "/etc/passwd"] {
         let uri = api(&format!("/kits/view-state?path={outside}&kit=kit.mock"));
         assert_eq!(send_body("PUT", uri.clone(), view_state(b"{}", b"")).await.status, StatusCode::FORBIDDEN, "{outside}");
         assert_eq!(call(&f.app, "GET", &uri, None).await.status, StatusCode::FORBIDDEN, "{outside}");

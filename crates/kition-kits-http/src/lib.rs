@@ -9,8 +9,9 @@
 //! - `/kits/drafts{,/compare,/merge,/discard}`: the person's review of the agent's headless drafts;
 //! - `POST /mcp/kits`: the kit tools as an MCP server over Streamable HTTP ([`mcp`]);
 //! - `GET /kits/editors`, `POST /kits/editors/install`: the kits' editor packages ([`editors`]);
-//! - `GET`/`PUT /kits/replicas?path=&kit=`: the KDM state an editor page keeps beside its document
-//!   (Kit UI protocol capability `kdm-state`), in the workspace's `.kition/replicas/`;
+//! - `GET`/`PUT /kits/kdm-state?path=&kit=`: the KDM state an editor page keeps for its document
+//!   (Kit UI protocol capability `kdm-state`), in the workspace's document data
+//!   (`.kition/data/<fileId>/`, `kition_document_store`);
 //! - `GET`/`PUT`/`DELETE /kits/view-state?path=&kit=`: the person's view state of a document (Kit
 //!   UI protocol capability `view-state`), in the server's own data folder, never the workspace.
 //!
@@ -57,6 +58,9 @@ pub struct KitsState {
     /// The server's own data folder for this workspace (view state), outside the workspace; none:
     /// `/kits/view-state` keeps nothing.
     pub data: Option<Arc<std::path::Path>>,
+    /// The workspace's document data and this server's hold on its store lock; none: `/kits/kdm-state`
+    /// keeps nothing (`404`, `unsupported`).
+    pub documents: Option<Arc<Documents>>,
     /// The host's own secret: a `POST /mcp/kits` message that shows it (`Kition-Host-Token`) may
     /// ask for a system write (`origin: "system"` in `Kition-Mcp-Options`); none, no message may.
     pub host_token: Option<Arc<str>>,
@@ -64,7 +68,19 @@ pub struct KitsState {
 
 impl KitsState {
     pub fn new(kits: KitManager) -> Self {
-        Self { kits, mcp: Arc::default(), editors: None, data: None, host_token: None }
+        Self { kits, mcp: Arc::default(), editors: None, data: None, documents: None, host_token: None }
+    }
+
+    /// Keeps the KDM states of the editors' documents in the workspace's document data, taking the
+    /// store's writer lock when it is free (Kition Desktop may hold it: the KDM states are then
+    /// read, and a write is refused as `read-only`). Nothing without a workspace.
+    #[must_use]
+    pub fn with_document_store(mut self) -> Self {
+        if let Some(store) = self.kits.document_store() {
+            let lock = Arc::new(kition_document_store::StoreLock::open(store.root()));
+            self.documents = Some(Arc::new(Documents { store: store.clone(), lock }));
+        }
+        self
     }
 
     /// Keeps the server's own data (view state) in `dir`, which must lie outside the workspace.
@@ -112,7 +128,7 @@ pub fn router(state: KitsState) -> Router {
         .route("/kits/bridge", get(bridge_stream).post(bridge_message).layer(axum::extract::DefaultBodyLimit::max(MAX_BRIDGE_MESSAGE_BYTES)))
         .route("/kits/editors", get(list_editors))
         .route("/kits/editors/install", post(install_editor))
-        .route("/kits/replicas", get(read_kdm_state).put(write_kdm_state).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE_BYTES)))
+        .route("/kits/kdm-state", get(read_kdm_state).put(write_kdm_state).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE_BYTES)))
         .route(
             "/kits/view-state",
             get(read_view_state)
@@ -365,16 +381,31 @@ async fn install_editor(State(state): State<KitsState>, _caller: RequireToken, J
     Ok(response)
 }
 
-// The KDM state an editor page keeps beside its document (Kit UI protocol `host/kdmStateRead`,
-// `host/kdmStateWrite`): `.kition/replicas/<key>/replica.bin`, `<key>` the first 32 hex digits of
-// the SHA-256 of the workspace path, with `meta.json` `{ path, kit, fileStamp }`. The body of both
-// routes is the snapshot's length (8 bytes, little-endian), the snapshot, then the blobs; the
-// file stamp the KDM state belongs to travels in the `Kition-File-Stamp` header. The kit decides
-// whether a KDM state still belongs to its file.
+// The KDM state an editor page keeps for its document (Kit UI protocol `host/kdmStateRead`,
+// `host/kdmStateWrite`), in the workspace's document data: `.kition/data/<fileId>/`, the fileId the
+// index gives the file (`kition_document_store`), with the meta `{ fileId, kit, path, fileStamp }`.
+// The body of both routes is the snapshot's length (8 bytes, little-endian), the snapshot, then the
+// blobs; the file stamp the KDM state belongs to travels in the `Kition-File-Stamp` header, and a
+// write names the version its snapshot holds (base64) in `Kition-Kdm-State-Version`. The kit
+// decides whether a KDM state still belongs to its file. A stored state that does not read is an
+// error (`500`, `unreadable`), never "none", so the kit tells the person and does not write over
+// it (document-data standard D5, D18).
 
-/// Where the KDM states are kept, in the workspace.
-pub const REPLICAS_DIR: &str = ".kition/replicas";
+/// The document data the KDM state routes keep, and this server's hold on the store's writer lock.
+pub struct Documents {
+    pub store: kition_document_store::DocumentStore,
+    pub lock: Arc<kition_document_store::StoreLock>,
+}
+
+impl Drop for Documents {
+    /// The server is done with the workspace: the next Kition may write its document data.
+    fn drop(&mut self) {
+        self.lock.release();
+    }
+}
+
 const FILE_STAMP_HEADER: &str = "kition-file-stamp";
+const KDM_STATE_VERSION_HEADER: &str = "kition-kdm-state-version";
 
 #[derive(Deserialize)]
 struct KdmStateQuery {
@@ -382,41 +413,60 @@ struct KdmStateQuery {
     kit: String,
 }
 
-fn kdm_state_dir(kits: &KitManager, path: &str) -> ApiResult<std::path::PathBuf> {
-    use sha2::Digest;
-    let workspace = kits.workspace_dir().ok_or_else(|| app_error(KitError::NoWorkspace))?;
-    let digest = sha2::Sha256::digest(path.as_bytes());
-    let key: String = digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect();
-    Ok(workspace.join(REPLICAS_DIR).join(key))
+fn documents(state: &KitsState) -> ApiResult<&Documents> {
+    state
+        .documents
+        .as_deref()
+        .ok_or_else(|| ApiError::new(404, 40403, "this server keeps no KDM states").with_data(json!({ "reason": "unsupported" })))
 }
 
-/// `GET /kits/replicas?path=&kit=`: the KDM state `kit`'s editor keeps for `path`; `204` (no
+/// A store failure as the page reads it: `read-only` while another process (Kition Desktop) holds
+/// the store's writer lock, `other-format` for a stored state of a format this store does not
+/// write, `unreadable` for one that does not read.
+fn store_error(path: &str, error: &std::io::Error) -> ApiError {
+    let text = error.to_string();
+    if text == kition_document_store::STORE_READ_ONLY {
+        return ApiError::new(409, 40912, format!("another Kition writes this workspace's document data: the KDM state of `{path}` is not kept"))
+            .with_data(json!({ "reason": "read-only" }));
+    }
+    if text.starts_with(kition_document_store::ENTRY_OTHER_FORMAT) {
+        return ApiError::new(409, 40913, format!("the KDM state of `{path}` is of another format and is left as it is"))
+            .with_data(json!({ "reason": "other-format" }));
+    }
+    if kition_document_store::is_damaged(error) {
+        return ApiError::new(500, 50013, format!("the KDM state of `{path}` does not read: {text}")).with_data(json!({ "reason": "unreadable" }));
+    }
+    ApiError::new(500, 50011, format!("could not keep the KDM state of `{path}`: {}", error.kind()))
+}
+
+/// `GET /kits/kdm-state?path=&kit=`: the KDM state `kit`'s editor keeps for `path`; `204` (no
 /// content) when none is kept, which is no failure: a document opens from its file then.
 async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<KdmStateQuery>) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
     state.kits.resolve(path).map_err(app_error)?;
-    let dir = kdm_state_dir(&state.kits, path)?;
+    let documents = documents(&state)?;
     let none = || http::StatusCode::NO_CONTENT.into_response();
-    let Some(meta) = std::fs::read(dir.join("meta.json")).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else {
+    let Some(file_id) = documents.store.file_id(path).map_err(|error| store_error(path, &error))? else {
         return Ok(none());
     };
-    if meta["path"].as_str() != Some(path) || meta["kit"].as_str() != Some(query.kit.as_str()) {
+    let Some(entry) = documents.store.read_entry(&file_id).map_err(|error| store_error(path, &error))? else {
+        return Ok(none());
+    };
+    if entry.meta["kit"].as_str() != Some(query.kit.as_str()) {
         return Ok(none());
     }
-    let stamp = meta["fileStamp"].as_str().unwrap_or_default().to_owned();
-    let Ok(bytes) = std::fs::read(dir.join("replica.bin")) else {
-        return Ok(none());
-    };
+    let stamp = entry.meta["fileStamp"].as_str().unwrap_or_default().to_owned();
+    let body = frame(&entry.snapshot, entry.blobs.as_deref().unwrap_or_default());
     let mut response =
-        ([(header::CONTENT_TYPE, "application/octet-stream".to_owned()), (header::CACHE_CONTROL, "no-store".to_owned())], bytes).into_response();
+        ([(header::CONTENT_TYPE, "application/octet-stream".to_owned()), (header::CACHE_CONTROL, "no-store".to_owned())], body).into_response();
     if let Ok(value) = http::HeaderValue::from_str(&stamp) {
         response.headers_mut().insert(FILE_STAMP_HEADER, value);
     }
     Ok(response)
 }
 
-/// `PUT /kits/replicas?path=&kit=`: keeps the KDM state `kit`'s editor saved with `path`, written
-/// whole and then renamed into place.
+/// `PUT /kits/kdm-state?path=&kit=`: keeps the KDM state `kit`'s editor saved with `path`, written
+/// whole and crash-safe; `409` (`read-only`) while another process holds the store's writer lock.
 async fn write_kdm_state(
     State(state): State<KitsState>,
     _caller: RequireToken,
@@ -429,24 +479,28 @@ async fn write_kdm_state(
     if state.kits.kit_for_path(path).is_none_or(|kit| kit.id != query.kit) {
         return Err(app_error(KitError::InvalidPath(format!("{} does not edit `{path}`", query.kit))));
     }
-    let length = body.get(..8).and_then(|bytes| bytes.try_into().ok()).map(u64::from_le_bytes);
-    if length.is_none_or(|length| length > (body.len() as u64).saturating_sub(8)) {
+    let Some((snapshot, blobs)) = framed(&body) else {
         return Err(ApiError::new(400, 40004, "a KDM state is its snapshot's length (8 bytes, little-endian), the snapshot, then the blobs"));
-    }
-    let stamp = headers.get(FILE_STAMP_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    let dir = kdm_state_dir(&state.kits, path)?;
-    let meta = json!({ "path": path, "kit": query.kit, "fileStamp": stamp });
-    let written = (|| {
-        std::fs::create_dir_all(&dir)?;
-        let scratch = dir.join(format!(".replica-{}.tmp", std::process::id()));
-        std::fs::write(&scratch, &body)?;
-        std::fs::rename(&scratch, dir.join("replica.bin"))?;
-        let scratch = dir.join(format!(".meta-{}.tmp", std::process::id()));
-        std::fs::write(&scratch, meta.to_string())?;
-        std::fs::rename(&scratch, dir.join("meta.json"))
-    })();
-    written.map_err(|error| ApiError::new(500, 50011, format!("could not keep the KDM state of `{path}`: {}", error.kind())))?;
-    Ok(ok(json!({ "path": path, "bytes": body.len() })))
+    };
+    let Some(version) = headers.get(KDM_STATE_VERSION_HEADER).and_then(|value| value.to_str().ok()).map(str::to_owned) else {
+        return Err(ApiError::new(400, 40006, "a KDM state write names the version its snapshot holds (Kition-Kdm-State-Version, base64)"));
+    };
+    let stamp = headers.get(FILE_STAMP_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
+    let documents = documents(&state)?;
+    let access = kition_document_store::Access::of(&documents.lock);
+    let store = documents.store.clone();
+    let (path_owned, kit) = (path.to_owned(), query.kit.clone());
+    let (snapshot, blobs) = (snapshot.to_vec(), blobs.to_vec());
+    let written = tokio::task::spawn_blocking(move || {
+        let file_id = store.assign_file_id(&path_owned)?;
+        let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
+        let write = kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs) };
+        store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None })
+    })
+    .await
+    .map_err(|error| ApiError::new(500, 50000, error.to_string()))?;
+    let saved = written.map_err(|error| store_error(path, &error))?;
+    Ok(ok(json!({ "path": path, "bytes": body.len(), "version": saved.written.version })))
 }
 
 // The person's view state of a document (Kit UI protocol `host/viewStateRead`,

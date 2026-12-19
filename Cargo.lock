@@ -1433,6 +1433,7 @@ dependencies = [
  "http",
  "http-body-util",
  "httpdate",
+ "kition-document-store",
  "kition-http-guard",
  "kition-kit-host",
  "kition-kit-process-protocol",
