@@ -3,9 +3,10 @@
  * A document's session through the host, in a browser (kit-editor's browser test; GitHub CI runs
  * it on the sources, `pnpm test:editor:session`, and the release on the packed `@kition/sdk`,
  * tools/smoke-sdk-worker.mjs): the typing kit (`public/engine/typing_engine.js`) opens in
- * kit-dev-host keeping its KDM state and checkpoints (`?checkpoints=1`); the person types, the host
- * saves (the file and the stored snapshot), records a checkpoint and reopens the document, which
- * opens with the stored snapshot; an agent edits a draft, which the host merges, and the host
+ * kit-dev-host (`mountKit`) keeping its KDM state and checkpoints (`?checkpoints=1`) and comment
+ * threads (`?threads=1`); the person types and comments, the host saves (the file, the stored
+ * snapshot and the comments part), records a checkpoint and reopens the document, which opens with
+ * the stored snapshot and takes the comment back from the stored comments part; an agent edits a draft, which the host merges, and the host
  * restores the checkpoint. Each step is checked in the engine (`text.read`) and the page throws
  * nothing.
  *
@@ -16,6 +17,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const TYPED = 'Hello'
+const COMMENT = 'Check this'
 const DRAFTED = ' drafted'
 const SAVED = `Sample${TYPED}`
 const DRAFT_ORIGIN = { kind: 'agent', principal: 'agent:session', label: 'Merged the draft' }
@@ -35,7 +37,7 @@ export async function typingSession(page, origin) {
   const file = () => page.evaluate(() => new TextDecoder().decode(window.devHost.files.get('Sample.typing').bytes))
   const steps = []
 
-  await page.goto(new URL('host.html?checkpoints=1', origin).href)
+  await page.goto(new URL('host.html?checkpoints=1&threads=1', origin).href)
   await opened()
   check('opened from the file', (await read()).opened, 'file')
 
@@ -46,22 +48,30 @@ export async function typingSession(page, origin) {
   await page.waitForFunction(() => document.getElementById('kit')?.contentDocument?.activeElement?.getAttribute('data-testid') === 'kit-text-sink', null, { timeout: 10_000 })
   await page.keyboard.type(TYPED)
   await page.waitForFunction(async (text) => (await window.devHost.connection().ai.run([{ command: 'text.read', params: {} }], false)).completed[0].result.text === text, SAVED, { timeout: 10_000, polling: 100 })
+  steps.push('typed')
+
+  // The person comments: the thread lives outside the snapshot, in the comments part only.
+  const commented = await page.evaluate((body) => window.devHost.connection().ai.run([{ command: 'comment.add', params: { body } }], false), COMMENT)
+  check('the comment step ran', commented.completed.length, 1)
   const typed = await read()
-  steps.push(`typed (${typed.changes} changes)`)
+  check('commented', typed.threads, [COMMENT])
+  steps.push(`commented (${typed.changes} changes)`)
 
   // The host saves: the file and the stored snapshot; then records a checkpoint of that version.
   check('saved', (await page.evaluate(() => window.devHost.connection().save())).saved, true)
   check('the saved file', await file(), SAVED)
   const checkpoint = await page.evaluate(() => window.devHost.recordCheckpoint({ origin: 'save', label: 'Typed' }))
   if (!checkpoint?.id) throw new Error(`no checkpoint was recorded: ${JSON.stringify(checkpoint)}`)
-  steps.push('saved')
+  const part = await page.evaluate(() => window.devHost.history.kdmState('Sample.typing')?.comments ?? null)
+  check('the stored comments part', part?.threads?.map((thread) => thread.comments[0].body) ?? null, [COMMENT])
+  steps.push('saved with the comments part and a checkpoint')
 
   // Reopened as Kition reopens a file: with the stored snapshot, its version going on.
   await page.evaluate(() => window.devHost.reload())
   await opened()
   const reopened = await read()
-  check('reopened', { opened: reopened.opened, text: reopened.text, changes: reopened.changes }, { opened: 'replica', text: SAVED, changes: typed.changes })
-  steps.push('reopened with the stored snapshot')
+  check('reopened', { opened: reopened.opened, text: reopened.text, changes: reopened.changes, threads: reopened.threads }, { opened: 'kdmState', text: SAVED, changes: typed.changes, threads: [COMMENT] })
+  steps.push('reopened with the stored snapshot and its comments')
 
   // An agent edits a draft; the live document is untouched until the host merges it.
   const run = await page.evaluate((text) => window.devHost.connection().ai.run([{ command: 'text.append', params: { text } }], false, { draft: true }), DRAFTED)

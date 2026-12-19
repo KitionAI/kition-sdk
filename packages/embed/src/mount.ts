@@ -8,7 +8,7 @@
  * bytes and its KDM state (E5).
  */
 import { KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
-import { isTemplateName, SERVICE_ERROR_REASONS, TEMPLATE_ERROR_REASONS } from '@kition/kit-ui-protocol'
+import { isTemplateName, KDM_STATE_CAPABILITY, SERVICE_ERROR_REASONS, TEMPLATE_ERROR_REASONS } from '@kition/kit-ui-protocol'
 import { createAgentPort, type AgentPort } from './agent'
 import { blobBackedDocumentData } from './blobs'
 import type { CommentReader } from './comments'
@@ -252,7 +252,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       mounted.close()
       throw new EmbedError('template-unsupported', `the ${kit.id} editor does not make documents from templates`)
     }
-    if (mounted.capabilities.includes('kdm-state')) {
+    if (mounted.capabilities.includes(KDM_STATE_CAPABILITY)) {
       mounted.kdmState.onChanged((changed) => {
         for (const listener of [...kdmStateListeners]) listener(new Uint8Array(changed))
         refreshComments()
@@ -298,7 +298,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   async function readComments() {
     const current = connection
-    if (destroyed || !current || !documentData || !current.capabilities.includes('kdm-state') || !hearingComments()) return
+    if (destroyed || !current || !documentData || !current.capabilities.includes(KDM_STATE_CAPABILITY) || !hearingComments()) return
     try {
       const { CommentReader, commentChanges } = await import('./comments')
       commentReader ??= new CommentReader(kit.id)
@@ -468,7 +468,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     },
     kdmStateVersion: async () => {
       const current = await opened()
-      if (!documentData || !current.capabilities.includes('kdm-state')) return null
+      if (!documentData || !current.capabilities.includes(KDM_STATE_CAPABILITY)) return null
       return new Uint8Array(await current.kdmState.version())
     },
     modelPort: (): EmbedModelPort => {

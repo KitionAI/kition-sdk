@@ -28,7 +28,8 @@ import {
 } from '../src/index.ts'
 import '../src/styles.css'
 
-// The host page's `?hostCost=` and `?toolCost=`: milliseconds each host member and each tool event takes in the worker.
+// The host page's `?hostCost=` and `?toolCost=`: milliseconds each host member and each tool event takes in the worker;
+// `?threads=1`: the engine keeps comment threads, which outlive a reopen only through the stored comments part.
 const costs = new URLSearchParams(window.parent.location.search)
 const manifest: KitModuleManifest = {
   kitId: 'kit.typing',
@@ -36,7 +37,7 @@ const manifest: KitModuleManifest = {
   module: 'typing_engine',
   documentClass: 'TypingDocument',
   runtime: 'ts-worker',
-  setup: [{ method: 'setCosts', args: [Number(costs.get('hostCost') ?? 0), Number(costs.get('toolCost') ?? 0), costs.has('comments')] }],
+  setup: [{ method: 'setCosts', args: [Number(costs.get('hostCost') ?? 0), Number(costs.get('toolCost') ?? 0), costs.has('comments'), costs.has('threads')] }],
 }
 
 const describe = (info: KitEngineInfo) => info.inspected

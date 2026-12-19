@@ -271,6 +271,12 @@ export type KitCheckpoint = {
   version: string
 }
 
+/**
+ * The capability a host offers when it serves `host/kdmStateRead`/`host/kdmStateWrite` (and a kit
+ * names when it keeps its KDM state there). Host and editor both use this constant, never a literal.
+ */
+export const KDM_STATE_CAPABILITY = 'kdm-state'
+
 /** What a kit asks to record with `host/kdmStateWrite` (capability `checkpoints`): the write and the checkpoint are one step. */
 export type KitCheckpointRequest = { label?: string; description?: string; author?: string; origin?: typeof KIT_CHECKPOINT_ORIGIN }
 

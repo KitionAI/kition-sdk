@@ -35,6 +35,7 @@ import {
   type KitTheme,
   type KitView,
   type KitWatermark,
+  KDM_STATE_CAPABILITY,
 } from '@kition/kit-ui-protocol'
 import { brandTokens, validBrand, type KitBrand } from './brand'
 import { validDisplay, type DisplayMode } from './frame/modes'
@@ -269,7 +270,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
         return new Promise((answer, refuse) => {
           // The document's own bytes come with the request; the first read of its path uses them.
           let initial: ArrayBuffer | null = init.document.bytes ?? null
-          const kdmState = init.capabilities.includes('kdm-state') && (kit.capabilities ?? []).includes('kdm-state')
+          const kdmState = init.capabilities.includes(KDM_STATE_CAPABILITY) && (kit.capabilities ?? []).includes(KDM_STATE_CAPABILITY)
           // Checkpoints name versions of the stored KDM state: only for a kit that keeps one there.
           const checkpoints = kdmState && init.capabilities.includes('checkpoints')
           const files: KitHost = {

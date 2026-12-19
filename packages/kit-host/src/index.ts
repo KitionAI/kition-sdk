@@ -85,6 +85,7 @@ import {
   type KitHostServices,
   type KitLentFace,
   type KitShownThread,
+  KDM_STATE_CAPABILITY,
 } from '@kition/kit-ui-protocol'
 import { FILES_METHODS, filesCapabilities, openFileSession, serveReveal, type KitFileSession, type KitFilesOptions } from './files'
 
@@ -101,7 +102,7 @@ export { parseKitView } from '@kition/kit-ui-protocol'
 export { HOST_SERVICES, SERVICE_ERROR_REASONS, parseCommentAnchor, parseServiceParams, serviceAllowed } from '@kition/kit-ui-protocol'
 export { TEMPLATE_CATEGORY_LIMIT, TEMPLATE_ERROR_REASONS, TEMPLATE_ID_LIMIT, TEMPLATE_LIST_LIMIT, TEMPLATE_NAME_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, isTemplateName, isTemplateThumbnail, parseTemplate, parseTemplateList } from '@kition/kit-ui-protocol'
 export type { KitTemplate, KitTemplateEntry, KitTemplateErrorReason, KitTemplateList } from '@kition/kit-ui-protocol'
-export { COMMENTS_PART_LIMIT, KITION_COMMENTS_FORMAT, parseKitionComments } from '@kition/kit-ui-protocol'
+export { COMMENTS_PART_LIMIT, KDM_STATE_CAPABILITY, KITION_COMMENTS_FORMAT, parseKitionComments } from '@kition/kit-ui-protocol'
 export type { KitionComment, KitionCommentThread } from '@kition/kit-ui-protocol'
 export type { KitClipboardContent, KitClipboardFile, KitCommentAnchor, KitHostService, KitHostServices, KitPerson, KitServiceErrorReason, KitServiceParams, KitServiceResult, KitShownThread } from '@kition/kit-ui-protocol'
 export type { KitLink, KitLinkKind, KitLinkRef, KitLinksPickParams, KitOpenErrorReason, KitOpenParams, KitOpenResult, KitPickedLink } from '@kition/kit-ui-protocol'
@@ -531,7 +532,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   const kdmStates = Boolean(handlers.kdmStateRead && handlers.kdmStateWrite)
   // Checkpoints name versions of the stored KDM state: served only with it.
   const checkpoints = kdmStates ? handlers.checkpoints : undefined
-  const served = { agent: handlers.openAgent, 'pick-file': handlers.pick, kdmState: kdmStates, checkpoints, 'view-state': handlers.viewState, customize: handlers.customize, lease: handlers.leases, presence: handlers.presence }
+  const served = { agent: handlers.openAgent, 'pick-file': handlers.pick, [KDM_STATE_CAPABILITY]: kdmStates, checkpoints, 'view-state': handlers.viewState, customize: handlers.customize, lease: handlers.leases, presence: handlers.presence }
   const capabilities = Object.entries(served).filter(([, handler]) => handler).map(([name]) => name)
   if (kdmStates && options.liveEditing) capabilities.push('live-editing')
   if (handlers.notify) capabilities.push('notice-color')
@@ -933,7 +934,7 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
       accept: async (seq: number, changes: ArrayBuffer) => { await peer.request('kdmState/liveAccept', { seq, changes }) },
     } } : {}),
     kdmState: {
-      ...(offered.includes('kdm-state') && info.capabilities.includes('touched-objects') ? {
+      ...(offered.includes(KDM_STATE_CAPABILITY) && info.capabilities.includes('touched-objects') ? {
         touchedObjects: async (batches: ArrayBuffer[]) => (await peer.request('kdmState/touchedObjects', { batches })).objects,
       } : {}),
       version: async () => (await peer.request('kdmState/version', {})).version,

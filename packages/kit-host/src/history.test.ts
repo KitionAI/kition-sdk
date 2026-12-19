@@ -173,11 +173,14 @@ describe('checkpoints (capability checkpoints)', () => {
     const comments = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] } satisfies KitionComments
     await kit.request('host/kdmStateWrite', { ...kdmState(), comments })
     expect((kdmStates[0] as { comments: unknown }).comments).toEqual(comments)
+    // A write without the part leaves it out (the stored one stays); `null` deletes it (fix #7).
     await kit.request('host/kdmStateWrite', kdmState())
-    expect((kdmStates[1] as { comments: unknown }).comments).toBeNull()
+    expect('comments' in (kdmStates[1] as object)).toBe(false)
+    await kit.request('host/kdmStateWrite', { ...kdmState(), comments: null })
+    expect((kdmStates[2] as { comments: unknown }).comments).toBeNull()
     const noPlace = { ...comments, threads: [{ ...comments.threads[0], anchor: { quote: 'x' } }] }
     expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), comments: noPlace } as never))).toBe(-32602)
-    expect(kdmStates).toHaveLength(2)
+    expect(kdmStates).toHaveLength(3)
     connection.close()
   })
 

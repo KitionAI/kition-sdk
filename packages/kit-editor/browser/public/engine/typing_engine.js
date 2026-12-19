@@ -7,11 +7,14 @@
  * `context` as a real kit's does.
  *
  * Its KDM state is the text and the number of changes made to it (`version`): `snapshot` holds both,
- * `openWithKdmState` opens a stored one (`text.read` answers `opened: "replica"`), `exportChanges`
+ * `openWithKdmState` opens a stored one (`text.read` answers `opened: "kdmState"`), `exportChanges`
  * is the text after a version, `mergeChanges` takes a draft's text when the document has not
  * changed since the draft's version (a draft edits with `text.append`), and `restoreState` writes
  * a stored snapshot's text over the document: what the release's packed-editor smoke checks
- * (`session.mjs`).
+ * (`session.mjs`). With `setCosts`' fourth argument (the host page's `?threads=1`) it keeps comment
+ * threads outside its KDM state: `comment.add` adds one, `comment.list` answers them and
+ * `reconcileComments` takes them from the stored comments part, so a document reopened with its
+ * stored snapshot has its threads back only through the part the host kept.
  *
  * Every key and text the tool takes is logged in order (`keys.read`), so a test can tell a key
  * lost or applied out of order from one applied. Three commands are logged there too, for keys
@@ -73,8 +76,10 @@ export class TypingDocument {
     this.armed = false
     /** The active tool: `text` takes text and editing keys, `select` takes none. */
     this.tool = 'text'
-    /** `file`, or `replica` when opened with a stored snapshot. */
+    /** `file`, or `kdmState` when opened with a stored snapshot. */
     this.opened = 'file'
+    /** The comment threads (`?threads=1`); never in the snapshot, only in the comments part. */
+    this.threads = []
   }
 
   static open(_name, bytes) {
@@ -85,12 +90,13 @@ export class TypingDocument {
     const stored = JSON.parse(decoder.decode(snapshot))
     const doc = new TypingDocument(stored.text)
     doc.changes = stored.changes
-    doc.opened = 'replica'
+    doc.opened = 'kdmState'
     return doc
   }
 
-  setCosts(host, tool, comments) {
+  setCosts(host, tool, comments, threads) {
     this.comments = comments
+    this.keepsThreads = Boolean(threads)
     this.hostCost = Number(host) || 0
     this.toolCost = Number(tool) || 0
   }
@@ -109,13 +115,20 @@ export class TypingDocument {
   }
 
   commands() {
-    const shared = this.comments ? ['comment.list', 'comment.add', 'edit.find', 'file.properties', 'view.zoom'].map((id) => ({ id, title: id, enabled: true, mutates: id === 'comment.add' })) : []
+    const shared = this.comments || this.keepsThreads ? ['comment.list', 'comment.add', 'edit.find', 'file.properties', 'view.zoom'].map((id) => ({ id, title: id, enabled: true, mutates: id === 'comment.add' })) : []
     return JSON.stringify([...COMMANDS, ...shared].map((command) => (command.id === 'mark.put' ? { ...command, enabled: this.armed } : command)))
   }
 
   execute(command, params) {
-    if (command === 'comment.list') return '[]'
-    if (command === 'text.read') return JSON.stringify({ text: this.text, anchor: this.anchor, focus: this.focus, opened: this.opened, changes: this.changes })
+    if (command === 'comment.list') return JSON.stringify({ threads: this.threads })
+    if (command === 'comment.add') {
+      const n = this.threads.length + 1
+      const body = String(JSON.parse(params || '{}').body ?? '')
+      this.threads.push({ id: `thread:${n}`, anchor: { ids: ['text'] }, resolved: false, comments: [{ id: `comment:${n}`, author: 'dev', body }] })
+      this.changed()
+      return JSON.stringify({ thread: `thread:${n}` })
+    }
+    if (command === 'text.read') return JSON.stringify({ text: this.text, anchor: this.anchor, focus: this.focus, opened: this.opened, changes: this.changes, threads: this.threads.map((thread) => thread.comments[0].body) })
     if (command === 'keys.read') return JSON.stringify({ keys: this.keys })
     if (command === 'mark.arm') {
       this.armed = true
@@ -143,6 +156,12 @@ export class TypingDocument {
 
   save() {
     return encoder.encode(this.text)
+  }
+
+  /** Takes the threads of the stored comments part (UI-R8): the host's copy is the one kept. */
+  reconcileComments(part) {
+    this.threads = JSON.parse(part).threads
+    return JSON.stringify({ kind: 'full' })
   }
 
   markSaved() {
