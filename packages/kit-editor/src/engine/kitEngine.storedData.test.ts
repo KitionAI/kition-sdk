@@ -69,6 +69,7 @@ describe('the engine worker and the stored document data', () => {
     try {
       const answer = await open({ stored: stored(null), follow: true })
       expect(answer.storedUnread).toContain('schema 9 is newer')
+      expect(answer.partOwed).toBeUndefined()
     } finally {
       fake.refuseStored = false
       warn.mockRestore()
@@ -92,6 +93,7 @@ describe('the engine worker and the stored document data', () => {
     fakeDocument([thread])
     const answer = await open({ stored: stored(part([thread])), follow: true })
     expect(answer.storedUnread).toBeUndefined()
+    expect(answer.partOwed).toBeUndefined()
   })
 
   it('reconciles a comments part stored without a KDM state of this kit into the file it opened (#7)', async () => {
@@ -99,6 +101,15 @@ describe('the engine worker and the stored document data', () => {
     const answer = await open({ stored: null, follow: true, comments: part([thread]) })
     expect(reconciled).toEqual([JSON.stringify(part([thread]))])
     expect(answer.storedUnread).toBeUndefined()
+  })
+
+  it('asks for the comments part once when the stored KDM state has none and the document has comments (#13)', async () => {
+    fakeDocument([thread])
+    expect((await open({ stored: stored(null), follow: true })).partOwed).toBe(true)
+    fakeDocument([])
+    expect((await open({ stored: stored(null), follow: true })).partOwed).toBeUndefined()
+    fakeDocument([thread])
+    expect((await open({ stored: null, follow: true })).partOwed).toBeUndefined()
   })
 
   it('leaves the comments part out of a save that makes none, and deletes it when the document has none (#7)', async () => {

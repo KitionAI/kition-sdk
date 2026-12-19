@@ -286,6 +286,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [dataProblem, setDataProblem] = useState<KitDataProblem | null>(null)
   /** The stored KDM state could not be read in this session (the path): no KDM state is written over it. */
   const kdmStateHeld = useRef(false)
+  /** The opened document has comments its stored KDM state keeps no comments part of: written once (#13). */
+  const partOwed = useRef(false)
   const unkept = useCallback(() => setDataProblem((problem) => problem ?? 'unkept'), [])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
@@ -353,6 +355,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         kdmStateHeld.current = true
         setDataProblem('unreadable')
       }
+      partOwed.current = next.partOwed === true
       const previous = docRef.current
       docRef.current = next
       stampRef.current = stamp
@@ -659,6 +662,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()
   }, [keepComments, keepsComments, kdmStateNow])
+  // A document whose stored KDM state was kept before its comments part existed (an older `.md`):
+  // the part is written once on opening, with the KDM state as it opened, so the comments are kept
+  // beside the file (a copy sent before any save carries them, #13). Not for a viewer, who writes
+  // nothing.
+  useEffect(() => {
+    if (!doc || !partOwed.current || (readOnly && !canComment)) return
+    partOwed.current = false
+    keepComments()
+  }, [canComment, doc, keepComments, readOnly])
 
   /** The document's KDM state, for the host's `kdmState/*` (only when the host keeps KDM states). */
   const kdmState = useMemo(() => {

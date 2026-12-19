@@ -341,6 +341,15 @@ function commentsPart(open: KitModuleDocument): KitionComments | null | undefine
   return part
 }
 
+/** Whether the open document has comments to keep in a comments part; a part that does not check has none to keep. */
+function commentsOwed(open: KitModuleDocument) {
+  try {
+    return Boolean(commentsPart(open))
+  } catch {
+    return false
+  }
+}
+
 /**
  * Brings the opened document's comment threads in line with the stored comments part (UI-R8):
  * the engine's `reconcileComments` (`export_kit_session!`), once, whether or not the stored
@@ -868,7 +877,10 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
       followFonts(request.manifest)
       const value = sent(info(doc))
-      return { value: unread.length ? { ...value, storedUnread: unread.join('; ') } : value }
+      // A KDM state stored without a comments part (one kept before comments.json) while the
+      // document has comments: the page writes the part once, so it is kept beside the file (#13).
+      const partOwed = stored !== null && !stored.comments && !unread.length && commentsOwed(doc)
+      return { value: unread.length || partOwed ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partOwed ? { partOwed } : {}) } : value }
     }
     case 'create': {
       const sdk = await loadKitModule(request.manifest)

@@ -184,3 +184,31 @@ describe('the comments part alone opens with the file (document-data-1218 review
     expect(current.session.dataProblem).toBeNull()
   })
 })
+
+describe('a stored KDM state without its comments part gets it on opening (document-data-1218 review fix #13)', () => {
+  it('writes the KDM state with its part once, under the stamp of the file as read', async () => {
+    const open = engine({ partOwed: true })
+    const { host, files, writes } = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
+    await openDocument(host, {})
+    await settle()
+    expect(open.kdmStateSnapshot).toHaveBeenCalledTimes(1)
+    expect(writes).toHaveLength(1)
+    expect(writes[0]!.fileStamp).toBe('v1')
+    expect(files).toEqual([])
+  })
+
+  it('writes nothing for a viewer, nor when no part is owed', async () => {
+    const viewer = engine({ partOwed: true })
+    const first = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
+    await openDocument(first.host, { readOnly: true })
+    await settle()
+    expect(viewer.kdmStateSnapshot).not.toHaveBeenCalled()
+    expect(first.writes).toEqual([])
+    const plain = engine()
+    const second = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
+    await openDocument(second.host, {})
+    await settle()
+    expect(plain.kdmStateSnapshot).not.toHaveBeenCalled()
+    expect(second.writes).toEqual([])
+  })
+})
