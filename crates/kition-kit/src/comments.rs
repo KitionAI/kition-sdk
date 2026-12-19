@@ -40,7 +40,7 @@ use serde_json::{Map, Value, json};
 
 use crate::KitCommand;
 use crate::kdm::comment::{self, CommentAnchor, NewComment};
-use crate::kdm::comments_part::{CommentsRole, KitionComments};
+use crate::kdm::comments_part::{CommentsRole, KitionComment, KitionComments};
 use crate::kdm::{KdmState, ObjectId, Origin, OriginKind, Tx};
 use crate::session::{KitError, Result};
 
@@ -150,6 +150,12 @@ impl Role {
             "view" => Some(Self::View),
             _ => None,
         }
+    }
+
+    /// The role a module member names (`setCommentRole(role)`), refused in one sentence when it is
+    /// not `edit`, `comment` or `view`.
+    pub fn named(name: &str) -> std::result::Result<Self, String> {
+        Self::parse(name).ok_or_else(|| format!("{name:?} is not a comment role: edit, comment or view"))
     }
 
     /// Its name: `edit`, `comment` or `view`.
@@ -911,7 +917,7 @@ fn output_schema(id: &str) -> Value {
 ///   is empty or its name).
 ///
 /// Refuses a part whose ids name objects of other types, or are not of the shared form (a kit with
-/// its own comment ids reconciles nothing here).
+/// its own comment commands and ids reconciles with [`reconcile_own`]).
 pub fn reconciled(before: &crate::session::State, schema: &crate::kdm::Schema, part: &KitionComments) -> Result<crate::session::State> {
     let types = &schema.types;
     let (Some(thread_def), Some(comment_def)) = (types.get(comment::COMMENT_THREAD_TYPE), types.get(comment::COMMENT_TYPE)) else {
@@ -977,48 +983,188 @@ pub fn reconciled(before: &crate::session::State, schema: &crate::kdm::Schema, p
                 if comment.get("$type").and_then(Value::as_str) != Some(comment::COMMENT_TYPE) {
                     continue;
                 }
-                let text = |comment: &Map<String, Value>, field: &str| comment.get(field).and_then(Value::as_str).unwrap_or_default().to_owned();
-                let author = text(comment, "author");
-                if !written.author.is_empty()
-                    && author != written.author
-                    && (author.is_empty() || author == text(comment, "name") || Some(author.as_str()) == written.name.as_deref())
-                {
-                    comment.insert("author".into(), json!(written.author));
-                }
-                let body = comment.get("body").map(plain_text).unwrap_or_default();
-                if !declared(comment_def, "mentions") || written.mentions.is_empty() || body != written.body {
-                    continue;
-                }
-                let held: Vec<comment::CommentMention> = comment
-                    .get("mentions")
-                    .filter(|value| !value.is_null())
-                    .and_then(|value| serde_json::from_value(value.clone()).ok())
-                    .unwrap_or_default();
-                let filled: Vec<comment::CommentMention> = if held.is_empty() {
-                    written.mentions.clone()
-                } else {
-                    held.iter()
-                        .map(|mention| {
-                            let given = written
-                                .mentions
-                                .iter()
-                                .find(|given| given.start == mention.start && given.length == mention.length && given.name == mention.name);
-                            match given {
-                                Some(given) if mention.person.is_empty() || mention.person == mention.name => {
-                                    comment::CommentMention { person: given.person.clone(), ..mention.clone() }
-                                }
-                                _ => mention.clone(),
-                            }
-                        })
-                        .collect()
+                let text = |field: &str| comment.get(field).and_then(Value::as_str).map(str::to_owned);
+                let held = Held {
+                    author: text("author").unwrap_or_default(),
+                    name: text("name"),
+                    body: comment.get("body").map(plain_text).unwrap_or_default(),
+                    mentions: comment
+                        .get("mentions")
+                        .filter(|value| !value.is_null())
+                        .and_then(|value| serde_json::from_value(value.clone()).ok())
+                        .unwrap_or_default(),
                 };
-                if filled != held {
-                    comment.insert("mentions".into(), json!(filled));
+                let restored = restoration(written.id.clone(), &held, written);
+                if let Some(author) = restored.author {
+                    comment.insert("author".into(), json!(author));
+                }
+                if let Some(mentions) = restored.mentions.filter(|_| declared(comment_def, "mentions")) {
+                    comment.insert("mentions".into(), json!(mentions));
                 }
             }
         }
     }
     Ok(after)
+}
+
+/// A comment as the document holds it, what a `mirror` part's comment is compared with.
+struct Held {
+    author: String,
+    name: Option<String>,
+    body: String,
+    mentions: Vec<comment::CommentMention>,
+}
+
+/// The comment members of a kit's module, `setCommentRole(role)` and `reconcileComments(part)`,
+/// for a kit whose document `export_kit_session!` does not export (its own session type, or members
+/// of its own beside the session's): the kit implements this on its document and exports both with
+/// [`export_comment_members!`](crate::export_comment_members) instead of writing them by hand. A
+/// kit on [`crate::session::KitSessionDocument`] answers with its session (`reconcile_comments`,
+/// `session_mut().set_comment_role(role)`).
+pub trait CommentMembers {
+    /// Brings the comments part the host stored (already read and checked) into the opened
+    /// document once, as one `system` change labelled `comments` that no undo takes back: with
+    /// [`reconciled`] for a KDM state with the shared comment types, with [`reconcile_own`] for a
+    /// kit's own comment ids. Answers the damage as the kit's other members answer it.
+    fn reconcile_comments(&mut self, part: &KitionComments) -> std::result::Result<Value, String>;
+    /// Keeps what the person the editor serves may do with comments ([`Role`]), for the kit's
+    /// comment commands' one permission rule.
+    fn set_comment_role(&mut self, role: Role);
+}
+
+/// `reconcileComments(part)` of [`export_comment_members!`](crate::export_comment_members): reads
+/// and checks the part (`kition_kdm::comments_part::parse`), then [`CommentMembers::reconcile_comments`];
+/// the damage as JSON text.
+#[doc(hidden)]
+pub fn __reconcile_comments_member<D: CommentMembers + ?Sized>(document: &mut D, part: &str) -> std::result::Result<String, String> {
+    let part = crate::kdm::comments_part::parse(part.as_bytes())?;
+    document.reconcile_comments(&part).map(|damage| damage.to_string())
+}
+
+/// `setCommentRole(role)` of [`export_comment_members!`](crate::export_comment_members).
+#[doc(hidden)]
+pub fn __set_comment_role_member<D: CommentMembers + ?Sized>(document: &mut D, role: &str) -> std::result::Result<(), String> {
+    document.set_comment_role(Role::named(role)?);
+    Ok(())
+}
+
+/// What a `mirror` part's comment `written` gives back to the comment the document holds (`held`),
+/// the one rule of [`reconciled`] and [`restorations`]: the `author`'s user id where the document
+/// holds the display name the file gave (its author is empty, its `name`, or `written`'s `name`);
+/// and, when the body is `written`'s, the mentioned people's ids (all of `written`'s mentions when
+/// the document has none; else each mention at the same place with the same name whose person is
+/// empty or its name). `None` where nothing changes.
+fn restoration(id: String, held: &Held, written: &KitionComment) -> Restoration {
+    let author = (!written.author.is_empty()
+        && held.author != written.author
+        && (held.author.is_empty() || Some(&held.author) == held.name.as_ref() || Some(held.author.as_str()) == written.name.as_deref()))
+    .then(|| written.author.clone());
+    let mentions = if written.mentions.is_empty() || held.body != written.body {
+        None
+    } else if held.mentions.is_empty() {
+        Some(written.mentions.clone())
+    } else {
+        let filled: Vec<comment::CommentMention> = held
+            .mentions
+            .iter()
+            .map(|mention| {
+                let given = written
+                    .mentions
+                    .iter()
+                    .find(|given| given.start == mention.start && given.length == mention.length && given.name == mention.name);
+                match given {
+                    Some(given) if mention.person.is_empty() || mention.person == mention.name => {
+                        comment::CommentMention { person: given.person.clone(), ..mention.clone() }
+                    }
+                    _ => mention.clone(),
+                }
+            })
+            .collect();
+        (filled != held.mentions).then_some(filled)
+    };
+    Restoration { id, author, mentions }
+}
+
+/// What a `mirror` comments part gives back to one comment of a kit with its own comment commands
+/// ([`restorations`]): what its file holds no place for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restoration {
+    /// The comment's id as the kit's `comment.list` gives it: the kit's own, an opaque token here.
+    pub id: String,
+    /// The author's user id, to write in place of the display name the file gave; `None`: as it is.
+    pub author: Option<String>,
+    /// The comment's mentions with the people's user ids filled in, to write in place of its own;
+    /// `None`: as they are. A kit that keeps no mentions leaves it.
+    pub mentions: Option<Vec<comment::CommentMention>>,
+}
+
+/// The comments of a kit with its own comment commands and ids (film, motion, layout, design,
+/// PDF), for [`reconcile_own`].
+pub trait OwnComments {
+    /// The kit's `comment.list {}` answer: `{ threads: [{ comments: [{ id, author, name?, body,
+    /// mentions? }] }] }`, each comment's `id` the kit's own (a string, or a number).
+    fn comment_list(&self) -> Result<Value>;
+    /// Writes `restorations` (none empty, each naming a comment `comment_list` gave) as one
+    /// `system` change labelled `comments` that no undo takes back, as
+    /// [`crate::session::KitSession::reconcile_comments`] writes its own.
+    fn restore_comments(&mut self, restorations: &[Restoration]) -> Result<()>;
+}
+
+/// [`reconciled`] for a kit with its own comment commands and ids: brings the user ids of a
+/// `mirror` comments part `part` (the file wins; nothing is made, deleted or moved) into the
+/// comments the kit's `comment.list` gives, by the same rule, matching a part's comment to the
+/// kit's by its id, compared as an opaque token. Answers whether anything was written. The kit's
+/// `reconcileComments(part)` member reads the part (`kition_kdm::comments_part::parse`) and calls it.
+/// A `home` part is refused: a kit with its own comment ids keeps its comments in its file.
+pub fn reconcile_own(kit: &mut dyn OwnComments, part: &KitionComments) -> Result<bool> {
+    let restored = restorations(&kit.comment_list()?, part)?;
+    if restored.is_empty() {
+        return Ok(false);
+    }
+    kit.restore_comments(&restored)?;
+    Ok(true)
+}
+
+/// What a `mirror` comments part `part` gives back to the comments of `listed`, a kit's own
+/// `comment.list` answer ([`reconcile_own`]): one [`Restoration`] for each comment of both, by id,
+/// that gets something back, in the list's order. Ids are opaque tokens (a number reads as its
+/// digits); a comment of one and not the other is left alone.
+pub fn restorations(listed: &Value, part: &KitionComments) -> Result<Vec<Restoration>> {
+    if part.role != CommentsRole::Mirror {
+        return Err(invalid(
+            "a `home` comments part is reconciled by the shared comment commands (`reconciled`): a kit with its own comment ids keeps its comments in its file (`mirror`)",
+        ));
+    }
+    let threads = listed.get("threads").and_then(Value::as_array).ok_or_else(|| invalid("a comment.list answer has `threads`, a list"))?;
+    let written: std::collections::BTreeMap<&str, &KitionComment> =
+        part.threads.iter().flat_map(|thread| &thread.comments).map(|comment| (comment.id.as_str(), comment)).collect();
+    let text = |value: &Value, field: &str| value.get(field).and_then(Value::as_str).map(str::to_owned);
+    let mut out = Vec::new();
+    for comment in threads.iter().filter_map(|thread| thread.get("comments").and_then(Value::as_array)).flatten() {
+        let id = match comment.get("id") {
+            Some(Value::String(id)) => id.clone(),
+            Some(Value::Number(id)) => id.to_string(),
+            _ => continue,
+        };
+        let Some(written) = written.get(id.as_str()) else { continue };
+        let mentions = match comment.get("mentions") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(value) => {
+                serde_json::from_value(value.clone()).map_err(|error| invalid(format!("comment {id:?}: its `mentions` do not read: {error}")))?
+            }
+        };
+        let held = Held {
+            author: text(comment, "author").unwrap_or_default(),
+            name: text(comment, "name"),
+            body: text(comment, "body").unwrap_or_default(),
+            mentions,
+        };
+        let restored = restoration(id, &held, written);
+        if restored.author.is_some() || restored.mentions.is_some() {
+            out.push(restored);
+        }
+    }
+    Ok(out)
 }
 
 /// The object `existing` (cloned) or a new one of type `ty` with every field of `def` empty, as a
@@ -1536,6 +1682,97 @@ mod tests {
         let mut wrong = part_of(&doc, CommentsRole::Home);
         wrong.threads[0].comments[0].id = wrong.threads[0].id.replace(THREAD, COMMENT);
         assert!(reconciled(&crate::session::state(&doc).unwrap(), doc.schema(), &wrong).is_err());
+    }
+
+    /// A kit with its own comment commands and ids (film's `c7`, design's numbers) gets back the
+    /// user ids of a `mirror` part by the same rule, matched by its own ids as opaque tokens; a
+    /// comment of one and not the other, and one whose author is a user's already, is left alone; a
+    /// `home` part is refused (document-data-1218 follow-up).
+    #[test]
+    fn a_kit_with_its_own_comment_ids_gets_user_ids_back() {
+        struct Own {
+            listed: Value,
+            written: Vec<Restoration>,
+        }
+        impl OwnComments for Own {
+            fn comment_list(&self) -> Result<Value> {
+                Ok(self.listed.clone())
+            }
+            fn restore_comments(&mut self, restorations: &[Restoration]) -> Result<()> {
+                self.written.extend_from_slice(restorations);
+                Ok(())
+            }
+        }
+        let listed = json!({ "threads": [
+            { "id": "t1", "anchor": { "page": "sequence:1" }, "resolved": false, "comments": [
+                { "id": "c7", "author": "Ann", "name": "Ann", "body": "@Bo look", "mentions": [{ "person": "Bo", "name": "Bo", "start": 0, "length": 3 }] },
+                { "id": 42, "author": "u_9", "name": "Cy", "body": "Fine" },
+                { "id": "c-only-here", "author": "Dee", "body": "New" },
+            ] },
+        ] });
+        let mut own = Own { listed: listed.clone(), written: Vec::new() };
+        let mut part = KitionComments::from_list(CommentsRole::Mirror, &"a".repeat(64), &json!({ "threads": [
+            { "id": "t1", "anchor": { "page": "sequence:1" }, "resolved": false, "comments": [
+                { "id": "c7", "author": "u_1", "name": "Ann", "body": "@Bo look", "mentions": [{ "person": "u_7", "name": "Bo", "start": 0, "length": 3 }] },
+                { "id": "42", "author": "u_2", "name": "Cy", "body": "Fine" },
+                { "id": "c-only-in-part", "author": "u_3", "body": "Gone" },
+            ] },
+        ] }))
+        .unwrap();
+        assert!(reconcile_own(&mut own, &part).unwrap());
+        assert_eq!(
+            own.written,
+            [Restoration { id: "c7".into(), author: Some("u_1".into()), mentions: Some(vec![mention("u_7", "Bo", 0, 3)]) }],
+            "42 is a user's already; the others are in one of them only"
+        );
+        // A comment with no mentions of its own takes the part's, when its body is the part's.
+        own.listed["threads"][0]["comments"][0].as_object_mut().unwrap().remove("mentions");
+        own.written.clear();
+        assert!(reconcile_own(&mut own, &part).unwrap());
+        assert_eq!(own.written[0].mentions, Some(vec![mention("u_7", "Bo", 0, 3)]));
+        // Once the ids are back, nothing more is written.
+        own.listed = json!({ "threads": [{ "id": "t1", "comments": [
+            { "id": "c7", "author": "u_1", "name": "Ann", "body": "@Bo look", "mentions": [{ "person": "u_7", "name": "Bo", "start": 0, "length": 3 }] },
+        ] }] });
+        own.written.clear();
+        assert!(!reconcile_own(&mut own, &part).unwrap());
+        assert!(own.written.is_empty());
+        part.role = CommentsRole::Home;
+        assert!(reconcile_own(&mut own, &part).is_err(), "a kit with its own ids keeps its comments in its file");
+        assert!(restorations(&json!({}), &KitionComments { role: CommentsRole::Mirror, ..part }).is_err(), "a list has threads");
+    }
+
+    /// `export_comment_members!`'s two members: the role is one of three words, refused otherwise
+    /// with nothing kept; the part is read and checked before the kit sees it, and the kit's damage
+    /// comes back as JSON text (document-data-1218 follow-up).
+    #[test]
+    fn the_comment_members_read_what_the_page_gives() {
+        #[derive(Default)]
+        struct Kit {
+            role: Role,
+            parts: Vec<KitionComments>,
+        }
+        impl CommentMembers for Kit {
+            fn reconcile_comments(&mut self, part: &KitionComments) -> std::result::Result<Value, String> {
+                self.parts.push(part.clone());
+                Ok(json!({ "kind": "full" }))
+            }
+            fn set_comment_role(&mut self, role: Role) {
+                self.role = role;
+            }
+        }
+        let mut kit = Kit::default();
+        __set_comment_role_member(&mut kit, "comment").unwrap();
+        assert_eq!(kit.role, Role::Comment);
+        let refused = __set_comment_role_member(&mut kit, "owner").unwrap_err();
+        assert!(refused.contains("edit, comment or view"), "{refused}");
+        assert_eq!(kit.role, Role::Comment, "a refused role keeps the one before");
+        let part = KitionComments::from_list(CommentsRole::Mirror, &"a".repeat(64), &json!({ "threads": [] })).unwrap();
+        let text = String::from_utf8(part.to_json()).unwrap();
+        assert_eq!(__reconcile_comments_member(&mut kit, &text).unwrap(), r#"{"kind":"full"}"#);
+        assert_eq!(kit.parts, [part]);
+        assert!(__reconcile_comments_member(&mut kit, r#"{"format":"other"}"#).is_err());
+        assert_eq!(kit.parts.len(), 1, "a part that does not read never reaches the kit");
     }
 
     fn run_as(doc: &mut KdmState, origin: &Origin, role: Role, command: &str, params: Value) -> Result<Value> {

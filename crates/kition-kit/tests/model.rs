@@ -986,6 +986,18 @@ mod wasm_live {
                 session::__import_changes(&mut self.0, changes).map_err(|error| JsError::new(&error))
             }
         }
+
+        // A kit without `export_kit_session!` exports its comment members from `CommentMembers`.
+        impl kition_kit::comments::CommentMembers for NotesDocument {
+            fn reconcile_comments(&mut self, part: &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String> {
+                kition_kit::session::KitSessionDocument::reconcile_comments(self, part)
+                    .map(|damage| serde_json::to_value(damage).unwrap_or(Value::Null))
+            }
+            fn set_comment_role(&mut self, role: kition_kit::comments::Role) {
+                self.0.set_comment_role(role);
+            }
+        }
+        kition_kit::export_comment_members!(__kition_kit_export::WebDocument as "MutableNotesDocument");
     }
 
     #[wasm_bindgen_test]

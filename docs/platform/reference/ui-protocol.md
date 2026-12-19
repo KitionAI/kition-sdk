@@ -752,7 +752,10 @@ files by its own `fileId` (document-data D17) and never puts a `docId` in a link
   wins (missing threads and comments are made under their own ids, changed ones written, others
   deleted, as one `system` change labelled `comments`); for `mirror` the file wins, and the part only
   gives back the authors' and mentioned people's user ids the file cannot hold, matched by comment
-  id. An engine without `reconcileComments` keeps the threads its open gave.
+  id. A kit with its own comment commands and ids implements `reconcileComments` with
+  `kition_kit::comments::reconcile_own` (`OwnComments`): the same `mirror` rule, the part's comments
+  matched to its own `comment.list` by id as opaque tokens. An engine without `reconcileComments`
+  keeps the threads its open gave.
 
 ### Ordered co-editing (capability `live-editing`)
 

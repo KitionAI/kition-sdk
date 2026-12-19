@@ -63,6 +63,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   change labelled `comments`); `mirror` keeps the file's and only gives back the authors' and
   mentioned people's user ids, by comment id. Kits get it when they re-pin; until then they open as
   before.
+- A kit with its own comment commands and ids (film, motion, layout, design, PDF) reconciles a
+  `mirror` comments part too: it implements `kition_kit::comments::OwnComments` (`comment_list`, its
+  own `comment.list {}` answer; `restore_comments(&[Restoration])`, one `system` change labelled
+  `comments`) and its `reconcileComments(part)` member calls `comments::reconcile_own`, which gives
+  back the authors' and mentioned people's user ids by the same rule as `reconciled`, matching the
+  part's comments to the kit's by id as opaque tokens (`comments::restorations` is the pure step). A
+  `home` part is refused there; kits on the shared commands are unchanged.
+- `kition_kit::export_comment_members!(<wasm class type> as "<JS class>")` exports `setCommentRole`
+  and `reconcileComments` from a document's `kition_kit::comments::CommentMembers`, for a kit that
+  `export_kit_session!` does not serve, instead of writing both members by hand; `Role::named`
+  refuses a role word in the members' one sentence.
 - `comment.list` gives each comment's `mentions` (`kdm.CommentMentions`) when it has any, in its
   answer and its output schema.
 - Breaking: the embed's `comments` and `commentChanged` events name threads `thread:<id>` and comments
@@ -94,7 +105,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `Caller::role` and `Caller::with_role` (`edit` by default); `KitSession::set_comment_role`,
   `comment_role` and `comment_caller(origin)`, and the kit module member `setCommentRole(role)` from
   `export_kit_session!`, which `@kition/kit-editor` calls when a document opens (`edit`; `comment`
-  or `view` when read-only). `comment.delete` and `comment.move` take `author` like `comment.edit`.
+  or `view` when read-only). `comment.delete` and `comment.move` take `author` like `comment.edit`,
+  and like it it is closed to agents in every kit (`AGENT_CLOSED`, `AGENT_CLOSED_PARAMS`,
+  `tools/writing-format.mjs`): an agent moves and deletes as its caller. A kit's
+  `docs/writing-format.md` loses `author` of both when it is written again.
   The panel's default `canEdit`/`canDelete` follow the same rule (`commentRights`): any comment's
   Delete for one who may edit, their own for a commenter.
 - Breaking: `document.comments.othersReadOnly` is removed from the Kit UI protocol (no kit read it;

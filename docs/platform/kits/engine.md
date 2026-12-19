@@ -316,7 +316,18 @@ members.
 
 The reference implementation is `kition_kit::session` (`KitModel`,
 `KitSession`, `export_kit_session!`; feature `session`); a kit whose engine
-keeps its own session type exports the same members by hand. A TypeScript
+keeps its own session type exports the same members by hand, except the two
+comment members: `setCommentRole(role)` (`edit`, `comment` or `view`, KitCommon
+CM-C12) and `reconcileComments(part)` (the stored comments part, Kit UI protocol
+UI-R8; damage JSON). Such a kit implements `kition_kit::comments::CommentMembers`
+on its document (`reconcile_comments(&KitionComments) -> damage`, with
+`comments::reconciled` over a KDM state with the shared comment types or
+`comments::reconcile_own` for its own comment ids; `set_comment_role(Role)`) and
+exports both with `kition_kit::export_comment_members!(<wasm class type> as
+"<JS class>")`, for example
+`export_comment_members!(__kition_kit_export::WebDocument as "CadDocument")`
+after `export_kit_document!`. The macro reads and checks the part and the role
+word before the kit sees them. A TypeScript
 engine (`engine.runtime` `ts-worker`) implements contract 1. The KDM writes only in
 Rust: `@kition/sdk/kdm` reads KDM states. Word, Slide,
 Sheet, Photo, Vector, Motion, CAD, PDF, and Film implement contract 2, and
