@@ -1642,7 +1642,7 @@ of its snapshot, base64, as `ai/version` answers it.
   `useKitDocument`'s `saveCheckpoint`; without the capability they answer `null` and record
   nothing.
 - `@kition/sdk/dev-host` serves them for a kit's flow tests (`checkpoints: true` or
-  `?checkpoints=1`, with the KDM state; `replica: true` or `?replica=1` for the KDM state alone), in
+  `?checkpoints=1`, with the KDM state; `kdmState: true` or `?kdm-state=1` for the KDM state alone), in
   memory for the page load and per workspace path. A checkpoint's `version` is the KDM state
   write's `version` (UI-R6); it keeps each one's snapshot and blobs, so
   `host/checkpointRead` answers them after later saves. `devHost.reload()` reopens the document as

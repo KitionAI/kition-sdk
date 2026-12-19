@@ -2,7 +2,7 @@ format: 1
 id: sdk.dev-host.history/page
 feature: sdk.dev-host.history
 intent: >-
-  startDevHost serves no KDM state, checkpoints or view state unless asked; ?replica=1 serves the
+  startDevHost serves no KDM state, checkpoints or view state unless asked; ?kdm-state=1 serves the
   KDM state alone, and ?checkpoints=1 with ?view-state=1 serves all three; a save's checkpoint and
   view state and a host checkpoint from recordCheckpoint survive devHost.reload, which reopens the
   document as its last save left it; devHost.reopenChanged closes the editor, gives the file new

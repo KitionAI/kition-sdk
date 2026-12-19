@@ -79,9 +79,9 @@ The page's own strings are in en-US and zh-CN (`?locale=`, else the browser's la
 
 ### KDM state, checkpoints and view state
 
-`replica: true` keeps each document's KDM state (Kit UI protocol section 7), `checkpoints: true` its
+`kdmState: true` keeps each document's KDM state (Kit UI protocol section 7), `checkpoints: true` its
 checkpoints with it (section 7m: saved versions, record history), and `viewState: true` the
-person's view state (section 7n); `?replica=1`, `?checkpoints=1` and `?view-state=1` do the same.
+person's view state (section 7n); `?kdm-state=1`, `?checkpoints=1` and `?view-state=1` do the same.
 All three are kept in memory for the page load, per workspace path, apart from the files.
 `@kition/sdk/host` checks every rule (lengths, origins, read-only documents, sizes) before the
 store runs. A checkpoint's `version` is the one the save's KDM state write carries (the version its

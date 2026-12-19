@@ -61,7 +61,7 @@
  * this page load, which answers the engine's ranged reads. The Workspace panel in the top bar
  * lists the files with their sizes and saves each to disk (exports included), and adds files.
  *
- * With `replica` (or `?replica=1`) it keeps each document's KDM state (capability `kdm-state`, protocol
+ * With `kdmState` (or `?kdm-state=1`) it keeps each document's KDM state (capability `kdm-state`, protocol
  * section 7); with `checkpoints` (or `?checkpoints=1`) also its checkpoints (capability
  * `checkpoints`, section 7m, with the KDM state); with `viewState` (or `?view-state=1`) the
  * person's view state of each document (capability `view-state`, section 7n). All three live in
@@ -168,8 +168,8 @@ export type DevHostOptions = {
   hostActions?: boolean | KitionHostActionId[]
   /** What `policy.preferences` answers: the administrator's defaults and locked names. Default: none. */
   policy?: { preferences: Record<string, unknown>; locked?: string[] }
-  /** Keeps each document's KDM state (capability `kdm-state`, protocol section 7), as `?replica=1` does. */
-  replica?: boolean
+  /** Keeps each document's KDM state (capability `kdm-state`, protocol section 7), as `?kdm-state=1` does. */
+  kdmState?: boolean
   /** Keeps each document's KDM state and its checkpoints (capabilities `kdm-state` and `checkpoints`, section 7m), as `?checkpoints=1` does. */
   checkpoints?: boolean
   /** Keeps the person's view state of each document (capability `view-state`, section 7n), as `?view-state=1` does. */
@@ -207,7 +207,7 @@ export type DevHost = {
    * difference as one `import` change.
    */
   reopenChanged: (bytes: ArrayBuffer, options?: { view?: KitView }) => Promise<void>
-  /** The KDM states, checkpoints and view states kept (with `replica`, `checkpoints`, `viewState`): `kdmState(path)`, `checkpoints(path)` (newest first), `viewState(path)`. */
+  /** The KDM states, checkpoints and view states kept (with `kdmState`, `checkpoints`, `viewState`): `kdmState(path)`, `checkpoints(path)` (newest first), `viewState(path)`. */
   history: DevHistory
   /**
    * Records a checkpoint as the host does (origin `save`, `agent`, ...) at the open document's
@@ -421,7 +421,7 @@ export function startDevHost(options: DevHostOptions = {}) {
   const linkPicks: KitLinksPickParams[] = []
   let reportedLinks: KitLink[] = []
   const servesCheckpoints = options.checkpoints === true || search.get('checkpoints') === '1'
-  const servesKdmState = servesLive || servesCheckpoints || options.replica === true || search.get('replica') === '1'
+  const servesKdmState = servesLive || servesCheckpoints || options.kdmState === true || search.get('kdm-state') === '1'
   const servesViewState = options.viewState === true || search.get('view-state') === '1'
   const history = new DevHistory()
   let documentPath = ''

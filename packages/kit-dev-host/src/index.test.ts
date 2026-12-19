@@ -246,7 +246,7 @@ describe('startDevHost', () => {
     await window.devHost.open('a.test', new ArrayBuffer(1))
     const plain = mounted.calls[0]!.options.handlers
     expect([plain.kdmStateRead, plain.kdmStateWrite, plain.checkpoints, plain.viewState]).toEqual([undefined, undefined, undefined, undefined])
-    page('?replica=1')
+    page('?kdm-state=1')
     startDevHost()
     await window.devHost.open('a.test', new ArrayBuffer(1))
     const kdmStateOnly = mounted.calls[1]!.options.handlers
