@@ -179,6 +179,11 @@ pub struct DocumentView {
     pub summary: String,
     /// Kit-defined structure from `view.describe`, for example layers.
     pub details: Map<String, Value>,
+    /// What a save did not keep and the person or agent should know: the document's comments not
+    /// kept beside its file in the workspace's document data (a failure other than Kition Desktop
+    /// holding the store). Only a save's answer has any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1295,6 +1300,7 @@ impl KitManager {
             conflict: state.conflict,
             summary: described.summary,
             details: described.state,
+            warnings: Vec::new(),
         })
     }
 
@@ -1665,9 +1671,9 @@ impl KitManager {
         let inner = document_id;
         let params = DocumentRef { document_id: inner.to_owned() };
         let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await?;
-        let view = self.document(caller, kit_id, document_id).await?;
+        let mut view = self.document(caller, kit_id, document_id).await?;
         if let Some(path) = view.path.clone() {
-            crate::document_data::keep(self, kit, &running, &path, document_id).await;
+            view.warnings.extend(crate::document_data::keep(self, kit, &running, &path, document_id).await);
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });
         }
         Ok(view)
@@ -1697,9 +1703,9 @@ impl KitManager {
         if let Some(route) = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get_mut(document_id) {
             route.path = Some(path.to_owned());
         }
-        let view = self.document(caller, kit_id, document_id).await?;
+        let mut view = self.document(caller, kit_id, document_id).await?;
         if let Some(path) = view.path.clone() {
-            crate::document_data::keep(self, kit, &running, &path, document_id).await;
+            view.warnings.extend(crate::document_data::keep(self, kit, &running, &path, document_id).await);
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });
         }
         if view.path != running.path {

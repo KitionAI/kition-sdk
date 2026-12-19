@@ -126,10 +126,10 @@ fn answer(method: Method, request: &HeaderMap, file: std::fs::File, real: &Path,
     response
 }
 
-/// A file's version stamp, as its `ETag`: its size and modification time to the nanosecond.
+/// A file's version stamp, as its `ETag`: its size and modification time to the nanosecond, the
+/// document store's [`kition_document_store::file_stamp`], so a KDM state's `fileStamp` is one.
 pub fn stamp(metadata: &std::fs::Metadata) -> String {
-    let modified = metadata.modified().ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
-    format!("\"{:x}-{modified:x}\"", metadata.len())
+    kition_document_store::file_stamp(metadata)
 }
 
 /// `length` bytes of `file` from `start`, streamed.
