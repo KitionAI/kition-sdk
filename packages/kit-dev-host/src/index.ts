@@ -520,7 +520,21 @@ export function startDevHost(options: DevHostOptions = {}) {
     connection?.setTheme(THEMES[next])
   }
 
+  /**
+   * A new document no file holds yet (`files/openDocument` with bytes, FA19; KitTemplates 1.0 TH8):
+   * the editor opens it with `document.unsaved`, the host keeps no document data for it (no KDM
+   * state, checkpoints or view state), and its first save (`host/write` of mode `save`) makes the
+   * workspace file.
+   */
+  let unsavedDocument: { path: string; bytes: ArrayBuffer } | null = null
+
+  async function openUnsaved(path: string, bytes: ArrayBuffer) {
+    unsavedDocument = { path, bytes }
+    await mount(path, {})
+  }
+
   async function open(path: string, bytes: ArrayBuffer, openOptions: { view?: KitView } = {}) {
+    unsavedDocument = null
     files.set(path, { bytes, version: 1 })
     // A file opened alone starts without a KDM state (UI-R3).
     history.forget(path)
@@ -563,7 +577,8 @@ export function startDevHost(options: DevHostOptions = {}) {
     status.textContent = `opening ${path}…`
     // The kit announces itself when it loads (protocol section 1); mountKit waits for that.
     frame.src = `${entry}?${Date.now()}`
-    const file = files.get(path)!
+    const unsaved = unsavedDocument?.path === path
+    const file = unsaved ? { bytes: unsavedDocument!.bytes, version: 0 } : files.get(path)!
     const search = new URLSearchParams(location.search)
     const access = roleInit(search.get('role'), { id: search.get('me') || DEV_PERSON.id, name: search.get('name') || DEV_PERSON.name })
     leaseSession = servesLeases ? collaboration.session(access, list => connection?.leasesChanged(list)) : undefined
@@ -576,7 +591,8 @@ export function startDevHost(options: DevHostOptions = {}) {
           path,
           name: path.split('/').pop() ?? path,
           bytes: file.bytes.slice(0),
-          version: String(file.version),
+          version: unsaved ? null : String(file.version),
+          ...(unsaved ? { unsaved: true as const } : {}),
           lend: lendRoot ? { root: lendRoot, folder: folderOf(path) } : undefined,
           ...access,
           ...(openOptions.view ? { view: openOptions.view } : {}),
@@ -628,6 +644,13 @@ export function startDevHost(options: DevHostOptions = {}) {
           stamp: ({ path: wanted }) => ({ version: files.has(wanted) ? String(files.get(wanted)!.version) : null }),
           write: ({ path: wanted, bytes, mode }) => {
             if (mode === 'export') exportNames.push(wanted.split('/').pop() ?? wanted)
+            // The first save of a new, unsaved document makes its file, under a free name.
+            if (mode === 'save' && unsavedDocument?.path === wanted) {
+              const target = files.has(wanted) ? freePath(files, folderOf(wanted), wanted.split('/').pop() ?? wanted) : wanted
+              unsavedDocument = null
+              files.set(target, { bytes, version: 1 })
+              return { path: target, version: '1' }
+            }
             let target = wanted
             if (mode !== 'save') for (let number = 2; files.has(target); number += 1) target = wanted.replace(/(\.[^./]+)?$/, ` ${number}$1`)
             const version = (files.get(target)?.version ?? 0) + 1
@@ -698,9 +721,10 @@ export function startDevHost(options: DevHostOptions = {}) {
           ...(servesGenerate ? { generate: (params: KitGenerateParams) => generate(params) } : {}),
           ...(servesOpen ? { open: (params: KitOpenParams) => openLink(params), openUrl: (params: { url: string }) => openUrl(params) } : {}),
           ...(servesDescribe ? { describe: ({ path: wanted }: { path: string }) => describeFile(wanted) } : {}),
-          ...(servesKdmState ? { kdmStateRead: kept.kdmStateRead, kdmStateWrite: kept.kdmStateWrite } : {}),
-          ...(servesCheckpoints ? { checkpoints: kept.checkpoints } : {}),
-          ...(servesViewState ? { viewState: kept.viewState } : {}),
+          // TH8: no document data for a new document before its first save.
+          ...(servesKdmState && !unsaved ? { kdmStateRead: kept.kdmStateRead, kdmStateWrite: kept.kdmStateWrite } : {}),
+          ...(servesCheckpoints && !unsaved ? { checkpoints: kept.checkpoints } : {}),
+          ...(servesViewState && !unsaved ? { viewState: kept.viewState } : {}),
         },
         ...(devTemplates ? { capabilitySets: ['KitTemplates 1.0'] } : {}),
         ...(servesFiles
@@ -785,7 +809,8 @@ export function startDevHost(options: DevHostOptions = {}) {
     const mime = 'mime' in opened ? opened.mime : undefined
     openedDocuments.push({ name: opened.name, size: bytes.byteLength, ...(mime ? { mime } : {}), placement: opened.placement, file: 'ref' in opened })
     status.textContent = `the editor opened ${opened.name}`
-    const address = DocumentHandoff.address(handoff.offer({ name: opened.name, bytes, ...(mime ? { mime } : {}) }))
+    // Bytes the kit made are a new document no file holds yet (FA19): the tab opens it unsaved.
+    const address = DocumentHandoff.address(handoff.offer({ name: opened.name, bytes, ...(mime ? { mime } : {}), ...('ref' in opened ? {} : { unsaved: true }) }))
     const show = () => window.open(address, '_blank', opened.placement === 'window' ? 'popup' : undefined) !== null
     if (show()) return true
     return new Promise<boolean>((resolve) => {
@@ -900,7 +925,7 @@ export function startDevHost(options: DevHostOptions = {}) {
       const claimer = new DocumentHandoff()
       const handed = await claimer.claim(token)
       claimer.close()
-      if (handed) await open(freePath(files, '', handed.name), handed.bytes)
+      if (handed) await (handed.unsaved ? openUnsaved(freePath(files, '', handed.name), handed.bytes) : open(freePath(files, '', handed.name), handed.bytes))
       else status.textContent = strings.openGone
       return
     }

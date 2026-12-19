@@ -1,0 +1,18 @@
+format: 1
+id: sdk.template.dev-host/template-flow
+feature: sdk.template.dev-host
+intent: >-
+  A new document from a template through the development host, the kit's side played by
+  @kition/sdk/editor's template flow: template.list lists the host's templates, the chosen one is
+  read, instantiated and opened with files/openDocument; the new tab opens it as a new, unsaved
+  document (document.unsaved, version null, no workspace file, no KDM state or checkpoints served);
+  its first save makes the workspace file and a later save writes it.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/templatesFlow.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

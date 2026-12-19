@@ -15,6 +15,7 @@ import {
   openTemplate,
   packTemplate,
   saveAsTemplate,
+  templateAssetStore,
   sha256Hex,
   templateGestureAllowed,
   unpackTemplatePackage,
@@ -183,6 +184,51 @@ describe('instantiating a template in the page (section 3)', () => {
     expect(result.assets.missing).toEqual([])
   })
 
+  it('skips an object only when the storage is known to hold it: without asset.get, or when it fails, every object is put and listed as kept (TA2)', async () => {
+    const one = await hashOf(objectBytes)
+    const two = await hashOf(text('another picture'))
+    const bytes = await packageOf({
+      'kition.json': json({ format: 'kition-package/2', kit: 'kit.doc', document: 'document/Report.kdot' }),
+      'document/Report.kdot': text(`kition-asset:${one} kition-asset:${two}`),
+      [`objects/sha256/${one}`]: objectBytes,
+      [`objects/sha256/${two}`]: text('another picture'),
+    })
+    const hostWith = (services: string[], answer: (service: string, params: unknown) => Promise<unknown>) => {
+      const sent: string[] = []
+      const host = { hasService: (service: string) => services.includes(service), service: async (service: string, params: unknown) => (sent.push(service), answer(service, params)) } as unknown as Parameters<typeof templateAssetStore>[0]
+      return { host, sent }
+    }
+    // The host keeps `one` under its hash and answers another hash for `two`.
+    const putAnswer = async (params: unknown) => {
+      const hash = await hashOf(new Uint8Array((params as { bytes: ArrayBuffer }).bytes))
+      return { hash: hash === one ? one : 'e'.repeat(64) }
+    }
+    const without = hostWith(['asset.put'], (_service, params) => putAnswer(params))
+    const store = templateAssetStore(without.host)
+    expect(store.hasAsset).toBeUndefined()
+    const put = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine: engine().engine, name: 'Report.kdot', bytes, ...store })
+    expect(without.sent).toEqual(['asset.put', 'asset.put'])
+    expect(put.assets.copied.map((ref) => ref.asset)).toEqual([`kition-asset:${one}`])
+    expect(put.assets.missing.map((ref) => ref.asset)).toEqual([`kition-asset:${two}`])
+
+    // An asset.get that fails does not tell presence: the object is put, not skipped.
+    const failing = hostWith(['asset.put', 'asset.get'], async (service, params) => {
+      if (service === 'asset.get') throw new Error('the store is away')
+      return putAnswer(params)
+    })
+    const unknown = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine: engine().engine, name: 'Report.kdot', bytes, ...templateAssetStore(failing.host) })
+    expect(failing.sent.filter((service) => service === 'asset.put')).toHaveLength(2)
+    expect(unknown.assets.copied.map((ref) => ref.asset)).toEqual([`kition-asset:${one}`])
+
+    // Known present through asset.get: neither put nor listed.
+    const present = hostWith(['asset.put', 'asset.get'], async (service, params) => (service === 'asset.get' ? { asset: (params as { hash: string }).hash === one ? { bytes: objectBytes.slice().buffer, mime: 'image/png' } : null } : putAnswer(params)))
+    const skipped = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine: engine().engine, name: 'Report.kdot', bytes, ...templateAssetStore(present.host) })
+    expect(present.sent.filter((service) => service === 'asset.get')).toHaveLength(2)
+    expect(present.sent.filter((service) => service === 'asset.put')).toHaveLength(1)
+    expect(skipped.assets.copied).toEqual([])
+    expect(skipped.assets.missing.map((ref) => ref.asset)).toEqual([`kition-asset:${two}`])
+  })
+
   it('leaves out an attachment the file carries inside itself: neither copied nor missing (TA1, TA2, D15)', async () => {
     const inside = await hashOf(objectBytes)
     const wrong = await hashOf(text('the real bytes'))
@@ -219,6 +265,19 @@ describe('instantiating a template in the page (section 3)', () => {
     })
     expect([...(await heldAssetHashes(bytes))]).toEqual([inside])
     expect([...(await heldAssetHashes(content))]).toEqual([])
+  })
+
+  it('holds an attachment only under assets/<hash> at the top of the archive (TA1, D15)', async () => {
+    const hash = await hashOf(objectBytes)
+    const content = text(`kition-asset:${hash}`)
+    // The same bytes under the hash in another folder, or deeper, are no attachment the file holds.
+    for (const name of [`media/${hash}`, `x/assets/${hash}`, hash]) {
+      const bytes = writeZip([{ name: 'content.json', bytes: content }, { name, bytes: objectBytes }])
+      expect([...(await heldAssetHashes(bytes))], name).toEqual([])
+      const result = await instantiateTemplate({ kit: 'kit.doc', formats: FORMATS, engine: { forkFile: (file) => file, instantiateFormat: (file, format) => ({ bytes: file, report: JSON.stringify({ format, lossy: [] }) }) }, name: 'Tiles.kdoc', bytes })
+      expect(result.assets.missing.map((asset) => asset.asset), name).toEqual([`kition-asset:${hash}`])
+    }
+    expect([...(await heldAssetHashes(writeZip([{ name: `assets/${hash}`, bytes: objectBytes }])))]).toEqual([hash])
   })
 
   it('keeps a package\'s home comments part only with keep, bound to the new bytes; a mirror part is not carried (TI5)', async () => {

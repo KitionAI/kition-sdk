@@ -109,6 +109,14 @@ let kdm: Promise<typeof import('@kition/kdm')> | null = null
 let editing: Map<string, boolean> | null = null
 /** Whether the open document keeps editor state and takes a call context (`agentHooks`), read once it opens. */
 let contextHooks = false
+/** The open document's module has the static `forkFile` and `instantiateFormat` (`info.templates`). */
+let templateStatics = false
+
+/** Whether the module's document class has both static members of a template in the page (TI1, E23). */
+function hasTemplateStatics(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest) {
+  const documentClass = (sdk as Record<string, unknown>)[manifest.documentClass] as { forkFile?: unknown; instantiateFormat?: unknown } | undefined
+  return typeof documentClass?.forkFile === 'function' && typeof documentClass.instantiateFormat === 'function'
+}
 /** A premise plan (`premiseRead` `plan`): a fork of the document in an engine of its own, and what its steps changed since it began. */
 type PremisePlan = { doc: KitModuleDocument; step: number; beforeState: unknown; before: Uint8Array; changes: unknown; refs: Record<string, unknown>; operations: number; bytes: number }
 const premisePlans = new Map<string, PremisePlan>()
@@ -485,6 +493,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     ...(contextHooks ? { context: true } : {}),
     ...(keepsChanges(open) ? { changes: true } : {}),
     ...(typeof open.premiseRead === 'function' ? { premises: true } : {}),
+    ...(templateStatics ? { templates: true } : {}),
     schema,
   }
 }
@@ -869,6 +878,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
       reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
+      templateStatics = hasTemplateStatics(sdk, request.manifest)
       docName = request.name
       // Another document: none of the last one's info is its.
       infoMade = null
@@ -896,6 +906,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
       reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
+      templateStatics = hasTemplateStatics(sdk, request.manifest)
       docName = request.name
       // Another document: none of the last one's info is its.
       infoMade = null

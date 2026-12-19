@@ -1,0 +1,19 @@
+format: 1
+id: sdk.template.gallery/engine-statics
+feature: sdk.template.gallery
+intent: >-
+  File > New... shows the shared gallery only when the kit's engine module has both static members
+  a template needs in the page, forkFile and instantiateFormat (KitTemplates 1.0 TI1, E23), not
+  whenever the kit passed an engine. The engine worker reads them from the module it loaded for the
+  document and says so in its info (info.templates), so the page loads nothing more to find out; the
+  module is loaded in the page only once the person chooses a template.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useTemplates.test.tsx, -t, when the engine module lacks forkFile or instantiateFormat] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.templates.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

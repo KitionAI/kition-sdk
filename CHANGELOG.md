@@ -84,6 +84,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     kit that lists the feature (H19), else `template_unsupported`.
   - `instantiateTemplate` asks the storage first (`hasAsset`, `asset.get`): an object it already
     holds is not put again and not listed in `assets.copied` (TA2).
+  - `KitDocumentInit.unsaved` marks a new document no file holds yet (TH8, FA19): `connectHost`
+    sets it on a handed template's result, the embed sends it with `template`, and the dev host
+    sends it for bytes opened with `files/openDocument`, keeps no document data for them and makes
+    the workspace file on their first save. The new document's own editor shows the TH8 notice;
+    the editor a template was chosen in no longer does.
+  - File ▸ New… shows the gallery only when the engine module has both `forkFile` and
+    `instantiateFormat`, which the engine worker reports as `KitEngineInfo.templates` from the
+    module it loaded (nothing more is loaded to find out). `tools/check-manifest.mjs --module`
+    requires `forkFile` beside `instantiateFormat` by the same rule (K3b, TI1).
+  - An attachment is held inside a ZIP document only as a top-level `assets/<hash>` entry, in
+    `heldAssetHashes` and `kition_package::held_objects` alike.
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

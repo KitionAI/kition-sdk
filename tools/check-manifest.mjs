@@ -19,7 +19,7 @@
 // built engine and checks that the manifest matches it: the class exists, contractVersion()
 // matches engine.contract, a contract 2 engine has the session members (the change exchange, and
 // the drafts, restore, receipt and object-model members export_kit_session! writes: K3a), it has
-// the instantiation member instantiateFormat (K3b), and every declared extra exists. A kit runs it on its built engine from web/package.json, as a test
+// the instantiation members instantiateFormat and forkFile (K3b, TI1), and every declared extra exists. A kit runs it on its built engine from web/package.json, as a test
 // script CI runs after the engine build:
 //
 //   "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
@@ -428,11 +428,14 @@ if (moduleDir && manifest.engine) {
         if (typeof Document.prototype[member] !== 'function') fail('engine.contract', `a contract 2 module has ${member}, as export_kit_session! writes it ${PLATFORM('K3a')}`)
       }
     }
-    // The instantiation member (engine rule E23, K3b), which export_kit_document! writes. A kit with a
-    // template format, or one whose executable serves template.instantiate, fails without it; for
-    // the others a missing member is a warning until every kit is built on an SDK that writes it.
-    if (typeof Document.instantiateFormat !== 'function') {
-      const message = `the module has no static instantiateFormat, as export_kit_document! writes it ${PLATFORM('K3b, E23')}`
+    // The instantiation members, which export_kit_document! writes: instantiateFormat (engine rule
+    // E23, K3b) and forkFile (KitTemplates 1.0 TI1: the page forks a template before it
+    // instantiates it, and does neither without both). A kit with a template format, or one whose
+    // executable serves template.instantiate, fails without one; for the others a missing member is
+    // a warning until every kit is built on an SDK that writes it.
+    for (const [member, rule] of [['instantiateFormat', 'K3b, E23'], ['forkFile', 'K3b, TI1']]) {
+      if (typeof Document[member] === 'function') continue
+      const message = `the module has no static ${member}, as export_kit_document! writes it ${PLATFORM(rule)}`
       if (templateFormats.length || serves('template.instantiate')) fail('engine.class', message)
       else warn('engine.class', message)
     }

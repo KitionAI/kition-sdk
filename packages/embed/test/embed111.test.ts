@@ -127,6 +127,17 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     expect(data.calls).toContain('commit new-1')
   })
 
+  it('marks the template\'s new document unsaved, so its editor tells the person (TH8); the file the first save made is not', async () => {
+    const { editor, kit, mounted, mountKit } = setUp()
+    const opened = await editor
+    await opened.ready()
+    expect(mounted().document.unsaved).toBe(true)
+    kit.last().edit(' typed')
+    await opened.save()
+    await vi.waitFor(() => expect(mountKit).toHaveBeenCalledTimes(2))
+    expect(mounted().document.unsaved).toBeUndefined()
+  })
+
   it('applies a stricter mode the page answers for the saved file', async () => {
     const { editor, kit, permissions, mounted } = setUp()
     permissions.mockImplementation(async () => ({ mode: 'view' as const }) as never)

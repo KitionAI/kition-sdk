@@ -1,0 +1,19 @@
+format: 1
+id: sdk.template.page-instantiate/held-path
+feature: sdk.template.page-instantiate
+intent: >-
+  An attachment is held inside a ZIP document's file only as an entry named exactly assets/<hash>
+  at the archive's top level whose bytes hash to its name, in the page (heldAssetHashes) and
+  headless (kition_package::held_objects) alike; the same bytes under media/<hash>, x/assets/<hash>
+  or a bare <hash> hold nothing, and the reference is treated as any other (missing when no source
+  holds it).
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, holds an attachment only under assets] }
+  - cargo-test: { package: kition-package, filter: only_a_top_level_assets_entry_holds_an_attachment }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

@@ -170,8 +170,10 @@ export type HostConnection = {
   /** The kit's manifest `formats`, as passed to `connectHost` (`KitTemplates 1.0` TF1); empty when it passed none. */
   formats: readonly KitManifestFormat[]
   /**
-   * The engine's static `instantiateFormat` (E23), loaded once on first use; `null` when the kit
-   * passed no `engine` to `connectHost` or its engine has none.
+   * The engine's static `forkFile` and `instantiateFormat` (TI1, E23), its module loaded in the
+   * page once on first use; `null` when the kit passed no `engine` to `connectHost` or its module
+   * has not both. Whether the module has them without loading it here: the engine worker's
+   * `info.templates`.
    */
   templateEngine: () => Promise<KitTemplateEngine | null>
   /**
@@ -483,7 +485,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
         }
         const { template: _template, ...document } = init.document
         const bytes = result.bytes.slice().buffer as ArrayBuffer
-        return { result, init: { ...init, document: { ...document, path: result.name, name: result.name, bytes, version: null } } }
+        return { result, init: { ...init, document: { ...document, path: result.name, name: result.name, bytes, version: null, unsaved: true as const } } }
       }
     }
     window.addEventListener('message', onMessage)

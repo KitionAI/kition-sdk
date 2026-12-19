@@ -1,0 +1,16 @@
+format: 1
+id: sdk.template.manifest/fork-file
+feature: sdk.template.manifest
+intent: >-
+  tools/check-manifest.mjs with --module requires the engine's static forkFile beside
+  instantiateFormat by the same rule (K3b, KitTemplates 1.0 TI1): a kit with a template format or
+  one that lists template.instantiate fails without it, and any other kit is warned.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs, -t, needs forkFile beside instantiateFormat] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

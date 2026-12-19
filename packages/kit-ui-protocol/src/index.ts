@@ -148,6 +148,15 @@ export type KitDocumentInit = {
    */
   template?: true
   /**
+   * The document is new and not saved yet (`KitTemplates 1.0` TH8; `KitFiles 1.2` FA19): bytes a
+   * kit opened with `files/openDocument` (such as a document made from a template), or a template
+   * handed with `template`. No file holds it: the host keeps no document data for it (no KDM
+   * state, comments part or history) until its first save, a `host/write` of `mode` `save` that
+   * the host stores as a new file. The kit tells the person once that comments and history are
+   * kept once it is saved. Absent for a host's file.
+   */
+  unsaved?: true
+  /**
    * Lent files (standard E5): a same-origin URL of the workspace root that serves ranged reads,
    * and the document's folder in it, for the engine's synchronous reads of linked files.
    */

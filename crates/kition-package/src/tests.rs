@@ -183,6 +183,18 @@ fn a_zip_document_holds_the_attachments_whose_entries_hash_to_their_names() {
 }
 
 #[test]
+fn only_a_top_level_assets_entry_holds_an_attachment() {
+    let (hash, object) = picture();
+    // The same bytes under the hash in another folder, or deeper, are no attachment the file holds (D15).
+    for name in [format!("media/{hash}"), format!("x/assets/{hash}"), hash.clone(), format!("assets/{hash}/")] {
+        let document = zip_of(&[("content.json", format!("kition-asset:{hash}").as_bytes()), (&name, &object.bytes)]);
+        assert!(held_objects(&document).is_empty(), "{name} holds nothing");
+    }
+    let document = zip_of(&[(&format!("assets/{hash}"), &object.bytes)]);
+    assert_eq!(held_objects(&document), BTreeSet::from([hash]));
+}
+
+#[test]
 fn an_attachment_the_document_carries_inside_is_neither_copied_nor_missing() {
     let (hash, object) = picture();
     let wrong = sha256_hex(b"other bytes");

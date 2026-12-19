@@ -6,8 +6,9 @@ intent: >-
   a host that lists template.list and not file.new (a host that lists both gets file.new and no
   gallery); it shows the host's templates grouped by category in the order of their first template,
   names and categories as plain text, a thumbnail only when it is a data: picture; a chosen template
-  is read, forked, instantiated and opened as a new, unsaved document, and the person is told its
-  comments and history are kept once it is saved, as for a document the host handed as a template.
+  is read, forked, instantiated and opened as a new, unsaved document, whose own editor tells the
+  person its comments and history are kept once it is saved (TH8, document.unsaved), as for a
+  document the host handed as a template.
   File > Save as Template... sends the document itself, or a package with the objects it refers to.
   Without a person's gesture no gallery opens and no template service goes out; template.list goes
   out again only while a New dialog a gesture opened shows; a flow's gesture covers its one request.

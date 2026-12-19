@@ -1,0 +1,23 @@
+format: 1
+id: sdk.template.gallery/unsaved-notice
+feature: sdk.template.gallery
+intent: >-
+  TH8 in the new document's own editor: the Kit UI protocol marks a new document no file holds yet
+  with document.unsaved (a document a kit opened with files/openDocument, such as one made from a
+  template, and a template handed in place of a document), and the editor of such a document tells
+  the person once that comments and history are kept once it is saved; an editor of a host's file
+  does not, nor does the editor the template was chosen in. connectHost marks the result of a
+  handed template unsaved, and the embed marks the template's new document unsaved until its first
+  save made the file.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useTemplates.test.tsx, -t, in the editor of a document the host marks unsaved] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useTemplates.test.tsx, -t, "forked and instantiated; the new document"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/hostTemplate.test.ts, -t, marks the document it opens unsaved] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, new document unsaved] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

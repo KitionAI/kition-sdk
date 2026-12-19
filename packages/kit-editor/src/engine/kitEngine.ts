@@ -50,6 +50,12 @@ export type KitEngineInfo = {
   changes?: boolean
   /** The engine answers kit-defined premise reads for the live editor. */
   premises?: boolean
+  /**
+   * Whether the engine's module has both static members a template needs in the page, `forkFile`
+   * and `instantiateFormat` (`KitTemplates 1.0` TI1, E23): the shared gallery is offered only then.
+   * Read in the worker, which has the module loaded already; absent: it has not both.
+   */
+  templates?: boolean
   touchedObjects?: boolean
   liveEditing?: boolean
   /**

@@ -1,0 +1,18 @@
+format: 1
+id: sdk.template.page-instantiate/presence-unknown
+feature: sdk.template.page-instantiate
+intent: >-
+  TA2 in the page when the storage's presence is not known: the Kit UI protocol has no presence
+  service, so presence is asked with asset.get. An object is skipped only when asset.get says the
+  storage holds it; with a host that does not serve asset.get, or whose asset.get fails, every
+  referred object the package holds is put, and assets.copied lists exactly those asset.put kept
+  under the hash asked for (one answered with another hash is missing).
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, skips an object only when the storage is known to hold it] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

@@ -65,6 +65,8 @@ const COMMENTS = 'comments.json'
 const DOCUMENT_DIR = 'document/'
 const OBJECTS_DIR = 'objects/sha256/'
 const TEXT_ASSETS_DIR = 'assets/'
+/** Where a kit's own container keeps the attachments it holds inside itself (D15). */
+const HELD_ASSETS_DIR = 'assets/'
 const MAX_MANIFEST = 64 * 1024
 const DEFAULT_MIME = 'application/octet-stream'
 const COMMENTS_LIMIT = 16 * 1024 * 1024
@@ -243,9 +245,10 @@ export async function documentAssetHashes(bytes: Uint8Array) {
 
 /**
  * The attachments a ZIP document carries inside itself (TA1, TA2; document data D15): the hash of
- * every entry whose last name segment is an attachment hash and whose bytes hash to it (a kit's own
- * container keeps them as `assets/<hash>`). They travel with the file's bytes: neither copied nor
- * missing when a template is instantiated. Empty for any other document.
+ * every entry named exactly `assets/<hash>`, at the archive's top level, whose bytes hash to it (as
+ * `kition_package::held_objects` finds them); the same name in any other folder holds nothing. They
+ * travel with the file's bytes: neither copied nor missing when a template is instantiated. Empty
+ * for any other document.
  */
 export async function heldAssetHashes(bytes: Uint8Array) {
   const held = new Set<string>()
@@ -257,7 +260,8 @@ export async function heldAssetHashes(bytes: Uint8Array) {
     return held
   }
   for (const entry of zip?.entries.slice(0, ZIP_MAX_ENTRIES) ?? []) {
-    const name = (entry.name.split('/').pop() ?? '').toLowerCase()
+    if (!entry.name.startsWith(HELD_ASSETS_DIR)) continue
+    const name = entry.name.slice(HELD_ASSETS_DIR.length).toLowerCase()
     if (!ASSET_HASH.test(name) || entry.size > MAX_SCANNED_ENTRY) continue
     const data = await entryBytes(bytes, entry, MAX_SCANNED_ENTRY).catch(() => null)
     if (data && (await sha256Hex(data)) === name) held.add(name)
@@ -411,7 +415,12 @@ export type KitTemplateService = 'template.list' | 'template.read' | 'template.s
 const TEMPLATE_SERVICES: ReadonlySet<string> = new Set<KitTemplateService>(['template.list', 'template.read', 'template.save'])
 export const isTemplateService = (service: string): service is KitTemplateService => TEMPLATE_SERVICES.has(service)
 
-/** Whether the page has a person's gesture now (transient user activation); a browser that cannot tell counts as one. */
+/**
+ * Whether the page has a person's gesture now (transient user activation); a browser that cannot
+ * tell counts as one. That fallback is deliberate (KitTemplates 1.0, Open (2)): a browser without
+ * `navigator.userActivation` would otherwise never offer the gallery or Save as Template, and the
+ * host checks TH2 again on its side (UI-V1), so the kit's check is a courtesy, not the boundary.
+ */
 export function personGesture() {
   return (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
 }
@@ -489,7 +498,14 @@ export async function listTemplates(host: KitTemplateHost): Promise<KitTemplateE
   return list.templates
 }
 
-/** The asset store calls `instantiateTemplate` takes, from the host's `asset.put` and `asset.get` when it serves them. */
+/**
+ * The asset store calls `instantiateTemplate` takes, from the host's `asset.put` and `asset.get`
+ * when it serves them. The Kit UI protocol has no presence service (no `asset.has` or `asset.stat`),
+ * so presence is asked with `asset.get`, which transfers the object when the host holds it. TA2
+ * skips an object only when the storage is known to hold it: a host without `asset.get`, or whose
+ * `asset.get` fails, gets every referred object the package holds put, and `assets.copied` lists
+ * what `asset.put` kept under the hash asked for (the host stores by hash and keeps one copy).
+ */
 export function templateAssetStore(host: KitTemplateHost): Pick<InstantiateTemplateOptions, 'putAsset' | 'hasAsset'> {
   return {
     ...(host.hasService('asset.put') ? { putAsset: async (bytes: Uint8Array, mime: string) => (await host.service('asset.put', { bytes: bytes.slice().buffer as ArrayBuffer, mime })).hash } : {}),

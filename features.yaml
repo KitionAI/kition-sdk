@@ -3132,12 +3132,12 @@ features:
     since: "2026-12-19"
 
   - id: sdk.template.manifest
-    title: Template formats in the manifest (`instantiatesAs`, platform K27) and the module's `instantiateFormat` (K3b), checked by tools/check-manifest.mjs
+    title: Template formats in the manifest (`instantiatesAs`, platform K27) and the module's `instantiateFormat` and `forkFile` (K3b, TI1), checked by tools/check-manifest.mjs
     dimension: [function]
     priority: P1
     status: has
     paths: [schemas/kit.schema.json, tools/check-manifest.mjs, tools/check-manifest.test.mjs]
-    cases: [sdk.template.manifest/instantiates-as, sdk.template.manifest/one-extension-one-format]
+    cases: [sdk.template.manifest/instantiates-as, sdk.template.manifest/one-extension-one-format, sdk.template.manifest/fork-file]
     since: "2026-12-19"
 
   - id: sdk.template.conformance
@@ -3200,7 +3200,9 @@ features:
       - packages/kit-editor/src/hostTemplate.test.ts
       - crates/kition-kdm/src/file_fork.rs
       - crates/kition-kit-server/src/identity.rs
-    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id, sdk.template.page-instantiate/present-skipped, sdk.template.page-instantiate/held-inside]
+      - crates/kition-package/src/lib.rs
+      - crates/kition-package/src/tests.rs
+    cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id, sdk.template.page-instantiate/present-skipped, sdk.template.page-instantiate/held-inside, sdk.template.page-instantiate/presence-unknown, sdk.template.page-instantiate/held-path]
     since: "2026-12-19"
 
   - id: sdk.template.gallery
@@ -3213,7 +3215,11 @@ features:
       - packages/kit-editor/src/useTemplates.test.tsx
       - packages/kit-editor/src/frame/FileMenu.tsx
       - packages/kit-editor/src/frame/EditorFrame.tsx
-    cases: [sdk.template.gallery/new-and-save-as-template]
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/kitEngine.templates.test.ts
+      - packages/embed/src/mount.ts
+      - packages/embed/test/embed111.test.ts
+    cases: [sdk.template.gallery/new-and-save-as-template, sdk.template.gallery/engine-statics, sdk.template.gallery/unsaved-notice]
     since: "2026-12-19"
 
   - id: sdk.template.embed
@@ -3231,7 +3237,7 @@ features:
     since: "2026-12-19"
 
   - id: sdk.template.dev-host
-    title: The development host's templates (`templates` and `formats` options of `@kition/sdk/dev-host`), so a kit tries its New dialog and Save as Template locally
+    title: The development host's templates (`templates` and `formats` options of `@kition/sdk/dev-host`), so a kit tries its New dialog and Save as Template locally, a document opened with `files/openDocument` opening new and unsaved until its first save makes the file
     dimension: [function]
     priority: P1
     status: has
@@ -3240,5 +3246,7 @@ features:
       - packages/kit-dev-host/src/devTemplates.test.ts
       - packages/kit-dev-host/src/index.ts
       - packages/kit-dev-host/src/index.test.ts
-    cases: [sdk.template.dev-host/templates-option]
+      - packages/kit-dev-host/src/devFiles.ts
+      - packages/kit-dev-host/src/templatesFlow.test.ts
+    cases: [sdk.template.dev-host/templates-option, sdk.template.dev-host/template-flow]
     since: "2026-12-19"

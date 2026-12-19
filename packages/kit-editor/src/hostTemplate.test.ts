@@ -61,6 +61,16 @@ describe('a template handed in place of a document (EM35)', () => {
     hostPeer.close()
   })
 
+  it('marks the document it opens unsaved, as a host marks one opened by files/openDocument (TH8)', async () => {
+    const { hostPeer, connectionPromise, initPromise } = connect('Letter.kdot')
+    const connection = await connectionPromise
+    expect(connection.init.document.unsaved).toBe(true)
+    connection.opened()
+    await initPromise
+    connection.close()
+    hostPeer.close()
+  })
+
   it('fails ui/initialize with template-unsupported for a file of no format of the kit', async () => {
     const { hostPeer, initPromise } = connect('Sheet.xlsx')
     expect(await initPromise.catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'template-unsupported' } })

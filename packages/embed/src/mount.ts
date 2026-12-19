@@ -191,8 +191,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         name: file.name,
         bytes: toArrayBuffer(read.bytes),
         version: read.version,
-        // The kit instantiates the template and opens the result as a new, unsaved document.
-        ...(template ? { template: true as const } : {}),
+        // The kit instantiates the template and opens the result as a new, unsaved document (TH8).
+        ...(template ? { template: true as const, unsaved: true as const } : {}),
         ...(readOnly ? { readOnly: true } : {}),
         ...(lend ? { lend } : {}),
         ...(comments ? { comments } : {}),

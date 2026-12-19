@@ -77,7 +77,8 @@ export function downloadBytes(name: string, bytes: ArrayBuffer | Uint8Array, mim
 export const OPEN_DOCUMENT_PARAM = 'open-document'
 const CHANNEL = 'kit-dev-host:open-document'
 
-type Offered = { name: string; bytes: ArrayBuffer; mime?: string }
+/** A document handed to a new tab; `unsaved`: bytes the kit made, which no file holds yet (FA19). */
+type Offered = { name: string; bytes: ArrayBuffer; mime?: string; unsaved?: boolean }
 type Message = { want: string } | { token: string; document: Offered | null }
 
 /**

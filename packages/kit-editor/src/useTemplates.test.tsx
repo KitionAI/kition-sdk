@@ -60,9 +60,9 @@ function render(node: ReactNode) {
   act(() => root.render(node))
 }
 
-type Options = { services?: readonly KitHostService[]; saved?: Uint8Array; template?: unknown }
+type Options = { services?: readonly KitHostService[]; saved?: Uint8Array; template?: unknown; templates?: boolean; unsaved?: boolean }
 
-function fakeEditor({ services = ['template.list', 'template.read', 'template.save'], saved = encoder.encode('the document'), template = null }: Options = {}) {
+function fakeEditor({ services = ['template.list', 'template.read', 'template.save'], saved = encoder.encode('the document'), template = null, templates = true, unsaved = false }: Options = {}) {
   const requests: Array<{ service: string; params: unknown }> = []
   const steps: string[] = []
   const engine: KitTemplateEngine = {
@@ -81,7 +81,7 @@ function fakeEditor({ services = ['template.list', 'template.read', 'template.sa
   const openDocument = vi.fn(async () => true)
   const ui = createUiStore(EMPTY_UI_CONFIG, null, () => undefined)
   const editor = {
-    session: { doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 }, invoke: vi.fn(), takeOutput: vi.fn(), save: vi.fn(async () => saved) }, dirty: false, saving: false, editedBy: null, run: vi.fn(async () => '{}') },
+    session: { doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1, ...(templates ? { templates: true } : {}) }, invoke: vi.fn(), takeOutput: vi.fn(), save: vi.fn(async () => saved) }, dirty: false, saving: false, editedBy: null, run: vi.fn(async () => '{}') },
     host: {
       ui,
       kit: { id: 'kit.doc', version: '1' },
@@ -90,7 +90,7 @@ function fakeEditor({ services = ['template.list', 'template.read', 'template.sa
       exports: [],
       exportData: null,
       permissions: { download: true, export: true, share: true },
-      init: { locale: 'en-US', capabilities: [], shortcuts: [], document: { path: 'plans/Plan.kdoc', name: 'Plan.kdoc' } },
+      init: { locale: 'en-US', capabilities: [], shortcuts: [], document: { path: 'plans/Plan.kdoc', name: 'Plan.kdoc', ...(unsaved ? { unsaved: true } : {}) } },
       declaration: null,
       peer: { handle() {} },
       kitFiles: { canPick: false, canPrint: false, canReveal: false, canOpen: true, openDocument },
@@ -178,7 +178,7 @@ describe('File ▸ New… and the shared gallery (TH4, UI-V8)', () => {
     ])
   })
 
-  it('opens a chosen template as a new, unsaved document, forked and instantiated, and tells the person it is not kept until saved (TH5, TH8)', async () => {
+  it('opens a chosen template as a new, unsaved document, forked and instantiated; the new document\'s editor gives the TH8 notice, not this one (TH5, TH8)', async () => {
     const info = vi.spyOn(toast, 'info')
     const { editor, requests, openDocument, steps } = fakeEditor()
     render(frame(editor))
@@ -192,7 +192,25 @@ describe('File ▸ New… and the shared gallery (TH4, UI-V8)', () => {
     expect(steps).toEqual(['fork kdot', 'instantiate kdot'])
     expect(openDocument).toHaveBeenCalledWith(expect.objectContaining({ name: 'Report.kdoc', mime: 'application/x-kdoc' }), {})
     expect(byTestId('k-template-gallery')).toBeNull()
+    expect(info).not.toHaveBeenCalledWith(KIT_UI_CATALOGS['en-US']!.templateNotSaved)
+  })
+
+  it('shows the TH8 notice once in the editor of a document the host marks unsaved (files/openDocument)', () => {
+    const info = vi.spyOn(toast, 'info')
+    render(frame(fakeEditor({ unsaved: true }).editor))
+    expect(info).toHaveBeenCalledTimes(1)
     expect(info).toHaveBeenCalledWith(KIT_UI_CATALOGS['en-US']!.templateNotSaved)
+    for (const root of roots) act(() => root.unmount())
+    roots = []
+    info.mockClear()
+    render(frame(fakeEditor().editor))
+    expect(info).not.toHaveBeenCalled()
+  })
+
+  it('offers no New… when the engine module lacks forkFile or instantiateFormat, though the kit passed an engine (TI1, E23)', () => {
+    render(frame(fakeEditor({ templates: false }).editor))
+    click(byTestId('k-menu-File'))
+    expect(byTestId('k-file-new-gallery')).toBeNull()
   })
 
   it('shows the TH8 notice once for a document the host handed as a template (EM35)', () => {

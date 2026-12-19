@@ -6,13 +6,19 @@
  *   host that lists `file.new` runs its own flow, and wins when it lists both. The gallery shows the
  *   host's templates in its order, grouped by category, each by its name as plain text and its
  *   thumbnail only when that is a `data:` picture (TH3); choosing one reads, instantiates and opens
- *   it as a new, unsaved document (TH5) and tells the person that its comments and history are kept
- *   once it is saved (TH8).
+ *   it as a new, unsaved document (TH5), and tells the person what it lost and which attachments
+ *   are missing (TF3, TA4). New… shows only when the kit's engine module has both static members
+ *   a template needs, `forkFile` and `instantiateFormat` (TI1, E23): the engine worker, which has
+ *   the module loaded for the document, says so in its info (`info.templates`), so nothing more is
+ *   loaded to find out; the module is loaded in the page only once the person chooses a template.
  * - File ▸ Save as Template… packs the document with the attachments it refers to (TA9) and hands it
  *   to the host (`template.save`, TH7), which confirms it in its own dialog.
  * - TH2: `template.list` is sent from the gesture that opened the gallery and again only while it
  *   shows; `template.read` and `template.save` only from the person's choice (`templates.ts`).
- * - A document the host handed as a template (EM35) shows the TH8 notice once it opens.
+ * - TH8: the editor of a new, unsaved document tells the person once that its comments and history
+ *   are kept once it is saved: one the host marks `document.unsaved` (a template chosen in the
+ *   gallery, opened by `files/openDocument`) and one the host handed as a template (EM35). The
+ *   editor the template was chosen in does not: the notice belongs to the document it is about.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileIcon } from '@kition/tessera/icons/react'
@@ -49,11 +55,10 @@ export type TemplatesController = {
   dialog: ReactNode
 }
 
-/** What the person is told after a template opened: its losses and missing attachments (TF3, TA4), then TH8. */
-function tellOpened(t: KitEditor['t'], result: KitInstantiatedTemplate) {
+/** What the person is told after a template was instantiated: its losses and missing attachments (TF3, TA4). */
+function tellInstantiated(t: KitEditor['t'], result: KitInstantiatedTemplate) {
   if (result.lossy.length) toast.warning(t('templateLossy', { detail: result.lossy.map((entry) => entry.detail).join('; ') }))
   if (result.assets.missing.length) toast.warning(t('templateMissing', { count: result.assets.missing.length }))
-  toast.info(t('templateNotSaved'))
 }
 
 export function useTemplates(): TemplatesController {
@@ -62,7 +67,9 @@ export function useTemplates(): TemplatesController {
   const services = { hasService: (service: Parameters<typeof host.hasService>[0]) => host.hasService?.(service) ?? false }
   const formats = host.formats ?? []
   const canOpen = host.kitFiles?.canOpen === true
-  const gallery = newDocumentFlow(services) === 'gallery' && formats.length > 0 && canOpen && typeof host.templateEngine === 'function'
+  // TI1, E23: only an engine whose module has both static members makes a document of a template.
+  const instantiates = editor.session.doc?.info.templates === true
+  const gallery = newDocumentFlow(services) === 'gallery' && formats.length > 0 && canOpen && instantiates
   const saveAvailable = services.hasService('template.save') && editor.session.doc != null
   const [open, setOpen] = useState(false)
   const release = useRef<(() => void) | null>(null)
@@ -94,7 +101,7 @@ export function useTemplates(): TemplatesController {
       close()
       void opening.then(
         ({ opened, result }) => {
-          if (opened) tellOpened(t, result)
+          if (opened) tellInstantiated(t, result)
         },
         (error: unknown) => editor.report(t(error instanceof KitTemplateError && error.reason === 'template-unsupported' ? 'templateOpenUnsupported' : 'templateOpenFailed'), error),
       )
@@ -122,11 +129,13 @@ export function useTemplates(): TemplatesController {
       })
   }, [])
 
-  // TH8: a document the host handed as a template (EM35) is new and unsaved; say so once.
+  // TH8: this document is new and unsaved (the host marked it, or handed a template, EM35); say so once.
   const handed = host.template
+  const unsaved = host.init?.document?.unsaved === true || handed != null
   useEffect(() => {
-    if (handed) tellOpened(latest.current.t, handed)
-  }, [handed])
+    if (handed) tellInstantiated(latest.current.t, handed)
+    if (unsaved) toast.info(latest.current.t('templateNotSaved'))
+  }, [handed, unsaved])
 
   const dialog = open ? <TemplateGallery testId={`${testId}-template-gallery`} t={t} onClose={close} onChoose={choose} /> : null
   return { gallery, openGallery, saveAvailable, saveAsTemplate: saveTemplate, dialog }
