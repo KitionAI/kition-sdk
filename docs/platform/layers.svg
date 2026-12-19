@@ -93,7 +93,7 @@
 
   <!-- Data -->
   <rect class="d-box-accent" x="130" y="360" width="810" height="80" rx="8"/>
-  <text class="d-title d-accent-text" x="535" y="393" text-anchor="middle">Kit Data Model (KDM): one replica per document</text>
+  <text class="d-title d-accent-text" x="535" y="393" text-anchor="middle">Kit Data Model (KDM): one KDM state per document</text>
   <text class="d-sub" x="535" y="418" text-anchor="middle">schema · stable ids · objects · change log · version (lineage, seq) · blobs by hash</text>
 
   <line class="d-line" x1="535" y1="440" x2="535" y2="488" marker-end="url(#layers-arrow)"/>

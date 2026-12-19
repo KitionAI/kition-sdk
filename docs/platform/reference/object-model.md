@@ -84,7 +84,7 @@ const result = await doc.run(async (context) => {
   `enabled(id)`, and `run(id, params)` act right away.
 - `doc.on('changed', ({ origin, version }) => …)`: `local` after this
   handle's own edits, `kit` when the document moved otherwise (a person, a
-  command, an agent; in a page, from `replica/changed`).
+  command, an agent; in a page, from `kdmState/changed`).
 - `doc.on('saved' | 'conflict' | 'selection', …)` hears what the
   document's source reports; `doc.supports(event)` tells which it does.
   `saved` (`{ version, uri? }`): an `@kition/sdk/embed` editor wrote the storage
@@ -103,19 +103,19 @@ const result = await doc.run(async (context) => {
 The kit runs every batch: each `sync()` is one `model/batch` request to the
 kit that answers the `model` capability ([ui-protocol.md](ui-protocol.md)
 section 7a; `modelBatch` on an engine), with the kit's schema for an engine
-that does not describe its own. The kit runs it on its own replica, so the
+that does not describe its own. The kit runs it on its own KDM state, so the
 batch is a step of the person's undo history and the editor shows it.
 Commands run in the kit (`ai/run` in a page, `executeAs` on an engine). Every
 kit editor built on `@kition/sdk/editor` answers `model`; `openDocument`
 takes it from `ModelPort.model`, given by `portFromConnection`, by
 `portFromEngine` and by an `@kition/sdk/embed` editor whose kit lists `model`. A
-source that answers no `model` is refused: the script keeps no replica of
+source that answers no `model` is refused: the script keeps no KDM state of
 its own.
 
 The Rust side is the same: `kition_kdm::batch` is the interpreter,
 `kition_kit::session::model` serves it directly on a `KitSession`
 (`export_kit_session!` adds `modelDescribe` and `modelBatch`) or through an
-`Exchange` over any `ReplicaPort` (a scratch replica on the host's side), and `kition-headless` answers the Kit Process
+`Exchange` over any `KdmStatePort` (a scratch KDM state on the host's side), and `kition-headless` answers the Kit Process
 Protocol's `model.describe` and `model.batch` for kits built with
 `run_manifest_model` (see [Headless kits](#headless-kits)).
 
@@ -152,7 +152,7 @@ await file.shutdown()                // kit.shutdown; the process exits
   `execute(command, params)` (`command.execute`, outside the object model),
   `save()`, `saveAs(path, format?)`, `close(discardChanges?)`, and `state`
   (the last `file.didChangeState`).
-- Each `sync()` is one `model.batch` request; the kit runs it, so no replica
+- Each `sync()` is one `model.batch` request; the kit runs it, so no KDM state
   is kept in Node. The schema for proxies is the registered kit's
   (`@kition/sdk/script/kits/*`) or, when none is, the one `model.describe` answers.
   Object-model failures arrive as `BatchError` (from the error's
@@ -174,11 +174,11 @@ await file.shutdown()                // kit.shutdown; the process exits
   contract E21). On the agent's connection a batch's `origin.kind` is
   `agent`; any other is refused `role_forbidden`.
 
-### Replica methods
+### KDM state methods
 
 A server can run the same headless executables on a document's snapshot,
-which has no file (previews, exports and server-side agents). A kit whose engine can open a replica (`ReplicaPort::model_open_replica`,
-its `open_with_replica(name, &[], snapshot, blobs)`) lists these features in
+which has no file (previews, exports and server-side agents). A kit whose engine can open a KDM state (`KdmStatePort::model_open_kdm_state`,
+its `open_with_kdm_state(name, &[], snapshot, blobs)`) lists these features in
 `kit.initialize` beside `model.describe` and `model.batch`; `kition-headless`
 serves them for kits built with `run_manifest_model`. Bytes travel as base64
 strings.
@@ -191,13 +191,13 @@ strings.
 | `model.save` | `{ documentId, format? }` | `{ data, format, name }` |
 
 - `model.open` opens `snapshot` (a KDM snapshot or content) as a
-  new replica under a fresh actor, named `name` (a plain file name in one of
+  new KDM state under a fresh actor, named `name` (a plain file name in one of
   the kit's formats). `blobs` are the media it references, encoded as
   `(64-char hex SHA-256, u64 LE length, bytes) * N`. Nothing is written; the
-  document is never saved to a file. A kit that cannot open a replica
+  document is never saved to a file. A kit that cannot open a KDM state
   answers `unsupported_format`.
 - `model.import` applies changes that follow the document's version, in
-  order (a change list another replica of the document exported). When the
+  order (a change list another KDM state of the document exported). When the
   kit refuses them (they do not follow its version, `stale`, or an
   operation's precondition does not hold) it answers `invalid_params` with
   `data.refused: true` and closes the document. `blobs` (encoded as for `model.open`) are the media the
@@ -210,7 +210,7 @@ strings.
   snapshot otherwise (`since` omitted, of another line, or older than the
   log; KitModel M14), which always opens with `model.open`. A kit
   whose changes reference blobs (such as painted pixels) also answers
-  `blobs`, the ones a replica at `since` needs for them (every blob the
+  `blobs`, the ones a KDM state at `since` needs for them (every blob the
   document references when `since` is omitted), encoded as for `model.open`;
   a caller stores them beside the changes. A kit without blobs omits it.
 - A kit whose documents reference blobs needs them on every open and import:
@@ -221,11 +221,11 @@ strings.
   saves; the document's own by default) without writing a file.
 
 How kits serve it: a contract 2 kit's engine implements
-`kition_kit::session::model::ReplicaPort` (its `exportChanges`,
+`kition_kit::session::model::KdmStatePort` (its `exportChanges`,
 `importChanges`, `executeAs`, schema, and commands; about fifteen lines) and
 its executable's `main` calls `kition_headless::run_manifest_model` instead of
-`run_manifest`. The headless server keeps an `Exchange` (a scratch replica)
-per open document: it catches the scratch replica up with the engine, runs
+`run_manifest`. The headless server keeps an `Exchange` (a scratch KDM state)
+per open document: it catches the scratch KDM state up with the engine, runs
 the batch on it, and hands its changes to the engine, which takes them when
 they follow its version; when the engine moved meanwhile it refuses them, and
 the `Exchange` starts again from the engine. A kit with its own backend

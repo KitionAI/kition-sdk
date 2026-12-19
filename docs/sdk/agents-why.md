@@ -173,7 +173,7 @@ back after it.
 all its operations pass, and each applied transaction is a change with an **origin** (`person`,
 `agent`, `extension`, `import` or `system`, with who) ([kdm.md](kdm.md#every-change-is-a-transaction)).
 Undo applies a step's inverse as a new change, so it takes back that step and keeps what others did
-since ([kdm.md](kdm.md#undo-per-author)). A draft is a fork of the document's replica; merging it is
+since ([kdm.md](kdm.md#undo-per-author)). A draft is a fork of the document's KDM state; merging it is
 one change and one undo step, refused, naming each collision, only when both sides changed the same
 thing ([kdm.md](kdm.md#drafts)). Merge and discard are never tools: a model's output cannot approve
 itself ([agent.md](agent.md#drafts)).

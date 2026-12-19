@@ -54,7 +54,7 @@
         "appearance": { "enum": ["light", "dark"] },
         "hostServices": {
           "type": "array",
-          "items": { "enum": ["storage", "storage.print", "links", "links.preview", "replica", "history.readBlob", "fonts"] },
+          "items": { "enum": ["storage", "storage.print", "links", "links.preview", "kdm-state", "history.readBlob", "fonts"] },
           "uniqueItems": true
         },
         "features": {
@@ -231,7 +231,7 @@
       "additionalProperties": false,
       "required": ["docId"],
       "properties": {
-        "docId": { "oneOf": [{ "$ref": "#/$defs/docId" }, { "type": "null" }], "description": "The document id the file carries; null when it carries none (the kit's files embed no replica, or this one has none)." }
+        "docId": { "oneOf": [{ "$ref": "#/$defs/docId" }, { "type": "null" }], "description": "The document id the file carries; null when it carries none (the kit's files embed no KDM state, or this one has none)." }
       }
     },
     "documentForkParams": {

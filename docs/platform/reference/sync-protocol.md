@@ -1,7 +1,7 @@
 # Open sync protocol
 
 > **Not applicable until Kition One's collaboration is redesigned.** A Kition document is a plain
-> model whose changes apply in one order ([data model](../data-model.md)), and the SDK connects no kit replica
+> model whose changes apply in one order ([data model](../data-model.md)), and the SDK connects no kit KDM state
 > to a room: `@kition/sdk/embed`, `@kition/sdk/script` and the kit editors do not co-edit. `@kition/sdk/sync`
 > keeps the protocol's client and types (`SyncClient`, leases, the save state machine, open
 > tokens) and `kition-sync-protocol` its Rust types. The text below describes co-editing over a
@@ -16,7 +16,7 @@
 | Client library | `@kition/sdk/sync` (packages/sync (Kition SDK: `packages/sync`)) |
 | License | Apache-2.0 |
 
-`kition-sync/1` is how a client keeps a document (a KDM replica,
+`kition-sync/1` is how a client keeps a document (a KDM state,
 [`KitModel 1.0`](../sets/model.md)) in sync with a server and with the other people editing
 it: joining a room, pushing and pulling changes, carrying presence, and
 keeping the blobs a document's media references. It carries no server-side
@@ -96,7 +96,7 @@ A server that does not recognize `token` answers `unauthorized`.
 ## 3. Rooms
 
 A **room** is one document's live collaboration session, named by its
-`docId` (the document's KDM replica id). A room has one **role** per
+`docId` (the document's KDM state id). A room has one **role** per
 principal: `owner` (made it, or the server otherwise designates it),
 `editor` (may push changes and set presence), `commenter` (since 1.6: may
 read, set presence, and push changes that touch only comments, `KitModel 1.0`
@@ -170,7 +170,7 @@ Joins `docId`'s room (first making the caller a member with the room's
 default role for a new member — `editor` — unless overridden), and answers
 changes the room has recorded after `since`, up to one page. Catch-up is by
 this server sequence, never a KDM version: the server compares plain
-integers and so never needs a replica of its own to answer `room/join`.
+integers and so never needs a KDM state of its own to answer `room/join`.
 `since` is the highest `seq` the caller already has every change up to;
 `null` (or omitting it) means "everything, from the room's snapshot." A
 client that already has some history sends its own last-seen `seq` and gets
@@ -202,15 +202,15 @@ merges it) as of some `seq` after `since`, followed by the changes after that
 snapshot. `seq` and `more` keep their meaning. A 1.4 client imports the
 snapshot as a change without knowing, which is just as correct.
 
-Since 1.8, a client with no replica of the document yet (`since: null`) may
-start from a **shallow snapshot** instead (section 3, "Shallow replicas"):
+Since 1.8, a client with no KDM state of the document yet (`since: null`) may
+start from a **shallow snapshot** instead (section 3, "Shallow KDM states"):
 `shallow: true` asks for one, `prefer: "shallow"` lets the server give one
 when the document is past its size threshold (`prefer: "full"`, or omitting
 both, asks for the behavior above). The server then answers `snapshot: true,
 shallow: true`, `changes` holding only the shallow snapshot of the room's
 latest state, `seq` the room's latest, and `more: false`. The client loads
-`changes[0]` as a new replica; it never imports a shallow snapshot into a
-replica it has. A server ignores `shallow` and `prefer` with any other
+`changes[0]` as a new KDM state; it never imports a shallow snapshot into a
+KDM state it has. A server ignores `shallow` and `prefer` with any other
 `since`, and a 1.7 server ignores them altogether (the client sees no
 `shallow` in the result).
 
@@ -240,23 +240,23 @@ presence.
 | Result | `{ snapshot, seq, shallow }` |
 
 The document's full KDM state as of `seq`, for a client with no history of
-the room at all (a fresh participant, one that discarded its local replica).
+the room at all (a fresh participant, one that discarded its local KDM state).
 `seq` is the change sequence the snapshot already reflects, so a client that
 then also fetches changes after it (if any) does not double-apply them.
 
 Since 1.8, `shallow: true` asks for a shallow snapshot (section 3, "Shallow
-replicas") of the room's latest state, and `prefer: "shallow"` lets the
+KDM states") of the room's latest state, and `prefer: "shallow"` lets the
 server choose one for a document past its size threshold; the result then
 says `shallow: true`, and `seq` is the room's latest. Otherwise (`prefer:
 "full"`, neither, or a 1.7 server) the answer is the full snapshot as above,
 without `shallow`.
 
-### Shallow replicas
+### Shallow KDM states
 
-Since 1.8. A device may hold a large document as a **shallow replica**
+Since 1.8. A device may hold a large document as a **shallow KDM state**
 ([`KitModel 1.0`](../sets/model.md) M16a): its current state with only
 recent history, which loads and syncs faster and takes less memory and
-disk. It edits, pushes, pulls, and merges like a full replica; reading
+disk. It edits, pushes, pulls, and merges like a full KDM state; reading
 history before its root (history views, blame, restoring an old version)
 goes to the server (section 7), which always keeps the whole history.
 
@@ -265,23 +265,23 @@ goes to the server (section 7), which always keeps the whole history.
   a version it chooses: Kition One's server roots it at its latest compaction
   (section 7), so the history since then travels with it. The KDM moves the
   root back past changes made concurrently with it, so every change the
-  server has imports into the shallow replica.
+  server has imports into the shallow KDM state.
 - **Threshold.** With `prefer: "shallow"` the server decides; a deployment
   sets the threshold (Kition One's server, by default: a latest snapshot of at least
   8 MiB, or a room that has taken at least 10,000 changes). `shallow: true` asks for one whatever
   the size.
-- **Changes from before the root.** A replica that edited offline from a
-  version older than the shallow replica's root makes changes that depend on
-  history the shallow replica lacks. The server takes them (it has the
-  history) and relays them as usual; the shallow replica refuses the import
+- **Changes from before the root.** A KDM state that edited offline from a
+  version older than the shallow KDM state's root makes changes that depend on
+  history the shallow KDM state lacks. The server takes them (it has the
+  history) and relays them as usual; the shallow KDM state refuses the import
   (KDM `history-missing`) without changing, fetches a new shallow snapshot
   (`snapshot/get` with `shallow: true`, rooted early enough for them), and
-  rebases on it (`Replica::rebase`, `rebase` in TypeScript), which keeps its
+  rebases on it (`KdmState::rebase`, `rebase` in TypeScript), which keeps its
   own changes, pushed or not, on top. It stays joined: it keeps the
   `changes/pull` notifications that arrive meanwhile and imports them after
   the rebase (KDM import is idempotent, so those the snapshot already holds
   are harmless).
-- **Pushing.** A shallow replica's pushes are ordinary change sets: the
+- **Pushing.** A shallow KDM state's pushes are ordinary change sets: the
   server checks and stores them like any other (section 4). `room/create`
   still takes a snapshot that carries the document's whole history (S20): a
   room starts with its whole history.
@@ -291,7 +291,7 @@ goes to the server (section 7), which always keeps the whole history.
   snapshot carries the document's whole history and creates a room
   (`room/create`). The room's whole history then starts at the birth: its
   full snapshots, compactions and history reads are rooted there, and every
-  replica of the document has that root, so they import those snapshots and
+  KDM state of the document has that root, so they import those snapshots and
   each other's changes like a full document's.
 
 ## 3a. Members
@@ -370,7 +370,7 @@ laptop, two workspaces) syncs their documents through the server: every
 room they are a member of is in their **document list**, which any of their
 devices reads, and a document nobody else needs is synced as a **private
 room**. Nothing here converts a document: syncing attaches a room to the
-replica a device already has (rule S24; [`KitCollab 1.2`](../sets/collab.md)), and every device keeps a complete local replica, so
+KDM state a device already has (rule S24; [`KitCollab 1.2`](../sets/collab.md)), and every device keeps a complete local KDM state, so
 a person who stops syncing (or whose plan ends) keeps every document.
 
 - **Private rooms.** `room/create` with `private: true`. Only the owner is a
@@ -380,7 +380,7 @@ a person who stops syncing (or whose plan ends) keeps every document.
   `room/link`, which makes it an ordinary room.
 - **Opening a listed document on another device.** The device gets the
   room's state (`snapshot/get`, and `blob/has`/`blob/get` for its blobs),
-  makes a local file of it as a new replica of the same document (the same
+  makes a local file of it as a new KDM state of the same document (the same
   `docId`), and joins the room from the snapshot's `seq` as usual.
 - **"Sync all my documents".** An account setting (`syncAll`, default
   `false`): when it is on, a client makes a private room for every document
@@ -589,12 +589,12 @@ Clients are untrusted. Since
 - **Encoding.** `changes` is a KDM change set (the KDM envelope naming the
   room's `docId`, then the engine's update bytes, which decode with a valid
   checksum); not a snapshot. Otherwise `invalid`.
-- **Actors.** Every replica (KDM actor) whose new operations the change
+- **Actors.** Every KDM state (KDM actor) whose new operations the change
   carries belongs to the pushing principal: an actor belongs to the first
   principal that brought operations of it to the room (the room's creation
   snapshot's actors belong to its owner). A change carrying new operations
   of another principal's actor fails `forbidden`. Operations the room already
-  has (a replica sending back what it imported) are not new and are allowed.
+  has (a KDM state sending back what it imported) are not new and are allowed.
 - **Schema.** The change applies to the document without changing its
   identity (`meta.docId`, `meta.kit`, `meta.kdm`), and raises the document's
   minimum schema version (`KitModel 1.0` M20) only from a `system`
@@ -628,7 +628,7 @@ relayed, and the error's message says which check failed.
 | Params | `{ docId, changes, seq, from }` |
 
 Another member's pushed changes; `from` is their principal id. A client
-applies these to its local replica in the order they arrive.
+applies these to its local KDM state in the order they arrive.
 
 ## 5. Presence
 
@@ -658,7 +658,7 @@ diffs this against what it already has.
 
 ## 6. Blobs
 
-Blobs are the binary media a document's KDM replica references (an image, an
+Blobs are the binary media a document's KDM state references (an image, an
 embedded font) and are addressed by content: the lowercase hex SHA-256 of
 their bytes.
 
@@ -844,7 +844,7 @@ of it, say); `@kition/sdk/sync`'s `leases.hold` does.
 
 Since 1.7. A server may run the same kit engines the editors run, headless,
 over the Kit Process Protocol (Kit Harness Protocol; the kits' native executables and
-their replica methods `model.open`, `model.import`, `model.export`,
+their KDM state methods `model.open`, `model.import`, `model.export`,
 `model.save`, [object-model.md](object-model.md)): it never has an
 implementation of a kit of its own. It lists `headless` in `sync/hello` when
 it does. Each method below needs a kit for the room's `kit`; for a kit the
@@ -917,7 +917,7 @@ only; a model that writes them (an LLM) is the caller's.
   (equal jitter, capped) and queues pushes made while offline, sending them
   in order once rejoined. Framework-free; depends on nothing beyond Web
   Crypto (`SHA-256`) and the WebSocket-shaped `SyncTransport` it is given.
-- `@kition/sdk/script` (object model): `openRoom` keeps a KDM replica of a room in
+- `@kition/sdk/script` (object model): `openRoom` keeps a KDM state of a room in
   a script (Node or a page), runs object-model batches on it, pushes their
   changes, and sends commands as `agent/run` on a server that lists
   `headless`; `createRoom` shares a document ([object-model.md](object-model.md),
@@ -1006,12 +1006,12 @@ only; a model that writes them (an LLM) is the caller's.
   made as a new document, KitModel M7a), as the birth recorded in the
   snapshot's state at its root says, never a later change (KDM
   `carries_whole_history`, `carriesWholeHistory` in TypeScript). A truncated
-  history cannot merge with replicas that hold the part before its root; no
-  replica holds history before a birth. A snapshot truncated later (its root
+  history cannot merge with KDM states that hold the part before its root; no
+  KDM state holds history before a birth. A snapshot truncated later (its root
   after the birth, or a shallow snapshot that records no birth) is refused.
 - **S21** Since 1.8, a client MUST NOT import a shallow snapshot into a
-  replica it has; it loads one as a new replica, or rebases a shallow
-  replica on it (section 3, "Shallow replicas").
+  KDM state it has; it loads one as a new KDM state, or rebases a shallow
+  KDM state on it (section 3, "Shallow KDM states").
 - **S22** Since 1.9, `rooms/list` MUST answer only rooms the caller is a
   member of, and a private room MUST have no share link (`room/open` cannot
   reach it, `room/join` admits only its members) until its owner mints one.
@@ -1021,7 +1021,7 @@ only; a model that writes them (an LLM) is the caller's.
   `account/changed` to every connection of a principal whose settings
   changed.
 - **S24** Since 1.9, syncing a document to a person's devices MUST attach a
-  room to the replica a device has, never convert or re-import it, and a
-  client MUST keep a complete local replica of every synced document, so
+  room to the KDM state a device has, never convert or re-import it, and a
+  client MUST keep a complete local KDM state of every synced document, so
   that turning sync off, losing access, or the server going away never
   loses a document.

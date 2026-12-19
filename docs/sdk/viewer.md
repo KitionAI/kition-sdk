@@ -41,7 +41,7 @@ try {
 ```
 
 - The storage needs only `read` and `stamp`. The viewer writes nothing: the kit's saves are
-  refused, it is given no way to make new files, and it keeps no replica.
+  refused, it is given no way to make new files, and it keeps no KDM state.
 - A file no listed kit opens rejects with `EmbedError` `unsupported-file` before anything loads:
   offer a download. `kitForFile(name, kits)` answers the same without mounting, so a list of
   attachments can show "Preview" only where it works.

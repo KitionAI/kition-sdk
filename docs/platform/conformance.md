@@ -66,16 +66,16 @@ yet; the tests go where the set's section 13 says.
 | Embeds | EM25–EM27 with a fake storage: the callbacks drive `links/resolve`, `host/open`, `host/openUrl`, `host/preview`, `links/backlinks`, and `links/retarget`; each capability is absent without its callback; the mount option `shortcuts` reaches the kit and each `host/shortcut` comes back as the `shortcut` event | EM25–EM28 |
 | Agent harnesses | `<prefix>_inspect` lists links with `exists`, `kit`, and `path`; an agent's move retargets, logs, and lists the changed files | A42, A43 |
 
-## Stored replicas
+## Stored KDM states
 
-A host that keeps documents' replicas beside their files serves them to the
+A host that keeps documents' KDM states beside their files serves them to the
 page and to headless kits alike ([Kit Process Protocol](reference/kit-process-protocol.md)
 section 5.5, H18). Neither side is implemented yet.
 
 | Who | Test | Rules |
 | --- | --- | --- |
-| Kits, headless | `kition-kit-conformance` check 14 of the Kit Process Protocol (section 14), for a kit whose engine keeps a replica: the stored replica read on open and used when its `fileStamp` matches, or whatever it is when the kit's engine merges a newer file (one `import` change); otherwise a stale replica, and a damaged or missing one, opens the file plainly; the replica of the saved bytes written after `file.save` and `file.saveAs` under the committed version; a failing `replica.write` never fails the save; no `replica.*` request to a host that does not serve it | UI-R1, UI-R2 |
-| Hosts | In Chromium and WebKit and headless: a comment thread added in the page is seen by a headless kit opening the same file, and one added headless is seen by the page, with the same `docId`; an agent's draft beside the file forks that replica and its merge keeps the `docId`; the replica follows a rename or move and a copy starts without one; `replica.read` and `replica.write` refused for any handle the host did not mint for the connection | H18, UI-R3, A27 |
+| Kits, headless | `kition-kit-conformance` check 14 of the Kit Process Protocol (section 14), for a kit whose engine keeps a KDM state: the stored KDM state read on open and used when its `fileStamp` matches, or whatever it is when the kit's engine merges a newer file (one `import` change); otherwise a stale KDM state, and a damaged or missing one, opens the file plainly; the KDM state of the saved bytes written after `file.save` and `file.saveAs` under the committed version; a failing `kdmState.write` never fails the save; no `kdmState.*` request to a host that does not serve it | UI-R1, UI-R2 |
+| Hosts | In Chromium and WebKit and headless: a comment thread added in the page is seen by a headless kit opening the same file, and one added headless is seen by the page, with the same `docId`; an agent's draft beside the file forks that KDM state and its merge keeps the `docId`; the KDM state follows a rename or move and a copy starts without one; `kdmState.read` and `kdmState.write` refused for any handle the host did not mint for the connection | H18, UI-R3, A27 |
 
 ## `KitPointer 1.0`
 

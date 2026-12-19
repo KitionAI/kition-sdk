@@ -1,7 +1,7 @@
 # Managed co-editing: open tokens, rooms per file, saves, host services
 
 > **Not applicable until Kition One's collaboration is redesigned.** A Kition document is a plain
-> model whose changes apply in one order ([data model](data-model.md)), and the SDK connects no kit replica
+> model whose changes apply in one order ([data model](data-model.md)), and the SDK connects no kit KDM state
 > to a room: `@kition/sdk/embed`, `@kition/sdk/script` and the kit editors do not co-edit. `@kition/sdk/sync`
 > keeps the protocol's client and types (`SyncClient`, leases, the save state machine, open
 > tokens) and `kition-sync-protocol` its Rust types. The text below describes co-editing over a
@@ -158,7 +158,7 @@ open-token connection only its scoped room (**RM4**).
 ### 2.2 One room per file generation; who seeds it
 
 Server keeps a unique binding `(tenant, iss, file, doc_key) → docId`. A room's
-`docId` is still the KDM replica id, chosen by the seeding replica; the
+`docId` is still the KDM state id, chosen by the seeding KDM state; the
 binding, not the UUID, carries authority, so a UUID claimed by a browser
 cannot attach one file's ACL to another file's room.
 
@@ -184,11 +184,11 @@ Seeding (the SDK does this; `@kition/sdk/embed`'s collaboration session):
 
 1. Before the kit opens, `room/resolve { claim: true }`.
 2. `docId` present: the existing room's snapshot becomes the file's stored
-   replica and the kit opens it (the existing `prepare` path).
-3. `claimed: true`: if the host's replica store holds a checkpoint for this
+   KDM state and the kit opens it (the existing `prepare` path).
+3. `claimed: true`: if the host's KDM state store holds a checkpoint for this
    file whose stamp is the token's version, the room is seeded from it
    (same `docId`, so recovery keeps identity); otherwise the kit opens the
-   stored file and its replica seeds the room. Blobs are uploaded first
+   stored file and its KDM state seeds the room. Blobs are uploaded first
    (`blob/put` under the claim), then `room/create`. A `room/create` for a
    generation that already has a room answers `conflict` with
    `data.docId` (**RM6**); one for a `docId` bound to another generation
@@ -213,7 +213,7 @@ the seed), the host's **checkpoint** (a KDM snapshot plus blob section, the
 host's recovery record), and the host's **versions** (file bytes).
 
 - **CK1** The session holding the save lease writes a checkpoint
-  through the host's replica store (`storage.replica.write`, keyed by file,
+  through the host's KDM state store (`storage.replica.write`, keyed by file,
   stamped with the version it saved) after every successful save, and at
   most every 5 minutes while the room changes. The checkpoint is
   `snapshot/get` of the room at a known `seq`, so it is a state every editor
@@ -410,7 +410,7 @@ and `@kition/sdk/editor`'s `HostConnection.service`, `hasService`,
 ## 5. Kit integration
 
 The managed-collaboration interfaces are the same for every kit. Kits must
-implement the replica, save and host-service contracts they advertise.
+implement the KDM state, save and host-service contracts they advertise.
 
 ## 6. Server integration
 
@@ -504,7 +504,7 @@ The SDK provides these integration points:
   `collab.state.save`.
 - Host services: Kit UI protocol section 7k in kit-ui-protocol, kit-host and kit-editor.
 
-Limits: a kit whose replica imports do not mark it unsaved answers a
+Limits: a kit whose KDM state imports do not mark it unsaved answers a
 `must-save` save with nothing to write; the embed asks it again for five
 seconds, after which the room stays `must-save` for the next editor. Every
 editor asks for its token before connecting, so an open-token editor never

@@ -5,6 +5,22 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
+  Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
+
+  | Before | Now |
+  | --- | --- |
+  | `Replica`, `ReplicaTarget`, `ReplicaPort`, `NoReplicaPort`, `EmbeddedReplica` (Rust, `@kition/sdk/kdm`) | `KdmState`, `KdmStateTarget`, `KdmStatePort`, `NoKdmStatePort`, `EmbeddedKdmState` |
+  | `kition_kdm::replica`, `transact_replica`, `ToolIds::of_replica`, `replica_of`, `from_replica`, `.replica()` | `kition_kdm::kdm_state`, `transact_kdm_state`, `ToolIds::of_kdm_state`, `kdm_state_of`, `from_kdm_state`, `.kdm_state()` |
+  | `open_with_replica`, `model_open_replica`, `carry_replica_objects`, `with_replica_port`, `__export_live_replica!` | `open_with_kdm_state`, `model_open_kdm_state`, `carry_kdm_state_objects`, `with_kdm_state_port`, `__export_live_kdm_state!` |
+  | Kit module members `openWithReplica`, `hasReplica` | `openWithKdmState`, `hasKdmState` |
+  | `StoredReplica`, `WrittenReplica`, `ReplicaStore`, `KitConnection.replica`, `editor.replicaVersion()` | `StoredKdmState`, `WrittenKdmState`, `KdmStateStore`, `KitConnection.kdmState`, `editor.kdmStateVersion()` (the embed option `storage.replica` keeps its name) |
+  | Kit UI protocol `host/replicaRead`, `host/replicaWrite`, `replica/*`; host handlers `replicaRead`, `replicaWrite`, `replicaChanged` | `host/kdmStateRead`, `host/kdmStateWrite`, `kdmState/*`; `kdmStateRead`, `kdmStateWrite`, `kdmStateChanged` |
+  | Capability and Kit Process Protocol host service `replica`; `replica.read`, `replica.write` | `kdm-state`; `kdmState.read`, `kdmState.write` |
+  | `KITION_KIT_MOCK_REPLICA`, `KITION_KIT_MOCK_FILE_REPLICA` | `KITION_KIT_MOCK_KDM_STATE`, `KITION_KIT_MOCK_FILE_KDM_STATE` |
+
+  The unused `indexedDbReplicaStore` is removed.
+
 ## 0.2.8
 
 - Changes since 0.2.7.

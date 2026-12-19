@@ -31,11 +31,11 @@ The KDM writer is Rust, `crates/kition-kdm`: a plain object store whose
 transactions become changes applied in one order, with undo, drafts and the
 content encoding ([data model](../data-model.md)). Every kit engine, headless
 executable and host process writes through it. TypeScript, `packages/kdm`
-(`@kition/sdk/kdm`), only reads: `Replica.load` opens content or a snapshot,
+(`@kition/sdk/kdm`), only reads: `KdmState.load` opens content or a snapshot,
 `importChanges` applies a change list in order (refusing one that does not
 follow its version, `stale`), and the reads (`get`, `text`, `textDelta`,
 `list`, `mapEntries`, `tree`, `objectsOfType`, `stateJson`) answer what the
-Rust replica answers; `Version` is the same `(lineage, seq)` of 24 bytes. The
+Rust KDM state answers; `Version` is the same `(lineage, seq)` of 24 bytes. The
 canonical content fixtures Rust writes (`crates/kition-kdm/tests/fixtures/content/`)
 are what the TypeScript reader checks, so both read one state from the same
 bytes.
@@ -71,7 +71,7 @@ The Rust reference for diagnostics (A21) is `kition_kit::diagnostics` and `KitDo
   answering `409` when stale and `404` when gone, `/discard`).
 
 Draft comparisons use KDM's generic diff for every kit declaring `agent.objectModel`.
-Replica drafts compare their stored base and draft snapshots. File drafts export each
+KDM state drafts compare their stored base and draft snapshots. File drafts export each
 opened side and use KDM's reread pairing, so newly minted internal ids do not appear as
 replaced objects. A kit that cannot describe or export its model returns `diff: null`
 and `diffUnavailable`; kits without an object model keep summaries and optional previews.

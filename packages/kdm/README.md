@@ -10,13 +10,13 @@ npm i @kition/sdk
 ```
 
 ```ts
-import { parseSchema, Replica } from '@kition/sdk/kdm'
+import { parseSchema, KdmState } from '@kition/sdk/kdm'
 
 const schema = parseSchema({
   kdm: 1, kit: 'kit.example', schemaVersion: 1, root: 'Page',
   types: { Page: { fields: { title: { kind: 'string' } } } },
 })
-const doc = Replica.load(schema, engine.snapshot())
+const doc = KdmState.load(schema, engine.snapshot())
 doc.importChanges(engine.exportChanges(doc.version().encode())) // the changes since, in order
 const [page] = doc.objectsOfType('Page')
 doc.get(page, 'title')

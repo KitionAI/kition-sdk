@@ -1,17 +1,17 @@
 # Undo across later changes
 
-How `kition-kdm`'s `Replica` undoes and redoes (rules M12, M12a and M12b of
+How `kition-kdm`'s `KdmState` undoes and redoes (rules M12, M12a and M12b of
 [`KitModel 1.1`](sets/model.md)) when other changes were made after the step:
-another undo scope's transactions, changes imported from another replica of
+another undo scope's transactions, changes imported from another KDM state of
 the session (a page, a draft's merge, a file taken in as an `import` change),
 and `system` changes. `@kition/sdk/kdm` only reads a document and keeps no undo history.
 
 ## Steps
 
-A replica keeps one stack of undo steps and one of redo steps per undo scope
+A KDM state keeps one stack of undo steps and one of redo steps per undo scope
 (`person`, `agent`; M12a). A step is one transaction, or the transactions of
 one undo group (`begin_undo_group` to `end_undo_group`), each kept as a part:
-its number in the replica's change log and its operations as applied, which
+its number in the KDM state's change log and its operations as applied, which
 carry what their inverse needs (`was` values, deleted text runs, a deleted
 object and its tree places; [data model](data-model.md)). An import, a
 `system` change and the other scope's transactions are no part of any step

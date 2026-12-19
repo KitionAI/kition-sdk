@@ -117,7 +117,7 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 | `display` | `EmbedDisplay`, optional | The document watermark and its download, export (including print), share and copy permissions (EM33). Copy defaults to allowed. |
 | `ui` | `EmbedUi`, optional (1.1) | What the kit's editor shows and allows; everything by default |
 | `timeoutMs` | `number`, optional | How long the kit may take to open the document; two minutes by default |
-| `model` | `boolean`, optional | Lets the page edit the document through the object model (`editor.modelPort()`, `@kition/sdk/script`): the kit keeps a replica, in memory when `storage` has no `replica` store |
+| `model` | `boolean`, optional | Lets the page edit the document through the object model (`editor.modelPort()`, `@kition/sdk/script`): the kit keeps a KDM state, in memory when `storage` has no `replica` store |
 | `shortcuts` | `string[]`, optional (1.6) | The page's own shortcuts, as `Cmd+S`: the kit forwards them instead of handling them, heard as the `shortcut` event (EM28). Listing `Cmd+S` leaves saving to the page (`editor.save()`). None by default |
 | `services` | `EmbedServices`, optional (1.7) | The page's host services by id (Kit UI protocol section 7k, `KitEmbed 1.7` EM29): `{ 'people.mention': ({ query, limit }) => ({ people }), 'comment.create': ({ anchor, text }) => ({ thread }), … }`. Each is offered to the kit only when the document's permissions allow it (UI-V4); params arrive checked. Refuse by throwing an error with a `reason` of `SERVICE_ERROR_REASONS`; any other error answers `failed` |
 | `comments` | `{ activated(threadId: string): void }`, optional (1.7) | The page keeps comment threads itself and the kit anchors them (capability `comment-anchors`, EM30): a new thread arrives as `comment.create` (`services`), `editor.comments.show` marks them, and `activated` hears the person click a marker |
@@ -178,8 +178,8 @@ refused rather than lost.
 | `info` | optional (1.1), `(fileId) => Promise<{ name; version; size?; mime? } \| null>` | The file without its bytes: names a file given without `name`, and answers stamps without `stamp`. `null` when it is gone |
 | `write` | `(fileId, bytes: Uint8Array, { expectedVersion: string \| null }) => Promise<{ version: string }>` | Replaces the file. MUST throw `EmbedConflictError` when the file's version is no longer `expectedVersion` |
 | `create` | optional, `(name, bytes: Uint8Array) => Promise<{ fileId; name?; version? }>` | Makes a new file: a kit's export or saved copy. Without it, the kit's exports are refused |
-| `replica` | optional, `ReplicaStore` | Keeps the document's replica next to its file |
-| `blob` | optional (1.1), `BlobStore` | Keeps the replica's blobs by hash, instead of inside the stored replica |
+| `replica` | optional, `KdmStateStore` | Keeps the document's KDM state next to its file |
+| `blob` | optional (1.1), `BlobStore` | Keeps the KDM state's blobs by hash, instead of inside the stored KDM state |
 | `lend` | optional (1.1), `(fileId) => string \| URL \| null \| Promise<…>` | The URL the files the document links (media, linked pictures, fonts) are read from in ranges |
 | `resolveLink` | optional (1.5), `(fromFileId, link: { path?; name?; docId? }) => Promise<{ fileId; name; kitId; version; path } \| null>` | The file a link in the document names, as the page resolves it (`path` relative to the linking file); `null` when it names none. With `open`, the kit offers opening linked files (capability `open-file`) |
 | `open` | optional (1.5), `(fileId, view?) => Promise<{ opened: boolean }>` | Opens the file in the page's own UI, at `view` when given (OP2, OP3); `opened: false` when the person cancelled. A link `resolveLink` answers `null` for is refused as `not-found`; `create` (OP4) is not served |
@@ -208,18 +208,18 @@ refused rather than lost.
   stamps of other paths answer `null`. What the kit writes under another name
   (an export, a new file) becomes `storage.create(name, bytes)`, with the last
   segment of the kit's path as `name`.
-- **`ReplicaStore`** `{ read(fileId): Promise<StoredReplica | null>,
-  write(fileId, replica): Promise<void> }`, where `StoredReplica` is the UI
+- **`KdmStateStore`** `{ read(fileId): Promise<StoredKdmState | null>,
+  write(fileId, kdmState): Promise<void> }`, where `StoredKdmState` is the UI
   protocol's `{ snapshot, blobs, fileStamp }` (its section 7). An editor
   needs none; with one, the kit keeps the document's identity, history and
   checkpoints across saves.
 - **`BlobStore`** (1.1) `{ read(hash): Promise<ArrayBuffer | Uint8Array |
   null>, write(hash, bytes: Uint8Array): Promise<void> }`, by lowercase hex
-  SHA-256. A replica's blobs (pictures, media) are then written there, each
-  once per editor, and the stored replica (in `storage.replica`, or this
-  browser's IndexedDB) keeps only their hashes; reading it fills them in
+  SHA-256. A KDM state's blobs (pictures, media) are then written there, each
+  once per editor, and the stored KDM state (in `storage.replica`) keeps only
+  their hashes; reading it fills them in
   again, leaving out a blob the store lacks or answers with other bytes (the
-  embed checks the hash where the page has Web Crypto). A replica stored
+  embed checks the hash where the page has Web Crypto). A KDM state stored
   before the page had a blob store reads as it was.
 - **`lend`** (1.1) answers an http(s) URL; the kit gets it as the UI
   protocol's `document.lend` (`{ root: <url>/, folder: '' }`) and its engine
@@ -252,13 +252,13 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 | `on(event, listener): () => void` | Listens to an event (below); returns a function that stops listening |
 | `setTheme(theme: EmbedTheme): void` | Changes the theme; a change made while the kit opens is sent once it has |
 | `setLocale(locale: string): void` | Changes the language, likewise |
-| `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](object-model.md)). Needs a replica: mount with `model: true` (kept in memory) or `storage.replica` |
-| `document<Root>(kit, { origin? }?): Promise<ModelDocument<Root>>` | (1.1) `@kition/sdk/script`'s `openDocument` over `modelPort()` in one call, the object model bundled in this package (loaded on the first call). `kit` is the kit's typings (`noteKit` from `@kition/sdk/script/kits/note`, whose types give `Root`); typings of another kit are refused. Needs a replica, as `modelPort` does |
+| `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](object-model.md)). Needs a KDM state: mount with `model: true` (kept in memory) or `storage.replica` |
+| `document<Root>(kit, { origin? }?): Promise<ModelDocument<Root>>` | (1.1) `@kition/sdk/script`'s `openDocument` over `modelPort()` in one call, the object model bundled in this package (loaded on the first call). `kit` is the kit's typings (`noteKit` from `@kition/sdk/script/kits/note`, whose types give `Root`); typings of another kit are refused. Needs a KDM state, as `modelPort` does |
 | `configure(ui: EmbedUi): void` | (1.1) Replaces the `ui` option |
 | `mode: 'edit' \| 'comment' \| 'view'` | (1.1) What the person may do now: the stricter of the `permissions` option and `identity.permissions` |
 | `commands.list(query?): Promise<EmbedCommand[]>` | The kit's commands, through its Kit AI bridge (`ai/commands`): `{ id, title, description?, enabled, schema? }` |
 | `commands.run(id, params?, { save?, origin?, originLabel? }?)` | Runs one command (`ai/run`); resolves to `{ command, changed, result }`. With `save: true` the kit saves afterwards. Without `origin` the command is the agent's step. (1.8, EM31) With `origin: 'system'` it is the page's own change on the person's behalf (a sync feature writing into the open document), as Kit Process Protocol's `command.execute` with origin `system` on a closed one: no undo step in any history (neither the person's Undo nor the agent's takes it back), recorded under the KDM `system` origin with `originLabel`, the page's feature (`emailsync`: 1 to 64 letters, digits, `.`, `_`, `-`; `host` when absent). The editor's status line says the app edited the document, and `changed` says `by: 'system'`. Rejects with the kit's error: `-32602` for a malformed `originLabel`, reason `unsupported` from a kit whose engine cannot keep a change out of its undo history (nothing changes), and reason `invalid-params` with `data.errors` (`[{ path, message, expected? }]`) when the kit's engine refused the parameters, the message its text alone |
-| `replicaVersion(): Promise<Uint8Array \| null>` | The document's replica version (its KDM version's bytes), or `null` when the kit keeps no replica (an editor without `storage.replica`). Equal versions are equal bytes and name one state |
+| `kdmStateVersion(): Promise<Uint8Array \| null>` | The document's KDM state version (its KDM version's bytes), or `null` when the kit keeps no KDM state (an editor without `storage.replica`). Equal versions are equal bytes and name one state |
 | `check({ draft? }?): Promise<KitDiagnostic[]>` | The kit's diagnostics on the open document, or on the agent's draft with `draft: true` (`KitEmbed 1.2`, EM13; 1.3, EM16; A21), errors first; none from a kit that does not check |
 | `draft` | (1.3) Reviewing the agent's draft: `state`, `compare`, `merge`, `discard` ([below](#drafts-and-agents-kitembed-13)) |
 | `agentPort(options?): AgentPort` | (1.3) An MCP server over this editor for the page's agent ([below](#drafts-and-agents-kitembed-13)) |
@@ -279,7 +279,7 @@ threads others wrote are read-only history, [`KitModel 1.0`](../sets/model.md) r
 | `conflict` | `EmbedConflictError` | A save was refused: the file changed elsewhere since the editor read it (the storage's `write` threw `EmbedConflictError`); nothing was overwritten |
 | `notify` | `{ level: 'info' \| 'success' \| 'warning' \| 'error'; message; description? }` | A message the kit asks the page to show (UI protocol `host/notify`) |
 | `newerKit` | `{ reads, newestAuthor }` | A newer version of the kit edited the document (UI protocol `document/schema`, `KitModel 1.0` M5a): the editor keeps working; tell the person and offer the newer kit |
-| `comments` | `EmbedCommentThread[]` (1.1) | The document's comment threads, oldest first, whenever they change, and first when a listener is added: `{ id, anchor, resolved, comments: [{ id, author, name?, body, created?, mentions?, user? }] }` (`created` left out when the time is not known), `user` as `identity.users` names the author. (1.10) `mentions`, `[{ person, name, start, length }]`, are the people the comment's text mentions and where, in UTF-16 code units of `body` (`kdm.CommentMentions`), left out when it mentions nobody or the kit keeps none. Read from the kit's replica (the reserved `CommentThread` and `Comment` objects, `KitModel 1.0` M23), so heard only from an editor that keeps one (`storage.replica`) of a kit that lists the `replica` capability |
+| `comments` | `EmbedCommentThread[]` (1.1) | The document's comment threads, oldest first, whenever they change, and first when a listener is added: `{ id, anchor, resolved, comments: [{ id, author, name?, body, created?, mentions?, user? }] }` (`created` left out when the time is not known), `user` as `identity.users` names the author. (1.10) `mentions`, `[{ person, name, start, length }]`, are the people the comment's text mentions and where, in UTF-16 code units of `body` (`kdm.CommentMentions`), left out when it mentions nobody or the kit keeps none. Read from the kit's KDM state (the reserved `CommentThread` and `Comment` objects, `KitModel 1.0` M23), so heard only from an editor that keeps one (`storage.replica`) of a kit that lists the `kdm-state` capability |
 | `commentChanged` | `EmbedCommentChange` (1.10) | One change to the comment threads (EM34), `{ kind, threadId, commentId?, by?, mentions? }`: `kind` is `created` (a new thread, with its first comment), `replied`, `edited` (a comment's text or mentions), `deleted` (a comment; without `commentId`, the whole thread), `resolved` or `reopened`; `by` is the comment's author for `created`, `replied` and `edited`; `mentions` the comment's, when it has any. Found by comparing the threads `comments` reads before and after, so heard from the same editors; a listener alone makes the embed read them. None for the threads as they are when a listener is added, nor for changes made while nobody listened |
 | `draft` | `{ state: 'none' \| 'open' \| 'ready'; revision }` (1.1) | The agent's draft opened, changed, became ready, or closed (UI protocol `draft/changed`) |
 | `action` | `{ id, document: { path, dirty, revision } }` (1.1) | One of the page's own buttons (`ui.add`) was pressed (UI protocol `ui/action`) |
@@ -467,7 +467,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self';
   after it, everything travels over a private `MessagePort`.
 - **The storage stays in the page.** The storage provider and the
   identity stay in the page. The kit sees its document's
-  bytes, its replica, and replica changes, and nothing else.
+  bytes, its KDM state, and KDM state changes, and nothing else.
 - **One document.** The kit cannot read, stamp, or overwrite any file but its
   document; its other writes only make new files, and only through
   `storage.create`.
@@ -477,7 +477,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self';
 
 ## 5. Limits
 
-- **The object model needs a replica.** `editor.document()` and
+- **The object model needs a KDM state.** `editor.document()` and
   `modelPort()` work on an editor that keeps one (`model: true` or
   `storage.replica`); `commands` works on every editor.
 - **Lent files cross origins.** The kit reads lent files from its own

@@ -191,7 +191,7 @@ them and MUST let the person choose (standard H6).
 
 `{ "version": string }`: the file is now `version`, and the
 document the kit holds already contains everything it holds (another session
-saved a state this replica has). The kit takes `version` as the version it
+saved a state this KDM state has). The kit takes `version` as the version it
 last read or wrote, keeps its unsaved mark as it is, and raises no "changed
 on disk" choice for it; one it raised already for that version goes away.
 kit-editor's `useKitDocument` takes it (`holdFile`); no SDK host sends it.
@@ -237,7 +237,7 @@ so an agent edits the live document the person sees:
 | `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
-| `ai/version` | `{}` | (capability `changes`) `{ version }`, the replica's version, base64 |
+| `ai/version` | `{}` | (capability `changes`) `{ version }`, the KDM state's version, base64 |
 | `ai/changes` | `{ since, schema? }` | (capability `changes`) `{ changes, version }`, or `{ changes: null, unavailable, version }` |
 
 `ai/inspect`'s `details` is the engine's `inspect()` (at the part and in
@@ -374,14 +374,14 @@ says>. Nothing was run.``) and `data` `{ reason: "invalid-params", command,
 step }`. `@kition/sdk/editor` reads them from the `agent` the kit passes to
 `connectHost` (its `kit.json` `agent`).
 
-**What an agent's write changed.** A kit whose engine keeps a replica
+**What an agent's write changed.** A kit whose engine keeps a KDM state
 lists the capability `changes` and answers `ai/version` and `ai/changes` from
 it exactly as a headless kit answers Kit Process Protocol's `model.version` and
 `model.changes` ([kit-process-protocol.md](kit-process-protocol.md) section 5a): the version
-is the replica's, base64 and opaque; the change set since `since` is
+is the KDM state's, base64 and opaque; the change set since `since` is
 `@kition/sdk/kdm`'s `changesSince` (`created`, `changed` with each field before
 and after, `moved`, `deleted`, by the ids the object model answers), and a
-version the replica's history does not hold answers `changes: null` with
+version the KDM state's history does not hold answers `changes: null` with
 `unavailable`, never an empty change set. `schema` is the kit's, as the host
 sends it with `model/describe`. Neither request changes the document. The
 host reads the version before an agent's write and the change set after it,
@@ -585,8 +585,8 @@ for the host's locales; it falls back to `en-US`.
   kit flags `mutates` is refused whatever its family, except the families
   that only change what the person sees (zoom, the playhead, playback) while
   a kit still flags those as edits; a selection command flagged `mutates`
-  (one that writes a mask or a layer) is refused. Replica imports (section 7)
-  still apply, so the document shows other people's edits; the kit's replica gains no local changes.
+  (one that writes a mask or a layer) is refused. KDM state imports (section 7)
+  still apply, so the document shows other people's edits; the kit's KDM state gains no local changes.
   `@kition/sdk/editor` implements this in its engine worker, which every engine
   call passes, by the rules it exports as `READ_ONLY_RULES`. (Those rules
   refuse every engine-tool event today, `pointer`, `toolKey`, and
@@ -647,48 +647,48 @@ for the host's locales; it falls back to `en-US`.
   a kit page answers one handshake. The host still refuses a read-only
   document's writes itself.
 
-## 7. Replicas (capability `replica`)
+## 7. KDM state (capability `kdm-state`)
 
-A kit whose engine holds its document as a KDM replica
-([`KitModel 1.0`](../sets/model.md)) asks the host to keep the replica's state next to the file,
+A kit whose engine holds its document as a KDM state
+([`KitModel 1.0`](../sets/model.md)) asks the host to keep the KDM state next to the file,
 so the document keeps its object ids, comment threads and checkpoints (section 7m) across
-saves, also when its file format cannot carry them (PSD). The host lists `replica` in
-`ui/initialize`'s `capabilities` when it serves `host/replicaRead` and
-`host/replicaWrite`; the kit lists `replica` in its answer when it uses them
-and answers `replica/*`. Either side without it changes nothing: the kit opens
-and saves the file alone. `replica/info` and narrower
-`replica/export` blobs (UI-R5) are optional for a kit's engine to answer precisely.
+saves, also when its file format cannot carry them (PSD). The host lists `kdm-state` in
+`ui/initialize`'s `capabilities` when it serves `host/kdmStateRead` and
+`host/kdmStateWrite`; the kit lists `kdm-state` in its answer when it uses them
+and answers `kdmState/*`. Either side without it changes nothing: the kit opens
+and saves the file alone. `kdmState/info` and narrower
+`kdmState/export` blobs (UI-R5) are optional for a kit's engine to answer precisely.
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
-| `host/replicaRead` | kit to host | `{ path }` | `{ snapshot, blobs, fileStamp }` or `null` |
-| `host/replicaWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, checkpoint? }` | `{ checkpoint? }` (`checkpoint`: section 7m) |
-| `replica/version` | host to kit | `{}` | `{ version }` |
-| `replica/export` | host to kit | `{ since }` | `{ changes, blobs }` |
-| `replica/import` | host to kit | `{ changes, blobs }` | `{ damage }` |
-| `replica/restore` | host to kit | `{ snapshot, blobs, origin }` | `{ damage }` |
-| `replica/changed` | kit to host (notification) | `{ version }` | |
-| `replica/info` | host to kit | `{}` | `{ docId }` |
+| `host/kdmStateRead` | kit to host | `{ path }` | `{ snapshot, blobs, fileStamp }` or `null` |
+| `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, checkpoint? }` | `{ checkpoint? }` (`checkpoint`: section 7m) |
+| `kdmState/version` | host to kit | `{}` | `{ version }` |
+| `kdmState/export` | host to kit | `{ since }` | `{ changes, blobs }` |
+| `kdmState/import` | host to kit | `{ changes, blobs }` | `{ damage }` |
+| `kdmState/restore` | host to kit | `{ snapshot, blobs, origin }` | `{ damage }` |
+| `kdmState/changed` | kit to host (notification) | `{ version }` | |
+| `kdmState/info` | host to kit | `{}` | `{ docId }` |
 
 `snapshot`, `blobs`, `version`, `since`, and `changes` are `ArrayBuffer`s in
 the KDM's encodings; `blobs` is the engine's blob bundle and `fileStamp` a
 version stamp as `host/stamp` answers it. A `snapshot` is the document's
 state with its version ([`KitModel`, "Content encoding"](../sets/model.md#content-encoding), rules C2 and C10): opaque
 bytes to the host, which stores them whole. A `version` is 0 bytes (the empty version) or 24
-bytes, the replica's line of changes and its position on it; equal versions are equal bytes.
+bytes, the KDM state's line of changes and its position on it; equal versions are equal bytes.
 `since` may be empty (every change: the kit answers a snapshot).
-`docId` is the replica's own id, or `null` when the engine keeps none.
+`docId` is the KDM state's own id, or `null` when the engine keeps none.
 
-- `replica/import` applies changes in order (or a snapshot) like the KDM's `import_changes`. Changes
-  that do not follow the replica's version, or whose operations do not fit its state, are refused
-  with `error.data.reason` `stale` and change nothing; the host then asks `replica/export` again
+- `kdmState/import` applies changes in order (or a snapshot) like the KDM's `import_changes`. Changes
+  that do not follow the KDM state's version, or whose operations do not fit its state, are refused
+  with `error.data.reason` `stale` and change nothing; the host then asks `kdmState/export` again
   from the version it holds.
-- `replica/restore` writes the state `snapshot` holds (a checkpoint's, section 7m) over the
+- `kdmState/restore` writes the state `snapshot` holds (a checkpoint's, section 7m) over the
   document as one change of `origin` (`{ kind: 'person', principal, label? }`), keyed by
   object id: one person undo step, so Undo takes the restore back. The kit's engine does it
   (`restoreState`, which `export_kit_session!` provides); the host never computes changes from
   the bytes.
-- **UI-R1** The host MUST answer `host/replicaRead` with the snapshot it keeps for `path` whatever
+- **UI-R1** The host MUST answer `host/kdmStateRead` with the snapshot it keeps for `path` whatever
   its `fileStamp`, also when the file changed outside the host since. The kit opens the file with
   that snapshot, so its objects keep their ids; when the file's content differs from the
   snapshot's, its engine records the difference as one `system` change labelled `import`
@@ -697,54 +697,54 @@ bytes, the replica's line of changes and its position on it; equal versions are 
   the exception: when the file's stamp is the snapshot's `fileStamp` (the file has not changed
   since), or its format has no place for comments, the kit keeps the snapshot's comment threads
   (data model section 7.3), so a commenter's comments (UI-R7) survive reopening. Since the
-  snapshot may be the only copy of those comments, a `host/replicaRead` that fails (the host
+  snapshot may be the only copy of those comments, a `host/kdmStateRead` that fails (the host
   keeps a snapshot it cannot read) MUST NOT let the kit write over it: the file opens all the
-  same, but for the rest of that document session the kit sends no `host/replicaWrite` (its saves
+  same, but for the rest of that document session the kit sends no `host/kdmStateWrite` (its saves
   write the file alone), so a retry or a newer kit can still read the snapshot, and the kit tells
   the person that the document's comments and history are not shown and will not be overwritten.
-- **UI-R2** After a save (`host/write`), the kit stores the replica taken with
+- **UI-R2** After a save (`host/write`), the kit stores the KDM state taken with
   the saved bytes, never a later one, under the stamp `host/write` answered. A
-  failed `host/replicaWrite` MUST NOT fail the save, and is not silent: the kit tells the person
+  failed `host/kdmStateWrite` MUST NOT fail the save, and is not silent: the kit tells the person
   once per document session that the document's data could not be kept, so comments its file
   cannot hold (and a commenter's, UI-R7) may be lost.
-- **UI-R3** The host keeps a replica with its document's identity: it follows
+- **UI-R3** The host keeps a KDM state with its document's identity: it follows
   renames and moves of the file, and a copy of the file starts without one.
   It MUST confine `path` like every other host call (UI-H2).
-- **UI-R4** The kit sends `replica/changed` after each edit that moved the
-  replica's version; it MAY coalesce them while dragging. A host MAY add more
+- **UI-R4** The kit sends `kdmState/changed` after each edit that moved the
+  KDM state's version; it MAY coalesce them while dragging. A host MAY add more
   than one listener for it; every listener hears every notification.
-- **UI-R5** `replica/export`'s `blobs` MAY be narrower than the replica's
+- **UI-R5** `kdmState/export`'s `blobs` MAY be narrower than the KDM state's
   whole blob bundle when the kit's engine can tell which blobs the changes
   since `since` actually need; a host MUST NOT assume it received every blob
-  the replica ever referenced, only every blob its new changes need.
-- **UI-R6** In `host/replicaWrite`, `version` is the version `snapshot` holds. A host refuses a
-  `host/replicaWrite` without `version` (`-32602`) and stores nothing.
+  the KDM state ever referenced, only every blob its new changes need.
+- **UI-R6** In `host/kdmStateWrite`, `version` is the version `snapshot` holds. A host refuses a
+  `host/kdmStateWrite` without `version` (`-32602`) and stores nothing.
 - **UI-R7** A commenter (`document.comments.canComment` on a read-only document) does not
-  save, and their comments live in the replica: after a comment command changed the replica, the
-  kit stores the replica alone with `host/replicaWrite` (no `checkpoint`), under the stamp of the
+  save, and their comments live in the KDM state: after a comment command changed the KDM state, the
+  kit stores the KDM state alone with `host/kdmStateWrite` (no `checkpoint`), under the stamp of the
   file as it read it, and writes no file. The host MUST store such a write for a read-only
-  document as it stores one after a save, and answer it in `host/replicaRead` (UI-R1); it MAY
-  refuse only a `checkpoint` with it (`read-only`). A host without `replica` keeps no comment of a
-  commenter past the session; the kit tells the person so. A host that keeps the replica live
+  document as it stores one after a save, and answer it in `host/kdmStateRead` (UI-R1); it MAY
+  refuse only a `checkpoint` with it (`read-only`). A host without `kdm-state` keeps no comment of a
+  commenter past the session; the kit tells the person so. A host that keeps the KDM state live
   (`live-editing`) gets no such write: its copy has the comments.
 
 ### Ordered co-editing (capability `live-editing`)
 
-A host with replica storage can offer `live-editing`. The editor answers it when the open engine
+A host with KDM state storage can offer `live-editing`. The editor answers it when the open engine
 supports all four calls. The host starts each participating editor on the same agreed snapshot
 before the person edits. A session without this negotiation uses section 7 as before.
 
 | Host to kit | Parameters | Result |
 | --- | --- | --- |
-| `replica/liveStart` | `{ seq }` | `{}` |
-| `replica/liveExport` | `{}` | `{ changes, blobs, axisMoves? }` |
-| `replica/liveReceive` | `{ seq, changes, blobs, axisMoves? }` | `{ damage }` |
-| `replica/liveAccept` | `{ seq, changes }` | `{}` |
+| `kdmState/liveStart` | `{ seq }` | `{}` |
+| `kdmState/liveExport` | `{}` | `{ changes, blobs, axisMoves? }` |
+| `kdmState/liveReceive` | `{ seq, changes, blobs, axisMoves? }` | `{ damage }` |
+| `kdmState/liveAccept` | `{ seq, changes }` | `{}` |
 
 - **UI-RL1** The sequence is a nonnegative safe integer counting server batches. Start takes the
   sequence of the save point. Receive and accept each require the next sequence. Changes and blobs
   are opaque ArrayBuffers. A zero-byte live export means there is nothing to submit.
-- **UI-RL2** On `replica/changed` the host can request a live export. It submits a nonempty
+- **UI-RL2** On `kdmState/changed` the host can request a live export. It submits a nonempty
   export against the agreed head and acknowledges exactly its saved changes bytes after acceptance.
   On a stale submission it delivers the missing ordered batches, then exports again. Other editors
   receive the accepted bytes and their blobs in server order. An editor can keep typing throughout.
@@ -774,7 +774,7 @@ before the person edits. A session without this negotiation uses section 7 as be
   move or overflow refuses the whole submission. A retry of an accepted submission returns
   its original sequence and moves the table only once. A stale writer receives the missing
   batches and takes a fresh export. The host forwards the saved list with each
-  `replica/liveReceive` and broadcasts the resulting lease table.
+  `kdmState/liveReceive` and broadcasts the resulting lease table.
 - **UI-RL7** Kits and hosts move a half-open rectangle with `moveRectangle(rect, move)` in
   `@kition/sdk/protocol` or `@kition/sdk/host`, or `kition_kit::axis::move_rectangle` in Rust.
   Only the named axis on the matching sheet moves. For an interval `[s, e)`, map the occupied
@@ -806,8 +806,8 @@ A kit that answers the object model itself ([`KitObjectModel 1.0`](../sets/objec
 A batch is then one undo step of the kit's own history. `schema` is the kit's
 KDM schema as the host knows it (its `model/schema.json`); a kit whose engine
 does not describe its own schema runs the batch with it, and a kit that does
-ignores it. `version` is the kit's replica version after the batch (bytes),
-so a host can tell its own change from the next `replica/changed`. A
+ignores it. `version` is the kit's KDM state version after the batch (bytes),
+so a host can tell its own change from the next `kdmState/changed`. A
 read-only document refuses a batch with any operation (`read-only`) and
 answers one that only loads.
 
@@ -913,7 +913,7 @@ it or discards it. A kit that keeps drafts lists `draft` in its
   on the document.
 - `state` is `none` (no draft), `open` (the agent works on it), or `ready`
   (the agent asked for review); `revision` is the draft engine's.
-- The kit opens the draft on a fork of the document's replica, in a second
+- The kit opens the draft on a fork of the document's KDM state, in a second
   engine. A draft's `ai/run` never saves and never touches the document,
   its undo history, or its file: after it, the live document's `ai/inspect`
   answers the same content (`details` without the declared editor state and
@@ -945,13 +945,13 @@ it or discards it. A kit that keeps drafts lists `draft` in its
   person's explicit action (a Merge or Discard button), never from a model's
   output; it MAY let an agent call `draft/ready` and `draft/reopen`.
 - **UI-D2** A draft is local to the page that holds it. Its own changes MUST
-  NOT be stored as the document's replica (`host/replicaWrite`); only the
+  NOT be stored as the document's KDM state (`host/kdmStateWrite`); only the
   merge reaches the document, as this person's change. Closing the kit drops
   the draft.
 
 `@kition/sdk/editor` serves this capability for every contract 2 engine: the
 draft is a second engine (its own worker) opened with the document's bytes
-and replica (`openWithReplica`). The document's engine compares the draft's
+and KDM state (`openWithKdmState`). The document's engine compares the draft's
 changes with the document (`compareChanges`) and merges them (`mergeChanges`,
 one person undo step), so the editor's Undo takes a merge back.
 
@@ -974,7 +974,7 @@ its selection lists `presence` in its answer.
   a text field, is `{ object, field, offset }`, the offset counted in Unicode
   scalar values as the object model counts text positions; `viewport` is what
   they look at, in the kit's own shape (a page, a slide id, a rectangle).
-  Only object ids travel, never engine-local ones, so every replica of the
+  Only object ids travel, never engine-local ones, so every KDM state of the
   document reads the same selection.
 - `textRange` has `anchor` and `focus`, each a complete caret position.
   They can belong to different objects or fields and run in either direction.
@@ -1038,12 +1038,12 @@ Closing the document drops the set. These requests draw through the same overlay
 and canvas coordinates as presence. A malformed show returns `-32602` and keeps
 the prior set. A writable session or a kit without the capability omits these methods.
 
-To build the groups, start a replica at the version **before** the first log batch.
-A kit that supports the read advertises `touched-objects` on a replica connection.
-Send `replica/touchedObjects` with `{ batches: ArrayBuffer[] }`. It returns
+To build the groups, start a KDM state at the version **before** the first log batch.
+A kit that supports the read advertises `touched-objects` on a KDM state connection.
+Send `kdmState/touchedObjects` with `{ batches: ArrayBuffer[] }`. It returns
 `{ objects: string[][] }`, one sorted set of durable KDM IDs per input batch,
 in order. An empty change list yields an empty set. A bad batch rejects the whole
-request. The replica keeps its version and undo history. Pair the sets with the
+request. The KDM state keeps its version and undo history. Pair the sets with the
 authors in the host's log, then show them on the read-only version being viewed.
 
 ## 7f. Schema reports (`document/schema`)
@@ -1057,12 +1057,12 @@ person and offers the update:
 | --- | --- | --- |
 | `document/schema` | kit to host (notification) | `{ reads, newestAuthor }` |
 
-`reads` is the schema version the kit's replica reads, `newestAuthor` the
+`reads` is the schema version the kit's KDM state reads, `newestAuthor` the
 newest one the document's changes were written under; the kit sends it only
 when `newestAuthor` is above `reads`, once for each newer version, when the
-document opens and after `replica/import`. A host shows a notice that never
+document opens and after `kdmState/import`. A host shows a notice that never
 blocks editing (a change the kit refuses because a newer kit raised the
-document's minimum schema version, rule M20, fails `replica/import` with
+document's minimum schema version, rule M20, fails `kdmState/import` with
 reason `newer-schema` instead, and the host keeps the document read-only).
 `@kition/sdk/editor` sends it from the engine's `schemaVersion()` and
 `authorSchemaVersion()` (engine contract 2), and `@kition/sdk/host` hands it
@@ -1588,16 +1588,16 @@ A file holds no history ([data model](../data-model.md) section 7.3): a document
 history is kept by the host. A **checkpoint** is the document's state at one moment (a saved
 version a person labelled, the host's save, an agent's run) so a kit can list earlier versions,
 show one, restore one, and let the person name or remove the ones the kit made. The host stores
-each checkpoint's snapshot (the replica write's, section 7), the same bytes once. There are no
-branches: a checkpoint is read, or restored as a new change (`replica/restore`, section 7).
+each checkpoint's snapshot (the KDM state write's, section 7), the same bytes once. There are no
+branches: a checkpoint is read, or restored as a new change (`kdmState/restore`, section 7).
 
 The host lists `checkpoints` in `ui/initialize`'s `capabilities` when it serves the methods
-below; it serves them only together with `replica` (section 7), since a checkpoint is recorded
-with a replica write. A kit uses them only when listed.
+below; it serves them only together with `kdm-state` (section 7), since a checkpoint is recorded
+with a KDM state write. A kit uses them only when listed.
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
-| `host/replicaWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, checkpoint? }` | `{ checkpoint? }` |
+| `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, checkpoint? }` | `{ checkpoint? }` |
 | `host/checkpointList` | kit to host | `{ path, labelled?, before?, limit? }` | `{ checkpoints, more }` |
 | `host/checkpointUpdate` | kit to host | `{ path, id, label?, description? }` | `{ checkpoint }` |
 | `host/checkpointDelete` | kit to host | `{ path, id }` | `{}` |
@@ -1608,14 +1608,14 @@ A checkpoint is `{ id, time, origin, author?, label?, description?, version }`
 for the kit's own; the host's are `save`, `agent`, and others it names); `version` the version
 of its snapshot, base64, as `ai/version` answers it.
 
-- **UI-C1** A checkpoint is recorded with the replica write that holds its state:
-  `host/replicaWrite` with `checkpoint: { label?, description?, author?, origin? }` stores the
+- **UI-C1** A checkpoint is recorded with the KDM state write that holds its state:
+  `host/kdmStateWrite` with `checkpoint: { label?, description?, author?, origin? }` stores the
   snapshot and records a checkpoint of it, at the write's `version` (UI-R6), in one step, and
   answers it. So a labelled checkpoint holds the document as it was saved, never an edit made
   while the save was being written. `origin` is `kit` or absent (which means `kit`). Recording
   at the version of the newest checkpoint answers that checkpoint; a request with a label
   upgrades it: it takes the label and description and becomes the kit's (`origin: kit`), so the
-  person can rename or remove it. A checkpoint is never recorded apart from a replica write.
+  person can rename or remove it. A checkpoint is never recorded apart from a KDM state write.
 - **UI-C2** `host/checkpointList` answers newest first, at most `limit` (default and maximum 200),
   only labelled ones with `labelled: true`, and only those older than the checkpoint `before`
   when given; `more` tells whether older ones remain. An unknown `before` is `not-found`.
@@ -1625,15 +1625,15 @@ of its snapshot, base64, as `ai/version` answers it.
   removes it. A read-only document (`document.readOnly`) refuses every update, delete, and
   `checkpoint` request (`read-only`).
 - **UI-C4** `host/checkpointRead` answers the checkpoint's snapshot and the blobs it needs. The
-  kit reads the state from the snapshot (a replica loaded from it, or the engine's
-  comparison with the document now); `replica/restore` writes it over the document.
+  kit reads the state from the snapshot (a KDM state loaded from it, or the engine's
+  comparison with the document now); `kdmState/restore` writes it over the document.
 - **UI-C6** Labels are at most 200 characters (`CHECKPOINT_LABEL_LIMIT`) and descriptions at most
   2000 (`CHECKPOINT_DESCRIPTION_LIMIT`); longer ones are refused (`too-long`). A checkpoint changed
   or deleted by someone else meanwhile is refused (`conflict`); an unknown `id` is `not-found`.
   A labelled checkpoint is never dropped to make room for others: the host thins unlabelled ones
   under a limit of their own.
 - A refusal is `-32000` with `error.data.reason` one of `not-found`, `too-long`, `read-only`, or
-  `conflict` (`CHECKPOINT_ERROR_REASONS`). A refused `checkpoint` in `host/replicaWrite` stores
+  `conflict` (`CHECKPOINT_ERROR_REASONS`). A refused `checkpoint` in `host/kdmStateWrite` stores
   nothing: the kit's save still succeeds (UI-R2), without the checkpoint.
 - `@kition/sdk/host`'s `mountKit` routes these to the handler `checkpoints` (`find`, `list`,
   `update`, `delete`, `read`) and checks the lengths, the origin, read-only documents, and
@@ -1642,11 +1642,11 @@ of its snapshot, base64, as `ai/version` answers it.
   `useKitDocument`'s `saveCheckpoint`; without the capability they answer `null` and record
   nothing.
 - `@kition/sdk/dev-host` serves them for a kit's flow tests (`checkpoints: true` or
-  `?checkpoints=1`, with the replica; `replica: true` or `?replica=1` for the replica alone), in
-  memory for the page load and per workspace path. A checkpoint's `version` is the replica
+  `?checkpoints=1`, with the KDM state; `replica: true` or `?replica=1` for the KDM state alone), in
+  memory for the page load and per workspace path. A checkpoint's `version` is the KDM state
   write's `version` (UI-R6); it keeps each one's snapshot and blobs, so
   `host/checkpointRead` answers them after later saves. `devHost.reload()` reopens the document as
-  its last save left it and keeps its replica and checkpoints; `devHost.reopenChanged(bytes)`
+  its last save left it and keeps its KDM state and checkpoints; `devHost.reopenChanged(bytes)`
   changes the file outside the editor (a new version) and reopens it, handing the stored snapshot
   over under its earlier stamp (UI-R1); `devHost.open()` opens a file alone.
   `devHost.recordCheckpoint({ origin: 'save' })` plays the host's own;
@@ -1656,7 +1656,7 @@ of its snapshot, base64, as `ai/version` answers it.
 
 Where the person was in a document (the page, the zoom, the camera, open panels, a selection to
 restore) belongs to that person on that device, not to the document: a kit never writes it into
-the file or the replica. A host that serves `view-state` keeps one value per document and person
+the file or the KDM state. A host that serves `view-state` keeps one value per document and person
 (or device) in its own data, outside the workspace.
 
 | Method | Direction | Params | Result |
@@ -1672,8 +1672,8 @@ camera path).
 - **UI-S2** `state`'s JSON is at most 256 KB (UTF-8, `VIEW_STATE_JSON_LIMIT`) and `bytes` at most
   16 MB (`VIEW_STATE_BYTES_LIMIT`); a larger value is refused (`too-large`) and nothing is kept.
 - **UI-S3** A host keeps view state per document and per person or device, in its own app data:
-  never in the workspace, the replica, or the file, never synced to other people. It follows
-  the document like the replica (UI-R3) when it can; losing it loses nothing of the document.
+  never in the workspace, the KDM state, or the file, never synced to other people. It follows
+  the document like the KDM state (UI-R3) when it can; losing it loses nothing of the document.
   A missing or damaged value reads as `{ state: null }`. It confines `path` like every other
   host call (UI-H2).
 - **UI-S4** A failed `host/viewStateWrite` MUST NOT fail a save or an edit: the kit goes on
@@ -1684,7 +1684,7 @@ camera path).
   capability or on any failure) and `writeViewState` (does nothing without it, never throws), and
   `useKitDocument`'s `viewState` option writes the value after each save.
 - `@kition/sdk/dev-host` serves it for a kit's flow tests (`viewState: true` or `?view-state=1`):
-  one value per workspace path, in memory for the page load, apart from the replica; it survives
+  one value per workspace path, in memory for the page load, apart from the KDM state; it survives
   `devHost.reload()` and `devHost.open()`, and `devHost.history.viewState(path)` answers it.
 
 ## 7o. Lent fonts (capability `lend-fonts`)

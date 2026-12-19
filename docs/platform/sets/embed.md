@@ -25,11 +25,11 @@ unchanged with a newer embed.
   (`id`, package base `url`, `entry`), `file` (`id`, `name`), `storage`,
   and optionally `identity`, `locale`,
   `theme`, `permissions` (`mode`: `edit`, `comment` (1.1, EM9), or `view`), `model`
-  (keep a replica for the object model, EM2), `ui` (1.1, EM10), `shortcuts` (1.6, EM28),
+  (keep a KDM state for the object model, EM2), `ui` (1.1, EM10), `shortcuts` (1.6, EM28),
   `services` (1.7, EM29), `comments` (1.7, EM30), `timeoutMs`.
 - **EM2** The editor has `ready`, `save`, `on`, `setTheme`, `setLocale`,
   `command.list`, `commands.run`,
-  `replicaVersion`, `modelPort` ([`KitObjectModel 1.0`](object-model.md), with the mount option
+  `kdmStateVersion`, `modelPort` ([`KitObjectModel 1.0`](object-model.md), with the mount option
   `model`), and `destroy`, and emits `saved`, `changed`, `error`,
   `conflict` (a save refused because the file changed
   elsewhere), `notify`, and `shortcut` (1.6, EM28).
@@ -59,7 +59,7 @@ unchanged with a newer embed.
   name, version, size?, mime? }` or `null`; with it, `stamp` and the file's
   `name` are optional (`info` answers them). It MAY have a blob store,
   `blob.read(hash)` and `blob.write(hash, bytes)` by lowercase hex SHA-256:
-  the replica's blobs are then kept there, and the stored replica keeps only
+  the KDM state's blobs are then kept there, and the stored KDM state keeps only
   their hashes; a blob read back MUST match its hash or be left out. It MAY
   have `lend(fileId)` answering a URL, sent to the kit as `document.lend` for
   ranged reads of the files the document links (E5,
@@ -81,7 +81,7 @@ unchanged with a newer embed.
   the person's hides to the page); `editor.configure(ui)` replaces it with
   `ui/configure`.
 - **EM11** (1.1) The editor also emits `comments` (the comment threads read
-  from the kit's replica, authors named by `users`), `draft` (`draft/changed`),
+  from the kit's KDM state, authors named by `users`), `draft` (`draft/changed`),
   `action` (`ui/action`), and `customize`. It also has `configure`, `mode`, and `document(kit)`.
 - **EM12** (1.1) `editor.document(kit)` opens the document as the object
   model ([`KitObjectModel 1.0`](object-model.md)) over `modelPort` in one call, with the kit's typings
@@ -272,7 +272,7 @@ unchanged with a newer embed.
   always opened with `permissions: { mode: 'view' }` (EM9) and `ui: {
   toolbar: 'none' }` (EM10). Its storage has only `read` and `stamp`: the
   viewer never calls a write, gives the kit no `create` (exports make no
-  files) and keeps no replica. It answers a viewer with `kit` (the package
+  files) and keeps no KDM state. It answers a viewer with `kit` (the package
   that opened the file), `mode` (`view`), `ready`, `on` (`error`,
   `notify`, `newerKit`), `setTheme`, `setLocale`, `check`, `agentPort({
   principal?, label? })` and `destroy`; it has no `save`, `draft`,

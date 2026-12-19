@@ -236,12 +236,12 @@ The engine contract is specified member by member in
 A kit declares `"engine": { "contract": 2 }` and the capability `kdm`. Its
 engine keeps a materialised view of its KDM document and
 
-- **E11** loads the view from a replica and patches it from the changed
+- **E11** loads the view from a KDM state and patches it from the changed
   objects an import reports, rather than rebuilding it;
 - **E12** turns commands into transactions and never mutates its view
   directly; a bridge MAY change its own view first and record the
   difference as the command's transaction (`KitSession::record`), as long as
-  undo, redo, and imports still patch the view from the replica;
+  undo, redo, and imports still patch the view from the KDM state;
 - **E13** imports files into a new document with `create_with` and exports
   files from the KDM state;
 - **E14** keeps the document within the kit's rules with `KitModel::validate`:
@@ -249,10 +249,10 @@ engine keeps a materialised view of its KDM document and
   changed, in a `system` transaction labelled `repair` that is no undo step;
   after a draft's merge or a restore, inside that change (data model 6.6, D9).
   It gives the same writes for the same state (dropping a list entry of a
-  deleted object, say) and reads through its `Tx` what a `Replica` reads,
+  deleted object, say) and reads through its `Tx` what a `KdmState` reads,
   the transaction's own writes included: registers, `text` and `text_delta`
   (marks), `list_items`, `map_get`, `map_entries`, `tree`, `objects_of_type`,
-  `exists`, `object_type`. A file changed outside reaches the replica as one
+  `exists`, `object_type`. A file changed outside reaches the KDM state as one
   `write_state` change;
 - **E14a** runs `edit.undo` and `edit.redo` in an undo scope ([`KitModel 1.1`](../sets/model.md)
   M12a): the one their optional `scope` parameter names (`"person"` or `"agent"`), else
@@ -266,8 +266,8 @@ Contract 1 members stay available, so 1.1 hosts keep working. The engine's
 class adds the session members: `version()`, `exportChanges(since)`,
 `importChanges(bytes)`, `snapshot()`, `undo()`, `redo()`, `canUndo()`,
 `canRedo()`, `executeAs(command, params, origin)`, and the static
-`openWithReplica(name, bytes, snapshot, blobs, fileUnchanged?)` (`fileUnchanged`: the
-file has not changed since the replica was stored, so the replica's comment threads are kept,
+`openWithKdmState(name, bytes, snapshot, blobs, fileUnchanged?)` (`fileUnchanged`: the
+file has not changed since the KDM state was stored, so the KDM state's comment threads are kept,
 [data model](../data-model.md) section 7.3); kits whose documents carry
 media add `blobs()`, `addBlobs(bytes)`, and `blobsSince(since)`. The object
 model is `modelDescribe()` and `modelBatch(request)` (JSON text in and out).
@@ -284,28 +284,28 @@ passes the draft's agent origin (`["agent", principal, label]`, Kit UI protocol
 says where it went (`"person"`, or `null` when nothing was recorded: also when the kit's repair
 takes back everything the draft did, a merge that changes nothing, logs no change and leaves the
 version; its `damage` is none and its summary empty), as
-`Replica::merge_changes` (`DraftMerge::scope`) and `KitSession::merge_changes`
+`KdmState::merge_changes` (`DraftMerge::scope`) and `KitSession::merge_changes`
 answer it: an engine that keeps an undo history of its own records the step in
 that scope, never in the scope of the origin's kind, and only when `scope` is not `null`. Writes the
 engine computes from its own view after the merge join the merge's step through
-`KitSession::execute_in_step` / `record_in_step` / `merge_changes_with` (`Replica::transact_in_step`),
+`KitSession::execute_in_step` / `record_in_step` / `merge_changes_with` (`KdmState::transact_in_step`),
 so the step's one Undo takes back both (data model 6.6, D9). The kit's repair of a merged
 or restored state is part of that one change and undo step (data model 6.6,
 D9): one Undo gives back the exact state before, one Redo the exact repaired
 state. An engine that keeps an undo label of its own per step keeps as many as
-`KitSession::undo_depth(scope)` (`Replica::undo_depth`) answers after each
+`KitSession::undo_depth(scope)` (`KdmState::undo_depth`) answers after each
 command, batch, merge, undo and redo: a `model/batch` is one step, the commands
 in it included (`in_undo_group()` is true while it runs). `restoreState(snapshot, origin)` writes
 a checkpoint's state over the document as one change (Kit UI protocol
-`replica/restore`), and `changesSince(since)` answers a write's receipt,
-`{ changes }`, or `{ changes: null, unavailable }` when the replica's log does
+`kdmState/restore`), and `changesSince(since)` answers a write's receipt,
+`{ changes }`, or `{ changes: null, unavailable }` when the KDM state's log does
 not hold `since`; `modelReply(value)` names the objects of an agent's reply by
 their tool ids where it refers to them (a minted id anywhere, an id the kit
 chose only under a member that holds references; [call context](call-context.md),
 "Exact known references"). `origin` is the KDM commit form `[kind, principal, label]`.
 A module without any of these fails manifest rule K3a
 ([manifest](manifest.md)).
-An engine SHOULD add `schemaVersion()` (the schema version its replica reads) and
+An engine SHOULD add `schemaVersion()` (the schema version its KDM state reads) and
 `authorSchemaVersion()` (the newest one its changes were written under, or
 `null`; rule M5a). `export_kit_session!` provides every one of these:
 an editor reads them when a document opens and after imports, and tells its
@@ -318,27 +318,27 @@ The reference implementation is `kition_kit::session` (`KitModel`,
 `KitSession`, `export_kit_session!`; feature `session`); a kit whose engine
 keeps its own session type exports the same members by hand. A TypeScript
 engine (`engine.runtime` `ts-worker`) implements contract 1. The KDM writes only in
-Rust: `@kition/sdk/kdm` reads replicas. Word, Slide,
+Rust: `@kition/sdk/kdm` reads KDM states. Word, Slide,
 Sheet, Photo, Vector, Motion, CAD, PDF, and Film implement contract 2, and
-Kition and `@kition/sdk/embed` host them through the Kit UI protocol's `replica`
+Kition and `@kition/sdk/embed` host them through the Kit UI protocol's `kdm-state`
 capability. Table, a default kit Kition hosts itself, exchanges changes
 through `version`, `exportChanges`, `importChanges`, and `blobs`, and runs
 the rest through its `call` method.
 
 
-### Live replica members
+### Live KDM state members
 
 The document export macro adds `startLive(seq: bigint)`, `exportLive(): Uint8Array`,
 `receiveLive(seq: bigint, changes: Uint8Array): string` (damage JSON) and
 `acceptLive(seq: bigint, changes: Uint8Array)`. They use the active document's existing
-replica port so a kit's import hooks still update its materialised view and selection.
+KDM state port so a kit's import hooks still update its materialised view and selection.
 Kits using `export_kit_document!` and `export_kit_session!` get all four members and
 `touchedObjects` by re-pinning and rebuilding. A kit with a hand-written mutable
 `export_changes` can keep forwarding through that method.
 The native `KitSession` methods use snake case and `u64` server sequences. Headless serves
 `model.liveStart`, `model.liveExport`, `model.liveReceive` and `model.liveAccept` with
 `documentId` and base64 bytes as for `model.import` and `model.export`. A port export with
-nothing pending returns zero bytes. The Rust replica's direct export returns an empty KDM
+nothing pending returns zero bytes. The Rust KDM state's direct export returns an empty KDM
 change list. See Kit UI protocol section 7 and data model rules L1–L9.
 
 #### Row and column edits
@@ -351,7 +351,7 @@ count and kind for each structural edit. In a grid that represents rows as a lis
 a list insertion's owner is the sheet id and its index is the row position. Ordinary cell writes
 yield an empty list. Kits with the default implementation omit the field.
 
-The live replica rewrites pending transactions on receive and drops an accepted prefix on
+The live KDM state rewrites pending transactions on receive and drops an accepted prefix on
 acknowledgement. Deriving the list at export therefore sees the new positions, drops cancelled
 edits and describes only the remaining suffix. A host retains the entire export for an uncertain
 retry, even if the person has typed more. The version-1 KDM bytes carry the same transaction format.
@@ -378,14 +378,14 @@ of the same principal. The fixture's range lease scope encodes
 
 ### Object ids touched by ordered batches
 
-`Replica::touched_objects(&self, batches: &[Vec<u8>])` and the same method on
+`KdmState::touched_objects(&self, batches: &[Vec<u8>])` and the same method on
 `KitSession` return `Result<Vec<BTreeSet<ObjectId>>>` in batch order. Begin at
 the version immediately before the first batch. The engine imports each change
 list on a private fork and compares its effects on objects and placements. Field
 edits include text and marks. Moving an item includes the container and the item.
 An object created and removed within one batch contributes no ID.
 
-Re-pinning a replica kit adds `touchedObjects(batches: Uint8Array[]): string` to
+Re-pinning a KDM state kit adds `touchedObjects(batches: Uint8Array[]): string` to
 its exported engine class. The string encodes the sets as JSON arrays of durable
 IDs. Headless serves `model.touchedObjects({ documentId, batches: string[] })`,
 where each string is one base64 change list, and returns `{ objects: string[][] }`.
@@ -400,7 +400,7 @@ These rules bound the work performed by kit engines.
   one `map` field. Import cost into a map of plain values grows with the
   map's size.
 - **P2** Bulk content (file import, generated documents) MUST be written when
-  the document is created (`Replica::create_with`), outside undo history.
+  the document is created (`KdmState::create_with`), outside undo history.
   Undo bookkeeping grows faster than linearly with a transaction's size.
 - **P3** An interactive transaction SHOULD touch at most about 10,000
   objects. Larger edits split into several transactions or run as an import.
@@ -418,8 +418,8 @@ These rules bound the work performed by kit engines.
   inside its WebAssembly engine (`kition-kit`'s `session`, over `kition-kdm`
   built for `wasm32-unknown-unknown`).
 - **P5** A save writes the document's content; the host stores one snapshot
-  per replica write, replaced atomically (Kit UI protocol section 7).
-  Loading and saving cost about the content: `Replica::load` reads the bytes
+  per KDM state write, replaced atomically (Kit UI protocol section 7).
+  Loading and saving cost about the content: `KdmState::load` reads the bytes
   straight into the store, and `content_snapshot` and `snapshot` write the
   store into one buffer. A map entry holding a short string, a number or an
   id costs 48 bytes, a small object about 200, and a fork shares every object

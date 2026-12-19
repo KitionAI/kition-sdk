@@ -69,8 +69,8 @@ This does not change long-text task sampling. See [callback retention and
 adoption](../platform/kits/call-context.md#content-history-and-rereads).
 
 Batch adapters expose the live-object inventory with `objects:true`,
-including replica-only objects outside root ownership. Kits that retain such
-objects across rereads implement `KitDocument::carry_replica_objects`, choosing
+including KDM-state-only objects outside root ownership. Kits that retain such
+objects across rereads implement `KitDocument::carry_kdm_state_objects`, choosing
 keep, re-anchor or drop per object. Dropped objects appear in `others.deleted`;
 task traces must keep a resulting `deleted` refusal. The environment still
 samples persistent file content, so session-only objects are not task seeds.
@@ -413,7 +413,7 @@ publish them to MCP, although this environment still samples model edits.
 Other adoption details: insertion and move-destination commands keep declaring
 their empty index gap `[i,i)` in `places`/`under`; stale edits before it now
 refuse `relocated`. Point-or-name/id unions use `name_params` without treating
-coordinates as references. Kits with a separate replica cache override
+coordinates as references. Kits with a separate KDM state cache override
 `KitDocument::batch_applied` so direct and Exchange model transactions refresh
 it before later commands. Explicit Rust `FieldDef` literals add `members`.
 See the [complete adoption table](../platform/kits/call-context.md#insertion-gaps-and-cached-state).

@@ -59,8 +59,8 @@ content it writes has the shapes the page shows (`kition_kdm::testing::conforman
 ```rust
 #[test]
 fn a_document_with_every_feature_conforms_to_the_schema() -> kition_kdm::Result<()> {
-    let replica = build_a_document_using_every_feature()?; // the kit's own builder
-    let report = kition_kdm::testing::conformance(&replica)?;
+    let kdm_state = build_a_document_using_every_feature()?; // the kit's own builder
+    let report = kition_kdm::testing::conformance(&kdm_state)?;
     assert!(report.is_clean(), "{report}");
     Ok(())
 }

@@ -97,7 +97,7 @@ Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.
 | `field` | string |  |  | The field of the first object, when the anchor is inside one. |
 | `ids` | array of string |  |  | The commented objects, by id. |
 | `label` | string |  |  | A short name of the place (`B4`, `Slide 3`). |
-| `node` | integer (≥ 0) |  |  | The node of the kit's own document tree the thread is on, by its number, when no object of the replica stands for it (a design's layer). |
+| `node` | integer (≥ 0) |  |  | The node of the kit's own document tree the thread is on, by its number, when no object of the KDM state stands for it (a design's layer). |
 | `page` | string |  |  | The page, slide, sheet or artboard, by id. |
 | `point` | object: `x`, `y` |  |  | A point in document units, relative to the object or the page. |
 | `quote` | string |  |  | The text the range held when the thread was made. |

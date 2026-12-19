@@ -111,7 +111,7 @@ Harness's is the `@kition/dsh-kits` plugin's host module (`plugins/deepseek-harn
    `Referer`. Drop or ignore any `Kition-Token` the browser sent.
 5. **Stream answers without buffering**: `GET /api/v1/kits/bridge` is a server-sent event stream
    that stays open; send its headers at once (`flushHeaders`) and pass each event as it comes.
-   Large `PUT` bodies (saves up to 2 GiB, replicas) and ranged `GET`s (`Range`, `206`) pass through
+   Large `PUT` bodies (saves up to 2 GiB, KDM states) and ranged `GET`s (`Range`, `206`) pass through
    as they are; keep `ETag`, `Cache-Control`, `Content-Range`, `Content-Type` and
    `X-Content-Type-Options` of the answers.
 6. Not rewrite paths inside answers: everything the page and the editors address is relative.

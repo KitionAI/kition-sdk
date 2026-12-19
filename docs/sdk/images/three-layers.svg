@@ -104,5 +104,5 @@
 
   <rect class="box" x="500" y="600" width="440" height="50" rx="8"/>
   <text class="title" x="720" y="621" text-anchor="middle">The host's store</text>
-  <text class="sub" x="720" y="640" text-anchor="middle">the replica, checkpoints, attachment bytes</text>
+  <text class="sub" x="720" y="640" text-anchor="middle">the KDM state, checkpoints, attachment bytes</text>
 </svg>

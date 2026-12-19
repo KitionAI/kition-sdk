@@ -89,7 +89,7 @@ docId? }`, with `path` or `name` present.
 - **LR-S2** A kit lists in its format page the `view` members it
   understands as a target ("what can be linked to") and which of its ids
   they take. Those ids MUST be stable for the object's lifetime and the same
-  on every replica.
+  on every KDM state.
 
 ## 3. Linked reads
 

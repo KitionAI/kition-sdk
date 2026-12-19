@@ -124,7 +124,7 @@ embedded editor's `editor.agentPort()`, where an agent edits no more than the pe
 
 KHP asks nothing of a kit's inside. Kition's kits add what their platform gives: an object model
 for `_query` and `_batch` (the [KCA](kca.md)), receipts and conflict checks read from the
-[KDM](kdm.md)'s changes, and drafts that are forks of the document's replica, merged as one undo
+[KDM](kdm.md)'s changes, and drafts that are forks of the document's KDM state, merged as one undo
 step. A kit of another vendor can conform at the basic tier by wrapping an existing file library;
 the specification's repository has a small Python kit for `.docx` files as its example.
 

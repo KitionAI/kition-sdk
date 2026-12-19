@@ -11,7 +11,7 @@ npm install @kition/sdk
 ```ts
 import { KitionEmbed } from '@kition/sdk/embed'
 import { openDocument } from '@kition/sdk/script'
-import { Replica } from '@kition/sdk/kdm'
+import { KdmState } from '@kition/sdk/kdm'
 ```
 
 | Subpath | What it is |

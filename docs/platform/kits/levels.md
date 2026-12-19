@@ -47,14 +47,14 @@ version, the DeepSeek Harness version targeted (D4), and the test results.
 
 | Level | A kit | A host or server |
 | --- | --- | --- |
-| **L5 Model** | L1, plus engine contract 2 and its manifest fields (K10 to K14) with a valid KDM schema; its object model typings generated from the schema (`@kition/sdk/script` `kits/`); files import into the KDM and export from it, and an import, export, re-import round trip keeps the document (each kit's fixture corpus) | Keeps the document's KDM replica as its authority in a local store; serves the object model ([`KitObjectModel 1.0`](../sets/object-model.md)) over every transport it offers |
+| **L5 Model** | L1, plus engine contract 2 and its manifest fields (K10 to K14) with a valid KDM schema; its object model typings generated from the schema (`@kition/sdk/script` `kits/`); files import into the KDM and export from it, and an import, export, re-import round trip keeps the document (each kit's fixture corpus) | Keeps the document's KDM state as its authority in a local store; serves the object model ([`KitObjectModel 1.0`](../sets/object-model.md)) over every transport it offers |
 
 The L1 to L4 levels of 1.1 are unchanged; L5 builds on L1, not on the
 editor and agent levels L2 to L4.
 
 **The performance suite.** `crates/kition-convergence` in the Kition SDK
 measures a kit's performance budgets (`perf`: open from snapshot, 1,000
-changes from another replica, keystroke to paint, memory per replica; the P
+changes from another KDM state, keystroke to paint, memory per KDM state; the P
 rules, [engine contract](engine.md#performance-rules)) through a small adapter
 (`KitAdapter`) on any contract 2 kit, as a dev-dependency of its tests. It
 sees only bytes and JSON, so it depends on no particular `kition-kit`

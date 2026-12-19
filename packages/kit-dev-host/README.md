@@ -4,7 +4,7 @@ A development host for a kit's embedded editor. It mounts the editor in an ifram
 protocol with an in-memory workspace, so you can run and test a kit without Kition. Kit authors
 load it from the kit's `dev.html`, and flow tests drive it through `window.devHost`. It can also
 serve presence, KitFiles, host generation, opening files, and picking links, each from a script,
-and keep each document's replica, checkpoints and view state.
+and keep each document's KDM state, checkpoints and view state.
 An ES module with type declarations, for the browser.
 
 ```sh
@@ -77,32 +77,32 @@ server of the kit's own:
 
 The page's own strings are in en-US and zh-CN (`?locale=`, else the browser's language).
 
-### Replica, checkpoints and view state
+### KDM state, checkpoints and view state
 
-`replica: true` keeps each document's replica (Kit UI protocol section 7), `checkpoints: true` its
+`replica: true` keeps each document's KDM state (Kit UI protocol section 7), `checkpoints: true` its
 checkpoints with it (section 7m: saved versions, record history), and `viewState: true` the
 person's view state (section 7n); `?replica=1`, `?checkpoints=1` and `?view-state=1` do the same.
 All three are kept in memory for the page load, per workspace path, apart from the files.
 `@kition/sdk/host` checks every rule (lengths, origins, read-only documents, sizes) before the
-store runs. A checkpoint's `version` is the one the save's replica write carries (the version its
+store runs. A checkpoint's `version` is the one the save's KDM state write carries (the version its
 snapshot holds, UI-R6); the store keeps that save's snapshot and blobs with the checkpoint, so
 `host/checkpointRead` answers them whatever was saved since.
 
-- `devHost.reload()` reopens the document as its last save left it, keeping its replica,
+- `devHost.reload()` reopens the document as its last save left it, keeping its KDM state,
   checkpoints and view state: a test saves a version, reloads, and finds it.
 - `devHost.reopenChanged(bytes)` changes the open document's file outside the editor, as another
   program's save would (the editor closes, the file takes `bytes` at a new version), and reopens it
-  with its replica, checkpoints and view state kept. The host hands the stored replica over under
+  with its KDM state, checkpoints and view state kept. The host hands the stored KDM state over under
   its earlier `fileStamp` (Kit UI protocol UI-R1): the kit opens with it and records the file's
   difference as one `import` change.
-- `devHost.open(path, bytes)` opens a file alone: its replica is dropped; its checkpoints keep
+- `devHost.open(path, bytes)` opens a file alone: its KDM state is dropped; its checkpoints keep
   their states.
 - `devHost.restoreCheckpoint(id)` restores the open document to a checkpoint's state as a host's
-  "restore this version" does: `replica/restore` with the snapshot and blobs it keeps, one step of
+  "restore this version" does: `kdmState/restore` with the snapshot and blobs it keeps, one step of
   the person's undo.
 - `devHost.recordCheckpoint({ origin: 'save' })` records a host checkpoint (which the kit may not
   change) at the kit's current version; saving a label at that version makes it the kit's.
-- `devHost.history` answers what is kept: `replica(path)`, `checkpoints(path)` (newest first),
+- `devHost.history` answers what is kept: `kdmState(path)`, `checkpoints(path)` (newest first),
   `viewState(path)`.
 
 ```ts

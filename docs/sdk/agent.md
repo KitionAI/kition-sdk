@@ -229,7 +229,7 @@ first step, `model.changes` after the last; kits do nothing for it):
 | --- | --- |
 | `changes` | `{ created, changed, moved, deleted, truncated? }`, objects named by the ids `_inspect` and `_query` use (tool ids where the kit declares them), each list ordered by id. A created object is `{ id, type, values?, at? }` (`at`: `{ parent, field, index }` where a list or tree holds it; `values` only the values that name it, `name`, `title`, `label`, `text`, `caption`, `kind` when strings or numbers, and its `position` fields; with `changes: "all"` `{ id, type, fields, values, at? }`, every value); a changed one `{ id, type, fields, edits: [{ field, before, after, marks? }] }` (`marks`, for a text whose characters stayed and whose marks changed: `[{ start, end, mark, before, after }]`, character offsets, `null` for a mark not set); a moved one `{ id, type, from, to }` (an object both moved and changed is in both lists); a deleted one `{ id, type, fields: [], at? }` (`at`: where a list or tree held it). Values are given as they are, except texts over 80 characters (`{ excerpt, length }`) and blobs (`{ size }`); a list or tree field's change is told by `moved`, `created`, `deleted`. A `map` field that owns no objects is told per changed key (`{ field: "attrs.stretch", before: 100, after: 200 }`, `null` for a key added or taken out), and a `json` value, or a key's value, down to its changed leaves (object members, items of arrays of one length: `look.kind.start`, `attrs.markers.1.time`) when that is at most 16 edits and fewer bytes than the value whole, else whole; each path stands in `fields` for the field, so a batch's `map.set` of one key conflicts with others' change of that key only. Where the kit's schema says how held objects are named (`pathName`, a layer's property tree), an edit inside them also gives `named`, the place in the words of the kit's commands (`{ field: "props.children.2.children.7.value.v", named: "transform/opacity.value.v" }`). An object without a tool id that an object with one holds (through a list or tree, or a ref the schema marks `owns`: a paragraph in a shape's text body) is told as an edit of the nearest such holder, `field` being the path from it (`body.paragraphs.0.text`): created `{ field: "body.paragraphs.2", before: null, after: { text: "New" } }`, deleted the other way round, moved `{ field: "body.paragraphs", before: "body.paragraphs.1", after: "body.paragraphs.0" }` |
 | `revision` | the document's revision after the call (see [What others changed](#what-others-changed)); the same after a call that changed nothing; left out for a kit without an object model |
-| `changesUnavailable` | why `changes` is `null`: the kit has no object model, the document was replaced (reloaded) while the call ran, or the file is open in an editor that does not report it (one that lists the Kit UI capability `changes` does, from its replica). Never an empty change set in its place |
+| `changesUnavailable` | why `changes` is `null`: the kit has no object model, the document was replaced (reloaded) while the call ran, or the file is open in an editor that does not report it (one that lists the Kit UI capability `changes` does, from its KDM state). Never an empty change set in its place |
 | `diagnostics` | `{ new, resolved }`: the kit's check before the first step and after the last, matched by `code` and `target` |
 
 A failed (rolled-back) call answers none of them. Arguments: `changes`, one of three words
@@ -278,7 +278,7 @@ server keeps each document's journal: every accepted write, by the agent that ma
 change found in the file (by `outside`, compared object by object with what the server had read,
 by the ids the tools use). A file open in an editor that lists the Kit UI capability `changes`
 has a journal too, of the editor's document: before every call the server reads the editor's
-replica version, and what changed since the version it was up to that no agent call made (each
+KDM state version, and what changed since the version it was up to that no agent call made (each
 write moves it past its own change) is someone else's, an entry by `person` when the editor
 reported the change as the person's, else by `other`, with its change set. Its revisions are the
 editor's own: a `basis` from the headless kit's answers is unknown there, and the other way
@@ -432,7 +432,7 @@ before anything asks the kit to open the file (a kit may read a clean document a
 opened and its file changed), and only when the kit holds it at the object-model version the
 server last served; otherwise (the kit read the file on its own, or was started again) the change
 is `unknown`. The two reads are paired object by object, not compared by object id: a kit that
-builds its replica from its file mints new object ids on every read, and only tool ids survive
+builds its KDM state from its file mints new object ids on every read, and only tool ids survive
 (the pairing: [data model](../platform/data-model.md), "Two reads of one file compared"). So
 `others` tells the colleague's edit as a receipt would (`shape:9/2` at `body.paragraphs.0.text`,
 before and after), a picture whose shared media got a new id did not change, and changes of
@@ -514,7 +514,7 @@ An absent `before` or `after` member is distinct from a known JSON null value.
 
 Commands that replace the document can complete through the `Exchange` and
 the isolated planner. The `Exchange` loads the new document and discards its old
-scratch replica. A receipt whose original version belongs to the replaced
+scratch KDM state. A receipt whose original version belongs to the replaced
 document may report `changesUnavailable`; it never claims nothing changed.
 Malformed replacement exports still fail with their reason.
 
@@ -589,7 +589,7 @@ Code, Codex, Cursor and DeepSeek Harness need nothing else: their `kition mcp` r
 
 The gateway's editor page ([gateway-page.md](gateway-page.md)) is such an editor: it answers the
 bridge's `kit/documents` with the kit's capabilities (`context`, `changes`, `model`, ...), so the
-gateway plans a run's call context, follows the editor's replica (`version`, `changes {since}`)
+gateway plans a run's call context, follows the editor's KDM state (`version`, `changes {since}`)
 for receipts and the revision chain, and guards premises (`premise`) as on the headless path.
 
 - Each relaying `kition mcp` is its own connection to the gateway (the `Kition-Mcp-Connection`
@@ -665,7 +665,7 @@ value, with `diff.truncated` counting omissions and `{ excerpt, length }` for lo
 File copies export and pair their states. See [the comparison shape and limits](../platform/kits/implementations.md#manifests-and-headless-drafts).
 
 A refusal prints `{ "error": { code, message } }` and exits with status 1 (`not-found`, `stale`, or
-a tool's error code). A file's replica is rebuilt each time a kit opens the file, so a draft
+a tool's error code). A file's KDM state is rebuilt each time a kit opens the file, so a draft
 merges onto the version it forked from: the merge writes the draft as the file when the file is
 unchanged since. Kition's own agent keeps drafts in the person's open editor instead.
 

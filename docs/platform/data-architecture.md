@@ -29,7 +29,7 @@ the code and tests that pin it.
 | Layer | Specified in | Code | Tests |
 | --- | --- | --- | --- |
 | 1 Container | [`KitModel`](sets/model.md#files) M25 to M27 | `crates/kition-container` | the crate's tests; case `sdk.file.container/layout` |
-| 2 Content encoding | [`KitModel`](sets/model.md#content-encoding) C1 to C16 | `crates/kition-kdm` (`Replica::content_snapshot`, `Replica::load`) | `crates/kition-kdm/tests/content.rs` and the fixtures under `tests/fixtures/content/` |
+| 2 Content encoding | [`KitModel`](sets/model.md#content-encoding) C1 to C16 | `crates/kition-kdm` (`KdmState::content_snapshot`, `KdmState::load`) | `crates/kition-kdm/tests/content.rs` and the fixtures under `tests/fixtures/content/` |
 | 3 Value rules | [`KitModel`](sets/model.md#stored-values) M28, M29 | each type's serde | the exact JSON examples of each shared type |
 | 4 Shared types | [`KitModel`](sets/model.md#schema) M29, M30, M23; [`KitDrawing`](sets/drawing.md) section 10; [`KitCommon`](sets/common.md) CM-P1; [`KitLinks`](sets/links.md) LR-S1; definitions in [`schemas/shared-types.json`](../../schemas/shared-types.json) ([reference page](shared-types.md)) | `kition_kdm::asset`, `color`, `comment`, `link`, `tick`; `kition_office_core::stored` | `crates/kition-office-core/src/stored/*tests.rs`, `crates/kition-kdm/tests/conformance.rs` |
 | 5 The kit's schema | [`KitModel`](sets/model.md#schema) M4 to M6, M31; the kit's format page ([template](kit-format-page.md)) | the kit's `model/schema.json` (`crates/kdm/kdm-model/model/schema.json` in most kits) | the kit's conformance test (section 7) |
@@ -191,7 +191,7 @@ A kit has up to three kinds of file:
 | Kind | What it is | Saving | Document id, object ids |
 | --- | --- | --- | --- |
 | Kition format | the container of section 3, content not converted | writes `content.json` | both in the file |
-| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | the document id in a custom part of the package (`kition_office_core::docid` for OOXML); object ids are not in the file, the host's replica matches them |
+| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | the document id in a custom part of the package (`kition_office_core::docid` for OOXML); object ids are not in the file, the host's KDM state matches them |
 | Text format | plain text (`.md`, `.html`) | the text is the content | none; objects are a projection of the text |
 
 The formats each kit declares in its `kit.json` (`edit`: opened, edited and saved; `view`: opened
@@ -272,7 +272,7 @@ The file holds the content only. The host keeps the rest, by document id:
 
 | What | Where |
 | --- | --- |
-| The replica: the model with its version, for live editing and for matching object ids of an interchange file | Kition Desktop: `.kition/docs/<docId>/` in the workspace; Kition One: its server |
+| The KDM state: the model with its version, for live editing and for matching object ids of an interchange file | Kition Desktop: `.kition/docs/<docId>/` in the workspace; Kition One: its server |
 | Asset bytes | the host's asset store, by SHA-256 |
 | History and checkpoints | the host ([data model](data-model.md) 7.2) |
 | View state (current page, zoom, selection) | the host, per person |

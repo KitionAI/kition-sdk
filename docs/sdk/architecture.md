@@ -36,13 +36,13 @@ stored.
 
 1. **Open.** `KitionEmbed.mount` asks your `identity` what the person may do with the file and
    who they are, reads the file through your `storage` (its bytes and a version), starts the kit's
-   iframe and hands it the bytes, the mode and the person. If you keep replicas
+   iframe and hands it the bytes, the mode and the person. If you keep KDM states
    (`storage.replica`), the kit asks for the stored one. `editor.ready()` resolves when the
    document is shown.
 2. **Edit and comment.** The kit tells the embed each change (`changed` event). While the person
    types `@` in a comment, the kit asks your `people.mention` service; when they post a comment
    that mentions people, it calls your `people.notify` once. The embed reads the comment threads
-   from the kit's replica, asks `identity.users` for the names of authors it has not seen, and
+   from the kit's KDM state, asks `identity.users` for the names of authors it has not seen, and
    emits `comments` and `commentChanged`.
 3. **Save.** The person's Save (or your `editor.save()`) reaches your `storage.write` with the
    version the editor read. If the file changed elsewhere since, you refuse with
@@ -103,8 +103,8 @@ open and save a file. Everything else is optional and adds a feature.
 `.md`, `.html`, `.dxf`, or one of Kition's own formats (`.kboard`, `.ktable`, ...). What the format
 can hold is written into the file, in the format's own way: the comments of a `.docx` file are
 the format's own comments. What it cannot hold is kept beside the file, by the host, one part per kind of data:
-the replica (the editor's working copy, `storage.replica`), the person's view state
-(`storage.viewState`), the replica's pictures and media (`storage.blob`).
+the KDM state (the editor's working copy, `storage.replica`), the person's view state
+(`storage.viewState`), the KDM state's pictures and media (`storage.blob`).
 
 **Why.**
 
@@ -112,12 +112,12 @@ the replica (the editor's working copy, `storage.replica`), the person's view st
   depends on Kition.
 - *Standard formats stay standard.* Kition writes no document id, comment or hidden block into a
   format that has no place for them: a `.md`, `.html` or `.dxf` file keeps only what its format
-  says. The comment threads of such a file live in the replica.
+  says. The comment threads of such a file live in the KDM state.
 - *The file wins.* A file in Kition's container format holds no history, view state, preview,
   save time or writer name, so a document saved again unchanged is the same bytes. When the file
   changed outside the editor, the kit takes the file in.
 
-**For you.** Keep the file as the record. Keep the replica if people comment on files whose format
+**For you.** Keep the file as the record. Keep the KDM state if people comment on files whose format
 has no comments (`.md`, `.html`, `.dxf`), or comment in `comment` mode: without `storage.replica`
 those comments do not survive closing the editor. [Data architecture](../platform/data-architecture.md)
 has the layers of a Kition file.
@@ -211,7 +211,7 @@ server for every write and every notification.
 | Data | In your page (embed) | Headless (`kition`) |
 | --- | --- | --- |
 | The document | your `storage`, by file id | a file in the workspace folder |
-| The replica, the editor's working copy (and the threads of a file whose format has no comments) | `storage.replica`, by file id (its pictures and media inside it, or in `storage.blob` by hash); none without it | rebuilt from the file each time a kit opens it |
+| The KDM state, the editor's working copy (and the threads of a file whose format has no comments) | `storage.replica`, by file id (its pictures and media inside it, or in `storage.blob` by hash); none without it | rebuilt from the file each time a kit opens it |
 | The person's view state (where they were, zoom, open panels) | `storage.viewState`; for the session only without it | none |
 | An agent's draft | in the open editor | `.kition/drafts/` in the workspace |
 

@@ -102,11 +102,11 @@ marks, for undo.
  ]}
 ```
 
-A change travels between the replicas of one session (the engine, a page's mirror, a draft); it is
+A change travels between the KDM states of one session (the engine, a page's mirror, a draft); it is
 never written into the file.
 
 Changes apply in one order. A document's version is `(lineage, seq)`: which line of changes it is
-on and how many of them it holds. A replica takes a change only when it follows its version;
+on and how many of them it holds. A KDM state takes a change only when it follows its version;
 anything else is refused (`stale`), never placed by a guess. From the changes the SDK answers what
 a write changed (the receipts of [agent.md](agent.md#what-a-write-changed)) and what others changed
 since an agent last read.
@@ -121,7 +121,7 @@ undone by the person who started it.
 
 ## Drafts
 
-A **draft** is a fork of the document's replica: the same state and version, its own changes.
+A **draft** is a fork of the document's KDM state: the same state and version, its own changes.
 An agent edits and checks a draft; the person compares it with the document and merges or discards
 it. A merge applies the draft's changes as one change and one undo step of the person, and keeps
 what the person changed meanwhile. It is refused, naming each collision, only when both sides
@@ -165,12 +165,12 @@ its `storage` provider ([embed.md](embed.md)).
 
 | Part | What it is |
 | --- | --- |
-| The replica | The model with its version: the editor's working copy. It keeps object ids and comment threads across a reopen when the file's format holds no ids or no comments |
+| The KDM state | The model with its version: the editor's working copy. It keeps object ids and comment threads across a reopen when the file's format holds no ids or no comments |
 | Checkpoints | The document's history: states with a time, an origin and an optional label; restoring one is one change the person can undo |
 | Attachment bytes | Stored by SHA-256, referenced from the document as `kition-asset:<sha256>` |
-| View state | Where the person was, zoom, open panels: per person, never in the file or the replica |
+| View state | Where the person was, zoom, open panels: per person, never in the file or the KDM state |
 
-When the file changed outside the kit, the kit opens the stored replica and writes the file's
+When the file changed outside the kit, the kit opens the stored KDM state and writes the file's
 state over it as one `import` change, keyed by object id, so the document keeps its ids and its
 comment threads.
 
@@ -199,7 +199,7 @@ a shape's look is a map (fill and line are separate keys) rather than one JSON v
 
 **Why.** An id made without coordination is unique everywhere, survives renames and moves, and
 never depends on a position. A format that has no place for object ids (a `.md` file, the
-paragraphs of a `.docx`) stays as its format says; the host's replica keeps the ids instead.
+paragraphs of a `.docx`) stays as its format says; the host's KDM state keeps the ids instead.
 
 ### A plain model, one writer, one order
 

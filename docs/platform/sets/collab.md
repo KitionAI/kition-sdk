@@ -1,7 +1,7 @@
 # `KitCollab 1.3`: co-editing
 
 > **Not applicable until Kition One's collaboration is redesigned.** A Kition document is a plain
-> model whose changes apply in one order ([data model](../data-model.md)), and the SDK connects no kit replica
+> model whose changes apply in one order ([data model](../data-model.md)), and the SDK connects no kit KDM state
 > to a room: `@kition/sdk/embed`, `@kition/sdk/script` and the kit editors do not co-edit. `@kition/sdk/sync`
 > keeps the protocol's client and types (`SyncClient`, leases, the save state machine, open
 > tokens) and `kition-sync-protocol` its Rust types. The text below describes co-editing over a
@@ -32,10 +32,10 @@ it serves in `sync/hello` (CS2, [index](../index.md)).
 ## 2. Rules
 
 - **CS4** Syncing a document to a person's devices (`KitCollab 1.2`)
-  attaches a room to the replica a device already has, never converts or
+  attaches a room to the KDM state a device already has, never converts or
   re-imports it; a device that opens a listed document makes a new local
-  replica of the same document (its `docId`) from the room's state, and
-  every device keeps a complete local replica, so turning sync off, a plan
+  KDM state of the same document (its `docId`) from the room's state, and
+  every device keeps a complete local KDM state, so turning sync off, a plan
   ending, or the server going away never strands a document.
 
 ## 3. Agents in co-edited documents
@@ -126,10 +126,10 @@ the same vectors.
 token reaches only that one ([sync protocol](../reference/sync-protocol.md)
 section 3c). The embed mounts without `collaboration.room`: before the kit
 opens, it asks `room/resolve`; with a room, it opens the room's document; with
-none, one editor takes the seed claim and seeds the room, from the replica
+none, one editor takes the seed claim and seeds the room, from the KDM state
 the host keeps for this version of the file when there is one (so the
 document keeps its id after the server lost the room), else from the kit's
-replica of the file; other editors wait for it. A viewer never seeds: it
+KDM state of the file; other editors wait for it. A viewer never seeds: it
 sees the saved file until an editor has opened it. Each open-token editor
 has a connection of its own identity provider, so a page can hold an editor
 of one file and a viewer of another ([managed-collab.md](../managed-collab.md)

@@ -318,7 +318,7 @@ trusting that its commands did what it meant.
 ## 6. Recover
 
 - **A12** *Draft mode.* A host or server MAY let an agent edit a **draft**
-  instead of the live document: a fork of the document's replica at its
+  instead of the live document: a fork of the document's KDM state at its
   current version, with its own actor, edited through the same engine and
   commands. Live editing (A7) stays the default; a host chooses draft mode
   per agent run or per tool call. The draft's state is `open` while the agent
@@ -336,8 +336,8 @@ trusting that its commands did what it meant.
   change set an agent's accepted write answers (`changes`, without `texts`;
   Kit Process Protocol `model.changes`).
 - **A14** *Merge and discard.* **Merge** takes the draft's changes since its
-  fork into the document as **one transaction of the replica that merges
-  them** (`merge_changes`), under the merging replica's actor, with origin
+  fork into the document as **one transaction of the KDM state that merges
+  them** (`merge_changes`), under the merging KDM state's actor, with origin
   `agent` and the principal of the person who started the agent. Edits the
   person made while the draft was open are kept, by the merge rules of the
   data model (section 6.6, D1 to D9: registers and map keys by value, texts
@@ -349,7 +349,7 @@ trusting that its commands did what it meant.
   discard MUST require the person's explicit approval: a host MUST NOT offer
   them as agent tools or run them from a model's output.
 - **A15** *Where drafts live.* A draft's own changes MUST NOT reach the
-  document's other replicas: they reach the document only through its merge,
+  document's other KDM states: they reach the document only through its merge,
   as the merging person's change. A draft is merged once and then closed. A
   draft belongs to the person who runs the agent and lives where their
   editor or harness runs ([Kit UI protocol](../reference/ui-protocol.md)
@@ -357,7 +357,7 @@ trusting that its commands did what it meant.
 - **A27** *Drafts beside a file.* A harness with no editor open MAY
   keep an agent's draft beside the file, in the workspace, with the file's
   hash when the draft began. A draft of a kit whose headless executable keeps
-  a replica (`model.open`) holds replicas and compares as A13; any other draft
+  a KDM state (`model.open`) holds KDM states and compares as A13; any other draft
   holds the file's bytes and compares by the two sides' summaries and
   renderings. Merging writes the draft over the file only while the file's
   hash is still the one the draft began from, else it is refused as `stale`
@@ -441,7 +441,7 @@ kition-kits-mcp --schemas | --list-kits | --help
 
   | Command | Prints |
   | --- | --- |
-  | `drafts list` | `[{ version: 1, path, kit, mode: 'replica' \| 'file', replicaError?, state: 'open' \| 'ready', baseSha256, created, updated, stale }]` (times in Unix milliseconds; `stale` when the file changed since the draft began; `replicaError`, in `file` mode, the kit's error that kept the draft from forking the file's replica) |
+  | `drafts list` | `[{ version: 1, path, kit, mode: 'replica' \| 'file', replicaError?, state: 'open' \| 'ready', baseSha256, created, updated, stale }]` (times in Unix milliseconds; `stale` when the file changed since the draft began; `replicaError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
   | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
   | `drafts merge <path> [--overwrite]` | `{ path, merged: true, sha256 }` |
   | `drafts discard <path>` | `{ path, discarded: true }` |
@@ -496,9 +496,9 @@ port (section 8.4) instead.
   the editor runs the step in an editor state of the agent's own (Kit UI
   protocol section 2), so the person's selection, part and time do not move.
   An editor that lists `changes` answers the `kit/call` tools `version` (`{}`)
-  and `changes` (`{ since }`) from its replica, as `model.version` and
+  and `changes` (`{ since }`) from its KDM state, as `model.version` and
   `model.changes`, so a write in it answers its receipt as headless, and the
-  harness journals the editor's document: what changed in the replica
+  harness journals the editor's document: what changed in the KDM state
   between the agents' calls, which no call made, is the person's (when the
   editor's `kit.changed` said so) or `other`'s, so `basis`, `others` and the
   premise guard work on it as on a headless file.

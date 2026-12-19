@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1287" width="960" height="1287" role="img" aria-labelledby="seq-title seq-desc">
   <title id="seq-title">Opening, editing and saving a document in an embedded editor</title>
-  <desc id="seq-desc">The page mounts the editor; the embed asks your identity provider who the person is and what they may do, reads the file through your storage provider, starts the kit in an iframe and gives it the bytes. While the person edits and comments, the kit reports changes, asks your services for people to mention and to notify, and keeps its replica through your storage. On save, the kit's write reaches your storage with the version it read; your storage refuses a stale version with EmbedConflictError. While the document is open, the kit checks the file's version through your storage.</desc>
+  <desc id="seq-desc">The page mounts the editor; the embed asks your identity provider who the person is and what they may do, reads the file through your storage provider, starts the kit in an iframe and gives it the bytes. While the person edits and comments, the kit reports changes, asks your services for people to mention and to notify, and keeps its KDM state through your storage. On save, the kit's write reaches your storage with the version it read; your storage refuses a stale version with EmbedConflictError. While the document is open, the kit checks the file's version through your storage.</desc>
   <style>
     svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
     .bg { fill: #ffffff; }
@@ -75,7 +75,7 @@
   <line class="msg" x1="437" y1="316" x2="243" y2="316" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="340" y="310" text-anchor="middle">ui/initialize (bytes, mode)</text>
   <line class="msg" x1="243" y1="343" x2="437" y2="343" marker-end="url(#seq-arrow)"/>
-  <text class="lbl mono" x="340" y="337" text-anchor="middle">host/replicaRead</text>
+  <text class="lbl mono" x="340" y="337" text-anchor="middle">host/kdmStateRead</text>
   <line class="msg" x1="443" y1="370" x2="697" y2="370" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="570" y="364" text-anchor="middle">storage.replica.read(fileId)</text>
   <line class="msg dashed" x1="243" y1="397" x2="437" y2="397" marker-end="url(#seq-arrow)"/>
@@ -97,11 +97,11 @@
   <line class="msg" x1="703" y1="634" x2="882" y2="634" marker-end="url(#seq-arrow)"/>
   <text class="lbl" x="792.5" y="628" text-anchor="middle">people this person may see</text>
   <line class="msg" x1="243" y1="661" x2="437" y2="661" marker-end="url(#seq-arrow)"/>
-  <text class="lbl mono" x="340" y="655" text-anchor="middle">host/replicaWrite</text>
+  <text class="lbl mono" x="340" y="655" text-anchor="middle">host/kdmStateWrite</text>
   <line class="msg" x1="443" y1="688" x2="697" y2="688" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="570" y="682" text-anchor="middle">storage.replica.write(fileId, …)</text>
   <line class="msg" x1="243" y1="715" x2="437" y2="715" marker-end="url(#seq-arrow)"/>
-  <text class="lbl mono" x="340" y="709" text-anchor="middle">replica/changed</text>
+  <text class="lbl mono" x="340" y="709" text-anchor="middle">kdmState/changed</text>
   <line class="msg" x1="443" y1="742" x2="697" y2="742" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="570" y="736" text-anchor="middle">identity.users(ids)</text>
   <line class="msg dashed" x1="443" y1="769" x2="697" y2="769" marker-end="url(#seq-arrow)"/>

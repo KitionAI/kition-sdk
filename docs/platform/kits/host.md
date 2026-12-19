@@ -20,7 +20,7 @@ What a host that runs kit engines guarantees. `@kition/sdk/embed` implements it 
 - **H4** A host MUST save in place atomically (temporary file, then rename)
   and MUST call `markSaved` only after the write succeeded and only if the
   document did not change meanwhile. A host that keeps the document's
-  history takes the replica's `snapshot` together with the saved bytes (Kit
+  history takes the KDM state's `snapshot` together with the saved bytes (Kit
   UI protocol UI-R2, UI-R6).
 - **H5** A host MUST write exports, and every file a kit creates
   (`files/create`), as new files only, choosing an unused name, and MUST
@@ -156,13 +156,13 @@ yet.
   link index (LK7) and, after a rename or move it performs, retargets every
   linking document it may edit without losing unsaved work, shows and logs
   the change, and offers to undo it (LK8 to LK13).
-- **H18** *(proposed) One replica, page and headless.* A host that keeps
-  documents' replicas beside their files (Kit UI protocol section 7) serves
-  them to headless kits too (`replica.read`, `replica.write`, Kit Process
+- **H18** *(proposed) One KDM state, page and headless.* A host that keeps
+  documents' KDM states beside their files (Kit UI protocol section 7) serves
+  them to headless kits too (`kdmState.read`, `kdmState.write`, Kit Process
   Protocol section 5.5), and opens files for its agent, and its drafts
-  beside a file (A27), with the stored replica, so a person and an agent
+  beside a file (A27), with the stored KDM state, so a person and an agent
   see the same comment threads and the same `docId`. Tested as
-  [conformance](../conformance.md#stored-replicas) says.
+  [conformance](../conformance.md#stored-kdm-states) says.
 
 ## Read scope
 

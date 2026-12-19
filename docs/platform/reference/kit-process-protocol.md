@@ -198,7 +198,7 @@ Parameters:
 | `locale` | string | BCP 47, for example `en-US` or `zh-CN` (host only) |
 | `appearance` | `light` or `dark` | Host only |
 | `reservedShortcuts` | array of shortcut | Host only; see section 8 |
-| `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), `replica` (section 5.5), and `fonts` when it lends the fonts installed where it runs (section 5.1a) |
+| `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), `kdm-state` (section 5.5), and `fonts` when it lends the fonts installed where it runs (section 5.1a) |
 | `features` | array of string | Optional; protocol features the client asks for on this connection: `time.seconds` (below). A kit lists the ones it grants in this connection's `capabilities.features` and ignores the others |
 
 Result:
@@ -447,45 +447,45 @@ A kit that answers `file.links` lists the feature `file.links` in
 - There is no headless `host/open` or `host/openUrl`: a headless kit has no
   person to open anything for.
 
-### 5.5 Stored replicas
+### 5.5 Stored KDM states
 
-A host that keeps a document's replica beside its file (the page's
-`host/replicaRead` and `host/replicaWrite`, [Kit UI protocol](ui-protocol.md)
+A host that keeps a document's KDM state beside its file (the page's
+`host/kdmStateRead` and `host/kdmStateWrite`, [Kit UI protocol](ui-protocol.md)
 section 7) serves it headless too, so an agent working on a closed file
-sees and writes the same replica the person's editor does: its comment
+sees and writes the same KDM state the person's editor does: its comment
 threads, its `docId` (M7), and every change the file format cannot carry.
-A host that serves this lists `replica` in `hostServices`; a kit uses it
-when its engine keeps a replica (`open_with_replica`, the features
+A host that serves this lists `kdm-state` in `hostServices`; a kit uses it
+when its engine keeps a KDM state (`open_with_kdm_state`, the features
 `model.open` and `model.export`).
 
 | Method | Direction | Parameters | Result |
 | --- | --- | --- | --- |
-| `replica.read` | kit to host, `hostServices` `replica` | `file` (the document's handle) | `{ snapshot, blobs, fileStamp }`, or `null` when the host keeps none |
-| `replica.write` | kit to host, `hostServices` `replica` | `file`, `snapshot`, `blobs`, `fileStamp` | `{}` |
+| `kdmState.read` | kit to host, `hostServices` `kdm-state` | `file` (the document's handle) | `{ snapshot, blobs, fileStamp }`, or `null` when the host keeps none |
+| `kdmState.write` | kit to host, `hostServices` `kdm-state` | `file`, `snapshot`, `blobs`, `fileStamp` | `{}` |
 
 - `snapshot` and `blobs` are base64 in the KDM's encodings, as the page's
-  `host/replicaRead` carries them as bytes; `fileStamp` is the file's
-  version as `storage.stat` answers it. A replica larger than the message
+  `host/kdmStateRead` carries them as bytes; `fileStamp` is the file's
+  version as `storage.stat` answers it. A KDM state larger than the message
   limit (section 2) is answered `null` and the kit opens the file plainly.
-- **On open.** In `file.open`, a kit whose engine keeps a replica asks
-  `replica.read` for the document's handle and follows UI-R1: the host
+- **On open.** In `file.open`, a kit whose engine keeps a KDM state asks
+  `kdmState.read` for the document's handle and follows UI-R1: the host
   answers the snapshot it keeps whatever its `fileStamp`; the kit opens the
   file with it, recording what the file changed since as one `import` change;
   a missing or unreadable snapshot is treated as none and never stops the
   file from opening.
 - **On save.** After `file.save` (and `file.saveAs`, for the new
-  file's handle) committed, the kit writes the replica taken with the saved
+  file's handle) committed, the kit writes the KDM state taken with the saved
   bytes under the version the commit answered (UI-R2); a failed
-  `replica.write` never fails the save.
-- The host keeps one replica per document across the page and headless
+  `kdmState.write` never fails the save.
+- The host keeps one KDM state per document across the page and headless
   (UI-R3, H18), and confines `file` to handles it minted for this
-  connection. An agent's drafts beside a file (A27) fork the replica opened
+  connection. An agent's drafts beside a file (A27) fork the KDM state opened
   this way, so a draft and its merge keep the document's `docId`.
 
 ### 5.6 Document identity and forks
 
 A document's permanent id (`docId`, [`KitModel 1.0`](../sets/model.md) M7) lives
-in its replica. A kit whose files embed the replica (a board, a table, a
+in its KDM state. A kit whose files embed the KDM state (a board, a table, a
 layout) makes every byte copy of a file the same document: a file copied, a
 template instantiated twice, the same file uploaded twice. These two requests
 let a host read the id a file carries, and make a file into a new document,
@@ -503,10 +503,10 @@ not found`.
   document nor needs one open. `file.fork` writes its answer to `target`
   with one committed write and never replaces a file (a `create` handle, H5).
 - `docId` is a lower-case hyphenated UUID. It is `null` when the kit's files
-  embed no replica (the kit makes a new one each time it opens a file) or
+  embed no KDM state (the kit makes a new one each time it opens a file) or
   when this file holds none (a file another program wrote); then
   `file.fork` writes the file's bytes unchanged.
-- Otherwise `file.fork` writes the same file with its replica replaced by
+- Otherwise `file.fork` writes the same file with its KDM state replaced by
   a copy as a new document (M7a, `copy_as_new_document`): the same objects,
   object ids and values, no history (deleted content and earlier versions
   stay behind), empty undo, and a new `docId` the kit makes and answers; the
@@ -515,14 +515,14 @@ not found`.
   and a fork of a fork is another new document. Its every change
   (`model.export` without `since`) is a snapshot that opens with `model.open`
   (M14), so the object model and drafts need nothing more from the kit.
-- A replica the kit cannot read (damaged, of another kit, of a newer schema)
+- A KDM state the kit cannot read (damaged, of another kit, of a newer schema)
   is `-32012 unsupported_format`, never `null`: a host must not take a file
   it cannot read as one without identity.
 - `kition-kit-server` answers both from the kit's `file_identity`:
   `FileIdentity::NotEmbedded` needs no other code; a kit whose files embed a
-  replica gives `FileIdentity::Embedded` with where its container keeps the
-  replica's bytes and how to put others in their place, and the server loads,
-  reads and copies the replica. Hosts call them through `kition-kit-host`'s
+  KDM state gives `FileIdentity::Embedded` with where its container keeps the
+  KDM state's bytes and how to put others in their place, and the server loads,
+  reads and copies the KDM state. Hosts call them through `kition-kit-host`'s
   `HeadlessKit::identity` and `HeadlessKit::fork`.
 
 ## 5a. Object model and diagnostics
@@ -541,7 +541,7 @@ A kit built on the Kit Data Model lists these features in `kit.initialize`'s
 | `model.save` | `model.save` | `documentId`, optional `format` | `{ data, format, name }` |
 | `file.check` | `file.check` | `documentId` | `{ diagnostics }` |
 
-The batch and the replica methods are specified in
+The batch and the KDM state methods are specified in
 [the object model reference](object-model.md) (Headless kits); diagnostics in
 [`KitAgent 1.4`](../sets/agent.md) A21 to A23.
 
@@ -561,10 +561,10 @@ available" rather than as nothing changed.
 | `model.derived` | `documentId`, optional `ids` (every object of a type that declares derived values when absent), optional `names` (every declared one when absent) | `{ objects: [{ id, values }] }`: each object's derived values by their declared names, computed now  |
 | `model.carried` | `documentId`, `ids` (the objects a change set names as changed or moved), additive `changes` (those entries with `fields`, `edits`, `from`/`to`) | `{ objects: [{ id, carries: { count, what } }] }`: for each object whose change carries others with it that is no stored change (a parent's descendants in world space, a layer's keys in comp time), how many and what, read now; objects that carry nothing are left out. Inspect the changes so a mere rename does not claim to carry transforms. Additive `gone: [id]`: the changed objects the change left in the object model but no longer shown on their own (a paragraph merged into another, whose record stays), left out when none. A client asks it once per change set, shows it on the object's change as `carries` and `gone: true`, and refuses a write holding a `gone` object by id as `deleted`; a kit without it answers an error, read as nothing carried and nothing gone |
 
-- `version` is the document's replica version, base64 (KDM `Version`
+- `version` is the document's KDM state version, base64 (KDM `Version`
   encoded); a client treats it as opaque and only hands it back.
 - `model.changes` answers the change set since `since` (KDM
-  `Replica::changes_since`, `@kition/sdk/kdm` `changesSince`): `{ created,
+  `KdmState::changes_since`, `@kition/sdk/kdm` `changesSince`): `{ created,
   changed, moved, deleted }`, each list ordered by id, objects named by the
   ids the object model answers (tool ids where the schema declares them,
   KitObjectModel OM9). A created object is `{ id, type, fields, values, at? }`,
@@ -597,14 +597,14 @@ available" rather than as nothing changed.
   tool ids.
 - A type may declare `derived` values (`{ "topology": { "description": … } }`):
   values the kit computes for an object on request (`model.derived`) and never
-  stores in the replica or the file, which change sets and premises name
+  stores in the KDM state or the file, which change sets and premises name
   `~<name>` (`~topology`). Field names starting with `~` are reserved.
 - When the document's history no longer holds `since` (it was reloaded or
   replaced since the version was read), `changes` is `null` and `unavailable`
   says why: never an empty change set, which would read as "nothing changed".
   `version` is always the version now.
 - Neither request changes the document. A kit built with `kition-headless`
-  answers both for any document with an object model, from the replica the
+  answers both for any document with an object model, from the KDM state the
   object model reads; no kit code is needed.
 
 ## 5b. Document text
@@ -993,7 +993,7 @@ translates it:
 
 Every kit must pass a shared black-box suite before release. Checks 1 to 10
 apply to every kit; 11 is optional; 12 to 15 apply to a kit that lists the
-feature or capability or keeps the replica they name, and are skipped otherwise:
+feature or capability or keeps the KDM state they name, and are skipped otherwise:
 
 1. Launch, `ready` line, and initialize within the time limits.
 2. Wrong token, wrong protocol version, and pre-initialize calls are rejected.
@@ -1021,17 +1021,17 @@ feature or capability or keeps the replica they name, and are skipped otherwise:
     second run answers `changed: 0`; the engine's reads of link targets go
     only through handles from `storage.resolve` or `links.resolve`, and a
     target outside `links.read` is refused.
-14. For a kit whose engine keeps a replica (features `model.open` and
+14. For a kit whose engine keeps a KDM state (features `model.open` and
     `model.export`, section 5.5), with the suite serving `hostServices`
-    `replica`: `file.open` asks `replica.read` for the document's handle
-    and opens with it (the reopened document keeps the replica's `docId`
+    `kdm-state`: `file.open` asks `kdmState.read` for the document's handle
+    and opens with it (the reopened document keeps the KDM state's `docId`
     and comment threads); with a stale one it opens with it too (the same
     `docId` and threads, the file's changes as one `import` change); with a
-    damaged or missing (`null`) replica it opens the file plainly; `file.save`, and `file.saveAs` for the new
-    file's handle, are followed by `replica.write` for that handle with the
-    replica taken with the saved bytes and the committed version; a failing
-    `replica.write` leaves the save successful; and against a host without
-    `replica` in `hostServices` the kit sends no `replica.*` request (UI-R1,
+    damaged or missing (`null`) KDM state it opens the file plainly; `file.save`, and `file.saveAs` for the new
+    file's handle, are followed by `kdmState.write` for that handle with the
+    KDM state taken with the saved bytes and the committed version; a failing
+    `kdmState.write` leaves the save successful; and against a host without
+    `kdm-state` in `hostServices` the kit sends no `kdmState.*` request (UI-R1,
     UI-R2).
 15. For a kit that lists the capability `document-text` (section 5b):
     `file.text` of the fixture answers text within the default limit,

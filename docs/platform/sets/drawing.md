@@ -59,9 +59,9 @@ version that standardizes it.
 ```
 
 - **DR2** `id` is the kit's object id as a string. It MUST be the same on
-  every replica of the document and stay the same for the object's lifetime
-  in it, including across saving and reopening the document with its replica.
-  When a file is opened without its replica, a kit whose format keeps object
+  every KDM state of the document and stay the same for the object's lifetime
+  in it, including across saving and reopening the document with its KDM state.
+  When a file is opened without its KDM state, a kit whose format keeps object
   ids (DrawingML's `cNvPr`/`docPr` `id`) SHOULD derive the ids from them. A
   copy MUST get a new id (DR12).
 - **DR3** `kind` is `shape` or `textBox` in 1.0 (`group` since 1.4, DR22). A kit MAY describe other
@@ -245,7 +245,7 @@ The following outcomes are required of concurrent edits to one object:
 | --- | --- | --- |
 | Types in the text | Changes the fill | Both |
 | Moves the object | Changes the outline | Both |
-| Moves the object | Moves the object | One frame wins, the same on every replica |
+| Moves the object | Moves the object | One frame wins, the same on every KDM state |
 | Deletes the object | Edits it | The object is deleted |
 | Undoes their last change | Changed another property meanwhile | A's change is reverted; B's remains |
 

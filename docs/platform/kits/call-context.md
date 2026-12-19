@@ -14,10 +14,10 @@ facts appearing in public receipts.
 
 ## Document Replacement
 
-A command may replace its replica with a new document. The Rust `Exchange`
+A command may replace its KDM state with a new document. The Rust `Exchange`
 detects the different document identity (or a change list that does not follow
 its version, `stale`) and loads the engine's full export under a fresh actor,
-discarding the old scratch replica. Changes from different documents are never
+discarding the old scratch KDM state. Changes from different documents are never
 applied to each other. A replacement must
 provide a complete export valid for the declared schema; malformed exports and
 other import errors still fail with their reason.
@@ -26,7 +26,7 @@ Isolated premise plans follow replacement documents too. They compare the
 original model with the replacement model instead of requesting history from
 the old document's version. The live document remains untouched by planning.
 A completed replacement can return `changesUnavailable` when its receipt cannot
-compare the old replica's history with the new one; this is distinct from an
+compare the old KDM state's history with the new one; this is distinct from an
 empty change set.
 
 ## Null Content Regions
@@ -172,7 +172,7 @@ Update the Rust SDK, editor worker and host together.
   and `covered_step`; `ContentAsk` contains the same `PremiseStep`. Callbacks
   for dependent steps read an isolated copy after its prefix has run. Implement
   `fork_for_premises` / `forkForPremises`, including document data, blobs and
-  editor state. Replica-backed headless adapters and editors can reopen a snapshot with its blobs and restore the editor state.
+  editor state. KDM-state-backed headless adapters and editors can reopen a snapshot with its blobs and restore the editor state.
   The copy carries the large data its snapshot refers to by default:
   `KitSession::fork` copies into the store it is given every blob the state
   references (`kition_kit::session::referenced_assets`), and the headless
@@ -307,7 +307,7 @@ projection containers. Detached projected objects may omit `at`.
 
 For example, a stored `Document.text` can project `Section` objects containing
 virtual `Line` lists. No projected object or membership is written to the
-replica, including during snapshot loads and remote imports. Query inventory,
+KDM state, including during snapshot loads and remote imports. Query inventory,
 loads, tool ID parameters, receipts, `others`, premises and environment sampling
 use the combined view. The SDK diffs projections before/after commands and
 unsaved human editor changes, including created/deleted/changed/moved objects.
@@ -374,9 +374,9 @@ complete stored-model checkpoints, with their separate 20,000-object,
 256-revision and 64 MiB limits. These facilities are also available to the live
 editor reader; see [the editor contract](#in-the-open-editor).
 
-The host now snapshots all live replica objects, including detached
+The host now snapshots all live KDM state objects, including detached
 comment threads, using `model.batch` with `objects:true`. Rust and TypeScript
-batch adapters answer `objects:[{id,type}]` without changing the replica.
+batch adapters answer `objects:[{id,type}]` without changing the KDM state.
 Custom adapters must pass this request and response member through. An adapter
 that cannot enumerate objects cannot establish a complete reread snapshot.
 
@@ -388,8 +388,8 @@ Missing/evicted checkpoints still produce `unknown`. Dropped objects without
 tool ids are named by their prior raw id in `others.deleted`, rather than only
 counted as unnamed; held writes refuse `deleted` before execution.
 
-Implement `KitDocument::carry_replica_objects(&mut self, previous:&Self)` on the
-newly read document to carry replica-only objects. Choose keep, re-anchor or
+Implement `KitDocument::carry_kdm_state_objects(&mut self, previous:&Self)` on the
+newly read document to carry KDM-state-only objects. Choose keep, re-anchor or
 drop per object, preserving kept ids and copying their owned children as needed.
 Apply only session data; file content comes from the fresh read. The default
 carries nothing. Headless explicit reload, file notification and replaced-file
@@ -492,8 +492,8 @@ Headless inspect, diagnostics and command replies use the same translation.
 Literal text containing an id as a substring stays text. Custom reply builders
 must call `ToolIds::show_json` / `ToolIds.showJson`; arbitrary kit-authored RPC
 answers are not rewritten by a generic transport. In the editor, `agentReply`
-initializes its reader from the engine's native model description and replica
-export on the first inspect/check/run reply. For replica-only engines without
+initializes its reader from the engine's native model description and KDM state
+export on the first inspect/check/run reply. For KDM-state-only engines without
 a native model description, supply the schema through `modelDescribe(schema)`
 before serving agent replies. Without a schema and export the editor cannot
 resolve raw ids and returns them unchanged.
@@ -736,7 +736,7 @@ Declare the actual insertion gap, numeric limits and cached-state hooks used by 
 | 2. Numeric limits | A numeric `json` field accepts `minimum`, `maximum`, `multipleOf`. For an object-valued `json` field use `members: { roughness: { minimum: 0, maximum: 1, multipleOf: 0.1 } }`. Bounds constrain present immediate members; they do not require those members. Whole-value and path `set` validate atomically, and environment sampling uses these limits. Command parameter schemas may use the same numeric keywords on `number`/`integer`, including union branches; the MCP tool schema retains them. Declare scene's roughness limits and slide's command ranges here. |
 | 3. Name unions | Declare `name_params` and `object_types` normally for a point-or-name/id parameter. Only the value position and JSON type matching a name/id schema branch participate; coordinate arrays and objects do not become ids. Scene may remove its inline `x-khp-name` workarounds and use the command declaration. Scalar names and ids remain guarded. |
 | 4. Environment correctness | Keep `sample: false` for fields that should not be chosen. It does not hide actual consequences: a mixed stored effect the instruction cannot describe is discarded as `instruction-incomplete`. No replay hook is needed for creation: stored register fields go in `create.fields`, containers use `text.*`, `map.*`, `list.*` or `tree.*` against a new binding, and derived `~` values are skipped. Marked-text creation retains saved runs for replay, instructions and scoring. |
-| 5. Cached state | Override default `KitDocument::batch_applied(&mut self)` when the kit has state cached outside its replica; scene can call its existing `replica_changed()` there. Both direct sessions and Exchange call it after each successful model-operation transaction, before later commands. Read-only batches and rolled-back transactions do not call it. Refresh idempotently without making another edit; existing import notifications still run. |
+| 5. Cached state | Override default `KitDocument::batch_applied(&mut self)` when the kit has state cached outside its KDM state; scene can call its existing `kdm_state_changed()` there. Both direct sessions and Exchange call it after each successful model-operation transaction, before later commands. Read-only batches and rolled-back transactions do not call it. Refresh idempotently without making another edit; existing import notifications still run. |
 | 6. Historical blob bytes | Opt into `blob_source` and use `covered_at`/`HistoricalBlobs`. Unavailable bytes require cannot-say. See [retention](../data-model.md#historical-blob-bytes). |
 | 7. Documentation and schemas | Use the declarations above. `describe: "*"` expresses JSON member limits as optional numeric `properties` in its JSON Schema, and root numeric limits as standard keywords. Command parameter JSON Schema already admits them. No KDM stored-format or schema-version change is required. |
 
@@ -1103,7 +1103,7 @@ the editor. `@kition/sdk/editor` calls the engine's synchronous
 `editorState`, `restoreEditorState` and `setContext` to isolate selection,
 part and time. Supplying only some hooks
 leaves editor context unavailable. Those hooks change transient view state,
-never the replica. `state` is dispatched automatically from `editorState`.
+never the KDM state. `state` is dispatched automatically from `editorState`.
 The capability is `premises`. Hosts must forward this request in addition to
 `version`, `changes` and `batch`.
 

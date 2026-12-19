@@ -34,7 +34,7 @@ agents.
 | A kit is | An MCP server with the KHP tools | A WebAssembly engine on the Kit Data Model, its own editor, a package, and headless executables |
 | Defines | Tools, results, diagnostics, errors, drafts and safety rules, the minimal manifest, tiers, `khp check` | Everything else on this page |
 | Data model | None required; an object model is optional | The Kit Data Model (KDM) |
-| Drafts | File mode is enough | Drafts are forks of the document's replica, merged as one transaction that refuses fields both sides changed |
+| Drafts | File mode is enough | Drafts are forks of the document's KDM state, merged as one transaction that refuses fields both sides changed |
 
 Kition's kits are KHP kits too: `kition-kits-mcp` serves their tools over MCP
 ([agent bindings](sets/agent.md) section 8.1), and Kition's release tiers

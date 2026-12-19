@@ -249,7 +249,7 @@ author, a time, a text, replies, and whether it is resolved.
   tools) keep ids of their own in `comment`; the threads they create answer
   the common commands.
 - **CM-C2a** A thread's id is `thread:<identity>` and a comment's `comment:<identity>` (the
-  object's id in the replica), in `comment.list`, in every parameter and in every answer; the
+  object's id in the KDM state), in `comment.list`, in every parameter and in every answer; the
   commands that make an object answer `{ id }`, the other writes `{}`. `kition_kit::comments` is
   the one implementation of section 3's seven commands (`comment.list`, `add`, `reply`, `edit`,
   `resolve`, `move`, `delete`): a kit gives its anchor (`Anchors`: the anchor parameter's schema,
@@ -273,7 +273,7 @@ author, a time, a text, replies, and whether it is resolved.
 | `label` | string | A short name of the place ("B4", "Slide 3") |
 | `area` | `{ x, y, width, height }` | A rectangle the thread is about (a selection's bounds), in the units of `point`, relative to the same object or page |
 | `time` | integer (`kdm.Tick`) | A time the thread is about, on the composition's or sequence's time |
-| `node` | integer | A node of the kit's own tree, by its number, when no object of the replica stands for it |
+| `node` | integer | A node of the kit's own tree, by its number, when no object of the KDM state stands for it |
 
 `area`, `time` and `node` are for the kits that have such a place (an image's selection, a
 frame of a timeline, a design's layer); every kit reads them back as it wrote them.

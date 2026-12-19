@@ -92,8 +92,8 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
   editors (a `contenteditable` region, a code editor, SVG or HTML elements
   over the document) conform the same way as canvas editors (PT13).
 
-- **U10a** *Page replicas.* A kit editor that edits a KDM replica of its document in the page,
-  so typing never waits for the engine worker, keeps it in step with the worker's replica
+- **U10a** *Page KDM states.* A kit editor that edits a KDM state of its document in the page,
+  so typing never waits for the engine worker, keeps it in step with the worker's KDM state
   in one order: its edits go to the worker after each local transaction, and the
   worker's changes (engine commands, agents, a file changed outside) come back when
   the session reports a change, one exchange at a time, in order. An exchange reads the page's
@@ -102,7 +102,7 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
 
 - **U10b** *Kit-owned undo.* The frame's Undo and Redo (Edit menu, shortcuts,
   the first group of Classic's ribbon) show and run the engine's history unless the kit gives its own: a kit whose
-  steps live in more than its engine (a page replica next to the engine's, U10a) passes
+  steps live in more than its engine (a page KDM state next to the engine's, U10a) passes
   `useKitEditorState`'s `history` option (`KitHistory`: `canUndo`, `canRedo`, `undo`,
   `redo`, `subscribe`), and the frame runs that history under the host's configuration
   for `action:undo`, `action:redo`, `command:edit.undo`, and `command:edit.redo`. Its
@@ -338,13 +338,13 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     (`commentCommands`); a refusal passes the engine worker's reason on (`… is not allowed: it
     changed more than comments, and the document is read-only`), not only that the document is
     read-only.
-  - A commenter's comments are kept without a save: once a comment command changed the replica,
-    the frame writes the replica alone (`host/replicaWrite`, under the stamp of the file as it was
-    read; the file is not written), so the next opening shows them. A host needs the `replica`
-    capability and must store a read-only document's replica write (the SDK's hosts do:
+  - A commenter's comments are kept without a save: once a comment command changed the KDM state,
+    the frame writes the KDM state alone (`host/kdmStateWrite`, under the stamp of the file as it was
+    read; the file is not written), so the next opening shows them. A host needs the `kdm-state`
+    capability and must store a read-only document's KDM state write (the SDK's hosts do:
     `@kition/sdk`'s embed storage, the dev host). Without it the comments last as long as the
     document is open, and the person is told so with their first comment. A host that keeps the
-    replica live (`live-editing`) has the comments and gets no such write.
+    KDM state live (`live-editing`) has the comments and gets no such write.
 
 - **U13** *Shell habits.* The frame draws the rest of `KitCommon`'s shell (CM-S) from the kit's
   commands:
@@ -486,8 +486,8 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     The shortcut list shows the bindings that hold now (no command in
     `hiddenCommands`, none the host hides or denies). Print… and Properties… follow
     `hiddenCommands` too; `fileMenu({ hidden })` leaves their rows out.
-  - The frame reads threads when the document opens and when its replica version changes. For
-    engines without a replica it follows the engine revision. When that revision also tracks view
+  - The frame reads threads when the document opens and when its KDM state version changes. For
+    engines without a KDM state it follows the engine revision. When that revision also tracks view
     changes, pass a string or number such as `commentOptions={{ revisionKey: state.commentsKey }}`
     that changes for thread edits and changes to their anchors, including remote edits and undo.
     The frame coalesces reads during typing and waits for a drag to settle. A host that owns the
@@ -539,7 +539,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
 What changed for a kit editor between `@kitionstage/sdk@0.5.2-stage.41` and the 0.1.1 stage
 builds, as the first kits met it. Move the JavaScript (`@kition/sdk`) and Rust (`kition-kit`,
 `kition-kdm`) pins to the same SDK commit together: the editor's worker and the kit's session
-speak one version of the replica and draft exchange.
+speak one version of the KDM state and draft exchange.
 
 - **File parameters are KitFiles handles.** `editor.run` lends a `file`-typed parameter to the
   engine through the host's file handles (`host.kitFiles`, [`KitFiles`](../sets/files.md)). In a

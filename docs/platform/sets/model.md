@@ -14,14 +14,14 @@ validates whole-value writes and writes through a JSON path against the same
 definition, atomically. These are schema metadata, with no stored-format or
 schema-version change. Explicit Rust `FieldDef` literals add `members`.
 
-The core every other set builds on: a kit's document as typed objects whose every change is a transaction, applied in one order, exported to the replicas that follow it, and undone per author.
+The core every other set builds on: a kit's document as typed objects whose every change is a transaction, applied in one order, exported to the KDM states that follow it, and undone per author.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be read as described in RFC 2119.
 
 | Version | Adds |
 | --- | --- |
-| `KitModel 1.0` | The schema, identity, transactions and origins, per-replica undo, exchange, snapshots, schema evolution, comments |
-| `KitModel 1.1` | Undo scopes (M12a): on one replica, a person's undo and an agent's undo each take back only their own steps |
+| `KitModel 1.0` | The schema, identity, transactions and origins, per-KDM-state undo, exchange, snapshots, schema evolution, comments |
+| `KitModel 1.1` | Undo scopes (M12a): on one KDM state, a person's undo and an agent's undo each take back only their own steps |
 | `KitModel 1.2` | The content encoding (C1 to C16, moved here from the data model, unchanged), files (M25 to M27), stored values (M28, M29), asset references (M30), described `json` values (M31), bookkeeping fields (M4d) |
 
 ## Three kinds of change
@@ -158,10 +158,10 @@ A kit on the KDM ships `model/schema.json`:
   map, an owning one, or a field of another kind with `perWriter` makes the
   schema refused; `model/describe` gives it on the field. It is schema
   metadata: no stored representation and no schema version changes.
-- **M5** `schemaVersion` MUST increase when the schema changes. Replicas
+- **M5** `schemaVersion` MUST increase when the schema changes. KDM states
   preserve fields they do not know. A document records the `kdm` version and,
   in `meta.schemaVersion`, its minimum schema version (M20): the version it
-  was created with, raised only by a migration. A replica MUST refuse to load
+  was created with, raised only by a migration. A KDM state MUST refuse to load
   a document of another `kdm` version or one whose minimum schema version is
   newer than its schema; M20 also checks imported changes. Reads MUST
   tolerate objects of undeclared types (read as their `$type` only). A new
@@ -170,13 +170,13 @@ A kit on the KDM ships `model/schema.json`:
   empty text, list, map or tree), and a container field is made by its first
   write.
 - **M5a** Author schema version: every commit records, after its origin,
-  the schema version of the replica that made it: the commit message is
+  the schema version of the KDM state that made it: the commit message is
   `[kind, principal, label, schemaVersion]` (`Origin::encode_commit` and
   `Origin::decode_commit`, `encodeCommit` and `decodeCommit` in
   TypeScript), carried in each change and never in a file.
   `author_schema_version()` (`authorSchemaVersion()` on an engine) answers
-  the newest one among the changes a replica applied in its session, or the
-  one its snapshot records. A replica holding changes
+  the newest one among the changes a KDM state applied in its session, or the
+  one its snapshot records. A KDM state holding changes
   written under a newer schema than its own keeps working: it preserves what
   it does not know (M5), and objects of types its schema lacks read as their
   `$type` only and refuse writes (`unknown-type`), so edits are blocked only
@@ -339,7 +339,7 @@ A kit on the KDM ships `model/schema.json`:
     `kition_kdm::conformance::validate_content` checks a content against a
     schema and those definitions and reports each violation with its object,
     field and path; `kition_kdm::testing::conformance` does it for a
-    replica's content, and `check-schema <schema.json> --content
+    KDM state's content, and `check-schema <schema.json> --content
     <content.json>` for a file. A kit's conformance run checks every
     `content.json` it writes this way.
 
@@ -422,7 +422,7 @@ format page.
   or moved. Implementations generate a UUID v7 and accept any UUID when
   loading.
 - **M7a** A copy of a document under a new `docId` is a new document:
-  `copy_as_new_document(doc_id, actor)` answers a replica of `doc_id` with
+  `copy_as_new_document(doc_id, actor)` answers a KDM state of `doc_id` with
   the same objects, ids and values, on a new lineage (M14), with an empty
   change log and empty undo, and refuses (`invalid-value`) the source's own
   `docId`. Copies and their source refuse each other's bytes (M17). Hosts
@@ -442,21 +442,21 @@ format page.
   generated ids are UUID v7 in the compact form. An engine's own id that its tools show is a
   field of the object, never its KDM id, and its schema names that field as
   the type's tool id ([`KitObjectModel 1.0`](object-model.md) OM9).
-- **M9** Every writable replica session has its own actor id, recorded with
+- **M9** Every writable KDM state session has its own actor id, recorded with
   each change it writes. Two sessions MUST NOT share one, including two
   windows on one device.
 
 ## Transactions, origins, undo
 
 - **M10** A transaction is all-or-nothing: if any operation fails, the
-  transaction MUST change nothing, so the replica's version and exports are
+  transaction MUST change nothing, so the KDM state's version and exports are
   unchanged. Implementations stage a transaction's operations, validate
   them against the document plus the transaction's pending effects, and
   apply them only when the transaction succeeds; reads inside a transaction
   see its pending effects. Applying records what each operation's inverse
   needs, and an operation that still fails to apply takes back the ones
   applied before it, so no partial change is ever logged or exported. A
-  transaction that succeeds is one change, numbered one after the replica's
+  transaction that succeeds is one change, numbered one after the KDM state's
   version (M14).
 - **M10a** A tree node created in a transaction is identified by a handle
   that resolves when the transaction commits; a handle from a failed
@@ -470,7 +470,7 @@ format page.
   `kind` one of `person`, `agent`, `extension`, `import`, `system`. Servers
   and hosts MUST NOT use it for authorization. The origin is recorded with
   each change (M5a); reading history back across sessions is not specified.
-- **M12** Undo takes back the replica's own last step of a scope (M12a) by
+- **M12** Undo takes back the KDM state's own last step of a scope (M12a) by
   applying its inverse operations to the current state as a new change;
   later changes of other scopes and imported changes, including later
   changes to the same object, MUST survive. The inverses are carried over
@@ -489,13 +489,13 @@ format page.
   (migrations) or `import` (a file changed elsewhere, written over the
   document) are not undo steps: undo skips them like imported changes, and
   they survive the undo of earlier transactions.
-- **M12a** *(1.1) Undo scopes.* A replica keeps one undo history per **undo
+- **M12a** *(1.1) Undo scopes.* A KDM state keeps one undo history per **undo
   scope**, and every transaction that is an undo step joins exactly one:
 
   | Origin `kind` | Scope |
   | --- | --- |
-  | `person`, `extension` | `person`: the person at this replica, and the scripts and extensions they run |
-  | `agent` | `agent`: the agents working for that person on this replica (`ai/run`, agent tools) |
+  | `person`, `extension` | `person`: the person at this KDM state, and the scripts and extensions they run |
+  | `agent` | `agent`: the agents working for that person on this KDM state (`ai/run`, agent tools) |
   | `import`, `system` | none (not undo steps, M12) |
 
   A draft merge (`merge_changes`, KitAgent A14) is the exception: it is
@@ -522,21 +522,21 @@ format page.
   agent's Undo ever taking back the person's work. Hosts and kits SHOULD
   offer the person that action wherever they show agent edits (KitAgent A9).
 
-  Several people never share a replica session (M9), so the `person` scope is
+  Several people never share a KDM state session (M9), so the `person` scope is
   per person.
 - **M13** An editor bound to a KDM field MUST apply every change to that
   field except the ones it published itself: imported changes, undo, and an
-  agent on the same replica all reach the editor.
+  agent on the same KDM state all reach the editor.
 
 ## Exchange
 
-- **M14** A replica's version is `(lineage, seq)`: a random UUID naming its
+- **M14** A KDM state's version is `(lineage, seq)`: a random UUID naming its
   line of changes and the number of that line's changes its state holds.
   `Version::encode()` is 24 bytes (the lineage, then `seq` as 8 bytes
   big-endian) or, for the empty version, none; equal versions are equal
   bytes. A new lineage starts with `create`, with loading content (M16b) and
   with `copy_as_new_document` (M7a); loading a snapshot and forking continue
-  one. A replica exports what a replica at `since` lacks
+  one. A KDM state exports what a KDM state at `since` lacks
   (`export_changes(since)`): the changes after `since`, in order, when
   `since` is on its lineage and its change log holds it, else a snapshot
   (M16). It imports changes in order (`import_changes`): changes it already
@@ -544,20 +544,20 @@ format page.
   follow its version, and changes that do not, changes of another lineage,
   and changes whose operations' preconditions do not hold are refused
   (`KdmError::Stale`, reason `stale`) without changing anything. A snapshot
-  imports when it is on the replica's lineage and not behind it, or into a
-  replica that has applied nothing; it replaces the state. Each import
+  imports when it is on the KDM state's lineage and not behind it, or into a
+  KDM state that has applied nothing; it replaces the state. Each import
   reports which objects it changed. The change log holds at most 10,000
   changes or 64 MB and drops its oldest beyond either; a version older than
   it is answered with a snapshot, or with `history-missing` by `fork_at` and
   `changes_since`.
-- **M15** Every replica that has the same state **and the same schema** has
+- **M15** Every KDM state that has the same state **and the same schema** has
   the same canonical state: the document as JSON with keys sorted
   (`state_json`). The canonical state follows the reader's schema:
   undeclared fields are omitted, and objects of undeclared types show only
   `$type`. `@kition/sdk/kdm` reads the same canonical state from a snapshot and
   the changes after it.
 - **M16** A snapshot (`snapshot`) is the document's content (M16b) with its
-  version: for the host's store, drafts, a page's mirror and new replicas.
+  version: for the host's store, drafts, a page's mirror and new KDM states.
   `load` opens content or a snapshot.
 - **M16b** A person's file holds no history. A kit whose file embeds its
   model MUST write `content_snapshot()` into the file (`content.json`, data
@@ -566,7 +566,7 @@ format page.
   document saved again unchanged is the same bytes, and two people who save
   the same state write the same bytes. It loads as the same document (same
   `docId` and object ids) on a new lineage.
-- **M17** Changes and snapshots name their document (`docId`). A replica
+- **M17** Changes and snapshots name their document (`docId`). A KDM state
   MUST refuse another document's (`KdmError::WrongDocument`), so two
   documents can never be mixed by mistake.
 - **M18** Text positions are local coordinates of each implementation:
@@ -604,7 +604,7 @@ format page.
   minimum is monotonic: a raise to the current or a lower version changes
   nothing. It is `meta.schemaVersion` in the canonical state and
   `schemaVersion` in the content (`min_schema_version()`,
-  `minSchemaVersion()`). A replica whose schema is older than the minimum
+  `minSchemaVersion()`). A KDM state whose schema is older than the minimum
   MUST refuse to load the document and to import changes that raise it there
   (`KdmError::NewerSchema`, reason `newer-schema`): a refused import
   changes nothing; the host keeps the document read-only as it last read it
@@ -684,8 +684,8 @@ format page.
   and keeps offering the comment commands, Undo, and Redo.
   `@kition/sdk/kdm`'s `ChangeAudit` and `touchesOnlyComments` read a change that
   way (`touchesOnlyComments(touched, objects)`, with the declared objects).
-  A commenter's comments live in the replica and the file is not saved: the
-  editor writes the replica alone after a comment command changed it
+  A commenter's comments live in the KDM state and the file is not saved: the
+  editor writes the KDM state alone after a comment command changed it
   (Kit UI protocol section 7), so the next opening shows them.
 - **M24** *(proposed)* Lossless round trip: content of an imported file that
   the kit's schema does not model (an unknown shape, a package part, an
@@ -702,10 +702,10 @@ format page.
 What a kit writes into a person's file is `content.json`: the document's state in one deterministic
 JSON encoding (plan 2026-11-24, plain model, section 2). It is the one part of the KDM that cannot
 change after the first public release, so every rule below is a test
-(`crates/kition-kdm/tests/content.rs`, through `Replica::load`, `Replica::content_snapshot` and
-`Replica::snapshot`) and the canonical fixtures under `crates/kition-kdm/tests/fixtures/content/`
+(`crates/kition-kdm/tests/content.rs`, through `KdmState::load`, `KdmState::content_snapshot` and
+`KdmState::snapshot`) and the canonical fixtures under `crates/kition-kdm/tests/fixtures/content/`
 are its bytes: each fixture loads and saves to itself. Only Rust writes it, with one writer
-(`Replica::content_snapshot`, `Replica::snapshot`) and one reader (`Replica::load`); other
+(`KdmState::content_snapshot`, `KdmState::snapshot`) and one reader (`KdmState::load`); other
 implementations read it.
 
 ```text
@@ -718,7 +718,7 @@ implementations read it.
 | # | Rule |
 | --- | --- |
 | C1 | UTF-8 without a byte order mark. Lines end with `\n`, the last line too. |
-| C2 | The first line is the header: `kdm` (1), `kit`, `docId`, then, in a snapshot only, `version` as `{"lineage":"<uuid>","seq":<n>}` (with `"authorSchemaVersion":<n>` after `seq` when the replica knows the newest schema version a change was written under, rule M5a), then `schemaVersion` (the minimum schema version, rule M20), then `"objects":{`, in this order. |
+| C2 | The first line is the header: `kdm` (1), `kit`, `docId`, then, in a snapshot only, `version` as `{"lineage":"<uuid>","seq":<n>}` (with `"authorSchemaVersion":<n>` after `seq` when the KDM state knows the newest schema version a change was written under, rule M5a), then `schemaVersion` (the minimum schema version, rule M20), then `"objects":{`, in this order. |
 | C3 | Then one line per object, `"<id>":{...}`, with a `,` after each but the last, ids in ascending order of their UTF-8 bytes; then the line `}}`. A document without objects is the header and `}}`. There is no other whitespace. |
 | C4 | Inside an object, at every depth, keys are in ascending order of their UTF-8 bytes (not UTF-16 code units: U+FF5A sorts before U+1F600). `$type` holds the object's type. |
 | C5 | A field holding `null`, an empty text, an empty list, an empty map or an empty tree is left out; reading, a field left out is empty (`null` for a register). A register holding `""`, `[]`, `{}`, `0` or `false` is written. A map holds no `null`: setting a key to `null` deletes it, so one state has one encoding. |
@@ -727,10 +727,10 @@ implementations read it.
 | C8 | Each field's form depends on the state alone, never on the schema that writes it. A text is a string when no run carries a mark, else its runs, `[{"attributes":{...},"insert":"..."}]`, `attributes` left out of a run without marks, adjacent runs with different marks, no empty run (rule M19); a mark value `false` is a mark. A list is an array of object ids; a map is an object; a blob is its asset reference (`KitModel` M30); its bytes are the host's. |
 | C8a | A tree is flat: an array of `[depth,"<id>"]` pairs, its nodes in pre-order (each parent before its children, siblings in order), roots at depth 0; a pair's depth is at most the depth of the pair before it plus one (the first pair's is 0). A node's parent is the nearest pair before it one level up. Writing, reading and checking a tree use no recursion, so a tree may be of any depth. |
 | C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
-| C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new replica) is the same encoding with its `version` (C2); a file never holds one. |
+| C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new KDM state) is the same encoding with its `version` (C2); a file never holds one. |
 | C11 | A key is written at most once in each JSON object at any depth (object ids, field names, map keys, keys inside `json` values, mark keys, header keys); a reader refuses bytes that repeat one, after decoding escapes (`"a"` and `"\u0061"` are the same key), and never keeps the first or the last. |
 | C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string. A generated one is the UUID v7's 128-bit value in base 62 (digits `0-9`, `A-Z`, `a-z`, in ASCII order), most significant first, left-padded with `0` to exactly 22 characters, so ids compare by their bytes as their values do; ids generated before 2026-12-17 are UUIDs, and a document may hold both forms. An object id that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. The `docId` and `lineage` keep the hyphenated form because hosts name folders after the `docId`, and file systems that ignore case would join two base-62 ids differing only in case. |
-| C13 | In a file's content, the writer leaves out a list item or a tree node naming no object of the document (a deleted object's list entries stay in the store until the kit removes them), a tree node with its subtree, as reads skip it; a list or tree left with nothing is left out (C5). A file therefore never names a missing object, and a reader refuses a file whose list or tree names one. A snapshot (C10) holds the state exactly, such entries included, so a replica loaded from it at its version holds the same state as the one that wrote it and takes the same later changes. |
+| C13 | In a file's content, the writer leaves out a list item or a tree node naming no object of the document (a deleted object's list entries stay in the store until the kit removes them), a tree node with its subtree, as reads skip it; a list or tree left with nothing is left out (C5). A file therefore never names a missing object, and a reader refuses a file whose list or tree names one. A snapshot (C10) holds the state exactly, such entries included, so a KDM state loaded from it at its version holds the same state as the one that wrote it and takes the same later changes. |
 | C14 | Arrays and objects nest at most 127 deep, the outer object counted as 1, so a field's value nests at most 124 deep. The writer refuses a value nested deeper (a reader with a recursion limit of 128 reads every file). |
 | C15 | Reading tolerates exactly these departures from the canonical form, and a save writes the canonical form: JSON whitespace between tokens (`\r`, `\t`, spaces, newlines); keys in any order; any valid JSON string escape (`\/`, `\u0041`, a surrogate pair); a number in any JSON form (`5.0`, `1E2`, `-0`, `1.50`), read as the double it denotes; a missing final newline; runs that are empty, adjacent runs with equal marks (merged), `"attributes":{}` and a mark whose value is `null` (dropped), and runs none of which carries a mark (a string); a container field written empty (`""`, `[]`, `{}`), read as left out. |
 | C16 | Reading refuses (`KdmError::Encoding`, nothing loaded) everything else, among it: a byte order mark (C1); a repeated key (C11); a UUID not in lowercase hyphenated form (C12); an unknown key in the header, in `version` or in a run, and a tree pair that is not exactly `[depth, "<id>"]`; a value of the wrong shape (a header value of another type, an object that is not a JSON object or has no string `$type`, a list that is not an array of strings, a map that is not an object, a text that is neither a string nor runs, a run without a string `insert` or with `attributes` that are not an object); a field or a map entry holding `null` (C5); a tree pair whose depth is more than one below the pair before it, or an object named twice in one tree (C8a); a list or tree naming no object of the file (C13); nesting beyond C14; and an integer beyond ±2^53 (C6). A `kdm` other than 1 is refused as a schema error. |

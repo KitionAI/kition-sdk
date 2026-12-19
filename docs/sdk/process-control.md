@@ -33,7 +33,7 @@ the kit's existing worker continues to dispatch its wire messages.
 
 Each document worker retains its host and agent connections and private grant session.
 Manager document ids are opaque and routed to process-local ids, so identical ids assigned by
-different processes do not collide. File-backed ids survive reclaim/restart. Opening a replica
+different processes do not collide. File-backed ids survive reclaim/restart. Opening a KDM state
 draft again uses its existing persisted snapshot. Save As retires the source worker after
 saving its state and routes the document's next use to the destination.
 
@@ -44,7 +44,7 @@ the background. Recovery reads the last saved file; uncommitted edits in a kille
 lost. A timeout can happen after a file commit, so callers should inspect before repeating a
 mutation. Existing tool rollback remains best effort.
 
-Idle reclaim uses the same save routine as orderly manager shutdown. It persists replica
+Idle reclaim uses the same save routine as orderly manager shutdown. It persists KDM state
 drafts without changing their review state, saves dirty file-backed documents through the
 existing handle/atomic-commit path, and then sends `kit.shutdown`. A failed save (including a
 file conflict) keeps an idle worker alive and retries after another idle interval. An unknown

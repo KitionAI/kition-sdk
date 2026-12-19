@@ -198,7 +198,7 @@ idempotent and must not write files itself.
    psd and md are only formats a kit imports and exports. The Rust crate
    `kition-kdm` is the one implementation that writes; `@kition/sdk/kdm` in
    TypeScript reads snapshots and follows changes.
-2. **The design in one sentence.** One authoritative replica per document
+2. **The design in one sentence.** One authoritative KDM state per document
    (the KDM); every edit is a transaction; every transaction is one
    **change** that carries its origin (person, agent, extension, import,
    system) and applies in one order; undo takes back a step's own operations
@@ -241,7 +241,7 @@ idempotent and must not write files itself.
             │ rendering, tools                  │   │ md,...)                    │
             └────────────────┬──────────────────┘   └─────────────────────────────┘
  Data       ┌────────────────▼─────────────────────────────────────────────────────┐
-            │ KDM replica: schema, ids, objects, change log, version               │
+            │ KDM state: schema, ids, objects, change log, version               │
             │ (lineage, seq), blobs (by hash)                                      │
             └────────────────┬─────────────────────────────────────────────────────┘
                              ▼ host store
@@ -250,7 +250,7 @@ idempotent and must not write files itself.
 
 **Five rules** keep the layers apart:
 
-1. **One authority per document.** A document is what its KDM replica says;
+1. **One authority per document.** A document is what its KDM state says;
    the domain model inside a kit engine is only a view computed from the
    KDM, never the other way round.
 2. **Every change is a transaction.** Typing, dragging, menus, scripts,
@@ -270,7 +270,7 @@ idempotent and must not write files itself.
 | Concept | Meaning |
 | --- | --- |
 | Document | One logical document with a permanent `docId` (UUID v7); renaming or moving the file does not change it |
-| Replica | A document's KDM state in one place: a kit engine's session, a draft, the read-only mirror a page keeps of its engine |
+| KDM state | A document's KDM state in one place: a kit engine's session, a draft, the read-only mirror a page keeps of its engine |
 | Actor | The session that writes changes: a random 64-bit id, a new one for every writable session, recorded with each change |
 | Principal | An authenticated person, agent, or service. **Authorisation looks only at the principal and never trusts an actor the client claims** |
 | Change | The operations of one transaction, each addressed by object id and carrying what its inverse needs, with its actor, origin and number (`seq`) |
@@ -278,7 +278,7 @@ idempotent and must not write files itself.
 | Origin | `{ kind: person / agent / extension / import / system, principal, label }` |
 | Object | An addressable entity in the KDM with an `ObjectId` (UUID v7, written in 22 base-62 digits) and a schema type; the id is stable within an opening of the file, and across a reopen where the file or the host's store keeps it ("Ids within an opening and across a reopen" below) |
 | Blob | Immutable binary data, addressed by SHA-256 |
-| Version | `(lineage, seq)`: the line of changes a replica is on and how many of its changes the state holds |
+| Version | `(lineage, seq)`: the line of changes a KDM state is on and how many of its changes the state holds |
 
 **Ids.** The KDM generates every `ObjectId` (UUID v7), so creating an
 object needs no coordination and two documents never share an id by
@@ -317,7 +317,7 @@ file, from open to close and across every save, a kit keeps every
 since get new ids. Across a reopen, ids are stable where something keeps
 them. A kit that stores its model in its file (`content.json`, section 7.4)
 keeps every `ObjectId`, and a tool id the file stores (a kit's own id in a
-read-only field, above) survives in every kit. A kit that builds its replica
+read-only field, above) survives in every kit. A kit that builds its KDM state
 from the file (a kit importing a format such as PSD or IDML) keeps its ids
 when its host hands back the document's stored snapshot (Kit UI protocol
 UI-R1): it opens with that snapshot and records what the file changed as one
@@ -331,8 +331,8 @@ rely on unless the kit's guide says that id survives.
 
 **A copy is a new document.** A template instantiated twice, a copied file,
 or the same bytes uploaded twice must become independent documents, never
-two copies of one `docId`. `Replica::copy_as_new_document(doc_id, actor)`
-makes one: a replica of the new `doc_id` with the same objects, `ObjectId`s
+two copies of one `docId`. `KdmState::copy_as_new_document(doc_id, actor)`
+makes one: a KDM state of the new `doc_id` with the same objects, `ObjectId`s
 and values, on a new lineage, with an empty change log and empty undo, so
 its first change is `seq` 1 of its own line. It refuses the source's own
 `docId` (`invalid-value`). A blob is its content-addressed reference, kept as
@@ -498,7 +498,7 @@ changes apply in one order, so there is nothing to repair after them.
   fails to apply, the operations already applied are taken back in reverse,
   so a failed transaction leaves the state, the version and the exports as
   they were.
-- A transaction becomes one change of the replica (`seq` one more than its
+- A transaction becomes one change of the KDM state (`seq` one more than its
   version) and one undo step of its origin's scope (M12a), unless its origin
   is `import` or `system`.
 - Values are plain JSON, integers within ±2^53, with no nested `__proto__`,
@@ -508,7 +508,7 @@ changes apply in one order, so there is nothing to repair after them.
 
 A change is its number, the actor that wrote it, its origin (with the
 author's schema version, M5a) and its operations, each addressed by object
-id. It travels as UTF-8 JSON between the replicas of one session (the engine,
+id. It travels as UTF-8 JSON between the KDM states of one session (the engine,
 a page's read-only mirror, a draft) and is never written into a file:
 
 ```json
@@ -539,15 +539,15 @@ whole change applies nothing.
 
 ### 6.3 Versions
 
-A replica's `Version` is `(lineage, seq)`: `lineage` is a random UUID naming
+A KDM state's `Version` is `(lineage, seq)`: `lineage` is a random UUID naming
 one line of changes, `seq` how many changes of that line the state holds.
-Two replicas at one version hold one state. `Version::encode()` is 24 bytes
+Two KDM states at one version hold one state. `Version::encode()` is 24 bytes
 (the lineage's 16, then `seq` as 8 bytes big-endian); the empty version,
 which every version includes, is 0 bytes; equal versions are equal bytes.
 `includes(other)` is true when `other` is empty, or on the same lineage and
 not after this one.
 
-A new lineage starts with `Replica::create`, with loading content (a file's
+A new lineage starts with `KdmState::create`, with loading content (a file's
 `content.json`, which holds no version) and with `copy_as_new_document`.
 Loading a snapshot (content with its `version`) and forking a draft continue
 the snapshot's or the source's lineage.
@@ -556,11 +556,11 @@ the snapshot's or the source's lineage.
 
 | Call | Answers |
 | --- | --- |
-| `export_changes(since)` | `since` on this replica's lineage and held by its log: the changes after it, in order (none when `since` is the current version or ahead of it). Any other `since` (the empty version, another lineage, one older than the log): a snapshot |
-| `import_changes(bytes)` | Changes: those the replica already has are skipped, so importing twice is harmless; the first new one must follow the replica's version, else `stale` and nothing changes. A snapshot replaces the state when it is on the replica's lineage and not behind it, or when the replica has applied nothing yet; else `stale`. Another document's bytes are `WrongDocument`; changes that raise the minimum schema version above the reader's are `newer-schema`. Each operation is checked against the reader's schema as a transaction's is (a field used as another kind, a value a transaction refuses, an item of another type), else `invalid-value`; a type or field the reader's schema does not declare passes. A refused import changes nothing. Answers the objects whose state changed |
+| `export_changes(since)` | `since` on this KDM state's lineage and held by its log: the changes after it, in order (none when `since` is the current version or ahead of it). Any other `since` (the empty version, another lineage, one older than the log): a snapshot |
+| `import_changes(bytes)` | Changes: those the KDM state already has are skipped, so importing twice is harmless; the first new one must follow the KDM state's version, else `stale` and nothing changes. A snapshot replaces the state when it is on the KDM state's lineage and not behind it, or when the KDM state has applied nothing yet; else `stale`. Another document's bytes are `WrongDocument`; changes that raise the minimum schema version above the reader's are `newer-schema`. Each operation is checked against the reader's schema as a transaction's is (a field used as another kind, a value a transaction refuses, an item of another type), else `invalid-value`; a type or field the reader's schema does not declare passes. A refused import changes nothing. Answers the objects whose state changed |
 
 This is what a single writer and its followers need: a page that mirrors
-its engine pulls the changes since its version, and a replica that has
+its engine pulls the changes since its version, and a KDM state that has
 fallen off the engine's line takes a snapshot.
 
 ### 6.5 Undo
@@ -588,11 +588,11 @@ implies; when one is, they join it, and one redo brings them all back.
 
 ### 6.6 Drafts
 
-`fork(actor)` makes a draft: a replica with the same state and version, an
+`fork(actor)` makes a draft: a KDM state with the same state and version, an
 empty log and no undo. `fork_at(version)` makes one at a version the log
 still holds (the current state with the changes since taken back), else
 `history-missing`. `merge_changes(changes, origin)` takes a draft's changes
-back as one change of this replica and one step of the person's undo scope.
+back as one change of this KDM state and one step of the person's undo scope.
 `merged_state` answers the state the merge would give, without changing
 anything, for a draft's comparison, and `merge_conflicts` the collisions that
 refuse it (each a `MergeConflict`: rule, object, field, map key or list item or
@@ -605,19 +605,19 @@ rule with a merging and a colliding case, and seeded property tests):
 
 | # | Rule |
 | --- | --- |
-| D1 | A draft follows a version v this replica's log holds. When the document has not changed since v, the draft's operations apply as they are; otherwise rules D2 to D8 compare the draft's operations with the document's since v. |
+| D1 | A draft follows a version v this KDM state's log holds. When the document has not changed since v, the draft's operations apply as they are; otherwise rules D2 to D8 compare the draft's operations with the document's since v. |
 | D2 | A side **changed** a field (a map key) when its value after that side's operations differs from its value at v: a field changed and changed back (an undone edit) is unchanged. A field only one side changed never collides, and the draft's operations on it apply as they are. |
 | D3 | **Register**: collides when both changed it and the draft's value differs from the document's. When they are equal, or the draft's value is the one at v, the draft's writes of it are left out and the document's value stays. |
 | D4 | **Map**: rule D3 for each key (a deleted key is absent, so both deleting one key is the same value). Different keys never collide, so creating different owned objects under different keys merges. |
 | D5 | **Text**: collides when both changed it, whatever the ranges (a text's positions are not yet carried over the other side's edits for a merge). |
-| D6 | **List**: when both changed it, the draft's list operations are carried over the document's operations on it (positions move with insertions and removals before them; a move is its removal and its insertion), so its items land among the same neighbours; at one position the document's item comes first, then the draft's. Both removing one item (neither moving it) is the same change: the draft's removal does nothing; so is both inserting one item at one place (the same position of the same list, as two replicas padding a list with objects whose ids derive from their place do): the draft's insertion does nothing. Collides when both moved one item, one moved an item the other removed, or both inserted one item at different places. |
+| D6 | **List**: when both changed it, the draft's list operations are carried over the document's operations on it (positions move with insertions and removals before them; a move is its removal and its insertion), so its items land among the same neighbours; at one position the document's item comes first, then the draft's. Both removing one item (neither moving it) is the same change: the draft's removal does nothing; so is both inserting one item at one place (the same position of the same list, as two KDM states padding a list with objects whose ids derive from their place do): the draft's insertion does nothing. Collides when both moved one item, one moved an item the other removed, or both inserted one item at different places. |
 | D7 | **Tree**: rule D6 by node, for each parent's children; both taking one node out is the same change. Collides when both moved or placed one node, one moved a node the other took out, when the draft puts a node under a node the document took out of the tree, when the draft takes out a node the document put a node under, or when the draft's move would make a node its own ancestor given the document's moves. |
 | D8 | **Objects**: both deleting one object is the same change: the draft's deletion, and its writes to the object before it, do nothing. Collides when the draft writes or places in a list or tree an object the document deleted (and the draft did not); when the draft deletes an object the document changed (any field) or placed; and when both created one id differently (minted ids never do). Both creating one id with the same type and fields, in no tree, is the same change (Kition Sheet's padding rows, whose ids derive from the sheet and their place): the draft's creation does nothing, and its later writes to the object merge by D3 to D7 from the object as made. |
-| D9 | A collision refuses the whole merge (`stale`, naming every collision as `<object>.<field>["<key>"]` or `<object>.<field> item <id>`, with its reason and rule) and changes nothing. A merge that applies is one change and one undo step of the person who accepts it (M12a), whose undo gives back the exact state before: also when an agent made the draft and the merge is recorded with the agent's origin, as `@kition/sdk/editor` records it. `merge_changes` answers the scope it recorded the step in (`DraftMerge::scope`: `person`, none for an empty draft or a `system` or `import` origin), and so do `KitSession::merge_changes` and the engine member `mergeChanges` (`scope`); a kit that keeps an undo history of its own records the step in that scope, not in the origin kind's. The kit's repair of the merged state (its validation) is part of that change and that step (`merge_changes_repaired`; `KitSession::merge_changes` runs `KitModel::validate` there, and `restore_state` likewise inside the restore's change): one undo gives back the exact state before the merge, one redo the exact repaired state, and a repair that fails refuses the merge. `merged_state` and `merge_conflicts` apply the same rules. The repair reads through its `Tx` what a replica reads, text and marks included (`Tx::text`, `Tx::text_delta`), the transaction's own writes included. A draft's preview runs the same repair on its copy (`merged_state_repaired`, `compare_changes_repaired`; `KitSession::compare_changes` and `merged_state`, the engine's `compareChanges`), so it is what accepting gives; it costs the merge and the repair once more, proportional to the touched objects for a repair that reads only the objects it is given, and to the document for a repair that walks it. A merge whose operations and repair together leave the document as it was (an agent's draft that only parents a shape to one the person deleted meanwhile, the repair clearing the dangling parent) changes nothing: no change is logged, the version stays (so the host's "same version as the newest checkpoint" holds and `changesSince` answers nothing new), no undo step is recorded, and it answers as an empty draft does (`DraftMerge`: no objects, `scope` none; `KitSession::merge_changes`: none and no damage; `mergeChanges`: `scope` null, an empty summary); `undo_depth` is unchanged and the person's next undo takes back their own step. A restore whose repair takes back all it wrote likewise (`Replica::transact_unless_unchanged`). A plain transaction or a `model/batch` whose writes cancel out stays a step that undo passes over (6.5): a kit with undo labels drops them by `UndoOutcome::steps`. Writes the kit computes from its own view after the merge (an engine's renumbering, a projection its reloaded view settles, reflowed text), which the repair cannot compute from its `Tx`, join the merge's step: `Replica::transact_in_step(scope, origin, f)` (any origin, a `system` one too), `KitSession::execute_in_step`, `record_in_step` and `merge_changes_with(changes, origin, follow)`; only the step holding the replica's newest change can be joined (else `invalid-value` on `$undo.step`, nothing changes), so it is called right after the merge that answered that `scope`; one undo then gives back the exact state before the merge and one redo the merge with them; a step the follow-ups leave changing nothing is dropped (the call answers `scope` none; the changes stay in the log). |
+| D9 | A collision refuses the whole merge (`stale`, naming every collision as `<object>.<field>["<key>"]` or `<object>.<field> item <id>`, with its reason and rule) and changes nothing. A merge that applies is one change and one undo step of the person who accepts it (M12a), whose undo gives back the exact state before: also when an agent made the draft and the merge is recorded with the agent's origin, as `@kition/sdk/editor` records it. `merge_changes` answers the scope it recorded the step in (`DraftMerge::scope`: `person`, none for an empty draft or a `system` or `import` origin), and so do `KitSession::merge_changes` and the engine member `mergeChanges` (`scope`); a kit that keeps an undo history of its own records the step in that scope, not in the origin kind's. The kit's repair of the merged state (its validation) is part of that change and that step (`merge_changes_repaired`; `KitSession::merge_changes` runs `KitModel::validate` there, and `restore_state` likewise inside the restore's change): one undo gives back the exact state before the merge, one redo the exact repaired state, and a repair that fails refuses the merge. `merged_state` and `merge_conflicts` apply the same rules. The repair reads through its `Tx` what a KDM state reads, text and marks included (`Tx::text`, `Tx::text_delta`), the transaction's own writes included. A draft's preview runs the same repair on its copy (`merged_state_repaired`, `compare_changes_repaired`; `KitSession::compare_changes` and `merged_state`, the engine's `compareChanges`), so it is what accepting gives; it costs the merge and the repair once more, proportional to the touched objects for a repair that reads only the objects it is given, and to the document for a repair that walks it. A merge whose operations and repair together leave the document as it was (an agent's draft that only parents a shape to one the person deleted meanwhile, the repair clearing the dangling parent) changes nothing: no change is logged, the version stays (so the host's "same version as the newest checkpoint" holds and `changesSince` answers nothing new), no undo step is recorded, and it answers as an empty draft does (`DraftMerge`: no objects, `scope` none; `KitSession::merge_changes`: none and no damage; `mergeChanges`: `scope` null, an empty summary); `undo_depth` is unchanged and the person's next undo takes back their own step. A restore whose repair takes back all it wrote likewise (`KdmState::transact_unless_unchanged`). A plain transaction or a `model/batch` whose writes cancel out stays a step that undo passes over (6.5): a kit with undo labels drops them by `UndoOutcome::steps`. Writes the kit computes from its own view after the merge (an engine's renumbering, a projection its reloaded view settles, reflowed text), which the repair cannot compute from its `Tx`, join the merge's step: `KdmState::transact_in_step(scope, origin, f)` (any origin, a `system` one too), `KitSession::execute_in_step`, `record_in_step` and `merge_changes_with(changes, origin, follow)`; only the step holding the KDM state's newest change can be joined (else `invalid-value` on `$undo.step`, nothing changes), so it is called right after the merge that answered that `scope`; one undo then gives back the exact state before the merge and one redo the merge with them; a step the follow-ups leave changing nothing is dropped (the call answers `scope` none; the changes stay in the log). |
 
 #### Live editing on an ordered log
 
-Two or more writable replicas can start at the same save point. Each screen holds the agreed
+Two or more writable KDM states can start at the same save point. Each screen holds the agreed
 document followed by that editor's pending transactions. The host orders opaque batches.
 A batch uses the ordinary KDM change-list encoding and can contain several transactions.
 
@@ -631,7 +631,7 @@ A batch uses the ordinary KDM change-list encoding and can contain several trans
 | L6 | A deletion takes effect on the agreed line. Pending writes to an absent object have no effect. When a concurrent placement gives a deleted tree parent children, the children survive as roots. The rebased export includes the moves required for replay. |
 | L7 | The author's kit validates and repairs each surviving rebased transaction. Its repair travels with that transaction. A follower applies those bytes in order. While a suffix is pending the log retains the basis needed to rewrite and export it. |
 | L8 | Within each undo scope the acknowledged submission is a step, including when the acknowledgement divides a typing group. Undo carries its inverse over later edits. Removed characters and occurrences have nothing left to delete. If the whole step has no surviving effect, that call consumes the step and leaves the next one for a later call. Undo restores the register value or map entry the author saw immediately before writing, including an absent key. For a mark it restores the prior value of that mark key on each surviving character of the authored range. This applies even if another editor has since overwritten the property. Redo inverts the actual undo. Both append local changes for ordinary submission. |
-| L9 | Once the suffix is fully acknowledged the screen has the agreed lineage and version. Its snapshot bytes equal replay on a replica that only imported the log. Ordinary drafts use D1–D9. |
+| L9 | Once the suffix is fully acknowledged the screen has the agreed lineage and version. Its snapshot bytes equal replay on a KDM state that only imported the log. Ordinary drafts use D1–D9. |
 | L10 | A kit can derive ordered row and column moves from the transactions in the exact live export. The host keeps the optional list with that batch and moves the other sessions’ range leases when it accepts it (Kit UI rules UI-RL5–UI-RL7). |
 
 For example, two editors both see `old` and write `remote` and `local`, agreed in that order.
@@ -641,14 +641,14 @@ and ordered replay the same snapshot bytes once their pending edits are acknowle
 
 ### 6.7 The change log
 
-A replica keeps the changes of its session in memory, with what their
+A KDM state keeps the changes of its session in memory, with what their
 inverses need, for `export_changes`, `fork_at`, `changes_since` and undo. The
 log holds at most 10,000 changes or 64 MB, whichever comes first, and drops
 its oldest beyond either; a version older than the log is answered with a
 snapshot (`export_changes`) or `history-missing` (`fork_at`,
 `changes_since`). Content a document is created with (`create_with`) is not
-in the log (P2). A replica loaded from a snapshot starts its log at the
-snapshot's version, so a replica that must tell what changed since a version
+in the log (P2). A KDM state loaded from a snapshot starts its log at the
+snapshot's version, so a KDM state that must tell what changed since a version
 is loaded before that version, and keeps its log: one whose change was refused
 where it was sent takes it back (`take_back_to(version)`) instead of loading
 again.
@@ -672,7 +672,7 @@ again.
   with its version) as opaque bytes, each write replacing the last; it holds
   no change log.
 - "Save" means exporting the exchange file; the snapshot is written with
-  each replica write (Kit UI protocol section 7).
+  each KDM state write (Kit UI protocol section 7).
 - File binding: the host hands the stored snapshot over whatever the file's
   stamp (Kit UI protocol UI-R1). The kit opens with it, and when the file
   differs, writes the file's state over it as one `system` change labelled
@@ -682,34 +682,34 @@ again.
 
 ### 7.2 History
 
-- Within a session, the replica's change log (section 6.7) answers what a
+- Within a session, the KDM state's change log (section 6.7) answers what a
   write changed (`changes_since`) and the state at an earlier version
   (`fork_at`).
 - Across sessions, the host keeps **checkpoints** (`{ id, time, origin,
   author?, label?, description?, version }`), each with the document's state
-  at that moment (its snapshot). A kit records one together with the replica
+  at that moment (its snapshot). A kit records one together with the KDM state
   write that holds it, lists them, renames or deletes its own (`origin:
   kit`), and reads a checkpoint's snapshot and blobs (Kit UI protocol section
   7m). Labelled checkpoints are never thinned; unlabelled ones are, under a
   cap of their own. Restoring one writes its state over the document as one
-  change (`replica/restore`), which the person can undo. There are no
+  change (`kdmState/restore`), which the person can undo. There are no
   branches.
-- **Version bytes.** A version (`Version::encode`; `replica/version`, a
-  replica write's and a checkpoint's `version`) is 24 bytes or empty (section
+- **Version bytes.** A version (`Version::encode`; `kdmState/version`, a
+  KDM state write's and a checkpoint's `version`) is 24 bytes or empty (section
   6.3); a host stores it as opaque bytes.
 - A person's **view state** of a document (where they were, zoom, open panels) is neither content
   nor history: the host keeps it per document and per person or device in its own app data, never
-  in the workspace, the replica, or the file (Kit UI protocol section 7n).
+  in the workspace, the KDM state, or the file (Kit UI protocol section 7n).
 
 ### 7.3 A file holds no history
 
 The person's file holds the document's content; its history lives with the
 host ([`KitModel`](sets/model.md) M16b). A kit whose file embeds its model
-writes `Replica::content_snapshot()` there, never `Replica::snapshot()`:
+writes `KdmState::content_snapshot()` there, never `KdmState::snapshot()`:
 
 | Bytes | Holds | Goes to |
 | --- | --- | --- |
-| `snapshot()` | the state and its version | the host's store, drafts, a page's mirror, new replicas |
+| `snapshot()` | the state and its version | the host's store, drafts, a page's mirror, new KDM states |
 | `content_snapshot()` | the state only (`content.json`, section 7.4) | the person's file |
 
 The content depends on the state alone: a document saved again unchanged is
@@ -718,13 +718,13 @@ bytes it read. What a kit whose file holds its model does:
 
 1. **Save.** `KitDocument::save(&self)` writes `content_snapshot()` into the
    file, inside its container.
-2. **Open, file alone.** `Replica::load(schema, content, actor)`: a replica
-   of the file's state on a new lineage, at `seq` 0. `Replica::load_from(schema,
+2. **Open, file alone.** `KdmState::load(schema, content, actor)`: a KDM state
+   of the file's state on a new lineage, at `seq` 0. `KdmState::load_from(schema,
    reader, actor)` reads the same bytes from a reader in chunks (a container's
    entry streamed as it unpacks), so a large `content.json` is never held whole
    beside the store; it answers and refuses what `load` does.
-3. **Open, with the host's stored snapshot** (`openReplica`):
-   `Replica::load` of the snapshot, then `kition_kit::session::take_file(&mut
+3. **Open, with the host's stored snapshot** (`openKdmState`):
+   `KdmState::load` of the snapshot, then `kition_kit::session::take_file(&mut
    stored, &file)`: nothing when both hold the same state; otherwise the
    file's state written over the stored one as one `system` transaction
    labelled `import`, keyed by object id (`write_state`: registers, refs,
@@ -733,9 +733,9 @@ bytes it read. What a kit whose file holds its model does:
    It opens with `take_file_keeping_comments` instead when the stored
    comments are the document's: the file's format has no place for comments
    (Markdown, HTML, DXF, SVG, PNG), or the file has not changed since the
-   replica was stored (`openWithReplica`'s fifth argument `fileUnchanged`: a
-   commenter's comments live in the replica alone, Kit UI protocol UI-R7).
-   The stored replica's `CommentThread` and `Comment` objects then stay and
+   KDM state was stored (`openWithKdmState`'s fifth argument `fileUnchanged`: a
+   commenter's comments live in the KDM state alone, Kit UI protocol UI-R7).
+   The stored KDM state's `CommentThread` and `Comment` objects then stay and
    everything else is the file's. A kit that writes the state itself puts them
    into the file's state with `keep_comments(&before, &mut after)` before
    `write_state`.
@@ -745,7 +745,7 @@ bytes it read. What a kit whose file holds its model does:
 
 What a kit would otherwise keep in its file beside the content goes to the host: named versions (saved
 versions, record history) are checkpoints (section 7.2, Kit UI protocol section 7m),
-recorded with the replica write of a save; a person's view state goes to the host's `view-state`
+recorded with the KDM state write of a save; a person's view state goes to the host's `view-state`
 (section 7n). A host without these capabilities offers neither, and the kit keeps them for the
 session only.
 
@@ -757,8 +757,8 @@ JSON encoding. Its rules, C1 to C16, are normative text of `KitModel`:
 
 ## 8. Collaboration
 
-Kition Desktop is for one person: a document has one writable replica, in
-its kit's engine, and the other replicas of the session follow it (a page's
+Kition Desktop is for one person: a document has one writable KDM state, in
+its kit's engine, and the other KDM states of the session follow it (a page's
 read-only mirror importing the engine's changes, a draft merged back). Each
 takes changes in the order the writer made them (section 6.4).
 
@@ -773,7 +773,7 @@ that design is done.
 ### 9.1 Undo
 
 - **Undo per author**: a person's undo takes back only their own most recent
-  step, never an agent's on the same replica, and an agent's undo never takes
+  step, never an agent's on the same KDM state, and an agent's undo never takes
   back the person's work ([`KitModel 1.1`](sets/model.md) M12a, undo scopes).
 - Undo applies inverse **operations** to the current state as a new change;
   it does not restore a snapshot. When someone else changed an undone field
@@ -795,8 +795,8 @@ that design is done.
 
 | Mode | How | When |
 | --- | --- | --- |
-| Live | The agent edits the document's replica; the person sees every step and can undo the agent's steps | Small, conversational edits |
-| Draft | The replica is forked into a draft with its own actor; the agent edits and verifies it and marks it **Ready**; the person sees the comparison with the current document and chooses **Merge** or **Discard**; **Reopen** sends it back to the agent | Large or risky edits, batch work |
+| Live | The agent edits the document's KDM state; the person sees every step and can undo the agent's steps | Small, conversational edits |
+| Draft | The KDM state is forked into a draft with its own actor; the agent edits and verifies it and marks it **Ready**; the person sees the comparison with the current document and chooses **Merge** or **Discard**; **Reopen** sends it back to the agent | Large or risky edits, batch work |
 
 The agent may call Ready and Reopen; **Merge and Discard need the person's
 confirmation and are never under the model's control**. A merge keeps what
@@ -821,7 +821,7 @@ and validates.
 | P2 | Bulk imports run at document creation outside undo history |
 | P3 | Large interactive changes are split into bounded transactions |
 | P4 | Bulk work runs within the engine's WebAssembly module |
-| P5 | A save writes the document's content; the host stores one snapshot per replica write, replaced atomically |
+| P5 | A save writes the document's content; the host stores one snapshot per KDM state write, replaced atomically |
 
 See the [engine performance rules](kits/engine.md#performance-rules) for limits.
 
@@ -840,7 +840,7 @@ See the [engine performance rules](kits/engine.md#performance-rules) for limits.
    a draft the person merges. "The agent broke my document" has a safety
    net.
 5. **One writer, one order.** Changes apply in the order they were made, so
-   a change that does not follow the replica's version is refused, never
+   a change that does not follow the KDM state's version is refused, never
    silently placed. Collaboration among several people orders changes on a
    server and leases what must not be edited twice at once.
 6. **No data loss by design.** Validate, then apply; unknown fields are kept
@@ -855,7 +855,7 @@ See the [engine performance rules](kits/engine.md#performance-rules) for limits.
 | Commit | A change, with its origin: who, as whom, which agent, which task | Commit messages, the objects read |
 | Log | The session's change log; the host's checkpoints | A view grouped by commit |
 | Checkout | A checkpoint's snapshot | — |
-| Revert | Undo per author; restoring a checkpoint as one change (`replica/restore`) | Revert everything one agent did (partly there) |
+| Revert | Undo per author; restoring a checkpoint as one change (`kdmState/restore`) | Revert everything one agent did (partly there) |
 | Branch | A KDM draft (`fork`), with its own actor | Names, lists, permissions |
 | Merge request | A draft's Ready → compare → Merge / Discard / Reopen flow | Comments, AI summaries, partial acceptance, showing check results |
 | Merge conflict | A merge refused for the fields both sides changed (section 6.6) | Show both sides and let the person choose per field |
@@ -878,7 +878,7 @@ See the [engine performance rules](kits/engine.md#performance-rules) for limits.
 
 - The KDM is the Rust crate `kition-kdm`; `@kition/sdk/kdm` reads its snapshots
   and changes in TypeScript and writes nothing.
-- Changes apply in one order per lineage; a replica refuses what does not
+- Changes apply in one order per lineage; a KDM state refuses what does not
   follow its version.
 - The KDM is part of the Kition kit platform, not of KHP: KHP
   requires no data model, and third-party kits get safe AI edits from drafts

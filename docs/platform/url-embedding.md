@@ -45,7 +45,7 @@ integration is `examples/url-embed`.
   - `PUT  {callbackUrl}/files/{file}` with `If-Match: <version>`: the new
     bytes; answers `{ "version" }`, or `409` when the file moved on;
   - `GET`/`PUT {callbackUrl}/files/{file}/replica`: the document's stored
-    replica (optional; `404` none, `501` not kept).
+    KDM state (optional; `404` none, `501` not kept).
   Every call carries `X-Kition-Timestamp` (Unix seconds), `X-Kition-Subject`
   (the person), `X-Kition-Doc-Key`, and `X-Kition-Signature: v1=<hex>` =
   HMAC-SHA256(secret, `METHOD \n path \n timestamp \n hex(SHA-256(body))`).

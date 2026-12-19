@@ -113,7 +113,7 @@ The embed server calls, under your `callbackUrl`:
 | `HEAD /files/{file}` | `200` with `X-Kition-Version` and `X-Kition-Name` (the file name picks the kit); `404` |
 | `GET /files/{file}` | `200` with the bytes and `X-Kition-Version`; `404` |
 | `PUT /files/{file}` with `If-Match: <version>` | `200 {"version": "<new>"}`; `409` with `X-Kition-Version` when the file moved on or `X-Kition-Doc-Key` is not its generation |
-| `GET /files/{file}/replica` | `200` with the stored replica and `X-Kition-File-Stamp`; `404` none; `501` not kept |
+| `GET /files/{file}/replica` | `200` with the stored KDM state and `X-Kition-File-Stamp`; `404` none; `501` not kept |
 | `PUT /files/{file}/replica` with `X-Kition-File-Stamp` | `200`; `501` not kept |
 
 Every request carries `X-Kition-Timestamp`, `X-Kition-Subject` (the token's

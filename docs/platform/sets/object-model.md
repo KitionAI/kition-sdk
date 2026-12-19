@@ -153,10 +153,10 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   document refuses a batch that writes (`read-only`) and answers one that only
   loads.
 - **OM6** A host MAY answer the object model itself over a kit that does not:
-  it keeps its own replica of the document (same schema), catches it up from
-  the kit's change exchange (`replica/export`, or the engine's
+  it keeps its own KDM state of the document (same schema), catches it up from
+  the kit's change exchange (`kdmState/export`, or the engine's
   `exportChanges`), runs the model operations on it, hands the new changes to
-  the kit (`replica/import`, `importChanges`) as a collaborator's, and runs
+  the kit (`kdmState/import`, `importChanges`) as a collaborator's, and runs
   commands through the kit (`ai/run`, `executeAs`). Edits made this way are
   not in the person's undo history; a kit that answers `model/*` itself (the
   `kition-kit`'s `export_kit_session!` does) makes a batch one undo step.
@@ -243,7 +243,7 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   holds a value, it has one holder of its parent type and that holder has a
   tool id, and no other live object renders the same id. Every other object
   answers its object id: a type without `toolId`, an object the kit has not
-  numbered yet, and objects whose ids collide (two replicas that numbered
+  numbered yet, and objects whose ids collide (two KDM states that numbered
   concurrently, until the kit's repair numbers one again).
 
   With the declaration, `model/batch` answers tool ids wherever it answers
@@ -260,7 +260,7 @@ the same fixtures; `@kition/sdk/script` is the scripting library over them
   value, or those of its domain when there are few; KHP A48); one that
   several objects render is `invalid-op` and lists them with their types
   (A44). A draft's comparison names objects the same way. The object id
-  stays the identity replicas, `kition-sync/1`, selections (`KitPointer
+  stays the identity KDM states, `kition-sync/1`, selections (`KitPointer
   1.0`), and `@kition/sdk/script`'s `selection` event carry. A schema without
   `toolId` answers object ids as before. Like OM8's marks, `toolId` changes
   nothing stored. (`kition_kdm::tool_ids`, `@kition/sdk/kdm`'s `toolIds.ts`; the

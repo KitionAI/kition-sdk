@@ -507,7 +507,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `GET /kits/editors` | each kit's editor package: the version a page loads, whether it is installed (`base`, where from), whether the index offers it, its download |
 | `POST /kits/editors/install` | `{kit}`: installs the kit's editor package (`202`); `GET /kits/editors` follows the download |
 | `PUT /kits/files?path=[&document=][&expected=]` | an editor saves its document (only over the version `expected` names, else `409 file_conflict`) or writes a new file; answers the new `version` |
-| `GET`/`PUT /kits/replicas?path=&kit=` | the replica an editor keeps beside its document (`.kition/replicas/`) |
+| `GET`/`PUT /kits/replicas?path=&kit=` | the KDM state an editor keeps beside its document (`.kition/replicas/`) |
 | `POST /gateway/sign` | `{path}`: a signed URL under `/kits-ui/` or `/kit-files/`, for a frame or worker that sends no header |
 | `GET /gateway/page-session/<nonce>` | through a signed bootstrap only, once: a page session ([gateway-page.md](gateway-page.md)) |
 | `/kits/grants/*` | file grants for an editor's kit (KitFiles); the person picks among `POST /kits/grants/choices` |

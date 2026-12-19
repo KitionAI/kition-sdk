@@ -14,4 +14,4 @@ The sync protocol stays open, for hosts that build co-editing themselves:
   machine, open tokens), and the Rust crates `kition-sync-protocol` and `kition-open-token`.
 
 A Kition document is a plain model whose changes apply in one order
-([data model](../platform/data-model.md)); the SDK connects no kit replica to a room.
+([data model](../platform/data-model.md)); the SDK connects no kit KDM state to a room.
