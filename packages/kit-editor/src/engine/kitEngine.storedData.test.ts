@@ -128,6 +128,24 @@ describe('the engine worker and the stored document data', () => {
     expect(kept.kdmState.comments.threads).toHaveLength(1)
   })
 
+  it('fails the KDM state of a save whose comment.list answer has no threads array, so the stored part is kept (review 2 #10)', async () => {
+    for (const answer of ['{}', '{"threads":null}', 'null']) {
+      fakeDocument([thread])
+      ;(fake.doc as { execute: (command: string) => string }).execute = (command) => (command === 'comment.list' ? answer : '{}')
+      await open({ stored: null, follow: true })
+      const saved = (await handle({ method: 'saveWithKdmState' })).value as { bytes: ArrayBuffer; kdmState: unknown; kdmStateError?: string }
+      expect(saved.bytes.byteLength).toBe(1)
+      expect(saved.kdmState).toBeNull()
+      expect(saved.kdmStateError).toMatch(/no threads array/)
+      await expect(handle({ method: 'kdmStateSnapshot' })).rejects.toThrow(/no threads array/)
+    }
+    // The bare array of threads is still an answer (KitCommon CM-C).
+    fakeDocument([thread])
+    ;(fake.doc as { execute: (command: string) => string }).execute = (command) => (command === 'comment.list' ? JSON.stringify([thread]) : '{}')
+    await open({ stored: null, follow: true })
+    expect(((await handle({ method: 'saveWithKdmState' })).value as { kdmState: { comments: KitionComments } }).kdmState.comments.threads).toHaveLength(1)
+  })
+
   it("writes the part as the home of an extension the kit's kit.json names in collaboration.comments.home (#19)", async () => {
     const role = async (manifest: KitModuleManifest) => {
       fakeDocument([thread])

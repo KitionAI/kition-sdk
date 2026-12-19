@@ -333,8 +333,9 @@ async function sha256Hex(bytes: Uint8Array) {
  * `commentsHome` and `mirror` otherwise, and the file's hash. `null` when the document has none
  * (the stored part is deleted); `undefined` when this save makes no part (the engine lists no
  * comments, or the file's hash is not known: a document never read or saved), so the write leaves
- * the part out and the host keeps the stored one (another kit's, one this engine cannot read). A
- * part that does not check fails, so the save reports the KDM state as not kept.
+ * the part out and the host keeps the stored one (another kit's, one this engine cannot read). An
+ * answer without a threads array, or a part that does not check, fails, so the save reports the
+ * KDM state as not kept and the stored part stays as it was.
  */
 function commentsPart(open: KitModuleDocument): KitionComments | null | undefined {
   listsComments ??= kitModuleCommands(open.commands()).some((command) => command.id === 'comment.list')
@@ -342,7 +343,9 @@ function commentsPart(open: KitModuleDocument): KitionComments | null | undefine
   // A kit's comment.list answers `{ threads }` or the bare array of threads (KitCommon CM-C).
   const answer = JSON.parse(open.execute('comment.list', '{}')) as { threads?: unknown[] } | unknown[]
   const threads = Array.isArray(answer) ? answer : answer?.threads
-  if (!Array.isArray(threads) || !threads.length) return null
+  // An answer without its threads says nothing of them: fail, so the stored part is kept, never deleted.
+  if (!Array.isArray(threads)) throw new Error("the kit's comment.list answer has no threads array")
+  if (!threads.length) return null
   const extension = /\.[^./]+$/.exec(docName ?? '')?.[0].toLowerCase() ?? ''
   const part = parseKitionComments({ format: KITION_COMMENTS_FORMAT, role: commentsHome.includes(extension) ? 'home' : 'mirror', file: { sha256: fileSha256 }, threads })
   if (!part) throw new Error("the kit's comment.list answer is not a kition-comments/1 part")

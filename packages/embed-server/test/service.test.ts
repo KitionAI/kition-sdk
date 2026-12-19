@@ -55,7 +55,10 @@ async function integrator() {
           return
         }
         const version = `d${kdmStates.size + 1}-${Date.now()}`
-        kdmStates.set(id, { body, stamp: String(request.headers['x-kition-file-stamp']), version })
+        // A commit that leaves the comments part out keeps the one kept (the body's comments section is empty).
+        const parts = splitDocumentData(body)!
+        const comments = parts.comments === undefined && kept ? splitDocumentData(kept.body)!.comments : parts.comments
+        kdmStates.set(id, { body: documentDataBody(parts.kdmState, comments), stamp: String(request.headers['x-kition-file-stamp']), version })
         response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ version }))
       } else {
         const kept = kdmStates.get(id)
@@ -174,6 +177,25 @@ describe('the embed server (URL embedding, L8)', () => {
     const overwrite = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-none-match': '*', 'x-kition-file-stamp': 'v2' }, body: data })
     expect(overwrite.headers.get('x-kition-data-version')).toBe(version)
     expect(overwrite.status).toBe(409)
+    // A commit that leaves the comments part out keeps the kept one; the JSON `null` deletes it (review 2 #10).
+    const state = new Uint8Array([0, 0, 0, 1, 7, 6])
+    const omitted = documentDataBody(state, undefined)
+    expect(splitDocumentData(omitted)).toEqual({ kdmState: state })
+    expect('comments' in splitDocumentData(omitted)!).toBe(false)
+    const left = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-match': version, 'x-kition-file-stamp': 'v2' }, body: omitted })
+    const { version: leftVersion } = (await left.json()) as { version: string }
+    const keptPart = splitDocumentData(new Uint8Array(await (await fetch(`${service.url}/v1/document-data`, { headers: auth })).arrayBuffer()))!
+    expect(keptPart.kdmState).toEqual(state)
+    expect(new TextDecoder().decode(keptPart.comments!)).toBe('{"format":"kition-comments/1"}')
+    const deleting = documentDataBody(state, null)
+    expect(splitDocumentData(deleting)).toEqual({ kdmState: state, comments: null })
+    await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-match': leftVersion, 'x-kition-file-stamp': 'v2' }, body: deleting })
+    expect(splitDocumentData(new Uint8Array(await (await fetch(`${service.url}/v1/document-data`, { headers: auth })).arrayBuffer()))!.comments).toBeNull()
+    // A comments section that is not JSON (or not an object) does not read.
+    expect(splitDocumentData(documentDataBody(state, new TextEncoder().encode('{oops')))).toBeNull()
+    expect(splitDocumentData(documentDataBody(state, new TextEncoder().encode('[]')))).toBeNull()
+    const bad = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-match': leftVersion, 'x-kition-file-stamp': 'v2' }, body: documentDataBody(state, new TextEncoder().encode('{oops')) })
+    expect(bad.status).toBe(400)
   })
 
   it('keeps a viewer`s session read-only, and refuses calls without a valid session', async () => {

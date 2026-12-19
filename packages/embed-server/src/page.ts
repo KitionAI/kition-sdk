@@ -38,7 +38,8 @@ async function failed(response) {
 }
 // The document's data (the KDM state and the comments part) in one body: the KDM state's length
 // (4 bytes, big-endian; 0: none), the KDM state (the snapshot's length, the snapshot, the blobs),
-// then the comments part's JSON.
+// then the comments part's JSON: \`null\` when there is none (a commit deletes the kept one), nothing
+// when a commit leaves it out (the editor made no part: the integrator keeps the one it has).
 const framed = (length, ...parts) => {
   const body = new Uint8Array(4 + parts.reduce((sum, part) => sum + part.length, 0))
   new DataView(body.buffer).setUint32(0, length)
@@ -67,9 +68,9 @@ const documentData = {
     }
   },
   commit: async (fileId, parts, { fileVersion, expected }) => {
-    // The editor commits both parts each time: a part left out is sent as none.
+    // A comments part left out (\`undefined\`) is sent as nothing, so the kept one stays; \`null\` deletes it.
     const kdmState = parts.kdmState ? framed(parts.kdmState.snapshot.byteLength, new Uint8Array(parts.kdmState.snapshot), new Uint8Array(parts.kdmState.blobs)) : new Uint8Array()
-    const comments = parts.comments ? new TextEncoder().encode(JSON.stringify(parts.comments)) : new Uint8Array()
+    const comments = parts.comments === undefined ? new Uint8Array() : new TextEncoder().encode(JSON.stringify(parts.comments))
     const guard = expected ? { 'if-match': expected } : { 'if-none-match': '*' }
     const response = await fetch('/v1/document-data', { method: 'PUT', headers: { ...auth, ...guard, 'x-kition-file-stamp': fileVersion }, body: framed(kdmState.length, kdmState, comments) })
     if (response.status === 409) throw new EmbedConflictError(fileId, response.headers.get('x-kition-data-version'))

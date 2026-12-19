@@ -12,8 +12,10 @@
  *
  * The document data travels as one body (`documentDataBody`): the KDM state's length (4 bytes,
  * big-endian; 0 when there is none), the KDM state (the snapshot's length, 4 bytes big-endian, the
- * snapshot, the blobs), then the comments part's JSON (`kition-comments/1`; nothing when there is
- * none). `x-kition-file-stamp` is the version of the file the data belongs to, and
+ * snapshot, the blobs), then the comments part: its JSON (`kition-comments/1`), the JSON `null` when
+ * there is none (a commit deletes the kept one), or nothing when a commit leaves it out (the editor
+ * made no part, e.g. the kept one is another kit's: the integrator keeps the part it has, and answers
+ * it with the next read). `x-kition-file-stamp` is the version of the file the data belongs to, and
  * `x-kition-data-version` the data's own version, which a commit names as `if-match` (or
  * `if-none-match: *` when none was kept); the integrator answers a commit `{ version }`, `409` with
  * the kept `x-kition-data-version` when it is not the one named, and `501` when it keeps no
@@ -176,7 +178,7 @@ export function createEmbedServer(config: EmbedServerConfig) {
       if (!writes) throw new Refusal(403, 'this session is read-only')
       const payload = await body(request, maxBytes)
       const data = path === DATA_PATH
-      if (data && !splitDocumentData(payload)) throw new Refusal(400, 'the document data is the KDM state\'s length, the KDM state, then the comments part')
+      if (data && !splitDocumentData(payload)) throw new Refusal(400, 'the document data is the KDM state\'s length, the KDM state, then the comments part (JSON, `null`, or nothing)')
       const headers: Record<string, string> = {}
       for (const name of data ? ['if-match', 'if-none-match', FILE_STAMP_HEADER] : ['if-match']) {
         const value = request.headers[name]
@@ -243,13 +245,17 @@ const DATA_PATH = '/v1/document-data'
 export const FILE_STAMP_HEADER = 'x-kition-file-stamp'
 export const DATA_VERSION_HEADER = 'x-kition-data-version'
 
+/** The comments section of a document data body that says there is no comments part (a commit deletes the kept one). */
+const NO_COMMENTS = new TextEncoder().encode('null')
+
 /**
  * A document data body (see the module's notes): the KDM state's length (4 bytes, big-endian; 0:
- * none), the KDM state, then the comments part's JSON (empty: none).
+ * none), the KDM state, then the comments part's JSON; `null` writes the JSON `null` (no part: a
+ * commit deletes the kept one), `undefined` nothing (left out: the kept one stays).
  */
-export function documentDataBody(kdmState: Uint8Array | null, comments: Uint8Array | null) {
+export function documentDataBody(kdmState: Uint8Array | null, comments: Uint8Array | null | undefined) {
   const state = kdmState ?? new Uint8Array()
-  const rest = comments ?? new Uint8Array()
+  const rest = comments === undefined ? new Uint8Array() : (comments ?? NO_COMMENTS)
   const out = new Uint8Array(4 + state.length + rest.length)
   new DataView(out.buffer).setUint32(0, state.length)
   out.set(state, 4)
@@ -257,14 +263,26 @@ export function documentDataBody(kdmState: Uint8Array | null, comments: Uint8Arr
   return out
 }
 
-/** A document data body's KDM state and comments part (each `null` when absent), or `null` when it does not read. */
-export function splitDocumentData(body: Uint8Array): { kdmState: Uint8Array | null; comments: Uint8Array | null } | null {
+/**
+ * A document data body's KDM state (`null` when absent) and comments part: its JSON, `null` for the
+ * JSON `null` (none), `undefined` when the body leaves it out. `null` when the body does not read
+ * (a comments section that is not JSON).
+ */
+export function splitDocumentData(body: Uint8Array): { kdmState: Uint8Array | null; comments?: Uint8Array | null } | null {
   if (body.length < 4) return null
   const length = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0)
   if (4 + length > body.length) return null
   const kdmState = body.subarray(4, 4 + length)
   const comments = body.subarray(4 + length)
-  return { kdmState: kdmState.length ? kdmState : null, comments: comments.length ? comments : null }
+  if (!comments.length) return { kdmState: kdmState.length ? kdmState : null }
+  let part: unknown
+  try {
+    part = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(comments))
+  } catch {
+    return null
+  }
+  if (part !== null && (typeof part !== 'object' || Array.isArray(part))) return null
+  return { kdmState: kdmState.length ? kdmState : null, comments: part === null ? null : comments }
 }
 
 function json(response: ServerResponse, status: number, value: unknown) {
