@@ -37,9 +37,9 @@ pub struct LinkTarget {
     pub name: Option<String>,
     /// The file id the host that wrote the link gives the target (document-data D17): a hint,
     /// valid only within that host, to follow a rename or a move; the `path` decides (LR4). A
-    /// stored `docId` (links written before `fileId`) reads as this hint: its value is not a file
-    /// id any host gives, so it matches nothing and the path decides.
-    #[serde(default, alias = "docId", skip_serializing_if = "Option::is_none")]
+    /// link stored before `fileId` with a `docId` keeps no hint: the member is not read (no alias,
+    /// the owner's no-compatibility rule), and the path decides, as it would for that value anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -108,18 +108,14 @@ mod tests {
         assert!(serde_json::from_str::<Link>(r#"{"kind":"Link","target":{}}"#).is_err());
     }
 
-    /// A link stored with `docId` reads its value as the `fileId` hint and is written back with
-    /// `fileId`; the path still names the target (A7).
+    /// A link stored with `docId` (before `fileId`) reads without a hint, and the path decides.
     #[test]
-    fn a_stored_doc_id_is_only_a_file_id_hint() {
+    fn a_stored_doc_id_gives_no_hint() {
         let stored: Link =
             serde_json::from_str(r#"{"kind":"link","target":{"path":"notes.md","docId":"0193a5c4-0000-7000-8000-000000000001"}}"#).unwrap();
         assert_eq!(stored.target.path.as_deref(), Some("notes.md"));
-        assert_eq!(stored.target.file_id.as_deref(), Some("0193a5c4-0000-7000-8000-000000000001"));
-        assert_eq!(
-            serde_json::to_string(&stored).unwrap(),
-            r#"{"kind":"link","target":{"path":"notes.md","fileId":"0193a5c4-0000-7000-8000-000000000001"}}"#
-        );
+        assert_eq!(stored.target.file_id, None);
+        assert_eq!(serde_json::to_string(&stored).unwrap(), r#"{"kind":"link","target":{"path":"notes.md"}}"#);
         let definition = Link::definition();
         let target = &definition["members"]["target"]["members"];
         assert!(target.get("fileId").is_some() && target.get("docId").is_none());

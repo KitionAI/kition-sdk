@@ -84,9 +84,9 @@ is one only a host that gave that id can resolve).
   the link's `kind`, `target` and `view` in the shape above, as the type
   `kdm.Link` ([`KitModel`](model.md) M31; `kition_kdm::link::Link`):
   `{"kind":"embed","target":{"path":"deck.kslide","fileId":"…"},"view":{"slide":"…"}}`.
-  A link stored before `fileId` with `target.docId` reads that value as the
-  `fileId` hint (`kition_kdm::link`): no host gave it as a file id, so it
-  matches nothing and the path decides; the kit writes it back as `fileId`.
+  A link stored before `fileId` with `target.docId` reads without a hint
+  (`kition_kdm::link`: the member is not read) and the path decides; the kit
+  writes it back without `docId`.
   `id`, `at` and `text` are answers of the link index, not stored. A member
   not set is left out (`KitModel` M28(d)); `view` is left out for the whole
   file.

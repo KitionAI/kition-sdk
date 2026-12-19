@@ -81,7 +81,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `host/preview`, the embed's `resolveLink`) and the Kit Process Protocol's `links.resolve`. The
   path decides: a host resolves `path` or `name` first and uses `fileId` only to follow a target
   it renamed or moved itself (KitLinks LR4; a `docId` used to win over a stale path). A stored link
-  with `target.docId` reads that value as the `fileId` hint, which no host gave, so the path
+  with `target.docId` reads without a hint (the member is not read; no alias), so the path
   decides. A KDM state's `docId` stays its internal id (the content header, `WrongDocument`), never
   the file's identity and never in a link.
 - Breaking: `kition_office_core::docid` (the Kition document id in an OOXML custom XML part) is
