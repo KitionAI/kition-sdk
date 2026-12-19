@@ -8,14 +8,15 @@
  * - `host/write`: a save writes its own document only, through `PUT /api/v1/kits/files`, atomically
  *   and only over the version the editor holds (`expected`), answering the new version; a new file
  *   or an export goes under a name not taken yet;
- * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps for its document, in
- *   the workspace's document data (`/api/v1/kits/kdm-state`); a state the gateway cannot read or
+ * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps for its document and
+ *   the comments part written with it (UI-R8), in the workspace's document data
+ *   (`/api/v1/kits/kdm-state`, the part at the body's end, `Kition-Comments-Length`); a state the gateway cannot read or
  *   keep is an error the kit tells the person about, never "none"; the gateway keeps no checkpoints
  *   (no capability `checkpoints`);
  * - `host/viewStateRead`, `host/viewStateWrite`: the person's view state of the document, in the
  *   gateway's own data outside the workspace (`/api/v1/kits/view-state`).
  */
-import { KitRpcError, type KitHostHandlers, type KitViewState, type StoredKdmState } from '@kition/kit-host'
+import { KitRpcError, parseKitionComments, type KdmStateAndComments, type KitHostHandlers, type KitViewState } from '@kition/kit-host'
 import { cleanPath, encodePath, type Gateway, GatewayError, read } from './gateway'
 
 /** A version stamp from an answer's headers: its `ETag`, or its time and size. */
@@ -73,20 +74,40 @@ export async function writeFile(gateway: Gateway, path: string, bytes: ArrayBuff
   return answer?.version ?? (await stampFile(gateway, path)) ?? ''
 }
 
-/** A stored KDM state as the gateway keeps it: the snapshot's length (8 bytes, little-endian), the snapshot, the blobs. */
-export function packKdmState(kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer }) {
-  const out = new Uint8Array(8 + kdmState.snapshot.byteLength + kdmState.blobs.byteLength)
+/**
+ * A stored KDM state as the gateway keeps it: the snapshot's length (8 bytes, little-endian), the
+ * snapshot, the blobs, then `comments`, the comments part's JSON (UTF-8), whose length travels in
+ * `Kition-Comments-Length`.
+ */
+export function packKdmState(kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer }, comments: Uint8Array | null = null) {
+  const tail = comments ?? new Uint8Array()
+  const out = new Uint8Array(8 + kdmState.snapshot.byteLength + kdmState.blobs.byteLength + tail.byteLength)
   new DataView(out.buffer).setBigUint64(0, BigInt(kdmState.snapshot.byteLength), true)
   out.set(new Uint8Array(kdmState.snapshot), 8)
   out.set(new Uint8Array(kdmState.blobs), 8 + kdmState.snapshot.byteLength)
+  out.set(tail, 8 + kdmState.snapshot.byteLength + kdmState.blobs.byteLength)
   return out.buffer
 }
 
-export function unpackKdmState(bytes: ArrayBuffer, fileStamp: string): StoredKdmState | null {
+/**
+ * The stored KDM state in `bytes`, and the comments part at its end (`commentsLength` bytes; one
+ * that does not check is left out, with a warning); `null` when the body does not read.
+ */
+export function unpackKdmState(bytes: ArrayBuffer, fileStamp: string, commentsLength = 0): KdmStateAndComments | null {
   if (bytes.byteLength < 8) return null
   const length = Number(new DataView(bytes).getBigUint64(0, true))
-  if (length > bytes.byteLength - 8) return null
-  return { snapshot: bytes.slice(8, 8 + length), blobs: bytes.slice(8 + length), fileStamp }
+  if (length > bytes.byteLength - 8 || commentsLength > bytes.byteLength - 8 - length) return null
+  const end = bytes.byteLength - commentsLength
+  const kdmState = { snapshot: bytes.slice(8, 8 + length), blobs: bytes.slice(8 + length, end), fileStamp }
+  if (!commentsLength) return kdmState
+  let comments: KdmStateAndComments['comments'] = null
+  try {
+    comments = parseKitionComments(JSON.parse(new TextDecoder().decode(bytes.slice(end))))
+  } catch {
+    comments = null
+  }
+  if (!comments) console.warn('[gateway] the stored comments part does not read; it is left out')
+  return { ...kdmState, comments }
 }
 
 /** A view state as the gateway keeps it: its JSON's length (8 bytes, little-endian), the JSON, the bytes. */
@@ -163,15 +184,22 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`)
       if (response.status === 204) return null
       if (!response.ok) await read(response)
-      return unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '')
+      return unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '', Number(response.headers.get('kition-comments-length') ?? 0) || 0)
     },
-    kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp, version }) => {
+    kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp, version, comments }) => {
       if (readOnly) return
       const path = own(wanted)
+      // The comments part goes in the same request, so the gateway commits it with the KDM state.
+      const part = comments ? new TextEncoder().encode(JSON.stringify(comments)) : null
       const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream', 'Kition-File-Stamp': fileStamp, 'Kition-Kdm-State-Version': base64(version) },
-        body: packKdmState({ snapshot, blobs }),
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Kition-File-Stamp': fileStamp,
+          'Kition-Kdm-State-Version': base64(version),
+          ...(part ? { 'Kition-Comments-Length': String(part.byteLength) } : {}),
+        },
+        body: packKdmState({ snapshot, blobs }, part),
       })
       await read(response)
     },

@@ -1263,6 +1263,7 @@ name = "kition-document-store"
 version = "0.2.8"
 dependencies = [
  "hex",
+ "kition-kdm",
  "serde",
  "serde_json",
  "sha2",

@@ -392,6 +392,50 @@ async fn an_editor_keeps_its_kdm_state_beside_its_document() {
     assert_eq!(std::fs::read(&meta).unwrap(), b"{ torn", "left as it is");
 }
 
+/// The comments part travels with the KDM state, at the end of the body (`Kition-Comments-Length`),
+/// and is kept as `comments.json` in the same commit; a write without it deletes it, and a part that
+/// does not read is refused.
+#[tokio::test]
+async fn the_comments_part_is_kept_with_the_kdm_state() {
+    let f = fixture();
+    let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+    ] })
+    .to_string()
+    .into_bytes();
+    let uri = api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock");
+    let put = |body: Vec<u8>, length: Option<usize>| {
+        let (app, uri) = (f.app.clone(), uri.clone());
+        async move {
+            let mut request =
+                Request::builder().method("PUT").uri(uri).header("kition-file-stamp", "\"5-1\"").header("kition-kdm-state-version", "AQI=");
+            if let Some(length) = length {
+                request = request.header("kition-comments-length", length.to_string());
+            }
+            send(&app, request.body(Body::from(body)).unwrap()).await
+        }
+    };
+    let mut body = 3u64.to_le_bytes().to_vec();
+    body.extend_from_slice(b"snpblobs");
+    body.extend_from_slice(&comments);
+    assert_eq!(put(body.clone(), Some(comments.len())).await.status, StatusCode::OK);
+    let read = call(&f.app, "GET", &uri, None).await;
+    assert_eq!((read.status, read.bytes.as_slice()), (StatusCode::OK, body.as_slice()));
+    assert_eq!(read.header("kition-comments-length"), Some(comments.len().to_string().as_str()));
+    let store = kition_document_store::DocumentStore::new(&f.root);
+    let file_id = store.file_id("art/note.mocktext").unwrap().expect("the file has an id");
+    let entry = store.read_entry(&file_id).unwrap().expect("kept");
+    assert_eq!((entry.blobs.as_deref(), entry.comments.as_deref()), (Some(&b"blobs"[..]), Some(comments.as_slice())));
+    assert_eq!(put(body.clone(), Some(body.len() + 1)).await.status, StatusCode::BAD_REQUEST, "a length past the body");
+    let mut torn = 3u64.to_le_bytes().to_vec();
+    torn.extend_from_slice(b"snp{}");
+    assert_eq!(put(torn, Some(2)).await.status, StatusCode::BAD_REQUEST, "a part that does not read");
+    let mut plain = 3u64.to_le_bytes().to_vec();
+    plain.extend_from_slice(b"snpblobs");
+    assert_eq!(put(plain, None).await.status, StatusCode::OK);
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, None, "deleted with a write without one");
+}
+
 /// While another Kition holds the store's writer lock, the gateway reads the KDM states and keeps
 /// none: a write is refused as `read-only`, so the kit tells the person.
 #[tokio::test]

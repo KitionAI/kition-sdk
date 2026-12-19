@@ -64,6 +64,17 @@ describe('the gateway page: addresses and the kit a file opens in', () => {
     expect(unpackKdmState(new Uint8Array([99, 0, 0, 0, 0, 0, 0, 0]).buffer, '')).toBeNull()
   })
 
+  it('keeps the comments part at the end of the KDM state body, and leaves out one that does not check (document-data-1218 phase 5A)', () => {
+    const comments = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+    const part = new TextEncoder().encode(JSON.stringify(comments))
+    const packed = packKdmState({ snapshot: new Uint8Array([1, 2, 3]).buffer, blobs: new Uint8Array([9, 8]).buffer }, part)
+    const back = unpackKdmState(packed, '"stamp"', part.byteLength)!
+    expect([new Uint8Array(back.snapshot), new Uint8Array(back.blobs), back.comments]).toEqual([new Uint8Array([1, 2, 3]), new Uint8Array([9, 8]), comments])
+    const torn = packKdmState({ snapshot: new Uint8Array([1]).buffer, blobs: new ArrayBuffer(0) }, new TextEncoder().encode('{}'))
+    expect(unpackKdmState(torn, '', 2)?.comments).toBeNull()
+    expect(unpackKdmState(packed, '', packed.byteLength)).toBeNull()
+  })
+
   it('keeps a view state as its JSON length, JSON and bytes, and reads a damaged one as none (sdk.ui.view-state)', () => {
     const packed = packViewState({ state: { z: 1 }, bytes: new Uint8Array([7]).buffer })
     expect(new Uint8Array(packed)).toEqual(new Uint8Array([7, 0, 0, 0, 0, 0, 0, 0, ...new TextEncoder().encode('{"z":1}'), 7]))
