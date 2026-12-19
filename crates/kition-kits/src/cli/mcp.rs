@@ -3,7 +3,7 @@
 //! one workspace folder through each installed kit's headless executable; with Kition running,
 //! use its `POST /v1/mcp/kits` instead, which also edits files open in kit editors live.
 //!
-//! The agent's drafts (`draft: true`) live in the workspace's `.kition/drafts/` (`drafts.rs`);
+//! The agent's drafts (`draft: true`) live in the workspace's `.kition/data/<fileId>/drafts/` (`drafts.rs`);
 //! the person reviews and merges them with `kition-kits-mcp drafts`, never the agent. See
 //! [`USAGE`] for every option.
 //!
@@ -325,6 +325,15 @@ pub fn prepare(program: &str, args: impl Iterator<Item = String>, store: Option<
     if has_store {
         let how = if defaulted { "the current folder; --workspace names another" } else { "--workspace" };
         eprintln!("{program}: workspace {} ({how})", std::path::absolute(&workspace).unwrap_or_else(|_| workspace.clone()).display());
+    }
+    // The stores `.kition/data/` replaced are deleted, not moved (owner decision D-1, 2026-12-18).
+    match kition_document_store::remove_replaced(&workspace) {
+        Ok(removed) => {
+            for dir in removed {
+                eprintln!("{program}: removed {dir}/: the workspace's document data is in .kition/data/ now");
+            }
+        }
+        Err(error) => eprintln!("{program}: could not remove the stores .kition/data/ replaced: {error}"),
     }
     let (sandbox, limits) = (options.sandbox, options.limits);
     let remake = {

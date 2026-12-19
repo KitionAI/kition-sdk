@@ -81,7 +81,7 @@ tmpfs for your documents; its contents disappear when the container exits.
 Append `--unified` to expose `kit_<action>` tools routed by extension.
 Append `--drafts` to default edits to drafts (calls can still request
 `draft: false`). With no flags, tools use each kit's prefix and edits are
-live. Drafts persist in `/workspace/.kition/drafts/`. The entrypoint passes
+live. Drafts persist in `/workspace/.kition/data/<fileId>/drafts/`. The entrypoint passes
 other CLI options through, including repeatable `--kit`, and handles the
 person's `drafts list`, `drafts compare <path>`, `drafts merge <path>` and
 `drafts discard <path>` commands with the same mounts. For example, append

@@ -441,7 +441,7 @@ kition-kits-mcp --schemas | --list-kits | --help
 
   | Command | Prints |
   | --- | --- |
-  | `drafts list` | `[{ version: 1, path, kit, mode: 'replica' \| 'file', replicaError?, state: 'open' \| 'ready', baseSha256, created, updated, stale }]` (times in Unix milliseconds; `stale` when the file changed since the draft began; `replicaError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
+  | `drafts list` | `[{ version: 1, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, state: 'open' \| 'ready', baseSha256, created, updated, stale }]` (times in Unix milliseconds; `stale` when the file changed since the draft began; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
   | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
   | `drafts merge <path> [--overwrite]` | `{ path, merged: true, sha256 }` |
   | `drafts discard <path>` | `{ path, discarded: true }` |

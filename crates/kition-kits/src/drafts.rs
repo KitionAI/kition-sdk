@@ -3,10 +3,13 @@
 //! person reviews it later through the server's `drafts` command (`list`, `compare`, `merge`,
 //! `discard`), never through a tool.
 //!
-//! A draft of `<path>` lives in the workspace, in `.kition/drafts/<key>/` (`key`: the first 16
-//! hex digits of the SHA-256 of `path`), in one of two modes:
+//! A draft of `<path>` is a part of the file's document data: `.kition/data/<fileId>/drafts/`,
+//! `fileId` the id the workspace's index gives the file (`kition_document_store`; the first draft
+//! of a file gives it one). Any process keeps drafts, Kition Desktop's store writer or not: each
+//! change of a draft's folder holds the document's drafts lock (`drafts.lock`) for the few
+//! milliseconds its files take. A draft is in one of two modes:
 //!
-//! - `replica`, when the kit's headless executable opens KDM states (`model.open`): the draft is
+//! - `kdmState`, when the kit's headless executable opens KDM states (`model.open`): the draft is
 //!   a fork of the file's KDM state. `base.kdm` is the file's KDM state when the draft forked,
 //!   `draft.kdm` and `blobs.bin` the draft's KDM state after its last edit and the media it
 //!   references (`model.export`'s encoding). Its comparison has the object-level difference.
@@ -16,9 +19,9 @@
 //!   sides rendered and summarized, with the same object difference when the kit declares an
 //!   object model and can export the two opened states.
 //!
-//! `draft.json` is `{ "version": 1, "path", "kit", "mode": "replica" | "file", "replicaError"?,
+//! `draft.json` is `{ "version": 1, "path", "kit", "mode": "kdmState" | "file", "kdmStateError"?,
 //! "state": "open" | "ready", "baseSha256", "created", "updated" }` (times in Unix milliseconds);
-//! `baseSha256` is the file's SHA-256 when the draft forked, and `replicaError`, in `file` mode,
+//! `baseSha256` is the file's SHA-256 when the draft forked, and `kdmStateError`, in `file` mode,
 //! the kit's error that kept the draft from being a KDM state.
 //!
 //! A file's KDM state is built afresh each time a kit opens the file, so a draft can only be
@@ -31,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
+use kition_document_store::{DocumentStore, FileLock};
 use kition_kdm::tool_ids::ToolIds;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -38,8 +42,6 @@ use sha2::{Digest, Sha256};
 use crate::manager::{Caller, FileWrite, KitDefinition, KitError, KitManager};
 use crate::tools::{ErrorCode, KitToolError};
 
-/// The folder of the workspace's drafts.
-pub const DRAFTS_DIR: &str = ".kition/drafts";
 const META: &str = "draft.json";
 const BASE: &str = "base.kdm";
 const DRAFT: &str = "draft.kdm";
@@ -89,23 +91,58 @@ fn encode(bytes: &[u8]) -> Value {
     Value::String(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-fn key(path: &str) -> String {
-    sha256(path.as_bytes())[..16].to_owned()
+/// The drafts folder of the workspace file `path` in `workspace`'s document data, giving the file
+/// its id when it has none.
+pub fn folder(workspace: &Path, path: &str) -> std::io::Result<PathBuf> {
+    let store = DocumentStore::new(workspace);
+    store.drafts_dir(&store.assign_file_id(path)?)
 }
 
-/// The folder of the draft of `path`.
-pub fn folder(workspace: &Path, path: &str) -> PathBuf {
-    workspace.join(DRAFTS_DIR).join(key(path))
+/// Where the draft of one file is: its file's id and its drafts folder.
+struct Folder {
+    file_id: String,
+    dir: PathBuf,
+}
+
+fn store(kits: &KitManager) -> Result<&DocumentStore, KitToolError> {
+    kits.document_store().ok_or_else(|| KitToolError::new(ErrorCode::Failed, "drafts need a workspace folder"))
+}
+
+fn unreadable(path: &str, error: &std::io::Error) -> KitToolError {
+    KitToolError::new(ErrorCode::Failed, format!("the document data of `{path}` does not read: {error}"))
+}
+
+/// The drafts folder of `path`, when the file has an id (it has none before its first draft).
+fn existing(kits: &KitManager, path: &str) -> Result<Option<Folder>, KitToolError> {
+    let store = store(kits)?;
+    let Some(file_id) = store.file_id(path).map_err(|error| unreadable(path, &error))? else {
+        return Ok(None);
+    };
+    let dir = store.drafts_dir(&file_id).map_err(|error| unreadable(path, &error))?;
+    Ok(Some(Folder { file_id, dir }))
+}
+
+/// The drafts folder of `path`, giving the file its id when it has none.
+fn assigned(kits: &KitManager, path: &str) -> Result<Folder, KitToolError> {
+    let store = store(kits)?;
+    let file_id = store.assign_file_id(path).map_err(|error| unreadable(path, &error))?;
+    let dir = store.drafts_dir(&file_id).map_err(|error| unreadable(path, &error))?;
+    Ok(Folder { file_id, dir })
+}
+
+/// Holds the drafts lock of `folder`'s document while its files change.
+fn lock(kits: &KitManager, path: &str, folder: &Folder) -> Result<FileLock, KitToolError> {
+    store(kits)?.lock_drafts(&folder.file_id).map_err(|error| io(path, &error))
 }
 
 /// The workspace path of a `file` draft's copy (`side` is `draft` or `base`).
-fn copy_path(path: &str, side: &str) -> String {
+fn copy_path(kits: &KitManager, path: &str, folder: &Folder, side: &str) -> Result<String, KitToolError> {
     let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
-    format!("{DRAFTS_DIR}/{}/{side}.{extension}", key(path))
-}
-
-fn workspace(kits: &KitManager) -> Result<&Path, KitToolError> {
-    kits.workspace_dir().ok_or_else(|| KitToolError::new(ErrorCode::Failed, "drafts need a workspace folder"))
+    let workspace = kits.workspace_dir().ok_or_else(|| KitToolError::new(ErrorCode::Failed, "drafts need a workspace folder"))?;
+    let relative =
+        folder.dir.strip_prefix(workspace).map_err(|_| KitToolError::new(ErrorCode::Failed, "the drafts folder is outside the workspace"))?;
+    let parts: Vec<String> = relative.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+    Ok(format!("{}/{side}.{extension}", parts.join("/")))
 }
 
 fn read_meta(dir: &Path) -> Option<Value> {
@@ -144,33 +181,37 @@ fn draft_required(path: &str) -> KitToolError {
 /// kit does not hold it yet. With `create`, a file without a draft forks one; without, it is
 /// `draft-required`.
 pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, path: &str, create: bool) -> Result<String, KitToolError> {
-    let dir = folder(workspace(kits)?, path);
+    let folder = existing(kits, path)?;
+    let meta = folder.as_ref().and_then(|folder| read_meta(&folder.dir));
     let held = kits.inner.draft_documents.lock().await.get(path).cloned();
     if let Some(id) = held {
         // A draft merged or discarded by another process (the person's `drafts` command) leaves
         // the document held here and no folder: it is not the draft any more.
-        if read_meta(&dir).is_none() {
+        if meta.is_none() {
             kits.inner.draft_documents.lock().await.remove(path);
             let _ = kits.close(kit.id, &id, true).await;
         } else if kits.document(Caller::Agent, kit.id, &id).await.is_ok() {
             return Ok(id);
         }
     }
-    let id = match read_meta(&dir) {
-        Some(meta) if is_file_mode(&meta) => kits.open_own(Caller::Agent, &copy_path(path, "draft")).await?.document_id,
-        Some(_) => {
-            let snapshot = std::fs::read(dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-            let blobs = std::fs::read(dir.join(BLOBS)).ok();
+    let id = match (meta, folder) {
+        (Some(meta), Some(folder)) if is_file_mode(&meta) => {
+            kits.open_own(Caller::Agent, &copy_path(kits, path, &folder, "draft")?).await?.document_id
+        }
+        (Some(_), Some(folder)) => {
+            let snapshot = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
+            let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
             open_kdm_state(kits, kit, path, &snapshot, blobs.as_deref()).await?
         }
-        None if create => {
-            let forked = fork(kits, kit, path, &dir).await;
+        _ if create => {
+            let folder = assigned(kits, path)?;
+            let forked = fork(kits, kit, path, &folder).await;
             if forked.is_err() {
-                let _ = std::fs::remove_dir_all(&dir);
+                let _ = store(kits)?.remove_drafts(&folder.file_id);
             }
             forked?
         }
-        None => return Err(draft_required(path)),
+        _ => return Err(draft_required(path)),
     };
     kits.inner.draft_documents.lock().await.insert(path.to_owned(), id.clone());
     Ok(id)
@@ -193,18 +234,21 @@ async fn open_kdm_state(
 
 /// Forks a draft from the file as it is now: a KDM state fork when the kit opens KDM states, else a
 /// copy of the file.
-async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, dir: &Path) -> Result<String, KitToolError> {
+async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<String, KitToolError> {
     let bytes = std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))?;
-    std::fs::create_dir_all(dir).map_err(|error| io(path, &error))?;
-    let kdm_state = fork_kdm_state(kits, kit, path, dir).await;
-    let (mode, id, replica_error) = match kdm_state {
-        Ok(id) => ("replica", id, None),
+    let kdm_state = fork_kdm_state(kits, kit, path, folder).await;
+    let (mode, id, kdm_state_error) = match kdm_state {
+        Ok(id) => ("kdmState", id, None),
         Err(error) => {
             tracing::warn!(kit = kit.id, %path, error = %error.message, "the draft is a copy of the file: the kit's KDM state did not fork");
-            for side in ["base", "draft"] {
-                std::fs::write(kits.resolve_own(&copy_path(path, side))?, &bytes).map_err(|error| io(path, &error))?;
+            {
+                let _lock = lock(kits, path, folder)?;
+                std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
+                for side in ["base", "draft"] {
+                    std::fs::write(kits.resolve_own(&copy_path(kits, path, folder, side)?)?, &bytes).map_err(|error| io(path, &error))?;
+                }
             }
-            let view = kits.open_own(Caller::Agent, &copy_path(path, "draft")).await?;
+            let view = kits.open_own(Caller::Agent, &copy_path(kits, path, folder, "draft")?).await?;
             ("file", view.document_id, Some(error.message))
         }
     };
@@ -219,10 +263,13 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, dir: &
         "created": time,
         "updated": time,
     });
-    if let Some(reason) = replica_error {
-        meta["replicaError"] = Value::String(reason);
+    if let Some(reason) = kdm_state_error {
+        meta["kdmStateError"] = Value::String(reason);
     }
-    write_meta(dir, path, &meta)?;
+    {
+        let _lock = lock(kits, path, folder)?;
+        write_meta(&folder.dir, path, &meta)?;
+    }
     changed(kits, path);
     Ok(id)
 }
@@ -235,17 +282,19 @@ fn changed(kits: &KitManager, path: &str) {
 }
 
 /// The file's KDM state now, stored as the base and as the draft, and opened as the draft.
-async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &str, dir: &Path) -> Result<String, KitToolError> {
+async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<String, KitToolError> {
     let view = kits.open(Caller::Agent, path).await?;
     let exported = kits.model(Caller::Agent, kit.id, &view.document_id, "model.export", serde_json::Map::new()).await?;
-    let base = decode(&exported["changes"], "replica")?;
+    let base = decode(&exported["changes"], "KDM state")?;
     let blobs = match exported.get("blobs") {
         Some(blobs) if blobs.is_string() => decode(blobs, "blobs")?,
         _ => Vec::new(),
     };
     let id = open_kdm_state(kits, kit, path, &base, Some(&blobs)).await?;
+    let _lock = lock(kits, path, folder)?;
+    std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
     for (name, content) in [(BASE, &base), (DRAFT, &base), (BLOBS, &blobs)] {
-        replace_part(dir, name, content).map_err(|error| io(path, &error))?;
+        replace_part(&folder.dir, name, content).map_err(|error| io(path, &error))?;
     }
     Ok(id)
 }
@@ -266,36 +315,43 @@ pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path
 
 /// Saves bytes for idle reclaim/shutdown without changing a ready draft back to open.
 pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<(), KitToolError> {
-    let dir = folder(workspace(kits)?, path);
-    let meta = read_meta(&dir).ok_or_else(|| draft_required(path))?;
+    let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
+    let meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
     if is_file_mode(&meta) {
         kits.save(Caller::Agent, kit.id, id).await?;
     } else {
         let exported = kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?;
-        let draft = decode(&exported["changes"], "replica")?;
-        if let Some(blobs) = exported.get("blobs").filter(|blobs| blobs.is_string()) {
-            let blobs = decode(blobs, "blobs")?;
-            replace_part(&dir, BLOBS, &blobs).map_err(|error| io(path, &error))?;
+        let draft = decode(&exported["changes"], "KDM state")?;
+        let blobs = match exported.get("blobs").filter(|blobs| blobs.is_string()) {
+            Some(blobs) => Some(decode(blobs, "blobs")?),
+            None => None,
+        };
+        let _lock = lock(kits, path, &folder)?;
+        if let Some(blobs) = blobs {
+            replace_part(&folder.dir, BLOBS, &blobs).map_err(|error| io(path, &error))?;
         }
-        replace_part(&dir, DRAFT, &draft).map_err(|error| io(path, &error))?;
+        replace_part(&folder.dir, DRAFT, &draft).map_err(|error| io(path, &error))?;
     }
     Ok(())
 }
 
 /// Marks the draft of `path` `ready` (the agent asks for review) or `open` (takes it back).
 pub(crate) fn set_state(kits: &KitManager, path: &str, state: DraftState) -> Result<(), KitToolError> {
-    let dir = folder(workspace(kits)?, path);
-    let mut meta = read_meta(&dir).ok_or_else(|| draft_required(path))?;
-    meta["state"] = Value::String(state.as_str().to_owned());
-    meta["updated"] = json!(now());
-    write_meta(&dir, path, &meta)?;
+    let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
+    {
+        let _lock = lock(kits, path, &folder)?;
+        let mut meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
+        meta["state"] = Value::String(state.as_str().to_owned());
+        meta["updated"] = json!(now());
+        write_meta(&folder.dir, path, &meta)?;
+    }
     changed(kits, path);
     Ok(())
 }
 
 /// Whether `path` has a stored draft.
 pub(crate) fn exists(kits: &KitManager, path: &str) -> bool {
-    kits.workspace_dir().is_some_and(|workspace| folder(workspace, path).join(META).is_file())
+    existing(kits, path).ok().flatten().is_some_and(|folder| folder.dir.join(META).is_file())
 }
 
 // The person's side: what `kition-kits-mcp drafts` runs. None of it is a tool (A14).
@@ -334,12 +390,12 @@ impl From<KitError> for DraftError {
 /// The workspace's drafts, oldest first, each `draft.json` plus whether the file changed since
 /// the draft forked (`stale`).
 pub fn list(workspace: &Path) -> Vec<Value> {
-    let Ok(entries) = std::fs::read_dir(workspace.join(DRAFTS_DIR)) else {
+    let Ok(folders) = DocumentStore::new(workspace).draft_folders() else {
         return Vec::new();
     };
-    let mut drafts: Vec<Value> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| read_meta(&entry.path()))
+    let mut drafts: Vec<Value> = folders
+        .into_iter()
+        .filter_map(|(_, dir)| read_meta(&dir))
         .map(|mut meta| {
             let path = meta["path"].as_str().unwrap_or_default().to_owned();
             let current = std::fs::read(workspace.join(&path)).ok().map(|bytes| sha256(&bytes));
@@ -351,10 +407,11 @@ pub fn list(workspace: &Path) -> Vec<Value> {
     drafts
 }
 
-fn stored(kits: &KitManager, path: &str) -> Result<(PathBuf, Value), DraftError> {
-    let dir = folder(workspace(kits)?, path);
-    let meta = read_meta(&dir).ok_or_else(|| DraftError::new("not-found", format!("`{path}` has no draft")))?;
-    Ok((dir, meta))
+fn stored(kits: &KitManager, path: &str) -> Result<(Folder, Value), DraftError> {
+    let not_found = || DraftError::new("not-found", format!("`{path}` has no draft"));
+    let folder = existing(kits, path)?.ok_or_else(not_found)?;
+    let meta = read_meta(&folder.dir).ok_or_else(not_found)?;
+    Ok((folder, meta))
 }
 
 fn kit_of(kits: &KitManager, path: &str) -> Result<&'static KitDefinition, KitToolError> {
@@ -384,7 +441,7 @@ fn diff_of(schema: &kition_kdm::Schema, base: &[u8], draft: &[u8]) -> Result<Val
 /// Reads an opened file's canonical state through the same KDM state export as draft creation.
 async fn exported_state(kits: &KitManager, kit: &'static KitDefinition, id: &str, schema: &kition_kdm::Schema) -> Result<Value, String> {
     let exported = kits.model(Caller::User, kit.id, id, "model.export", serde_json::Map::new()).await.map_err(|error| error.to_string())?;
-    let bytes = decode(&exported["changes"], "replica").map_err(|error| error.message)?;
+    let bytes = decode(&exported["changes"], "KDM state").map_err(|error| error.message)?;
     state_of(schema, &bytes)
 }
 
@@ -547,18 +604,18 @@ pub fn schema_of(described: &Value) -> Result<kition_kdm::Schema, String> {
 /// the kit cannot supply its schema or states. With `previews`, both sides rendered as base64 PNG
 /// (`previews: { base, draft }`).
 pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Value, DraftError> {
-    let (dir, meta) = stored(kits, path)?;
+    let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
     let stale = is_stale(kits, path, &meta)?;
     let mut opened = Vec::new();
     let mut diff = Value::Null;
-    let mut unavailable = Some(match meta["replicaError"].as_str() {
+    let mut unavailable = Some(match meta["kdmStateError"].as_str() {
         Some(reason) => format!("a copy of the file has no KDM state history to compare (the kit's KDM state did not fork: {reason})"),
         None => "a copy of the file has no KDM state history to compare".to_owned(),
     });
     if is_file_mode(&meta) {
         for side in ["base", "draft"] {
-            let view = kits.open_own(Caller::User, &copy_path(path, side)).await?;
+            let view = kits.open_own(Caller::User, &copy_path(kits, path, &folder, side)?).await?;
             opened.push((side, view.document_id));
         }
         if kit.agent.object_model {
@@ -575,9 +632,9 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
             }
         }
     } else {
-        let read = |name: &str| std::fs::read(dir.join(name)).map_err(|error| io(path, &error));
+        let read = |name: &str| std::fs::read(folder.dir.join(name)).map_err(|error| io(path, &error));
         let (base, draft) = (read(BASE)?, read(DRAFT)?);
-        let blobs = std::fs::read(dir.join(BLOBS)).ok();
+        let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
         opened.push(("base", open_kdm_state(kits, kit, path, &base, blobs.as_deref()).await?));
         opened.push(("draft", open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?));
         let compared = match schema(kits, kit, &opened[1].1).await {
@@ -629,7 +686,7 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
 /// as `stale` when the file changed since the draft forked, unless `overwrite`, which drops the
 /// file's newer edits.
 pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Value, DraftError> {
-    let (dir, meta) = stored(kits, path)?;
+    let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
     if is_stale(kits, path, &meta)? && !overwrite {
         return Err(DraftError::new(
@@ -640,11 +697,11 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Val
         ));
     }
     let bytes = if is_file_mode(&meta) {
-        let copy = kits.resolve_own(&copy_path(path, "draft"))?;
+        let copy = kits.resolve_own(&copy_path(kits, path, &folder, "draft")?)?;
         std::fs::read(copy).map_err(|error| io(path, &error))?
     } else {
-        let draft = std::fs::read(dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-        let blobs = std::fs::read(dir.join(BLOBS)).ok();
+        let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
+        let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
         let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
         let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await;
         let _ = kits.close(kit.id, &id, true).await;
@@ -653,27 +710,31 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Val
     kits.write_file(path, &bytes, FileWrite::Save { document: path })?;
     // Documents the kits hold of the file are now behind it; the next open reads it again.
     kits.close_file(path).await;
-    discard_folder(kits, path, &dir).await;
+    discard_folder(kits, path, &folder).await;
     Ok(json!({ "path": path, "merged": true, "sha256": sha256(&bytes) }))
 }
 
 /// Discards the draft of `path` (A14): the file stays as it is.
 pub async fn discard(kits: &KitManager, path: &str) -> Result<Value, DraftError> {
-    let (dir, _) = stored(kits, path)?;
-    discard_folder(kits, path, &dir).await;
+    let (folder, _) = stored(kits, path)?;
+    discard_folder(kits, path, &folder).await;
     Ok(json!({ "path": path, "discarded": true }))
 }
 
-async fn discard_folder(kits: &KitManager, path: &str, dir: &Path) {
+async fn discard_folder(kits: &KitManager, path: &str, folder: &Folder) {
     if let Some(id) = kits.inner.draft_documents.lock().await.remove(path)
         && let Some(kit) = kits.kit_for_path(path)
     {
         let _ = kits.close(kit.id, &id, true).await;
     }
     for side in ["base", "draft"] {
-        kits.close_file(&copy_path(path, side)).await;
+        if let Ok(copy) = copy_path(kits, path, folder, side) {
+            kits.close_file(&copy).await;
+        }
     }
-    let _ = std::fs::remove_dir_all(dir);
+    if let Ok(store) = store(kits) {
+        let _ = store.remove_drafts(&folder.file_id);
+    }
     changed(kits, path);
 }
 

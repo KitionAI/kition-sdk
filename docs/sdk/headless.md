@@ -52,7 +52,7 @@ what to do: bump `kit.json`'s `version` and rebuild, or install the matching pac
 your servers, and needs no licence key.
 
 Drafts without an editor: an agent's `draft: true` edits stay in the workspace's
-`.kition/drafts/` until a person merges them ([agent.md](agent.md#drafts)). A kit whose
+file's document data (`.kition/data/<fileId>/drafts/`) until a person merges them ([agent.md](agent.md#drafts)). A kit whose
 executable opens KDM states (`model.open`) keeps a KDM state fork there, whose
 comparison lists the objects the draft created, changed, and deleted; the others keep a copy of
 the file.

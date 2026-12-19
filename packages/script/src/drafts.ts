@@ -1,6 +1,6 @@
 /**
  * The person's side of headless drafts (Kit Harness Protocol (KHP) A12 to A15): an agent working through
- * `kition-kits-mcp` keeps its drafts in the workspace's `.kition/drafts/`; a page's server lists
+ * `kition-kits-mcp` keeps its drafts in each file's document data (`.kition/data/<fileId>/drafts/`); a page's server lists
  * them, shows their comparison, and merges or discards one when the person says so, by running
  * `kition-kits-mcp drafts`. Never offer these to an agent: merging is the person's alone (A14).
  */
@@ -12,10 +12,10 @@ export type WorkspaceDraft = {
   /** The file's workspace path. */
   path: string
   kit: string
-  /** `replica`: a fork of the file's KDM state; `file`: a copy of the file. Either can have an object comparison. */
-  mode: 'replica' | 'file'
+  /** `kdmState`: a fork of the file's KDM state; `file`: a copy of the file. Either can have an object comparison. */
+  mode: 'kdmState' | 'file'
   /** In `file` mode: the kit's error that kept the draft from forking the file's KDM state. */
-  replicaError?: string
+  kdmStateError?: string
   state: 'open' | 'ready'
   /** The file's SHA-256 when the draft forked. */
   baseSha256: string
@@ -71,7 +71,7 @@ export type DraftDiff = {
 export type DraftComparison = {
   path: string
   kit: string
-  mode: 'replica' | 'file'
+  mode: 'kdmState' | 'file'
   state: 'open' | 'ready'
   stale: boolean
   /** Bounded object comparison in either mode; `null` when unavailable (`diffUnavailable` says why). */

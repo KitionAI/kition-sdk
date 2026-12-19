@@ -1,12 +1,12 @@
 //! Headless drafts through `kition-kits-mcp`, as an integrator runs them (KHP A12 to
-//! A15): with `--drafts`, the agent's edits go to a draft in the workspace's `.kition/drafts/`
+//! A15): with `--drafts`, the agent's edits go to a draft in the file's document data (`.kition/data/<fileId>/drafts/`)
 //! and leave the file alone; the agent checks the draft and asks for review; the person lists,
 //! compares, and merges it with `kition-kits-mcp drafts`, which is refused while the file changed
 //! since the draft forked. Merge and discard are never tools.
 //!
 //! The SDK's mock executable exercises these paths with a synthetic manifest. A kit whose headless executable forks the file's
 //! KDM state (`model.export`, then `model.open`) keeps KDM state drafts; one whose KDM state does not
-//! fork keeps a copy of the file and says why in `draft.json` (`replicaError`).
+//! fork keeps a copy of the file and says why in `draft.json` (`kdmStateError`).
 //!
 //! The kits stand in for the mock through shell-script launchers, so these tests run on Unix.
 #![cfg(unix)]
@@ -33,7 +33,7 @@ const CASES: &[Case] = &[Case {
     prefix: "example",
     fixture: "Plan.example",
     step: || json!({ "command": "text.append", "params": { "text": "# Agenda\n\n" } }),
-    mode: "replica",
+    mode: "kdmState",
 }];
 
 fn kdm_state_kit() -> (tempfile::TempDir, PathBuf) {
@@ -159,7 +159,7 @@ async fn an_agent_drafts_headless_and_the_person_merges() {
 
         let (compared, ok) = drafts(workspace, &executable, &["compare", path]).await;
         assert!(ok, "{compared}");
-        if case.mode == "replica" {
+        if case.mode == "kdmState" {
             let listed = |side: &str| compared["diff"][side].as_array().is_some_and(|objects| !objects.is_empty());
             assert!(listed("changed") || listed("created"), "{compared}");
         } else {
@@ -240,7 +240,7 @@ mod binary;
 use binary::mock_binary;
 
 /// A draft that could not fork the file's KDM state keeps a copy of the file, and says why: the
-/// kit's error is in `drafts list` (`replicaError`) and in the comparison's `diffUnavailable`.
+/// kit's error is in `drafts list` (`kdmStateError`) and in the comparison's `diffUnavailable`.
 /// The mock kit, standing in for Example, has no `model.export`.
 #[tokio::test]
 async fn a_file_draft_says_why_it_is_not_a_kdm_state() {
@@ -297,15 +297,15 @@ async fn a_file_draft_says_why_it_is_not_a_kdm_state() {
     drop(server);
     let _ = child.kill().await;
 
-    let draft: Value = std::fs::read_dir(workspace.path().join(".kition/drafts"))
+    let draft: Value = std::fs::read_dir(workspace.path().join(".kition/data"))
         .into_iter()
         .flatten()
         .flatten()
-        .find_map(|entry| std::fs::read_to_string(entry.path().join("draft.json")).ok())
+        .find_map(|entry| std::fs::read_to_string(entry.path().join("drafts/draft.json")).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_else(|| panic!("no draft was stored"));
     assert_eq!(draft["mode"], "file", "{draft}");
-    let reason = draft["replicaError"].as_str().unwrap_or_else(|| panic!("the draft does not say why it is a copy of the file: {draft}"));
+    let reason = draft["kdmStateError"].as_str().unwrap_or_else(|| panic!("the draft does not say why it is a copy of the file: {draft}"));
     assert!(reason.contains("model.export"), "{reason}");
     let (compared, ok) = drafts(workspace.path(), &launcher, &["compare", path]).await;
     assert!(ok, "{compared}");
@@ -396,18 +396,18 @@ async fn a_kdm_state_draft_never_changes_or_stands_in_for_the_file() {
         assert_eq!(sha256(&file), original, "{prefix}: the file changed before any merge");
 
         // A KDM state draft holds the edit as objects too: the person's comparison lists them. A kit
-        // whose KDM state does not fork keeps a copy of the file and says why (`replicaError`).
+        // whose KDM state does not fork keeps a copy of the file and says why (`kdmStateError`).
         let (listed, ok) = drafts(workspace, &executable, &["list"]).await;
         assert!(ok, "{prefix}: {listed}");
         let stored = &listed["drafts"][0];
-        if stored["mode"] == "replica" {
+        if stored["mode"] == "kdmState" {
             let (compared, ok) = drafts(workspace, &executable, &["compare", &path]).await;
             assert!(ok, "{prefix}: {compared}");
             let objects = |side: &str| compared["diff"][side].as_array().is_some_and(|objects| !objects.is_empty());
             assert!(objects("created") || objects("changed"), "{prefix}: the draft's objects lost the edit: {compared}");
         } else {
-            assert!(stored["replicaError"].is_string(), "{prefix}: {stored}");
-            eprintln!("{prefix}: a copy of the file, not a KDM state: {}", stored["replicaError"]);
+            assert!(stored["kdmStateError"].is_string(), "{prefix}: {stored}");
+            eprintln!("{prefix}: a copy of the file, not a KDM state: {}", stored["kdmStateError"]);
         }
     }
 }

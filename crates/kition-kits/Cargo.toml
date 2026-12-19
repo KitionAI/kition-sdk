@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 kition-kdm = { path = "../kition-kdm" }
+# The workspace's document data (`.kition/data/`), where the headless drafts are kept.
+kition-document-store = { path = "../kition-document-store" }
 # The words of an unknown member's refusal and the commands Kition closes to agents
 # (`kition_kit::schema`), which the kits' own gate shares.
 kition-kit = { path = "../kition-kit" }

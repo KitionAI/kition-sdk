@@ -14,10 +14,10 @@ function fakeServer() {
 const [command, sub, path] = args
 if (command !== 'drafts') process.exit(2)
 const answer =
-  sub === 'list' ? { drafts: [{ version: 1, path: 'a.xlsx', kit: 'kit.sheet', mode: 'replica', state: 'ready', baseSha256: 'x', created: 1, updated: 2, stale: false }], args } :
+  sub === 'list' ? { drafts: [{ version: 1, path: 'a.xlsx', kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'x', created: 1, updated: 2, stale: false }], args } :
   sub === 'merge' && !args.includes('--overwrite') ? { error: { code: 'stale', message: path + ' changed' } } :
   sub === 'merge' ? { path, merged: true, sha256: 'y', args } :
-  sub === 'compare' ? { path, kit: 'kit.sheet', mode: 'replica', state: 'ready', stale: false, diff: null, summary: {}, args } :
+  sub === 'compare' ? { path, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', stale: false, diff: null, summary: {}, args } :
   { path, discarded: true, args }
 console.log(JSON.stringify(answer))
 process.exit(answer.error ? 1 : 0)
@@ -31,7 +31,7 @@ describe('workspaceDrafts', () => {
 
   it('lists, compares, merges, and discards through `kition-kits-mcp drafts`', async () => {
     const listed = await drafts.list()
-    expect(listed[0]).toMatchObject({ path: 'a.xlsx', state: 'ready', mode: 'replica' })
+    expect(listed[0]).toMatchObject({ path: 'a.xlsx', state: 'ready', mode: 'kdmState' })
     const compared = (await drafts.compare('a.xlsx', { previews: true })) as unknown as { args: string[] }
     expect(compared.args).toEqual(['drafts', 'compare', 'a.xlsx', '--previews', '--workspace', '/work', '--kit', 'sheet=/bin/kition-sheet', '--kits-dir', '/kits'])
     expect(await drafts.merge('a.xlsx', { overwrite: true })).toMatchObject({ merged: true })

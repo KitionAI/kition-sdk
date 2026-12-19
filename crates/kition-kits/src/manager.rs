@@ -445,6 +445,8 @@ pub(crate) struct Inner {
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
     pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, String>>,
+    /// The workspace's document data (`.kition/data/`), where the drafts are kept.
+    store: Option<kition_document_store::DocumentStore>,
     /// The file grants kits hold (`kition_kit_host::files`, KitFiles 1.1): the editor pages'
     /// sessions and each headless kit's.
     grants: Arc<GrantStore>,
@@ -486,6 +488,7 @@ impl KitManager {
         Self {
             inner: Arc::new(Inner {
                 grants: Arc::new(GrantStore::new(workspace.clone())),
+                store: workspace.clone().map(kition_document_store::DocumentStore::new),
                 workspace,
                 kits: RwLock::new(kits),
                 supply: OnceLock::new(),
@@ -511,7 +514,7 @@ impl KitManager {
     }
 
     /// Keeps an agent's drafts of files no editor has open in the headless kits, stored in the
-    /// workspace's `.kition/drafts/` (`drafts.rs`), instead of refusing them.
+    /// file's document data, `.kition/data/<fileId>/drafts/` (`drafts.rs`), instead of refusing them.
     #[must_use]
     pub fn with_headless_drafts(self) -> Self {
         self.inner.headless_drafts.store(true, Ordering::Relaxed);
@@ -649,6 +652,11 @@ impl KitManager {
     /// The workspace folder, if there is one.
     pub fn workspace_dir(&self) -> Option<&Path> {
         self.inner.workspace.as_deref()
+    }
+
+    /// The workspace's document data (`.kition/data/`), if there is a workspace.
+    pub fn document_store(&self) -> Option<&kition_document_store::DocumentStore> {
+        self.inner.store.as_ref()
     }
 
     /// The file grants kits hold in this workspace (KitFiles 1.1).

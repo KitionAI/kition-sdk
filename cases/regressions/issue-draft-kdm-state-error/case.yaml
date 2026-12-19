@@ -3,7 +3,7 @@ id: regressions/issue-draft-kdm-state-error
 feature: sdk.agent.headless-drafts
 intent: >-
   A headless draft whose kit's KDM state does not fork keeps a copy of the file and says why: the
-  kit's error is in `drafts list` (`replicaError`) and in the comparison's `diffUnavailable`. The
+  kit's error is in `drafts list` (`kdmStateError`) and in the comparison's `diffUnavailable`. The
   error was dropped, so Slide's drafts were copies of the file with nothing saying so, although its
   kit lists `model.open` (it refused it).
 layer: gate

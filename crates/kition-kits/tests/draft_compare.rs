@@ -76,7 +76,7 @@ async fn kdm_state_review_uses_receipt_ids_values_and_all_four_lists() {
         )
         .await;
     let compared = f.compare().await;
-    assert_eq!(compared["mode"], "replica", "{compared}");
+    assert_eq!(compared["mode"], "kdmState", "{compared}");
     for list in ["created", "changed", "moved", "deleted"] {
         assert_eq!(compared["diff"][list], receipt["changes"][list], "{list}: {compared} / {receipt}");
         assert!(!compared["diff"][list].as_array().unwrap().is_empty(), "{list}: {compared}");

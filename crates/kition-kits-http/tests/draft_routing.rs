@@ -3,7 +3,7 @@
 //! in an editor attached to its bridge. A draft run on an open file used to go to the editor as
 //! `kit/call` with `draft: true`, where the draft lived in the editor's page and died with its tab,
 //! so the person's review (`/kits/drafts`) never saw it. Now the open editor gets no call, the
-//! draft is kept beside the file (`.kition/drafts/`) for the person to review, the file is
+//! draft is kept beside the file (`.kition/data/<fileId>/drafts/`) for the person to review, the file is
 //! unchanged, and every window on the bridge hears `kit/draftsChanged` with the file's path.
 #![cfg(unix)]
 

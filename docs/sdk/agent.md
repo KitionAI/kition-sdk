@@ -618,8 +618,8 @@ for receipts and the revision chain, and guards premises (`premise`) as on the h
 ## Drafts
 
 With `draft: true` on a call (or every call, with `--drafts`), the agent's edits go to its
-**draft** of the file and the file stays as it is. The draft lives in the workspace's
-`.kition/drafts/<key>/` (`draft.json`: `path`, `kit`, `mode`, `state`, `baseSha256`, times), so
+**draft** of the file and the file stays as it is. The draft lives in the file's document data,
+`.kition/data/<fileId>/drafts/` (`draft.json`: `path`, `kit`, `mode`, `state`, `baseSha256`, times), so
 it survives the server; `<prefix>_inspect`, `_query`, and `_check` with `draft: true` read it.
 The agent asks for review with `<prefix>_draft_ready`. It never merges: merge and discard are
 not tools. On a server that keeps drafts this way (`kition mcp`, `kition gateway`) the draft is
