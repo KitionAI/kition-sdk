@@ -5,14 +5,15 @@
  */
 import type { CommentAnchor, CommentMention, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
-import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredKdmState } from '@kition/kit-ui-protocol'
+import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, KitionComments, StoredKdmState } from '@kition/kit-ui-protocol'
 // The object model, bundled with the editor and loaded only by `editor.document()`.
 import type { ModelDocument } from '../../script/src/document'
 import type { CommandMap, ModelObject } from '../../script/src/proxy'
 import type { EmbedConflictError } from './errors'
 
 export type { AgentPort, AgentPortOptions, AgentRelayTransport, AgentTool, AgentErrorCode, JsonRpcMessage } from './agent'
-export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, ModelDocument, ModelObject, Origin, StoredKdmState }
+export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, KitionComments, ModelDocument, ModelObject, Origin, StoredKdmState }
+export type { KitionComment, KitionCommentThread } from '@kition/kit-ui-protocol'
 
 /** The kit package to show: its id (`kit.json` `id`) and the base URL it is served from. */
 export type EmbedKit = {
@@ -52,7 +53,7 @@ export type FileInfo = { name: string; version: string; size?: number; mime?: st
 /**
  * Blobs by their content hash (lowercase hex SHA-256), as a kit's KDM state references them
  * (`KitEmbed 1.1`). With one, the KDM state's blobs (pictures, media) are kept here instead of
- * inside the stored KDM state (`storage.replica`).
+ * inside the stored KDM state (`storage.documentData`'s `kdmState`).
  */
 export type BlobStore = {
   /** The blob's bytes, or `null` when the store does not hold it. */
@@ -80,10 +81,13 @@ export type StorageProvider = {
   /** Makes a new file (an export, a saved copy); without it, the kit's exports are refused. */
   create?: (name: string, bytes: Uint8Array) => Promise<{ fileId: string; name?: string; version?: string }>
   /**
-   * Keeps the document's KDM state next to its file (Kit UI protocol capability `kdm-state`). Without
-   * it the kit keeps none; with it the page hears the document's comment threads (`comments`).
+   * Keeps the document's data beside its file, by file id (document-data standard section 6): the
+   * KDM state and the comments part, committed together (Kit UI protocol capability `kdm-state`,
+   * UI-R8). Without it the kit keeps neither: a format whose files hold no comments (`.md`) keeps
+   * none past the session, and the kit says so. With it the page hears the document's comment
+   * threads (`comments`). `storage.replica` is gone: `mount` refuses it.
    */
-  replica?: KdmStateStore
+  documentData?: DocumentDataStore
   /**
    * Keeps the person's view state of a document (Kit UI protocol capability `view-state`, section
    * 7n): where they were, the zoom, open panels. Per file and per person or device, in the
@@ -126,9 +130,34 @@ export type ViewStateStore = {
   write: (fileId: string, value: KitViewState) => Promise<void>
 }
 
-export type KdmStateStore = {
-  read: (fileId: string) => Promise<StoredKdmState | null>
-  write: (fileId: string, kdmState: StoredKdmState) => Promise<void>
+/** The parts of a document's data an integrator keeps (`storage.documentData`). */
+export type DocumentDataPart = 'kdmState' | 'comments'
+
+/**
+ * A document's data, by part. `kdmState` is opaque to the integrator (`{ snapshot, blobs,
+ * fileStamp }`, kept whole); `comments` is the public comments part (`kition-comments/1`: the
+ * threads as `comment.list` reads them, with mentions), which the page may read itself for an
+ * inbox, unread counts or search, without starting the kit. `null`: the part is not kept.
+ */
+export type StoredDocumentData = { kdmState: StoredKdmState | null; comments: KitionComments | null }
+
+/**
+ * Where the integrator keeps each document's data (`storage.documentData`), beside the file and
+ * by its id. `version` is an opaque, non-empty string the integrator changes on every commit
+ * (`null` when nothing is kept yet).
+ *
+ * - `read` answers the parts asked that are kept (a part not kept is left out or `null`) and the
+ *   data's version.
+ * - `commit` writes every part given in one step: all or nothing. `null` deletes a part; a part
+ *   left out stays as it is. `fileVersion` is the version of the file the data belongs to (the one
+ *   the save wrote, or the one a commenter read); `expected` is the data's version the editor last
+ *   read or committed (`null`: none was kept). When the kept version is not `expected`, throw
+ *   `EmbedConflictError` and write nothing: two people commenting at once must not silently
+ *   overwrite each other (the kit tells the person the data was not kept).
+ */
+export type DocumentDataStore = {
+  read: (fileId: string, parts: DocumentDataPart[]) => Promise<Partial<StoredDocumentData> & { version: string | null }>
+  commit: (fileId: string, parts: Partial<StoredDocumentData>, options: { fileVersion: string; expected: string | null }) => Promise<{ version: string }>
 }
 
 export type EmbedUser = { id: string; name: string; avatar?: string }
@@ -268,7 +297,12 @@ export type EmbedRunOptions = { save?: boolean; origin?: 'system'; originLabel?:
  */
 export type EmbedComment = { id: string; author: string; name?: string; body: string; created?: string; mentions?: CommentMention[]; user?: EmbedUser }
 
-/** A comment thread of the document (KitModel rule M23). */
+/**
+ * A comment thread of the document (KitModel rule M23). Ids are in the command form, the same
+ * strings `comment.list`, the comments part and the comment commands' parameters use: a thread is
+ * `thread:<id>` and a comment `comment:<id>` (PDF and Design, whose comment commands are their
+ * own, name theirs their own way).
+ */
 export type EmbedCommentThread = { id: string; anchor: CommentAnchor | null; resolved: boolean; comments: EmbedComment[] }
 
 /**
@@ -311,7 +345,7 @@ export type EmbedEvents = {
   newerKit: KitSchemaReport
   /**
    * The document's comment threads, oldest first, whenever they change (`KitEmbed 1.1`), first
-   * when a listener is added. Heard only from an editor that keeps a KDM state (`storage.replica`)
+   * when a listener is added. Heard only from an editor that keeps a KDM state (`storage.documentData`)
    * of a kit that keeps comments.
    */
   comments: EmbedCommentThread[]
@@ -390,7 +424,7 @@ export type EmbedEditor = {
   }
   /**
    * The document's KDM state version (its KDM version's bytes), or `null` when the kit keeps no
-   * KDM state (an editor without `storage.replica`).
+   * KDM state (an editor without `storage.documentData`).
    */
   kdmStateVersion: () => Promise<Uint8Array | null>
   /**

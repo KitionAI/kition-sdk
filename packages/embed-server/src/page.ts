@@ -1,6 +1,6 @@
 /**
  * The editor page the service answers `GET /v1/open` with: `@kition/embed` mounting the kit for the
- * session's file, its storage provider the service's own `/v1/file` and `/v1/replica`, with the
+ * session's file, its storage provider the service's own `/v1/file` and `/v1/document-data`, with the
  * session as the bearer. Nothing in it is trusted by the service: every call is checked again.
  */
 import type { Session } from './session'
@@ -36,23 +36,45 @@ const auth = { authorization: 'Bearer ' + config.session }
 async function failed(response) {
   throw new Error('the embed server answered ' + response.status)
 }
-const kdmState = {
+// The document's data (the KDM state and the comments part) in one body: the KDM state's length
+// (4 bytes, big-endian; 0: none), the KDM state (the snapshot's length, the snapshot, the blobs),
+// then the comments part's JSON.
+const framed = (length, ...parts) => {
+  const body = new Uint8Array(4 + parts.reduce((sum, part) => sum + part.length, 0))
+  new DataView(body.buffer).setUint32(0, length)
+  let at = 4
+  for (const part of parts) {
+    body.set(part, at)
+    at += part.length
+  }
+  return body
+}
+const documentData = {
   read: async () => {
-    const response = await fetch('/v1/replica', { headers: auth })
-    if (response.status === 404 || response.status === 501) return null
+    const response = await fetch('/v1/document-data', { headers: auth })
+    if (response.status === 404 || response.status === 501) return { version: null }
     if (!response.ok) return failed(response)
     const body = new Uint8Array(await response.arrayBuffer())
-    const length = new DataView(body.buffer, body.byteOffset).getUint32(0)
-    return { snapshot: body.slice(4, 4 + length).buffer, blobs: body.slice(4 + length).buffer, fileStamp: response.headers.get('x-kition-file-stamp') }
+    const view = new DataView(body.buffer, body.byteOffset)
+    const length = view.getUint32(0)
+    const state = body.slice(4, 4 + length)
+    const comments = body.slice(4 + length)
+    const snapshotLength = length ? new DataView(state.buffer).getUint32(0) : 0
+    return {
+      version: response.headers.get('x-kition-data-version') || null,
+      kdmState: length ? { snapshot: state.slice(4, 4 + snapshotLength).buffer, blobs: state.slice(4 + snapshotLength).buffer, fileStamp: response.headers.get('x-kition-file-stamp') ?? '' } : null,
+      comments: comments.length ? JSON.parse(new TextDecoder().decode(comments)) : null,
+    }
   },
-  write: async (_id, stored) => {
-    const snapshot = new Uint8Array(stored.snapshot), blobs = new Uint8Array(stored.blobs)
-    const body = new Uint8Array(4 + snapshot.length + blobs.length)
-    new DataView(body.buffer).setUint32(0, snapshot.length)
-    body.set(snapshot, 4)
-    body.set(blobs, 4 + snapshot.length)
-    const response = await fetch('/v1/replica', { method: 'PUT', headers: { ...auth, 'x-kition-file-stamp': stored.fileStamp }, body })
-    if (!response.ok && response.status !== 501) return failed(response)
+  commit: async (fileId, parts, { fileVersion, expected }) => {
+    // The editor commits both parts each time: a part left out is sent as none.
+    const kdmState = parts.kdmState ? framed(parts.kdmState.snapshot.byteLength, new Uint8Array(parts.kdmState.snapshot), new Uint8Array(parts.kdmState.blobs)) : new Uint8Array()
+    const comments = parts.comments ? new TextEncoder().encode(JSON.stringify(parts.comments)) : new Uint8Array()
+    const guard = expected ? { 'if-match': expected } : { 'if-none-match': '*' }
+    const response = await fetch('/v1/document-data', { method: 'PUT', headers: { ...auth, ...guard, 'x-kition-file-stamp': fileVersion }, body: framed(kdmState.length, kdmState, comments) })
+    if (response.status === 409) throw new EmbedConflictError(fileId, response.headers.get('x-kition-data-version'))
+    if (!response.ok) return failed(response)
+    return await response.json()
   },
 }
 const storage = {
@@ -72,7 +94,7 @@ const storage = {
     if (!response.ok) return failed(response)
     return await response.json()
   },
-  replica: kdmState,
+  documentData,
 }
 const editor = await KitionEmbed.mount(document.getElementById('editor'), {
   kit: config.kit,

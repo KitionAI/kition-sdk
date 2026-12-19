@@ -17,7 +17,7 @@ function opening(overrides: Partial<StorageProvider> = {}) {
 }
 
 function handlersFor(storage: StorageProvider, overrides: Partial<DocumentFiles> = {}) {
-  return createHandlers({ file: { id: 'f1', name: 'Notes.md' }, storage, kdmStates: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined, ...overrides })
+  return createHandlers({ file: { id: 'f1', name: 'Notes.md' }, storage, documentData: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined, ...overrides })
 }
 
 async function refusal(promise: unknown) {

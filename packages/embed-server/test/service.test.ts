@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { signOpenToken, type OpenPerms } from '@kition/sync/openToken'
-import { startEmbedServer, verifyCallback } from '../src/index'
+import { documentDataBody, splitDocumentData, startEmbedServer, verifyCallback } from '../src/index'
 import { makeSession, readSession } from '../src/session'
 import { signCallback } from '../src/callbacks'
 
@@ -24,7 +24,7 @@ type Stored = { bytes: Uint8Array; version: number; name: string }
 /** A fake integrator: files in memory; every callback must verify, or it answers 401. */
 async function integrator() {
   const files = new Map<string, Stored>([['res-1', { bytes: new TextEncoder().encode('hello'), version: 1, name: 'Plan.md' }]])
-  const kdmStates = new Map<string, { body: Uint8Array; stamp: string }>()
+  const kdmStates = new Map<string, { body: Uint8Array; stamp: string; version: string }>()
   const seen: Array<{ method: string; path: string; subject: string; docKey: string; ifMatch?: string }> = []
   const read = async (request: IncomingMessage) => {
     const chunks: Buffer[] = []
@@ -39,7 +39,7 @@ async function integrator() {
       return
     }
     seen.push({ method: request.method!, path, subject: String(request.headers['x-kition-subject']), docKey: String(request.headers['x-kition-doc-key']), ...(request.headers['if-match'] ? { ifMatch: String(request.headers['if-match']) } : {}) })
-    const match = /^\/cb\/files\/([^/]+)(\/replica)?$/.exec(path)
+    const match = /^\/cb\/files\/([^/]+)(\/data)?$/.exec(path)
     const file = match ? files.get(decodeURIComponent(match[1]!)) : undefined
     if (!match || !file) {
       response.writeHead(404).end()
@@ -48,12 +48,19 @@ async function integrator() {
     const id = decodeURIComponent(match[1]!)
     if (match[2]) {
       if (request.method === 'PUT') {
-        kdmStates.set(id, { body, stamp: String(request.headers['x-kition-file-stamp']) })
-        response.writeHead(200).end()
+        // A commit names the data's version it read (`if-match`), or none (`if-none-match: *`).
+        const kept = kdmStates.get(id)
+        if ((kept ? request.headers['if-match'] !== kept.version : request.headers['if-none-match'] !== '*')) {
+          response.writeHead(409, { 'x-kition-data-version': kept?.version ?? '' }).end()
+          return
+        }
+        const version = `d${kdmStates.size + 1}-${Date.now()}`
+        kdmStates.set(id, { body, stamp: String(request.headers['x-kition-file-stamp']), version })
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ version }))
       } else {
         const kept = kdmStates.get(id)
         if (!kept) response.writeHead(404).end()
-        else response.writeHead(200, { 'x-kition-file-stamp': kept.stamp }).end(Buffer.from(kept.body))
+        else response.writeHead(200, { 'x-kition-file-stamp': kept.stamp, 'x-kition-data-version': kept.version }).end(Buffer.from(kept.body))
       }
       return
     }
@@ -153,12 +160,20 @@ describe('the embed server (URL embedding, L8)', () => {
     expect(stale.status).toBe(409)
     expect(stale.headers.get('x-kition-version')).toBe('v2')
     expect(new TextDecoder().decode(fake.files.get('res-1')!.bytes)).toBe('hello there')
-    // The KDM state, kept next to the file by the integrator.
-    expect((await fetch(`${service.url}/v1/replica`, { headers: auth })).status).toBe(404)
-    await fetch(`${service.url}/v1/replica`, { method: 'PUT', headers: { ...auth, 'x-kition-file-stamp': 'v2' }, body: new Uint8Array([0, 0, 0, 1, 9, 8]) })
-    const kdmState = await fetch(`${service.url}/v1/replica`, { headers: auth })
+    // The document data (the KDM state and the comments part), kept next to the file by the integrator.
+    expect((await fetch(`${service.url}/v1/document-data`, { headers: auth })).status).toBe(404)
+    const data = documentDataBody(new Uint8Array([0, 0, 0, 1, 9, 8]), new TextEncoder().encode('{"format":"kition-comments/1"}'))
+    const committed = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-none-match': '*', 'x-kition-file-stamp': 'v2' }, body: data })
+    const { version } = (await committed.json()) as { version: string }
+    const kdmState = await fetch(`${service.url}/v1/document-data`, { headers: auth })
     expect(kdmState.headers.get('x-kition-file-stamp')).toBe('v2')
-    expect([...new Uint8Array(await kdmState.arrayBuffer())]).toEqual([0, 0, 0, 1, 9, 8])
+    expect(kdmState.headers.get('x-kition-data-version')).toBe(version)
+    expect([...new Uint8Array(await kdmState.arrayBuffer())]).toEqual([...data])
+    expect(splitDocumentData(data)).toEqual({ kdmState: new Uint8Array([0, 0, 0, 1, 9, 8]), comments: new TextEncoder().encode('{"format":"kition-comments/1"}') })
+    // A commit over a version it did not read is refused, and the kept version told.
+    const overwrite = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-none-match': '*', 'x-kition-file-stamp': 'v2' }, body: data })
+    expect(overwrite.headers.get('x-kition-data-version')).toBe(version)
+    expect(overwrite.status).toBe(409)
   })
 
   it('keeps a viewer`s session read-only, and refuses calls without a valid session', async () => {

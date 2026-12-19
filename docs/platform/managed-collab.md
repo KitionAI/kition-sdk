@@ -213,7 +213,7 @@ the seed), the host's **checkpoint** (a KDM snapshot plus blob section, the
 host's recovery record), and the host's **versions** (file bytes).
 
 - **CK1** The session holding the save lease writes a checkpoint
-  through the host's KDM state store (`storage.replica.write`, keyed by file,
+  through the host's document data store (`storage.documentData.commit`, keyed by file,
   stamped with the version it saved) after every successful save, and at
   most every 5 minutes while the room changes. The checkpoint is
   `snapshot/get` of the room at a known `seq`, so it is a state every editor
@@ -467,7 +467,7 @@ implement the KDM state, save and host-service contracts they advertise.
    refuses a token for another file than `file.id`, so `file.id` is the
    resource id the token's `file` names. Drop the filename-to-share-link
    registration.
-5. Back `storage.replica` with the server (checkpoints, CK1). In
+5. Back `storage.documentData` with the server (checkpoints, CK1). In
    `storage.write`, verify `save.receipt` with Server's receipt key (SV1:
    `aud` One's `iss`, unexpired, `file` and `doc_key` the file's current
    generation, `seq` not below the last stored) and store one immutable revision

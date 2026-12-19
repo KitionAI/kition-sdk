@@ -5,9 +5,19 @@
  * - `GET /v1/open?token=ko1…` verifies the integrator's open token (D-U1) and answers the editor
  *   page with a session (D-U2). `&toolbar=none` shows the document without the kit's ribbon
  *   tabs: a choice of interface, not a permission, so it is not part of the signed token.
- * - `GET /v1/file`, `GET /v1/file/stamp`, `PUT /v1/file`, `GET|PUT /v1/replica` (bearer: the
- *   session) read and write through the integrator's signed callbacks (D-U3), under the token's
- *   permissions (D-U4).
+ * - `GET /v1/file`, `GET /v1/file/stamp`, `PUT /v1/file`, `GET|PUT /v1/document-data` (bearer:
+ *   the session) read and write through the integrator's signed callbacks (D-U3), under the
+ *   token's permissions (D-U4): the file at `{callbackUrl}/files/{file}`, its document data (the
+ *   KDM state and the comments part, committed together) at `{callbackUrl}/files/{file}/data`.
+ *
+ * The document data travels as one body (`documentDataBody`): the KDM state's length (4 bytes,
+ * big-endian; 0 when there is none), the KDM state (the snapshot's length, 4 bytes big-endian, the
+ * snapshot, the blobs), then the comments part's JSON (`kition-comments/1`; nothing when there is
+ * none). `x-kition-file-stamp` is the version of the file the data belongs to, and
+ * `x-kition-data-version` the data's own version, which a commit names as `if-match` (or
+ * `if-none-match: *` when none was kept); the integrator answers a commit `{ version }`, `409` with
+ * the kept `x-kition-data-version` when it is not the one named, and `501` when it keeps no
+ * document data.
  * - `GET /assets/embed/…` serves `@kition/embed`'s built module.
  */
 import { randomBytes } from 'node:crypto'
@@ -92,7 +102,7 @@ export function createEmbedServer(config: EmbedServerConfig) {
   const embedDir = config.embedDir ?? installedEmbedDir()
   const integrator = (iss: string) => config.integrators.find((candidate) => candidate.iss === iss)
 
-  /** One signed callback for `session`'s file (`suffix`: '' or '/replica'). */
+  /** One signed callback for `session`'s file (`suffix`: '' or '/data'). */
   async function callback(session: Session, method: string, suffix: string, payload: Uint8Array | null, headers: Record<string, string> = {}) {
     const target = integrator(session.iss)
     if (!target) throw new Refusal(401, 'unknown integrator')
@@ -162,33 +172,42 @@ export function createEmbedServer(config: EmbedServerConfig) {
       if (!head.ok) throw new Refusal(502, `the integrator answered ${head.status}`)
       return json(response, 200, { version: head.headers.get(VERSION_HEADER) })
     }
-    if (request.method === 'PUT' && (path === '/v1/file' || path === '/v1/replica')) {
+    if (request.method === 'PUT' && (path === '/v1/file' || path === DATA_PATH)) {
       if (!writes) throw new Refusal(403, 'this session is read-only')
       const payload = await body(request, maxBytes)
-      const kdmState = path === '/v1/replica'
+      const data = path === DATA_PATH
+      if (data && !splitDocumentData(payload)) throw new Refusal(400, 'the document data is the KDM state\'s length, the KDM state, then the comments part')
       const headers: Record<string, string> = {}
-      const match = request.headers['if-match']
-      if (!kdmState && typeof match === 'string') headers['if-match'] = match
-      const stamp = request.headers['x-kition-file-stamp']
-      if (kdmState && typeof stamp === 'string') headers['x-kition-file-stamp'] = stamp
-      const written = await callback(session, 'PUT', kdmState ? '/replica' : '', payload, headers)
+      for (const name of data ? ['if-match', 'if-none-match', FILE_STAMP_HEADER] : ['if-match']) {
+        const value = request.headers[name]
+        if (typeof value === 'string') headers[name] = value
+      }
+      const written = await callback(session, 'PUT', data ? '/data' : '', payload, headers)
       if (written.status === 409) {
-        response.writeHead(409, { [VERSION_HEADER]: written.headers.get(VERSION_HEADER) ?? '' })
+        const kept = data ? DATA_VERSION_HEADER : VERSION_HEADER
+        response.writeHead(409, { [kept]: written.headers.get(kept) ?? '' })
         response.end()
         return
       }
-      if (kdmState && written.status === 501) throw new Refusal(501, 'the integrator keeps no KDM states')
+      if (data && written.status === 501) throw new Refusal(501, 'the integrator keeps no document data')
       if (!written.ok) throw new Refusal(502, `the integrator answered ${written.status}`)
-      const answer = kdmState ? {} : ((await written.json().catch(() => ({}))) as { version?: unknown })
-      if (!kdmState && typeof (answer as { version?: unknown }).version !== 'string') throw new Refusal(502, 'the integrator answered no version')
-      return json(response, 200, kdmState ? {} : { version: (answer as { version: string }).version })
+      const answer = (await written.json().catch(() => ({}))) as { version?: unknown }
+      if (typeof answer.version !== 'string') throw new Refusal(502, 'the integrator answered no version')
+      return json(response, 200, { version: answer.version })
     }
-    if (request.method === 'GET' && path === '/v1/replica') {
-      const read = await callback(session, 'GET', '/replica', null)
-      if (read.status === 404 || read.status === 501) throw new Refusal(read.status, 'no KDM state')
+    if (request.method === 'GET' && path === DATA_PATH) {
+      const read = await callback(session, 'GET', '/data', null)
+      if (read.status === 404 || read.status === 501) throw new Refusal(read.status, 'no document data')
       if (!read.ok) throw new Refusal(502, `the integrator answered ${read.status}`)
-      response.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-kition-file-stamp': read.headers.get('x-kition-file-stamp') ?? '' })
-      response.end(Buffer.from(await read.arrayBuffer()))
+      const payload = new Uint8Array(await read.arrayBuffer())
+      if (!splitDocumentData(payload)) throw new Refusal(502, 'the integrator answered document data that does not read')
+      response.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'cache-control': 'no-store',
+        [FILE_STAMP_HEADER]: read.headers.get(FILE_STAMP_HEADER) ?? '',
+        [DATA_VERSION_HEADER]: read.headers.get(DATA_VERSION_HEADER) ?? '',
+      })
+      response.end(Buffer.from(payload))
       return
     }
     throw new Refusal(404, 'not found')
@@ -217,6 +236,35 @@ export function createEmbedServer(config: EmbedServerConfig) {
       else response.end()
     }
   }
+}
+
+/** The service's route of a session's document data, and the headers that go with it. */
+const DATA_PATH = '/v1/document-data'
+export const FILE_STAMP_HEADER = 'x-kition-file-stamp'
+export const DATA_VERSION_HEADER = 'x-kition-data-version'
+
+/**
+ * A document data body (see the module's notes): the KDM state's length (4 bytes, big-endian; 0:
+ * none), the KDM state, then the comments part's JSON (empty: none).
+ */
+export function documentDataBody(kdmState: Uint8Array | null, comments: Uint8Array | null) {
+  const state = kdmState ?? new Uint8Array()
+  const rest = comments ?? new Uint8Array()
+  const out = new Uint8Array(4 + state.length + rest.length)
+  new DataView(out.buffer).setUint32(0, state.length)
+  out.set(state, 4)
+  out.set(rest, 4 + state.length)
+  return out
+}
+
+/** A document data body's KDM state and comments part (each `null` when absent), or `null` when it does not read. */
+export function splitDocumentData(body: Uint8Array): { kdmState: Uint8Array | null; comments: Uint8Array | null } | null {
+  if (body.length < 4) return null
+  const length = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0)
+  if (4 + length > body.length) return null
+  const kdmState = body.subarray(4, 4 + length)
+  const comments = body.subarray(4 + length)
+  return { kdmState: kdmState.length ? kdmState : null, comments: comments.length ? comments : null }
 }
 
 function json(response: ServerResponse, status: number, value: unknown) {

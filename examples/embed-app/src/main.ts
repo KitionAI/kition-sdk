@@ -8,6 +8,7 @@
 import { KitionEmbed, relayAgentPort, type EmbedEditor, type EmbedKit, type EmbedUser, type IdentityProvider, type PermissionMode } from '@kition/sdk/embed'
 import { noteKit, type Note, type NoteCommands } from '@kition/sdk/script/kits/note'
 import { quarterlyReview } from '../../sdk-scripts/review.mjs'
+import { DocumentDataMemory } from './document-data'
 import { FileStore, type ExampleFile } from './storage'
 import { WorkspaceFileStore } from './workspace-storage'
 import './style.css'
@@ -87,7 +88,9 @@ type Pane = { file: ExampleFile; editor: EmbedEditor; element: HTMLElement; comm
 const panes = new Map<string, Pane>()
 
 const store: Pick<FileStore, 'list' | 'get' | 'onChange' | 'add' | 'remove' | 'provider'> = __WORKSPACE__ ? await WorkspaceFileStore.open() : await FileStore.open()
-const storage = store.provider()
+// Each document's KDM state and comments part, committed together (`storage.documentData`).
+const documentData = new DocumentDataMemory()
+const storage = { ...store.provider(), documentData: documentData.store() }
 
 async function openFile(file: ExampleFile) {
   const found = kitFor(file.name)

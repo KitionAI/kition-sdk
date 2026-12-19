@@ -44,8 +44,15 @@ integration is `examples/url-embed`.
   - `GET  {callbackUrl}/files/{file}`: the bytes; header `X-Kition-Version`;
   - `PUT  {callbackUrl}/files/{file}` with `If-Match: <version>`: the new
     bytes; answers `{ "version" }`, or `409` when the file moved on;
-  - `GET`/`PUT {callbackUrl}/files/{file}/replica`: the document's stored
-    KDM state (optional; `404` none, `501` not kept).
+  - `GET`/`PUT {callbackUrl}/files/{file}/data`: the document's data, its
+    KDM state and comments part committed together (optional; `404` none,
+    `501` not kept). The body is the KDM state's length (4 bytes, big-endian;
+    0: none), the KDM state, then the comments part's JSON
+    (`kition-comments/1`); `X-Kition-File-Stamp` names the file version it
+    belongs to and `X-Kition-Data-Version` its own version. A `PUT` names the
+    version it read (`If-Match`, or `If-None-Match: *` when none was kept)
+    and answers `{ "version" }`, or `409` with `X-Kition-Data-Version` when
+    the data moved on. The page reaches it as `GET`/`PUT /v1/document-data`.
   Every call carries `X-Kition-Timestamp` (Unix seconds), `X-Kition-Subject`
   (the person), `X-Kition-Doc-Key`, and `X-Kition-Signature: v1=<hex>` =
   HMAC-SHA256(secret, `METHOD \n path \n timestamp \n hex(SHA-256(body))`).

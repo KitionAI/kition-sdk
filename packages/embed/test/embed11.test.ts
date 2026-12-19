@@ -7,10 +7,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MountOptions } from '@kition/kit-host'
 import { encodeBlobSection, decodeBlobSection } from '@kition/sync'
-import { blobBackedKdmStates } from '../src/blobs'
+import { blobBackedDocumentData } from '../src/blobs'
 import { supports } from '../../script/src/capabilities'
 import { EMBED_CAPABILITY_SETS, lendLocation, mountEmbed } from '../src/mount'
-import { memoryKdmStateStore } from '../src/kdmStateStore'
+import { memoryDocumentData } from '../src/documentData'
+import { kdmStatesOf } from './kdmStatesOf'
 import type { BlobStore, EmbedCommentThread, EmbedOptions, IdentityProvider } from '../src/types'
 import { kitUiConfig, strictestMode } from '../src/ui'
 import { fakeKit, NOTE_SCHEMA } from './fakeKit'
@@ -190,8 +191,9 @@ describe('KitEmbed 1.1', () => {
 
   it('keeps the KDM state’s blobs in the blob store, and the stored KDM state only names them', async () => {
     const { store, blobs } = memoryBlobs()
-    const kdmStates = memoryKdmStateStore()
-    const backed = blobBackedKdmStates(kdmStates, store)
+    const data = memoryDocumentData()
+    const kdmStates = kdmStatesOf(data)
+    const backed = kdmStatesOf(blobBackedDocumentData(data, store))
     const picture = new TextEncoder().encode('a picture')
     const hash = await sha256(picture)
     const encoded = encodeBlobSection([{ hash, data: picture }])
@@ -206,7 +208,7 @@ describe('KitEmbed 1.1', () => {
     expect(read!.fileStamp).toBe('v2')
     // A blob the store lost, or answers with other bytes, is left out rather than handed over wrong.
     blobs.set(hash, new TextEncoder().encode('tampered'))
-    const fresh = blobBackedKdmStates(kdmStates, store)
+    const fresh = kdmStatesOf(blobBackedDocumentData(data, store))
     expect(section((await fresh.read('f1'))!.blobs)).toEqual([])
     // A KDM state stored before the blob store (its blobs inside) reads as it was.
     await kdmStates.write('f2', kdmState)
@@ -215,8 +217,9 @@ describe('KitEmbed 1.1', () => {
 
   it('serves an editor’s KDM state through the blob store', async () => {
     const { store } = memoryBlobs()
-    const kdmStates = memoryKdmStateStore()
-    const { editor, mounted } = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, replica: kdmStates, blob: store } })
+    const data = memoryDocumentData()
+    const kdmStates = kdmStatesOf(data)
+    const { editor, mounted } = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, documentData: data, blob: store } })
     await (await editor).ready()
     const picture = new TextEncoder().encode('media')
     const hash = await sha256(picture)
@@ -229,7 +232,7 @@ describe('KitEmbed 1.1', () => {
 
   it('reports the comment threads with their authors as the page names them', async () => {
     const users = vi.fn(async (ids: string[]) => ids.filter((id) => id === 'u1').map((id) => ({ id, name: 'Ann Lee', avatar: 'https://example.com/ann.png' })))
-    const { editor: pending, kit } = setUp({ storage: { ...memoryStorage({ f1: 'hello' }).storage, replica: memoryKdmStateStore() }, identity: { user: () => ({ id: 'u1', name: 'Ann' }), users } })
+    const { editor: pending, kit } = setUp({ storage: { ...memoryStorage({ f1: 'hello' }).storage, documentData: memoryDocumentData() }, identity: { user: () => ({ id: 'u1', name: 'Ann' }), users } })
     const editor = await pending
     await editor.ready()
     const heard: EmbedCommentThread[][] = []

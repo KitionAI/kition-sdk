@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { KitRpcError } from '@kition/kit-host'
 import { createHandlers, normalizePath, type DocumentFiles } from '../src/handlers'
 import { EmbedConflictError } from '../src/errors'
-import { memoryKdmStateStore } from '../src/kdmStateStore'
+import { memoryDocumentData } from '../src/documentData'
+import { kdmStatesOf } from './kdmStatesOf'
 import { memoryStorage } from './memoryStorage'
 
 const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer
@@ -13,7 +14,7 @@ function setUp(overrides: Partial<DocumentFiles> = {}) {
   const onSaved = vi.fn()
   const onChanged = vi.fn()
   const version = { current: 'v1' }
-  const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: files.storage, kdmStates: null, readOnly: false, version, onSaved, onChanged, ...overrides })
+  const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: files.storage, documentData: null, readOnly: false, version, onSaved, onChanged, ...overrides })
   return { files, handlers, onSaved, onChanged, version }
 }
 
@@ -180,7 +181,7 @@ describe('new files', () => {
   it('refuses them without storage.create', async () => {
     const { files } = setUp()
     const { create: _create, ...withoutCreate } = files.storage
-    const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: withoutCreate, kdmStates: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined })
+    const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: withoutCreate, documentData: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined })
     expect((await refusal(handlers.write({ path: 'Launch.pdf', bytes: encode('pdf'), mode: 'export' }))).reason).toBe('not-allowed')
   })
 })
@@ -192,8 +193,9 @@ describe('capabilities', () => {
     expect(setUp().handlers.pick).toBeUndefined()
     expect(setUp().handlers.openAgent).toBeUndefined()
 
-    const kdmStates = memoryKdmStateStore()
-    const { handlers } = setUp({ kdmStates })
+    const documentData = memoryDocumentData()
+    const kdmStates = kdmStatesOf(documentData)
+    const { handlers } = setUp({ documentData })
     expect(await handlers.kdmStateRead!({ path: 'Launch.pptx' })).toBeNull()
     await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1) })
     expect(await kdmStates.read('f1')).toMatchObject({ fileStamp: 'v1' })
@@ -202,13 +204,34 @@ describe('capabilities', () => {
   })
 
   it('keeps the KDM state a read-only document’s commenter writes without saving the file, and gives it back (comments-by-hand-1216 shared-2)', async () => {
-    const kdmStates = memoryKdmStateStore()
-    const { handlers, files, onSaved } = setUp({ kdmStates, readOnly: true })
+    const documentData = memoryDocumentData()
+    const { handlers, files, onSaved } = setUp({ documentData, readOnly: true })
     await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('comments'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(24) })
     expect(onSaved).not.toHaveBeenCalled()
     expect(new TextDecoder().decode((await files.storage.read('f1')).bytes)).toBe('hello world')
-    const again = setUp({ kdmStates, readOnly: true })
+    const again = setUp({ documentData, readOnly: true })
     expect(decode((await again.handlers.kdmStateRead!({ path: 'Launch.pptx' }))!.snapshot)).toBe('comments')
+  })
+
+  it('commits the comments part with the KDM state, over the version it read, and refuses a commit over another editor’s (document-data-1218 phase 5A)', async () => {
+    const documentData = memoryDocumentData()
+    const onConflict = vi.fn()
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+    const { handlers } = setUp({ documentData, onConflict })
+    expect(await handlers.kdmStateRead!({ path: 'Launch.pptx' })).toBeNull()
+    await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments })
+    const stored = await documentData.read('f1', ['kdmState', 'comments'])
+    expect(stored.comments).toEqual(comments)
+    expect(stored.kdmState).toMatchObject({ fileStamp: 'v1' })
+    expect((await handlers.kdmStateRead!({ path: 'Launch.pptx' }))?.comments).toEqual(comments)
+    // Another editor commits in between: this one's next commit is refused, and nothing is written.
+    const other = setUp({ documentData })
+    await other.handlers.kdmStateRead!({ path: 'Launch.pptx' })
+    await other.handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('other'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments: null })
+    expect((await refusal(handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('mine'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments }))).reason).toBe('conflict')
+    expect(onConflict).toHaveBeenCalledTimes(1)
+    expect(decode((await documentData.read('f1', ['kdmState'])).kdmState!.snapshot)).toBe('other')
+    expect((await documentData.read('f1', ['comments'])).comments).toBeNull()
   })
 
   it('reports the document’s changes', () => {

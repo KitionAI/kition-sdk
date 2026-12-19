@@ -5,6 +5,12 @@
  * only those two types finds them without knowing the kit. The copy is read-only: it loads the
  * kit's snapshot and follows the KDM state's changes (`kdmState/export` since its version), and is
  * made only while someone listens.
+ *
+ * The ids it gives are in the command form (document-data plan 04 section 2): a thread is
+ * `thread:<id>` and a comment `comment:<id>`, the same strings `comment.list`, the comments part and
+ * the shared comment commands' parameters use, so a page that mirrors the threads replies with the
+ * ids it heard. PDF and Design, whose comment commands are their own, name their comments their own
+ * way in their commands.
  */
 import { COMMENT_MENTIONS_DEF, COMMENT_THREAD_TYPE, COMMENT_THREAD_TYPE_DEF, COMMENT_TYPE, COMMENT_TYPE_DEF, KdmState, commentThreads, parseSchema, type CommentThread, type Schema } from '@kition/kdm'
 import type { EmbedComment, EmbedCommentChange, EmbedCommentThread } from './types'
@@ -32,7 +38,12 @@ export function commentSchema(kit: string): Schema {
   })
 }
 
-/** Follows one kit's KDM state and answers its comment threads. */
+/** The threads with their ids in the command form: `thread:<id>` and `comment:<id>`. */
+function commandIds(threads: CommentThread[]): CommentThread[] {
+  return threads.map((thread) => ({ ...thread, id: `thread:${thread.id}`, comments: thread.comments.map((comment) => ({ ...comment, id: `comment:${comment.id}` })) }))
+}
+
+/** Follows one kit's KDM state and answers its comment threads, ids in the command form. */
 export class CommentReader {
   private readonly schema: Schema
   private copy: KdmState | null = null
@@ -47,7 +58,7 @@ export class CommentReader {
       try {
         const { changes } = await source.exportChanges(buffer(this.copy.version().encode()))
         if (changes.byteLength) this.copy.importChanges(new Uint8Array(changes))
-        return commentThreads(this.copy)
+        return commandIds(commentThreads(this.copy))
       } catch {
         // Another KDM state, or changes this copy cannot follow: start over from the kit's snapshot.
         this.copy = null
@@ -55,7 +66,7 @@ export class CommentReader {
     }
     const { changes } = await source.exportChanges(new ArrayBuffer(0))
     this.copy = KdmState.load(this.schema, new Uint8Array(changes))
-    return commentThreads(this.copy)
+    return commandIds(commentThreads(this.copy))
   }
 
   /** Forgets the copy, for a kit opened again. */

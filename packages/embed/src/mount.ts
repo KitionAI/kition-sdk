@@ -10,7 +10,7 @@
 import { KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
 import { SERVICE_ERROR_REASONS } from '@kition/kit-ui-protocol'
 import { createAgentPort, type AgentPort } from './agent'
-import { blobBackedKdmStates } from './blobs'
+import { blobBackedDocumentData } from './blobs'
 import type { CommentReader } from './comments'
 import { createHandlers, toArrayBuffer, type NamedFile } from './handlers'
 import { EmbedError } from './errors'
@@ -85,6 +85,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   if (options.kit && options.kits) throw new TypeError('give the kit or the kits, not both')
   if (!options.kit && !options.kits) throw new TypeError('give the kit, or the kits to pick it from by the file name')
   if (!options.storage.stamp && !options.storage.info) throw new Error('the storage needs stamp or info')
+  // No alias: a page still giving the old store would lose its documents' data unseen.
+  if ('replica' in options.storage) throw new TypeError('storage.replica was replaced by storage.documentData ({ read(fileId, parts), commit(fileId, parts, { fileVersion, expected }) }, parts kdmState and comments): give storage.documentData')
   if (!options.file.name && !options.storage.info) throw new Error('the file needs a name, or the storage info to name it')
   const storage = options.storage
   // The document's name comes from the page, or from `storage.info` before the kit opens.
@@ -133,10 +135,10 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   const ports = new Set<AgentPort>()
   let destroyed = false
   const version = { current: null as string | null }
-  // The kit keeps a KDM state when the integrator stores one; with a blob store, the KDM state's blobs
-  // go there instead of inside the stored KDM state.
-  const kept = storage.replica ?? null
-  const kdmStates = kept && storage.blob ? blobBackedKdmStates(kept, storage.blob) : kept
+  // The kit keeps a KDM state and its comments part when the integrator stores document data; with
+  // a blob store, the KDM state's blobs go there instead of inside the stored KDM state.
+  const kept = storage.documentData ?? null
+  const documentData = kept && storage.blob ? blobBackedDocumentData(kept, storage.blob) : kept
   // `kdmState/changed` of whichever frame is current, for the object model.
   const kdmStateListeners = new Set<(version: Uint8Array | null) => void>()
 
@@ -187,7 +189,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         ...createHandlers({
           file,
           storage,
-          kdmStates,
+          documentData,
           readOnly,
           version,
           onSaved: (saved) => emit('saved', { version: saved }),
@@ -270,7 +272,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   async function readComments() {
     const current = connection
-    if (destroyed || !current || !kdmStates || !current.capabilities.includes('kdm-state') || !hearingComments()) return
+    if (destroyed || !current || !documentData || !current.capabilities.includes('kdm-state') || !hearingComments()) return
     try {
       const { CommentReader, commentChanges } = await import('./comments')
       commentReader ??= new CommentReader(kit.id)
@@ -412,7 +414,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     },
     kdmStateVersion: async () => {
       const current = await opened()
-      if (!kdmStates || !current.capabilities.includes('kdm-state')) return null
+      if (!documentData || !current.capabilities.includes('kdm-state')) return null
       return new Uint8Array(await current.kdmState.version())
     },
     modelPort: (): EmbedModelPort => {

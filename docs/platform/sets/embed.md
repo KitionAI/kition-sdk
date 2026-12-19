@@ -34,7 +34,10 @@ unchanged with a newer embed.
   `conflict` (a save refused because the file changed
   elsewhere), `notify`, and `shortcut` (1.6, EM28).
 - **EM3** A storage provider has `read`, `stamp`, and `write` with an
-  expected version, and optionally `create` and `replica`. A write
+  expected version, and optionally `create` and `documentData` (the
+  document's KDM state and comments part, committed together over the data
+  version the editor read; a commit over one that moved on is refused with
+  `EmbedConflictError`). A write
   over a version that moved on MUST be refused as a conflict and reach the
   kit as the reason `conflict`. An identity provider has `user`.
 - **EM4** The kit runs in a frame from its package's origin, which MUST NOT

@@ -113,8 +113,18 @@ The embed server calls, under your `callbackUrl`:
 | `HEAD /files/{file}` | `200` with `X-Kition-Version` and `X-Kition-Name` (the file name picks the kit); `404` |
 | `GET /files/{file}` | `200` with the bytes and `X-Kition-Version`; `404` |
 | `PUT /files/{file}` with `If-Match: <version>` | `200 {"version": "<new>"}`; `409` with `X-Kition-Version` when the file moved on or `X-Kition-Doc-Key` is not its generation |
-| `GET /files/{file}/replica` | `200` with the stored KDM state and `X-Kition-File-Stamp`; `404` none; `501` not kept |
-| `PUT /files/{file}/replica` with `X-Kition-File-Stamp` | `200`; `501` not kept |
+| `GET /files/{file}/data` | `200` with the document data body, `X-Kition-File-Stamp` and `X-Kition-Data-Version`; `404` none; `501` not kept |
+| `PUT /files/{file}/data` with `X-Kition-File-Stamp` and `If-Match: <data version>` (or `If-None-Match: *` when none is kept) | `200 {"version": "<new>"}`, written whole; `409` with `X-Kition-Data-Version` when the data moved on (two people commenting at once); `501` not kept |
+
+The document data is the KDM state and the comments part of the file,
+committed together. Its body is the KDM state's length (4 bytes, big-endian;
+0 when there is none), the KDM state (the snapshot's length, 4 bytes
+big-endian, the snapshot, the blobs; opaque to you), then the comments part's
+JSON (`kition-comments/1`; nothing when there is none). The comments part is
+public: read it for an inbox or search without the editor. For a file that
+cannot hold comments (`.md`) it is their only copy: without the `/data`
+callbacks such comments last only the session. `documentDataBody` and
+`splitDocumentData` from `@kition/sdk/embed/server` build and split the body.
 
 Every request carries `X-Kition-Timestamp`, `X-Kition-Subject` (the token's
 `sub`), `X-Kition-Doc-Key`, and `X-Kition-Signature: v1=<hex>`, the

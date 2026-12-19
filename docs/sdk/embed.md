@@ -9,7 +9,7 @@ import { KitionEmbed } from '@kition/sdk/embed'
 const editor = await KitionEmbed.mount(element, {
   kit: { id: 'kit.note', url: 'https://kits.example.com/note-ui/' }, // the kit package you host
   file: { id: 'plan-2026', name: 'Plan.md' },
-  storage,             // your StorageProvider: read, stamp, write (versioned), create
+  storage,             // your StorageProvider: read, stamp, write (versioned), create, documentData
   identity,            // your IdentityProvider: user, users, permissions
 })
 ```
@@ -23,6 +23,15 @@ const editor = await KitionEmbed.mount(element, {
   agent's save) is never written over. The editor writes one save at a time, each over the
   version the one before it wrote, and does not write the same bytes twice in a row, so a stale
   version always means the file changed elsewhere.
+- **Document data** is yours too, beside the file: `storage.documentData` keeps each document's KDM
+  state and comments part, committed together (`read(fileId, parts)` answers the parts and a
+  version; `commit(fileId, parts, { fileVersion, expected })` writes them all or none, and throws
+  `EmbedConflictError` when the version moved on). The comments part (`kition-comments/1`) is public
+  JSON you can read for an inbox or search without starting the kit; for a file that cannot hold
+  comments (`.md`) it is their only copy. Without `documentData` such comments last only the session,
+  and the kit says so. It replaces `storage.replica`, which `mount` now refuses.
+- **Comment ids** in the `comments` and `commentChanged` events are `thread:…` and `comment:…`, the
+  same strings the comment commands take, so you reply with the ids you heard.
 - **Identity and permissions** are yours: `edit`, `comment`, or `view` per person and file.
 - **One editor per document**: the embed does not co-edit.
 

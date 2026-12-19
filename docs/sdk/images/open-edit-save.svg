@@ -77,7 +77,7 @@
   <line class="msg" x1="243" y1="343" x2="437" y2="343" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="340" y="337" text-anchor="middle">host/kdmStateRead</text>
   <line class="msg" x1="443" y1="370" x2="697" y2="370" marker-end="url(#seq-arrow)"/>
-  <text class="lbl mono" x="570" y="364" text-anchor="middle">storage.replica.read(fileId)</text>
+  <text class="lbl mono" x="570" y="364" text-anchor="middle">documentData.read(fileId, …)</text>
   <line class="msg dashed" x1="243" y1="397" x2="437" y2="397" marker-end="url(#seq-arrow)"/>
   <text class="lbl" x="340" y="391" text-anchor="middle">document shown</text>
   <line class="msg dashed" x1="443" y1="424" x2="697" y2="424" marker-end="url(#seq-arrow)"/>
@@ -99,7 +99,7 @@
   <line class="msg" x1="243" y1="661" x2="437" y2="661" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="340" y="655" text-anchor="middle">host/kdmStateWrite</text>
   <line class="msg" x1="443" y1="688" x2="697" y2="688" marker-end="url(#seq-arrow)"/>
-  <text class="lbl mono" x="570" y="682" text-anchor="middle">storage.replica.write(fileId, …)</text>
+  <text class="lbl mono" x="570" y="682" text-anchor="middle">documentData.commit(fileId, …)</text>
   <line class="msg" x1="243" y1="715" x2="437" y2="715" marker-end="url(#seq-arrow)"/>
   <text class="lbl mono" x="340" y="709" text-anchor="middle">kdmState/changed</text>
   <line class="msg" x1="443" y1="742" x2="697" y2="742" marker-end="url(#seq-arrow)"/>

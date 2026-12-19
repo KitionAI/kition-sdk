@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MountOptions } from '@kition/kit-host'
 import { FRAME_ALLOW, FRAME_SANDBOX, kitLocation, mountEmbed } from '../src/mount'
-import { memoryKdmStateStore } from '../src/kdmStateStore'
+import { memoryDocumentData } from '../src/documentData'
 import type { EmbedOptions } from '../src/types'
 import { openDocument } from '../../script/src/index'
 import { fakeKit, NOTE_SCHEMA } from './fakeKit'
@@ -54,7 +54,7 @@ describe('mount', () => {
     await (await single.editor).ready()
     expect(single.mounted().handlers.kdmStateRead).toBeUndefined()
     expect(await (await single.editor).kdmStateVersion()).toBeNull()
-    const kept = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, replica: memoryKdmStateStore() } })
+    const kept = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, documentData: memoryDocumentData() } })
     await (await kept.editor).ready()
     expect(kept.mounted().handlers.kdmStateRead).toBeDefined()
     expect((await (await kept.editor).kdmStateVersion())?.byteLength).toBeGreaterThan(0)
@@ -172,6 +172,11 @@ describe('mount', () => {
     editor.on('changed', changed)
     kit.last().options.handlers.changed({ dirty: true, revision: 4, title: 'Notes.note', by: 'system', originLabel: 'emailsync' })
     expect(changed).toHaveBeenCalledWith({ dirty: true, revision: 4, title: 'Notes.note', by: 'system', originLabel: 'emailsync' })
+  })
+
+  it('refuses storage.replica, naming storage.documentData, so a page on the old store does not lose its documents’ data unseen (document-data-1218 phase 5A)', async () => {
+    const legacy = { ...memoryStorage({ f1: 'x' }).storage, replica: { read: async () => null, write: async () => undefined } } as unknown as EmbedOptions['storage']
+    await expect(setUp({ storage: legacy }).editor).rejects.toThrow(/storage\.documentData/)
   })
 
   it('refuses another kit than the one named, and fails ready()', async () => {

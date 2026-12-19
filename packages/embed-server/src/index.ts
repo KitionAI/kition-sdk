@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { createEmbedServer, type EmbedServerConfig } from './server'
 
-export { createEmbedServer, type EmbedServerConfig, type Integrator, type KitRoute } from './server'
+export { createEmbedServer, documentDataBody, splitDocumentData, DATA_VERSION_HEADER, FILE_STAMP_HEADER, type EmbedServerConfig, type Integrator, type KitRoute } from './server'
 export { callbackHeaders, signCallback, verifyCallback, CALLBACK_SKEW_SECS } from './callbacks'
 export { makeSession, readSession, type Session } from './session'
 

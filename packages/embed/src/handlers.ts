@@ -2,11 +2,12 @@
  * The Kit UI protocol's host calls (`host/*`) answered with the integrator's providers. The kit
  * sees one file, its document, under the file's name: it reads, stamps, and saves only that
  * (UI-H2); what it writes under another name (an export, a new file) becomes a new file through
- * `storage.create`; and it keeps its KDM state (capability `kdm-state`) only when the editor serves one.
+ * `storage.create`; and it keeps its document data (the KDM state and the comments part, capability
+ * `kdm-state`) only when the page gives `storage.documentData`.
  */
 import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
-import type { DocumentChange, EmbedNotice, KdmStateStore, StorageProvider } from './types'
+import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
 
 /** The document once named: by the page, or by the storage's `info`. */
 export type NamedFile = { id: string; name: string }
@@ -14,8 +15,8 @@ export type NamedFile = { id: string; name: string }
 export type DocumentFiles = {
   file: NamedFile
   storage: StorageProvider
-  /** Where the document's KDM state is kept; `null`: the editor serves no `kdm-state` capability. */
-  kdmStates: KdmStateStore | null
+  /** Where the document's data is kept; `null`: the editor serves no `kdm-state` capability. */
+  documentData: DocumentDataStore | null
   readOnly: boolean
   /** The file's version as the editor last read or wrote it, shared by every mount of the editor. */
   version: DocumentVersion
@@ -47,6 +48,11 @@ export type DocumentVersion = {
   written?: { version: string; bytes: Uint8Array } | null
   /** The bytes the file is known to hold: what the editor read, or the last save wrote. */
   known?: Uint8Array | null
+  /**
+   * The document data's version the editor last read or committed (`null`: none was kept), the
+   * `expected` of its next commit; absent until the editor read it.
+   */
+  data?: string | null
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array) {
@@ -85,7 +91,7 @@ function storedKdmState(kdmState: StoredKdmState): StoredKdmState {
 }
 
 export function createHandlers(files: DocumentFiles): KitHostHandlers {
-  const { file, storage, kdmStates, version } = files
+  const { file, storage, documentData, version } = files
   const documentPath = normalizePath(file.name)
   const isDocument = (path: string) => normalizePath(path) === documentPath
   const ownDocument = (path: string) => {
@@ -193,16 +199,30 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       },
     }
   }
-  if (kdmStates) {
+  if (documentData) {
     handlers.kdmStateRead = async ({ path }) => {
       ownDocument(path)
-      // The stored KDM state whatever its stamp (UI-R1): the kit opens with it.
-      const stored = await kdmStates.read(file.id)
-      return stored ? storedKdmState(stored) : null
+      // The stored KDM state whatever its stamp (UI-R1): the kit opens with it, and with the
+      // comments part committed with it (UI-R8).
+      const stored = await documentData.read(file.id, ['kdmState', 'comments'])
+      version.data = stored.version ?? null
+      return stored.kdmState ? { ...storedKdmState(stored.kdmState), comments: stored.comments ?? null } : null
     }
-    handlers.kdmStateWrite = async ({ path, ...kdmState }) => {
+    handlers.kdmStateWrite = async ({ path, comments, ...kdmState }) => {
       ownDocument(path)
-      await kdmStates.write(file.id, storedKdmState(kdmState))
+      // Over the data's version the editor last saw: a commit over another editor's is refused
+      // (`conflict`), so the kit says the data was not kept rather than losing the other's comments.
+      const expected = version.data !== undefined ? version.data : (await documentData.read(file.id, [])).version ?? null
+      try {
+        const committed = await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), comments: comments ?? null }, { fileVersion: kdmState.fileStamp, expected })
+        version.data = committed.version
+      } catch (error) {
+        if (error instanceof EmbedConflictError) {
+          files.onConflict?.(error)
+          refuse('conflict', `the document data of ${file.name} changed elsewhere since it was read`)
+        }
+        throw error
+      }
     }
   }
   return handlers

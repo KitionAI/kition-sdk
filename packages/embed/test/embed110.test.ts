@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newObjectId } from '@kition/kdm'
 import { mountEmbed } from '../src/mount'
-import { memoryKdmStateStore } from '../src/kdmStateStore'
+import { memoryDocumentData } from '../src/documentData'
 import type { EmbedCommentChange, EmbedCommentThread, EmbedOptions } from '../src/types'
 import { commentChanges } from '../src/comments'
 import { fakeKit } from './fakeKit'
@@ -24,7 +24,7 @@ function setUp(overrides: Partial<EmbedOptions> = {}) {
   const options: EmbedOptions = {
     kit: KIT,
     file: { id: 'f1', name: 'Notes.note' },
-    storage: { ...memoryStorage({ f1: 'hello' }).storage, replica: memoryKdmStateStore() },
+    storage: { ...memoryStorage({ f1: 'hello' }).storage, documentData: memoryDocumentData() },
     identity: { user: () => ({ id: 'u1', name: 'Ann' }) },
     ...overrides,
   }
@@ -80,13 +80,15 @@ describe('KitEmbed 1.10: commentChanged (EM34)', () => {
     kit.last().comment('First')
     await vi.waitFor(() => expect(changes).toHaveLength(1))
     const [{ id: threadId, comments: [{ id: first }] }] = lists[1]
+    expect(threadId.startsWith('thread:') && first.startsWith('comment:')).toBe(true)
     expect(changes[0]).toEqual({ kind: 'created', threadId, commentId: first, by: 'u1' })
 
     const reply = newObjectId()
     kit.last().changeThreads((threads) => threads[0].comments.push({ id: reply, author: 'u2', body: '@Bo here', created: new Date(0).toISOString(), mentions: [BO] }))
     await vi.waitFor(() => expect(changes).toHaveLength(2))
-    expect(changes[1]).toEqual({ kind: 'replied', threadId, commentId: reply, by: 'u2', mentions: [BO] })
-    expect(lists.at(-1)![0].comments[1]).toMatchObject({ id: reply, body: '@Bo here', mentions: [BO] })
+    // Ids in the command form (document-data plan 04 section 2): the KDM object id after `comment:`.
+    expect(changes[1]).toEqual({ kind: 'replied', threadId, commentId: `comment:${reply}`, by: 'u2', mentions: [BO] })
+    expect(lists.at(-1)![0].comments[1]).toMatchObject({ id: `comment:${reply}`, body: '@Bo here', mentions: [BO] })
 
     kit.last().changeThreads((threads) => {
       threads[0].resolved = true

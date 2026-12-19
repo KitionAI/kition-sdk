@@ -14,8 +14,10 @@
 /** The example's files: `bytes`, a version that changes on every write, a name, and a generation. */
 export function memoryFiles(initial = { welcome: { name: 'welcome.md', text: '# Welcome\n\nEdit me in the frame.\n' } }) {
   const files = new Map(Object.entries(initial).map(([id, file]) => [id, { name: file.name, bytes: new TextEncoder().encode(file.text), version: 1, generation: 1 }]))
-  const kdmStates = new Map()
-  return { files, kdmStates }
+  // Each file's document data (the KDM state and the comments part, one body the embed server
+  // frames), with the file version it belongs to and its own version.
+  const documentData = new Map()
+  return { files, documentData }
 }
 
 /**
@@ -41,19 +43,24 @@ export function createIntegrator({ signOpenToken, verifyCallback, privateKey, ki
 
   async function callback(request, response, path, body) {
     if (!verifyCallback(secret, { method: request.method, path, headers: request.headers, body }, now())) return void response.writeHead(401).end()
-    const match = /^\/cb\/files\/([^/]+)(\/replica)?$/.exec(path)
+    const match = /^\/cb\/files\/([^/]+)(\/data)?$/.exec(path)
     const id = match && decodeURIComponent(match[1])
     const file = id && store.files.get(id)
     if (!file) return void response.writeHead(404).end()
     // The generation the embed server names: a write from an earlier one is stale (D-U3).
     if (request.method === 'PUT' && request.headers['x-kition-doc-key'] !== docKey(id)) return void response.writeHead(409, { 'x-kition-version': `v${file.version}` }).end()
     if (match[2]) {
+      const kept = store.documentData.get(id)
       if (request.method === 'PUT') {
-        store.kdmStates.set(id, { body, stamp: String(request.headers['x-kition-file-stamp'] ?? '') })
-        return void response.writeHead(200).end()
+        // A commit names the version it read (`if-match`), or that none was kept (`if-none-match: *`):
+        // two editors commenting at once must not overwrite each other unseen.
+        const fresh = kept ? request.headers['if-match'] === kept.version : request.headers['if-none-match'] === '*'
+        if (!fresh) return void response.writeHead(409, { 'x-kition-data-version': kept?.version ?? '' }).end()
+        const version = `d${(kept?.n ?? 0) + 1}`
+        store.documentData.set(id, { body, stamp: String(request.headers['x-kition-file-stamp'] ?? ''), version, n: (kept?.n ?? 0) + 1 })
+        return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ version }))
       }
-      const kept = store.kdmStates.get(id)
-      return void (kept ? response.writeHead(200, { 'x-kition-file-stamp': kept.stamp }).end(Buffer.from(kept.body)) : response.writeHead(404).end())
+      return void (kept ? response.writeHead(200, { 'x-kition-file-stamp': kept.stamp, 'x-kition-data-version': kept.version }).end(Buffer.from(kept.body)) : response.writeHead(404).end())
     }
     const headers = { 'x-kition-version': `v${file.version}`, 'x-kition-name': file.name }
     if (request.method === 'HEAD') return void response.writeHead(200, headers).end()
