@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-unreadable-kdm-state
+feature: sdk.host.comments-part
+dimension: data-safety
+intent: >-
+  A stored KDM state the host cannot read is never written over, and the person is told. A failed
+  host/kdmStateRead used to count as nothing stored, so the next save, or a commenter's next comment,
+  wrote a new KDM state over the only copy of the comments of a format without comments or of a
+  commenter (UI-R1, UI-R7). The document still opens from its file and saves its file, no KDM state
+  is written for the rest of the session, and the editor's dataProblem is unreadable.
+layer: gate
+source:
+  kind: issue
+  from: "kition-plan plans/2026-12-18-document-data/01 S1 (comments silently lost), fixed in kition-sdk 4a45ac78 (phase 0)"
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/unreadableKdmState.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-19"
+timeout_s: 60

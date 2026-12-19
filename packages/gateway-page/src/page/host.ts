@@ -186,8 +186,9 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       if (!response.ok) await read(response)
       return unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '', Number(response.headers.get('kition-comments-length') ?? 0) || 0)
     },
+    // Also for a read-only document: a commenter's comments live in the KDM state alone, and the
+    // gateway stores them as it stores a save's (UI-R7); it keeps no checkpoints to refuse.
     kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp, version, comments }) => {
-      if (readOnly) return
       const path = own(wanted)
       // The comments part goes in the same request, so the gateway commits it with the KDM state.
       const part = comments ? new TextEncoder().encode(JSON.stringify(comments)) : null

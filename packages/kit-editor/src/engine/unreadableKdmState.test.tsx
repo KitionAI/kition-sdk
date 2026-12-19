@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+/**
+ * A stored KDM state the host cannot read is never written over, and the person is told
+ * (regressions/issue-unreadable-kdm-state, document-data-1218 phase 0 S1). A failed
+ * `host/kdmStateRead` used to count as "nothing stored", so the next save, or a commenter's next
+ * comment, wrote a new KDM state over the only copy of the comments of a format without comments or
+ * of a commenter (UI-R7). Now the document opens from its file all the same, no KDM state is written
+ * for the rest of the session (the file still saves), and `dataProblem` is `unreadable`, which the
+ * editor tells the person once (UI-R1).
+ */
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { KitHost, KitWrittenKdmState } from './kitHost'
+import type { KitModuleManifest, KitModuleKdmState } from './kitModule'
+import { useKitDocument } from './useKitDocument'
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+const fake = vi.hoisted(() => ({ engines: [] as unknown[], opened: [] as Array<{ stored: KitModuleKdmState | null } | null> }))
+vi.mock('./kitEngine', () => ({
+  KitEngine: {
+    open: async (...args: unknown[]) => {
+      fake.opened.push(args[4] as { stored: KitModuleKdmState | null } | null)
+      return fake.engines.shift()
+    },
+  },
+}))
+
+const encode = (text: string) => new TextEncoder().encode(text)
+
+/** An engine whose every command moves its KDM state's version; it saves its file and takes its KDM state on request. */
+function engine() {
+  let version = 0
+  const snapshot = () => ({ revision: version, dirty: version > 0, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, kdmState: new Uint8Array([version]) })
+  const kdmState = () => ({ snapshot: encode(`state ${version}`).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer })
+  const open = {
+    info: snapshot(),
+    execute: vi.fn(async () => {
+      version += 1
+      open.info = snapshot()
+      return null
+    }),
+    serialize: vi.fn(async () => ({ bytes: encode('file'), revision: version })),
+    saveWithKdmState: vi.fn(async () => ({ bytes: encode('file'), kdmState: kdmState(), revision: version })),
+    kdmStateSnapshot: vi.fn(async () => kdmState()),
+    markSaved: vi.fn(async () => undefined),
+    liveUpdate: vi.fn(async () => null),
+    dispose: vi.fn(),
+  }
+  fake.engines.push(open)
+  return open
+}
+
+/** A host that keeps a KDM state it cannot read: `kdmStateRead` fails; every write is recorded. */
+function unreadableHost() {
+  const files: Uint8Array[] = []
+  const writes: KitWrittenKdmState[] = []
+  const host: KitHost = {
+    read: async () => ({ bytes: encode('file').buffer as ArrayBuffer, stamp: 'v1' }),
+    stamp: async () => 'v1',
+    write: async (_path, bytes) => {
+      files.push(bytes)
+      return 'v1'
+    },
+    kdmStateRead: async () => {
+      throw new Error('DOCUMENT_STORE_DAMAGED: state.bin does not read')
+    },
+    kdmStateWrite: async (_path, kdmState) => {
+      writes.push(kdmState)
+      return null
+    },
+  }
+  return { host, files, writes }
+}
+
+const manifest = { kitId: 'kit.test' } as KitModuleManifest
+const cleanups: Array<() => void> = []
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!()
+  fake.engines.length = 0
+  fake.opened.length = 0
+})
+
+async function openDocument(host: KitHost, options: { readOnly?: boolean; canComment?: boolean }) {
+  const current = {} as { session: ReturnType<typeof useKitDocument<null>> }
+  function Probe() {
+    current.session = useKitDocument(host, manifest, 'a.md', false, () => null, options)
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Probe />))
+  await act(async () => undefined)
+  cleanups.push(() => act(() => root.unmount()))
+  return current
+}
+
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+
+describe('a stored KDM state the host cannot read is not overwritten, and the person is told (issue-unreadable-kdm-state)', () => {
+  it('opens from the file, saves the file alone, and says the data is unreadable', async () => {
+    const open = engine()
+    const { host, files, writes } = unreadableHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host, {})
+      expect(fake.opened[0]!.stored).toBeNull()
+      expect(current.session.dataProblem).toBe('unreadable')
+      await act(async () => void (await current.session.run('text.insert', {})))
+      await act(async () => void (await current.session.save()))
+      await settle()
+      expect(files).toHaveLength(1)
+      expect(writes).toEqual([])
+      expect(open.saveWithKdmState).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("writes no commenter's KDM state over it either", async () => {
+    const open = engine()
+    const { host, files, writes } = unreadableHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host, { readOnly: true, canComment: true })
+      expect(current.session.dataProblem).toBe('unreadable')
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await settle()
+      expect(files).toEqual([])
+      expect(writes).toEqual([])
+      expect(open.kdmStateSnapshot).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})

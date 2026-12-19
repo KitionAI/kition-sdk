@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { GATEWAY_PAGE_PROTOCOL, gatewayPageAddress, isGatewayPageMessage } from '../src/index'
 import { answer, backoff, events, failure, type BridgeEditor } from '../src/page/bridge'
 import { cleanPath, encodePath, gatewayRoot } from '../src/page/gateway'
-import { packKdmState, packViewState, readable, unpackKdmState, unpackViewState } from '../src/page/host'
+import { hostHandlers, packKdmState, packViewState, readable, unpackKdmState, unpackViewState } from '../src/page/host'
+import type { Gateway } from '../src/page/gateway'
 import { agentInspect } from '../src/page/inspect'
 import { chooseKit, extensionOf, shortcutsFrom } from '../src/page/kits'
 
@@ -180,5 +181,25 @@ describe('the gateway page: the Kit AI bridge', () => {
     expect(first.messages).toEqual(['{"a":1}'])
     expect(events(`${first.rest}:2}\r\n\r\n: keep-alive\n\n`).messages).toEqual(['{"b":2}'])
     expect([0, 1, 2, 3, 10].map(backoff)).toEqual([500, 1000, 2000, 4000, 10000])
+  })
+})
+
+describe('the gateway page keeps a commenter\'s comments (Kit UI protocol UI-R7)', () => {
+  it('stores the KDM state a read-only document\'s kit writes, as it stores a save\'s', async () => {
+    const sent: Array<{ path: string; method?: string; headers: Headers }> = []
+    const gateway = {
+      fetch: async (path: string, init: RequestInit = {}) => {
+        sent.push({ path, method: init.method, headers: new Headers(init.headers) })
+        return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 })
+      },
+    } as unknown as Gateway
+    const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', true, { version: null })
+    await host.kdmStateWrite!({ path: 'notes/a.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
+    expect(sent).toHaveLength(1)
+    expect(sent[0].method).toBe('PUT')
+    expect(sent[0].path).toBe(`api/v1/kits/kdm-state?${new URLSearchParams({ path: 'notes/a.md', kit: 'kit.note' })}`)
+    expect(sent[0].headers.get('Kition-File-Stamp')).toBe('v1')
+    // Still only its own document.
+    await expect(host.kdmStateWrite!({ path: 'notes/b.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })).rejects.toThrow(/not this editor's document/)
   })
 })
