@@ -38,7 +38,16 @@
     "asset": {"concept":"asset","value":"kdm.AssetRef","banned":[]},
     "anchor": {"concept":"comment place","value":"kdm.CommentAnchor","banned":[]},
     "mentions": {"concept":"people a comment mentions","value":"kdm.CommentMentions","banned":[]},
-    "origin": {"concept":"origin of a scale or a transform","banned":["pivot"],"review":["anchor"]}
+    "origin": {"concept":"origin of a scale or a transform","banned":["pivot"],"review":["anchor"]},
+    "template": {"concept":"document template","value":"{id}","banned":[]},
+    "instantiatesAs": {"concept":"the format a template format instantiates as","value":"a format id of the same manifest","banned":[]},
+    "lossy": {"concept":"what a conversion could not keep","value":"[{code, detail}]","banned":[]},
+    "valueKind": {"concept":"the kind of value a form field takes","banned":["valueType","dataType"]},
+    "entered": {"concept":"fields a fill wrote","value":"[name]","banned":[]},
+    "unmatched": {"concept":"names a fill was given that no field has","value":"[name]","banned":[]},
+    "omitted": {"concept":"fields a fill gave no value","value":"[name]","banned":["unfilled"]},
+    "requiredEmpty": {"concept":"required fields left without a value","value":"[name]","banned":["requiredMissing"]},
+    "rejected": {"concept":"values a fill refused","value":"[{name, reason}]","banned":[]}
   },
   "units": {
     "perKit": {

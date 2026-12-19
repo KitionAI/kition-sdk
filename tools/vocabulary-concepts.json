@@ -511,6 +511,90 @@
         "anchor"
       ],
       "context": "anchor is the comment place; pivot is banned in 2-D"
+    },
+    {
+      "concept": "document template",
+      "name": "template",
+      "value": "{id}",
+      "banned": [],
+      "reserved": "word",
+      "owners": {
+        "commandNamespaces": [
+          "template"
+        ]
+      },
+      "context": "Owner, 2026-12-18 (KitTemplates 1.0): the word template names one thing, a document or a package that instantiation turns into a new document. It is the host's and the SDK's (the host services template.list, template.read and template.save, the request template.instantiate, mount({template: {id}})). A kit has no template library and no template format of its own, and the word is in no command id, parameter, readout, stored member, type name or enum value of a kit, alone or as part of a longer name (templateProps, graphicsTemplate, saveAsTemplate): a saved set of settings or a ready structure is a preset, a comp's exposed properties are its controls, text with placeholders is a snippet, a layer that is traced over is a tracing layer. reserved: \"word\" asks the check for this (rule reservedName); owners names where the word is the concept's."
+    },
+    {
+      "concept": "the format a template format instantiates as",
+      "name": "instantiatesAs",
+      "value": "a format id of the same manifest",
+      "banned": [],
+      "context": "A member of a format in kit.json: the format is a template format, and instantiation writes the format named here (dotx -> docx). Not a stored member and not a command parameter."
+    },
+    {
+      "concept": "what a conversion could not keep",
+      "name": "lossy",
+      "value": "[{code, detail}]",
+      "banned": [],
+      "context": "Owner, 2026-12-18: the list an engine's instantiate_format answers and template.instantiate passes on, one {code, detail} for each thing the written format cannot hold (code: a protocol code in snake case such as macros_dropped; detail: a sentence for a person); an empty list when nothing was lost. Nothing else is named lossy: an amount of lossy compression is compressionLoss."
+    },
+    {
+      "concept": "the kind of value a form field takes",
+      "name": "valueKind",
+      "values": [
+        "text",
+        "number",
+        "date",
+        "boolean",
+        "choice",
+        "choices",
+        "image"
+      ],
+      "banned": [
+        "valueType",
+        "dataType"
+      ],
+      "context": "Owner, 2026-12-18. What form.fill writes into a field and form.listFields reads from it, one JSON form each: text (a string), number (a JSON number), date (an ISO 8601 date), boolean (true or false), choice (the value of one of the field's options), choices (a list of option values, for a field that takes several), image (a kdm.AssetRef). A field's kind is the control it is (text, checkbox, radio, comboBox, listBox, button, signature, date, image; the same words in doc, pdf and layout); valueKind is what it takes. A field that takes no value (a button, a signature) has no valueKind."
+    },
+    {
+      "concept": "fields a fill wrote",
+      "name": "entered",
+      "value": "[name]",
+      "banned": [],
+      "context": "Owner, 2026-12-18: a member of the receipt of form.fill (and of template.instantiate given values): the names of the fields that took their value. It is not named filled: filled is whether a path is painted (office.Geometry.Path)."
+    },
+    {
+      "concept": "names a fill was given that no field has",
+      "name": "unmatched",
+      "value": "[name]",
+      "banned": [],
+      "context": "A member of the receipt of form.fill: the keys of values that match no field. Nothing is guessed from a near name."
+    },
+    {
+      "concept": "fields a fill gave no value",
+      "name": "omitted",
+      "value": "[name]",
+      "banned": [
+        "unfilled"
+      ],
+      "context": "A member of the receipt of form.fill: the names of the document's fields that values did not name."
+    },
+    {
+      "concept": "required fields left without a value",
+      "name": "requiredEmpty",
+      "value": "[name]",
+      "banned": [
+        "requiredMissing"
+      ],
+      "context": "A member of the receipt of form.fill: the names of the fields whose required is true and that have no value after the fill. Not requiredMissing: missing is the list of attachments an instantiation could not find (assets.missing)."
+    },
+    {
+      "concept": "values a fill refused",
+      "name": "rejected",
+      "value": "[{name, reason}]",
+      "banned": [],
+      "context": "A member of the receipt of form.fill: one {name, reason} for each value the field did not take; reason is one of wrongKind, notAnOption, locked, noValue, tooLong, missingAsset. The field keeps its value."
     }
   ],
   "enumAbbreviations": {
