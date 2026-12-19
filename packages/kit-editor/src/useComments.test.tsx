@@ -1234,6 +1234,38 @@ describe('the panel offers what the one comment permission rule allows (KitCommo
     const nobody = commentRights(null, false)
     expect([nobody.canEdit(mine), nobody.canDelete(mine)]).toEqual([false, false])
   })
+  it("lets a commenter delete only their own comment of a thread holding someone else's reply, never the thread (doc's commentRights, review 2 #15)", async () => {
+    const thread = { id: 'thread:t9', anchor: { ids: ['p-1'] }, resolved: false, comments: [mine, theirs] }
+    const rights = commentRights('user:me', false)
+    expect(thread.comments.map(rights.canDelete)).toEqual([true, false])
+    // The frame as a commenter's read-only session draws it: a delete for their comment alone, which
+    // names that comment and never the thread, so Bo's reply stays.
+    const fake = fakeEditor({ list: [thread] })
+    ;(fake.editor as unknown as { host: { readOnly: boolean } }).host.readOnly = true
+    ;(fake.editor as unknown as { comments: ReadonlySet<string> }).comments = new Set(['comment.add', 'comment.reply', 'comment.edit', 'comment.delete'])
+    ;(fake.editor as unknown as { session: { sharedComments: boolean } }).session.sharedComments = true
+    let frameComments: ReturnType<typeof useFrameComments> = null
+    function Thread() {
+      frameComments = useFrameComments()
+      const props = frameComments?.threadProps('thread:t9')
+      return props ? <CommentThread {...props} /> : null
+    }
+    render(
+      <KitEditorProvider editor={fake.editor}>
+        <EditorFrame tabs={[]}>
+          <Thread />
+        </EditorFrame>
+      </KitEditorProvider>,
+    )
+    await flush()
+    expect(frameComments!.canComment).toBe(true)
+    const deletes = [...document.querySelectorAll('[data-comment] [data-testid$="-delete"]')].map((button) => button.closest('[data-comment]')!.getAttribute('data-comment'))
+    expect(deletes).toEqual(['comment:1'])
+    click(document.querySelector('[data-comment="comment:1"] [data-testid$="-delete"]'))
+    await flush()
+    expect(fake.run).toHaveBeenCalledWith('comment.delete', { id: 'comment:1' })
+    expect((fake.run.mock.calls as unknown as [string, Record<string, unknown>][]).filter(([id]) => id === 'comment.delete').map(([, params]) => params.id)).toEqual(['comment:1'])
+  })
   it("owns a comment whose author is only a name by the person's name, never one with a principal id (data standard, name-only authors)", () => {
     const fromFile = { id: 'comment:3', author: 'Robin', name: 'Robin', body: 'From the file', created: '2026-12-19T09:00:00Z' }
     const noAuthor = { id: 'comment:4', author: '', name: 'Robin', body: 'No author', created: '2026-12-19T09:00:00Z' }
