@@ -1,0 +1,26 @@
+format: 1
+id: sdk.template.cli/workspace-store
+feature: sdk.template.cli
+intent: >-
+  A new document made from a template in a workspace is settled into the workspace's attachment
+  store (KitTemplates 1.0 TA2, TA4, TA7; kit-assets 9.4): the Kits Service's template.new and
+  kition template new (in the nearest folder above the new file that holds .kition/, never the
+  command line's home) put the objects of the package the kit wrote into .kition/objects/sha256/,
+  an object the store already holds is neither copied nor missing, and the new file is the plain
+  document; a kept comments part stays in a package of the document and that part only. A host
+  without a store keeps the package. The store keeps an object once, by the hash of its bytes, and
+  refuses bytes that do not hash to their name.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B4-fix3), license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-kits, filter: template_store }
+  - cargo-test: { package: kition-kits, test: serve, filter: template_new_puts_the_attachments_into_the_workspace_store }
+  - cargo-test: { package: kition-cli, test: template, filter: template_new_in_a_workspace_puts_the_attachments_into_its_store }
+  - cargo-test: { package: kition-cli, filter: the_new_file_is_settled_in_the_nearest_kition_workspace_but_never_the_home }
+  - cargo-test: { package: kition-document-store, filter: keeps_an_object_once_by_the_hash_of_its_bytes }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 180
+since: "2026-12-19"

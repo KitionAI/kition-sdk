@@ -1,0 +1,23 @@
+format: 1
+id: sdk.template.instantiate/text-links
+feature: sdk.template.instantiate
+intent: >-
+  A text document's package turns every link assets/<hash>.<extension> back into
+  kition-asset:<hash> (KitTemplates 1.0 TA7), also a link whose entry the package lacks, which is
+  then reported in assets.missing and never fatal (TA4); a link inside another path, without an
+  extension or with upper-case digits stays as it is. Headless (kition_package) and the page
+  (@kition/sdk/editor) apply the same rule. The assets package of template.instantiate is read for
+  its objects only, so a comments part of it that does not read, or a document it lacks, refuses
+  nothing.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B4-fix3), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-package, filter: a_text_package_turns_every_link_back_even_one_whose_entry_is_missing }
+  - cargo-test: { package: kition-package, filter: only_the_objects_of_a_package_are_read_when_asked_for }
+  - cargo-test: { package: kition-headless, filter: template_tests::only_the_objects_of_the_assets_package_are_read }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, also one whose entry is missing] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

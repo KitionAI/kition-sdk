@@ -37,6 +37,8 @@
 //! data aside in `<fileId>.format-<n>/` and writes anew (a state and comments no manifest names, in
 //! `<fileId>.unlisted/`); damaged data is not written over. The comments part reads without the
 //! state ([`DocumentStore::read_comments`], standard D5).
+//!
+//! The workspace's attachment store, `.kition/objects/sha256/`, is [`ObjectStore`].
 
 #![forbid(unsafe_code)]
 
@@ -44,6 +46,7 @@ mod blobs;
 mod entry;
 mod history;
 pub mod lock;
+pub mod objects;
 mod recognize;
 mod safety;
 
@@ -63,6 +66,7 @@ pub use history::{
     MAX_LABELLED_CHECKPOINTS, Page,
 };
 pub use lock::{FileLock, STORE_BUSY, STORE_READ_ONLY, StoreLock};
+pub use objects::ObjectStore;
 pub use recognize::{BoundFile, file_stamp};
 pub use safety::normalize_relative;
 

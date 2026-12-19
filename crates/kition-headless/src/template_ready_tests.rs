@@ -12,8 +12,8 @@ use serde_json::json;
 use super::*;
 use kition_kit::template::{InstantiateFormatParams, InstantiatedFormat, TemplateError};
 
-use crate::template_ready::{Page, Template, TemplateProbe, check, check_executable, check_with_page};
-use crate::template_tests::{CardFile, Cards, card_with_state, picture};
+use crate::template_ready::{Page, Template, TemplateProbe, check, check_executable, check_with_page, kdm_history};
+use crate::template_tests::{CardFile, Cards, card_with_past, card_with_state, picture};
 use crate::test_support::lent_turn;
 
 /// The card kit's manifest with Markdown beside its own formats.
@@ -97,6 +97,45 @@ fn every_rule_broken_and_every_wrong_declaration_is_named() {
     let unlisted = || Headless::<Cards>::new(KitInfo::from_manifest(&manifest, &[], &[]).unwrap());
     let failures = check(&manifest, &samples(), &CardProbe, unlisted).unwrap_err();
     assert!(failures[0].starts_with("the kit does not serve template.instantiate"), "{failures:#?}");
+}
+
+/// The card kit's probe that also counts the past its KDM state carries ([`kdm_history`]).
+struct KdmCardProbe;
+
+impl TemplateProbe for KdmCardProbe {
+    fn comments(&self, file: &[u8], format: &str) -> Result<usize, String> {
+        CardProbe.comments(file, format)
+    }
+    fn history(&self, file: &[u8], format: &str) -> Result<usize, String> {
+        Ok(CardProbe.history(file, format)? + kdm_history(&CardFile, file)?)
+    }
+}
+
+/// TI4 made visible: a sample whose KDM state carries three changes declares them, the probe counts
+/// them on the template, and the documents made from it count none; a probe that does not see the
+/// past, and a page step that keeps it, are each named.
+#[test]
+fn a_past_the_kdm_state_carries_is_declared_and_never_carried() {
+    let _turn = lent_turn();
+    let drafted = card_with_past("Drafted terms", 3);
+    assert_eq!(kdm_history(&CardFile, &drafted), Ok(3));
+    assert_eq!(kdm_history(&CardFile, &card_with_state("Terms")), Ok(0), "a card saved as content counts none");
+    assert_eq!(kdm_history(&CardFile, b"Plain words"), Ok(0));
+    let mut templates = samples();
+    templates.push(Template::new("drafted.card", drafted.clone()).history(3));
+    check(MANIFEST, &templates, &KdmCardProbe, cards).unwrap();
+    check_with_page(MANIFEST, &templates, &KdmCardProbe, Page::new(card_fork, Cards::instantiate_format), cards).unwrap();
+
+    // A probe that does not count the KDM state's past: the declaration is checked on the template.
+    let failures = check(MANIFEST, &templates, &CardProbe, cards).unwrap_err();
+    assert_eq!(failures, ["past: the probe counts 0 history in drafted.card, and the sample declares 3"], "{failures:#?}");
+
+    // A page whose fork keeps the template's bytes keeps its past too (TI4).
+    let failures = check_with_page(MANIFEST, &templates, &KdmCardProbe, Page::of::<Cards>(), cards).unwrap_err();
+    assert!(
+        failures.iter().any(|failure| failure == "page: the document instantiate_format made from drafted.card keeps 3 of its past (TI4)"),
+        "{failures:#?}"
+    );
 }
 
 /// The card kit's page fork: its KDM state copied under a new id through the container functions

@@ -1,0 +1,19 @@
+format: 1
+id: sdk.template.conformance/declared-past
+feature: sdk.template.conformance
+intent: >-
+  The template conformance check proves that no past is carried (KitTemplates 1.0 TI4) on a sample
+  that has one: a card whose embedded KDM state carries three changes declares .history(3), the
+  kit's probe counts them with template_ready::kdm_history (the changes the state's version counts;
+  a state saved as content and a fork count none), and the documents made from it, headless and in
+  the page, count none. A probe that does not see the past is named against the declaration, and a
+  page step that keeps the template's bytes is named for keeping its past.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B4-fix3), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: template_ready_tests::a_past_the_kdm_state_carries_is_declared_and_never_carried }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

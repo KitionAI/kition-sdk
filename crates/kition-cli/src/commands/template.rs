@@ -3,8 +3,12 @@
 //! host calls it (`kition-kit-host`). The kit is an installed one; the template and the new file
 //! are files of one folder tree, which the kit is served as its workspace, with a handle for the
 //! template (read), the new file (create: it never replaces a file) and the attachments package
-//! (read). What the kit wrote stays as it wrote it: the document, or a `kition-package/2` of the
-//! document and the attachments it refers to. The result is printed as JSON.
+//! (read). In a Kition workspace (the nearest folder above the new file that holds a `.kition/`
+//! folder, not the command line's own home) the new document is settled into it
+//! (`kition_kits::template_store`): its attachments go to `.kition/objects/`, one the workspace
+//! holds already is neither copied nor missing, and the new file is the plain document. Elsewhere
+//! what the kit wrote stays as it wrote it: the document, or a `kition-package/2` of the document
+//! and the attachments it refers to. The result is printed as JSON.
 
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
@@ -134,6 +138,19 @@ fn relative(workspace: &Path, path: &Path) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
+/// The Kition workspace the new file in `folder` is made in: the nearest folder at or above it that
+/// holds a `.kition/` folder, other than the one that is the command line's home `home`.
+fn workspace_of(folder: &Path, home: &Path) -> Option<PathBuf> {
+    let home = std::fs::canonicalize(home).ok();
+    folder
+        .ancestors()
+        .find(|ancestor| {
+            let data = ancestor.join(".kition");
+            data.symlink_metadata().is_ok_and(|metadata| metadata.is_dir()) && std::fs::canonicalize(&data).ok() != home
+        })
+        .map(Path::to_path_buf)
+}
+
 /// Runs the kit and makes the document; answers the result as JSON.
 fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, String> {
     let template = existing(&request.template, "the template")?;
@@ -143,6 +160,7 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
     let folder = std::fs::canonicalize(folder).map_err(|_| format!("the folder of {} does not exist", request.target.display()))?;
     let file_name = target.file_name().ok_or_else(|| format!("{} names no file", request.target.display()))?;
     let target = folder.join(file_name);
+    let store = workspace_of(&folder, home.root());
     if target.symlink_metadata().is_ok() {
         return Err(format!("{} exists: a new document never replaces a file", request.target.display()));
     }
@@ -165,6 +183,7 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
     options.private_base = Some(private);
     options.ready_timeout = KIT_TIMEOUT;
     options.initialize_timeout = KIT_TIMEOUT;
+    let target_path = target.clone();
     let (template, target) = (relative(&workspace, &template)?, relative(&workspace, &target)?);
     let assets = assets.map(|assets| relative(&workspace, &assets)).transpose()?;
     let runtime = kition_kits::runtime().map_err(|error| format!("cannot start the kit: {error}"))?;
@@ -182,6 +201,10 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
             Some(reason) => format!("{error} ({reason})"),
             None => error.to_string(),
         })?;
+        let made = match &store {
+            Some(store) => kition_kits::template_store::settle(store, &target_path, made)?,
+            None => made,
+        };
         serde_json::to_string_pretty(&made).map_err(|error| error.to_string())
     })
 }
@@ -197,5 +220,19 @@ mod tests {
         assert_eq!(common_folder(&[Path::new("/w/a/t.md"), Path::new("/w/a/n.md")]), Some(PathBuf::from("/w/a")));
         assert_eq!(relative(Path::new("/w/a"), Path::new("/w/a/b/t.dotx")).unwrap(), "b/t.dotx");
         assert_eq!(absolute(Path::new("/w/a/../b/./c")).unwrap(), PathBuf::from("/w/b/c"));
+    }
+
+    #[test]
+    fn the_new_file_is_settled_in_the_nearest_kition_workspace_but_never_the_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("work/.kition")).unwrap();
+        std::fs::create_dir_all(root.join("work/contracts/2026")).unwrap();
+        std::fs::create_dir_all(root.join("loose")).unwrap();
+        let home = root.join("work/.kition");
+        assert_eq!(workspace_of(&root.join("work/contracts/2026"), &root.join("home")), Some(root.join("work")));
+        assert_eq!(workspace_of(&root.join("loose"), &root.join("home")), None);
+        // A `.kition/` that is the command line's home is no workspace.
+        assert_eq!(workspace_of(&root.join("work/contracts"), &home), None);
     }
 }

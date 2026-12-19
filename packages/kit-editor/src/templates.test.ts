@@ -14,6 +14,7 @@ import {
   newDocumentFlow,
   openTemplate,
   packTemplate,
+  relinkTextAssets,
   saveAsTemplate,
   templateAssetStore,
   sha256Hex,
@@ -295,6 +296,23 @@ describe('instantiating a template in the page (section 3)', () => {
     const unpacked = await unpackTemplatePackage(bytes)
     expect(decode(unpacked!.document)).toBe(`![a](kition-asset:${hash})`)
     expect(unpacked!.objects.get(hash)).toEqual({ bytes: objectBytes, mime: 'image/png' })
+  })
+
+  it('turns every link of a text package back, also one whose entry is missing, and reports that one missing (TA4, TA7)', async () => {
+    const hash = await hashOf(objectBytes)
+    const absent = 'e'.repeat(64)
+    const body = `![a](assets/${hash}.png) ![gone](assets/${absent}.jpg) <img src="assets/${absent}.webp"> x/assets/${absent}.png myassets/${absent}.png assets/${absent}. assets/${'E'.repeat(64)}.png`
+    const bytes = await packageOf({ 'kition.json': json({ format: 'kition-package/2', kit: 'kit.note', assets: 'assets/', document: 'Trip.md' }), 'Trip.md': text(body), [`assets/${hash}.png`]: objectBytes })
+    const unpacked = await unpackTemplatePackage(bytes)
+    // A link inside another path, without an extension or with upper-case digits is no link.
+    expect(decode(unpacked!.document)).toBe(`![a](kition-asset:${hash}) ![gone](kition-asset:${absent}) <img src="kition-asset:${absent}"> x/assets/${absent}.png myassets/${absent}.png assets/${absent}. assets/${'E'.repeat(64)}.png`)
+    expect([...unpacked!.objects.keys()]).toEqual([hash])
+    expect(decode(relinkTextAssets(text('assets/x.png')))).toBe('assets/x.png')
+    const result = await instantiateTemplate({ kit: 'kit.note', formats: FORMATS, engine: engine().engine, name: 'Trip.md', bytes, putAsset: async (data) => hashOf(data) })
+    expect(result.assets).toEqual({
+      copied: [{ asset: `kition-asset:${hash}`, mime: 'image/png', size: objectBytes.length }],
+      missing: [{ asset: `kition-asset:${absent}`, mime: 'application/octet-stream' }],
+    })
   })
 
   it('takes a ZIP without kition.json as a document, and refuses a package that claims to be one and is not (TA6)', async () => {

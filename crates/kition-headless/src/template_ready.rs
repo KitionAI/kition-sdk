@@ -30,9 +30,13 @@
 //! 2. `formats` (TF1 to TF3, TI2): every manifest format with `instantiatesAs` has a sample; each
 //!    sample is written in the format it instantiates as, opens as a document, and reports exactly
 //!    the losses it declares, each with a code and a sentence.
-//! 3. `past` (TI4, TI5): no history in the new document; its comments absent by default and all
+//! 3. `past` (TI4, TI5): the comments and the past each sample declares are what the probe counts
+//!    in the template; no history in the new document; its comments absent by default and all
 //!    present with `comments: "keep"`; a package's home comments part left out by default and
-//!    carried with `keep`.
+//!    carried with `keep`. The check sees a past dropped only on a sample that has one: a kit whose
+//!    files embed a KDM state gives a sample whose state carries changes (written with its
+//!    version), declares them with [`Template::history`] and counts them with [`kdm_history`] in
+//!    its probe; a kit whose format keeps revisions gives a sample that holds some.
 //! 4. `attachments` (TP4, TI3, TA1 to TA4): a template package's new document comes back as a
 //!    package that holds every object it refers to, and still opens once the template is gone; a
 //!    template whose package lacks one of its objects reports it in `assets.missing` and still
@@ -119,8 +123,9 @@ impl Template {
         self
     }
 
-    /// How much past the template's file holds (revisions, versions), as
-    /// [`TemplateProbe::history`] counts it.
+    /// How much past the template's file holds (revisions, versions, the changes its KDM state
+    /// counts), as [`TemplateProbe::history`] counts it: checked on the template before it is
+    /// instantiated, and the new document must hold none (TI4). See [`kdm_history`].
     pub fn history(mut self, count: usize) -> Self {
         self.history = count;
         self
@@ -161,6 +166,21 @@ pub fn kdm_comments(kdm_state: &dyn EmbeddedKdmState, file: &[u8]) -> Result<usi
     let Some(bytes) = kdm_state.kdm_state(file).map_err(|error| error.message)? else { return Ok(0) };
     let loaded = KdmState::load(kdm_state.schema(), &bytes, ActorId::random()).map_err(|error| error.to_string())?;
     Ok(loaded.objects_of_type(kition_kit::kdm::comment::COMMENT_TYPE).len())
+}
+
+/// The past a file's KDM state carries (TI4), for a [`TemplateProbe`] of a kit whose files embed
+/// one: the changes its version counts since the state began. A state written with its version
+/// ([`KdmState::snapshot`]) after `n` changes counts `n`; a state written as content
+/// ([`KdmState::content_snapshot`]), which is what a fork writes, counts 0, and so does a file that
+/// holds no KDM state. A sample whose embedded state counts `n` declares `.history(n)`, and the new
+/// document must count 0.
+pub fn kdm_history(kdm_state: &dyn EmbeddedKdmState, file: &[u8]) -> Result<usize, String> {
+    let Some(bytes) = kdm_state.kdm_state(file).map_err(|error| error.message)? else { return Ok(0) };
+    let loaded = KdmState::load(kdm_state.schema(), &bytes, ActorId::random()).map_err(|error| error.to_string())?;
+    // A version is its 16-byte lineage and its sequence number, 8 bytes big-endian (`Version::encode`).
+    let encoded = loaded.version().encode();
+    let seq = encoded.get(16..24).and_then(|seq| <[u8; 8]>::try_from(seq).ok()).map_or(0, u64::from_be_bytes);
+    Ok(usize::try_from(seq).unwrap_or(usize::MAX))
 }
 
 /// The page's side of a kit's engine (`KitTemplates 1.0` TF4): the two pure functions the SDK's

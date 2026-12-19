@@ -3119,7 +3119,7 @@ features:
       - crates/kition-kit-process-protocol/src/template.rs
       - crates/kition-kit-process-protocol/src/error.rs
       - schemas/kit-process-protocol.schema.json
-    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals]
+    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links]
     since: "2026-12-19"
 
   - id: sdk.template.format-function
@@ -3149,7 +3149,7 @@ features:
       - crates/kition-headless/src/template_ready.rs
       - crates/kition-headless/src/template_ready_tests.rs
       - examples/grid-kit-headless/tests/templates.rs
-    cases: [sdk.template.conformance/kit-check, sdk.template.conformance/page-steps]
+    cases: [sdk.template.conformance/kit-check, sdk.template.conformance/page-steps, sdk.template.conformance/declared-past]
     since: "2026-12-19"
 
   - id: sdk.template.cli
@@ -3164,12 +3164,14 @@ features:
       - crates/kition-cli/tests/template.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/src/serve.rs
+      - crates/kition-kits/src/template_store.rs
       - crates/kition-kits/tests/serve.rs
+      - crates/kition-document-store/src/objects.rs
       - schemas/kits-service.schema.json
       - packages/script/src/headless.ts
       - packages/script/test/headless.test.ts
       - packages/script/src/node.ts
-    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service, sdk.template.cli/service-codes]
+    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service, sdk.template.cli/service-codes, sdk.template.cli/workspace-store]
     since: "2026-12-19"
 
   - id: sdk.template.page-services

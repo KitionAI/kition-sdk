@@ -71,11 +71,12 @@ fn document_name(target: &str, format: &TemplateFormat) -> String {
     }
 }
 
-/// The package a read handle names, for `assets` (only its `objects/` are read).
+/// The objects of the package a read handle names, for `assets`: only its objects are read, so
+/// its document and comments part refuse nothing.
 fn objects_of(host: &Host, handle: &str) -> Result<Objects, RpcError> {
     let read = host.read(handle)?;
-    match kition_package::unpack(&read.bytes) {
-        Ok(Some(package)) => Ok(package.objects),
+    match kition_package::unpack_objects(&read.bytes) {
+        Ok(Some(objects)) => Ok(objects),
         Ok(None) => Err(invalid("`assets` names no kition-package")),
         Err(why) => Err(invalid(format!("`assets`: {why}"))),
     }

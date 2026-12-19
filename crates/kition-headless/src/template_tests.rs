@@ -82,6 +82,22 @@ pub(super) fn card_with_state(body: &str) -> Vec<u8> {
     format!("{body}{MARK}{}", base64::encode(&state.content_snapshot().unwrap())).into_bytes()
 }
 
+/// A card whose KDM state carries its past: written with its version after `changes` changes
+/// ([`KdmState::snapshot`]), where a saved card holds its content only.
+pub(super) fn card_with_past(body: &str, changes: usize) -> Vec<u8> {
+    let mut state = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+    for change in 0..changes {
+        state
+            .transact(&KdmOrigin::person("person:test"), |tx| {
+                let mut fields = Map::new();
+                fields.insert("title".into(), format!("Draft {change}").into());
+                tx.create("Card", fields).map(|_| ())
+            })
+            .unwrap();
+    }
+    format!("{body}{MARK}{}", base64::encode(&state.snapshot().unwrap())).into_bytes()
+}
+
 pub(super) struct Cards;
 
 impl KitDocument for Cards {
@@ -323,6 +339,36 @@ fn a_template_with_attachments_is_written_as_a_package_of_the_objects_it_uses() 
     assert_eq!(written.document, body.as_bytes());
     assert_eq!(written.objects, Objects::from([(logo, logo_object), (photo, photo_object)]));
     assert_eq!(written.comments, None, "no comments part unless kept");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// `assets` gives only its objects (section 7): a comments part of that package that does not
+/// read, or a document it lacks, refuses nothing.
+#[test]
+fn only_the_objects_of_the_assets_package_are_read() {
+    let _turn = lent_turn();
+    let root = workspace("template-assets-objects");
+    let (photo, photo_object) = picture(b"photo bytes");
+    std::fs::write(root.join("head.cardtpl"), format!("Photo kition-asset:{photo}")).unwrap();
+    let extra = pack(&PackRequest {
+        kit: "kit.other",
+        file_name: "values.card",
+        document: b"",
+        comments: Some(b"not a comments part"),
+        objects: vec![(&photo, &photo_object)],
+    })
+    .unwrap();
+    assert!(unpack(&extra).is_err(), "the package as a whole does not read");
+    std::fs::write(root.join("values.zip"), &extra).unwrap();
+    let mut kit = cards();
+    let folder = serve(&mut kit, &root);
+    let mut asked = request(&folder, "head.cardtpl", "letter.card");
+    asked.assets = Some(folder.read_only("values.zip").unwrap());
+    let made = run(&mut kit, &folder, asked).unwrap();
+    assert_eq!(made.assets.copied.iter().map(|asset| asset.asset.clone()).collect::<Vec<_>>(), vec![format!("kition-asset:{photo}")]);
+    assert!(made.assets.missing.is_empty());
+    let written = unpack(&std::fs::read(root.join("letter.card")).unwrap()).unwrap().expect("a package");
+    assert_eq!(written.objects, Objects::from([(photo, photo_object)]));
     let _ = std::fs::remove_dir_all(root);
 }
 

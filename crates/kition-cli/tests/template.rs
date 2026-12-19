@@ -94,6 +94,50 @@ fn template_new_makes_the_document_and_prints_the_result() {
     assert!(written.comments.is_some(), "the kept comments part goes with the new document");
 }
 
+/// In a Kition workspace (a folder above the new file holds `.kition/`) the new document is settled
+/// into it: its attachments go to `.kition/objects/`, one the workspace held already is neither
+/// copied nor missing, and the new file is the plain document (KitTemplates 1.0 TA2, TA4, TA7).
+#[test]
+fn template_new_in_a_workspace_puts_the_attachments_into_its_store() {
+    let Some((_dir, home, work)) = setup() else { return };
+    let hash = |bytes: &[u8]| {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(bytes))
+    };
+    let (logo, photo, absent) = (hash(b"logo"), hash(b"photo"), "e".repeat(64));
+    let stored = |hash: &str| work.join(".kition/objects/sha256").join(&hash[..2]).join(hash);
+    std::fs::create_dir_all(stored(&photo).parent().unwrap()).unwrap();
+    std::fs::write(stored(&photo), b"photo").unwrap();
+    let body = format!("Head kition-asset:{logo} kition-asset:{photo} kition-asset:{absent}");
+    let object = |bytes: &[u8]| Object { bytes: bytes.to_vec(), mime: "image/png".into() };
+    let (logo_object, photo_object) = (object(b"logo"), object(b"photo"));
+    let template = pack(&PackRequest {
+        kit: "kit.mock",
+        file_name: "head.mocktpl",
+        document: body.as_bytes(),
+        comments: None,
+        objects: vec![(&logo, &logo_object), (&photo, &photo_object)],
+    })
+    .unwrap();
+    std::fs::write(work.join("templates/head.mocktpl"), template).unwrap();
+    let (ok, out, err) =
+        run(kition(&home).args(["template", "new", "mock", "templates/head.mocktpl", "contracts/letter.mocktext"]).current_dir(&work));
+    assert!(ok, "{out}{err}");
+    let result: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    assert_eq!(
+        result["assets"]["copied"].as_array().map(|copied| copied.iter().map(|asset| asset["asset"].clone()).collect::<Vec<_>>()),
+        Some(vec![json!(format!("kition-asset:{logo}"))]),
+        "{result}"
+    );
+    assert_eq!(
+        result["assets"]["missing"].as_array().map(|missing| missing.iter().map(|asset| asset["asset"].clone()).collect::<Vec<_>>()),
+        Some(vec![json!(format!("kition-asset:{absent}"))]),
+        "{result}"
+    );
+    assert_eq!(std::fs::read_to_string(work.join("contracts/letter.mocktext")).unwrap(), body, "the plain document");
+    assert_eq!(std::fs::read(stored(&logo)).unwrap(), b"logo");
+}
+
 #[test]
 fn template_new_refuses_and_writes_nothing() {
     let Some((_dir, home, work)) = setup() else { return };

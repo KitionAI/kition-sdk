@@ -16,6 +16,7 @@ pub mod outline;
 pub mod resources;
 pub mod serve;
 pub mod supply;
+pub mod template_store;
 pub mod tools;
 
 pub use bridge::{Bridge, LiveChange, LiveDocument};

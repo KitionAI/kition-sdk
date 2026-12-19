@@ -120,6 +120,43 @@ function replaceAll(haystack: Uint8Array, from: Uint8Array, to: Uint8Array) {
   return new Uint8Array(out)
 }
 
+const TEXT_ASSETS_BYTES = new TextEncoder().encode('assets/')
+const isLowerHex = (byte: number | undefined) => byte !== undefined && ((byte >= 0x30 && byte <= 0x39) || (byte >= 0x61 && byte <= 0x66))
+const isAlphanumeric = (byte: number | undefined) => byte !== undefined && ((byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5a) || (byte >= 0x61 && byte <= 0x7a))
+/** A byte of a file or folder name: a link that comes after one is part of another path. */
+const isNameByte = (byte: number | undefined) => isAlphanumeric(byte) || byte === 0x2e || byte === 0x5f || byte === 0x2d || byte === 0x2f || byte === 0x5c
+
+/**
+ * A text package's document with every link `assets/<hash>.<extension>` written back as
+ * `kition-asset:<hash>` (TA7), whether or not the package holds the entry: a link starts where no
+ * name character (`A-Z a-z 0-9 . _ - / \`) comes before it, names a hash of 64 lower-case
+ * hexadecimal digits, and has an extension of letters and digits. A link to a missing entry thus
+ * becomes a reference the instantiation reports missing (TA4). The same rule as
+ * `kition_package::relink_text_assets`.
+ */
+export function relinkTextAssets(document: Uint8Array): Uint8Array {
+  const out: number[] = []
+  let kept = 0
+  outer: for (let at = 0; at + TEXT_ASSETS_BYTES.length <= document.length; at += 1) {
+    for (let index = 0; index < TEXT_ASSETS_BYTES.length; index += 1) if (document[at + index] !== TEXT_ASSETS_BYTES[index]) continue outer
+    if (at > 0 && isNameByte(document[at - 1])) continue
+    const hashStart = at + TEXT_ASSETS_BYTES.length
+    for (let index = hashStart; index < hashStart + 64; index += 1) if (!isLowerHex(document[index])) continue outer
+    if (document[hashStart + 64] !== 0x2e) continue
+    let end = hashStart + 65
+    while (isAlphanumeric(document[end])) end += 1
+    if (end === hashStart + 65) continue
+    for (let index = kept; index < at; index += 1) out.push(document[index]!)
+    for (const byte of PREFIX) out.push(byte)
+    for (let index = hashStart; index < hashStart + 64; index += 1) out.push(document[index]!)
+    kept = end
+    at = end - 1
+  }
+  if (kept === 0) return document
+  for (let index = kept; index < document.length; index += 1) out.push(document[index]!)
+  return new Uint8Array(out)
+}
+
 /**
  * The package `bytes` are (TA6), or `null` when they are a document: no ZIP, or a ZIP without a
  * `kition.json` (a `.docx`). A package that does not read throws `template-invalid`. Objects whose
@@ -199,6 +236,9 @@ export async function unpackTemplatePackage(bytes: Uint8Array, options: { commen
       }
       objects.set(hash, { bytes: data, mime })
     }
+    // A link whose attachment the package does not hold is turned back too, so the reference is
+    // found and reported missing (TA4) rather than left as a dead relative link.
+    if (text) document = relinkTextAssets(document)
     return { format, kit: typeof manifest.kit === 'string' ? manifest.kit : '', fileName, document, comments, objects }
   } catch (error) {
     if (error instanceof KitTemplateError) throw error
