@@ -291,8 +291,8 @@ order and the width is fixed, ids compare by their bytes as their values do,
 so ids keep their creation order. Ids minted before 2026-12-17 are UUIDs in
 lowercase hyphenated form; they read as before, and one document may hold
 both forms (`ObjectId::to_u128` / `objectIdValue` answer the 128-bit value of
-either). The `docId`, the lineage and an actor keep their forms: a host
-names folders and files after the `docId` (`.kition/docs/<docId>/`), and
+either). The `docId`, the lineage and an actor keep their forms, as the
+`fileId` a host names a document's folder after does (`.kition/data/<fileId>/`):
 base 62 is case-sensitive while many file systems are not, so two ids
 differing only in case would name one folder. A kit engine may keep efficient local ids inside (`u32`, DXF
 handles, PDF object numbers); each kit keeps an `ObjectId ↔ local id` map,
@@ -660,12 +660,16 @@ again.
 ```text
 <workspace>/
   Launch.pptx                        the person's file (exchange format)
-.kition/docs/<docId>/
-    meta.json                        docId, kit, schemaVersion, file binding, file stamp
-    state.bin                        the latest snapshot a kit wrote (replaced atomically)
-    history.json                     checkpoints
-    states/<sha256>                  each checkpoint's snapshot, stored once per content
-    blobs/<sha256>                   blobs the file does not hold
+  .kition/data/
+    index.json                       workspace path -> fileId
+    store.lock                       the one writer of the parts below but drafts/
+    <fileId>/
+      meta.json                      fileId, kit, file binding, file stamp; the state's hash and version
+      state.bin                      the latest snapshot a kit wrote (replaced atomically)
+      history.json                   checkpoints
+      states/<sha256>                each checkpoint's snapshot, stored once per content
+      blobs/<sha256>                 blobs the file does not hold
+      drafts/                        an agent's draft (any process, under drafts.lock)
 ```
 
 - The host stores a document's **snapshot** (section 7.4, C10: the content

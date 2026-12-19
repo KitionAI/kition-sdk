@@ -20,6 +20,23 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   | `KITION_KIT_MOCK_REPLICA`, `KITION_KIT_MOCK_FILE_REPLICA` | `KITION_KIT_MOCK_KDM_STATE`, `KITION_KIT_MOCK_FILE_KDM_STATE` |
 
   The unused `indexedDbReplicaStore` is removed.
+- Breaking: a workspace's document data is one store, `.kition/data/<fileId>/`, in the new crate
+  `kition-document-store` (Kition Desktop's store, its formats unchanged), keyed by the fileId the
+  workspace's index (`.kition/data/index.json`) gives a file. `kition gateway` keeps its editors'
+  KDM states there through `GET`/`PUT /api/v1/kits/kdm-state?path=&kit=` (was `/kits/replicas`,
+  `.kition/replicas/`); a write names its version in `Kition-Kdm-State-Version`; a state that does
+  not read answers `500 unreadable` instead of "none", and a store another Kition writes answers
+  `409 read-only`. Headless drafts are kept in `.kition/data/<fileId>/drafts/` (was
+  `.kition/drafts/<path hash>/`), beside Kition Desktop: drafts and the index take short locks of
+  their own, not the store's writer lock. `kition mcp` and `kition gateway` delete
+  `.kition/replicas/` and `.kition/drafts/` when they start (not moved: unmerged drafts and the
+  gateway's KDM states are dropped once).
+- Breaking: a draft's `mode` `"replica"` is `"kdmState"`, and `replicaError` is `kdmStateError`
+  (`draft.json`, `drafts list`, `drafts compare`, `@kition/script`'s `WorkspaceDraft`).
+- Breaking: the dev host's `replica` option and `?replica=1` are `kdmState` and `?kdm-state=1`.
+- The DeepSeek Harness plugin keeps no review records: `.kition/dsh-reviews.json` and
+  `GET /kition/api/reviews` are gone (the file is deleted when a workspace's gateway starts), and a
+  review card shows a merged or discarded draft as gone.
 
 ## 0.2.8
 

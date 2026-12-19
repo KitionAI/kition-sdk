@@ -159,8 +159,9 @@ shortened example from the [data architecture](../platform/data-architecture.md#
 
 ## What the host keeps beside the file
 
-What the file does not hold, the host keeps by document id, one part per kind of data. Kition
-Desktop keeps them in the workspace's `.kition/docs/<docId>/`; an embedding page keeps them through
+What the file does not hold, the host keeps by the file's id, one part per kind of data. Kition
+Desktop, `kition gateway` and headless keep them in the workspace's document data,
+`.kition/data/<fileId>/` (the fileId the workspace's index gives the file); an embedding page keeps them through
 its `storage` provider ([embed.md](embed.md)).
 
 | Part | What it is |

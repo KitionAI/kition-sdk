@@ -211,9 +211,9 @@ server for every write and every notification.
 | Data | In your page (embed) | Headless (`kition`) |
 | --- | --- | --- |
 | The document | your `storage`, by file id | a file in the workspace folder |
-| The KDM state, the editor's working copy (and the threads of a file whose format has no comments) | `storage.replica`, by file id (its pictures and media inside it, or in `storage.blob` by hash); none without it | rebuilt from the file each time a kit opens it |
+| The KDM state, the editor's working copy (and the threads of a file whose format has no comments) | `storage.replica`, by file id (its pictures and media inside it, or in `storage.blob` by hash); none without it | the workspace's document data, `.kition/data/<fileId>/` (kept by `kition gateway` for its editors; a headless kit rebuilds it from the file each time it opens it) |
 | The person's view state (where they were, zoom, open panels) | `storage.viewState`; for the session only without it | none |
-| An agent's draft | in the open editor | `.kition/drafts/` in the workspace |
+| An agent's draft | in the open editor | the file's document data, `.kition/data/<fileId>/drafts/` |
 
 ## Without a page: headless and agents
 

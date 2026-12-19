@@ -76,9 +76,9 @@ that order), most significant first, padded with `0`. It is 14 bytes shorter tha
 UUID, in every object line and in every list, tree, `ref` and map that names the object. The digits
 are in ASCII order and the width is fixed, so ids compare by their bytes as their values do: an
 object created later sorts later. Ids written before 2026-12-17 are hyphenated UUIDs; they still
-read, and a file may hold both forms. The `docId` and the lineage stay lowercase hyphenated UUIDs:
-the host names a folder after the `docId` (`.kition/docs/<docId>/`), and base 62 tells `a` from
-`A`, which a case-insensitive file system does not.
+read, and a file may hold both forms. The `docId` and the lineage stay lowercase hyphenated UUIDs,
+as the `fileId` a host names a document's folder after does (`.kition/data/<fileId>/`): base 62
+tells `a` from `A`, which a case-insensitive file system does not.
 
 A field is one of these kinds:
 
@@ -141,7 +141,7 @@ name with one more segment (`office.Chart.Series`) is a part of a shared type.
 | `kdm.AssetRef` | `{"asset":"kition-asset:<sha256>","mime":"image/png","name"?,"size"?}` | `KitModel` M30 | `kition_kdm::asset` |
 | `kdm.Link` | `{"kind":"link"\|"embed"\|"card"\|"media","target":{"path"?,"name"?,"docId"?,"url"?},"view"?:{...}}` | `KitLinks` LR-S1 | `kition_kdm::link` |
 
-Fourteen kits declare the comment types in their schema (all but table and vector). Board,
+All sixteen kits declare the comment types in their schema. Board,
 design, doc, film, pdf, photo, scene, sheet, slide and vector store asset references in their
 content; html and note write the bare `kition-asset:<sha256>` in their text format's own link
 syntax, as M30 allows.
@@ -268,11 +268,13 @@ Inside most kits the crates follow one layout:
 
 ## 10. What is stored outside the file
 
-The file holds the content only. The host keeps the rest, by document id:
+The file holds the content only. The host keeps the rest, by the file's id (`fileId`, which the
+host gives: the workspace's index for Kition Desktop, `kition gateway` and headless, the embedding
+page's own id, Kition One's server):
 
 | What | Where |
 | --- | --- |
-| The KDM state: the model with its version, for live editing and for matching object ids of an interchange file | Kition Desktop: `.kition/docs/<docId>/` in the workspace; Kition One: its server |
+| The KDM state: the model with its version, for live editing and for matching object ids of an interchange file | Kition Desktop, `kition gateway` and headless: the workspace's document data, `.kition/data/<fileId>/` (`kition-document-store`); an embedding page: its `storage`; Kition One: its server |
 | Asset bytes | the host's asset store, by SHA-256 |
 | History and checkpoints | the host ([data model](data-model.md) 7.2) |
 | View state (current page, zoom, selection) | the host, per person |

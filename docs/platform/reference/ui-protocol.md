@@ -709,7 +709,9 @@ bytes, the KDM state's line of changes and its position on it; equal versions ar
   cannot hold (and a commenter's, UI-R7) may be lost.
 - **UI-R3** The host keeps a KDM state with its document's identity: it follows
   renames and moves of the file, and a copy of the file starts without one.
-  It MUST confine `path` like every other host call (UI-H2).
+  It MUST confine `path` like every other host call (UI-H2). Kition Desktop, `kition gateway` and
+  headless keep it in the workspace's document data, `.kition/data/<fileId>/`, by the id the
+  workspace's index gives the file (`kition-document-store`); an embedding page through its `storage`.
 - **UI-R4** The kit sends `kdmState/changed` after each edit that moved the
   KDM state's version; it MAY coalesce them while dragging. A host MAY add more
   than one listener for it; every listener hears every notification.
