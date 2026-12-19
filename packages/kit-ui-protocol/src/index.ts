@@ -1084,9 +1084,11 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
  * Opening (capabilities `open-file` and `open-url`, section 7i; KitLinks 1.0
  * section 5): the kit asks the host to open a workspace file or a web address, only from a
  * person's gesture (OP1, OP6). `linkRef` names the target as the document stores it: a path
- * relative to the document's folder, a bare name the host resolves (LR4), or a KDM state id.
+ * relative to the document's folder or a bare name, which the host resolves first (LR4), and
+ * `fileId`, the file id the host that wrote the link gives the target (document-data D17): only a
+ * hint, valid within that host, to follow a rename when the path no longer resolves.
  */
-export type KitLinkRef = { path?: string; name?: string; docId?: string }
+export type KitLinkRef = { path?: string; name?: string; fileId?: string }
 /** `host/open`: `view` is where to show the target (OP3); `create` makes a missing target first (OP4), with `kit` picking the kit when several create its extension. */
 export type KitOpenParams = { link: KitLinkRef; view?: KitView; placement?: 'tab' | 'beside'; create?: { kit?: string } }
 /** `opened` is `false` when the person cancelled a confirmation (OP8). */
@@ -1113,7 +1115,7 @@ export function isOpenableUrl(url: unknown): url is string {
 export function parseLinkRef(value: unknown): KitLinkRef | null {
   if (!isRecord(value)) return null
   const link: KitLinkRef = {}
-  for (const key of ['path', 'name', 'docId'] as const) {
+  for (const key of ['path', 'name', 'fileId'] as const) {
     if (typeof value[key] === 'string' && value[key]) link[key] = value[key] as string
   }
   return Object.keys(link).length ? link : null
@@ -1124,7 +1126,7 @@ export const LINK_KINDS = ['link', 'embed', 'card', 'media'] as const
 export type KitLinkKind = (typeof LINK_KINDS)[number]
 /**
  * One outgoing link of a document (`KitLinks 1.0` section 2): its id in the document, its kind, its
- * target (a document-relative path, a bare name, or a document id; HC-P2) and its text.
+ * target (a document-relative path or a bare name, with the host's `fileId` hint; HC-P2) and its text.
  */
 export type KitLink = { id: string; kind: KitLinkKind; target: KitLinkRef; text?: string }
 /** The most links one `links/changed` carries (UI-N1). */

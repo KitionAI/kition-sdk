@@ -746,7 +746,9 @@ describe('mountKit', () => {
   })
 
   it('checks opening params and addresses', () => {
-    expect(parseOpenParams({ link: { docId: 'd1' } })).toEqual({ link: { docId: 'd1' }, placement: 'tab' })
+    expect(parseOpenParams({ link: { fileId: 'd1' } })).toEqual({ link: { fileId: 'd1' }, placement: 'tab' })
+    // A KDM state's docId is not a link's: a host names a file by path, name or its own fileId (A7).
+    expect(parseOpenParams({ link: { docId: 'd1' } })).toBeNull()
     expect(parseOpenParams({ link: {} })).toBeNull()
     expect(parseOpenParams({ link: 'a.md' })).toBeNull()
     expect(parseOpenParams(null)).toBeNull()

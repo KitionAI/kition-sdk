@@ -106,7 +106,10 @@ export type StorageProvider = {
   lend?: (fileId: string) => string | URL | null | Promise<string | URL | null>
   /**
    * The file a link in `fromFileId`'s document names, as the page resolves it (`KitEmbed 1.5`,
-   * EM25), or `null` when it names none. With `open`, the kit offers opening linked files
+   * EM25), or `null` when it names none. Resolve by `link.path` (relative to the linking file) or
+   * `link.name` first; `link.fileId` is a file id this page gave when the link was written, a hint
+   * to follow a file renamed or moved since (LR4): a stored link may carry one this page never
+   * gave, which matches nothing. With `open`, the kit offers opening linked files
    * (capability `open-file`); the embed asks only from a person's gesture in the kit (OP1).
    */
   resolveLink?: (fromFileId: string, link: KitLinkRef) => Promise<ResolvedLink | null>

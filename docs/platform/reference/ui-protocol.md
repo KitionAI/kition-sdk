@@ -677,7 +677,9 @@ state with its version ([`KitModel`, "Content encoding"](../sets/model.md#conten
 bytes to the host, which stores them whole. A `version` is 0 bytes (the empty version) or 24
 bytes, the KDM state's line of changes and its position on it; equal versions are equal bytes.
 `since` may be empty (every change: the kit answers a snapshot).
-`docId` is the KDM state's own id, or `null` when the engine keeps none.
+`docId` is the KDM state's own id, or `null` when the engine keeps none: an internal id that
+tells which document a change belongs to (KitModel M7), not the file's identity. A host names
+files by its own `fileId` (document-data D17) and never puts a `docId` in a link.
 
 - `kdmState/import` applies changes in order (or a snapshot) like the KDM's `import_changes`. Changes
   that do not follow the KDM state's version, or whose operations do not fit its state, are refused
@@ -1206,17 +1208,19 @@ file to link; a host keeps links working when files move
 `capabilitySets` when it serves `links`. A kit that reports and retargets
 links lists `links` in its answer and its manifest (K18); a kit that draws
 previews of its documents for a host lists `render`. `linkRef` is
-`{ path?, name?, docId? }`, `link` the shape of `KitLinks 1.0` section 2,
+`{ path?, name?, fileId? }` (the path or name decides; `fileId` is the
+host's own file id, a hint to follow a rename within that host, LR4), `link`
+the shape of `KitLinks 1.0` section 2,
 `view` a link's `view`.
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
 | `links/changed` | kit to host (notification), `links` | `{ links: [link] }` | |
-| `links/resolve` | kit to host, `links` | `{ links: [linkRef] }` | `{ resolved: [{ exists, path?, docId?, kit?, name, version?, file? }] }` |
-| `links/backlinks` | kit to host, `links` | `{}` | `{ backlinks: [{ source: { path, name, docId?, kit? }, link }] }` |
+| `links/resolve` | kit to host, `links` | `{ links: [linkRef] }` | `{ resolved: [{ exists, path?, fileId?, kit?, name, version?, file? }] }` |
+| `links/backlinks` | kit to host, `links` | `{}` | `{ backlinks: [{ source: { path, name, fileId?, kit? }, link }] }` |
 | `links/backlinksChanged` | host to kit (notification), `links` | `{}` | |
 | `links/targetChanged` | host to kit (notification), `links` | `{ link: linkRef, exists, version?, path? }` | |
-| `links/retarget` | host to kit, kit lists `links` | `{ from: { path, docId? }, to: { path, docId? }, origin }` | `{ changed, links: [id] }` |
+| `links/retarget` | host to kit, kit lists `links` | `{ from: { path, fileId? }, to: { path, fileId? }, origin }` | `{ changed, links: [id] }` |
 | `links/pick` | kit to host, `links-pick` | `{ purpose, accept, multiple? }` | `{ links: [{ path, name, version }] }`, empty when the person cancels |
 | `host/preview` | kit to host, `preview-files` | `{ link: linkRef, view?, width, height, scale?, background? }` | `{ image, mime, width, height, version, kit, name, area? }` |
 | `host/open` | kit to host, `open-file` | `{ link: linkRef, view?, placement?, create? }` | `{ opened }` |

@@ -688,7 +688,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
     peer.handle('host/open', async (params) => {
       if (!handlers.open) unsupported('host/open')
       const checked = parseOpenParams(params)
-      if (!checked) throw new KitRpcError(-32602, 'host/open needs a link with a path, a name, or a docId')
+      if (!checked) throw new KitRpcError(-32602, 'host/open needs a link with a path, a name, or a fileId')
       const answer = await handlers.open(checked)
       return { opened: answer?.opened !== false }
     })

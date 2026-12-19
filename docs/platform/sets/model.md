@@ -420,7 +420,16 @@ format page.
 
 - **M7** A document has a `docId` that never changes when its file is renamed
   or moved. Implementations generate a UUID v7 and accept any UUID when
-  loading.
+  loading. The `docId` is the KDM state's **internal** id: it tells which
+  document a change, a snapshot or a draft belongs to (M17, `WrongDocument`).
+  It is not the file's identity: the host gives each file its own id, the
+  `fileId` (an embedding page's file id, the workspace index's id in Kition
+  Desktop, `kition gateway` and headless; document-data standard D17), and
+  keeps a document's data by it. A host never names a file by its `docId`, a
+  link never stores one ([`KitLinks 1.0`](links.md) section 2: `target.fileId`),
+  and a kit writes it only into the KDM content (C2) and a `.k*` container's
+  `meta.json` (M26), never into an interchange file (`.docx`, `.xlsx`,
+  `.pptx`, `.pdf`, `.dxf`).
 - **M7a** A copy of a document under a new `docId` is a new document:
   `copy_as_new_document(doc_id, actor)` answers a KDM state of `doc_id` with
   the same objects, ids and values, on a new lineage (M14), with an empty

@@ -400,7 +400,7 @@
       "kdm.CommentMentions[].start": "integer [0, ]",
       "kdm.Link.kind": "enum {link|embed|card|media}",
       "kdm.Link.target": "object",
-      "kdm.Link.target.docId": "string",
+      "kdm.Link.target.fileId": "string",
       "kdm.Link.target.name": "string",
       "kdm.Link.target.path": "string",
       "kdm.Link.target.url": "string",

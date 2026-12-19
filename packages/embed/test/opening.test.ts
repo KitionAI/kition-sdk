@@ -10,7 +10,7 @@ import { memoryStorage } from './memoryStorage'
 const linked = { fileId: 'f2', name: 'Plan.md', kitId: 'kit.note', version: 'v1', path: 'notes/Plan.md' }
 
 function opening(overrides: Partial<StorageProvider> = {}) {
-  const resolveLink = vi.fn(async (_from: string, link: { path?: string; name?: string; docId?: string }) => (link.path === 'notes/Plan.md' ? linked : null))
+  const resolveLink = vi.fn(async (_from: string, link: { path?: string; name?: string; fileId?: string }) => (link.path === 'notes/Plan.md' ? linked : null))
   const open = vi.fn(async (_fileId: string, _view?: unknown) => ({ opened: true }))
   const openUrl = vi.fn(async (_url: string) => ({ opened: true }))
   return { resolveLink, open, openUrl, storage: { ...memoryStorage({ f1: 'hello' }).storage, resolveLink, open, openUrl, ...overrides } }

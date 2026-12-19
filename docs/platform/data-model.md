@@ -269,7 +269,7 @@ idempotent and must not write files itself.
 
 | Concept | Meaning |
 | --- | --- |
-| Document | One logical document with a permanent `docId` (UUID v7); renaming or moving the file does not change it |
+| Document | One logical document with a permanent `docId` (UUID v7); renaming or moving the file does not change it. The `docId` is the KDM state's internal id (which document a change belongs to, `WrongDocument`), not the file's identity: a host names a file by its own `fileId` (document-data standard D17), keeps the document's data by it, and links store that (`target.fileId`), never a `docId` |
 | KDM state | A document's KDM state in one place: a kit engine's session, a draft, the read-only mirror a page keeps of its engine |
 | Actor | The session that writes changes: a random 64-bit id, a new one for every writable session, recorded with each change |
 | Principal | An authenticated person, agent, or service. **Authorisation looks only at the principal and never trusts an actor the client claims** |
@@ -339,7 +339,10 @@ its first change is `seq` 1 of its own line. It refuses the source's own
 it is; a host whose blob store is per document copies the referenced blobs
 with it. Copies refuse each other's and the source's changes, drafts and
 snapshots (`WrongDocument`). A kit that also writes the `docId` outside its
-model (a container's manifest, a database row) writes the new one there too.
+model (a `.k*` container's `meta.json`) writes the new one there too. An
+interchange file (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.dxf`) carries no
+`docId` and no other Kition identity: the host knows the file by its own
+`fileId`, and the KDM state it keeps for that file carries the `docId`.
 
 **Two reads of one file compared.** When another program changes a file
 and a kit reads it again, what changed is found by pairing the objects of

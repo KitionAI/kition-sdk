@@ -57,7 +57,7 @@ The set uses one shape everywhere:
 {
   "id": "l3",
   "kind": "link",
-  "target": { "path": "../plans/Roadmap.md", "docId": "8c1e…" },
+  "target": { "path": "../plans/Roadmap.md", "fileId": "8c1e…" },
   "view": { "heading": ["Plan", "Risks"] },
   "at": { "object": "…", "range": [120, 141] },
   "text": "see [[Roadmap#Risks]] before"
@@ -70,19 +70,23 @@ The set uses one shape everywhere:
 | `kind` | `link` (navigates), `embed` (shows the target inline: `![[…]]`, a picture), `card` (a board card), `media` (a clip, a linked image, a font the document needs to draw) |
 | `target.path` | The path as stored, normalised by the lent-path rules; absent for a name link |
 | `target.name` | A bare name the host resolves (LR4), for syntaxes such as wikilinks; absent for a path link |
-| `target.docId` | The target's `docId` ([`KitModel 1.0`](model.md) M7) when the document stores it; lets the host follow a target that moved while the document was closed |
+| `target.fileId` | The file id the host that wrote the link gives the target (document-data D17: the embedding page's file id, the workspace index's id in Kition Desktop, `kition gateway` and headless), when the kit stores it. Only a hint, valid within that host: it lets the host follow a target renamed or moved while the document was closed. The `path` (or `name`) decides (LR4). Never the target's KDM `docId`, which is the KDM state's internal id and not the file's identity ([`KitModel 1.0`](model.md) M7) |
 | `target.url` | A web address (`https:`, `http:`, `mailto:`), for links a kit shows in its own panels; a host ignores such links for reads and the index |
 | `view` | Where in the target: the shape of a diagnostic's target ([`KitAgent`](agent.md) A21: `objectId`, `path`, `page`, `slide`, `sheet`, `cell`), plus `time` for timeline kits, `heading` (a heading path) and `blockId`, as the target's kit understands them |
 | `at` | Where in the source: an object id, and for text a range in the engine's local coordinates |
 | `text` | Up to 200 characters around the link, for backlink lists; plain text, untrusted |
 
 A request that names a target uses the **link reference** `{ path?, name?,
-docId? }`, with `path` or `name` present.
+fileId? }`, with `path` or `name` present (a reference with `fileId` alone
+is one only a host that gave that id can resolve).
 
 - **LR-S1** A kit that stores a link in a KDM object (not in text) stores
   the link's `kind`, `target` and `view` in the shape above, as the type
   `kdm.Link` ([`KitModel`](model.md) M31; `kition_kdm::link::Link`):
-  `{"kind":"embed","target":{"path":"deck.kslide","docId":"…"},"view":{"slide":"…"}}`.
+  `{"kind":"embed","target":{"path":"deck.kslide","fileId":"…"},"view":{"slide":"…"}}`.
+  A link stored before `fileId` with `target.docId` reads that value as the
+  `fileId` hint (`kition_kdm::link`): no host gave it as a file id, so it
+  matches nothing and the path decides; the kit writes it back as `fileId`.
   `id`, `at` and `text` are answers of the link index, not stored. A member
   not set is left out (`KitModel` M28(d)); `view` is left out for the whole
   file.
@@ -119,9 +123,9 @@ holds for every read of this set.
   the kit can still draw the link and offer to open it.
 - **LR4 Resolving.** `links/resolve` (headless `links.resolve`) takes
   `{ links: [linkRef] }` and answers, in the same order,
-  `{ resolved: [{ exists, path?, docId?, kit?, name, version?, file? }] }`:
-  `path` in the document-relative form (HC-P2), `docId` the target's M7 id
-  when the host knows it, `kit` the id of the kit that edits the target (or
+  `{ resolved: [{ exists, path?, fileId?, kit?, name, version?, file? }] }`:
+  `path` in the document-relative form (HC-P2), `fileId` the id this host
+  gives the target, `kit` the id of the kit that edits the target (or
   `null`), `name` the display name (the last segment), `version` the
   target's version stamp, and `file` a KitFiles stat of a `read` handle
   (FA3) when LR3 allows the read. A missing target answers `exists: false`.
@@ -129,7 +133,12 @@ holds for every read of this set.
   its extension, case-insensitively (an extension, when given, must match
   too), and among several matches prefers one in the document's own folder,
   then the shortest path, then the first in Unicode code-point order of the
-  path. A `docId` the host knows wins over a stale `path`.
+  path. **The path decides:** a host resolves `path` (or `name`) first, and
+  uses `fileId` only when the path no longer resolves and the id is one it
+  gave itself, to follow a target renamed or moved within that host; it then
+  answers the target's current `path`, and the kit retargets the link (LK2).
+  A `fileId` the host did not give (a link written by another host, a
+  document copied from elsewhere) is ignored.
 - **LR5 Freshness.** A link handle lives as KitFiles handles do (FA4): until
   the session ends, until the document stops linking the target (the next
   `links/changed` without it), or until the host revokes it
@@ -301,8 +310,8 @@ answer backlinks and rewrite links when files move.
   conformance machine) and MUST NOT read target files.
 - **LK2 `link.retarget`.** An engine that stores links offers the command
   `link.retarget { from, to }` (E18), where `from` and `to` are
-  `{ path, docId? }` in the document-relative form. It rewrites every link
-  whose target resolves to `from` (by path, by stored `docId`, or by a name
+  `{ path, fileId? }` in the document-relative form. It rewrites every link
+  whose target resolves to `from` (by path, by stored `fileId`, or by a name
   that resolved to `from`) so it resolves to `to`, and nothing else:
   - **minimal span**: only the link's target text changes; labels, aliases,
     `#heading` and `^block` suffixes, and the link's syntax stay as written.
@@ -322,7 +331,7 @@ answer backlinks and rewrite links when files move.
   types; the host keeps the latest as the document's live link set (LR1).
   Headless, the host asks `file.links`.
 - **LK5 Backlinks.** `links/backlinks {}` answers
-  `{ backlinks: [{ source: { path, name, docId?, kit? }, link }] }` for the
+  `{ backlinks: [{ source: { path, name, fileId?, kit? }, link }] }` for the
   current document, `source.path` document-relative (HC-P2). The host sends
   `links/backlinksChanged {}` when the set changes and the kit asks again.
   `link.text` is untrusted.
@@ -335,7 +344,8 @@ answer backlinks and rewrite links when files move.
 ### 6.2 Host side
 
 - **LK7 The index.** A host keeps an index from every workspace document of
-  a kit that lists `links` to its links (LK1), keyed by `docId` and path.
+  a kit that lists `links` to its links (LK1), keyed by path and by the
+  host's `fileId`.
   Open documents report through their editor (LK4); closed ones are indexed
   with the kit's headless executable (`file.links`, which runs the same
   `linksOf`); a file changed on disk while closed is indexed again. A host
@@ -343,7 +353,7 @@ answer backlinks and rewrite links when files move.
 - **LK8 Rename and move.** After a rename or move of a file or folder that
   the person (or an agent, A43) made in the host succeeded, the host:
   1. finds every document whose links resolve to the old path or folder
-     (by path, name, or `docId`);
+     (by path, name, or the host's `fileId`);
   2. runs `link.retarget { from, to }` in each, with origin
      `{ kind: "system", principal: <the person>, label: "Update links after rename" }`:
      in the open editor when the document is open (the host-to-kit request
@@ -375,10 +385,10 @@ answer backlinks and rewrite links when files move.
 
 ### 6.3 Values that change together
 
-A link stored as several fields (a board card's target path and `docId`)
+A link stored as several fields (a board card's target path and `fileId`)
 is one `json` field of its object ([`KitModel 1.0`](model.md), field
 kinds), so a retarget replaces it whole and two co-editors never merge half
-a path with half a `docId`. A link inside text is a span of that text,
+a path with half a `fileId`. A link inside text is a span of that text,
 rewritten by text operations. This set adds nothing to the Kit Data Model.
 
 ## 7. Degradation (HC-P3)

@@ -122,7 +122,7 @@ describe('a document reports its links (links/changed, UI-N1)', () => {
       links: [
         { id: 'item:5', kind: 'media', target: { path: '../clips/interview.mov' }, text: 'Interview' },
         { id: 'l2', kind: 'link', target: { name: 'Plan' } },
-        { id: 'l3', kind: 'embed', target: { path: 'notes/Plan.md', docId: 'd1' }, text: 'x'.repeat(300) },
+        { id: 'l3', kind: 'embed', target: { path: 'notes/Plan.md', fileId: 'd1' }, text: 'x'.repeat(300) },
         { id: 'abs', kind: 'media', target: { path: '/Users/me/clip.mov' } },
         { id: 'drive', kind: 'media', target: { path: 'C:/clip.mov' } },
         { id: 'url', kind: 'link', target: { path: 'https://example.com/a' } },

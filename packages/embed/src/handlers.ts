@@ -175,7 +175,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     handlers.open = async ({ link, view }) => {
       if (!gesture()) refuse('no-gesture', 'opening a linked file needs a person’s gesture in the kit')
       const target = await resolveLink(file.id, link)
-      if (!target) refuse('not-found', `${link.path ?? link.name ?? link.docId} is not a file this page opens`)
+      if (!target) refuse('not-found', `${link.path ?? link.name ?? link.fileId} is not a file this page opens`)
       return open(target.fileId, view)
     }
   }

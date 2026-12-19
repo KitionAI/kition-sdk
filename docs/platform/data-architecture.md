@@ -139,7 +139,7 @@ name with one more segment (`office.Chart.Series`) is a part of a shared type.
 | `kdm.BlendMode`, `kdm.ColorSpace` | one lower-camel word each; a kit declares the subset it draws in `agent.values` | `KitModel` M29 | `kition_kdm::words` |
 | `kdm.CommentAnchor` | `{ids?, field?, range?, point?, area?, page?, quote?, label?, time?, node?}`; comment threads and comments are the reserved types `CommentThread` and `Comment` | `KitModel` M23, `KitCommon` CM-C3 | `kition_kdm::comment` |
 | `kdm.AssetRef` | `{"asset":"kition-asset:<sha256>","mime":"image/png","name"?,"size"?}` | `KitModel` M30 | `kition_kdm::asset` |
-| `kdm.Link` | `{"kind":"link"\|"embed"\|"card"\|"media","target":{"path"?,"name"?,"docId"?,"url"?},"view"?:{...}}` | `KitLinks` LR-S1 | `kition_kdm::link` |
+| `kdm.Link` | `{"kind":"link"\|"embed"\|"card"\|"media","target":{"path"?,"name"?,"fileId"?,"url"?},"view"?:{...}}` | `KitLinks` LR-S1 | `kition_kdm::link` |
 
 All sixteen kits declare the comment types in their schema. Board,
 design, doc, film, pdf, photo, scene, sheet, slide and vector store asset references in their
@@ -191,7 +191,7 @@ A kit has up to three kinds of file:
 | Kind | What it is | Saving | Document id, object ids |
 | --- | --- | --- | --- |
 | Kition format | the container of section 3, content not converted | writes `content.json` | both in the file |
-| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | the document id in a custom part of the package (`kition_office_core::docid` for OOXML); object ids are not in the file, the host's KDM state matches them |
+| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | none in the file: the host knows it by its own `fileId` (document-data D17), and the KDM state it keeps for the file holds the internal `docId`; object ids are not in the file, the host's KDM state matches them |
 | Text format | plain text (`.md`, `.html`) | the text is the content | none; objects are a projection of the text |
 
 The formats each kit declares in its `kit.json` (`edit`: opened, edited and saved; `view`: opened
@@ -235,8 +235,9 @@ A document refers to something outside itself in three ways:
 | Link | another file in the workspace, or a place in it | `kdm.Link`: `kind`, `target`, `view` | `KitLinks` LR-S1 |
 | Link in text | a link or embed written in a text format (`![[deck.kslide#slide=3]]`) | the text itself; the kit reports it as a link | `KitLinks` |
 
-- A link's `target` names a path or a name, and the target's `docId` when the document stores one,
-  so a host finds a target moved while the linking document was closed.
+- A link's `target` names a path or a name, which decides, and the host's `fileId` of the target
+  as a hint, so the host that wrote it finds a target it renamed or moved while the linking
+  document was closed (`KitLinks` LR4). It never holds a `docId`.
 - `view` names a place in the target (`slide`, `page`, `cell`, `time`, `heading`, ...), which the
   target's kit reads.
 - A kit that shows another kit's file does not read that file's model: it asks the host for a

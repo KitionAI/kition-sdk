@@ -216,7 +216,7 @@ describe('startDevHost', () => {
     expect(resolveLink({ path: '../../outside.md' }, 'notes/Today.md', files)).toBeNull()
     expect(resolveLink({ name: 'plan' }, 'notes/Today.md', files)).toEqual({ path: 'notes/Plan.md', exists: true })
     expect(resolveLink({ name: 'Ideas' }, 'notes/Today.md', files)).toEqual({ path: 'notes/Ideas.md', exists: false })
-    expect(resolveLink({ docId: 'd1' }, 'notes/Today.md', files)).toBeNull()
+    expect(resolveLink({ fileId: 'd1' }, 'notes/Today.md', files)).toBeNull()
   })
 
   it('serves KitFiles with kitFiles: a scripted picker, a recording printer, the grant log, and checkNoPaths', async () => {

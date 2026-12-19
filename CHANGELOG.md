@@ -75,6 +75,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The DeepSeek Harness plugin keeps no review records: `.kition/dsh-reviews.json` and
   `GET /kition/api/reviews` are gone (the file is deleted when a workspace's gateway starts), and a
   review card shows a merged or discarded draft as gone.
+- Breaking: a link names its target's file by the host's `fileId`, not a `docId` (document-data
+  D17, A7): `kdm.Link.target.fileId` (`kition_kdm::link::LinkTarget::file_id`, the shared type and
+  the vocabulary lock), the Kit UI protocol's `KitLinkRef.fileId` (`links/*`, `host/open`,
+  `host/preview`, the embed's `resolveLink`) and the Kit Process Protocol's `links.resolve`. The
+  path decides: a host resolves `path` or `name` first and uses `fileId` only to follow a target
+  it renamed or moved itself (KitLinks LR4; a `docId` used to win over a stale path). A stored link
+  with `target.docId` reads that value as the `fileId` hint, which no host gave, so the path
+  decides. A KDM state's `docId` stays its internal id (the content header, `WrongDocument`), never
+  the file's identity and never in a link.
+- Breaking: `kition_office_core::docid` (the Kition document id in an OOXML custom XML part) is
+  removed with its feature `sdk.office.doc-id`: an interchange file carries no Kition identity.
 
 ## 0.2.8
 

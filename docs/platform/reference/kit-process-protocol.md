@@ -430,7 +430,7 @@ A kit that answers `file.links` lists the feature `file.links` in
 | Method | Direction | Parameters | Result |
 | --- | --- | --- | --- |
 | `file.links` | client to kit | `documentId` | `{ links }`: every outgoing link, as the engine's `linksOf` (LK1) |
-| `links.resolve` | kit to host, `hostServices` `links` | `documentId`, `links` (link references `{ path?, name?, docId? }`) | `{ resolved }` as LR4, `file` always a handle stat when the read is allowed |
+| `links.resolve` | kit to host, `hostServices` `links` | `documentId`, `links` (link references `{ path?, name?, fileId? }`) | `{ resolved }` as LR4, `file` always a handle stat when the read is allowed |
 | `links.backlinks` | kit to host, `hostServices` `links`, optional | `documentId` | `{ backlinks }` as LK5 |
 | `links.preview` | kit to host, `hostServices` `links.preview` | `documentId`, `link`, optional `view`, `width`, `height`, optional `scale`, optional `background` | `Image` plus `{ version, kit, name, area? }` (PV8) |
 | `links.targetChanged` | notification, host to kit, optional | `documentId`, `link`, `exists`, optional `version`, optional `path` | |
@@ -485,7 +485,9 @@ when its engine keeps a KDM state (`open_with_kdm_state`, the features
 ### 5.6 Document identity and forks
 
 A document's permanent id (`docId`, [`KitModel 1.0`](../sets/model.md) M7) lives
-in its KDM state. A kit whose files embed the KDM state (a board, a table, a
+in its KDM state. It is the KDM state's internal id, not the file's identity:
+a host names a file and keeps its data by its own `fileId` (document-data D17),
+and reads `file.identity` only to tell whether two files hold one KDM state. A kit whose files embed the KDM state (a board, a table, a
 layout) makes every byte copy of a file the same document: a file copied, a
 template instantiated twice, the same file uploaded twice. These two requests
 let a host read the id a file carries, and make a file into a new document,
