@@ -103,12 +103,23 @@ export type KitModuleManifest = {
    */
   sharedComments?: boolean
   /**
-   * The file extensions (lowercase, with their dot) whose files hold no comments, so the comments
-   * part is their home: the kit's `kit.json` `collaboration.comments.home` (`[".md"]`). A document
-   * of another extension writes its comments part as a `mirror` of its file. See
-   * `docs/platform/kits/manifest.md` K13.
+   * The kit's `kit.json` `collaboration` section, passed as it is (`collaboration:
+   * kit.collaboration`): the editor reads what it needs from it, so the kit does not copy it by
+   * hand. `comments.home` lists the file extensions (with their dot, any letter case) whose files
+   * hold no comments, so the comments part is their home; a document of another extension writes
+   * its comments part as a `mirror` of its file. See `docs/platform/kits/manifest.md` K13.
    */
-  commentsHome?: readonly string[]
+  collaboration?: { readonly comments?: { readonly home?: readonly string[] } }
+}
+
+/**
+ * The file extensions whose comments part is their home (`role: "home"`), lowercase, from the
+ * manifest's `kit.json` `collaboration.comments.home`: the extensions a kit saves whose format has
+ * no place for comments and that are not Kition's own `.k*` formats. Empty: every file is a mirror.
+ */
+export function commentsHomeOf(manifest: KitModuleManifest): string[] {
+  const home = manifest.collaboration?.comments?.home
+  return Array.isArray(home) ? home.filter((extension): extension is string => typeof extension === 'string').map((extension) => extension.toLowerCase()) : []
 }
 
 /** One open document, as every kit module exposes it to JavaScript. */

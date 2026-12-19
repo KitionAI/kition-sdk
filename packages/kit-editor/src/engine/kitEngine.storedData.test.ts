@@ -57,8 +57,8 @@ function fakeDocument(threads: unknown[] | null, reconcile?: (part: string) => s
 
 const stored = (comments?: KitionComments | null) => ({ snapshot: new Uint8Array([7]).buffer, blobs: new ArrayBuffer(0), ...(comments !== undefined ? { comments } : {}) })
 
-async function open(kdmState: KitEngineKdmState) {
-  return (await handle({ method: 'open', manifest: { kitId: 'kit.test' } as KitModuleManifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partOwed?: boolean }
+async function open(kdmState: KitEngineKdmState, manifest = { kitId: 'kit.test' } as KitModuleManifest) {
+  return (await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partOwed?: boolean }
 }
 
 describe('the engine worker and the stored document data', () => {
@@ -126,5 +126,16 @@ describe('the engine worker and the stored document data', () => {
     await open({ stored: null, follow: true })
     const kept = (await handle({ method: 'saveWithKdmState' })).value as { kdmState: { comments: KitionComments } }
     expect(kept.kdmState.comments.threads).toHaveLength(1)
+  })
+
+  it("writes the part as the home of an extension the kit's kit.json names in collaboration.comments.home (#19)", async () => {
+    const role = async (manifest: KitModuleManifest) => {
+      fakeDocument([thread])
+      await open({ stored: null, follow: true }, manifest)
+      return ((await handle({ method: 'saveWithKdmState' })).value as { kdmState: { comments: KitionComments } }).kdmState.comments.role
+    }
+    expect(await role({ kitId: 'kit.test', module: 'kit', documentClass: 'Doc', collaboration: { comments: { home: ['.MD'] } } })).toBe('home')
+    expect(await role({ kitId: 'kit.test', module: 'kit', documentClass: 'Doc', collaboration: { comments: { home: ['.html'] } } })).toBe('mirror')
+    expect(await role({ kitId: 'kit.test' } as KitModuleManifest)).toBe('mirror')
   })
 })

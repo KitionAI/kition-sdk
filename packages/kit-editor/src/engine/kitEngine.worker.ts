@@ -5,7 +5,7 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitionComments } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
@@ -307,7 +307,7 @@ function member<K extends 'version' | 'exportChanges' | 'importChanges' | 'snaps
 /**
  * The comments part (`comments.json`, Kit UI protocol UI-R8) of the open document: whether its
  * engine answers `comment.list` (asked once per document), the extensions whose files hold no
- * comments (`KitModuleManifest.commentsHome`), and the SHA-256 of the file's content as last read
+ * comments (`commentsHomeOf`, from the kit's `kit.json`), and the SHA-256 of the file's content as last read
  * or saved.
  */
 let listsComments: boolean | null = null
@@ -859,7 +859,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const opened = new Uint8Array(request.bytes)
       fileSha256 = await sha256Hex(opened)
       listsComments = null
-      commentsHome = request.manifest.commentsHome ?? []
+      commentsHome = commentsHomeOf(request.manifest)
       const unread: string[] = []
       const stored = request.kdmState?.stored ?? null
       doc = openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why))
@@ -890,7 +890,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       followKdmState = false
       fileSha256 = null
       listsComments = null
-      commentsHome = request.manifest.commentsHome ?? []
+      commentsHome = commentsHomeOf(request.manifest)
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
