@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx, UndoScope, Version};
-use kition_kit::session::model::{self, Exchange, ModelErrorCode, ReplicaPort};
+use kition_kit::kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Tx, UndoScope, Version};
+use kition_kit::session::model::{self, Exchange, KdmStatePort, ModelErrorCode};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel, KitSession, KitSessionDocument, MemoryBlobs};
 use kition_kit::{KitCommand, KitDocument};
 use serde_json::{Map, Value, json};
@@ -33,8 +33,8 @@ pub const DISCARDED: &str = "discard";
 #[derive(Debug, PartialEq)]
 pub struct Notes(Vec<String>);
 
-fn board(replica: &Replica) -> ObjectId {
-    replica.objects_of_type("Board").into_iter().next().unwrap_or_default()
+fn board(kdm_state: &KdmState) -> ObjectId {
+    kdm_state.objects_of_type("Board").into_iter().next().unwrap_or_default()
 }
 
 impl KitModel for Notes {
@@ -42,18 +42,18 @@ impl KitModel for Notes {
         Arc::new(Schema::parse(SCHEMA).unwrap())
     }
 
-    fn load(replica: &Replica, _blobs: &dyn BlobSource) -> Result<Self, KitError> {
+    fn load(kdm_state: &KdmState, _blobs: &dyn BlobSource) -> Result<Self, KitError> {
         let mut bodies = Vec::new();
-        for id in replica.list(&board(replica), "notes")? {
-            if replica.exists(&id) {
-                bodies.push(replica.text(&id, "body")?);
+        for id in kdm_state.list(&board(kdm_state), "notes")? {
+            if kdm_state.exists(&id) {
+                bodies.push(kdm_state.text(&id, "body")?);
             }
         }
         Ok(Self(bodies))
     }
 
-    fn apply(&mut self, replica: &Replica, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage, KitError> {
-        *self = Self::load(replica, blobs)?;
+    fn apply(&mut self, kdm_state: &KdmState, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage, KitError> {
+        *self = Self::load(kdm_state, blobs)?;
         Ok(Damage::Full)
     }
 
@@ -79,15 +79,15 @@ impl KitModel for Notes {
         Ok(wrote)
     }
 
-    fn import(_name: &str, _bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica, KitError> {
-        let (replica, ()) = Replica::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
+    fn import(_name: &str, _bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState, KitError> {
+        let (kdm_state, ()) = KdmState::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
             tx.create("Board", Map::from_iter([("title".to_owned(), json!("Ideas"))]))?;
             Ok(())
         })?;
-        Ok(replica)
+        Ok(kdm_state)
     }
 
-    fn export(&self, _replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>, KitError> {
+    fn export(&self, _kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>, KitError> {
         Ok(self.0.join("\n").into_bytes())
     }
 }
@@ -97,7 +97,7 @@ pub struct NotesDocument(KitSession<Notes>, Vec<String>, Value);
 #[test]
 fn reread_keeps_agent_history_and_outside_register_values() {
     let mut document = open();
-    let root = board(document.0.replica());
+    let root = board(document.0.kdm_state());
     document.0.execute(&Origin::agent("agent"), |_, tx| Ok(tx.set(&root, "title", json!("Mine"))?)).unwrap();
     document
         .0
@@ -109,12 +109,12 @@ fn reread_keeps_agent_history_and_outside_register_values() {
         })
         .unwrap();
     assert!(document.0.undo_in(UndoScope::Agent).unwrap().0);
-    assert_eq!(document.0.replica().get(&root, "title").unwrap(), "Ideas");
+    assert_eq!(document.0.kdm_state().get(&root, "title").unwrap(), "Ideas");
     assert_eq!(document.0.model().0, vec!["Outside"]);
     document.0.redo_in(UndoScope::Agent).unwrap();
     document.0.reread(|_, tx| Ok(tx.set(&root, "title", json!("Outside wins"))?)).unwrap();
     assert!(document.0.undo_in(UndoScope::Agent).unwrap().0);
-    assert_eq!(document.0.replica().get(&root, "title").unwrap(), "Outside wins");
+    assert_eq!(document.0.kdm_state().get(&root, "title").unwrap(), "Outside wins");
 }
 
 fn open() -> NotesDocument {
@@ -135,11 +135,11 @@ impl KitDocument for NotesDocument {
     }
 
     fn projected_objects(&self) -> Result<Vec<kition_kit::kdm::projection::ProjectedObject>, String> {
-        let replica = self.0.replica();
-        if !replica.schema().types.contains_key("Line") {
+        let kdm_state = self.0.kdm_state();
+        if !kdm_state.schema().types.contains_key("Line") {
             return Ok(vec![]);
         }
-        Ok(vec![serde_json::from_value(json!({"id":"projected-title","type":"Line","fields":{"text":replica.get(&board(replica),"title").unwrap()},"at":{"parent":board(replica).to_string(),"field":"lines","index":0}})).unwrap()])
+        Ok(vec![serde_json::from_value(json!({"id":"projected-title","type":"Line","fields":{"text":kdm_state.get(&board(kdm_state),"title").unwrap()},"at":{"parent":board(kdm_state).to_string(),"field":"lines","index":0}})).unwrap()])
     }
     fn editor_state(&self) -> Value {
         self.2.clone()
@@ -220,10 +220,10 @@ fn conditional_limits_validate_live_metadata_and_reach_loads() {
     let mut doc = open();
     let created = model::session_batch(&mut doc, &json!({"ops":[{"op":"create","type":"Note","id":"n","fields":{"opacity":2}}]}), false).unwrap();
     assert!(created.is_object());
-    let before = doc.0.replica().state_hash().unwrap();
+    let before = doc.0.kdm_state().state_hash().unwrap();
     let error = model::session_batch(&mut doc, &json!({"ops":[{"op":"set","target":"n","field":"done","value":true}]}), false).unwrap_err();
     assert_eq!(error.code, ModelErrorCode::InvalidValue);
-    assert_eq!(doc.0.replica().state_hash().unwrap(), before);
+    assert_eq!(doc.0.kdm_state().state_hash().unwrap(), before);
     model::session_batch(
         &mut doc,
         &json!({"ops":[{"op":"set","target":"n","field":"opacity","value":0.5},{"op":"set","target":"n","field":"done","value":true}]}),
@@ -252,12 +252,12 @@ impl KitSessionDocument for NotesDocument {
                 let mut schema: Value = serde_json::from_str(SCHEMA).unwrap();
                 schema["types"]["Board"]["fields"]["key"] = json!({"kind":"string","readOnly":true});
                 schema["types"]["Board"]["toolId"] = json!({"field":"key","prefix":"board:"});
-                let (replica, _) =
-                    Replica::create_with(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::random(), origin, |tx| {
+                let (kdm_state, _) =
+                    KdmState::create_with(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::random(), origin, |tx| {
                         tx.create("Board", json!({"key":"replacement","title":"Ideas"}).as_object().unwrap().clone())
                     })
                     .unwrap();
-                self.0 = KitSession::from_replica(replica, Box::new(MemoryBlobs::default())).unwrap();
+                self.0 = KitSession::from_kdm_state(kdm_state, Box::new(MemoryBlobs::default())).unwrap();
                 return Ok(json!({"created":true}));
             }
             *self = open();
@@ -296,9 +296,9 @@ impl KitSessionDocument for NotesDocument {
     }
 }
 
-impl ReplicaPort for NotesDocument {
+impl KdmStatePort for NotesDocument {
     fn model_schema(&self) -> Arc<Schema> {
-        Arc::new(self.0.replica().schema().clone())
+        Arc::new(self.0.kdm_state().schema().clone())
     }
     fn model_export(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
         let since = if since.is_empty() { Version::empty() } else { Version::decode(since).map_err(|error| error.to_string())? };
@@ -313,7 +313,7 @@ impl ReplicaPort for NotesDocument {
     fn model_commands(&self) -> Vec<KitCommand> {
         KitDocument::commands(self)
     }
-    fn model_open_replica(_name: &str, snapshot: &[u8], _blobs: &[u8]) -> Result<Self, String> {
+    fn model_open_kdm_state(_name: &str, snapshot: &[u8], _blobs: &[u8]) -> Result<Self, String> {
         Ok(Self(KitSession::open_snapshot(snapshot, Box::new(MemoryBlobs::default()), ActorId::random())?, Vec::new(), Value::Null))
     }
 }
@@ -324,18 +324,18 @@ fn both_model_adapters_read_and_edit_computed_objects_without_storing_them() {
         let mut schema: Value = serde_json::from_str(SCHEMA).unwrap();
         schema["types"]["Board"]["fields"]["lines"] = json!({"kind":"list","of":"Line"});
         schema["types"]["Line"] = json!({"projected":true,"fields":{"text":{"kind":"string"}},"projectedOps":{"set.text":{"command":"projection.rename","params":{"text":"value"}}}});
-        let mut replica = Replica::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::random()).unwrap();
-        replica
+        let mut kdm_state = KdmState::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::random()).unwrap();
+        kdm_state
             .transact(&Origin::system("test"), |tx| tx.create("Board", json!({"title":"Before"}).as_object().unwrap().clone()).map(|_| ()))
             .unwrap();
-        let mut document = NotesDocument(KitSession::from_replica(replica, Box::new(MemoryBlobs::default())).unwrap(), vec![], Value::Null);
+        let mut document = NotesDocument(KitSession::from_kdm_state(kdm_state, Box::new(MemoryBlobs::default())).unwrap(), vec![], Value::Null);
         let request = json!({"ops":[{"op":"set","target":"projected-title","field":"text","value":"After"}],"objects":true,"load":[{"target":"root"},{"target":"projected-title"}]});
         let answer =
             if exchange { Exchange::new().batch(&mut document, &request, false) } else { model::session_batch(&mut document, &request, false) }
                 .unwrap();
         assert_eq!(answer["loaded"][0]["fields"]["lines"], json!(["projected-title"]));
         assert_eq!(answer["loaded"][1]["fields"]["text"], "After");
-        assert!(document.0.replica().objects_of_type("Line").is_empty());
+        assert!(document.0.kdm_state().objects_of_type("Line").is_empty());
         assert_eq!(kition_kit::premise::read(&document, "projected", &json!({})).unwrap()[0]["fields"]["text"], "After");
     }
 }
@@ -425,7 +425,7 @@ fn direct_and_exchange_batches_refresh_the_kits_cached_state() {
             exchange.batch(&mut document, &request, false).unwrap();
         }
         assert_eq!(document.1, vec!["cached"], "kit cache must follow the model on direct={direct}");
-        let note = document.0.replica().list(&board(document.0.replica()), "notes").unwrap()[0].clone();
+        let note = document.0.kdm_state().list(&board(document.0.kdm_state()), "notes").unwrap()[0].clone();
         let delete = json!({"ops":[{"op":"delete","target":note.as_str()}]});
         if direct {
             model::session_batch(&mut document, &delete, false).unwrap();
@@ -448,26 +448,26 @@ fn direct_and_exchange_batches_refresh_the_kits_cached_state() {
     }
 }
 
-/// A batch the engine refuses is taken back in the exchange's scratch replica, which keeps its
+/// A batch the engine refuses is taken back in the exchange's scratch KDM state, which keeps its
 /// log and then follows the engine: what changed since a version before it is still told
-/// (`model.changes`), where a replica loaded again from the engine's snapshot holds no history
+/// (`model.changes`), where a KDM state loaded again from the engine's snapshot holds no history
 /// before its load.
 #[test]
 fn an_exchange_keeps_what_changed_since_a_version_across_a_refused_batch() {
     let mut document = open();
     let mut exchange = Exchange::new();
-    let before = exchange.replica(&mut document).unwrap().version();
+    let before = exchange.kdm_state(&mut document).unwrap().version();
     exchange.batch(&mut document, &json!({"ops":[{"op":"set","target":"root","field":"title","value":"Kept"}]}), false).unwrap();
     let error =
         exchange.batch(&mut document, &json!({"ops":[{"op":"set","target":"root","field":"title","value":UNREPAIRABLE}]}), false).unwrap_err();
     assert!(error.message.contains("refused"), "{error}");
-    let replica = exchange.replica(&mut document).unwrap();
-    assert_eq!(replica.version(), document.0.replica().version());
-    let changes = replica.changes_since(&before).unwrap();
+    let kdm_state = exchange.kdm_state(&mut document).unwrap();
+    assert_eq!(kdm_state.version(), document.0.kdm_state().version());
+    let changes = kdm_state.changes_since(&before).unwrap();
     assert_eq!(changes.changed.len(), 1);
-    // This engine keeps an import its repair refuses: the scratch replica follows it.
-    let engine = document.0.replica();
-    assert_eq!(replica.get(&board(replica), "title").unwrap(), engine.get(&board(engine), "title").unwrap());
+    // This engine keeps an import its repair refuses: the scratch KDM state follows it.
+    let engine = document.0.kdm_state();
+    assert_eq!(kdm_state.get(&board(kdm_state), "title").unwrap(), engine.get(&board(engine), "title").unwrap());
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn exchange_follows_a_replacement_document_without_importing_old_edits() {
     let mut document = open();
     let mut exchange = Exchange::new();
     exchange.batch(&mut document, &json!({"ops":[{"op":"set","target":"root","field":"title","value":"Old document"}]}), false).unwrap();
-    let old_id = document.0.replica().doc_id().to_string();
+    let old_id = document.0.kdm_state().doc_id().to_string();
     let answer = exchange
         .batch(
             &mut document,
@@ -483,9 +483,9 @@ fn exchange_follows_a_replacement_document_without_importing_old_edits() {
             false,
         )
         .unwrap();
-    assert_ne!(document.0.replica().doc_id().to_string(), old_id);
+    assert_ne!(document.0.kdm_state().doc_id().to_string(), old_id);
     assert_eq!(answer["loaded"][0]["fields"]["title"], "Replacement");
-    assert_eq!(document.0.replica().get(&board(document.0.replica()), "title").unwrap(), "Replacement");
+    assert_eq!(document.0.kdm_state().get(&board(document.0.kdm_state()), "title").unwrap(), "Replacement");
 }
 
 #[test]
@@ -517,28 +517,28 @@ fn an_exchange_edits_the_engine_through_its_changes() {
     assert_eq!(read["loaded"][0]["fields"]["body"], "the second!");
     assert_eq!(document.0.model().0, vec!["the second!".to_owned()]);
     let described = exchange.describe(&mut document).unwrap();
-    assert_eq!(described["rootId"], json!(board(document.0.replica()).to_string()));
+    assert_eq!(described["rootId"], json!(board(document.0.kdm_state()).to_string()));
 }
 
 /// regressions/issue-kdm-shallow-export: a document forked as a new document
-/// (`copy_as_new_document`, what `file.fork` writes into a file) is a shallow replica. The
+/// (`copy_as_new_document`, what `file.fork` writes into a file) is a shallow KDM state. The
 /// object model over the change exchange loads the engine's "every change" export, and an agent's
 /// draft opens from it; both work on a fork as on any document, and the draft merges back.
 #[test]
 fn an_exchange_and_a_draft_work_on_a_document_forked_as_a_new_document() {
     let source = open();
-    let fork = source.0.replica().copy_as_new_document(DocId::new(), ActorId::from_u64(2).unwrap()).unwrap();
-    let mut document = NotesDocument(KitSession::from_replica(fork, Box::new(MemoryBlobs::default())).unwrap(), Vec::new(), Value::Null);
+    let fork = source.0.kdm_state().copy_as_new_document(DocId::new(), ActorId::from_u64(2).unwrap()).unwrap();
+    let mut document = NotesDocument(KitSession::from_kdm_state(fork, Box::new(MemoryBlobs::default())).unwrap(), Vec::new(), Value::Null);
     let mut exchange = Exchange::new();
     let described = exchange.describe(&mut document).unwrap();
-    assert_eq!(described["rootId"], json!(board(document.0.replica()).to_string()));
+    assert_eq!(described["rootId"], json!(board(document.0.kdm_state()).to_string()));
     let answer = exchange.batch(&mut document, &add_notes(), false).unwrap();
     assert_eq!(answer["loaded"][1]["fields"], json!({ "body": "second", "done": true }));
     assert_eq!(document.0.model().0, vec!["second".to_owned()]);
-    // An agent's draft: every change, opened as a replica of its own, edited, and merged back.
+    // An agent's draft: every change, opened as a KDM state of its own, edited, and merged back.
     let all = document.model_export(&[]).unwrap();
-    let mut draft = NotesDocument::model_open_replica("ideas.notes", &all, &[]).unwrap();
-    assert_eq!(draft.0.replica().doc_id(), document.0.replica().doc_id());
+    let mut draft = NotesDocument::model_open_kdm_state("ideas.notes", &all, &[]).unwrap();
+    assert_eq!(draft.0.kdm_state().doc_id(), document.0.kdm_state().doc_id());
     let base = draft.0.version();
     let mut draft_exchange = Exchange::new();
     draft_exchange.batch(&mut draft, &json!({ "ops": [{ "op": "set", "target": "root", "field": "title", "value": "Drafted" }] }), false).unwrap();
@@ -549,11 +549,11 @@ fn an_exchange_and_a_draft_work_on_a_document_forked_as_a_new_document() {
 }
 
 #[test]
-fn a_replica_opens_without_a_file_and_refuses_what_validate_cannot_repair() {
+fn a_kdm_state_opens_without_a_file_and_refuses_what_validate_cannot_repair() {
     let mut first = open();
     let snapshot = first.0.snapshot().unwrap();
-    let mut second = NotesDocument::model_open_replica("ideas.notes", &snapshot, &[]).unwrap();
-    assert_eq!(second.0.replica().doc_id(), first.0.replica().doc_id());
+    let mut second = NotesDocument::model_open_kdm_state("ideas.notes", &snapshot, &[]).unwrap();
+    assert_eq!(second.0.kdm_state().doc_id(), first.0.kdm_state().doc_id());
     let write = |document: &mut NotesDocument, title: &'static str| {
         let before = document.0.version();
         document
@@ -568,7 +568,7 @@ fn a_replica_opens_without_a_file_and_refuses_what_validate_cannot_repair() {
     };
     let fine = write(&mut first, "fine");
     second.model_import(&fine).unwrap();
-    assert_eq!(second.0.replica().get(&board(second.0.replica()), "title").unwrap(), json!("fine"));
+    assert_eq!(second.0.kdm_state().get(&board(second.0.kdm_state()), "title").unwrap(), json!("fine"));
     let refused = write(&mut first, UNREPAIRABLE);
     assert!(second.model_import(&refused).is_err());
 }
@@ -582,12 +582,12 @@ fn a_session_answers_the_schema_it_reads_and_its_newest_author_schema() {
 }
 
 fn set_title(session: &mut KitSession<Notes>, origin: &Origin, title: &'static str) {
-    let root = board(session.replica());
+    let root = board(session.kdm_state());
     session.execute(origin, |_, tx| Ok(tx.set(&root, "title", json!(title))?)).unwrap();
 }
 
 fn title(document: &NotesDocument) -> Value {
-    document.0.replica().get(&board(document.0.replica()), "title").unwrap()
+    document.0.kdm_state().get(&board(document.0.kdm_state()), "title").unwrap()
 }
 
 /// The engine members a draft's review uses: `compareChanges` changes nothing, `mergeChanges` takes
@@ -603,7 +603,7 @@ fn a_draft_is_compared_and_merged_through_the_engine_members() {
     let changes = draft.export_changes(&base).unwrap();
 
     let compared: Value = serde_json::from_str(&kition_kit::session::__compare_changes(&document, &changes).unwrap()).unwrap();
-    let root = board(document.0.replica()).to_string();
+    let root = board(document.0.kdm_state()).to_string();
     assert_eq!(compared["changed"][0]["id"], json!(root));
     assert_eq!(compared["changed"][0]["edits"][0]["after"], "Drafted");
     assert_eq!(title(&document), "Ideas", "a comparison changes nothing");
@@ -640,7 +640,7 @@ fn restore_state_writes_a_stored_state_as_one_undo_step() {
     model::session_batch(&mut document, &add_notes(), false).unwrap();
     let snapshot = document.0.snapshot().unwrap();
     let content = document.0.content_snapshot().unwrap();
-    let notes = document.0.replica().objects_of_type("Note");
+    let notes = document.0.kdm_state().objects_of_type("Note");
     set_title(&mut document.0, &Origin::person("user:a"), "Changed");
     document
         .0
@@ -657,7 +657,7 @@ fn restore_state_writes_a_stored_state_as_one_undo_step() {
     assert_eq!(damage, json!({ "kind": "full" }));
     assert_eq!(title(&document), "Ideas");
     assert_eq!(document.0.model().0, vec!["second".to_owned()]);
-    assert_eq!(document.0.replica().objects_of_type("Note"), notes, "the restored objects keep their ids");
+    assert_eq!(document.0.kdm_state().objects_of_type("Note"), notes, "the restored objects keep their ids");
     // One step: Undo brings back the state before the restore.
     assert!(document.0.undo().unwrap().0);
     assert_eq!(title(&document), "Changed");
@@ -677,7 +677,7 @@ fn restore_state_writes_a_stored_state_as_one_undo_step() {
     assert_eq!(document.0.version(), version);
 }
 
-/// `changesSince` answers a receipt for a version the replica's log holds, and no change set (with
+/// `changesSince` answers a receipt for a version the KDM state's log holds, and no change set (with
 /// why) for one it does not.
 #[test]
 fn changes_since_answers_a_receipt_or_why_there_is_none() {
@@ -705,12 +705,12 @@ fn changes_since_answers_a_receipt_or_why_there_is_none() {
 #[test]
 fn model_reply_names_objects_by_their_tool_ids_and_leaves_the_document_alone() {
     let mut document = open();
-    let plain = json!({ "target": board(document.0.replica()).to_string() });
+    let plain = json!({ "target": board(document.0.kdm_state()).to_string() });
     let answered: Value = serde_json::from_str(&kition_kit::session::__model_reply(&document, &plain.to_string()).unwrap()).unwrap();
     assert_eq!(answered, plain, "a schema without tool ids leaves the reply as it is");
 
     KitSessionDocument::execute_as(&mut document, "board.new", json!({ "named": true }), &Origin::person("user:a")).unwrap();
-    let root = board(document.0.replica()).to_string();
+    let root = board(document.0.kdm_state()).to_string();
     let mut details = Map::new();
     details.insert(root.clone(), json!([root.clone()]));
     let reply = json!({ "details": details, "diagnostics": [{ "target": { "object": root.clone() } }], "literal": format!("text {root}") });
@@ -719,7 +719,7 @@ fn model_reply_names_objects_by_their_tool_ids_and_leaves_the_document_alone() {
         shown,
         json!({ "details": { "board:replacement": ["board:replacement"] }, "diagnostics": [{ "target": { "object": "board:replacement" } }], "literal": format!("text {root}") })
     );
-    assert_eq!(board(document.0.replica()).to_string(), root, "the document keeps its own ids");
+    assert_eq!(board(document.0.kdm_state()).to_string(), root, "the document keeps its own ids");
     assert!(kition_kit::session::__model_reply(&document, "not json").is_err());
 }
 
@@ -743,7 +743,7 @@ fn write_body(session: &mut KitSession<Notes>, origin: &Origin, note: &ObjectId,
 fn a_repair_that_reads_text_is_part_of_the_merge_and_of_its_preview() {
     let mut document = open();
     model::session_batch(&mut document, &add_notes(), false).unwrap();
-    let note = document.0.replica().list(&board(document.0.replica()), "notes").unwrap()[0].clone();
+    let note = document.0.kdm_state().list(&board(document.0.kdm_state()), "notes").unwrap()[0].clone();
     let mut draft = document.0.fork(ActorId::from_u64(2).unwrap(), Box::new(MemoryBlobs::default())).unwrap();
     let base = draft.version();
     write_body(&mut draft, &Origin::agent("agent:test"), &note, DISCARDED);
@@ -765,10 +765,10 @@ fn a_repair_that_reads_text_is_part_of_the_merge_and_of_its_preview() {
 
     let (scope, _) = document.0.merge_changes(&changes, &Origin::agent("agent:test")).unwrap();
     assert_eq!(scope, Some(UndoScope::Person));
-    assert!(!document.0.replica().exists(&note), "the repair read the merged body and deleted the note");
+    assert!(!document.0.kdm_state().exists(&note), "the repair read the merged body and deleted the note");
     assert!(document.0.model().0.is_empty());
-    assert_eq!(document.0.replica().state_json().unwrap(), preview, "the preview is the merge");
-    assert_eq!(document.0.replica().diff_since(&version).unwrap().to_json(), compared, "the comparison is what the merge changed");
+    assert_eq!(document.0.kdm_state().state_json().unwrap(), preview, "the preview is the merge");
+    assert_eq!(document.0.kdm_state().diff_since(&version).unwrap().to_json(), compared, "the comparison is what the merge changed");
     let repaired = document.0.state_hash().unwrap();
     assert!(document.0.undo().unwrap().0);
     assert_eq!(document.0.state_hash().unwrap(), before, "one undo: the exact state before the merge");
@@ -784,15 +784,15 @@ fn a_repair_that_reads_text_is_part_of_the_merge_and_of_its_preview() {
 fn a_restores_repair_reads_the_text_the_restore_writes() {
     let mut document = open();
     model::session_batch(&mut document, &add_notes(), false).unwrap();
-    let note = document.0.replica().list(&board(document.0.replica()), "notes").unwrap()[0].clone();
+    let note = document.0.kdm_state().list(&board(document.0.kdm_state()), "notes").unwrap()[0].clone();
     let person = Origin::person("user:a");
     write_body(&mut document.0, &person, &note, DISCARDED);
     let stored = document.0.snapshot().unwrap();
     write_body(&mut document.0, &person, &note, "kept");
     let before = document.0.state_hash().unwrap();
     assert_ne!(document.0.restore_state(&stored, &person).unwrap(), Damage::None);
-    assert!(!document.0.replica().exists(&note), "the repair read the restored body");
-    assert!(document.0.replica().list(&board(document.0.replica()), "notes").unwrap().is_empty());
+    assert!(!document.0.kdm_state().exists(&note), "the repair read the restored body");
+    assert!(document.0.kdm_state().list(&board(document.0.kdm_state()), "notes").unwrap().is_empty());
     assert!(document.0.undo().unwrap().0);
     assert_eq!(document.0.state_hash().unwrap(), before, "one undo: the exact state before the restore");
     assert_eq!(document.0.model().0, vec!["kept".to_owned()]);
@@ -800,7 +800,7 @@ fn a_restores_repair_reads_the_text_the_restore_writes() {
 
 /// Adds a note reading `body` at the top of the board.
 fn add_note(session: &mut KitSession<Notes>, origin: &Origin, body: &str) -> ObjectId {
-    let root = board(session.replica());
+    let root = board(session.kdm_state());
     session
         .execute(origin, |_, tx| {
             let note = tx.create("Note", Map::new())?;
@@ -936,7 +936,7 @@ fn writes_from_the_view_after_a_merge_join_its_undo_step() {
 
     // Only the step holding the newest change can be joined.
     set_title(&mut document.0, &person, "Again");
-    let root = board(document.0.replica());
+    let root = board(document.0.kdm_state());
     document.0.execute(&Origin::system("other"), |_, tx| Ok(tx.set(&root, "title", json!("System"))?)).unwrap();
     let version = document.0.version();
     assert!(document.0.execute_in_step(UndoScope::Person, &person, |_, tx| Ok(tx.set(&root, "title", json!("Joined"))?)).is_err());
@@ -956,19 +956,19 @@ mod wasm_live {
 
     #[wasm_bindgen(module = "/tests/wasm/live.cjs")]
     extern "C" {
-        #[wasm_bindgen(catch, js_name = editAcrossReplicas)]
-        fn edit_across_replicas(writer: JsValue, reader: JsValue, note: &str) -> Result<(), JsValue>;
+        #[wasm_bindgen(catch, js_name = editAcrossKdmStates)]
+        fn edit_across_kdm_states(writer: JsValue, reader: JsValue, note: &str) -> Result<(), JsValue>;
         #[wasm_bindgen(catch, js_name = readThroughPort)]
         fn read_through_port(doc: JsValue) -> Result<(), JsValue>;
     }
 
     #[wasm_bindgen_test]
-    fn default_live_bindings_edit_across_replicas() -> Result<(), JsValue> {
+    fn default_live_bindings_edit_across_kdm_states() -> Result<(), JsValue> {
         let mut writer = open();
         let note = add_note(&mut writer.0, &Origin::person("writer"), "");
         let peer = writer.0.fork(ActorId::from_u64(2).unwrap(), Box::new(MemoryBlobs::default())).unwrap();
         let reader = NotesDocument(peer, Vec::new(), Value::Null);
-        edit_across_replicas(__kition_kit_export::WebDocument(writer).into(), __kition_kit_export::WebDocument(reader).into(), &note.to_string())
+        edit_across_kdm_states(__kition_kit_export::WebDocument(writer).into(), __kition_kit_export::WebDocument(reader).into(), &note.to_string())
     }
 
     // A kit may supply its own mutable export to flush buffered edits.
@@ -1006,13 +1006,13 @@ fn live_repair_is_in_the_export_and_a_refusal_preserves_the_pending_step() {
     let batch = a.export_live().unwrap();
     a.accept_live(31, &batch).unwrap();
     b.receive_live(31, &batch).unwrap();
-    assert!(!b.replica().exists(&note));
+    assert!(!b.kdm_state().exists(&note));
     let repaired = b.export_live().unwrap();
     a.receive_live(32, &repaired).unwrap();
     b.accept_live(32, &repaired).unwrap();
     assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
     assert!(b.undo().unwrap().0);
-    assert_eq!(b.replica().text(&note, "body").unwrap(), "dis");
+    assert_eq!(b.kdm_state().text(&note, "body").unwrap(), "dis");
 
     set_title(&mut a, &Origin::person("a"), "remote");
     set_title(&mut b, &Origin::person("b"), UNREPAIRABLE);
@@ -1041,7 +1041,7 @@ fn touched_objects_leaves_the_open_session_at_its_preview_version() {
 fn grid_moves_describe_only_the_rebased_export_and_accepted_prefix() {
     use kition_kit::axis::{Axis, AxisMove, MoveKind};
     let mut local = open().0;
-    let grid = board(local.replica());
+    let grid = board(local.kdm_state());
     let edit = |session: &mut KitSession<Notes>, field: &str, index: usize, insert: bool| {
         session
             .execute(&Origin::person("grid"), |_, tx| {

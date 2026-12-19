@@ -369,9 +369,9 @@ pub trait KitBackend: Send + 'static {
 
     /// How the kit's files carry their document's identity, for `file.identity` and
     /// `file.fork` (section 5.6): [`FileIdentity::NotEmbedded`] for a kit whose files embed no
-    /// replica, [`FileIdentity::Embedded`] with where its container keeps one. `kit.initialize`
+    /// KDM state, [`FileIdentity::Embedded`] with where its container keeps one. `kit.initialize`
     /// then lists the feature `file.identity`. By default the kit says nothing, lists no
-    /// feature and answers both "method not found": a kit whose files embed a replica must not
+    /// feature and answers both "method not found": a kit whose files embed a KDM state must not
     /// claim they carry no identity.
     fn file_identity(&self) -> Option<FileIdentity> {
         None

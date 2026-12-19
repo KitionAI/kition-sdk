@@ -15,7 +15,7 @@ use std::fmt;
 use serde_json::{Map, Value, json};
 
 use crate::tool_ids::{ToolIds, Unresolved};
-use crate::{FieldKind, KdmError, ObjectId, Origin, OriginKind, Replica, Schema, Tx};
+use crate::{FieldKind, KdmError, KdmState, ObjectId, Origin, OriginKind, Schema, Tx};
 
 /// The capability set a batch implements.
 pub const CAPABILITY: &str = "KitObjectModel 1.0";
@@ -91,7 +91,7 @@ impl std::error::Error for BatchError {}
 /// Per-object limits, evaluated against the current registers and maps at a concrete path.
 pub type ValueLimits = Box<dyn Fn(&Value, &str) -> Option<crate::NumberLimits>>;
 
-/// What a batch runs against: a replica that takes transactions, and a kit that runs commands.
+/// What a batch runs against: a KDM state that takes transactions, and a kit that runs commands.
 pub trait BatchTarget {
     /// Complete computed objects for the current state, using their public tool ids.
     fn projected_objects(&mut self) -> Result<Vec<crate::projection::ProjectedObject>, BatchError> {
@@ -101,8 +101,8 @@ pub trait BatchTarget {
     fn value_limits(&mut self) -> Option<ValueLimits> {
         None
     }
-    /// The replica reads come from, current with the document.
-    fn replica(&mut self) -> Result<&Replica, BatchError>;
+    /// The KDM state reads come from, current with the document.
+    fn kdm_state(&mut self) -> Result<&KdmState, BatchError>;
     /// Runs `write` as one transaction with `origin`; nothing changes when it fails.
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError>;
     /// Runs a kit command as `origin`; answers its result.
@@ -120,16 +120,16 @@ pub trait BatchTarget {
     }
 }
 
-/// A [`Replica`] as a [`BatchTarget`] without commands (tests, servers holding a plain replica).
-pub struct ReplicaTarget<'a>(pub &'a mut Replica);
+/// A [`KdmState`] as a [`BatchTarget`] without commands (tests, servers holding a plain KDM state).
+pub struct KdmStateTarget<'a>(pub &'a mut KdmState);
 
-impl BatchTarget for ReplicaTarget<'_> {
-    fn replica(&mut self) -> Result<&Replica, BatchError> {
+impl BatchTarget for KdmStateTarget<'_> {
+    fn kdm_state(&mut self) -> Result<&KdmState, BatchError> {
         Ok(self.0)
     }
 
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
-        transact_replica(self.0, origin, write)
+        transact_kdm_state(self.0, origin, write)
     }
 
     fn command(&mut self, id: &str, _params: Value, _origin: &Origin) -> Result<Value, String> {
@@ -137,14 +137,14 @@ impl BatchTarget for ReplicaTarget<'_> {
     }
 }
 
-/// [`Replica::transact`] with a writer that fails with a [`BatchError`].
-pub fn transact_replica(
-    replica: &mut Replica,
+/// [`KdmState::transact`] with a writer that fails with a [`BatchError`].
+pub fn transact_kdm_state(
+    kdm_state: &mut KdmState,
     origin: &Origin,
     write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>,
 ) -> Result<(), BatchError> {
     let mut failed = None;
-    let result = replica.transact(origin, |tx| {
+    let result = kdm_state.transact(origin, |tx| {
         write(tx).map_err(|error| {
             failed = Some(error);
             KdmError::Engine("the batch failed".into())
@@ -328,7 +328,7 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
     if writes && target.read_only() {
         return Err(BatchError::new(BatchErrorCode::ReadOnly, None, "the document is read-only"));
     }
-    let schema = target.replica()?.schema().clone();
+    let schema = target.kdm_state()?.schema().clone();
     let shapes = if checks_value_shapes(origin.kind) {
         crate::conformance::published_shared_types().map(|shared| ShapeCheck { schema: &schema, shared })
     } else {
@@ -336,10 +336,10 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
     };
     // Tool ids (rule OM9): objects are named as the kit's tools name them, read again before each
     // run of operations and after the last, since the kit numbers what a batch creates (the
-    // replica reads them once per state, `Replica::tool_ids`).
+    // KDM state reads them once per state, `KdmState::tool_ids`).
     let tool_ids = schema.has_tool_ids();
     let names_of = |target: &mut dyn BatchTarget| -> Result<std::sync::Arc<ToolIds>, BatchError> {
-        Ok(if tool_ids { target.replica()?.tool_ids() } else { std::sync::Arc::new(ToolIds::default()) })
+        Ok(if tool_ids { target.kdm_state()?.tool_ids() } else { std::sync::Arc::new(ToolIds::default()) })
     };
     let mut refs = Refs::new();
     let mut results = vec![Value::Null; ops.len()];
@@ -349,10 +349,10 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
             return Ok(None);
         }
         let objects = target.projected_objects()?;
-        let replica = target.replica()?;
-        let names = replica.tool_ids();
-        let root = root_id(replica).map(|id| names.show(&id)).unwrap_or_default();
-        let view = crate::projection::View::read(replica, objects)?;
+        let kdm_state = target.kdm_state()?;
+        let names = kdm_state.tool_ids();
+        let root = root_id(kdm_state).map(|id| names.show(&id)).unwrap_or_default();
+        let view = crate::projection::View::read(kdm_state, objects)?;
         crate::projection::route(&schema, &view, &root, &resolve_values(op, refs))
     };
     let mut index = 0;
@@ -420,10 +420,10 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
                     .as_str()
                     .or_else(|| result.get("id").and_then(Value::as_str))
                     .ok_or_else(|| BatchError::op(index, "a bound command must return its object id"))?;
-                let replica = target.replica()?;
-                let resolved = replica
+                let kdm_state = target.kdm_state()?;
+                let resolved = kdm_state
                     .tool_ids()
-                    .resolve(id, |id| replica.exists(id))
+                    .resolve(id, |id| kdm_state.exists(id))
                     .map_err(|_| BatchError::op(index, "a bound command returned no live object"))?;
                 refs.insert(reference.to_owned(), resolved);
             }
@@ -464,12 +464,12 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
     let names = names_of(target)?;
     let projected = if crate::projection::declared(&schema) {
         let objects = target.projected_objects()?;
-        Some(crate::projection::View::read(target.replica()?, objects)?)
+        Some(crate::projection::View::read(target.kdm_state()?, objects)?)
     } else {
         None
     };
     let limits = target.value_limits();
-    let replica = target.replica()?;
+    let kdm_state = target.kdm_state()?;
     let mut loaded = Vec::with_capacity(loads.len());
     for (at, entry) in loads.iter().enumerate() {
         let read = |entry: &Value| match &projected {
@@ -478,10 +478,10 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
                     .as_str()
                     .ok_or_else(|| BatchError::new(BatchErrorCode::InvalidOp, None, not_a_string("target", entry.get("target"))))?;
                 let id = refs.get(text).map_or_else(|| text.to_owned(), ToString::to_string);
-                let root = root_id(replica).map(|id| ObjectId::from_string(names.show(&id)));
+                let root = root_id(kdm_state).map(|id| ObjectId::from_string(names.show(&id)));
                 view.load(root.as_ref(), &id, entry.get("fields"))
             }
-            None => load(replica, &names, entry, &refs),
+            None => load(kdm_state, &names, entry, &refs),
         };
         let mut object = read(entry).map_err(|error| BatchError { message: format!("load {at}: {}", error.message), ..error })?;
         if let Some(limits) = &limits {
@@ -508,7 +508,7 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
     if request.get("objects") == Some(&Value::Bool(true)) {
         let mut objects = Vec::new();
         for ty in schema.types.keys() {
-            objects.extend(replica.objects_of_type(ty).into_iter().map(|id| json!({"id":names.show(&id),"type":ty})));
+            objects.extend(kdm_state.objects_of_type(ty).into_iter().map(|id| json!({"id":names.show(&id),"type":ty})));
         }
         if let Some(view) = &projected {
             objects.extend(view.objects.values().map(|object| json!({"id":object.id,"type":object.ty,"projected":true,"at":object.at})));
@@ -728,8 +728,8 @@ fn show_ids(names: &ToolIds, kind: FieldKind, value: Value) -> Value {
 }
 
 /// The root object: the first object of the schema's root type.
-pub fn root_id(replica: &Replica) -> Option<ObjectId> {
-    replica.root_id()
+pub fn root_id(kdm_state: &KdmState) -> Option<ObjectId> {
+    kdm_state.root_id()
 }
 
 fn str_field<'a>(index: usize, op: &'a Value, key: &str) -> Result<&'a str, BatchError> {
@@ -1621,14 +1621,14 @@ fn tree_parent(
 }
 
 /// One `load` entry: `{ target, fields? }` → `{ id, type, fields }`.
-fn load(replica: &Replica, names: &ToolIds, entry: &Value, refs: &Refs) -> Result<Value, BatchError> {
+fn load(kdm_state: &KdmState, names: &ToolIds, entry: &Value, refs: &Refs) -> Result<Value, BatchError> {
     let text = entry
         .get("target")
         .and_then(Value::as_str)
         .ok_or_else(|| BatchError::new(BatchErrorCode::InvalidOp, None, not_a_string("target", entry.get("target"))))?;
-    let id = target_id(text, refs, names, |id| replica.exists(id), || root_id(replica), None)?;
-    let ty = replica.object_type(&id).map_err(|error| BatchError::kdm(None, error))?;
-    let def = replica.schema().type_def(&ty).map_err(|error| BatchError::kdm(None, error))?;
+    let id = target_id(text, refs, names, |id| kdm_state.exists(id), || root_id(kdm_state), None)?;
+    let ty = kdm_state.object_type(&id).map_err(|error| BatchError::kdm(None, error))?;
+    let def = kdm_state.schema().type_def(&ty).map_err(|error| BatchError::kdm(None, error))?;
     let wanted: Vec<String> = match entry.get("fields") {
         None | Some(Value::Null) => def.fields.keys().cloned().collect(),
         Some(Value::Array(names)) => names
@@ -1641,7 +1641,7 @@ fn load(replica: &Replica, names: &ToolIds, entry: &Value, refs: &Refs) -> Resul
     // Every field the schema declares is in `fields`, one named `id` or `type` too (a tool id's
     // field may be named `id`): the answer's own `id` and `type` are members beside `fields`.
     for name in wanted {
-        let value = read_field(replica, &id, &ty, &name)?;
+        let value = read_field(kdm_state, &id, &ty, &name)?;
         let kind = def.fields.get(&name).map_or(FieldKind::Json, |field| field.kind);
         fields.insert(name.clone(), show_ids(names, kind, value));
     }
@@ -1649,22 +1649,22 @@ fn load(replica: &Replica, names: &ToolIds, entry: &Value, refs: &Refs) -> Resul
 }
 
 /// One field as `load` answers it.
-pub fn read_field(replica: &Replica, id: &ObjectId, ty: &str, name: &str) -> Result<Value, BatchError> {
+pub fn read_field(kdm_state: &KdmState, id: &ObjectId, ty: &str, name: &str) -> Result<Value, BatchError> {
     let error = |error: KdmError| BatchError::kdm(None, error);
-    let def = replica.schema().field(ty, name).map_err(error)?;
+    let def = kdm_state.schema().field(ty, name).map_err(error)?;
     Ok(match def.kind {
         FieldKind::Text if def.has_marks() => {
-            Value::Array(replica.text_delta(id, name).map_err(error)?.iter().map(crate::TextRun::to_json).collect())
+            Value::Array(kdm_state.text_delta(id, name).map_err(error)?.iter().map(crate::TextRun::to_json).collect())
         }
-        FieldKind::Text => Value::String(replica.text(id, name).map_err(error)?),
-        FieldKind::List => Value::Array(replica.list(id, name).map_err(error)?.into_iter().map(|item| Value::String(item.to_string())).collect()),
-        FieldKind::Map => Value::Object(replica.map_entries(id, name).map_err(error)?.into_iter().collect()),
+        FieldKind::Text => Value::String(kdm_state.text(id, name).map_err(error)?),
+        FieldKind::List => Value::Array(kdm_state.list(id, name).map_err(error)?.into_iter().map(|item| Value::String(item.to_string())).collect()),
+        FieldKind::Map => Value::Object(kdm_state.map_entries(id, name).map_err(error)?.into_iter().collect()),
         FieldKind::Tree => {
             // The nodes of deleted objects are skipped with their subtrees, as kits read them.
             let mut entries: Vec<crate::TreeEntry> = Vec::new();
-            for entry in replica.tree(id, name).map_err(error)? {
+            for entry in kdm_state.tree(id, name).map_err(error)? {
                 let parent_kept = entry.parent.as_ref().is_none_or(|parent| entries.iter().any(|kept| kept.node == *parent));
-                if parent_kept && replica.exists(&entry.object) {
+                if parent_kept && kdm_state.exists(&entry.object) {
                     entries.push(entry);
                 }
             }
@@ -1677,7 +1677,7 @@ pub fn read_field(replica: &Replica, id: &ObjectId, ty: &str, name: &str) -> Res
                     .collect(),
             )
         }
-        _ => replica.get(id, name).map_err(error)?,
+        _ => kdm_state.get(id, name).map_err(error)?,
     })
 }
 
@@ -1702,8 +1702,8 @@ fn kind_name(kind: FieldKind) -> &'static str {
 /// `{ capability, kit, schemaVersion, root, rootId, types, definitions? }`; a type's `toolId`
 /// says how its objects are named (rule OM9); `definitions`, the schema's own value shapes (M31)
 /// that a field's `type` may name, when it has any.
-pub fn describe(replica: &Replica) -> Value {
-    let schema = replica.schema();
+pub fn describe(kdm_state: &KdmState) -> Value {
+    let schema = kdm_state.schema();
     let types: Map<String, Value> = schema
         .types
         .iter()
@@ -1883,7 +1883,7 @@ pub fn describe(replica: &Replica) -> Value {
         "kit": schema.kit,
         "schemaVersion": schema.schema_version,
         "root": schema.root,
-        "rootId": root_id(replica).map(|id| if schema.has_tool_ids() { replica.tool_ids_of(&std::collections::BTreeSet::from([id.clone()])).show(&id) } else { id.to_string() }),
+        "rootId": root_id(kdm_state).map(|id| if schema.has_tool_ids() { kdm_state.tool_ids_of(&std::collections::BTreeSet::from([id.clone()])).show(&id) } else { id.to_string() }),
         "types": types,
     });
     if !schema.definitions.is_empty()

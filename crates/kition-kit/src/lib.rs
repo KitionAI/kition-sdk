@@ -12,7 +12,7 @@
 //! 5. If the engine renders whole frames, [`raster`] turns one into contract-exact renders.
 //! 6. If the engine owns its tools' state machines, implement [`tools::KitTools`] and export it
 //!    with [`export_kit_tools!`]; hosts then run the engine's own tools.
-//! 7. Under engine contract 2 the document is a KDM replica: implement [`session::KitModel`],
+//! 7. Under engine contract 2 the document is a KDM state: implement [`session::KitModel`],
 //!    hold a [`session::KitSession`], and export it with `export_kit_session!` (feature `session`).
 //! 8. To let agents and hosts verify a document, answer [`KitDocument::check`] with
 //!    [`diagnostics::Diagnostic`]s (standard 2.0 A21).
@@ -653,7 +653,7 @@ pub trait KitDocument: Sized {
     /// An ordered remote batch was applied. Update transient held ranges and open edit anchors.
     fn remote_axis_moves(&mut self, _moves: &[axis::AxisMove]) {}
     /// Complete objects computed from the current document, using their public ids.
-    /// Required only when the schema declares projected types; never mutate the replica here.
+    /// Required only when the schema declares projected types; never mutate the KDM state here.
     #[cfg(feature = "session")]
     fn projected_objects(&self) -> Result<Vec<kdm::projection::ProjectedObject>, String> {
         Err("this kit cannot read its declared projected objects".into())
@@ -884,10 +884,10 @@ pub trait KitDocument: Sized {
         Ok(Vec::new())
     }
     /// Called on the freshly read document before replacing a live session. Inspect each
-    /// replica-only object in `previous` and keep it, re-anchor it, or leave it dropped.
+    /// KDM-state-only object in `previous` and keep it, re-anchor it, or leave it dropped.
     /// Preserve kept object identities; do not copy stale file content. An error keeps the
     /// previous session intact. The default carries nothing.
-    fn carry_replica_objects(&mut self, _previous: &Self) -> Result<(), String> {
+    fn carry_kdm_state_objects(&mut self, _previous: &Self) -> Result<(), String> {
         Ok(())
     }
     /// Reconciles a clean session with freshly read file content without replacing its undo
@@ -1076,30 +1076,30 @@ pub use wasm_bindgen;
 #[doc(hidden)]
 #[macro_export]
 #[cfg(not(all(target_arch = "wasm32", feature = "session")))]
-macro_rules! __export_live_replica {
+macro_rules! __export_live_kdm_state {
     ($document:ident, $js_name:literal) => {};
 }
 
 #[doc(hidden)]
 #[macro_export]
 #[cfg(all(target_arch = "wasm32", feature = "session"))]
-macro_rules! __export_live_replica {
+macro_rules! __export_live_kdm_state {
     ($document:ident, $js_name:literal) => {
-        impl $crate::session::NoReplicaPort for WebDocument {}
+        impl $crate::session::NoKdmStatePort for WebDocument {}
 
         #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
         impl WebDocument {
             #[wasm_bindgen(js_name = startLive)]
             pub fn start_live(&mut self, seq: u64) -> Result<(), JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::kdm::live_port::LiveRequest::Start(seq).through(|key| self.import_changes(key), JsError::new).map(drop)
             }
 
             #[wasm_bindgen(js_name = touchedObjects)]
             pub fn touched_objects(&mut self, batches: Vec<$crate::__Uint8Array>) -> Result<String, JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 let batches = batches.into_iter().map(|bytes| bytes.to_vec()).collect();
                 let result = $crate::kdm::live_port::LiveRequest::TouchedObjects(batches).through(|key| self.export_changes(key), JsError::new)?;
                 String::from_utf8(result).map_err(|err| JsError::new(&err.to_string()))
@@ -1108,7 +1108,7 @@ macro_rules! __export_live_replica {
             #[wasm_bindgen(js_name = exportLive)]
             pub fn export_live(&mut self) -> Result<Vec<u8>, JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::kdm::live_port::LiveRequest::Export.through(|key| self.export_changes(key), JsError::new)
             }
 
@@ -1126,14 +1126,14 @@ macro_rules! __export_live_replica {
             #[wasm_bindgen(js_name = acceptLive)]
             pub fn accept_live(&mut self, seq: u64, changes: &[u8]) -> Result<(), JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::kdm::live_port::LiveRequest::Accept(seq, changes.to_vec()).through(|key| self.import_changes(key), JsError::new).map(drop)
             }
 
             #[wasm_bindgen(js_name = receiveLive)]
             pub fn receive_live(&mut self, seq: u64, changes: &[u8]) -> Result<String, JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::session::__live_receive(&self.0, seq, changes).through(|key| self.import_changes(key), JsError::new)
             }
         }
@@ -1184,7 +1184,7 @@ macro_rules! __export_kit_document_paste {
             #[wasm_bindgen(js_name = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             pub struct WebDocument(pub(crate) $document);
 
-            $crate::__export_live_replica!($document, $js_name);
+            $crate::__export_live_kdm_state!($document, $js_name);
 
             #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             impl WebDocument {

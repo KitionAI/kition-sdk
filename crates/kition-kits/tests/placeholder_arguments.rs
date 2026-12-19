@@ -241,7 +241,7 @@ fn got(calls: &Arc<Mutex<Vec<(String, Value)>>>, tool: &str) -> Vec<Value> {
     calls.lock().unwrap_or_else(|err| panic!("{err}")).iter().filter(|(called, _)| called == tool).map(|(_, arguments)| arguments.clone()).collect()
 }
 
-/// An editor whose replica stays at `v1`, and whose runs succeed.
+/// An editor whose KDM state stays at `v1`, and whose runs succeed.
 fn steady(tool: &str, arguments: &Value) -> Value {
     match tool {
         "version" => json!({"result":{"version":"v1"}}),

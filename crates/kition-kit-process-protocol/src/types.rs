@@ -201,7 +201,7 @@ pub struct DocumentIdentityParams {
 }
 
 /// The permanent document id (KDM `DocId`, KitModel M7) the file carries, or `None` (`null`) when
-/// it carries none: the kit's files embed no replica, or this one has none yet.
+/// it carries none: the kit's files embed no KDM state, or this one has none yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentIdentityResult {
     #[serde(rename = "docId")]

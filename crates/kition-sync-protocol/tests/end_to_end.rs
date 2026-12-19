@@ -10,7 +10,7 @@ use serde_json::json;
 #[test]
 fn a_client_joins_a_room_and_pushes_a_change() {
     // The client builds `room/join`, asking to catch up from seq 5 (no binary frames: `since` is
-    // a plain number, never a KDM version the server would need a replica to compare against).
+    // a plain number, never a KDM version the server would need a KDM state to compare against).
     let out = Outgoing::new();
     let params = serde_json::to_value(RoomJoinParams { doc_id: "doc1".into(), since: Some(5), limit: None, shallow: false, prefer: None }).unwrap();
     let request = protocol::request(RequestId::Number(1), method::ROOM_JOIN, params);

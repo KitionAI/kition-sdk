@@ -390,7 +390,7 @@ impl RunningKit {
     async fn save_dirty(&self, persisted: &[String]) -> Result<(), ClientError> {
         let list: DocumentListResult = serde_json::from_value(self.exchange(Caller::User, "file.list", serde_json::json!({})).await?)?;
         for document in list.documents.iter().filter(|document| document.dirty) {
-            // Replica drafts are persisted by drafts::persist before this routine is called.
+            // KDM state drafts are persisted by drafts::persist before this routine is called.
             if self.files.handle_of(&self.wire_id(&document.document_id)).is_none() {
                 if !persisted.contains(&document.document_id) {
                     return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(

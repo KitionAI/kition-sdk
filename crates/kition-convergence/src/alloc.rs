@@ -1,4 +1,4 @@
-//! Memory per replica: an allocator that counts live heap bytes. A kit's perf test installs it:
+//! Memory per KDM state: an allocator that counts live heap bytes. A kit's perf test installs it:
 //!
 //! ```ignore
 //! #[global_allocator]

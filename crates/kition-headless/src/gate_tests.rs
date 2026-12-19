@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use kition_kit::kdm::{Origin as KdmOrigin, Schema};
-use kition_kit::session::model::ReplicaPort;
+use kition_kit::session::model::KdmStatePort;
 use kition_kit::session::{KitSession, KitSessionDocument};
 
 use super::*;
@@ -138,7 +138,7 @@ impl KitSessionDocument for Gated {
     }
 }
 
-impl ReplicaPort for Gated {
+impl KdmStatePort for Gated {
     fn model_schema(&self) -> Arc<Schema> {
         self.notes.model_schema()
     }
@@ -166,7 +166,8 @@ fn workspace(name: &str) -> std::path::PathBuf {
 }
 
 type Make = fn(KitInfo) -> Headless<Gated>;
-const MAKERS: [(&str, Make); 2] = [("replica port", Headless::<Gated>::with_replica_port), ("session model", Headless::<Gated>::with_session_model)];
+const MAKERS: [(&str, Make); 2] =
+    [("KDM state port", Headless::<Gated>::with_kdm_state_port), ("session model", Headless::<Gated>::with_session_model)];
 
 fn opened(make: Make, root: &std::path::Path) -> (Headless<Gated>, HostFolder, String) {
     let mut kit = make(gated_kit());

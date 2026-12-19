@@ -1,6 +1,6 @@
 use kition_kdm::{
-    ActorId, DocId, Origin, Replica, Schema, Tx,
-    batch::{self, BatchError, BatchTarget, ReplicaTarget, ValueLimits},
+    ActorId, DocId, KdmState, Origin, Schema, Tx,
+    batch::{self, BatchError, BatchTarget, KdmStateTarget, ValueLimits},
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -16,9 +16,9 @@ fn nullable_nested_and_map_integer_limits_are_atomic() {
         .to_string(),
     )
     .unwrap();
-    let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    let mut kdm_state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
     batch::run(
-        &mut ReplicaTarget(&mut replica),
+        &mut KdmStateTarget(&mut kdm_state),
         &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"count":null,"data":{"doc":{"revision":null}}}}]}),
     )
     .unwrap();
@@ -29,17 +29,19 @@ fn nullable_nested_and_map_integer_limits_are_atomic() {
         ("other", json!({"count":null}), true),
         ("other", json!({"count":1.5}), false),
     ] {
-        let before = replica.state_hash().unwrap();
-        let answer =
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"map.set","target":"root","field":"parts","key":key,"value":value}]}));
+        let before = kdm_state.state_hash().unwrap();
+        let answer = batch::run(
+            &mut KdmStateTarget(&mut kdm_state),
+            &json!({"ops":[{"op":"map.set","target":"root","field":"parts","key":key,"value":value}]}),
+        );
         assert_eq!(answer.is_ok(), valid, "{key}={value}: {answer:?}");
         if !valid {
-            assert_eq!(replica.state_hash().unwrap(), before);
+            assert_eq!(kdm_state.state_hash().unwrap(), before);
         }
     }
     for value in [json!(0.5), json!(-1), json!(false)] {
         assert!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.doc.revision","value":value}]}))
+            batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"set","target":"root","field":"data.doc.revision","value":value}]}))
                 .is_err()
         );
     }
@@ -47,7 +49,7 @@ fn nullable_nested_and_map_integer_limits_are_atomic() {
 
 #[test]
 fn deleting_map_metadata_revalidates_conditional_limits_atomically() {
-    struct Limited<'a>(&'a mut Replica);
+    struct Limited<'a>(&'a mut KdmState);
     impl BatchTarget for Limited<'_> {
         fn value_limits(&mut self) -> Option<ValueLimits> {
             Some(Box::new(|object, path| {
@@ -56,11 +58,11 @@ fn deleting_map_metadata_revalidates_conditional_limits_atomically() {
                 })
             }))
         }
-        fn replica(&mut self) -> Result<&Replica, BatchError> {
+        fn kdm_state(&mut self) -> Result<&KdmState, BatchError> {
             Ok(self.0)
         }
         fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
-            batch::transact_replica(self.0, origin, write)
+            batch::transact_kdm_state(self.0, origin, write)
         }
         fn command(&mut self, _: &str, _: Value, _: &Origin) -> Result<Value, String> {
             Err("no commands".into())
@@ -73,9 +75,9 @@ fn deleting_map_metadata_revalidates_conditional_limits_atomically() {
         .to_string(),
     )
     .unwrap();
-    let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    let mut kdm_state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
     batch::run(
-        &mut Limited(&mut replica),
+        &mut Limited(&mut kdm_state),
         &json!({"ops":[
             {"op":"create","type":"Root","id":"r","fields":{"value":0}},
             {"op":"map.set","target":"root","field":"config","key":"wide","value":true},
@@ -83,12 +85,12 @@ fn deleting_map_metadata_revalidates_conditional_limits_atomically() {
         ]}),
     )
     .unwrap();
-    let before = replica.state_hash().unwrap();
-    let answer = batch::run(&mut Limited(&mut replica), &json!({"ops":[{"op":"map.delete","target":"root","field":"config","key":"wide"}]}));
+    let before = kdm_state.state_hash().unwrap();
+    let answer = batch::run(&mut Limited(&mut kdm_state), &json!({"ops":[{"op":"map.delete","target":"root","field":"config","key":"wide"}]}));
     assert_eq!(answer.expect_err("removing metadata must revalidate value").code, batch::BatchErrorCode::InvalidValue);
-    assert_eq!(replica.state_hash().unwrap(), before);
+    assert_eq!(kdm_state.state_hash().unwrap(), before);
     batch::run(
-        &mut Limited(&mut replica),
+        &mut Limited(&mut kdm_state),
         &json!({"ops":[
             {"op":"set","target":"root","field":"value","value":1},
             {"op":"map.delete","target":"root","field":"config","key":"wide"}

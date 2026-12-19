@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, AgentName, DocId, KdmError, Origin, Replica, Schema, batch};
+use kition_kdm::{ActorId, AgentName, DocId, KdmError, KdmState, Origin, Schema, batch};
 use serde_json::{Map, Value, json};
 
 fn schema(names: Value) -> Result<Schema, KdmError> {
@@ -29,10 +29,10 @@ fn a_type_names_stored_members_for_an_agent_and_describe_tells_it() {
     let frame = &schema.types["Element"].agent_names["frame"];
     assert!(matches!(frame, AgentName::Members(members) if members.len() == 5));
     assert_eq!(frame.stored().len(), 5);
-    let (replica, ()) =
-        Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Element", Map::new()).map(|_| ()))
+    let (kdm_state, ()) =
+        KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Element", Map::new()).map(|_| ()))
             .unwrap();
-    assert_eq!(batch::describe(&replica)["types"]["Element"]["agentNames"], names);
+    assert_eq!(batch::describe(&kdm_state)["types"]["Element"]["agentNames"], names);
 }
 
 #[test]
@@ -66,10 +66,10 @@ fn a_type_states_the_precision_its_numbers_keep() {
     };
     let precision = json!({ "opacity": "byte", "blur": "f32", "blur.radius": "f32" });
     let schema = Arc::new(with(precision.clone()).unwrap());
-    let (replica, ()) =
-        Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Layer", Map::new()).map(|_| ()))
+    let (kdm_state, ()) =
+        KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Layer", Map::new()).map(|_| ()))
             .unwrap();
-    assert_eq!(batch::describe(&replica)["types"]["Layer"]["agentPrecision"], precision);
+    assert_eq!(batch::describe(&kdm_state)["types"]["Layer"]["agentPrecision"], precision);
     for refused in [json!({ "name": "f32" }), json!({ "opacity.x": "f32" }), json!({ "nothing": "f32" }), json!({ "opacity": "f64" })] {
         assert!(matches!(with(refused.clone()), Err(KdmError::Schema(_))), "{refused}");
     }
@@ -90,10 +90,10 @@ fn names_by_a_word_the_object_holds_are_checked_and_described() {
     };
     let by = json!({ "member": "kind.kind", "names": { "line": { "kind.start": "kind.a" }, "arc": { "kind.startAngle": "kind.start" } } });
     let schema = Arc::new(with(by.clone()).unwrap());
-    let (replica, ()) =
-        Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Entity", Map::new()).map(|_| ()))
+    let (kdm_state, ()) =
+        KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| tx.create("Entity", Map::new()).map(|_| ()))
             .unwrap();
-    assert_eq!(batch::describe(&replica)["types"]["Entity"]["agentNamesBy"], by);
+    assert_eq!(batch::describe(&kdm_state)["types"]["Entity"]["agentNamesBy"], by);
     for refused in [
         json!({ "member": "nothing.kind", "names": { "line": { "kind.start": "kind.a" } } }),
         json!({ "member": "kind.kind", "names": {} }),

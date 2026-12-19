@@ -210,7 +210,7 @@ pub struct RoomBoundConflict {
 }
 
 /// `room/join` (client to server): catch-up is by the room's own server sequence, not a KDM
-/// version, so the server never needs a replica of its own to answer it. `since` is the highest
+/// version, so the server never needs a KDM state of its own to answer it. `since` is the highest
 /// `seq` the caller already has (`null`: none, catch up from the room's snapshot); the result's
 /// `changes` are every change after it, up to `limit` (a server caps this; see
 /// [`RoomJoinResult::more`]), and `seq` locates the caller, so it always knows where it now
@@ -224,7 +224,7 @@ pub struct RoomJoinParams {
     /// asks for the server's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
-    /// Protocol 1.8, with `since: null` only (a client with no replica yet): start from a shallow
+    /// Protocol 1.8, with `since: null` only (a client with no KDM state yet): start from a shallow
     /// snapshot of the room's latest state ([`RoomJoinResult::shallow`]) instead of from its
     /// stored snapshot. Omitted when `false`.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -267,7 +267,7 @@ pub struct RoomJoinResult {
     /// Protocol 1.8: `changes[0]` is a **shallow** snapshot (standard 2.0 rule M16a) of the room's
     /// latest state, with `snapshot: true`, answered to a `room/join` with `since: null` that asked
     /// for one (`shallow`, or `prefer: "shallow"` for a large document). The client loads it as a
-    /// new replica; it never imports it into an existing one. Omitted when `false`.
+    /// new KDM state; it never imports it into an existing one. Omitted when `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub shallow: bool,
 }
@@ -390,7 +390,7 @@ pub struct RoomCreateParams {
     pub doc_id: String,
     /// The room's first state: a KDM snapshot that carries the document's whole history (rule
     /// S20): a full one, or a shallow one rooted at the document's birth (a copy made as a new
-    /// document, `Replica::copy_as_new_document`). A server refuses any other (`invalid`).
+    /// document, `KdmState::copy_as_new_document`). A server refuses any other (`invalid`).
     pub snapshot: Bin,
     pub name: String,
     pub kit: String,
@@ -899,7 +899,7 @@ mod tests {
 
     #[test]
     fn shallow_starts_round_trip() {
-        // 1.8: a client with no replica asks to start from a shallow snapshot, or lets the server
+        // 1.8: a client with no KDM state asks to start from a shallow snapshot, or lets the server
         // choose; a 1.7 message (no `shallow`, no `prefer`) still reads.
         let join = RoomJoinParams { doc_id: "doc1".into(), since: None, limit: None, shallow: true, prefer: None };
         let value = serde_json::to_value(&join).unwrap();

@@ -620,7 +620,7 @@ pub struct StructuralConsequence {
 #[serde(deny_unknown_fields)]
 pub struct TypeDef {
     pub fields: BTreeMap<String, FieldDef>,
-    /// Computed by the kit for each document state, never created in a replica.
+    /// Computed by the kit for each document state, never created in a KDM state.
     #[serde(default)]
     pub projected: bool,
     /// Object-model operations routed through kit commands. A key may include a field (`set.text`).
@@ -668,7 +668,7 @@ pub struct TypeDef {
     /// Values the kit computes for an object of the type on request and never stores:
     /// a mesh's topology, its local bounds. Change sets name a derived value `~<name>`
     /// (`~topology`) beside the stored fields, and a premise may name it; it is no field of the
-    /// replica, the file or a load.
+    /// KDM state, the file or a load.
     #[serde(default)]
     pub derived: BTreeMap<String, DerivedDef>,
     /// A field or JSON member path containing this object's displayed text.

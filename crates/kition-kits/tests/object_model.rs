@@ -659,7 +659,7 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     .await
     .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!((edited["live"].clone(), edited["saved"].clone()), (json!(true), json!(true)));
-    assert!(edited.get("version").is_none(), "replica versions are not for the model");
+    assert!(edited.get("version").is_none(), "KDM state versions are not for the model");
 
     // On the draft: the editor is asked for its draft, and nothing is saved.
     let drafted = call(

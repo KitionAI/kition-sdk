@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kition_kit::comments::{self, Anchors};
-use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, comment};
+use kition_kit::kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, comment};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel, KitSession, KitSessionDocument, MemoryBlobs};
 use kition_kit::{KitCommand, KitDocument, Premise, Under};
 
@@ -51,11 +51,11 @@ impl KitModel for Talk {
         Arc::new(Schema::parse(&schema.to_string()).unwrap())
     }
 
-    fn load(_replica: &Replica, _blobs: &dyn BlobSource) -> Result<Self, KitError> {
+    fn load(_kdm_state: &KdmState, _blobs: &dyn BlobSource) -> Result<Self, KitError> {
         Ok(Talk)
     }
 
-    fn apply(&mut self, _replica: &Replica, _changed: &BTreeSet<ObjectId>, _blobs: &dyn BlobSource) -> Result<Damage, KitError> {
+    fn apply(&mut self, _kdm_state: &KdmState, _changed: &BTreeSet<ObjectId>, _blobs: &dyn BlobSource) -> Result<Damage, KitError> {
         Ok(Damage::Full)
     }
 
@@ -63,15 +63,15 @@ impl KitModel for Talk {
         Ok(false)
     }
 
-    fn import(_name: &str, _bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica, KitError> {
-        let (replica, ()) = Replica::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
+    fn import(_name: &str, _bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState, KitError> {
+        let (kdm_state, ()) = KdmState::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
             tx.create("Page", Map::from_iter([("title".to_owned(), json!("Page"))]))?;
             Ok(())
         })?;
-        Ok(replica)
+        Ok(kdm_state)
     }
 
-    fn export(&self, _replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>, KitError> {
+    fn export(&self, _kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>, KitError> {
         Ok(Vec::new())
     }
 }
@@ -113,7 +113,7 @@ impl KitDocument for TalkDocument {
         self.execute_as(command, params, &Origin::person(HOST_PERSON))
     }
     fn inspect(&self) -> Result<Value, String> {
-        comments::list(self.0.replica(), &json!({})).map_err(|error| error.to_string())
+        comments::list(self.0.kdm_state(), &json!({})).map_err(|error| error.to_string())
     }
     fn commands(&self) -> Vec<KitCommand> {
         comments::COMMANDS
@@ -150,7 +150,7 @@ impl KitSessionDocument for TalkDocument {
 
     fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
         if command == "comment.list" {
-            return comments::list(self.0.replica(), &params).map_err(|error| error.to_string());
+            return comments::list(self.0.kdm_state(), &params).map_err(|error| error.to_string());
         }
         let caller = comments::Caller::at(origin, "2026-12-11T09:00:00Z");
         let (value, _) = self.0.execute(origin, |_, tx| comments::write(tx, command, &params, &caller, &Page))?;

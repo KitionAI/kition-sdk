@@ -8,7 +8,7 @@ rust-version.workspace = true
 repository.workspace = true
 publish = false
 
-# Not the workspace lints: `CountingAlloc` (memory per replica) implements `GlobalAlloc`, which
+# Not the workspace lints: `CountingAlloc` (memory per KDM state) implements `GlobalAlloc`, which
 # needs `unsafe`; it is allowed in that one module only.
 [lints.rust]
 unsafe_code = "deny"

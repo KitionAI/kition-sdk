@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, batch};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, batch};
 use serde_json::{Map, json};
 
 #[test]
@@ -13,8 +13,8 @@ fn loads_translate_owning_maps_and_nested_json_references() {
         .to_string(),
     )
     .unwrap();
-    let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
-    replica
+    let mut kdm_state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    kdm_state
         .transact(&Origin::system("open"), |tx| {
             let root = tx.create_with_id(
                 "Root",
@@ -28,7 +28,7 @@ fn loads_translate_owning_maps_and_nested_json_references() {
         })
         .unwrap();
     let answer = batch::run(
-        &mut batch::ReplicaTarget(&mut replica),
+        &mut batch::KdmStateTarget(&mut kdm_state),
         &json!({"origin":{"kind":"agent","principal":"test"},"ops":[],"load":[{"target":"root"}]}),
     )
     .unwrap();

@@ -6,11 +6,11 @@
 //! A draft of `<path>` lives in the workspace, in `.kition/drafts/<key>/` (`key`: the first 16
 //! hex digits of the SHA-256 of `path`), in one of two modes:
 //!
-//! - `replica`, when the kit's headless executable opens replicas (`model.open`): the draft is
-//!   a fork of the file's replica. `base.kdm` is the file's replica when the draft forked,
-//!   `draft.kdm` and `blobs.bin` the draft's replica after its last edit and the media it
+//! - `replica`, when the kit's headless executable opens KDM states (`model.open`): the draft is
+//!   a fork of the file's KDM state. `base.kdm` is the file's KDM state when the draft forked,
+//!   `draft.kdm` and `blobs.bin` the draft's KDM state after its last edit and the media it
 //!   references (`model.export`'s encoding). Its comparison has the object-level difference.
-//! - `file`, when the kit's replica does not fork (a kit that cannot open replicas yet, or one
+//! - `file`, when the kit's KDM state does not fork (a kit that cannot open KDM states yet, or one
 //!   whose `model.export` or `model.open` fails): the draft is a copy of the file,
 //!   `draft.<ext>`, beside `base.<ext>`, the file when the draft forked. Its comparison has both
 //!   sides rendered and summarized, with the same object difference when the kit declares an
@@ -19,9 +19,9 @@
 //! `draft.json` is `{ "version": 1, "path", "kit", "mode": "replica" | "file", "replicaError"?,
 //! "state": "open" | "ready", "baseSha256", "created", "updated" }` (times in Unix milliseconds);
 //! `baseSha256` is the file's SHA-256 when the draft forked, and `replicaError`, in `file` mode,
-//! the kit's error that kept the draft from being a replica.
+//! the kit's error that kept the draft from being a KDM state.
 //!
-//! A file's replica is built afresh each time a kit opens the file, so a draft can only be
+//! A file's KDM state is built afresh each time a kit opens the file, so a draft can only be
 //! merged onto the state it forked from: merging writes the draft as the file when the file is
 //! unchanged since the fork, which is the state a CRDT merge would give (A14) as nothing else
 //! changed. When the file changed since, the merge is refused as `stale` unless the person asks
@@ -161,7 +161,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
         Some(_) => {
             let snapshot = std::fs::read(dir.join(DRAFT)).map_err(|error| io(path, &error))?;
             let blobs = std::fs::read(dir.join(BLOBS)).ok();
-            open_replica(kits, kit, path, &snapshot, blobs.as_deref()).await?
+            open_kdm_state(kits, kit, path, &snapshot, blobs.as_deref()).await?
         }
         None if create => {
             let forked = fork(kits, kit, path, &dir).await;
@@ -176,7 +176,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
     Ok(id)
 }
 
-async fn open_replica(
+async fn open_kdm_state(
     kits: &KitManager,
     kit: &'static KitDefinition,
     path: &str,
@@ -191,16 +191,16 @@ async fn open_replica(
     opened["documentId"].as_str().map(str::to_owned).ok_or_else(|| KitToolError::new(ErrorCode::Failed, "the kit opened no draft"))
 }
 
-/// Forks a draft from the file as it is now: a replica fork when the kit opens replicas, else a
+/// Forks a draft from the file as it is now: a KDM state fork when the kit opens KDM states, else a
 /// copy of the file.
 async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, dir: &Path) -> Result<String, KitToolError> {
     let bytes = std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))?;
     std::fs::create_dir_all(dir).map_err(|error| io(path, &error))?;
-    let replica = fork_replica(kits, kit, path, dir).await;
-    let (mode, id, replica_error) = match replica {
+    let kdm_state = fork_kdm_state(kits, kit, path, dir).await;
+    let (mode, id, replica_error) = match kdm_state {
         Ok(id) => ("replica", id, None),
         Err(error) => {
-            tracing::warn!(kit = kit.id, %path, error = %error.message, "the draft is a copy of the file: the kit's replica did not fork");
+            tracing::warn!(kit = kit.id, %path, error = %error.message, "the draft is a copy of the file: the kit's KDM state did not fork");
             for side in ["base", "draft"] {
                 std::fs::write(kits.resolve_own(&copy_path(path, side))?, &bytes).map_err(|error| io(path, &error))?;
             }
@@ -234,8 +234,8 @@ fn changed(kits: &KitManager, path: &str) {
     kits.bridge().broadcast("kit/draftsChanged", json!({ "path": path }));
 }
 
-/// The file's replica now, stored as the base and as the draft, and opened as the draft.
-async fn fork_replica(kits: &KitManager, kit: &'static KitDefinition, path: &str, dir: &Path) -> Result<String, KitToolError> {
+/// The file's KDM state now, stored as the base and as the draft, and opened as the draft.
+async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &str, dir: &Path) -> Result<String, KitToolError> {
     let view = kits.open(Caller::Agent, path).await?;
     let exported = kits.model(Caller::Agent, kit.id, &view.document_id, "model.export", serde_json::Map::new()).await?;
     let base = decode(&exported["changes"], "replica")?;
@@ -243,7 +243,7 @@ async fn fork_replica(kits: &KitManager, kit: &'static KitDefinition, path: &str
         Some(blobs) if blobs.is_string() => decode(blobs, "blobs")?,
         _ => Vec::new(),
     };
-    let id = open_replica(kits, kit, path, &base, Some(&blobs)).await?;
+    let id = open_kdm_state(kits, kit, path, &base, Some(&blobs)).await?;
     for (name, content) in [(BASE, &base), (DRAFT, &base), (BLOBS, &blobs)] {
         replace_part(dir, name, content).map_err(|error| io(path, &error))?;
     }
@@ -366,14 +366,14 @@ fn is_stale(kits: &KitManager, path: &str, meta: &Value) -> Result<bool, KitTool
     Ok(Some(sha256(&bytes).as_str()) != meta["baseSha256"].as_str())
 }
 
-/// The canonical state of a stored replica, read with the kit's schema.
+/// The canonical state of a stored KDM state, read with the kit's schema.
 fn state_of(schema: &kition_kdm::Schema, bytes: &[u8]) -> Result<Value, String> {
-    let replica = kition_kdm::Replica::load(std::sync::Arc::new(schema.clone()), bytes, kition_kdm::ActorId::random())
-        .map_err(|error| format!("the replica does not read: {error}"))?;
-    replica.state_json().map_err(|error| format!("the replica's state does not read: {error}"))
+    let kdm_state = kition_kdm::KdmState::load(std::sync::Arc::new(schema.clone()), bytes, kition_kdm::ActorId::random())
+        .map_err(|error| format!("the KDM state does not read: {error}"))?;
+    kdm_state.state_json().map_err(|error| format!("the KDM state's state does not read: {error}"))
 }
 
-/// `{ created, changed, moved, deleted, texts }` between two stored replicas, objects named as the tool
+/// `{ created, changed, moved, deleted, texts }` between two stored KDM states, objects named as the tool
 /// interface names them (KitObjectModel OM9: by their tool ids where the kit declares them).
 fn diff_of(schema: &kition_kdm::Schema, base: &[u8], draft: &[u8]) -> Result<Value, String> {
     let (before, after) = (state_of(schema, base)?, state_of(schema, draft)?);
@@ -381,7 +381,7 @@ fn diff_of(schema: &kition_kdm::Schema, base: &[u8], draft: &[u8]) -> Result<Val
     Ok(kition_kdm::diff::diff_states(&before, &after).without_bookkeeping(schema).with_leaf_edits(schema).with_tool_ids(schema, &was, &now).to_json())
 }
 
-/// Reads an opened file's canonical state through the same replica export as draft creation.
+/// Reads an opened file's canonical state through the same KDM state export as draft creation.
 async fn exported_state(kits: &KitManager, kit: &'static KitDefinition, id: &str, schema: &kition_kdm::Schema) -> Result<Value, String> {
     let exported = kits.model(Caller::User, kit.id, id, "model.export", serde_json::Map::new()).await.map_err(|error| error.to_string())?;
     let bytes = decode(&exported["changes"], "replica").map_err(|error| error.message)?;
@@ -543,7 +543,7 @@ pub fn schema_of(described: &Value) -> Result<kition_kdm::Schema, String> {
 /// The comparison a person reviews before merging (A13): `{ path, kit, mode, state, stale, diff,
 /// summary: { base, draft } }`. `diff` is the bounded generic receipt change set, with `texts`,
 /// between the fork's base and draft, for kits declaring an object model. File copies export
-/// and pair their states; replicas keep their identities. `null` with `diffUnavailable` when
+/// and pair their states; KDM states keep their identities. `null` with `diffUnavailable` when
 /// the kit cannot supply its schema or states. With `previews`, both sides rendered as base64 PNG
 /// (`previews: { base, draft }`).
 pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Value, DraftError> {
@@ -553,8 +553,8 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
     let mut opened = Vec::new();
     let mut diff = Value::Null;
     let mut unavailable = Some(match meta["replicaError"].as_str() {
-        Some(reason) => format!("a copy of the file has no replica history to compare (the kit's replica did not fork: {reason})"),
-        None => "a copy of the file has no replica history to compare".to_owned(),
+        Some(reason) => format!("a copy of the file has no KDM state history to compare (the kit's KDM state did not fork: {reason})"),
+        None => "a copy of the file has no KDM state history to compare".to_owned(),
     });
     if is_file_mode(&meta) {
         for side in ["base", "draft"] {
@@ -578,8 +578,8 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
         let read = |name: &str| std::fs::read(dir.join(name)).map_err(|error| io(path, &error));
         let (base, draft) = (read(BASE)?, read(DRAFT)?);
         let blobs = std::fs::read(dir.join(BLOBS)).ok();
-        opened.push(("base", open_replica(kits, kit, path, &base, blobs.as_deref()).await?));
-        opened.push(("draft", open_replica(kits, kit, path, &draft, blobs.as_deref()).await?));
+        opened.push(("base", open_kdm_state(kits, kit, path, &base, blobs.as_deref()).await?));
+        opened.push(("draft", open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?));
         let compared = match schema(kits, kit, &opened[1].1).await {
             Ok(schema) => diff_of(&schema, &base, &draft),
             Err(reason) => Err(reason),
@@ -645,7 +645,7 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Val
     } else {
         let draft = std::fs::read(dir.join(DRAFT)).map_err(|error| io(path, &error))?;
         let blobs = std::fs::read(dir.join(BLOBS)).ok();
-        let id = open_replica(kits, kit, path, &draft, blobs.as_deref()).await?;
+        let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
         let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await;
         let _ = kits.close(kit.id, &id, true).await;
         decode(&saved?["data"], "file")?
@@ -681,8 +681,8 @@ async fn discard_folder(kits: &KitManager, path: &str, dir: &Path) {
 mod tests {
     use std::sync::Arc;
 
-    use kition_kdm::batch::{self, ReplicaTarget};
-    use kition_kdm::{ActorId, DocId, Replica, Schema};
+    use kition_kdm::batch::{self, KdmStateTarget};
+    use kition_kdm::{ActorId, DocId, KdmState, Schema};
     use serde_json::{Value, json};
 
     #[test]
@@ -738,18 +738,18 @@ mod tests {
             )
             .unwrap_or_else(|error| panic!("{error}")),
         );
-        let mut base = Replica::create(schema.clone(), DocId::new(), ActorId::from_u64(1).unwrap_or_else(|error| panic!("{error}")))
+        let mut base = KdmState::create(schema.clone(), DocId::new(), ActorId::from_u64(1).unwrap_or_else(|error| panic!("{error}")))
             .unwrap_or_else(|error| panic!("{error}"));
         let created = json!({ "ops": [
             { "op": "create", "type": "Doc", "id": "doc" },
             { "op": "create", "type": "Item", "id": "i1", "in": "doc.items", "fields": { "name": "a" } },
             { "op": "create", "type": "Item", "id": "i2", "in": "doc.items", "fields": { "name": "b" } }
         ] });
-        batch::run(&mut ReplicaTarget(&mut base), &created).unwrap_or_else(|error| panic!("{error}"));
+        batch::run(&mut KdmStateTarget(&mut base), &created).unwrap_or_else(|error| panic!("{error}"));
         kition_kdm::testing::number_tool_ids(&mut base).unwrap_or_else(|error| panic!("{error}"));
         let mut draft = base.fork(ActorId::from_u64(2).unwrap_or_else(|error| panic!("{error}"))).unwrap_or_else(|error| panic!("{error}"));
         let edit = json!({ "ops": [{ "op": "set", "target": "item:1", "field": "name", "value": "A" }, { "op": "delete", "target": "item:2" }] });
-        batch::run(&mut ReplicaTarget(&mut draft), &edit).unwrap_or_else(|error| panic!("{error}"));
+        batch::run(&mut KdmStateTarget(&mut draft), &edit).unwrap_or_else(|error| panic!("{error}"));
 
         let read = super::schema_of(&batch::describe(&draft)).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(

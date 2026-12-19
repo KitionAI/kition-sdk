@@ -1007,7 +1007,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         Target::Headless(view) | Target::HeadlessDraft(view) if writes => {
             Some(super::receipts::before(kits, kit.name, Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await)
         }
-        // An editor that keeps a replica says what the batch changed, as headless (C3b).
+        // An editor that keeps a KDM state says what the batch changed, as headless (C3b).
         Target::Live { document, draft: false } if writes && document.can("changes") => {
             Some(super::receipts::before(kits, kit.name, Source::Editor(document), wanted).await)
         }

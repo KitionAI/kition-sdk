@@ -12,7 +12,7 @@
 //! - `PUT /api/v1/kits/files?expected=`: a save over another version than the editor read is
 //!   refused as `file_conflict`; a save answers the file's new version, the `ETag` `/kit-files/`
 //!   answers;
-//! - `/api/v1/kits/replicas`: the replica an editor keeps beside its document;
+//! - `/api/v1/kits/replicas`: the KDM state an editor keeps beside its document;
 //! - `/api/v1/kits/view-state`: the person's view state of a document, in the gateway's data folder
 //!   outside the workspace (sdk.ui.view-state).
 
@@ -331,7 +331,7 @@ async fn a_save_over_another_version_is_refused_and_a_save_answers_the_new_one()
 }
 
 #[tokio::test]
-async fn an_editor_keeps_its_replica_beside_its_document() {
+async fn an_editor_keeps_its_kdm_state_beside_its_document() {
     let f = fixture();
     let mut body = 3u64.to_le_bytes().to_vec();
     body.extend_from_slice(b"snpblobs");
@@ -400,7 +400,7 @@ async fn an_editor_keeps_the_view_state_outside_the_workspace() {
     let read = call(&f.app, "GET", &uri, None).await;
     assert_eq!((read.status, read.bytes.as_slice()), (StatusCode::OK, second.as_slice()));
 
-    // Kept in the gateway's data folder, never in the workspace (nor its replica store).
+    // Kept in the gateway's data folder, never in the workspace (nor its KDM state store).
     assert!(f.data.join("view-state").is_dir(), "in the gateway's data folder");
     for (path, bytes) in files_under(&f.root) {
         let text = String::from_utf8_lossy(&bytes);

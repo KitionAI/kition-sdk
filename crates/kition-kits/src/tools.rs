@@ -2154,7 +2154,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     let in_editor = editor.is_some();
     // The document's journal: the file the headless kit edits, or the agent's headless draft
     // of it; or, for a file open in an editor that says what changed (capability `changes`, C3b),
-    // the editor's document, whose edits are followed from its replica (`follow_editor`).
+    // the editor's document, whose edits are followed from its KDM state (`follow_editor`).
     let journaled = match &path {
         Some(path) if !in_editor && (!draft || kits.headless_drafts()) => kits.resolve(path).ok().map(|file| (path.clone(), file)),
         _ => None,
@@ -2393,7 +2393,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     history::capture(kits, key, &view).await;
                     derived::capture(kits, key, &view).await;
                 }
-                // The agent's write is in the journal: the editor's replica is followed from after it.
+                // The agent's write is in the journal: the editor's KDM state is followed from after it.
                 if !closed
                     && writes
                     && let Some(document) = followed
@@ -2528,7 +2528,7 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 /// otherwise what changed is unknown, except that an opted-in blob document may have a bounded
 /// latest model checkpoint for a session which has already closed.
 /// The two reads are compared by pairing their objects, not by object id (`kition_kdm::reread`):
-/// a kit that builds its replica from its file gives new object ids on every read.
+/// a kit that builds its KDM state from its file gives new object ids on every read.
 ///
 /// A document with unsaved edits keeps them (saving it is then a conflict) and what changed is
 /// unknown. A read that finds nothing changed (a file saved again as it was) is no change: no
@@ -2536,8 +2536,8 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) {
     let held = kits.held(Caller::Agent, path).await;
     let last = outside::last_served(file);
-    // A local editor transaction can advance the replica while the saved file stays put.
-    // Preserve its undo history and use that replica's change stream before considering a reread.
+    // A local editor transaction can advance the KDM state while the saved file stays put.
+    // Preserve its undo history and use that KDM state's change stream before considering a reread.
     if !outside::moved(file)
         && let (Some(view), Some((document, since)), Some(key)) = (&held, &last, key)
         && document == &view.document_id
@@ -2648,7 +2648,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
 }
 
 /// What a tool call carries down to the code that answers it: the agent, the change set a
-/// write recorded for the document's journal, and the open editor's replica version after it
+/// write recorded for the document's journal, and the open editor's KDM state version after it
 /// (C3b).
 pub(crate) struct CallContext {
     pub(crate) agent: String,
@@ -2656,7 +2656,7 @@ pub(crate) struct CallContext {
     pub(crate) system: Option<SystemOrigin>,
     pub(crate) recorded: std::sync::Mutex<Option<receipts::Recorded>>,
     pub(crate) version: std::sync::Mutex<Option<String>>,
-    /// The open editor's replica version the journal was brought up to before the call (C3b).
+    /// The open editor's KDM state version the journal was brought up to before the call (C3b).
     pub(crate) version_before: Option<String>,
 }
 
@@ -2673,7 +2673,7 @@ pub(crate) fn record(recorded: receipts::Recorded) {
     });
 }
 
-/// Records the open editor's replica version after the running call's write (C3b), as the change
+/// Records the open editor's KDM state version after the running call's write (C3b), as the change
 /// set's answer gave it.
 pub(crate) fn saw_version(version: String) {
     let _ = CALL.try_with(|call| {
@@ -2683,18 +2683,18 @@ pub(crate) fn saw_version(version: String) {
     });
 }
 
-/// The open editor's replica version the running call's journal was brought up to before it (C3b):
+/// The open editor's KDM state version the running call's journal was brought up to before it (C3b):
 /// what its receipt compares against, read once.
 pub(crate) fn version_before() -> Option<String> {
     CALL.try_with(|call| call.version_before.clone()).ok().flatten()
 }
 
-/// The open editor's replica version now (the bridge's `version`), if it answers one.
+/// The open editor's KDM state version now (the bridge's `version`), if it answers one.
 async fn editor_version(kits: &KitManager, document: &LiveDocument) -> Option<String> {
     kits.bridge().call(document, "version", json!({})).await.ok()?["version"].as_str().map(str::to_owned)
 }
 
-/// Brings the journal `key` of a file open in its editor up to the editor's replica (C3b). What
+/// Brings the journal `key` of a file open in its editor up to the editor's KDM state (C3b). What
 /// changed since the version it is up to was made by no call of this server (each write moves it
 /// past its own change), so it is someone else's: an entry by `person` when the editor reported
 /// the document's last change as the person's (`kit.changed`), else by `other`, with the change
@@ -4617,7 +4617,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         if let (Some(command), Some(request)) = (kit.agent.render, &shown) {
             checked_render_params(kit, command, request, target_part(kit, request), live_render_view(kits, &document, command)).await?;
         }
-        // An editor that keeps a replica says what the run changed, as headless (C3b).
+        // An editor that keeps a KDM state says what the run changed, as headless (C3b).
         let receipt =
             if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
         let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await?;

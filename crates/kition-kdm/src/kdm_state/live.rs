@@ -11,7 +11,7 @@ pub(super) struct Live {
     agreed_schema: Option<u32>,
 }
 
-impl Replica {
+impl KdmState {
     /// Treats the current document as a save point at the given server sequence.
     pub fn start_live(&mut self, server_seq: u64) -> Result<()> {
         if let Some(live) = self.live {

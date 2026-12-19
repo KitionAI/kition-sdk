@@ -645,7 +645,7 @@ async fn covered_removed_text_is_deleted_and_shifted_text_is_relocated() {
 }
 
 #[tokio::test]
-async fn reread_reports_deleted_replica_only_objects_before_a_stale_write_runs() {
+async fn reread_reports_deleted_kdm_state_only_objects_before_a_stale_write_runs() {
     for ty in ["Item", "Thread"] {
         for route in ["outside", "notification", "reload"] {
             let f = Fixture::new("mdroppedobjects", "KITION_KIT_MOCK_ORDER=matrix", &records().to_string()).expect("build mock");
@@ -684,7 +684,7 @@ async fn reread_reports_deleted_replica_only_objects_before_a_stale_write_runs()
 /// The kit reads the changed file again on its own (`file.didChangeOnDisk`, handled on the
 /// host's connection) while the server reads the document on the agent's: here between the
 /// server's `model.version` and its read of the objects (`KITION_KIT_MOCK_REREAD=late`). The
-/// replica-only object is still reported deleted, and the stale write on it is refused.
+/// KDM-state-only object is still reported deleted, and the stale write on it is refused.
 #[tokio::test]
 async fn kit_reread_between_the_servers_reads_still_reports_the_deleted_object() {
     let mut failures = Vec::new();
@@ -729,13 +729,13 @@ async fn kit_reread_between_the_servers_reads_still_reports_the_deleted_object()
 }
 
 #[tokio::test]
-async fn reread_carry_hook_keeps_reanchors_or_drops_replica_only_objects() {
+async fn reread_carry_hook_keeps_reanchors_or_drops_kdm_state_only_objects() {
     for action in ["keep", "reanchor", "drop"] {
         let f = Fixture::new("mcarryobjects", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_CARRY=1", &records().to_string()).expect("build mock");
         f.ok(
             ME,
             "batch",
-            json!({"ops":[{"op":"create","type":"Item","fields":{"key":"thread","name":format!("Replica {action}"),"data":{"anchor":0},"extra":0}}]}),
+            json!({"ops":[{"op":"create","type":"Item","fields":{"key":"thread","name":format!("KDM state {action}"),"data":{"anchor":0},"extra":0}}]}),
         )
         .await;
         let basis = f.revision(ME).await;
@@ -3851,7 +3851,7 @@ async fn nested_a_batch_command_operation_conflicts_on_its_declared_targets() {
 /// `logo` (`shape:20/4`), slide 13 with a two-by-two table (`shape:13/5`, cells `a`, `b`, `c`,
 /// `d`), slides 16 and 18 (and 26, 36 in larger decks) with a connector joining their title and body (`shape:<id>/6`, naming
 /// them by object id in its `look`). The mock mints new object ids for every object but the root on every read of the file,
-/// as a kit that builds its replica from the file does; only tool ids and the root's id survive.
+/// as a kit that builds its KDM state from the file does; only tool ids and the root's id survive.
 /// Object ids also sit inside json values (a picture's `look` names its medium, a slide's `props`
 /// has its layout's id as a key) and in map keys (the table's cells, `<row id>:<column id>`).
 fn talk() -> String {

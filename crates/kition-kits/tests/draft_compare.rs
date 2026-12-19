@@ -62,8 +62,8 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn replica_review_uses_receipt_ids_values_and_all_four_lists() {
-    let f = Fixture::new("dcreplica", "KITION_KIT_MOCK_REPLICA=full KITION_KIT_MOCK_PARTS=tracks", "20:1=0+2|2=2+2|3=4+2", true);
+async fn kdm_state_review_uses_receipt_ids_values_and_all_four_lists() {
+    let f = Fixture::new("dckdm_state", "KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_PARTS=tracks", "20:1=0+2|2=2+2|3=4+2", true);
     let receipt = f
         .call(
             "batch",
@@ -102,7 +102,7 @@ async fn replica_review_uses_receipt_ids_values_and_all_four_lists() {
 
 #[tokio::test]
 async fn file_review_pairs_reread_objects_and_names_map_leaves_and_held_edits() {
-    let f = Fixture::new("dcfile", "KITION_KIT_MOCK_REPLICA=export KITION_KIT_MOCK_PARTS=tracks", "V1[label=\"old\"]:1=0+2{blur:5}", true);
+    let f = Fixture::new("dcfile", "KITION_KIT_MOCK_KDM_STATE=export KITION_KIT_MOCK_PARTS=tracks", "V1[label=\"old\"]:1=0+2{blur:5}", true);
     let receipt = f
         .call(
             "batch",
@@ -124,7 +124,7 @@ async fn file_review_pairs_reread_objects_and_names_map_leaves_and_held_edits() 
 
 #[tokio::test]
 async fn review_bounds_entries_fields_and_unicode_values_with_counts() {
-    let f = Fixture::new("dcbounds", "KITION_KIT_MOCK_REPLICA=full KITION_KIT_MOCK_PARTS=tracks", "V1:1=0+2", true);
+    let f = Fixture::new("dcbounds", "KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_PARTS=tracks", "V1:1=0+2", true);
     let long = "界🙂".repeat(1000);
     // A map is a container: each key is written with map.set.
     let mut ops: Vec<Value> = (0..200)
@@ -163,7 +163,7 @@ async fn review_keeps_the_no_model_fallback() {
 
 #[tokio::test]
 async fn review_bounds_full_texts_and_created_values_too() {
-    let f = Fixture::new("dctexts", "KITION_KIT_MOCK_REPLICA=full", "Hello", true);
+    let f = Fixture::new("dctexts", "KITION_KIT_MOCK_KDM_STATE=full", "Hello", true);
     let long = "界🙂".repeat(1000);
     let mut ops = vec![json!({ "op": "text.set", "target": "root", "field": "text", "text": long })];
     ops.extend((0..60).map(|_| json!({ "op": "create", "type": "Tag", "in": "root.tags", "fields": { "name": long } })));

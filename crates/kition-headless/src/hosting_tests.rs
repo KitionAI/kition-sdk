@@ -14,15 +14,15 @@ struct Told {
     grid: GridDocument,
     opening: Hosting,
     hosted: Vec<Hosting>,
-    replica_objects: serde_json::Map<String, Value>,
+    kdm_state_objects: serde_json::Map<String, Value>,
 }
 
 impl KitDocument for Told {
     fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
-        Ok(Self { grid: GridDocument::open(name, bytes)?, opening: hosting(), hosted: Vec::new(), replica_objects: Default::default() })
+        Ok(Self { grid: GridDocument::open(name, bytes)?, opening: hosting(), hosted: Vec::new(), kdm_state_objects: Default::default() })
     }
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
-        Ok(Self { grid: GridDocument::create(name, width, height)?, opening: hosting(), hosted: Vec::new(), replica_objects: Default::default() })
+        Ok(Self { grid: GridDocument::create(name, width, height)?, opening: hosting(), hosted: Vec::new(), kdm_state_objects: Default::default() })
     }
     fn width(&self) -> u32 {
         self.grid.width()
@@ -60,14 +60,14 @@ impl KitDocument for Told {
     fn hosted(&mut self, hosting: &Hosting) {
         self.hosted.push(*hosting);
     }
-    fn carry_replica_objects(&mut self, previous: &Self) -> Result<(), String> {
-        for (id, value) in &previous.replica_objects {
+    fn carry_kdm_state_objects(&mut self, previous: &Self) -> Result<(), String> {
+        for (id, value) in &previous.kdm_state_objects {
             match id.as_str() {
                 "keep" => {
-                    self.replica_objects.insert(id.clone(), value.clone());
+                    self.kdm_state_objects.insert(id.clone(), value.clone());
                 }
                 "reanchor" => {
-                    self.replica_objects.insert(id.clone(), json!(self.width()));
+                    self.kdm_state_objects.insert(id.clone(), json!(self.width()));
                 }
                 "fail" => return Err("cannot carry this object".into()),
                 _ => {}
@@ -90,9 +90,9 @@ fn reread_hook_runs_for_reload_notification_and_reopen_and_failure_keeps_the_ses
         let file = folder.file("a.grid").unwrap();
         let info = kit.open(OpenRequest { file: &file, read_only: false, create: None }).unwrap();
         let index = kit.position(&info.id).unwrap();
-        kit.docs[index].doc.replica_objects = json!({"keep":7,"reanchor":2,"drop":0}).as_object().unwrap().clone();
+        kit.docs[index].doc.kdm_state_objects = json!({"keep":7,"reanchor":2,"drop":0}).as_object().unwrap().clone();
         if route == "fail" {
-            kit.docs[index].doc.replica_objects.insert("fail".into(), json!(true));
+            kit.docs[index].doc.kdm_state_objects.insert("fail".into(), json!(true));
         }
         std::fs::write(root.join("a.grid"), GridDocument::create("a.grid", 3, 3).unwrap().save(None).unwrap()).unwrap();
         let reread = match route {
@@ -103,12 +103,12 @@ fn reread_hook_runs_for_reload_notification_and_reopen_and_failure_keeps_the_ses
         if route == "fail" {
             assert!(reread.is_err());
             assert_eq!(kit.docs[index].doc.width(), 2);
-            assert_eq!(kit.docs[index].doc.replica_objects["keep"], 7);
+            assert_eq!(kit.docs[index].doc.kdm_state_objects["keep"], 7);
         } else {
             let reread = reread.unwrap();
             let doc = &kit.docs[kit.position(&reread.id).unwrap()].doc;
             assert_eq!(doc.width(), 3);
-            assert_eq!(doc.replica_objects, json!({"keep":7,"reanchor":3}).as_object().unwrap().clone());
+            assert_eq!(doc.kdm_state_objects, json!({"keep":7,"reanchor":3}).as_object().unwrap().clone());
             assert!(!reread.dirty);
         }
     }

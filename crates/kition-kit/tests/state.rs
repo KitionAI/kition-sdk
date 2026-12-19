@@ -1,10 +1,10 @@
-//! `take_file` and `write_state`: a file's state written over the replica a host stored for the
+//! `take_file` and `write_state`: a file's state written over the KDM state a host stored for the
 //! same document, keyed by object id (kition-sdk data model 7.3). A file holds no history, so it is
-//! always taken in by its state: the stored replica keeps its own history.
+//! always taken in by its state: the stored KDM state keeps its own history.
 
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, OriginKind, Replica, Schema};
+use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, OriginKind, Schema};
 use kition_kit::session::{KitError, keep_comments, state, take_file, take_file_keeping_comments};
 use serde_json::{Map, Value, json};
 
@@ -48,9 +48,9 @@ fn doc() -> ObjectId {
 
 /// A document with three items in its list and its outline (`b` under `a`), a marked body, two
 /// cells and a lead.
-fn made() -> (Replica, Vec<ObjectId>) {
-    let mut replica = Replica::create(schema(), DocId::new(), actor(1)).unwrap();
-    let items = replica
+fn made() -> (KdmState, Vec<ObjectId>) {
+    let mut kdm_state = KdmState::create(schema(), DocId::new(), actor(1)).unwrap();
+    let items = kdm_state
         .transact(&person(), |tx| {
             tx.create_with_id("Doc", &doc(), fields(json!({ "title": "First" })))?;
             let mut items = Vec::new();
@@ -70,15 +70,15 @@ fn made() -> (Replica, Vec<ObjectId>) {
             Ok(items)
         })
         .unwrap();
-    (replica, items)
+    (kdm_state, items)
 }
 
 /// Edits of every kind: a new item (in the list, under `c` in the outline, with a marked body), `b`
 /// deleted, `c` moved to the front of the list and made a root before `a`, `a`'s body retyped
 /// and its bold moved, a cell removed and one added, the lead changed and the title retitled.
-fn edit_everything(replica: &mut Replica, items: &[ObjectId]) -> ObjectId {
+fn edit_everything(kdm_state: &mut KdmState, items: &[ObjectId]) -> ObjectId {
     let (a, b, c) = (&items[0], &items[1], &items[2]);
-    replica
+    kdm_state
         .transact(&person(), |tx| {
             let d = tx.create("Item", fields(json!({ "name": "d", "size": 4 })))?;
             tx.list_insert(&doc(), "items", 3, &d)?;
@@ -110,9 +110,9 @@ fn edit_everything(replica: &mut Replica, items: &[ObjectId]) -> ObjectId {
 fn a_file_saved_from_changes_the_store_lacks_is_written_over_it_by_object_id() {
     let (mut source, items) = made();
     // The store kept the document before the edits; the file was saved after them elsewhere.
-    let mut ours = Replica::load(schema(), &source.snapshot().unwrap(), actor(2)).unwrap();
+    let mut ours = KdmState::load(schema(), &source.snapshot().unwrap(), actor(2)).unwrap();
     let d = edit_everything(&mut source, &items);
-    let file = Replica::load(schema(), &source.content_snapshot().unwrap(), actor(3)).unwrap();
+    let file = KdmState::load(schema(), &source.content_snapshot().unwrap(), actor(3)).unwrap();
     let before = ours.version();
     assert!(take_file(&mut ours, &file).unwrap());
     assert_eq!(state(&ours).unwrap(), state(&file).unwrap());
@@ -137,7 +137,7 @@ fn a_file_saved_from_changes_the_store_lacks_is_written_over_it_by_object_id() {
     assert!(!ours.can_undo());
     // A state that already agrees writes nothing.
     let version = ours.version();
-    let again = Replica::load(schema(), &file.snapshot().unwrap(), actor(4)).unwrap();
+    let again = KdmState::load(schema(), &file.snapshot().unwrap(), actor(4)).unwrap();
     assert!(!take_file(&mut ours, &again).unwrap());
     assert_eq!(ours.version(), version);
 }
@@ -165,7 +165,7 @@ fn a_file_taken_in_by_state_adds_no_node_for_a_deleted_item() {
     source.transact(&person(), |tx| tx.delete(&items[1])).unwrap();
     // The store kept the document after the delete; the file was saved after one more edit,
     // which changes the outline too (a new root item), so the outline is written.
-    let mut ours = Replica::load(schema(), &source.snapshot().unwrap(), actor(2)).unwrap();
+    let mut ours = KdmState::load(schema(), &source.snapshot().unwrap(), actor(2)).unwrap();
     source
         .transact(&person(), |tx| {
             let e = tx.create("Item", fields(json!({ "name": "e" })))?;
@@ -173,7 +173,7 @@ fn a_file_taken_in_by_state_adds_no_node_for_a_deleted_item() {
             tx.set(&doc(), "title", json!("Second"))
         })
         .unwrap();
-    let file = Replica::load(schema(), &source.content_snapshot().unwrap(), actor(3)).unwrap();
+    let file = KdmState::load(schema(), &source.content_snapshot().unwrap(), actor(3)).unwrap();
     let dead = items[1].to_string();
     assert!(!outline_nodes(&state(&file).unwrap()).iter().any(|(object, _)| *object == dead), "the file's outline names no deleted item");
     assert!(take_file(&mut ours, &file).unwrap());
@@ -187,8 +187,8 @@ fn a_file_edited_after_the_save_the_store_holds_is_taken_in_by_its_state() {
     let (source, items) = made();
     let content = source.content_snapshot().unwrap();
     // The store has the saved state; the file was opened, edited and saved again.
-    let mut ours = Replica::load(schema(), &source.snapshot().unwrap(), actor(2)).unwrap();
-    let mut file = Replica::load(schema(), &content, actor(3)).unwrap();
+    let mut ours = KdmState::load(schema(), &source.snapshot().unwrap(), actor(2)).unwrap();
+    let mut file = KdmState::load(schema(), &content, actor(3)).unwrap();
     file.transact(&person(), |tx| tx.set(&items[0], "name", json!("renamed"))).unwrap();
     let before = ours.version();
     assert!(take_file(&mut ours, &file).unwrap());
@@ -222,9 +222,9 @@ const LINKED: &str = r#"{
 #[test]
 fn a_file_taken_in_by_state_makes_objects_with_required_refs() {
     let schema = Arc::new(Schema::parse(LINKED).unwrap());
-    let mut source = Replica::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
+    let mut source = KdmState::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
     source.transact(&person(), |tx| tx.create_with_id("Doc", &doc(), fields(json!({ "title": "First" }))).map(drop)).unwrap();
-    let mut ours = Replica::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
+    let mut ours = KdmState::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
     // Ids ordered so that, by id, a link comes before the nodes it joins and `a` before `b`.
     let (a, b, link) = (ObjectId::from_string("n-a"), ObjectId::from_string("n-b"), ObjectId::from_string("l-1"));
     source
@@ -236,7 +236,7 @@ fn a_file_taken_in_by_state_makes_objects_with_required_refs() {
             tx.set(&doc(), "title", json!("Second"))
         })
         .unwrap();
-    let file = Replica::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(3)).unwrap();
+    let file = KdmState::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(3)).unwrap();
     assert!(take_file(&mut ours, &file).unwrap());
     assert_eq!(state(&ours).unwrap(), state(&file).unwrap());
     assert_eq!(ours.get(&a, "peer").unwrap(), json!("n-b"));
@@ -254,8 +254,8 @@ const COMMENTED: &str = r#"{
 }"#;
 
 /// A thread on `Doc` with one comment by `author`.
-fn comment_on(replica: &mut Replica, author: &str, body: &str) -> (ObjectId, ObjectId) {
-    replica
+fn comment_on(kdm_state: &mut KdmState, author: &str, body: &str) -> (ObjectId, ObjectId) {
+    kdm_state
         .transact(&Origin::person(author), |tx| {
             let thread = tx.create("CommentThread", fields(json!({ "anchor": { "ids": ["doc"] } })))?;
             let comment = tx.create("Comment", fields(json!({ "author": author })))?;
@@ -266,32 +266,32 @@ fn comment_on(replica: &mut Replica, author: &str, body: &str) -> (ObjectId, Obj
         .unwrap()
 }
 
-/// A commenter's comments live in the stored replica alone (Kit UI protocol UI-R7: a read-only
+/// A commenter's comments live in the stored KDM state alone (Kit UI protocol UI-R7: a read-only
 /// document's file is never written; regressions/issue-commenter-comments-reopened). Reopened with
 /// a file whose format has no place for comments (Markdown, HTML, DXF), or with a file unchanged
-/// since the replica was stored (the frame's `fileUnchanged`), they stay, while the rest of the
+/// since the KDM state was stored (the frame's `fileUnchanged`), they stay, while the rest of the
 /// document is the file's; the file's changes still come in. A file of a format that holds its
 /// comments (`.docx`) and changed since is taken whole: [`take_file`] deletes them.
 #[test]
 fn the_stored_comments_survive_a_file_that_lacks_them() {
     let schema = Arc::new(Schema::parse(COMMENTED).unwrap());
-    let mut source = Replica::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
+    let mut source = KdmState::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
     source.transact(&person(), |tx| tx.create_with_id("Doc", &doc(), fields(json!({ "title": "First" }))).map(drop)).unwrap();
-    // The file as the commenter read it; the commenter's comment went to the stored replica only.
-    let file = Replica::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(3)).unwrap();
-    let mut stored = Replica::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
+    // The file as the commenter read it; the commenter's comment went to the stored KDM state only.
+    let file = KdmState::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(3)).unwrap();
+    let mut stored = KdmState::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
     let (thread, comment) = comment_on(&mut stored, "person:ann", "Is this right?");
     let snapshot = stored.snapshot().unwrap();
 
-    let mut ours = Replica::load(Arc::clone(&schema), &snapshot, actor(4)).unwrap();
+    let mut ours = KdmState::load(Arc::clone(&schema), &snapshot, actor(4)).unwrap();
     assert!(!take_file_keeping_comments(&mut ours, &file).unwrap(), "only the comments differ: nothing to take");
     assert!(ours.exists(&thread) && ours.exists(&comment));
     assert_eq!(ours.list(&thread, "comments").unwrap(), vec![comment.clone()]);
 
     // The file changed outside since: its change comes in, the comment stays.
     source.transact(&person(), |tx| tx.set(&doc(), "title", json!("Second"))).unwrap();
-    let changed = Replica::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(5)).unwrap();
-    let mut ours = Replica::load(Arc::clone(&schema), &snapshot, actor(6)).unwrap();
+    let changed = KdmState::load(Arc::clone(&schema), &source.content_snapshot().unwrap(), actor(5)).unwrap();
+    let mut ours = KdmState::load(Arc::clone(&schema), &snapshot, actor(6)).unwrap();
     assert!(take_file_keeping_comments(&mut ours, &changed).unwrap());
     assert_eq!(ours.get(&doc(), "title").unwrap(), json!("Second"));
     assert!(ours.exists(&thread) && ours.exists(&comment));
@@ -302,7 +302,7 @@ fn the_stored_comments_survive_a_file_that_lacks_them() {
     assert_eq!(read, want, "the file's state and the stored comments");
 
     // A format that holds its comments: the file wins, the comment the file lacks goes.
-    let mut ours = Replica::load(Arc::clone(&schema), &snapshot, actor(7)).unwrap();
+    let mut ours = KdmState::load(Arc::clone(&schema), &snapshot, actor(7)).unwrap();
     assert!(take_file(&mut ours, &changed).unwrap());
     assert!(!ours.exists(&thread) && !ours.exists(&comment));
     assert_eq!(state(&ours).unwrap(), state(&changed).unwrap());
@@ -313,10 +313,10 @@ fn the_stored_comments_survive_a_file_that_lacks_them() {
 #[test]
 fn keep_comments_puts_the_stored_comment_objects_into_a_files_state() {
     let schema = Arc::new(Schema::parse(COMMENTED).unwrap());
-    let mut source = Replica::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
+    let mut source = KdmState::create(Arc::clone(&schema), DocId::new(), actor(1)).unwrap();
     source.transact(&person(), |tx| tx.create_with_id("Doc", &doc(), fields(json!({ "title": "First" }))).map(drop)).unwrap();
     let file = state(&source).unwrap();
-    let mut other = Replica::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
+    let mut other = KdmState::load(Arc::clone(&schema), &source.snapshot().unwrap(), actor(2)).unwrap();
     comment_on(&mut source, "person:ann", "Kept");
     let stored = state(&source).unwrap();
     let mut after = file.clone();

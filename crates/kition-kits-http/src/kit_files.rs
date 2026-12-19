@@ -1,6 +1,6 @@
 //! `/kit-files/<path>`: the workspace as kits read it (`host/read`, `host/stamp`, and lent reads
 //! by kit engines, Kit UI protocol), `GET` and `HEAD` with single byte ranges. It never serves a
-//! hidden file or folder (the host's own store `.kition/`, other documents' replicas and comment
+//! hidden file or folder (the host's own store `.kition/`, other documents' KDM states and comment
 //! threads, among them), a folder, nor a file a link leads to outside the workspace or into a
 //! hidden folder (rule LR2). Each file is opened once and checked to be the file at the checked
 //! path (`kition_kit_host::files::open_inside`), so a link swapped in between the check and the

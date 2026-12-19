@@ -1,23 +1,23 @@
-//! One document state written over another replica of the same document, keyed by object id:
-//! what a kit does when a file and the replica a host stored for it disagree (data model 7.3,
-//! "Opening a file with its stored replica"). [`take_file`] is the open path
+//! One document state written over another KDM state of the same document, keyed by object id:
+//! what a kit does when a file and the KDM state a host stored for it disagree (data model 7.3,
+//! "Opening a file with its stored KDM state"). [`take_file`] is the open path
 //! ([`take_file_keeping_comments`] when the stored comments are the document's); [`write_state`] is
 //! the write.
 
 use std::collections::{BTreeSet, HashMap};
 
-use kition_kdm::{FieldKind, NodeRef, ObjectId, Origin, Replica, Schema, TextRun, Tx};
+use kition_kdm::{FieldKind, KdmState, NodeRef, ObjectId, Origin, Schema, TextRun, Tx};
 use serde_json::{Map, Value};
 
 use super::{KitError, Result, transact, write_rich_text, write_text};
 
 /// A document's objects by id, each with its `$type` and fields: the `objects` of
-/// [`Replica::state_json`].
+/// [`KdmState::state_json`].
 pub type State = Map<String, Value>;
 
-/// The objects of `replica`'s canonical state.
-pub fn state(replica: &Replica) -> Result<State> {
-    Ok(match replica.state_json()? {
+/// The objects of `kdm_state`'s canonical state.
+pub fn state(kdm_state: &KdmState) -> Result<State> {
+    Ok(match kdm_state.state_json()? {
         Value::Object(mut state) => match state.remove("objects") {
             Some(Value::Object(objects)) => objects,
             _ => Map::new(),
@@ -26,13 +26,13 @@ pub fn state(replica: &Replica) -> Result<State> {
     })
 }
 
-/// Takes `file` (a replica opened from a file) into `ours` (the replica a host stored for the
+/// Takes `file` (a KDM state opened from a file) into `ours` (the KDM state a host stored for the
 /// same document) and answers whether `ours` changed: nothing when both hold the same state;
 /// otherwise `file`'s state written over `ours`'s as one `system` transaction labelled `import`
 /// ([`write_state`]), keyed by object id, so `ours` keeps its history, undo steps and object ids.
 ///
 /// Refuses ([`kition_kdm::KdmError::WrongDocument`]) a file of another document.
-pub fn take_file(ours: &mut Replica, file: &Replica) -> Result<bool> {
+pub fn take_file(ours: &mut KdmState, file: &KdmState) -> Result<bool> {
     if ours.doc_id() != file.doc_id() {
         return Err(kition_kdm::KdmError::WrongDocument { expected: ours.doc_id().to_string(), found: file.doc_id().to_string() }.into());
     }
@@ -54,10 +54,10 @@ pub fn take_file(ours: &mut Replica, file: &Replica) -> Result<bool> {
 /// has stays, orphaned. A kit opens with it
 ///
 /// - a file whose format has no place for comments (Markdown, HTML, DXF, SVG, a PNG): the
-///   comments live in the stored replica alone, and [`take_file`] would delete them;
-/// - a file that has not changed since the replica was stored (the frame's `fileUnchanged`, the
-///   fifth argument of `openWithReplica`: the file's stamp is the stored replica's `fileStamp`):
-///   a commenter's comments live in the replica alone (Kit UI protocol UI-R7), since a read-only
+///   comments live in the stored KDM state alone, and [`take_file`] would delete them;
+/// - a file that has not changed since the KDM state was stored (the frame's `fileUnchanged`, the
+///   fifth argument of `openWithKdmState`: the file's stamp is the stored KDM state's `fileStamp`):
+///   a commenter's comments live in the KDM state alone (Kit UI protocol UI-R7), since a read-only
 ///   document's file is never written.
 ///
 /// Otherwise a format that holds its own comments (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd`, a
@@ -65,7 +65,7 @@ pub fn take_file(ours: &mut Replica, file: &Replica) -> Result<bool> {
 /// since, wins.
 ///
 /// Refuses a file of another document as [`take_file`] does.
-pub fn take_file_keeping_comments(ours: &mut Replica, file: &Replica) -> Result<bool> {
+pub fn take_file_keeping_comments(ours: &mut KdmState, file: &KdmState) -> Result<bool> {
     if ours.doc_id() != file.doc_id() {
         return Err(kition_kdm::KdmError::WrongDocument { expected: ours.doc_id().to_string(), found: file.doc_id().to_string() }.into());
     }
@@ -84,7 +84,7 @@ pub fn take_file_keeping_comments(ours: &mut Replica, file: &Replica) -> Result<
 }
 
 /// Makes `after` (a file's state) hold the comment threads and comments of `before` (the stored
-/// replica's) in place of its own: the objects of the types `CommentThread` and `Comment`
+/// KDM state's) in place of its own: the objects of the types `CommentThread` and `Comment`
 /// ([`kition_kdm::comment::is_comment_type`]) `after` has are removed and `before`'s put in.
 /// What [`take_file_keeping_comments`] does, for a kit that writes a file's state over its store
 /// with [`write_state`] itself.
@@ -95,7 +95,7 @@ pub fn keep_comments(before: &State, after: &mut State) {
     }
 }
 
-/// Writes the state `after` over a replica whose state is `before` ([`state`] of each), keyed by
+/// Writes the state `after` over a KDM state whose state is `before` ([`state`] of each), keyed by
 /// object id: creates the objects only `after` has, under their ids; writes the fields that
 /// differ (registers and refs as values, text by character with its marks, lists by item with
 /// moves, maps by key, trees by node with moves); and deletes the objects only `before` has.

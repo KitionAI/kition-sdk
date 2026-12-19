@@ -5,7 +5,7 @@
 //! since the draft forked. Merge and discard are never tools.
 //!
 //! The SDK's mock executable exercises these paths with a synthetic manifest. A kit whose headless executable forks the file's
-//! replica (`model.export`, then `model.open`) keeps replica drafts; one whose replica does not
+//! KDM state (`model.export`, then `model.open`) keeps KDM state drafts; one whose KDM state does not
 //! fork keeps a copy of the file and says why in `draft.json` (`replicaError`).
 //!
 //! The kits stand in for the mock through shell-script launchers, so these tests run on Unix.
@@ -36,7 +36,7 @@ const CASES: &[Case] = &[Case {
     mode: "replica",
 }];
 
-fn replica_kit() -> (tempfile::TempDir, PathBuf) {
+fn kdm_state_kit() -> (tempfile::TempDir, PathBuf) {
     let mock = mock_binary().expect("build kition-kit-mock first");
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("kit.json"), include_str!("support/example.json")).unwrap();
@@ -45,7 +45,7 @@ fn replica_kit() -> (tempfile::TempDir, PathBuf) {
     std::fs::write(
         &executable,
         format!(
-            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_REPLICA=full exec '{}' \"$@\"\n",
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_KDM_STATE=full exec '{}' \"$@\"\n",
             mock.display()
         ),
     )
@@ -103,7 +103,7 @@ async fn drafts(workspace: &Path, executable: &Path, args: &[&str]) -> (Value, b
 
 #[tokio::test]
 async fn an_agent_drafts_headless_and_the_person_merges() {
-    let (kit, executable) = replica_kit();
+    let (kit, executable) = kdm_state_kit();
     for case in CASES {
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let workspace = dir.path();
@@ -193,7 +193,7 @@ async fn an_agent_drafts_headless_and_the_person_merges() {
 /// no folder to store it in: `draft-required`.
 #[tokio::test]
 async fn a_draft_merged_by_another_process_leaves_room_for_the_next() {
-    let (kit, executable) = replica_kit();
+    let (kit, executable) = kdm_state_kit();
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let workspace = dir.path();
     let file = workspace.join("Plan.example");
@@ -239,11 +239,11 @@ async fn a_draft_merged_by_another_process_leaves_room_for_the_next() {
 mod binary;
 use binary::mock_binary;
 
-/// A draft that could not fork the file's replica keeps a copy of the file, and says why: the
+/// A draft that could not fork the file's KDM state keeps a copy of the file, and says why: the
 /// kit's error is in `drafts list` (`replicaError`) and in the comparison's `diffUnavailable`.
 /// The mock kit, standing in for Example, has no `model.export`.
 #[tokio::test]
-async fn a_file_draft_says_why_it_is_not_a_replica() {
+async fn a_file_draft_says_why_it_is_not_a_kdm_state() {
     let Some(mock) = mock_binary() else {
         eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
         return;
@@ -334,7 +334,7 @@ async fn start(workspace: &Path, executable: &Path) -> (Server, tokio::process::
 }
 
 /// What a live `<prefix>_inspect` answers about the document, without its preview and without
-/// object ids, which some kits number per session (a replica opened first takes the next ones).
+/// object ids, which some kits number per session (a KDM state opened first takes the next ones).
 async fn live_state(server: &mut Server, prefix: &str, path: &str) -> Value {
     let answer = server.tool(&format!("{prefix}_inspect"), json!({ "path": path, "preview": false, "draft": false })).await;
     assert_eq!(answer["isError"], false, "{answer}");
@@ -349,12 +349,12 @@ fn without_ids(value: Value) -> Value {
     }
 }
 
-/// KHP A12 to A15: a replica draft never stands in for the file. Editing it leaves the file byte
+/// KHP A12 to A15: a KDM state draft never stands in for the file. Editing it leaves the file byte
 /// for byte, live reads in the same server and after a restart see the file, not the draft, and
-/// the draft keeps its edit even when the replica opens before the file.
+/// the draft keeps its edit even when the KDM state opens before the file.
 #[tokio::test]
-async fn a_replica_draft_never_changes_or_stands_in_for_the_file() {
-    let (kit, executable) = replica_kit();
+async fn a_kdm_state_draft_never_changes_or_stands_in_for_the_file() {
+    let (kit, executable) = kdm_state_kit();
     let kits = [("example", executable, kit.path().join("Plan.example"), json!([{ "command": "text.append", "params": { "text": " updated" } }]))];
     for (prefix, executable, fixture, steps) in kits {
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
@@ -395,8 +395,8 @@ async fn a_replica_draft_never_changes_or_stands_in_for_the_file() {
         let _ = child.kill().await;
         assert_eq!(sha256(&file), original, "{prefix}: the file changed before any merge");
 
-        // A replica draft holds the edit as objects too: the person's comparison lists them. A kit
-        // whose replica does not fork keeps a copy of the file and says why (`replicaError`).
+        // A KDM state draft holds the edit as objects too: the person's comparison lists them. A kit
+        // whose KDM state does not fork keeps a copy of the file and says why (`replicaError`).
         let (listed, ok) = drafts(workspace, &executable, &["list"]).await;
         assert!(ok, "{prefix}: {listed}");
         let stored = &listed["drafts"][0];
@@ -407,7 +407,7 @@ async fn a_replica_draft_never_changes_or_stands_in_for_the_file() {
             assert!(objects("created") || objects("changed"), "{prefix}: the draft's objects lost the edit: {compared}");
         } else {
             assert!(stored["replicaError"].is_string(), "{prefix}: {stored}");
-            eprintln!("{prefix}: a copy of the file, not a replica: {}", stored["replicaError"]);
+            eprintln!("{prefix}: a copy of the file, not a KDM state: {}", stored["replicaError"]);
         }
     }
 }

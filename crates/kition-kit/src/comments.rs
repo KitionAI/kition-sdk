@@ -7,7 +7,7 @@
 //! One way for each thing (kition-plan `standards/agent-interface.md`, R1, R3):
 //!
 //! - A thread is `thread:<identity>` and a comment `comment:<identity>`, in what [`list`] reads,
-//!   in every parameter and in every answer; the identity is the object's id in the replica.
+//!   in every parameter and in every answer; the identity is the object's id in the KDM state.
 //! - A command that makes an object answers `{ id }`: `comment.add` the new thread's, `comment.reply`
 //!   the new comment's. The other writes answer `{}`; the call's receipt says what changed.
 //! - One parameter names the object a command acts on, `id`: a thread for `comment.reply`,
@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 
 use crate::KitCommand;
 use crate::kdm::comment::{self, CommentAnchor, NewComment};
-use crate::kdm::{ObjectId, Origin, OriginKind, Replica, Tx};
+use crate::kdm::{KdmState, ObjectId, Origin, OriginKind, Tx};
 use crate::session::{KitError, Result};
 
 pub mod quote;
@@ -446,7 +446,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
 /// `comment.list { resolved?, author? }` → `{ threads }`, oldest first: each thread's `id`,
 /// `anchor` as stored, `resolved`, and its comments in order (`id`, `author`, `name?`, `body`,
 /// `created?`).
-pub fn list(replica: &Replica, params: &Value) -> Result<Value> {
+pub fn list(kdm_state: &KdmState, params: &Value) -> Result<Value> {
     only("comment.list", params, &["resolved", "author"])?;
     let resolved = match params.get("resolved") {
         None | Some(Value::Null) => None,
@@ -454,7 +454,7 @@ pub fn list(replica: &Replica, params: &Value) -> Result<Value> {
         Some(other) => return Err(invalid(format!("`resolved` is {other}: true for resolved threads, false for open ones"))),
     };
     let author = text(params, "author")?;
-    let threads: Vec<Value> = comment::threads(replica)?
+    let threads: Vec<Value> = comment::threads(kdm_state)?
         .iter()
         .filter(|thread| resolved.is_none_or(|wanted| thread.resolved == wanted))
         .filter(|thread| author.is_none_or(|author| thread.comments.iter().any(|comment| comment.author == author)))
@@ -495,7 +495,7 @@ fn required(mut node: Value) -> Value {
 }
 
 /// Editor navigation for kits whose canvas is positioned by the editor. These are reads,
-/// separate from the seven commands that work with the replica.
+/// separate from the seven commands that work with the KDM state.
 pub const NAVIGATION: [&str; 3] = ["comment.goto", "comment.next", "comment.previous"];
 
 /// The editor selects the returned thread and shows its live anchor. An agent already has
@@ -720,14 +720,14 @@ mod tests {
         }
     }
 
-    fn document() -> Replica {
+    fn document() -> KdmState {
         let text = format!(
             r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "title": {{ "kind": "string" }} }} }}, "CommentThread": {COMMENT_THREAD_TYPE_DESCRIBED_JSON}, "Comment": {COMMENT_TYPE_JSON} }} }}"#
         );
-        Replica::create(Arc::new(Schema::parse(&text).unwrap()), DocId::new(), ActorId::random()).unwrap()
+        KdmState::create(Arc::new(Schema::parse(&text).unwrap()), DocId::new(), ActorId::random()).unwrap()
     }
 
-    fn run(doc: &mut Replica, origin: &Origin, command: &str, params: Value) -> Result<Value> {
+    fn run(doc: &mut KdmState, origin: &Origin, command: &str, params: Value) -> Result<Value> {
         let caller = Caller::at(origin, "2026-12-10T09:30:00Z");
         doc.transact(origin, |tx| {
             write(tx, command, &params, &caller, &Page).map_err(|error| crate::kdm::KdmError::InvalidValue {
@@ -919,7 +919,7 @@ mod tests {
         }
     }
 
-    fn run_with(doc: &mut Replica, anchors: &dyn Anchors, command: &str, params: Value) -> Result<Value> {
+    fn run_with(doc: &mut KdmState, anchors: &dyn Anchors, command: &str, params: Value) -> Result<Value> {
         let origin = Origin::agent("person:local");
         let caller = Caller::at(&origin, "2026-12-15T09:30:00Z");
         doc.transact(&origin, |tx| {

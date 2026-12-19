@@ -9,13 +9,13 @@
 //! - `/kits/drafts{,/compare,/merge,/discard}`: the person's review of the agent's headless drafts;
 //! - `POST /mcp/kits`: the kit tools as an MCP server over Streamable HTTP ([`mcp`]);
 //! - `GET /kits/editors`, `POST /kits/editors/install`: the kits' editor packages ([`editors`]);
-//! - `GET`/`PUT /kits/replicas?path=&kit=`: the replica an editor page keeps beside its document
-//!   (Kit UI protocol capability `replica`), in the workspace's `.kition/replicas/`;
+//! - `GET`/`PUT /kits/replicas?path=&kit=`: the KDM state an editor page keeps beside its document
+//!   (Kit UI protocol capability `kdm-state`), in the workspace's `.kition/replicas/`;
 //! - `GET`/`PUT`/`DELETE /kits/view-state?path=&kit=`: the person's view state of a document (Kit
 //!   UI protocol capability `view-state`), in the server's own data folder, never the workspace.
 //!
 //! It keeps no checkpoints (Kit UI protocol capability `checkpoints`, section 7m): the page offers
-//! the replica without them.
+//! the KDM state without them.
 //!
 //! The paths are relative to where the router is mounted (`/api/v1` in the gateway and in
 //! Kition's runtime). JSON answers use the envelope `{code, message, data}`
@@ -112,7 +112,7 @@ pub fn router(state: KitsState) -> Router {
         .route("/kits/bridge", get(bridge_stream).post(bridge_message).layer(axum::extract::DefaultBodyLimit::max(MAX_BRIDGE_MESSAGE_BYTES)))
         .route("/kits/editors", get(list_editors))
         .route("/kits/editors/install", post(install_editor))
-        .route("/kits/replicas", get(read_replica).put(write_replica).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE_BYTES)))
+        .route("/kits/replicas", get(read_kdm_state).put(write_kdm_state).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE_BYTES)))
         .route(
             "/kits/view-state",
             get(read_view_state)
@@ -365,24 +365,24 @@ async fn install_editor(State(state): State<KitsState>, _caller: RequireToken, J
     Ok(response)
 }
 
-// The replica an editor page keeps beside its document (Kit UI protocol `host/replicaRead`,
-// `host/replicaWrite`): `.kition/replicas/<key>/replica.bin`, `<key>` the first 32 hex digits of
+// The KDM state an editor page keeps beside its document (Kit UI protocol `host/kdmStateRead`,
+// `host/kdmStateWrite`): `.kition/replicas/<key>/replica.bin`, `<key>` the first 32 hex digits of
 // the SHA-256 of the workspace path, with `meta.json` `{ path, kit, fileStamp }`. The body of both
 // routes is the snapshot's length (8 bytes, little-endian), the snapshot, then the blobs; the
-// file stamp the replica belongs to travels in the `Kition-File-Stamp` header. The kit decides
-// whether a replica still belongs to its file.
+// file stamp the KDM state belongs to travels in the `Kition-File-Stamp` header. The kit decides
+// whether a KDM state still belongs to its file.
 
-/// Where the replicas are kept, in the workspace.
+/// Where the KDM states are kept, in the workspace.
 pub const REPLICAS_DIR: &str = ".kition/replicas";
 const FILE_STAMP_HEADER: &str = "kition-file-stamp";
 
 #[derive(Deserialize)]
-struct ReplicaQuery {
+struct KdmStateQuery {
     path: String,
     kit: String,
 }
 
-fn replica_dir(kits: &KitManager, path: &str) -> ApiResult<std::path::PathBuf> {
+fn kdm_state_dir(kits: &KitManager, path: &str) -> ApiResult<std::path::PathBuf> {
     use sha2::Digest;
     let workspace = kits.workspace_dir().ok_or_else(|| app_error(KitError::NoWorkspace))?;
     let digest = sha2::Sha256::digest(path.as_bytes());
@@ -390,12 +390,12 @@ fn replica_dir(kits: &KitManager, path: &str) -> ApiResult<std::path::PathBuf> {
     Ok(workspace.join(REPLICAS_DIR).join(key))
 }
 
-/// `GET /kits/replicas?path=&kit=`: the replica `kit`'s editor keeps for `path`; `204` (no
+/// `GET /kits/replicas?path=&kit=`: the KDM state `kit`'s editor keeps for `path`; `204` (no
 /// content) when none is kept, which is no failure: a document opens from its file then.
-async fn read_replica(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<ReplicaQuery>) -> ApiResult<Response> {
+async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<KdmStateQuery>) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
     state.kits.resolve(path).map_err(app_error)?;
-    let dir = replica_dir(&state.kits, path)?;
+    let dir = kdm_state_dir(&state.kits, path)?;
     let none = || http::StatusCode::NO_CONTENT.into_response();
     let Some(meta) = std::fs::read(dir.join("meta.json")).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else {
         return Ok(none());
@@ -415,12 +415,12 @@ async fn read_replica(State(state): State<KitsState>, _caller: RequireToken, Que
     Ok(response)
 }
 
-/// `PUT /kits/replicas?path=&kit=`: keeps the replica `kit`'s editor saved with `path`, written
+/// `PUT /kits/replicas?path=&kit=`: keeps the KDM state `kit`'s editor saved with `path`, written
 /// whole and then renamed into place.
-async fn write_replica(
+async fn write_kdm_state(
     State(state): State<KitsState>,
     _caller: RequireToken,
-    Query(query): Query<ReplicaQuery>,
+    Query(query): Query<KdmStateQuery>,
     headers: http::HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<Response> {
@@ -431,10 +431,10 @@ async fn write_replica(
     }
     let length = body.get(..8).and_then(|bytes| bytes.try_into().ok()).map(u64::from_le_bytes);
     if length.is_none_or(|length| length > (body.len() as u64).saturating_sub(8)) {
-        return Err(ApiError::new(400, 40004, "a replica is its snapshot's length (8 bytes, little-endian), the snapshot, then the blobs"));
+        return Err(ApiError::new(400, 40004, "a KDM state is its snapshot's length (8 bytes, little-endian), the snapshot, then the blobs"));
     }
     let stamp = headers.get(FILE_STAMP_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    let dir = replica_dir(&state.kits, path)?;
+    let dir = kdm_state_dir(&state.kits, path)?;
     let meta = json!({ "path": path, "kit": query.kit, "fileStamp": stamp });
     let written = (|| {
         std::fs::create_dir_all(&dir)?;
@@ -445,14 +445,14 @@ async fn write_replica(
         std::fs::write(&scratch, meta.to_string())?;
         std::fs::rename(&scratch, dir.join("meta.json"))
     })();
-    written.map_err(|error| ApiError::new(500, 50011, format!("could not keep the replica of `{path}`: {}", error.kind())))?;
+    written.map_err(|error| ApiError::new(500, 50011, format!("could not keep the KDM state of `{path}`: {}", error.kind())))?;
     Ok(ok(json!({ "path": path, "bytes": body.len() })))
 }
 
 // The person's view state of a document (Kit UI protocol `host/viewStateRead`,
 // `host/viewStateWrite`, section 7n): `<data>/view-state/<key>.bin`, `<key>` the first 32 hex
 // digits of the SHA-256 of the workspace path, in the server's own data folder, never in the
-// workspace, the replica or the file. The body of `GET` and `PUT` is the JSON's length (8 bytes,
+// workspace, the KDM state or the file. The body of `GET` and `PUT` is the JSON's length (8 bytes,
 // little-endian), the JSON of the state (an object), then the optional bytes; the file keeps a
 // header `{ path, kit }` before it the same way. A missing or damaged entry reads as none (`204`).
 
@@ -493,7 +493,7 @@ fn view_state_file(state: &KitsState, path: &str) -> ApiResult<std::path::PathBu
 
 /// `GET /kits/view-state?path=&kit=`: the view state `kit`'s editor keeps for `path`; `204` when
 /// none is kept or it is damaged, which is no failure.
-async fn read_view_state(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<ReplicaQuery>) -> ApiResult<Response> {
+async fn read_view_state(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<KdmStateQuery>) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
     let file = view_state_file(&state, path)?;
     let none = || http::StatusCode::NO_CONTENT.into_response();
@@ -519,7 +519,7 @@ async fn read_view_state(State(state): State<KitsState>, _caller: RequireToken, 
 async fn write_view_state(
     State(state): State<KitsState>,
     _caller: RequireToken,
-    Query(query): Query<ReplicaQuery>,
+    Query(query): Query<KdmStateQuery>,
     body: axum::body::Bytes,
 ) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
@@ -551,7 +551,7 @@ async fn write_view_state(
 }
 
 /// `DELETE /kits/view-state?path=&kit=`: forgets the view state of `path` (none kept is no failure).
-async fn delete_view_state(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<ReplicaQuery>) -> ApiResult<Response> {
+async fn delete_view_state(State(state): State<KitsState>, _caller: RequireToken, Query(query): Query<KdmStateQuery>) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
     let file = view_state_file(&state, path)?;
     match std::fs::remove_file(&file) {

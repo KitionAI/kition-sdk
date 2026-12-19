@@ -2,11 +2,11 @@
 //!
 //! The performance mode of the Kition kit platform's kit suite ([`perf`]): the per-kit budgets of
 //! Kition's `docs/kits.md` section 7 (opening a document, applying 1,000 changes from another
-//! replica, a keystroke, the memory of one more replica), measured through a small adapter
+//! KDM state, a keystroke, the memory of one more KDM state), measured through a small adapter
 //! ([`KitAdapter`]) on any contract 2 kit. The suite only sees bytes and JSON, so it depends on no
 //! particular `kition-kit` revision; a kit adds it as a dev-dependency.
 //!
-//! The multi-replica merge scenarios it ran before are gone with the CRDT (plan 2026-11-24): a
+//! The multi-KDM-state merge scenarios it ran before are gone with the CRDT (plan 2026-11-24): a
 //! document's changes form one line, and collaboration will order them on a server.
 
 // No `clippy::indexing_slicing`: the suite indexes `serde_json::Value`s by key, which never panics.
@@ -24,12 +24,12 @@ pub use alloc::CountingAlloc;
 /// A failure, as a message that names what differed.
 pub type Result<T, E = String> = std::result::Result<T, E>;
 
-/// Blob bytes by SHA-256 (lowercase hex), as a replica hands them to a peer.
+/// Blob bytes by SHA-256 (lowercase hex), as a KDM state hands them to a peer.
 pub type Blobs = BTreeMap<String, Vec<u8>>;
 
 /// A scripted step the suite asks a kit for. Each acts on the kit's **probe**: an object (or text)
 /// the adapter picks deterministically from the document's state (the first slide's first shape,
-/// the first paragraph), so every replica that has the same state picks the same one. An adapter
+/// the first paragraph), so every KDM state that has the same state picks the same one. An adapter
 /// answers `Ok(false)` for a step its kit has no equivalent of; the scenarios that need it are
 /// then reported as skipped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,7 +65,7 @@ pub enum Script {
 /// A contract 2 kit as the suite drives it. Errors are messages; the suite reports them with the
 /// scenario and seed.
 pub trait KitAdapter {
-    /// One replica: the kit's open document (its contract 1 document with the session members, or
+    /// One KDM state: the kit's open document (its contract 1 document with the session members, or
     /// its session type).
     type Doc;
 
@@ -75,19 +75,19 @@ pub trait KitAdapter {
     fn schema(&self) -> &str;
     /// A new document with some content (several objects, and text when the kit has text).
     fn create(&self) -> Result<Self::Doc>;
-    /// Another replica of a document: opens `snapshot` (from [`KitAdapter::snapshot`]) with its
+    /// Another KDM state of a document: opens `snapshot` (from [`KitAdapter::snapshot`]) with its
     /// blobs, as a new actor.
     fn join(&self, snapshot: &[u8], blobs: &Blobs) -> Result<Self::Doc>;
     /// The encoded version vector.
     fn version(&self, doc: &mut Self::Doc) -> Result<Vec<u8>>;
-    /// The changes a replica at `since` lacks; empty `since` asks for every change.
+    /// The changes a KDM state at `since` lacks; empty `since` asks for every change.
     fn export_changes(&self, doc: &mut Self::Doc, since: &[u8]) -> Result<Vec<u8>>;
     /// Takes changes from a peer or from storage, in any order, any number of times.
     fn import_changes(&self, doc: &mut Self::Doc, bytes: &[u8]) -> Result<()>;
     fn snapshot(&self, doc: &mut Self::Doc) -> Result<Vec<u8>>;
-    /// The canonical state (`Replica::state_json`).
+    /// The canonical state (`KdmState::state_json`).
     fn state(&self, doc: &mut Self::Doc) -> Result<Value>;
-    /// Undoes this replica's last step; answers whether there was one.
+    /// Undoes this KDM state's last step; answers whether there was one.
     fn undo(&self, doc: &mut Self::Doc) -> Result<bool>;
     fn redo(&self, doc: &mut Self::Doc) -> Result<bool>;
     /// One random edit through the kit's commands; answers a label for the step log, or `None`
@@ -106,12 +106,12 @@ pub trait KitAdapter {
         let _ = doc;
         Ok(None)
     }
-    /// Whether the view (what the engine renders and saves) matches the replica.
+    /// Whether the view (what the engine renders and saves) matches the KDM state.
     fn check_view(&self, doc: &mut Self::Doc) -> Result<()> {
         let _ = doc;
         Ok(())
     }
-    /// The blobs the replica holds, for a peer.
+    /// The blobs the KDM state holds, for a peer.
     fn blobs(&self, doc: &mut Self::Doc) -> Result<Blobs> {
         let _ = doc;
         Ok(Blobs::new())

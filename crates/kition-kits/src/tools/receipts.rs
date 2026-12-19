@@ -2,7 +2,7 @@
 //! changed, so an agent need not inspect again to see it. The SDK computes it from the document's
 //! data model, with no work in the kits:
 //!
-//! - `changes`: the change set of the whole call (KDM `Replica::changes_since`, through the Kit
+//! - `changes`: the change set of the whole call (KDM `KdmState::changes_since`, through the Kit
 //!   Process Protocol's `model.version` before the first step and `model.changes` after the last),
 //!   objects named by the ids the tools use (tool ids where the kit declares them); by default
 //!   (`changes: "summary"`) at most [`DEFAULT_CAP`] objects across its lists, with `truncated`
@@ -17,7 +17,7 @@
 //!   changed".
 //!
 //! A file open in an editor that lists `changes` (C3b) gets the same receipt: the editor answers
-//! the bridge's `version`, `changes` and `check` from its replica ([`Source::Editor`]).
+//! the bridge's `version`, `changes` and `check` from its KDM state ([`Source::Editor`]).
 //! - `diagnostics: { new, resolved }`: the kit's check (`file.check`) before the first step and
 //!   after the last, matched by `code` and `target`; `check: false` skips both checks.
 
@@ -107,7 +107,7 @@ fn unavailable(kit_name: &str, error: &KitError) -> (String, bool) {
 /// Where a receipt reads the document: a kit session's document through the Kit Process Protocol, or
 /// the document in its open editor through the Kit AI bridge, when the editor lists the capability
 /// `changes` (C3b: the bridge's `version`, `changes` and `check`, answered from the editor's
-/// replica as `model.version`, `model.changes` and `file.check` are).
+/// KDM state as `model.version`, `model.changes` and `file.check` are).
 #[derive(Clone, Copy)]
 pub enum Source<'a> {
     Kit { kit_id: &'a str, document_id: &'a str },
@@ -277,7 +277,7 @@ pub async fn add(kits: &KitManager, kit_name: &str, source: Source<'_>, before: 
                             super::derived::privatize(&mut changes, source.described(kits).await.as_ref());
                         }
                         super::carried::mark_from(kits, source, &mut changes).await;
-                        // The editor's replica is followed from after this write (C3b).
+                        // The editor's KDM state is followed from after this write (C3b).
                         if let Some(version) = found["version"].as_str() {
                             super::saw_version(version.to_owned());
                         }

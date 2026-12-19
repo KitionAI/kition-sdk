@@ -28,7 +28,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{KdmError, ObjectId, Replica, Result, Tx};
+use crate::{KdmError, KdmState, ObjectId, Result, Tx};
 
 /// The reserved type name of comment threads.
 pub const COMMENT_THREAD_TYPE: &str = "CommentThread";
@@ -82,7 +82,7 @@ pub fn is_comment_type(ty: &str) -> bool {
 /// ("B4", "Slide 3"). Three members say more of the place where a kit has it: `area` a rectangle
 /// in the units of `point` (a selection's bounds in an image), `time` a time on the composition's
 /// or sequence's time, in ticks, and `node` a node of the kit's own tree by its number, when no
-/// object of the replica stands for it (a design's layer). An anchor names `ids`, a `page`, or
+/// object of the KDM state stands for it (a design's layer). An anchor names `ids`, a `page`, or
 /// both ([`CommentAnchor::names_a_place`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CommentAnchor {
@@ -142,7 +142,7 @@ impl CommentAnchor {
                 "quote": text("The text the range held when the thread was made."),
                 "label": text("A short name of the place (`B4`, `Slide 3`)."),
                 "time": { "type": "kdm.Tick", "optional": true, "description": "The time the thread is about (a frame), on the composition's or sequence's time." },
-                "node": { "kind": "integer", "minimum": 0, "optional": true, "description": "The node of the kit's own document tree the thread is on, by its number, when no object of the replica stands for it (a design's layer)." }
+                "node": { "kind": "integer", "minimum": 0, "optional": true, "description": "The node of the kit's own document tree the thread is on, by its number, when no object of the KDM state stands for it (a design's layer)." }
             }
         })
     }
@@ -400,16 +400,16 @@ pub fn delete_thread(tx: &mut Tx<'_>, thread: &ObjectId) -> Result<()> {
     tx.delete(thread)
 }
 
-fn read_comment(replica: &Replica, id: &ObjectId) -> Result<Comment> {
-    let text = |field: &str| replica.get(id, field).map(|value| value.as_str().map(str::to_owned));
+fn read_comment(kdm_state: &KdmState, id: &ObjectId) -> Result<Comment> {
+    let text = |field: &str| kdm_state.get(id, field).map(|value| value.as_str().map(str::to_owned));
     Ok(Comment {
         id: id.clone(),
         author: text("author")?.unwrap_or_default(),
         name: text("name").ok().flatten(),
-        body: replica.text(id, "body")?,
+        body: kdm_state.text(id, "body")?,
         created: text("created")?,
         // Read only where the schema declares them; a malformed value reads as none.
-        mentions: replica
+        mentions: kdm_state
             .get(id, "mentions")
             .ok()
             .filter(|value| !value.is_null())
@@ -420,23 +420,23 @@ fn read_comment(replica: &Replica, id: &ObjectId) -> Result<Comment> {
 
 /// The document's comment threads, oldest first (by their first comment's `created`, a thread
 /// whose first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
-pub fn threads(replica: &Replica) -> Result<Vec<CommentThread>> {
-    let types = &replica.schema().types;
+pub fn threads(kdm_state: &KdmState) -> Result<Vec<CommentThread>> {
+    let types = &kdm_state.schema().types;
     if !types.contains_key(COMMENT_THREAD_TYPE) || !types.contains_key(COMMENT_TYPE) {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for id in replica.objects_of_type(COMMENT_THREAD_TYPE) {
+    for id in kdm_state.objects_of_type(COMMENT_THREAD_TYPE) {
         let mut comments = Vec::new();
-        for comment in replica.list(&id, "comments")? {
-            // A comment a concurrent delete removed while another replica replied stays listed
+        for comment in kdm_state.list(&id, "comments")? {
+            // A comment a concurrent delete removed while another KDM state replied stays listed
             // but gone: skip it.
-            if replica.exists(&comment) && replica.object_type(&comment)? == COMMENT_TYPE {
-                comments.push(read_comment(replica, &comment)?);
+            if kdm_state.exists(&comment) && kdm_state.object_type(&comment)? == COMMENT_TYPE {
+                comments.push(read_comment(kdm_state, &comment)?);
             }
         }
-        let resolved = replica.get(&id, "resolved").ok().and_then(|value| value.as_bool()).unwrap_or(false);
-        out.push(CommentThread { id: id.clone(), anchor: replica.get(&id, "anchor")?, resolved, comments });
+        let resolved = kdm_state.get(&id, "resolved").ok().and_then(|value| value.as_bool()).unwrap_or(false);
+        out.push(CommentThread { id: id.clone(), anchor: kdm_state.get(&id, "anchor")?, resolved, comments });
     }
     let opened = |thread: &CommentThread| thread.comments.first().and_then(|comment| comment.created.clone());
     out.sort_by(|a, b| opened(a).cmp(&opened(b)).then_with(|| a.id.as_str().cmp(b.id.as_str())));
@@ -473,19 +473,22 @@ mod tests {
             with_ids(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON)
         );
         let shared = Arc::new(Schema::parse(&text).unwrap());
-        let mut doc = Replica::create(shared, DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(shared, DocId::new(), ActorId::random()).unwrap();
         let before = doc.version();
         let anchor = CommentAnchor::object(&ObjectId::from_string("root"));
         let (thread, first) =
             doc.transact(&Origin::person("alice"), |tx| add_thread(tx, &anchor, &said("alice", "Why?", "2026-12-11T10:00:00Z"))).unwrap();
-        let names = crate::tool_ids::ToolIds::of_replica(&doc);
+        let names = crate::tool_ids::ToolIds::of_kdm_state(&doc);
         assert_eq!(names.tool_id(&thread), Some(format!("thread:{thread}").as_str()));
         assert_eq!(names.tool_id(&first), Some(format!("comment:{first}").as_str()));
         assert_eq!(names.resolve(&format!("comment:{first}"), |id| doc.exists(id)).ok(), Some(first.clone()));
         let receipt = doc.changes_since(&before).unwrap().to_recorded_json(doc.schema()).to_string();
         assert!(receipt.contains(&format!("\"thread:{thread}\"")) && receipt.contains(&format!("\"comment:{first}\"")), "{receipt}");
         // Without them (a kit with comment commands of its own), the object ids, as before.
-        assert_eq!(crate::tool_ids::ToolIds::of_replica(&Replica::create(schema(), DocId::new(), ActorId::random()).unwrap()).tool_id(&thread), None);
+        assert_eq!(
+            crate::tool_ids::ToolIds::of_kdm_state(&KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap()).tool_id(&thread),
+            None
+        );
     }
 
     fn said(author: &str, body: &str, created: &str) -> NewComment {
@@ -494,7 +497,7 @@ mod tests {
 
     #[test]
     fn threads_open_reply_resolve_and_read_back() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let anchor = CommentAnchor {
             range: Some(AnchorRange { start: 2, end: 5 }),
@@ -530,7 +533,7 @@ mod tests {
 
     #[test]
     fn threads_sort_by_when_they_opened_and_other_types_are_refused() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let (late, _) = doc
             .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "late", "2026-10-19T11:00:00Z")))
@@ -550,15 +553,15 @@ mod tests {
         let schema = Arc::new(
             Schema::parse(r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": {} } } }"#).unwrap(),
         );
-        let mut replica = Replica::create(schema, DocId::new(), ActorId::random()).unwrap();
-        assert!(threads(&replica).unwrap().is_empty());
+        let mut kdm_state = KdmState::create(schema, DocId::new(), ActorId::random()).unwrap();
+        assert!(threads(&kdm_state).unwrap().is_empty());
         let object = ObjectId::from_string("root");
-        assert!(replica.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "x", "t"))).is_err());
+        assert!(kdm_state.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "x", "t"))).is_err());
     }
 
     #[test]
     fn an_anchor_is_one_structure_and_names_a_place() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let pinned = CommentAnchor {
             page: Some("artboard-2".into()),
             point: Some(AnchorPoint { x: 12.5, y: 40.5 }),
@@ -580,7 +583,7 @@ mod tests {
     /// description by the conformance check.
     #[test]
     fn an_anchor_keeps_its_area_time_and_node() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let anchor = CommentAnchor {
             page: Some("image".into()),
             area: Some(AnchorArea { x: 10.0, y: 20.0, width: 30.5, height: 40.0 }),
@@ -627,7 +630,7 @@ mod tests {
     /// an empty list leaves the field out, and a schema without the field keeps none.
     #[test]
     fn a_comment_keeps_its_mentions_where_the_schema_declares_them() {
-        let mut doc = Replica::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         // "😀" is two UTF-16 units: "@Bo" starts at 3, "@Ann" at 10.
         let body = "😀 @Bo and @Ann, look";
@@ -653,7 +656,7 @@ mod tests {
         assert_eq!(doc.get(&first, "mentions").unwrap(), Value::Null);
 
         // Without the field: none read, and none written.
-        let mut plain = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut plain = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let (_, comment) =
             plain.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "@Bo", "t"))).unwrap();
         assert!(threads(&plain).unwrap()[0].comments[0].mentions.is_empty());
@@ -677,7 +680,7 @@ mod tests {
             let problem = CommentMention::problem(body, &bad).unwrap_or_default();
             assert!(problem.contains(says), "{problem}");
         }
-        let mut doc = Replica::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let (thread, comment) =
             doc.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", body, "t"))).unwrap();
@@ -690,7 +693,7 @@ mod tests {
     /// field is left out, not written `""`, and reads back as `None`; its thread sorts first.
     #[test]
     fn a_comment_without_a_time_has_no_created() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let (dated, _) = doc
             .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "dated", "2026-10-19T09:00:00Z")))

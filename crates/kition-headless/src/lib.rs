@@ -28,7 +28,7 @@ mod folder;
 mod test_support;
 
 pub use folder::HostFolder;
-pub use kition_kit_server::{EmbeddedReplica, FileIdentity};
+pub use kition_kit_server::{EmbeddedKdmState, FileIdentity};
 
 use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
@@ -39,7 +39,7 @@ use kition_kit::dispatch::{self, Gate, Refusal, RefusalCode, Role};
 use kition_kit::kdm::live_port::LiveRequest;
 use kition_kit::schema::{params_schema, value_schema};
 use kition_kit::session::KitSessionDocument;
-use kition_kit::session::model::{self, Exchange, ModelError, ModelErrorCode, ReplicaPort};
+use kition_kit::session::model::{self, Exchange, KdmStatePort, ModelError, ModelErrorCode};
 use kition_kit::{KitCommand, KitDocument};
 use kition_kit_server::protocol::methods::{FilesResolve, FontsList, FontsMatch, FontsRead};
 use kition_kit_server::protocol::{
@@ -243,7 +243,7 @@ struct Open<D> {
     doc: D,
     /// The file's display name (a last segment): it names the format and the title.
     name: String,
-    /// The handle of the document's file. A replica opened with `model.open` (a draft, a server's
+    /// The handle of the document's file. A KDM state opened with `model.open` (a draft, a server's
     /// room) has none until it is saved to a target: it is never found by a file's handle, and
     /// never writes one, so it can never stand in for the file (KHP A12).
     file: Option<String>,
@@ -254,7 +254,7 @@ struct Open<D> {
     version: Option<String>,
     /// The file changed since `version` while the document has unsaved edits (Kit Process Protocol section 5).
     conflict: bool,
-    /// The object model's scratch replica, for documents served through their [`ReplicaPort`].
+    /// The object model's scratch KDM state, for documents served through their [`KdmStatePort`].
     exchange: Exchange,
 }
 
@@ -273,40 +273,40 @@ struct Planned<D> {
     bytes: usize,
 }
 
-/// How a [`Headless`] serves the object model (`model.describe`, `model.batch`) and the replica
+/// How a [`Headless`] serves the object model (`model.describe`, `model.batch`) and the KDM state
 /// methods (`model.open`, `model.import`, `model.export`, `model.save`) for `D`.
 struct ModelHooks<D> {
     describe: fn(&mut D, &mut Exchange) -> Result<Value, ModelError>,
     batch: fn(&mut D, &mut Exchange, &Value, bool) -> Result<Value, ModelError>,
-    /// The document's replica as the object model reads it: what `model.version` and
+    /// The document's KDM state as the object model reads it: what `model.version` and
     /// `model.changes` answer from.
-    replica: for<'a> fn(&'a mut D, &'a mut Exchange) -> Result<&'a kition_kit::kdm::Replica, ModelError>,
-    /// [`ReplicaPort::model_open_replica`]; `None` when `D` has no way to open a replica.
-    open: Option<OpenReplica<D>>,
+    kdm_state: for<'a> fn(&'a mut D, &'a mut Exchange) -> Result<&'a kition_kit::kdm::KdmState, ModelError>,
+    /// [`KdmStatePort::model_open_kdm_state`]; `None` when `D` has no way to open a KDM state.
+    open: Option<OpenKdmState<D>>,
     import: fn(&mut D, &[u8]) -> Result<(), String>,
     export: fn(&mut D, &[u8]) -> Result<Vec<u8>, String>,
-    /// [`ReplicaPort::model_add_blobs`] and [`ReplicaPort::model_blobs_since`]: the media that
+    /// [`KdmStatePort::model_add_blobs`] and [`KdmStatePort::model_blobs_since`]: the media that
     /// `model.import` takes and `model.export` answers beside the changes (`blobs`).
     add_blobs: fn(&mut D, &[u8]) -> Result<(), String>,
     blobs_since: fn(&mut D, &[u8]) -> Result<Vec<u8>, String>,
 }
 
-/// Opens a document from a replica: name, snapshot, blobs.
-type OpenReplica<D> = fn(&str, &[u8], &[u8]) -> Result<D, String>;
+/// Opens a document from a KDM state: name, snapshot, blobs.
+type OpenKdmState<D> = fn(&str, &[u8], &[u8]) -> Result<D, String>;
 
-/// The Kit Process Protocol features of the replica methods, listed beside [`kition_kit_server::MODEL_FEATURES`]
-/// by a kit whose documents open from a replica: what a server's headless kit pool needs to render
+/// The Kit Process Protocol features of the KDM state methods, listed beside [`kition_kit_server::MODEL_FEATURES`]
+/// by a kit whose documents open from a KDM state: what a server's headless kit pool needs to render
 /// previews, export, validate changes, and run batches on a sync room's state.
-pub const REPLICA_FEATURES: [&str; 4] = ["model.open", "model.import", "model.export", "model.save"];
+pub const KDM_STATE_FEATURES: [&str; 4] = ["model.open", "model.import", "model.export", "model.save"];
 
-/// `model.changes`: what changed in `replica` since `since` (a receipt, KDM
-/// `Replica::changes_since`) and its version now; `changes` is `null` with `unavailable` when its
+/// `model.changes`: what changed in `kdm_state` since `since` (a receipt, KDM
+/// `KdmState::changes_since`) and its version now; `changes` is `null` with `unavailable` when its
 /// history does not hold `since` (the document was reloaded or replaced since), never an empty
 /// change set that would read as "nothing changed".
-fn changes_answer(replica: &kition_kit::kdm::Replica, since: &kition_kit::kdm::Version) -> Value {
-    let version = base64::encode(&replica.version().encode());
-    match replica.changes_since(since) {
-        Ok(changes) => json!({ "changes": changes.to_recorded_json(replica.schema()), "version": version }),
+fn changes_answer(kdm_state: &kition_kit::kdm::KdmState, since: &kition_kit::kdm::Version) -> Value {
+    let version = base64::encode(&kdm_state.version().encode());
+    match kdm_state.changes_since(since) {
+        Ok(changes) => json!({ "changes": changes.to_recorded_json(kdm_state.schema()), "version": version }),
         Err(error) => json!({ "changes": null, "unavailable": error.to_string(), "version": version }),
     }
 }
@@ -899,7 +899,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     }
 
     /// Serves `file.identity` and `file.fork` (Kit Process Protocol section 5.6):
-    /// [`FileIdentity::NotEmbedded`] for a kit whose files embed no replica,
+    /// [`FileIdentity::NotEmbedded`] for a kit whose files embed no KDM state,
     /// [`FileIdentity::Embedded`] with where its container keeps one.
     pub fn with_file_identity(mut self, identity: FileIdentity) -> Self {
         self.file_identity = Some(identity);
@@ -912,10 +912,10 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         if self.id_prefixes.is_some() {
             return;
         }
-        let Some(read) = self.model.as_ref().map(|hooks| hooks.replica) else { return };
+        let Some(read) = self.model.as_ref().map(|hooks| hooks.kdm_state) else { return };
         let Some(open) = self.docs.get_mut(index) else { return };
-        if let Ok(replica) = read(&mut open.doc, &mut open.exchange) {
-            self.id_prefixes = Some(kition_kit::schema::tool_id_prefixes(replica.schema()));
+        if let Ok(kdm_state) = read(&mut open.doc, &mut open.exchange) {
+            self.id_prefixes = Some(kition_kit::schema::tool_id_prefixes(kdm_state.schema()));
         }
     }
 
@@ -986,13 +986,13 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let Some(hooks) = &self.model else {
             return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("{} has no object model", self.kit.id)));
         };
-        let (describe, batch, open_replica, import, export) = (hooks.describe, hooks.batch, hooks.open, hooks.import, hooks.export);
-        let replica = hooks.replica;
+        let (describe, batch, open_kdm_state, import, export) = (hooks.describe, hooks.batch, hooks.open, hooks.import, hooks.export);
+        let kdm_state = hooks.kdm_state;
         let (add_blobs, blobs_since) = (hooks.add_blobs, hooks.blobs_since);
         if method == "model.open" {
-            let open_replica = open_replica
-                .ok_or_else(|| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this kit cannot open a document from its replica"))?;
-            return self.open_replica(open_replica, &params);
+            let open_kdm_state = open_kdm_state
+                .ok_or_else(|| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this kit cannot open a document from its KDM state"))?;
+            return self.open_kdm_state(open_kdm_state, &params);
         }
         let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
         let index = self.position(id)?;
@@ -1093,7 +1093,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
                     export(&mut open.doc, &since)
                 }
                 .map_err(RpcError::internal)?;
-                // The blobs a replica at `since` needs for them, so the changes open elsewhere whole.
+                // The blobs a KDM state at `since` needs for them, so the changes open elsewhere whole.
                 let blobs = if method == "model.liveExport" && changes.is_empty() {
                     Vec::new()
                 } else {
@@ -1113,15 +1113,15 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             }
             "model.save" => return self.save_bytes(index, params.get("format").and_then(Value::as_str)),
             "model.version" => {
-                let replica = replica(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
-                return Ok(json!({ "version": base64::encode(&replica.version().encode()) }));
+                let kdm_state = kdm_state(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+                return Ok(json!({ "version": base64::encode(&kdm_state.version().encode()) }));
             }
             "model.changes" => {
                 let since = base64_param(&params, "since")?
                     .ok_or_else(|| RpcError::invalid_params("`since` is a base64 version, as `model.version` answers it"))?;
                 let since = kition_kit::kdm::Version::decode(&since).map_err(|error| RpcError::invalid_params(format!("`since`: {error}")))?;
-                let replica = replica(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
-                return Ok(changes_answer(replica, &since));
+                let kdm_state = kdm_state(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+                return Ok(changes_answer(kdm_state, &since));
             }
             _ => return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("method not found: {method}"))),
         };
@@ -1214,9 +1214,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         Ok((doc, read.version))
     }
 
-    /// `model.open`: a document from a replica (`snapshot`, `blobs`, base64), with no file. It is
+    /// `model.open`: a document from a KDM state (`snapshot`, `blobs`, base64), with no file. It is
     /// named `name` (a file name in one of the kit's formats) and is never written unless saved.
-    fn open_replica(&mut self, open: OpenReplica<D>, params: &Value) -> Result<Value, RpcError> {
+    fn open_kdm_state(&mut self, open: OpenKdmState<D>, params: &Value) -> Result<Value, RpcError> {
         let name = params.get("name").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`name` is the document's file name"))?;
         if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
             return Err(RpcError::invalid_params("`name` is a plain file name"));
@@ -1372,24 +1372,24 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
 
     fn reply(&mut self, id: &str, value: Value) -> Result<Value, RpcError> {
         let Some(model) = &self.model else { return Ok(value) };
-        let read = model.replica;
+        let read = model.kdm_state;
         let index = self.position(id)?;
         let open = &mut self.docs[index];
-        let replica = read(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
-        Ok(kition_kit::kdm::tool_ids::ToolIds::show_reply(replica, &value))
+        let kdm_state = read(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+        Ok(kition_kit::kdm::tool_ids::ToolIds::show_reply(kdm_state, &value))
     }
 }
 
-impl<D: KitDocument + ReplicaPort + Send + 'static> Headless<D> {
+impl<D: KitDocument + KdmStatePort + Send + 'static> Headless<D> {
     /// Serves the object model through the engine's change exchange ([`Exchange`]): any contract 2
     /// engine, with no object model of its own.
-    pub fn with_replica_port(kit: KitInfo) -> Self {
+    pub fn with_kdm_state_port(kit: KitInfo) -> Self {
         let mut headless = Self::new(kit);
         headless.model = Some(ModelHooks {
             describe: |doc, exchange| exchange.describe(doc),
             batch: |doc, exchange, request, read_only| exchange.batch(doc, request, read_only),
-            replica: |doc, exchange| exchange.replica(doc),
-            open: Some(D::model_open_replica),
+            kdm_state: |doc, exchange| exchange.kdm_state(doc),
+            open: Some(D::model_open_kdm_state),
             import: |doc, bytes| doc.model_import(bytes),
             export: |doc, since| doc.model_export(since),
             add_blobs: |doc, blobs| doc.model_add_blobs(blobs),
@@ -1407,7 +1407,7 @@ impl<D: KitSessionDocument + Send + 'static> Headless<D> {
         headless.model = Some(ModelHooks {
             describe: |doc, _| Ok(model::session_describe(doc)),
             batch: |doc, _, request, read_only| model::session_batch(doc, request, read_only),
-            replica: |doc, _| Ok(doc.session().replica()),
+            kdm_state: |doc, _| Ok(doc.session().kdm_state()),
             open: None,
             import: |doc, bytes| KitSessionDocument::import_changes(doc, bytes).map(|_| ()),
             export: |doc, since| kition_kit::session::__export_changes(doc, since),
@@ -1436,7 +1436,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let formats: Vec<&str> = self.kit.formats.iter().map(|(id, _)| id.as_str()).collect();
         let mut features = vec!["view.describe", "file.check"];
         if self.model.as_ref().is_some_and(|hooks| hooks.open.is_some()) {
-            features.extend(REPLICA_FEATURES);
+            features.extend(KDM_STATE_FEATURES);
         }
         let mut capabilities = json!({
             "surfaces": ["headless"],
@@ -1543,7 +1543,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             (None, None) => {
                 return Err(RpcError::kit_detail(
                     ErrorReason::IoError,
-                    "this document was opened from a replica and has no file: save it to a target",
+                    "this document was opened from a KDM state and has no file: save it to a target",
                 ));
             }
         };
@@ -1770,7 +1770,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     return Err(RpcError::invalid_params("premise planning limit exceeded"));
                 }
                 let hooks = self.model.as_ref().ok_or_else(|| RpcError::invalid_params("premise planning requires an object model"))?;
-                let read = hooks.replica;
+                let read = hooks.kdm_state;
                 let (token, mut plan) = if action == "advance" {
                     let token = params.get("token").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("token required"))?;
                     let plan = self
@@ -1781,10 +1781,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     (token.to_owned(), plan)
                 } else {
                     let source = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
-                    let replica = read(&mut source.doc, &mut source.exchange).map_err(|error| model_error(&error))?;
-                    let before = replica.version();
-                    let before_document = replica.doc_id();
-                    let before_model = replica.state_json().map_err(|error| RpcError::internal(error.to_string()))?;
+                    let kdm_state = read(&mut source.doc, &mut source.exchange).map_err(|error| model_error(&error))?;
+                    let before = kdm_state.version();
+                    let before_document = kdm_state.doc_id();
+                    let before_model = kdm_state.state_json().map_err(|error| RpcError::internal(error.to_string()))?;
                     let before_state = source.doc.editor_state();
                     let mut doc = match source.doc.fork_for_premises() {
                         Ok(doc) => doc,
@@ -1806,7 +1806,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                         }
                     };
                     doc.restore_editor_state(&before_state).map_err(RpcError::invalid_params)?;
-                    // The plan's replica starts at `before`, before any step runs: a replica loaded
+                    // The plan's KDM state starts at `before`, before any step runs: a KDM state loaded
                     // later holds no history before its load, and the changes of the earlier
                     // steps would be missing from the receipt a later step's premises read.
                     let mut exchange = Exchange::new();
@@ -1858,7 +1858,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                 let first_step = ops.map_or(0, Vec::len);
                 // The last step's answer: a step named with `as` stands for the object it answers
                 // (`{id}`), as in the run itself, also when the object is one the kit projects and
-                // the replica's changes list no creation of it.
+                // the KDM state's changes list no creation of it.
                 let mut answered = Value::Null;
                 for (at, step) in steps.iter().enumerate() {
                     let command = step["command"].as_str().ok_or_else(|| RpcError::invalid_params("step command required"))?;
@@ -1875,18 +1875,18 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     // write that checks its caller (a comment's author) plans as it will run.
                     let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &agent_origin(None))
                         .map_err(|error| error.at_step(first_step + at))?;
-                    // Closing can destroy the replica and editor state. There is no next
+                    // Closing can destroy the KDM state and editor state. There is no next
                     // premise to read, and the consumed scratch plan is released here.
                     if result["closed"] == true {
                         return Ok(json!({"closed":true}));
                     }
                     answered = result;
                 }
-                let replica = read(&mut plan.doc, &mut plan.exchange).map_err(|error| model_error(&error))?;
-                // The receipt from the replica's log; when the log does not reach `before` (a step
-                // replaced the replica on a new line), from the whole states, which it equals.
-                let logged = if replica.doc_id() == plan.before_document {
-                    match replica.changes_since(&plan.before) {
+                let kdm_state = read(&mut plan.doc, &mut plan.exchange).map_err(|error| model_error(&error))?;
+                // The receipt from the KDM state's log; when the log does not reach `before` (a step
+                // replaced the KDM state on a new line), from the whole states, which it equals.
+                let logged = if kdm_state.doc_id() == plan.before_document {
+                    match kdm_state.changes_since(&plan.before) {
                         Ok(changes) => Some(changes),
                         Err(kition_kit::kdm::KdmError::HistoryMissing(_)) => None,
                         Err(error) => return Err(RpcError::invalid_params(error.to_string())),
@@ -1897,18 +1897,18 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                 plan.changes = if let Some(changes) = logged {
                     changes
                 } else {
-                    let now = replica.state_json().map_err(|error| RpcError::internal(error.to_string()))?;
+                    let now = kdm_state.state_json().map_err(|error| RpcError::internal(error.to_string()))?;
                     kition_kit::kdm::diff::diff_states(&plan.before_model, &now)
                         .without_texts()
-                        .without_bookkeeping(replica.schema())
-                        .with_leaf_edits(replica.schema())
+                        .without_bookkeeping(kdm_state.schema())
+                        .with_leaf_edits(kdm_state.schema())
                         .with_tool_ids(
-                            replica.schema(),
-                            &kition_kit::kdm::tool_ids::ToolIds::of_state(replica.schema(), &plan.before_model),
-                            &replica.tool_ids(),
+                            kdm_state.schema(),
+                            &kition_kit::kdm::tool_ids::ToolIds::of_state(kdm_state.schema(), &plan.before_model),
+                            &kdm_state.tool_ids(),
                         )
                 }
-                .to_recorded_json(replica.schema());
+                .to_recorded_json(kdm_state.schema());
                 plan.step = params.get("step").and_then(Value::as_u64).unwrap_or(plan.operations as u64) as usize;
                 let answer = json!({"token":token,"state":plan.doc.editor_state(),"beforeState":plan.before_state,"changes":plan.changes,"refs":plan.refs,"result":answered});
                 self.plans.insert(token, plan);
@@ -2059,8 +2059,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     fn reload(&mut self, id: &str) -> Result<DocumentInfo, RpcError> {
         let index = self.position(id)?;
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
-        let file =
-            open.file.clone().ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "this document was opened from a replica and has no file"))?;
+        let file = open
+            .file
+            .clone()
+            .ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "this document was opened from a KDM state and has no file"))?;
         let name = open.name.clone();
         let previous_version = open.version.clone();
         let (mut doc, version) = self.read(&file, &name)?;
@@ -2079,7 +2081,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 impl<D: KitDocument> Headless<D> {
     fn preserve_reread(&mut self, index: usize, fresh: &mut D, outside: bool) -> Result<(), RpcError> {
         let open = &mut self.docs[index];
-        fresh.carry_replica_objects(&open.doc).map_err(RpcError::internal)?;
+        fresh.carry_kdm_state_objects(&open.doc).map_err(RpcError::internal)?;
         if open.doc.dirty() || open.unsaved {
             return Ok(());
         }
@@ -2098,10 +2100,10 @@ impl<D: KitDocument> Headless<D> {
         let state = open.doc.inspect().map_err(RpcError::internal)?;
         let mut history = open.doc.revision() != 0 || state["canUndo"] == true || state["canRedo"] == true;
         if let Some(model) = &self.model {
-            let replica = (model.replica)(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+            let kdm_state = (model.kdm_state)(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
             history |= [kition_kit::kdm::UndoScope::Person, kition_kit::kdm::UndoScope::Agent]
                 .into_iter()
-                .any(|scope| replica.can_undo_in(scope) || replica.can_redo_in(scope));
+                .any(|scope| kdm_state.can_undo_in(scope) || kdm_state.can_redo_in(scope));
         }
         if history {
             return Err(RpcError::kit_detail(ErrorReason::FileConflict, "this kit cannot reconcile retained session history after a file reread"));
@@ -2123,10 +2125,10 @@ pub fn run_manifest<D: KitDocument + Send + 'static>(manifest: &str, sandboxed: 
 }
 
 /// [`run_manifest`] with the object model served through the engine's change exchange
-/// ([`Headless::with_replica_port`]).
-pub fn run_manifest_model<D: KitDocument + ReplicaPort + Send + 'static>(manifest: &str, sandboxed: &[&str], volatile: &[&str]) -> ExitCode {
+/// ([`Headless::with_kdm_state_port`]).
+pub fn run_manifest_model<D: KitDocument + KdmStatePort + Send + 'static>(manifest: &str, sandboxed: &[&str], volatile: &[&str]) -> ExitCode {
     match KitInfo::from_manifest(manifest, sandboxed, volatile) {
-        Ok(kit) => serve_backend(&kit, Headless::<D>::with_replica_port(kit.clone())),
+        Ok(kit) => serve_backend(&kit, Headless::<D>::with_kdm_state_port(kit.clone())),
         Err(error) => {
             eprintln!("kit: {error}");
             ExitCode::from(2)

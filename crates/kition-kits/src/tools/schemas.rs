@@ -142,7 +142,7 @@ fn position_schema() -> Value {
     })
 }
 
-/// What a write changed (KDM `Replica::changes_since`), by the ids the tools use.
+/// What a write changed (KDM `KdmState::changes_since`), by the ids the tools use.
 fn changes_schema() -> Value {
     let place = json!({ "anyOf": [position_schema(), { "type": "null" }] });
     let counts = json!({ "type": "integer", "minimum": 0 });

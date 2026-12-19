@@ -1,6 +1,6 @@
 //! Rust writes, other implementations read (plan 2026-11-24, section 4): the canonical content
 //! fixtures under `fixtures/content/`, which the TypeScript reader checks
-//! (`packages/kdm/test/cross-language.test.ts`), are what this crate's replicas write. The board
+//! (`packages/kdm/test/cross-language.test.ts`), are what this crate's KDM states write. The board
 //! fixture is built here with transactions, as a kit builds a document, and its content is the
 //! fixture's bytes exactly. The change-list fixture (`changes.json`) is what transactions on the
 //! snapshot `changes-start.content.json` export: every kind of operation, as applied, with what
@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Version};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Version};
 use serde_json::{Map, Value, json};
 
 fn schema() -> Arc<Schema> {
@@ -27,12 +27,12 @@ fn fields(value: Value) -> Map<String, Value> {
 #[test]
 fn a_document_built_by_transactions_writes_the_board_fixture_exactly() {
     let doc = DocId::parse("0193a5c4-0000-7000-8000-000000000001").unwrap();
-    let mut replica = Replica::create(schema(), doc, ActorId::from_u64(1).unwrap()).unwrap();
+    let mut kdm_state = KdmState::create(schema(), doc, ActorId::from_u64(1).unwrap()).unwrap();
     let person = Origin::person("user:test");
     let (board, p1, p2, p3) = (id("a1"), id("b1"), id("b2"), id("b3"));
     let image =
         json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 5120 });
-    replica
+    kdm_state
         .transact(&person, |tx| {
             tx.create_with_id("Board", &board, fields(json!({ "title": "Q4" })))?;
             tx.create_with_id("Page", &p2, fields(json!({ "name": "" })))?;
@@ -59,11 +59,11 @@ fn a_document_built_by_transactions_writes_the_board_fixture_exactly() {
             tx.text_delete(&board, "notes", 0, 5)
         })
         .unwrap();
-    let written = String::from_utf8(replica.content_snapshot().unwrap()).unwrap();
+    let written = String::from_utf8(kdm_state.content_snapshot().unwrap()).unwrap();
     assert_eq!(written, include_str!("fixtures/content/board.content.json"));
     // Read back, it is the same document and writes the same bytes.
-    let read = Replica::load(schema(), written.as_bytes(), ActorId::from_u64(2).unwrap()).unwrap();
-    assert_eq!(read.state_json().unwrap(), replica.state_json().unwrap());
+    let read = KdmState::load(schema(), written.as_bytes(), ActorId::from_u64(2).unwrap()).unwrap();
+    assert_eq!(read.state_json().unwrap(), kdm_state.state_json().unwrap());
     assert_eq!(String::from_utf8(read.content_snapshot().unwrap()).unwrap(), written);
 }
 
@@ -81,12 +81,12 @@ fn fixture(text: &str) -> Value {
 
 /// The start snapshot after three transactions of actor 7 that use every kind of operation, and
 /// the version before them.
-fn edited() -> (Replica, Version) {
-    let mut replica = Replica::load(schema(), START.as_bytes(), ActorId::from_u64(7).unwrap()).unwrap();
-    let start = replica.version();
+fn edited() -> (KdmState, Version) {
+    let mut kdm_state = KdmState::load(schema(), START.as_bytes(), ActorId::from_u64(7).unwrap()).unwrap();
+    let start = kdm_state.version();
     let person = Origin::person("user:test");
     let (board, one, two, three) = (id("a1"), id("b1"), id("b2"), id("c1"));
-    replica
+    kdm_state
         .transact(&person, |tx| {
             tx.create_with_id("Page", &three, fields(json!({ "name": "Three", "kind": "sticky" })))?;
             tx.list_insert(&board, "pages", 2, &three)?;
@@ -99,7 +99,7 @@ fn edited() -> (Replica, Version) {
             tx.map_delete(&board, "vars", "zoom")
         })
         .unwrap();
-    replica
+    kdm_state
         .transact(&person, |tx| {
             // At the end of the bold `there`: bold expands after.
             tx.text_insert(&one, "body", 8, "!")?;
@@ -112,10 +112,10 @@ fn edited() -> (Replica, Version) {
             tx.text_delete(&board, "notes", 1, 1)
         })
         .unwrap();
-    let nodes = replica.tree(&board, "outline").unwrap();
+    let nodes = kdm_state.tree(&board, "outline").unwrap();
     let node = |object: &ObjectId| nodes.iter().find(|entry| &entry.object == object).map(|entry| entry.node.clone()).expect("a node");
     let (three_node, two_node) = (node(&three), node(&two));
-    replica
+    kdm_state
         .transact(&Origin::agent("agent:bot").with_label("tidy"), |tx| {
             tx.list_move(&board, "pages", 0, 2)?;
             tx.list_remove(&board, "pages", 1)?;
@@ -125,34 +125,34 @@ fn edited() -> (Replica, Version) {
             tx.delete(&three)
         })
         .unwrap();
-    (replica, start)
+    (kdm_state, start)
 }
 
 #[test]
 fn the_start_snapshot_reads_as_its_state_fixture() {
-    let replica = Replica::load(schema(), START.as_bytes(), ActorId::from_u64(7).unwrap()).unwrap();
-    assert_eq!(pretty(&replica.state_json().unwrap()), pretty(&fixture(include_str!("fixtures/content/changes-start.state.json"))));
+    let kdm_state = KdmState::load(schema(), START.as_bytes(), ActorId::from_u64(7).unwrap()).unwrap();
+    assert_eq!(pretty(&kdm_state.state_json().unwrap()), pretty(&fixture(include_str!("fixtures/content/changes-start.state.json"))));
 }
 
 #[test]
 fn transactions_on_the_start_snapshot_export_the_change_list_fixture_exactly() {
-    let (replica, start) = edited();
-    let exported: Value = serde_json::from_slice(&replica.export_changes(&start).unwrap()).expect("changes are JSON");
+    let (kdm_state, start) = edited();
+    let exported: Value = serde_json::from_slice(&kdm_state.export_changes(&start).unwrap()).expect("changes are JSON");
     assert_eq!(
         pretty(&exported),
         pretty(&fixture(include_str!("fixtures/content/changes.json"))),
         "the export differs from fixtures/content/changes.json"
     );
-    assert_eq!(pretty(&replica.state_json().unwrap()), pretty(&fixture(include_str!("fixtures/content/changes.state.json"))));
+    assert_eq!(pretty(&kdm_state.state_json().unwrap()), pretty(&fixture(include_str!("fixtures/content/changes.state.json"))));
 }
 
 #[test]
-fn a_replica_of_the_start_snapshot_imports_the_change_list_fixture_to_its_state() {
+fn a_kdm_state_of_the_start_snapshot_imports_the_change_list_fixture_to_its_state() {
     let changes = include_bytes!("fixtures/content/changes.json");
-    let mut replica = Replica::load(schema(), START.as_bytes(), ActorId::from_u64(9).unwrap()).unwrap();
-    let changed = replica.import_changes(changes).unwrap();
+    let mut kdm_state = KdmState::load(schema(), START.as_bytes(), ActorId::from_u64(9).unwrap()).unwrap();
+    let changed = kdm_state.import_changes(changes).unwrap();
     assert_eq!(changed.into_iter().collect::<Vec<_>>(), vec![id("a1"), id("b1"), id("b2"), id("c1")]);
-    assert_eq!(pretty(&replica.state_json().unwrap()), pretty(&fixture(include_str!("fixtures/content/changes.state.json"))));
+    assert_eq!(pretty(&kdm_state.state_json().unwrap()), pretty(&fixture(include_str!("fixtures/content/changes.state.json"))));
     // Importing them again changes nothing.
-    assert!(replica.import_changes(changes).unwrap().is_empty());
+    assert!(kdm_state.import_changes(changes).unwrap().is_empty());
 }

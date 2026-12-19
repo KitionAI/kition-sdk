@@ -1,10 +1,10 @@
 //! The content encoding (data model 7.4): the bytes a kit writes into a person's file
-//! (`content.json`), and, with a version, a replica's snapshot.
+//! (`content.json`), and, with a version, a KDM state's snapshot.
 //!
 //! This is the one part of the KDM that cannot change after the first public release: every rule
 //! below is a test (`tests/content.rs`, fixtures `tests/fixtures/content/`). There is one writer:
-//! [`crate::Replica::content_snapshot`] and [`crate::Replica::snapshot`] write the store with
-//! [`write`]; [`crate::Replica::load`] reads it with [`read`] and [`decode`] into the store
+//! [`crate::KdmState::content_snapshot`] and [`crate::KdmState::snapshot`] write the store with
+//! [`write`]; [`crate::KdmState::load`] reads it with [`read`] and [`decode`] into the store
 //! ([`crate::store::Store::from_content`]).
 //!
 //! Both stream (plan 2026-11-24, plain model, section 10): [`read`] goes from the bytes straight
@@ -83,8 +83,8 @@ pub(crate) const TYPE_KEY: &str = "$type";
 pub(crate) struct ContentVersion {
     pub(crate) lineage: [u8; 16],
     pub(crate) seq: u64,
-    /// The newest schema version a change of the replica's session was written under (rule
-    /// M5a), which a replica loaded from the snapshot answers on (`authorSchemaVersion`).
+    /// The newest schema version a change of the KDM state's session was written under (rule
+    /// M5a), which a KDM state loaded from the snapshot answers on (`authorSchemaVersion`).
     pub(crate) author_schema_version: Option<u64>,
 }
 
@@ -855,7 +855,7 @@ impl Out {
 /// In a file's content, list items and tree nodes naming no object of the document (a deleted
 /// object's list entries, which stay until the kit removes them) are left out, a node with its
 /// subtree, as reads skip them: a file never names a missing object. A snapshot holds the state
-/// exactly, so that a replica loaded from it at its version holds the same state and takes the
+/// exactly, so that a KDM state loaded from it at its version holds the same state and takes the
 /// same later changes (a `list_remove` of such an entry included).
 pub(crate) fn write(store: &Store, version: Option<ContentVersion>) -> Result<Vec<u8>> {
     let exact = version.is_some();

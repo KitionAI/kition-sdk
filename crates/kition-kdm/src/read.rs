@@ -1,4 +1,4 @@
-//! Reads shared by [`crate::Replica`] and [`crate::Tx`], over the store.
+//! Reads shared by [`crate::KdmState`] and [`crate::Tx`], over the store.
 
 use std::collections::{BTreeMap, HashMap};
 

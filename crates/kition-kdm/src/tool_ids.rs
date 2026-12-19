@@ -21,12 +21,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;
 
-use crate::{FieldKind, ObjectId, Replica, Schema, ToolIdDef};
+use crate::{FieldKind, KdmState, ObjectId, Schema, ToolIdDef};
 
 /// How many candidates a refusal lists.
 const CANDIDATES: usize = 8;
 
-/// What the ids are read from: a replica, or a canonical state.
+/// What the ids are read from: a KDM state, or a canonical state.
 trait Source {
     /// Every object's id by its type, each group sorted.
     fn objects_by_type(&self) -> HashMap<String, Vec<ObjectId>>;
@@ -40,9 +40,9 @@ trait Source {
     fn exists(&self, id: &str) -> bool;
 }
 
-impl Source for Replica {
+impl Source for KdmState {
     fn objects_by_type(&self) -> HashMap<String, Vec<ObjectId>> {
-        Replica::objects_by_type(self)
+        KdmState::objects_by_type(self)
     }
 
     fn register(&self, id: &ObjectId, field: &str) -> Value {
@@ -65,11 +65,11 @@ impl Source for Replica {
     }
 
     fn exists(&self, id: &str) -> bool {
-        Replica::exists(self, &ObjectId::from_string(id))
+        KdmState::exists(self, &ObjectId::from_string(id))
     }
 }
 
-/// A canonical state ([`Replica::state_json`]): `{ objects: { <id>: { $type, <field>... } } }`.
+/// A canonical state ([`KdmState::state_json`]): `{ objects: { <id>: { $type, <field>... } } }`.
 struct State<'a> {
     objects: &'a serde_json::Map<String, Value>,
 }
@@ -271,12 +271,12 @@ fn listed(items: &[String]) -> String {
 }
 
 impl ToolIds {
-    /// The tool ids of a replica's current state.
-    pub fn of_replica(replica: &Replica) -> Self {
-        Self::build(replica.schema(), replica)
+    /// The tool ids of a KDM state's current state.
+    pub fn of_kdm_state(kdm_state: &KdmState) -> Self {
+        Self::build(kdm_state.schema(), kdm_state)
     }
 
-    /// The tool ids of a canonical state ([`Replica::state_json`]) read with `schema`.
+    /// The tool ids of a canonical state ([`KdmState::state_json`]) read with `schema`.
     pub fn of_state(schema: &Schema, state: &Value) -> Self {
         let empty = serde_json::Map::new();
         let objects = state.get("objects").and_then(Value::as_object).unwrap_or(&empty);
@@ -502,18 +502,18 @@ impl ToolIds {
 
     /// An agent's reply (an inspection, a check's diagnostics, a step's result) with the objects
     /// it names shown by their tool ids ([`ToolIds::show_reply_json`]), read only at the objects
-    /// `value` may name ([`Replica::tool_ids_of`]): an agent's reply costs its own size and the
+    /// `value` may name ([`KdmState::tool_ids_of`]): an agent's reply costs its own size and the
     /// objects it names, not the document's, also right after a change. A reply naming no object
     /// comes back as it is.
-    pub fn show_reply(replica: &Replica, value: &Value) -> Value {
-        if !replica.schema().has_tool_ids() {
+    pub fn show_reply(kdm_state: &KdmState, value: &Value) -> Value {
+        if !kdm_state.schema().has_tool_ids() {
             return value.clone();
         }
-        let named = named_ids(value, &|id| replica.exists(id));
+        let named = named_ids(value, &|id| kdm_state.exists(id));
         if named.is_empty() {
             return value.clone();
         }
-        replica.tool_ids_of(&named).show_reply_json(value)
+        kdm_state.tool_ids_of(&named).show_reply_json(value)
     }
 
     /// A reply's object references shown by their tool ids. A reply is the kit's own JSON, so what

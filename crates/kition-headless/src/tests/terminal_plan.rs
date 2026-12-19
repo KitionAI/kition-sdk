@@ -1,7 +1,7 @@
 //! A native mock whose successful close destroys the model.
 use super::*;
 use crate::test_support::lent_turn;
-use kition_kit::session::model::ReplicaPort;
+use kition_kit::session::model::KdmStatePort;
 
 struct Closing(Option<notes::NotesDocument>);
 
@@ -62,7 +62,7 @@ impl KitDocument for Closing {
     fn mark_saved(&mut self) {}
 }
 
-impl ReplicaPort for Closing {
+impl KdmStatePort for Closing {
     fn model_schema(&self) -> std::sync::Arc<kition_kit::kdm::Schema> {
         self.0.as_ref().expect("schema after close").model_schema()
     }
@@ -78,8 +78,8 @@ impl ReplicaPort for Closing {
     fn model_commands(&self) -> Vec<KitCommand> {
         vec![]
     }
-    fn model_open_replica(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
-        Ok(Self(Some(notes::NotesDocument::model_open_replica(name, snapshot, blobs)?)))
+    fn model_open_kdm_state(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+        Ok(Self(Some(notes::NotesDocument::model_open_kdm_state(name, snapshot, blobs)?)))
     }
 }
 
@@ -88,7 +88,7 @@ fn terminal_premise_plans_skip_closed_state_and_release_scratch() {
     let _turn = lent_turn();
     let root = workspace("terminal-plan");
     std::fs::write(root.join("close.notes"), b"").unwrap();
-    let mut kit = Headless::<Closing>::with_replica_port(notes_kit());
+    let mut kit = Headless::<Closing>::with_kdm_state_port(notes_kit());
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "close.notes");
     let params = |value: Value| value.as_object().unwrap().clone();

@@ -5,16 +5,16 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, json};
 
 const SHEET: &str = r#"{"kdm":1,"kit":"bench.sheet","schemaVersion":1,"root":"Sheet","types":{
   "Sheet":{"fields":{"cells":{"kind":"map","of":"Cell","owns":true},"values":{"kind":"map"}}},
   "Cell":{"fields":{"value":{"kind":"string"},"row":{"kind":"integer"},"style":{"kind":"json","optional":true}}}}}"#;
 
-fn sheet() -> (Replica, ObjectId) {
+fn sheet() -> (KdmState, ObjectId) {
     let schema = Arc::new(Schema::parse(SHEET).expect("schema"));
-    Replica::create_with(schema, DocId::new(), ActorId::from_u64(1).expect("actor"), &Origin::system("create"), |tx| tx.create("Sheet", Map::new()))
+    KdmState::create_with(schema, DocId::new(), ActorId::from_u64(1).expect("actor"), &Origin::system("create"), |tx| tx.create("Sheet", Map::new()))
         .expect("sheet")
 }
 
@@ -24,12 +24,12 @@ fn cell(at: usize) -> Map<String, serde_json::Value> {
 
 /// `cells` transactions of `per` writes each; `what` says what one write is.
 fn run(case: &str, cells: usize, per: usize, origin: &Origin, write: impl Fn(&mut kition_kdm::Tx<'_>, &ObjectId, usize) -> kition_kdm::Result<()>) {
-    let (mut replica, sheet) = sheet();
+    let (mut kdm_state, sheet) = sheet();
     let start = Instant::now();
     let mut at = 0;
     let mut tenth = start.elapsed();
     while at < cells {
-        replica
+        kdm_state
             .transact(origin, |tx| {
                 for one in at..(at + per).min(cells) {
                     write(tx, &sheet, one)?;
@@ -56,11 +56,11 @@ fn run(case: &str, cells: usize, per: usize, origin: &Origin, write: impl Fn(&mu
 /// `cells` transactions each making a cell with a style and its key, each followed by reads of
 /// what it wrote, as a kit's view takes a change in.
 fn read_back(cells: usize) {
-    let (mut replica, sheet) = sheet();
+    let (mut kdm_state, sheet) = sheet();
     let import = Origin::new(kition_kdm::OriginKind::Import, "bench");
     let start = Instant::now();
     for at in 0..cells {
-        let (made, key) = replica
+        let (made, key) = kdm_state
             .transact(&import, |tx| {
                 let mut fields = cell(at);
                 fields.insert("style".to_owned(), json!({ "bold": at % 2 == 0, "fill": "#ffeecc", "border": [1, 0, 1, 0] }));
@@ -70,8 +70,8 @@ fn read_back(cells: usize) {
                 Ok((made, key))
             })
             .expect("transaction");
-        let held = replica.map_get(&sheet, "cells", &key).expect("key");
-        let style = replica.get(&made, "style").expect("style");
+        let held = kdm_state.map_get(&sheet, "cells", &key).expect("key");
+        let style = kdm_state.get(&made, "style").expect("style");
         assert!(held.is_string() && style.is_object());
     }
     let took = start.elapsed();

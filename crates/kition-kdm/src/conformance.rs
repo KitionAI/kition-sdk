@@ -28,7 +28,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::schema::{FieldDef, FieldKind, NumberLimits, SHARED_TYPES, Schema, UNITS, ValueKind, bad_member, unportable};
-use crate::{KdmError, Replica, Result};
+use crate::{KdmError, KdmState, Result};
 
 /// The published definitions of every shared type (`schemas/shared-types.json`), generated from
 /// the types' own descriptions in kition-kdm and kition-office-core.
@@ -236,8 +236,8 @@ impl fmt::Display for Violation {
     }
 }
 
-/// Checks a document's content (`content.json`, a snapshot, or a replica's state as
-/// [`Replica::state_json`] answers it: a JSON object whose `objects` are the object table)
+/// Checks a document's content (`content.json`, a snapshot, or the state a KDM state holds as
+/// [`KdmState::state_json`] answers it: a JSON object whose `objects` are the object table)
 /// against `schema` and `shared`. Every violation is reported, in object, field and path order.
 pub fn validate_content(schema: &Schema, shared: &SharedTypes, content: &Value) -> Vec<Violation> {
     match content.get("objects").and_then(Value::as_object) {
@@ -997,13 +997,13 @@ pub struct Conformance {
 }
 
 impl Conformance {
-    /// Checks a replica's content (what its file holds, [`Replica::content_snapshot`]) against its
+    /// Checks a KDM state's content (what its file holds, [`KdmState::content_snapshot`]) against its
     /// schema and the published shared types.
-    pub fn of(replica: &Replica) -> Result<Conformance> {
+    pub fn of(kdm_state: &KdmState) -> Result<Conformance> {
         let shared = SharedTypes::published()?;
-        let bytes = replica.content_snapshot()?;
+        let bytes = kdm_state.content_snapshot()?;
         let content: Value = serde_json::from_slice(&bytes).map_err(|error| KdmError::Encoding(error.to_string()))?;
-        let schema = replica.schema();
+        let schema = kdm_state.schema();
         Ok(Conformance {
             undescribed: schema.undescribed(),
             unresolved: shared.unresolved(schema),

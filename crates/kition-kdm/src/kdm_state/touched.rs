@@ -3,7 +3,7 @@ use super::*;
 use crate::FieldDef;
 use crate::store::op::Name;
 
-impl Replica {
+impl KdmState {
     /// Sorted durable KDM ids per batch after this version. A placement includes its owner and
     /// the placed object. Each comparison reads only owners written by the batch on a private fork.
     pub fn touched_objects(&self, batches: &[Vec<u8>]) -> Result<Vec<BTreeSet<ObjectId>>> {
@@ -12,7 +12,7 @@ impl Replica {
         }
         let mut fork = self.fork(self.actor)?;
         // A plain fork starts with an empty log. Carry the predecessor's actor for the same
-        // divergence check the ordinary importer makes on the original replica.
+        // divergence check the ordinary importer makes on the original KDM state.
         fork.log = predecessor(self.log.get(self.seq), self.seq);
         let mut result = Vec::with_capacity(batches.len());
         for bytes in batches {

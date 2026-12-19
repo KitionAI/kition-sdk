@@ -21,7 +21,7 @@ sha2 = { version = "0.10", optional = true }
 thiserror = { workspace = true, optional = true }
 
 [features]
-# Engine contract 2 (`session`): the document as a KDM replica. Off by default, so contract 1 kits
+# Engine contract 2 (`session`): the document as a KDM state. Off by default, so contract 1 kits
 # do not build the replication engine.
 session = ["dep:kition-kdm", "dep:sha2", "dep:thiserror", "dep:js-sys"]
 # Counted ids for a kit's tests and sample builds (kition-kdm `reproducible-ids`): enable it in a

@@ -712,7 +712,7 @@ fn serves_the_object_model_through_the_exchange_and_on_the_session() {
     let file = root.join("ideas.notes");
     std::fs::write(&file, b"").unwrap();
     for mut kit in
-        [Headless::<notes::NotesDocument>::with_replica_port(notes_kit()), Headless::<notes::NotesDocument>::with_session_model(notes_kit())]
+        [Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit()), Headless::<notes::NotesDocument>::with_session_model(notes_kit())]
     {
         let folder = serve(&mut kit, &root);
         let info = open(&mut kit, &folder, "ideas.notes");
@@ -743,7 +743,7 @@ fn serves_the_object_model_through_the_exchange_and_on_the_session() {
     };
     assert_eq!(features(&mut plain), json!(["view.describe", "file.check"]));
     assert_eq!(
-        features(&mut Headless::<notes::NotesDocument>::with_replica_port(notes_kit())),
+        features(&mut Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit())),
         json!(["view.describe", "file.check", "model.open", "model.import", "model.export", "model.save", "model.describe", "model.batch"])
     );
     assert_eq!(
@@ -754,8 +754,8 @@ fn serves_the_object_model_through_the_exchange_and_on_the_session() {
 }
 
 /// `model.version` and `model.changes`: any kit with an object model answers its
-/// document's version and what changed since one, generically, from the replica the object model
-/// reads (the exchange's scratch replica or the session's); after a reload that replaced the
+/// document's version and what changed since one, generically, from the KDM state the object model
+/// reads (the exchange's scratch KDM state or the session's); after a reload that replaced the
 /// document, `changes` is null and says why; a kit without an object model has neither method.
 #[test]
 fn answers_the_version_and_the_changes_since_one_for_any_kit_with_an_object_model() {
@@ -763,7 +763,7 @@ fn answers_the_version_and_the_changes_since_one_for_any_kit_with_an_object_mode
     let root = workspace("changes");
     std::fs::write(root.join("ideas.notes"), b"").unwrap();
     for mut kit in
-        [Headless::<notes::NotesDocument>::with_replica_port(notes_kit()), Headless::<notes::NotesDocument>::with_session_model(notes_kit())]
+        [Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit()), Headless::<notes::NotesDocument>::with_session_model(notes_kit())]
     {
         let folder = serve(&mut kit, &root);
         let info = open(&mut kit, &folder, "ideas.notes");
@@ -799,12 +799,12 @@ fn answers_the_version_and_the_changes_since_one_for_any_kit_with_an_object_mode
 }
 
 #[test]
-fn opens_a_replica_without_a_file_and_imports_exports_and_saves_it() {
+fn opens_a_kdm_state_without_a_file_and_imports_exports_and_saves_it() {
     let _turn = lent_turn();
     use kition_kit::kdm::{Origin, Version};
     use kition_kit::session::KitSessionDocument as _;
 
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     assert_eq!(kit.capabilities()["features"], json!(["view.describe", "file.check", "model.open", "model.import", "model.export", "model.save"]));
     // The room's document, as a collaborator holds it.
     let mut peer = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
@@ -855,25 +855,25 @@ fn opens_a_replica_without_a_file_and_imports_exports_and_saves_it() {
     assert_eq!(error.data.unwrap()["refused"], true);
     assert_eq!(kit.describe(&id).unwrap_err().code, ErrorReason::DocumentNotFound.code());
 
-    // A kit on its own session model has no replica constructor.
+    // A kit on its own session model has no KDM state constructor.
     let mut session = Headless::<notes::NotesDocument>::with_session_model(notes_kit());
     assert_eq!(session.capabilities()["features"], json!(["view.describe", "file.check"]));
     assert!(session.model("model.open", json!({ "name": "ideas.notes", "snapshot": base64::encode(&snapshot) })).is_err());
 }
 
-/// regressions/issue-kdm-shallow-export: a kit on the change exchange (`with_replica_port`) serves
+/// regressions/issue-kdm-shallow-export: a kit on the change exchange (`with_kdm_state_port`) serves
 /// a document forked as a new document, as a file
 /// `file.fork` wrote or a room started from such a file holds it: `model.batch` and
 /// `model.describe` read it, and an agent's draft (`model.export`, then `model.open`) opens, edits
 /// and merges back with `model.import`.
 #[test]
-fn a_replica_port_kit_serves_a_forked_document_and_its_drafts() {
+fn a_kdm_state_port_kit_serves_a_forked_document_and_its_drafts() {
     let _turn = lent_turn();
     use kition_kit::kdm::{ActorId, DocId};
 
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let source = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
-    let fork = source.session().replica().copy_as_new_document(DocId::new(), ActorId::random()).unwrap();
+    let fork = source.session().kdm_state().copy_as_new_document(DocId::new(), ActorId::random()).unwrap();
     let opened = kit.model("model.open", json!({ "name": "ideas.notes", "snapshot": base64::encode(&fork.snapshot().unwrap()) })).unwrap();
     let id = opened["documentId"].as_str().unwrap().to_owned();
     let described = kit.model("model.describe", json!({ "documentId": id })).unwrap();
@@ -918,7 +918,7 @@ fn an_agents_call_is_recorded_as_the_agents_and_the_persons_undo_leaves_it() {
         { "op": "text.set", "target": "$a", "field": "body", "text": "first" },
     ] });
     for (name, make) in [
-        ("replica port", Headless::<notes::NotesDocument>::with_replica_port as fn(KitInfo) -> Headless<notes::NotesDocument>),
+        ("KDM state port", Headless::<notes::NotesDocument>::with_kdm_state_port as fn(KitInfo) -> Headless<notes::NotesDocument>),
         ("session model", Headless::<notes::NotesDocument>::with_session_model),
     ] {
         for (origin, person_can_undo) in [(Origin::Agent, false), (Origin::User, true)] {
@@ -956,7 +956,7 @@ fn a_hosts_change_joins_no_undo_history() {
         { "op": "text.set", "target": "$b", "field": "body", "text": "second" },
     ], "load": [{ "target": "$a", "fields": ["body"] }] });
     for (name, make) in [
-        ("replica port", Headless::<notes::NotesDocument>::with_replica_port as fn(KitInfo) -> Headless<notes::NotesDocument>),
+        ("KDM state port", Headless::<notes::NotesDocument>::with_kdm_state_port as fn(KitInfo) -> Headless<notes::NotesDocument>),
         ("session model", Headless::<notes::NotesDocument>::with_session_model),
     ] {
         std::fs::write(&file, b"").unwrap();
@@ -1068,15 +1068,15 @@ fn exports_new_files_in_the_manifest_formats() {
 }
 
 /// `model.import` takes the media its changes need (`blobs`) through the kit's
-/// [`ReplicaPort::model_add_blobs`] before the changes, and `model.export` answers them beside the
+/// [`KdmStatePort::model_add_blobs`] before the changes, and `model.export` answers them beside the
 /// changes; a kit whose changes carry no blobs answers none and refuses blobs it is given, before
 /// importing anything.
 #[test]
-fn replica_methods_carry_blobs_only_for_kits_that_have_them() {
+fn kdm_state_methods_carry_blobs_only_for_kits_that_have_them() {
     let _turn = lent_turn();
     use kition_kit::session::KitSessionDocument as _;
 
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let peer = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
     let snapshot = peer.session().snapshot().unwrap();
     let opened = kit.model("model.open", json!({ "name": "ideas.notes", "snapshot": base64::encode(&snapshot) })).unwrap();
@@ -1264,42 +1264,42 @@ fn an_unknown_command_suggests_the_command_its_words_are_keywords_of() {
     assert!(!detail.contains("edit.delete"), "{detail}");
 }
 
-/// KHP A12: a replica opened with `model.open` under a file's own name is not that file. Opening
-/// the file gives its own document, the replica reports no path, and saving the replica without a
+/// KHP A12: a KDM state opened with `model.open` under a file's own name is not that file. Opening
+/// the file gives its own document, the KDM state reports no path, and saving the KDM state without a
 /// target is refused, so a draft can never be read or written as the file (regression: cases
 /// sheet.agent.draft/east-update and note.agent.draft/new-task).
 #[test]
-fn a_replica_under_a_files_name_never_stands_in_for_the_file() {
+fn a_kdm_state_under_a_files_name_never_stands_in_for_the_file() {
     let _turn = lent_turn();
     use kition_kit::session::KitSessionDocument as _;
 
-    let root = workspace("replica-name");
+    let root = workspace("kdm-state-name");
     let file = root.join("ideas.notes");
     let on_disk = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap().save(None).unwrap();
     std::fs::write(&file, &on_disk).unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let folder = serve(&mut kit, &root);
 
     let draft = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
     let snapshot = draft.session().snapshot().unwrap();
     let opened = kit.model("model.open", json!({ "name": "ideas.notes", "snapshot": base64::encode(&snapshot) })).unwrap();
-    let replica = opened["documentId"].as_str().unwrap().to_owned();
+    let kdm_state = opened["documentId"].as_str().unwrap().to_owned();
     let mut request = notes::add_notes();
-    request["documentId"] = json!(replica);
+    request["documentId"] = json!(kdm_state);
     kit.model("model.batch", request).unwrap();
 
-    let replica_info = kit.document(&replica).unwrap();
-    assert!(replica_info.dirty, "a replica is no file's saved state");
+    let kdm_state_info = kit.document(&kdm_state).unwrap();
+    assert!(kdm_state_info.dirty, "a KDM state is no file's saved state");
     let live = open(&mut kit, &folder, "ideas.notes");
-    assert_ne!(live.id, replica, "opening the file gives the file, not the replica under its name");
+    assert_ne!(live.id, kdm_state, "opening the file gives the file, not the KDM state under its name");
     assert!(!live.dirty);
-    assert_eq!(open(&mut kit, &folder, "ideas.notes").id, live.id, "the file's handle finds the file's document, never the replica");
+    assert_eq!(open(&mut kit, &folder, "ideas.notes").id, live.id, "the file's handle finds the file's document, never the KDM state");
 
-    let refused = kit.save(&replica, None, None).unwrap_err();
+    let refused = kit.save(&kdm_state, None, None).unwrap_err();
     assert_eq!(refused.code, ErrorReason::IoError.code());
     assert_eq!(std::fs::read(&file).unwrap(), on_disk, "the file is as it was");
-    // Saved to a target, the replica becomes that file.
-    let (saved, written) = kit.save(&replica, Some(&folder.file("copy.notes").unwrap()), None).unwrap();
+    // Saved to a target, the KDM state becomes that file.
+    let (saved, written) = kit.save(&kdm_state, Some(&folder.file("copy.notes").unwrap()), None).unwrap();
     assert_eq!((saved.name.as_str(), written.name.as_str()), ("copy.notes", "copy.notes"));
     assert!(root.join("copy.notes").is_file());
     assert_eq!(std::fs::read(&file).unwrap(), on_disk);
@@ -1948,7 +1948,7 @@ fn batch_settling_is_in_the_transaction_for_exchange_and_session_models() {
     let root = workspace("settled");
     std::fs::write(root.join("settled.notes"), b"").unwrap();
     for mut kit in
-        [Headless::<notes::NotesDocument>::with_replica_port(notes_kit()), Headless::<notes::NotesDocument>::with_session_model(notes_kit())]
+        [Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit()), Headless::<notes::NotesDocument>::with_session_model(notes_kit())]
     {
         let folder = serve(&mut kit, &root);
         let info = open(&mut kit, &folder, "settled.notes");
@@ -1973,7 +1973,7 @@ fn premise_plans_advance_with_cumulative_changes_and_batch_references() {
     let root = workspace("advance-plan");
     std::fs::write(root.join("advance.notes"), b"").unwrap();
     {
-        let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+        let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
         let folder = serve(&mut kit, &root);
         let info = open(&mut kit, &folder, "advance.notes");
         let params = |value: Value| value.as_object().unwrap().clone();
@@ -2014,7 +2014,7 @@ fn premise_plans_advance_with_cumulative_changes_and_batch_references() {
 }
 
 /// regressions/issue-premise-plan-earlier-steps: a plan begun with steps (and no batch) answers
-/// the changes of those steps, so a later step's premises are checked against them. Its replica
+/// the changes of those steps, so a later step's premises are checked against them. Its KDM state
 /// was loaded only after the steps ran, from a snapshot, which carries no history: the receipt
 /// since the plan's start was `HistoryMissing`, the plan had no token, and the guard answered
 /// "Editor state unavailable" (kition-note `a_later_step_is_checked_after_the_earlier_steps`).
@@ -2023,7 +2023,7 @@ fn a_plan_begun_with_steps_answers_the_changes_of_those_steps() {
     let _turn = lent_turn();
     let root = workspace("steps-plan");
     std::fs::write(root.join("steps.notes"), b"").unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "steps.notes");
     let params = |value: Value| value.as_object().unwrap().clone();
@@ -2045,11 +2045,11 @@ fn a_plan_begun_with_steps_answers_the_changes_of_those_steps() {
 }
 
 #[test]
-fn premise_plan_can_replace_its_replica_without_replacing_the_live_document() {
+fn premise_plan_can_replace_its_kdm_state_without_replacing_the_live_document() {
     let _turn = lent_turn();
     let root = workspace("replacement-plan");
     std::fs::write(root.join("replacement.notes"), b"").unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "replacement.notes");
     let before = kit.model("model.describe", json!({"documentId":info.id})).unwrap();
@@ -2071,7 +2071,7 @@ fn null_content_region_reaches_the_mock_kit_callback() {
     let _turn = lent_turn();
     let root = workspace("null-content-region");
     std::fs::write(root.join("null.notes"), b"").unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "null.notes");
     let mut params = json!({"id":"board","field":"body","region":null,"before":{}}).as_object().unwrap().clone();
@@ -2088,7 +2088,7 @@ fn premise_plan_replacement_preserves_public_tool_ids() {
     let _turn = lent_turn();
     let root = workspace("replacement-tool-ids");
     std::fs::write(root.join("replacement.notes"), b"").unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let folder = serve(&mut kit, &root);
     let info = open(&mut kit, &folder, "replacement.notes");
     let first = kit.context_plan(&info.id, &json!({"action":"begin","steps":[]}).as_object().unwrap().clone()).unwrap();
@@ -2109,7 +2109,7 @@ fn live_port_rebases_the_open_document_and_its_headless_mirror() {
     use kition_kit::session::KitSessionDocument as _;
     let _turn = lent_turn();
     let mut peer = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let opened = kit.model("model.open", json!({"name":"ideas.notes","snapshot":base64::encode(&peer.session().snapshot().unwrap())})).unwrap();
     let id = &opened["documentId"];
     kit.model("model.liveStart", json!({"documentId":id,"seq":11})).unwrap();
@@ -2142,11 +2142,11 @@ fn touched_objects_reads_ordered_batches_through_the_open_documents_export_port(
     use kition_kit::session::KitSessionDocument as _;
     let _turn = lent_turn();
     let mut peer = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     let opened = kit.model("model.open", json!({"name":"ideas.notes","snapshot":base64::encode(&peer.session().snapshot().unwrap())})).unwrap();
     let document = json!({"documentId": opened["documentId"]});
     let version = peer.session().version();
-    let board = peer.session().replica().root_id().unwrap();
+    let board = peer.session().kdm_state().root_id().unwrap();
     peer.session_mut().execute(&kition_kit::kdm::Origin::person("other"), |_, tx| Ok(tx.set(&board, "title", json!("changed"))?)).unwrap();
     let bytes = peer.session().export_changes(&version).unwrap();
     let read = |batches: Value| json!({"documentId":opened["documentId"],"batches":batches});
@@ -2158,11 +2158,11 @@ fn touched_objects_reads_ordered_batches_through_the_open_documents_export_port(
 
 #[test]
 fn headless_grid_moves_follow_only_successfully_received_batches() {
-    let mut kit = Headless::<notes::NotesDocument>::with_replica_port(notes_kit());
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
     use kition_kit::session::KitSessionDocument;
     let seed = notes::NotesDocument::create("grid.notes", 1, 1).unwrap();
     let open = json!({"name":"grid.notes","snapshot":base64::encode(&seed.session().snapshot().unwrap())});
-    let sheet = seed.session().replica().root_id().unwrap().to_string();
+    let sheet = seed.session().kdm_state().root_id().unwrap().to_string();
     let writer = kit.model("model.open", open.clone()).unwrap()["documentId"].as_str().unwrap().to_owned();
     let reader = kit.model("model.open", open).unwrap()["documentId"].as_str().unwrap().to_owned();
     for id in [&writer, &reader] {

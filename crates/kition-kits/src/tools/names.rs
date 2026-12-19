@@ -3,7 +3,7 @@
 //! stored `a`), several stored members as one object (kition-board's `frame` for `position`,
 //! `size` and `rotation`) or as one list (`at` for `insert.x`, `insert.y`, `insert.z`).
 //!
-//! The replica, the file and the guard keep the stored paths. What reaches an agent is told in
+//! The KDM state, the file and the guard keep the stored paths. What reaches an agent is told in
 //! the agent names: a query's objects and the fields it asks for, the types `describe` lists, a
 //! receipt's and `others`' change sets (created values, changed fields and their edits), and a
 //! batch's `set` of an agent name, which writes the stored members it stands for. A kit's premise

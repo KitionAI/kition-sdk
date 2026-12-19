@@ -1,4 +1,4 @@
-//! The cost of scattered text edits in one transaction on a large text: the replica transaction
+//! The cost of scattered text edits in one transaction on a large text: the KDM state transaction
 //! of an external merge into a 1 MB note (kition-note `docs/performance.md`, budget 100 ms for the
 //! whole merge). Run in release:
 //!
@@ -11,11 +11,11 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema};
 
 const DOC: &str = r#"{"kdm":1,"kit":"bench.note","schemaVersion":1,"root":"Note","types":{"Note":{"fields":{"body":{"kind":"text"}}}}}"#;
 
-/// The replica transaction's share of the 100 ms merge budget (the diff takes about 25 ms).
+/// The KDM state transaction's share of the 100 ms merge budget (the diff takes about 25 ms).
 const BUDGET_MS: f64 = 50.0;
 
 /// About `chars` characters of prose with CJK and emoji: no engine fast path for ASCII applies.
@@ -35,14 +35,14 @@ fn measure(text: &str, edits: usize, runs: usize) -> f64 {
     let step = len / (edits + 1);
     let mut samples: Vec<f64> = (0..runs)
         .map(|_| {
-            let (mut replica, id) = Replica::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &Origin::system("import"), |tx| {
+            let (mut kdm_state, id) = KdmState::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &Origin::system("import"), |tx| {
                 let id: ObjectId = tx.create("Note", Default::default())?;
                 tx.text_insert(&id, "body", 0, text)?;
                 Ok(id)
             })
             .expect("import");
             let start = Instant::now();
-            replica
+            kdm_state
                 .transact(&Origin::system("import"), |tx| {
                     for k in (1..=edits).rev() {
                         tx.text_delete(&id, "body", k * step, 1)?;

@@ -86,7 +86,7 @@ impl fmt::Display for DocId {
     }
 }
 
-/// The identity of one writable replica session: the session that wrote a change, recorded in it.
+/// The identity of one writable KDM state session: the session that wrote a change, recorded in it.
 /// Two sessions never share one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ActorId(u64);
@@ -110,7 +110,7 @@ impl ActorId {
     }
 }
 
-/// The stable identity of one object in a document, unique across all replicas.
+/// The stable identity of one object in a document, unique across all KDM states.
 ///
 /// An id is text; ids compare by their UTF-8 bytes. [`ObjectId::new`] mints a UUID v7 and writes
 /// it in the compact form ([`ObjectId::from_u128`]): 22 base-62 digits. An id in that form, or a
@@ -303,7 +303,7 @@ impl fmt::Display for ObjectId {
 }
 
 /// A node of a tree field: the node of one object in one tree (a tree holds an object at most
-/// once). A handle names the object; it is valid in every replica of the document whose tree holds
+/// once). A handle names the object; it is valid in every KDM state of the document whose tree holds
 /// that object, and a transaction's handle is valid as soon as the transaction made it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NodeRef(pub(crate) ObjectId);

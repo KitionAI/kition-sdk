@@ -1,7 +1,7 @@
 //! Typed operations on drawing objects (`KitDrawing 1.0` section 3), parsed and validated from
 //! `drawing.*` command parameters and applied to a [`DrawingObject`]. A kit runs one operation
 //! inside one of its own commands, so the edit is one transaction in its undo history and KDM
-//! replica; nothing here keeps a history.
+//! KDM state; nothing here keeps a history.
 
 use serde_json::{Value, json};
 

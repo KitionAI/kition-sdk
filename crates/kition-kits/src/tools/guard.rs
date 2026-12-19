@@ -3037,7 +3037,7 @@ fn planned_step(step: &Step) -> Value {
 /// (`context::Bound`), to the object its step answered (`{id}`, or the one id of `ids`), else to
 /// the one top-level object its step created in the plan (what the plan's `changes` list as
 /// created after it and not before). The answer comes first: an object the kit projects from its
-/// stored content (a note's table) is in no replica's list of created objects.
+/// stored content (a note's table) is in no KDM state's list of created objects.
 #[derive(Default)]
 struct NamedInPlan {
     names: HashMap<String, Option<Value>>,

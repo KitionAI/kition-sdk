@@ -24,13 +24,13 @@ use live::Live;
 /// The undo steps a scope keeps; the oldest beyond go.
 const MAX_STEPS: usize = 100;
 
-/// The changes a replica keeps in its log (plan 2026-11-24, section 1.7), and the bytes they may
+/// The changes a KDM state keeps in its log (plan 2026-11-24, section 1.7), and the bytes they may
 /// hold: the oldest go first beyond either.
 const LOG_CHANGES: usize = 10_000;
 const LOG_BYTES: usize = 64 << 20;
 
-/// A replica's version (plan 2026-11-24, section 1.3): its line of changes (`lineage`) and how
-/// many changes of that line its state holds (`seq`). Two replicas at one version hold one state.
+/// A KDM state's version (plan 2026-11-24, section 1.3): its line of changes (`lineage`) and how
+/// many changes of that line its state holds (`seq`). Two KDM states at one version hold one state.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Version(Option<([u8; 16], u64)>);
 
@@ -78,7 +78,7 @@ impl Version {
     }
 }
 
-/// One node of a tree field, as [`Replica::tree`] lists it.
+/// One node of a tree field, as [`KdmState::tree`] lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeEntry {
     pub node: NodeRef,
@@ -127,15 +127,15 @@ pub(crate) fn merge_undo_touches(into: &mut Vec<UndoTouch>, more: &[UndoTouch]) 
     *into = merged;
 }
 
-/// What one [`Replica::undo_in`] or [`Replica::redo_in`] (and [`Replica::undo`], [`Replica::redo`])
-/// took off its stack, top first, each step by its write footprint ([`Replica::undo_touches_in`]).
+/// What one [`KdmState::undo_in`] or [`KdmState::redo_in`] (and [`KdmState::undo`], [`KdmState::redo`])
+/// took off its stack, top first, each step by its write footprint ([`KdmState::undo_touches_in`]).
 ///
 /// In ordinary editing, a step with nothing left to change (its objects gone since, or its own changes cancelling
 /// out) is **passed over**: it leaves the stack and changes nothing, and the call goes on to the
 /// step below it. When one is taken back (`taken`), the steps passed over on the way join it: the
 /// one redo (or undo) step the call leaves brings back all of them together. When none is (the
 /// stack was empty, or held only steps to pass over), `taken` is `None`, the steps passed over
-/// are gone from the stack all the same, and nothing changed: so [`Replica::can_undo_in`] is
+/// are gone from the stack all the same, and nothing changed: so [`KdmState::can_undo_in`] is
 /// true before such a call and false after it, and the call answers that it did nothing.
 /// In live editing the call consumes a single step, even when that step has no surviving effect.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -158,12 +158,12 @@ impl UndoOutcome {
     }
 }
 
-/// What one [`Replica::merge_changes`] took into the document: the objects that changed, and the
+/// What one [`KdmState::merge_changes`] took into the document: the objects that changed, and the
 /// undo scope its one step was recorded in (KitModel M12a).
 ///
 /// A merged draft is a step of the **person** who accepts it, even when an agent made the draft
 /// and the merge is recorded with the agent's origin: the person approved it. A kit that keeps an
-/// undo history of its own beside the replica's records the step in `scope`, never in the scope
+/// undo history of its own beside the KDM state's records the step in `scope`, never in the scope
 /// of the origin's kind. `scope` is `None` when no step was recorded: the draft changed nothing,
 /// or the origin is `system` or `import`.
 ///
@@ -171,7 +171,7 @@ impl UndoOutcome {
 /// agent's draft that only parents a shape to one the person deleted meanwhile, the repair
 /// clearing the dangling parent) changes nothing: no change is logged, the version stays, no undo
 /// step is recorded, and `objects` is empty and `scope` `None`, as for an empty draft. So
-/// [`Replica::undo_depth`] is what it was, and the person's next undo takes back their own step.
+/// [`KdmState::undo_depth`] is what it was, and the person's next undo takes back their own step.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DraftMerge {
     /// The objects that changed.
@@ -239,7 +239,7 @@ struct Entry {
     schema_version: u32,
     ops: Ops,
     /// For an undo or a redo: the changes (by `seq`) it took back. Composed with them it changes
-    /// nothing, so a later undo is carried over neither ([`Replica::carried_over`]).
+    /// nothing, so a later undo is carried over neither ([`KdmState::carried_over`]).
     cancels: Vec<u64>,
     /// About the memory it holds, for the log's limit.
     size: usize,
@@ -317,7 +317,7 @@ fn size_of_ops(ops: &[Op]) -> usize {
 }
 
 /// One copy of one document.
-pub struct Replica {
+pub struct KdmState {
     store: Store,
     schema: Arc<Schema>,
     actor: ActorId,
@@ -326,23 +326,23 @@ pub struct Replica {
     log: Log,
     undo: Histories,
     live: Option<Live>,
-    /// Set between [`Replica::begin_undo_group`] and [`Replica::end_undo_group`].
+    /// Set between [`KdmState::begin_undo_group`] and [`KdmState::end_undo_group`].
     grouping: bool,
     changed: Changes,
-    /// The newest schema version a change this replica applied was written under (rule M5a).
+    /// The newest schema version a change this KDM state applied was written under (rule M5a).
     author_schema: Option<u32>,
-    /// The tool ids of the current state, once read ([`Replica::tool_ids`]); every change of the
-    /// state drops them ([`Replica::state_changed`]).
+    /// The tool ids of the current state, once read ([`KdmState::tool_ids`]); every change of the
+    /// state drops them ([`KdmState::state_changed`]).
     tool_ids: std::sync::Mutex<Option<Arc<ToolIds>>>,
-    /// The objects of the schema's root type ([`Replica::root_id`]), kept as changes create and
+    /// The objects of the schema's root type ([`KdmState::root_id`]), kept as changes create and
     /// delete them.
     roots: BTreeSet<ObjectId>,
 }
 
-impl Replica {
-    /// A new, empty document. Only one replica creates a document; others [`Replica::load`] it.
+impl KdmState {
+    /// A new, empty document. Only one KDM state creates a document; others [`KdmState::load`] it.
     pub fn create(schema: Arc<Schema>, doc_id: DocId, actor: ActorId) -> Result<Self> {
-        Self::create_with(schema, doc_id, actor, &Origin::system("create"), |_| Ok(())).map(|(replica, ())| replica)
+        Self::create_with(schema, doc_id, actor, &Origin::system("create"), |_| Ok(())).map(|(kdm_state, ())| kdm_state)
     }
 
     /// A new document whose initial content `build` writes before the change log and undo
@@ -365,9 +365,9 @@ impl Replica {
         }
         store.apply_all(ops, &schema).map_err(applying_failed)?;
         let author = schema.schema_version;
-        let mut replica = Self::attach(store, schema, actor, new_lineage(), 0);
-        replica.author_schema = Some(author);
-        Ok((replica, value))
+        let mut kdm_state = Self::attach(store, schema, actor, new_lineage(), 0);
+        kdm_state.author_schema = Some(author);
+        Ok((kdm_state, value))
     }
 
     fn attach(store: Store, schema: Arc<Schema>, actor: ActorId, lineage: [u8; 16], seq: u64) -> Self {
@@ -415,7 +415,7 @@ impl Replica {
     }
 
     /// The tool ids of the objects `ids`, read only at them ([`ToolIds::of_objects`]) when that is
-    /// exact, else the whole document's ([`Replica::tool_ids`]): what a call naming a few objects
+    /// exact, else the whole document's ([`KdmState::tool_ids`]): what a call naming a few objects
     /// (an agent's reply, the root of `model/describe`) costs is those objects.
     pub fn tool_ids_of(&self, ids: &BTreeSet<ObjectId>) -> Arc<ToolIds> {
         let store = &self.store;
@@ -431,7 +431,7 @@ impl Replica {
         *self.tool_ids.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
-    /// The tool ids of the current state ([`ToolIds::of_replica`]), read once per state: calls
+    /// The tool ids of the current state ([`ToolIds::of_kdm_state`]), read once per state: calls
     /// with no change between them answer one table without reading the document again (an
     /// engine names every agent reply with them, `modelReply`).
     pub fn tool_ids(&self) -> Arc<ToolIds> {
@@ -439,13 +439,13 @@ impl Replica {
         if let Some(ids) = held.as_ref() {
             return Arc::clone(ids);
         }
-        let ids = Arc::new(ToolIds::of_replica(self));
+        let ids = Arc::new(ToolIds::of_kdm_state(self));
         *held = Some(Arc::clone(&ids));
         ids
     }
 
     /// Opens content (a file's `content.json`, on a new line of changes) or a snapshot (the
-    /// version it holds) as a writable replica of `actor`. Refuses ([`KdmError::Schema`]) a
+    /// version it holds) as a writable KDM state of `actor`. Refuses ([`KdmError::Schema`]) a
     /// document of another kit or of another KDM version, ([`KdmError::NewerSchema`]) one whose
     /// minimum schema version (rule M20) is newer than `schema`'s, and ([`KdmError::Encoding`])
     /// bytes that are not content.
@@ -454,7 +454,7 @@ impl Replica {
         Self::loaded(schema, read, actor)
     }
 
-    /// [`Replica::load`] of the bytes `reader` yields, read in chunks as the parser needs them: a
+    /// [`KdmState::load`] of the bytes `reader` yields, read in chunks as the parser needs them: a
     /// large `content.json` streamed from a file or a container's entry is never held whole beside
     /// the store it fills. Answers and refuses what `load` does for the same bytes (an error
     /// reading them is [`KdmError::Encoding`]).
@@ -463,7 +463,7 @@ impl Replica {
         Self::loaded(schema, read, actor)
     }
 
-    /// The replica of what [`content::read`] read.
+    /// The KDM state of what [`content::read`] read.
     fn loaded(schema: Arc<Schema>, read: content::Read, actor: ActorId) -> Result<Self> {
         if read.top.as_ref().is_some_and(|top| top.contains_key("changes")) {
             return Err(KdmError::Encoding("not a snapshot: these are changes only (load a snapshot or content)".into()));
@@ -475,9 +475,9 @@ impl Replica {
             Some(version) => (version.lineage, version.seq, version.author_schema_version.and_then(|author| u32::try_from(author).ok())),
             None => (new_lineage(), 0, None),
         };
-        let mut replica = Self::attach(store, schema, actor, lineage, seq);
-        replica.author_schema = author;
-        Ok(replica)
+        let mut kdm_state = Self::attach(store, schema, actor, lineage, seq);
+        kdm_state.author_schema = author;
+        Ok(kdm_state)
     }
 
     /// The store of `content`, checked against `schema`.
@@ -515,9 +515,9 @@ impl Replica {
         u32::try_from(self.store.schema_version).unwrap_or(u32::MAX)
     }
 
-    /// The newest schema version a change this replica applied in this session was written under
+    /// The newest schema version a change this KDM state applied in this session was written under
     /// (rule M5a: every change records its author's schema version), or `None` before any. A
-    /// version above this replica's schema means someone edits the document with a newer kit.
+    /// version above this KDM state's schema means someone edits the document with a newer kit.
     pub fn author_schema_version(&self) -> Option<u32> {
         self.author_schema
     }
@@ -611,7 +611,7 @@ impl Replica {
 
     /// The tree's nodes in pre-order (each parent before its children, siblings in order). A node
     /// naming an object the document does not hold is skipped with its subtree, as in
-    /// [`Replica::state_json`].
+    /// [`KdmState::state_json`].
     pub fn tree(&self, id: &ObjectId, field: &str) -> Result<Vec<TreeEntry>> {
         let mut out = Vec::new();
         let Some(tree) = read::tree(&self.store, &self.schema, id, field)? else { return Ok(out) };
@@ -632,15 +632,15 @@ impl Replica {
         read::objects_of_type(&self.store, ty)
     }
 
-    /// Every object's id by its type, in one pass: [`Replica::objects_of_type`] for all types.
+    /// Every object's id by its type, in one pass: [`KdmState::objects_of_type`] for all types.
     pub(crate) fn objects_by_type(&self) -> std::collections::HashMap<String, Vec<ObjectId>> {
         read::objects_by_type(&self.store)
     }
 
-    /// The changes a replica at `since` lacks (plan 2026-11-24, section 1.4): none when `since`
+    /// The changes a KDM state at `since` lacks (plan 2026-11-24, section 1.4): none when `since`
     /// is this version or ahead of it on its line; the changes after it, in order, when `since` is
-    /// on this replica's line and in its log; otherwise a snapshot ([`Replica::snapshot`]). The bytes carry the document's
-    /// id; see [`Replica::import_changes`].
+    /// on this KDM state's line and in its log; otherwise a snapshot ([`KdmState::snapshot`]). The bytes carry the document's
+    /// id; see [`KdmState::import_changes`].
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
         use crate::live_port::LiveRequest;
         match LiveRequest::exporting(since) {
@@ -656,7 +656,7 @@ impl Replica {
         }
         match &since.0 {
             Some((lineage, seq)) if *lineage == self.lineage && *seq <= self.seq && self.log.covers(*seq) => self.changes_bytes(*seq),
-            // Ahead on this line: this replica has nothing that one lacks.
+            // Ahead on this line: this KDM state has nothing that one lacks.
             Some((lineage, seq)) if *lineage == self.lineage && *seq > self.seq => self.changes_bytes(self.seq),
             _ => self.snapshot(),
         }
@@ -695,19 +695,19 @@ impl Replica {
         Ok(bytes)
     }
 
-    /// Applies another replica's changes or snapshot (plan 2026-11-24, section 1.4) and answers
+    /// Applies another KDM state's changes or snapshot (plan 2026-11-24, section 1.4) and answers
     /// the objects whose state changed.
     ///
-    /// Changes: those this replica has already are skipped, so importing twice is harmless; the
-    /// first new one must follow this replica's version, else [`KdmError::Stale`] and nothing
+    /// Changes: those this KDM state has already are skipped, so importing twice is harmless; the
+    /// first new one must follow this KDM state's version, else [`KdmError::Stale`] and nothing
     /// changes, as when an operation's precondition does not hold. Each operation is checked
     /// against the schema as a transaction's is (a field used as another kind, a value a
     /// transaction refuses, an item of another type): a refusal is the transaction's error
     /// ([`KdmError::InvalidValue`]) and the whole import is refused. A snapshot replaces the state
-    /// when it is on this replica's line and not behind it (or when this replica has applied no
+    /// when it is on this KDM state's line and not behind it (or when this KDM state has applied no
     /// change yet), else [`KdmError::Stale`]. Bytes that are neither are [`KdmError::Encoding`];
     /// another document's are [`KdmError::WrongDocument`]; changes that raise the minimum schema
-    /// version above this replica's schema are [`KdmError::NewerSchema`]. A refused import changes
+    /// version above this KDM state's schema are [`KdmError::NewerSchema`]. A refused import changes
     /// nothing.
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<BTreeSet<ObjectId>> {
         if let Some(request) = crate::live_port::LiveRequest::from_import(bytes) {
@@ -749,7 +749,7 @@ impl Replica {
         }
         let after = value.get("after").and_then(|after| after.get("seq")).and_then(Value::as_u64).ok_or_else(|| bad("after"))?;
         if after > self.seq {
-            return Err(KdmError::Stale(format!("the changes follow version {after}; this replica is at {}", self.seq)));
+            return Err(KdmError::Stale(format!("the changes follow version {after}; this KDM state is at {}", self.seq)));
         }
         let after_actor =
             value.get("after").and_then(|after| after.get("actor")).and_then(Value::as_str).and_then(|hex| u64::from_str_radix(hex, 16).ok());
@@ -766,7 +766,7 @@ impl Replica {
         let mut failure = None;
         for change in changes {
             if change.seq <= self.seq {
-                // Held already, unless this replica's change of that number is another one.
+                // Held already, unless this KDM state's change of that number is another one.
                 if self.log.get(change.seq).is_some_and(|mine| mine.actor != change.actor) {
                     failure = Some(KdmError::Stale(DIVERGED.into()));
                     break;
@@ -837,13 +837,13 @@ impl Replica {
         Ok(())
     }
 
-    /// Takes back the changes this replica logged after `version`, newest first: its state,
+    /// Takes back the changes this KDM state logged after `version`, newest first: its state,
     /// version and log become what they were at `version`, and the undo and redo steps of those
-    /// changes go. For a replica whose changes were refused where they were sent (a scratch
-    /// replica whose change the engine did not take): its log up to `version` stays, so
-    /// [`Replica::changes_since`] an earlier version still answers, as it would not on a replica
+    /// changes go. For a KDM state whose changes were refused where they were sent (a scratch
+    /// KDM state whose change the engine did not take): its log up to `version` stays, so
+    /// [`KdmState::changes_since`] an earlier version still answers, as it would not on a KDM state
     /// loaded again. Refuses ([`KdmError::HistoryMissing`]) a version on another line, ahead of
-    /// this replica, or older than its log; then nothing changes. Answers the objects whose state
+    /// this KDM state, or older than its log; then nothing changes. Answers the objects whose state
     /// changed.
     pub fn take_back_to(&mut self, version: &Version) -> Result<BTreeSet<ObjectId>> {
         let Some((lineage, seq)) = version.0 else { return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into())) };
@@ -871,7 +871,7 @@ impl Replica {
         let Some(version) = content.version else { return Err(KdmError::Stale("content without a version continues no line of changes".into())) };
         let fresh = self.seq == 0 && self.log.entries.is_empty();
         if !(fresh || (version.lineage == self.lineage && version.seq >= self.seq)) {
-            return Err(KdmError::Stale(format!("the snapshot is not ahead of this replica on its line (it is at {})", version.seq)));
+            return Err(KdmError::Stale(format!("the snapshot is not ahead of this KDM state on its line (it is at {})", version.seq)));
         }
         if version.lineage == self.lineage && version.seq == self.seq {
             return Ok(BTreeSet::new());
@@ -901,21 +901,21 @@ impl Replica {
         Ok(changed)
     }
 
-    /// The objects changed since the last call (of this or [`Replica::take_changes`]), by local
+    /// The objects changed since the last call (of this or [`KdmState::take_changes`]), by local
     /// transactions, undo and redo, or imports.
     pub fn take_changed(&mut self) -> BTreeSet<ObjectId> {
         mem::take(&mut self.changed).into_objects()
     }
 
-    /// [`Replica::take_changed`] with the map keys written, and their values now, in objects whose
+    /// [`KdmState::take_changed`] with the map keys written, and their values now, in objects whose
     /// only changes were writes to map keys: a projection reads nothing back for them.
     pub fn take_changes(&mut self) -> Changes {
         mem::take(&mut self.changed)
     }
 
     /// The document's state with its version (data model 7.4, rule C10): for the host's store,
-    /// drafts, pages and new replicas. Never written into a person's file
-    /// ([`Replica::content_snapshot`] is).
+    /// drafts, pages and new KDM states. Never written into a person's file
+    /// ([`KdmState::content_snapshot`] is).
     pub fn snapshot(&self) -> Result<Vec<u8>> {
         let version = ContentVersion { lineage: self.lineage, seq: self.seq, author_schema_version: self.author_schema.map(u64::from) };
         content::write(&self.store, Some(version))
@@ -928,26 +928,26 @@ impl Replica {
         content::write(&self.store, None)
     }
 
-    /// Undoes the person's last transaction on this replica (the `person` scope, M12a). Changes
+    /// Undoes the person's last transaction on this KDM state (the `person` scope, M12a). Changes
     /// from other scopes and imports are kept, including later changes to the same object and to
     /// the same field: a register written since by someone else keeps that value (M12), and text
     /// and list positions follow the changes made since. The objects it changes are reported by
-    /// [`Replica::take_changed`]. The answer says which steps the call took ([`UndoOutcome`]).
+    /// [`KdmState::take_changed`]. The answer says which steps the call took ([`UndoOutcome`]).
     pub fn undo(&mut self) -> Result<UndoOutcome> {
         self.undo_or_redo(UndoScope::Person, true)
     }
 
-    /// Redoes the person's last undone transaction, keeping later changes like [`Replica::undo`].
+    /// Redoes the person's last undone transaction, keeping later changes like [`KdmState::undo`].
     pub fn redo(&mut self) -> Result<UndoOutcome> {
         self.undo_or_redo(UndoScope::Person, false)
     }
 
-    /// Undoes the last transaction of `scope` on this replica, like [`Replica::undo`] for the person.
+    /// Undoes the last transaction of `scope` on this KDM state, like [`KdmState::undo`] for the person.
     pub fn undo_in(&mut self, scope: UndoScope) -> Result<UndoOutcome> {
         self.undo_or_redo(scope, true)
     }
 
-    /// Redoes the last undone transaction of `scope`, like [`Replica::redo`] for the person.
+    /// Redoes the last undone transaction of `scope`, like [`KdmState::redo`] for the person.
     pub fn redo_in(&mut self, scope: UndoScope) -> Result<UndoOutcome> {
         self.undo_or_redo(scope, false)
     }
@@ -994,7 +994,7 @@ impl Replica {
                         continue;
                     };
                     if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
-                        // Kept: reported with the value it keeps, which is what the replica holds.
+                        // Kept: reported with the value it keeps, which is what the KDM state holds.
                         match &fitted {
                             Op::MapSet { id, field, key, .. } => {
                                 let now = match self.store.field(id, field) {
@@ -1139,7 +1139,7 @@ impl Replica {
     }
 
     /// A digest of what `touches` holds now: whether each object exists, and its fields named
-    /// there (all of them for `fields: None`), read as [`Replica::state_json`] reads them.
+    /// there (all of them for `fields: None`), read as [`KdmState::state_json`] reads them.
     fn digest(&self, touches: &[UndoTouch]) -> Vec<u8> {
         let mut digest = Sha256::new();
         for touch in touches {
@@ -1164,23 +1164,23 @@ impl Replica {
         digest.finalize().to_vec()
     }
 
-    /// Whether [`Replica::undo`] has a transaction of the person to undo.
+    /// Whether [`KdmState::undo`] has a transaction of the person to undo.
     pub fn can_undo(&self) -> bool {
         self.can_undo_in(UndoScope::Person)
     }
 
-    /// Whether [`Replica::redo`] has an undone transaction of the person to redo.
+    /// Whether [`KdmState::redo`] has an undone transaction of the person to redo.
     pub fn can_redo(&self) -> bool {
         self.can_redo_in(UndoScope::Person)
     }
 
-    /// Whether [`Replica::undo_in`] has a transaction of `scope` to undo.
+    /// Whether [`KdmState::undo_in`] has a transaction of `scope` to undo.
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
         !self.undo.get(scope).undo.is_empty()
     }
 
     /// How many undo steps `scope` holds: one per transaction of the scope, or per undo group
-    /// ([`Replica::begin_undo_group`]) however many transactions joined it. A kit that keeps an
+    /// ([`KdmState::begin_undo_group`]) however many transactions joined it. A kit that keeps an
     /// undo label of its own per step keeps as many labels as this answers (a `model/batch` is one
     /// group: its commands and raw writes make one step, so one label), dropping or adding labels
     /// after each command, batch, merge, undo and redo.
@@ -1188,18 +1188,18 @@ impl Replica {
         self.undo.get(scope).undo.len()
     }
 
-    /// How many redo steps `scope` holds, like [`Replica::undo_depth`].
+    /// How many redo steps `scope` holds, like [`KdmState::undo_depth`].
     pub fn redo_depth(&self, scope: UndoScope) -> usize {
         self.undo.get(scope).redo.len()
     }
 
-    /// Whether an undo group is open ([`Replica::begin_undo_group`], a `model/batch` while it runs):
+    /// Whether an undo group is open ([`KdmState::begin_undo_group`], a `model/batch` while it runs):
     /// a transaction of a scope that already has a step in the group joins it instead of adding one.
     pub fn in_undo_group(&self) -> bool {
         self.grouping
     }
 
-    /// Whether [`Replica::redo_in`] has an undone transaction of `scope` to redo.
+    /// Whether [`KdmState::redo_in`] has an undone transaction of `scope` to redo.
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
         !self.undo.get(scope).redo.is_empty()
     }
@@ -1215,7 +1215,7 @@ impl Replica {
         self.undo.get(scope).redo.last().map(|step| step.touches.clone()).unwrap_or_default()
     }
 
-    /// Starts an undo group: the transactions until [`Replica::end_undo_group`] undo and redo as
+    /// Starts an undo group: the transactions until [`KdmState::end_undo_group`] undo and redo as
     /// one step. Groups do not nest ([`KdmError::InvalidValue`]). An undo or a redo ends the open
     /// group first, so undo while grouping reverts the group as one step. It stays one undo step
     /// when imported changes arrive while it is open, also when they touch what the group changed
@@ -1236,25 +1236,25 @@ impl Replica {
         self.undo.agent.grouped = false;
     }
 
-    /// A draft of this document (standard 2.0 A12): a new writable replica of `actor` with the
+    /// A draft of this document (standard 2.0 A12): a new writable KDM state of `actor` with the
     /// same state and version, no undo history and an empty log. Edits made on it stay there until
-    /// [`Replica::merge_changes`] takes them into this replica.
-    pub fn fork(&self, actor: ActorId) -> Result<Replica> {
+    /// [`KdmState::merge_changes`] takes them into this KDM state.
+    pub fn fork(&self, actor: ActorId) -> Result<KdmState> {
         let mut draft = Self::attach(self.store.clone(), Arc::clone(&self.schema), actor, self.lineage, self.seq);
         draft.author_schema = self.author_schema;
         Ok(draft)
     }
 
-    /// A draft of this document as it was at `version` (see [`Replica::fork`]): the current state
-    /// with the changes since `version` taken back. `version` must be one this replica has
+    /// A draft of this document as it was at `version` (see [`KdmState::fork`]): the current state
+    /// with the changes since `version` taken back. `version` must be one this KDM state has
     /// ([`KdmError::InvalidValue`] otherwise) and its log still holds ([`KdmError::HistoryMissing`]
     /// for an earlier one).
-    pub fn fork_at(&self, version: &Version, actor: ActorId) -> Result<Replica> {
+    pub fn fork_at(&self, version: &Version, actor: ActorId) -> Result<KdmState> {
         if !self.holds_version(version) {
             return Err(KdmError::InvalidValue {
                 ty: "$draft".into(),
                 field: "version".into(),
-                reason: "names changes this replica does not have".into(),
+                reason: "names changes this KDM state does not have".into(),
             });
         }
         let Some((_, seq)) = version.0 else { return Err(KdmError::HistoryMissing(BEFORE_LOG.into())) };
@@ -1284,7 +1284,7 @@ impl Replica {
     }
 
     /// The objects `touched` (every object the logged changes after `seq` wrote, and the trees
-    /// they placed nodes in: [`Replica::touched_since`]) as they were at `seq`, in a store of
+    /// they placed nodes in: [`KdmState::touched_since`]) as they were at `seq`, in a store of
     /// their own: the changes since taken back there, without a copy of the document's index.
     fn subset_at(&self, seq: u64, touched: &BTreeSet<ObjectId>) -> Result<Store> {
         let mut store = self.store.subset(touched);
@@ -1299,9 +1299,9 @@ impl Replica {
 
     /// A copy of this document as a **new document** (data model, "A copy is a new document"): the
     /// same objects, ids and content under the new permanent `doc_id`, on a new line of changes,
-    /// as a writable replica of `actor` with no history. Refuses ([`KdmError::InvalidValue`])
+    /// as a writable KDM state of `actor` with no history. Refuses ([`KdmError::InvalidValue`])
     /// `doc_id` equal to this document's.
-    pub fn copy_as_new_document(&self, doc_id: DocId, actor: ActorId) -> Result<Replica> {
+    pub fn copy_as_new_document(&self, doc_id: DocId, actor: ActorId) -> Result<KdmState> {
         if doc_id == self.store.doc_id {
             return Err(KdmError::InvalidValue {
                 ty: "$copy".into(),
@@ -1316,33 +1316,33 @@ impl Replica {
         Ok(copy)
     }
 
-    /// The canonical state this replica would have after merging `changes` (a draft's) with
-    /// [`Replica::merge_changes`], without changing it: the "after" of a draft's comparison
+    /// The canonical state this KDM state would have after merging `changes` (a draft's) with
+    /// [`KdmState::merge_changes`], without changing it: the "after" of a draft's comparison
     /// ([`crate::diff::diff_states`]). Refuses what the merge refuses.
     pub fn merged_state(&self, changes: &[u8]) -> Result<Value> {
         self.merged_state_repaired(changes, |_, _| Ok(()))
     }
 
-    /// [`Replica::merged_state`] with the kit's repair, as [`Replica::merge_changes_repaired`]
+    /// [`KdmState::merged_state`] with the kit's repair, as [`KdmState::merge_changes_repaired`]
     /// runs it: the state accepting the draft will give, the repair's writes included (a value
     /// the repair recomputes, an object it removes). The merge and the repair run on a copy of
-    /// this replica (its objects shared until written), so nothing here changes.
+    /// this KDM state (its objects shared until written), so nothing here changes.
     pub fn merged_state_repaired(&self, changes: &[u8], repair: impl FnOnce(&mut Tx<'_>, &BTreeSet<ObjectId>) -> Result<()>) -> Result<Value> {
         let mut merged = self.scratch()?;
         merged.merge_changes_repaired(changes, &Origin::system("merged-state"), repair)?;
         merged.state_json()
     }
 
-    /// What merging `changes` (a draft's) would change in this replica now, without changing it:
-    /// [`crate::diff::diff_states`] of the state now and [`Replica::merged_state`], read only at
+    /// What merging `changes` (a draft's) would change in this KDM state now, without changing it:
+    /// [`crate::diff::diff_states`] of the state now and [`KdmState::merged_state`], read only at
     /// the objects the merge writes instead of building both whole states (a draft's comparison,
     /// `compareChanges`). Refuses what the merge refuses.
     pub fn compare_changes(&self, changes: &[u8]) -> Result<crate::diff::StateDiff> {
         self.compare_changes_repaired(changes, |_, _| Ok(()))
     }
 
-    /// [`Replica::compare_changes`] with the kit's repair on the copy, as
-    /// [`Replica::merge_changes_repaired`] runs it, so the comparison is what accepting the draft
+    /// [`KdmState::compare_changes`] with the kit's repair on the copy, as
+    /// [`KdmState::merge_changes_repaired`] runs it, so the comparison is what accepting the draft
     /// will change: read at the objects the merge and the repair write. Its cost is the merge's
     /// and the repair's: a repair that reads only the objects it is given stays proportional to
     /// them; a repair that walks the whole document walks it for every comparison.
@@ -1360,15 +1360,15 @@ impl Replica {
         self.version().includes(version) || self.live.is_some_and(|live| Version::at(live.lineage, live.agreed).includes(version))
     }
 
-    /// A copy of this replica with its log, to merge a draft into for a comparison.
-    fn scratch(&self) -> Result<Replica> {
+    /// A copy of this KDM state with its log, to merge a draft into for a comparison.
+    fn scratch(&self) -> Result<KdmState> {
         let mut merged = self.fork(self.actor)?;
         merged.log = self.log.clone();
         merged.live = self.live;
         Ok(merged)
     }
 
-    /// [`crate::diff::diff_states`] of the state at `since` (a version this replica reached and its
+    /// [`crate::diff::diff_states`] of the state at `since` (a version this KDM state reached and its
     /// log holds, else [`KdmError::HistoryMissing`]) and the state now, read only at the objects
     /// the changes since then wrote: what a merge and the kit's repair after it changed, for the
     /// summary a merge answers.
@@ -1403,16 +1403,16 @@ impl Replica {
         touched
     }
 
-    /// Whether this replica and `other` hold the same objects, field by field (and one document,
+    /// Whether this KDM state and `other` hold the same objects, field by field (and one document,
     /// kit and minimum schema version), compared in the store without building either state: when
-    /// true, their [`Replica::state_json`] are equal. (When false they may still be, when one
+    /// true, their [`KdmState::state_json`] are equal. (When false they may still be, when one
     /// holds list entries or tree nodes naming no object that the other's content left out.)
-    pub fn same_state(&self, other: &Replica) -> bool {
+    pub fn same_state(&self, other: &KdmState) -> bool {
         self.store.same_objects(&other.store)
     }
 
-    /// The collisions that refuse merging `changes` (a draft's) into this replica now
-    /// ([`Replica::merge_changes`], data model 6.6, rules D2 to D8), each naming the object, the
+    /// The collisions that refuse merging `changes` (a draft's) into this KDM state now
+    /// ([`KdmState::merge_changes`], data model 6.6, rules D2 to D8), each naming the object, the
     /// field and the map key, list item or tree node; empty when the merge would apply. Refuses
     /// (as the merge does) changes of another document or of another line, and changes the log
     /// cannot place.
@@ -1425,7 +1425,7 @@ impl Replica {
     }
 
     /// The version a draft's `changes` follow and their operations after it, checked to be of
-    /// this document and line and not ahead of this replica.
+    /// this document and line and not ahead of this KDM state.
     fn draft_ops(&self, changes: &[u8]) -> Result<(u64, Vec<Op>)> {
         let value = content::parse(changes, "KDM changes")?;
         let doc_id =
@@ -1448,13 +1448,13 @@ impl Replica {
             return Err(KdmError::Stale(OTHER_LINE.into()));
         }
         if base > self.seq {
-            return Err(KdmError::Stale(format!("the draft follows version {base}; this replica is at {}", self.seq)));
+            return Err(KdmError::Stale(format!("the draft follows version {base}; this KDM state is at {}", self.seq)));
         }
         let drafted = list.iter().map(|change| Change::from_json(change, &self.schema)).collect::<Result<Vec<_>>>()?;
         Ok((base, drafted.into_iter().filter(|change| change.seq > base).flat_map(|change| change.ops).collect()))
     }
 
-    /// A draft's operations `ops` (made at `base`) as they apply to this replica now (data model
+    /// A draft's operations `ops` (made at `base`) as they apply to this KDM state now (data model
     /// 6.6, rules D1 to D8), or the collisions that refuse them.
     fn merge_plan(&self, base: u64, ops: Vec<Op>) -> Result<std::result::Result<Vec<Op>, Vec<MergeConflict>>> {
         if base == self.seq {
@@ -1468,35 +1468,35 @@ impl Replica {
         Ok(crate::merge::plan(ops, &ours, &before, &self.store))
     }
 
-    /// Takes a draft's changes (made on a [`Replica::fork`] of this replica) into this one as one
+    /// Takes a draft's changes (made on a [`KdmState::fork`] of this KDM state) into this one as one
     /// transaction of its own, with `origin`: one undo step of the person (unless `origin` is
     /// `system` or `import`), even when an agent made the draft and `origin` is the agent's (M12a,
     /// KitAgent A14): the person approved it. Answers the objects that changed and the scope the
     /// step was recorded in ([`DraftMerge`]): a kit with an undo history of its own records the
     /// step there, not in the scope of `origin`'s kind.
     ///
-    /// When this replica has not changed since the draft was forked, the draft's operations apply
+    /// When this KDM state has not changed since the draft was forked, the draft's operations apply
     /// as they are. When it has, they merge by the rules of data model 6.6 (D2 to D8): by what
     /// each side changed in the end, a register or map key per value, a text strictly, lists and
     /// trees by item, the draft's list and tree positions carried over the document's changes.
     /// A collision refuses the merge ([`KdmError::Stale`], naming each one as
-    /// [`Replica::merge_conflicts`] answers it). Also refused: another document's changes
-    /// ([`KdmError::WrongDocument`]), changes that do not follow a version of this replica
-    /// ([`KdmError::Stale`]), changes that raise the minimum schema version beyond this replica's
+    /// [`KdmState::merge_conflicts`] answers it). Also refused: another document's changes
+    /// ([`KdmError::WrongDocument`]), changes that do not follow a version of this KDM state
+    /// ([`KdmError::Stale`]), changes that raise the minimum schema version beyond this KDM state's
     /// ([`KdmError::NewerSchema`]), and operations the schema refuses, checked as
-    /// [`Replica::import_changes`] checks them. A refused merge changes nothing.
+    /// [`KdmState::import_changes`] checks them. A refused merge changes nothing.
     pub fn merge_changes(&mut self, changes: &[u8], origin: &Origin) -> Result<DraftMerge> {
         self.merge_changes_repaired(changes, origin, |_, _| Ok(()))
     }
 
-    /// [`Replica::merge_changes`] with the kit's repair of the merged state in the same change:
+    /// [`KdmState::merge_changes`] with the kit's repair of the merged state in the same change:
     /// `repair` runs in a transaction on the merged state with the objects the merge changed, and
     /// its writes join the merge's one change and one undo step (data model 6.6, D9), so one undo
     /// gives back the exact state before the merge and one redo the exact repaired state. A
     /// repair that fails refuses the merge, which then changes nothing. A merge that the repair
     /// takes back entirely changes nothing either ([`DraftMerge`]): no change, no undo step. Writes
     /// the kit computes from its view after the merge join its step with
-    /// [`Replica::transact_in_step`].
+    /// [`KdmState::transact_in_step`].
     pub fn merge_changes_repaired(
         &mut self,
         changes: &[u8],
@@ -1573,7 +1573,7 @@ impl Replica {
     }
 
     /// Whether `applied`, the operations applied to the store last (in order, not yet logged),
-    /// leave every object they wrote as it was before them, read as [`Replica::state_json`] reads
+    /// leave every object they wrote as it was before them, read as [`KdmState::state_json`] reads
     /// it (whether it exists, and its fields): the state before is read by taking them back, and
     /// they are applied again, so the store is as after them either way. A raise of the minimum
     /// schema version always changes something. Costs what the objects written cost to read,
@@ -1598,7 +1598,7 @@ impl Replica {
         unchanged
     }
 
-    /// [`Replica::transact`], except that a transaction whose operations together leave the state
+    /// [`KdmState::transact`], except that a transaction whose operations together leave the state
     /// as it was (a restore whose repair takes back everything it wrote) applies none of them: no
     /// change, no undo step, the version stays. Answers `f`'s result and whether the state
     /// changed. It reads the objects the transaction wrote before and after it, so it is for writes that may cancel out, not for every edit:
@@ -1632,25 +1632,25 @@ impl Replica {
         Ok((value, true))
     }
 
-    /// Runs `f` as one transaction (one change of the replica, with `origin`) that joins the top
+    /// Runs `f` as one transaction (one change of the KDM state, with `origin`) that joins the top
     /// undo step of `scope` instead of being a step of its own: for the writes a kit computes
     /// from its own view after a draft's merge or a restore (a field renamed by the engine's
     /// repair, a projection the reloaded view settles, text reflowed), which
-    /// [`Replica::merge_changes_repaired`]'s repair cannot compute because it sees only the
+    /// [`KdmState::merge_changes_repaired`]'s repair cannot compute because it sees only the
     /// transaction. Then one undo of the scope takes back the merge and these writes together, to
     /// the exact state before the merge, and one redo brings back both. Any origin joins, a
     /// `system` one too (it is still no step of its own).
     ///
-    /// The step must hold the replica's newest change: call it right after the merge (or the
+    /// The step must hold the KDM state's newest change: call it right after the merge (or the
     /// write) that recorded the step in `scope` (`DraftMerge::scope`), before anything else is
     /// written or imported; else it is refused ([`KdmError::InvalidValue`] on `$undo.step`) and
     /// nothing changes. So it can never join an older step, nor one when the merge recorded none
     /// (it changed nothing, or its origin was `system` or `import`): then write with
-    /// [`Replica::transact`]. Several such transactions may follow one another, each joining.
+    /// [`KdmState::transact`]. Several such transactions may follow one another, each joining.
     ///
     /// Answers `f`'s result and the scope the step is in: `Some(scope)`, or `None` when the step,
     /// with these writes, now changes nothing (the kit's repair took back all the merge did) and
-    /// was dropped: [`Replica::undo_depth`] is then what it was before the merge, and a kit that
+    /// was dropped: [`KdmState::undo_depth`] is then what it was before the merge, and a kit that
     /// keeps an undo label per step keeps none for it. The changes stay in the log either way.
     pub fn transact_in_step<R>(
         &mut self,
@@ -1665,7 +1665,7 @@ impl Replica {
             return Err(KdmError::InvalidValue {
                 ty: "$undo".into(),
                 field: "step".into(),
-                reason: format!("the replica's newest change is no step of the {} scope's to join", scope.as_str()),
+                reason: format!("the KDM state's newest change is no step of the {} scope's to join", scope.as_str()),
             });
         }
         let schema = Arc::clone(&self.schema);
@@ -1702,7 +1702,7 @@ impl Replica {
 
     /// Whether the top undo step of `scope` changes nothing, when its changes are the newest of
     /// the log, in order, with nothing logged between or after them (so taking them back is
-    /// exact): [`Replica::changes_nothing`] of their operations. Else `false`.
+    /// exact): [`KdmState::changes_nothing`] of their operations. Else `false`.
     fn top_step_changes_nothing(&mut self, scope: UndoScope) -> bool {
         let Some(step) = self.undo.get(scope).undo.last() else { return false };
         let parts: Vec<u64> = step.parts.iter().map(|part| part.seq).collect();
@@ -1718,13 +1718,13 @@ impl Replica {
         read::state_json(&self.store, &self.schema)
     }
 
-    /// What changed since `since` (a version this replica reached and its log holds), as a
+    /// What changed since `since` (a version this KDM state reached and its log holds), as a
     /// write's receipt: a [`crate::diff::StateDiff`] without `texts`, its values cut to excerpts,
     /// objects named by their tool ids where the schema declares them (OM9). Only the objects the
     /// changes since then touched are read, now and as they were at `since` (taken back in a
-    /// store of their own, [`Replica::subset_at`]), and the tool ids only of the objects the
+    /// store of their own, [`KdmState::subset_at`]), and the tool ids only of the objects the
     /// answer names when that is exact ([`ToolIds::of_objects`]); the answer equals
-    /// [`crate::diff::diff_states`] of the two whole states. A version this replica's log does not
+    /// [`crate::diff::diff_states`] of the two whole states. A version this KDM state's log does not
     /// hold (another document's, one from before a reload, one older than the log) is
     /// [`KdmError::HistoryMissing`].
     pub fn changes_since(&self, since: &Version) -> Result<crate::diff::StateDiff> {
@@ -1773,7 +1773,7 @@ impl Replica {
         let now = ToolIds::of_objects(schema, &named, &|id| type_at(&self.store, id), &|id, field| register_at(&self.store, id, field));
         Ok(match (was, now) {
             (Some(was), Some(now)) => diff.with_tool_ids(schema, &was, &now),
-            _ => diff.with_tool_ids(schema, &ToolIds::of_replica(&self.fork_at(since, self.actor)?), &self.tool_ids()),
+            _ => diff.with_tool_ids(schema, &ToolIds::of_kdm_state(&self.fork_at(since, self.actor)?), &self.tool_ids()),
         })
     }
 
@@ -1873,7 +1873,7 @@ fn changes_of(ops: &[Op]) -> Changes {
     changes
 }
 
-/// What [`Replica::transact`] answers for a schema raise outside a `system` transaction.
+/// What [`KdmState::transact`] answers for a schema raise outside a `system` transaction.
 fn raise_refused(origin: &Origin) -> KdmError {
     KdmError::InvalidValue {
         ty: "$meta".into(),
@@ -1883,23 +1883,23 @@ fn raise_refused(origin: &Origin) -> KdmError {
 }
 
 /// What an import answers for changes of another line.
-const OTHER_LINE: &str = "the changes continue another line of changes (another replica's history)";
+const OTHER_LINE: &str = "the changes continue another line of changes (another KDM state's history)";
 
 /// What an import answers for changes that went another way from the same version.
-const DIVERGED: &str = "the changes went another way from this replica's version";
+const DIVERGED: &str = "the changes went another way from this KDM state's version";
 
-/// What a replica answers for a version its log no longer holds.
-const BEFORE_LOG: &str = "the version is older than this replica's change log";
+/// What a KDM state answers for a version its log no longer holds.
+const BEFORE_LOG: &str = "the version is older than this KDM state's change log";
 
-/// What [`Replica::changes_since`] answers for a version its history does not hold.
-const VERSION_NOT_HELD: &str = "the version is not in this replica's history (another document's, or the document was replaced since)";
+/// What [`KdmState::changes_since`] answers for a version its history does not hold.
+const VERSION_NOT_HELD: &str = "the version is not in this KDM state's history (another document's, or the document was replaced since)";
 
 /// A failure while applying operations that validation accepted.
 fn applying_failed(error: KdmError) -> KdmError {
     KdmError::Engine(format!("applying a validated transaction failed: {error}"))
 }
 
-/// A replica's undo histories, one per undo scope (M12a). Each treats the other's transactions
+/// A KDM state's undo histories, one per undo scope (M12a). Each treats the other's transactions
 /// as it treats imported changes: they are not its steps, and its undo keeps them.
 #[derive(Clone, Default)]
 struct Histories {
@@ -1963,7 +1963,7 @@ impl Histories {
     }
 
     /// Drops the undo and redo steps with a part newer than `seq`: changes taken back
-    /// ([`Replica::take_back_to`]).
+    /// ([`KdmState::take_back_to`]).
     fn drop_after(&mut self, seq: u64) {
         for history in [&mut self.person, &mut self.agent] {
             let held = |step: &Step| step.parts.iter().all(|part| part.seq <= seq);
@@ -2020,18 +2020,18 @@ mod tests {
 
     use super::*;
 
-    fn replica() -> Replica {
+    fn kdm_state() -> KdmState {
         let schema = Arc::new(Schema::parse(include_str!("../tests/fixtures/test-schema.json")).unwrap());
-        Replica::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap()
+        KdmState::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap()
     }
 
     /// A bulk create (a table's records) is one change in the log, whose undo step refers to it,
     /// and an exact undo shares its operations instead of copying them.
     #[test]
     fn an_exact_undo_and_redo_share_the_operations_of_the_change_they_take_back() {
-        let mut replica = replica();
+        let mut kdm_state = kdm_state();
         let person = Origin::person("user:test");
-        let sheet = replica
+        let sheet = kdm_state
             .transact(&person, |tx| {
                 let sheet = tx.create("Sheet", serde_json::Map::new())?;
                 for cell in 0..100 {
@@ -2040,13 +2040,13 @@ mod tests {
                 Ok(sheet)
             })
             .unwrap();
-        replica.transact(&person, |tx| tx.map_set(&sheet, "cells", "c1", json!("person"))).unwrap();
-        assert!(replica.undo().unwrap().is_done());
-        let last = replica.log.entries.back().unwrap();
+        kdm_state.transact(&person, |tx| tx.map_set(&sheet, "cells", "c1", json!("person"))).unwrap();
+        assert!(kdm_state.undo().unwrap().is_done());
+        let last = kdm_state.log.entries.back().unwrap();
         assert!(last.ops.inverted && last.size < 200);
-        assert!(replica.redo().unwrap().is_done());
-        assert_eq!(replica.map_get(&sheet, "cells", "c1").unwrap(), json!("person"));
-        assert!(!replica.log.entries.back().unwrap().ops.inverted);
+        assert!(kdm_state.redo().unwrap().is_done());
+        assert_eq!(kdm_state.map_get(&sheet, "cells", "c1").unwrap(), json!("person"));
+        assert!(!kdm_state.log.entries.back().unwrap().ops.inverted);
     }
 
     /// A bulk create (a table's records) keeps no note of the cells it writes: its undo step
@@ -2054,9 +2054,9 @@ mod tests {
     /// write survives the person's undo of it, as before.
     #[test]
     fn a_transaction_keeps_no_notes_of_the_objects_it_creates() {
-        let mut replica = replica();
+        let mut kdm_state = kdm_state();
         let person = Origin::person("user:test");
-        let sheet = replica
+        let sheet = kdm_state
             .transact(&person, |tx| {
                 let sheet = tx.create("Sheet", serde_json::Map::new())?;
                 for cell in 0..100 {
@@ -2065,28 +2065,28 @@ mod tests {
                 Ok(sheet)
             })
             .unwrap();
-        let step = replica.undo.person.undo.last().unwrap();
-        let logged = replica.log.entries.back().unwrap();
+        let step = kdm_state.undo.person.undo.last().unwrap();
+        let logged = kdm_state.log.entries.back().unwrap();
         assert_eq!(step.parts.len(), 1);
         assert!(Arc::ptr_eq(&step.parts.first().unwrap().ops.ops, &logged.ops.ops), "the step shares the logged change");
-        replica.transact(&person, |tx| tx.map_set(&sheet, "cells", "c1", json!("person"))).unwrap();
-        assert_eq!(replica.undo.person.undo.len(), 2);
-        replica.transact(&Origin::agent("agent:test"), |tx| tx.map_set(&sheet, "cells", "c1", json!("agent"))).unwrap();
-        assert!(replica.undo().unwrap().is_done());
-        assert_eq!(replica.map_get(&sheet, "cells", "c1").unwrap(), json!("agent"));
-        assert!(replica.undo().unwrap().is_done());
-        assert!(!replica.exists(&sheet));
+        kdm_state.transact(&person, |tx| tx.map_set(&sheet, "cells", "c1", json!("person"))).unwrap();
+        assert_eq!(kdm_state.undo.person.undo.len(), 2);
+        kdm_state.transact(&Origin::agent("agent:test"), |tx| tx.map_set(&sheet, "cells", "c1", json!("agent"))).unwrap();
+        assert!(kdm_state.undo().unwrap().is_done());
+        assert_eq!(kdm_state.map_get(&sheet, "cells", "c1").unwrap(), json!("agent"));
+        assert!(kdm_state.undo().unwrap().is_done());
+        assert!(!kdm_state.exists(&sheet));
     }
 
     /// Loading a table replays its stored changes as imports: an import is no undo step and
-    /// keeps no notes. After a step of the replica's own, the person's undo keeps another
-    /// replica's later write, as before.
+    /// keeps no notes. After a step of the KDM state's own, the person's undo keeps another
+    /// KDM state's later write, as before.
     #[test]
     fn an_import_before_any_undo_step_keeps_no_notes() {
         let person = Origin::person("user:test");
-        let mut theirs = replica();
+        let mut theirs = kdm_state();
         let sheet = theirs.transact(&Origin::system("fixture"), |tx| tx.create("Sheet", serde_json::Map::new())).unwrap();
-        let mut mine = Replica::load(Arc::clone(&theirs.schema), &theirs.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+        let mut mine = KdmState::load(Arc::clone(&theirs.schema), &theirs.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
         theirs
             .transact(&person, |tx| {
                 for cell in 0..100 {
@@ -2110,22 +2110,22 @@ mod tests {
     /// `HistoryMissing`.
     #[test]
     fn the_log_drops_its_oldest_changes_beyond_its_limit() {
-        let mut replica = replica();
-        let start = replica.version();
+        let mut kdm_state = kdm_state();
+        let start = kdm_state.version();
         let person = Origin::system("bulk");
-        let sheet = replica.transact(&person, |tx| tx.create("Sheet", serde_json::Map::new())).unwrap();
-        let first = replica.version();
+        let sheet = kdm_state.transact(&person, |tx| tx.create("Sheet", serde_json::Map::new())).unwrap();
+        let first = kdm_state.version();
         for n in 0..LOG_CHANGES + 5 {
-            replica.transact(&person, |tx| tx.map_set(&sheet, "cells", "n", json!(n))).unwrap();
+            kdm_state.transact(&person, |tx| tx.map_set(&sheet, "cells", "n", json!(n))).unwrap();
         }
-        assert_eq!(replica.log.entries.len(), LOG_CHANGES);
-        assert!(matches!(replica.fork_at(&first, ActorId::random()), Err(KdmError::HistoryMissing(_))));
-        assert!(matches!(replica.changes_since(&start), Err(KdmError::HistoryMissing(_))));
-        let bytes = replica.export_changes(&first).unwrap();
+        assert_eq!(kdm_state.log.entries.len(), LOG_CHANGES);
+        assert!(matches!(kdm_state.fork_at(&first, ActorId::random()), Err(KdmError::HistoryMissing(_))));
+        assert!(matches!(kdm_state.changes_since(&start), Err(KdmError::HistoryMissing(_))));
+        let bytes = kdm_state.export_changes(&first).unwrap();
         assert!(serde_json::from_slice::<Value>(&bytes).unwrap().get("objects").is_some(), "an old version gets a snapshot");
-        let recent = Version::at(replica.lineage, replica.seq - 3);
-        let bytes = replica.export_changes(&recent).unwrap();
+        let recent = Version::at(kdm_state.lineage, kdm_state.seq - 3);
+        let bytes = kdm_state.export_changes(&recent).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap().get("changes").and_then(Value::as_array).map(Vec::len), Some(3));
-        assert!(replica.fork_at(&recent, ActorId::random()).is_ok());
+        assert!(kdm_state.fork_at(&recent, ActorId::random()).is_ok());
     }
 }

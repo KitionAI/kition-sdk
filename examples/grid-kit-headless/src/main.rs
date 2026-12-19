@@ -1,5 +1,5 @@
 //! `kit-grid`: the reference grid kit for Kition's agent, served by `kition-headless` as its
-//! `kit.json` declares it. A grid file holds the grid alone (no replica: the kit makes one when it
+//! `kit.json` declares it. A grid file holds the grid alone (no KDM state: the kit makes one when it
 //! opens a file), so it says so (`FileIdentity::NotEmbedded`) and `file.identity` answers no
 //! identity and `file.fork` copies the bytes.
 

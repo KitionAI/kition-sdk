@@ -129,7 +129,7 @@ pub struct Meta {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Container {
     pub meta: Meta,
-    /// `content.json`: the KDM content (`Replica::content_snapshot`).
+    /// `content.json`: the KDM content (`KdmState::content_snapshot`).
     pub content: Vec<u8>,
     /// Entries this build does not know, by name, kept byte for byte and written back in order.
     pub extra: Vec<(String, Vec<u8>)>,

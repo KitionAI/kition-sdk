@@ -6,8 +6,8 @@
 //! open is never refused.
 use std::sync::Arc;
 
-use kition_kdm::batch::{self, BatchErrorCode, ReplicaTarget};
-use kition_kdm::{ActorId, DocId, OriginKind, Replica, Schema};
+use kition_kdm::batch::{self, BatchErrorCode, KdmStateTarget};
+use kition_kdm::{ActorId, DocId, KdmState, OriginKind, Schema};
 use serde_json::{Value, json};
 
 fn schema() -> Arc<Schema> {
@@ -40,17 +40,17 @@ fn schema() -> Arc<Schema> {
     )
 }
 
-fn document() -> Replica {
-    let mut replica = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+fn document() -> KdmState {
+    let mut kdm_state = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
     batch::run(
-        &mut ReplicaTarget(&mut replica),
+        &mut KdmStateTarget(&mut kdm_state),
         &json!({"ops":[
             {"op":"create","type":"Doc","id":"doc"},
             {"op":"create","type":"Page","id":"p","in":"root.pages","fields":{"size":{"width":500,"height":700}}}
         ]}),
     )
     .unwrap();
-    replica
+    kdm_state
 }
 
 fn origin(kind: &str) -> Value {
@@ -59,12 +59,12 @@ fn origin(kind: &str) -> Value {
 
 /// Runs `ops` as `kind` on a fresh document: the error, and whether the document is unchanged.
 fn refused(kind: &str, ops: Value) -> Option<(BatchErrorCode, Option<usize>, String)> {
-    let mut replica = document();
-    let before = replica.state_hash().unwrap();
-    match batch::run(&mut ReplicaTarget(&mut replica), &json!({"origin": origin(kind), "ops": ops})) {
+    let mut kdm_state = document();
+    let before = kdm_state.state_hash().unwrap();
+    match batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"origin": origin(kind), "ops": ops})) {
         Ok(_) => None,
         Err(error) => {
-            assert_eq!(replica.state_hash().unwrap(), before, "a refused batch writes nothing");
+            assert_eq!(kdm_state.state_hash().unwrap(), before, "a refused batch writes nothing");
             Some((error.code, error.index, error.message))
         }
     }
@@ -128,8 +128,8 @@ fn a_person_or_a_script_writes_as_before() {
         assert_eq!(refused(kind, json!([{"op":"set","target":"p","field":"size","value":[500,700]}])), None, "{kind}");
         assert_eq!(refused(kind, json!([{"op":"set","target":"p","field":"size","value":{"width":1,"height":2,"colour":"red"}}])), None, "{kind}");
     }
-    let mut replica = document();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"p","field":"margins","value":[10,20,30,40]}]})).unwrap();
+    let mut kdm_state = document();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"set","target":"p","field":"margins","value":[10,20,30,40]}]})).unwrap();
 }
 
 #[test]
@@ -152,17 +152,20 @@ fn only_the_shape_is_refused_not_a_left_out_member_or_a_null_one() {
 
 #[test]
 fn a_value_already_in_another_shape_does_not_stop_a_write_elsewhere_in_it() {
-    let mut replica = document();
+    let mut kdm_state = document();
     // A file that already holds an unknown member, as a person's edit may have written it.
     batch::run(
-        &mut ReplicaTarget(&mut replica),
+        &mut KdmStateTarget(&mut kdm_state),
         &json!({"ops":[{"op":"set","target":"p","field":"size","value":{"width":1,"height":2,"colour":"red"}}]}),
     )
     .unwrap();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({"origin":origin("agent"),"ops":[{"op":"set","target":"p","field":"size.width","value":3}]}))
-        .unwrap();
+    batch::run(
+        &mut KdmStateTarget(&mut kdm_state),
+        &json!({"origin":origin("agent"),"ops":[{"op":"set","target":"p","field":"size.width","value":3}]}),
+    )
+    .unwrap();
     let error = batch::run(
-        &mut ReplicaTarget(&mut replica),
+        &mut KdmStateTarget(&mut kdm_state),
         &json!({"origin":origin("agent"),"ops":[{"op":"set","target":"p","field":"size.height","value":"tall"}]}),
     )
     .unwrap_err();

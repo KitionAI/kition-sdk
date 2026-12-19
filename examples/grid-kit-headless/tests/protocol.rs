@@ -392,11 +392,11 @@ fn a_kit_ends_when_its_host_connection_closes_without_shutdown() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// `file.identity` and `file.fork` (section 5.6) on a kit whose files embed no replica,
+/// `file.identity` and `file.fork` (section 5.6) on a kit whose files embed no KDM state,
 /// served by kition-kit-server's default: the kit lists the feature, a file carries no identity,
 /// and a fork is the same bytes in a new file, which it never replaces.
 #[test]
-fn a_kit_whose_files_embed_no_replica_has_no_identity_and_forks_the_same_bytes() {
+fn a_kit_whose_files_embed_no_kdm_state_has_no_identity_and_forks_the_same_bytes() {
     let dir = folder("identity");
     let (kit, _) = launch(&dir, "1");
     let files = Arc::new(Mutex::new(Files::default()));

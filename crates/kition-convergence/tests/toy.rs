@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kition_convergence::perf::{self, PerfOptions};
 use kition_convergence::{Blobs, KitAdapter, Rng, Script};
-use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx, Version};
+use kition_kit::kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Tx, Version};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel, KitSession, MemoryBlobs, sha256_hex};
 use serde_json::{Map, Value, json};
 
@@ -47,18 +47,18 @@ impl KitModel for Notes {
         Arc::new(Schema::parse(SCHEMA).unwrap())
     }
 
-    fn load(replica: &Replica, _blobs: &dyn BlobSource) -> Result<Self, KitError> {
+    fn load(kdm_state: &KdmState, _blobs: &dyn BlobSource) -> Result<Self, KitError> {
         let mut notes = Vec::new();
-        for id in replica.list(&board(), "notes")? {
-            if replica.exists(&id) {
-                notes.push((id.clone(), replica.text(&id, "body")?));
+        for id in kdm_state.list(&board(), "notes")? {
+            if kdm_state.exists(&id) {
+                notes.push((id.clone(), kdm_state.text(&id, "body")?));
             }
         }
         Ok(Self { notes })
     }
 
-    fn apply(&mut self, replica: &Replica, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage, KitError> {
-        *self = Self::load(replica, blobs)?;
+    fn apply(&mut self, kdm_state: &KdmState, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage, KitError> {
+        *self = Self::load(kdm_state, blobs)?;
         Ok(Damage::Full)
     }
 
@@ -74,8 +74,8 @@ impl KitModel for Notes {
         Ok(wrote)
     }
 
-    fn import(_name: &str, _bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica, KitError> {
-        let (replica, ()) = Replica::create_with(Self::schema(), DocId::parse(DOC_ID)?, actor, &Origin::system("create"), |tx| {
+    fn import(_name: &str, _bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState, KitError> {
+        let (kdm_state, ()) = KdmState::create_with(Self::schema(), DocId::parse(DOC_ID)?, actor, &Origin::system("create"), |tx| {
             tx.create_with_id("Board", &board(), Map::new())?;
             for (index, (x, color, body)) in [(1, "red", "hello"), (2, "blue", "world"), (3, "green", "notes")].into_iter().enumerate() {
                 let id = tx.create_with_id("Note", &next_id(), fields(json!({ "x": x, "color": color })))?;
@@ -85,10 +85,10 @@ impl KitModel for Notes {
             }
             Ok(())
         })?;
-        Ok(replica)
+        Ok(kdm_state)
     }
 
-    fn export(&self, _replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>, KitError> {
+    fn export(&self, _kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>, KitError> {
         Ok(json!(self.notes.iter().map(|(_, body)| body).collect::<Vec<_>>()).to_string().into_bytes())
     }
 }
@@ -183,7 +183,7 @@ impl KitAdapter for NotesKit {
     }
 
     fn state(&self, doc: &mut Doc) -> Result<Value, String> {
-        doc.session.replica().state_json().map_err(|error| error.to_string())
+        doc.session.kdm_state().state_json().map_err(|error| error.to_string())
     }
 
     fn undo(&self, doc: &mut Doc) -> Result<bool, String> {
@@ -308,8 +308,8 @@ impl KitAdapter for NotesKit {
     }
 
     fn check_view(&self, doc: &mut Doc) -> Result<(), String> {
-        let fresh = Notes::load(doc.session.replica(), doc.session.blobs())?;
-        if &fresh == doc.session.model() { Ok(()) } else { Err("the view differs from the replica".into()) }
+        let fresh = Notes::load(doc.session.kdm_state(), doc.session.blobs())?;
+        if &fresh == doc.session.model() { Ok(()) } else { Err("the view differs from the KDM state".into()) }
     }
 
     fn blobs(&self, doc: &mut Doc) -> Result<Blobs, String> {

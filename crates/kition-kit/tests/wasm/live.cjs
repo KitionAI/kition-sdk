@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 
-exports.editAcrossReplicas = function (writer, reader, note) {
+exports.editAcrossKdmStates = function (writer, reader, note) {
   writer.startLive(4n)
   reader.startLive(4n)
   writer.modelBatch(JSON.stringify({

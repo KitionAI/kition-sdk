@@ -4,11 +4,11 @@
 //! - a draft's comparison, which a person reviews before merging it ([`diff_states`], over two
 //!   canonical states, with the full `texts`);
 //! - a write's receipt, which answers an agent's `<prefix>_run` and `<prefix>_batch`
-//!   ([`crate::Replica::changes_since`], from the objects a replica changed since a version, with
+//!   ([`crate::KdmState::changes_since`], from the objects a KDM state changed since a version, with
 //!   values cut to excerpts and no `texts`).
 //!
 //! Both read the same state shapes and answer the same for the same change. `@kition/kdm`'s
-//! `diffStates` and `Replica.changesSince` answer the same for the same states.
+//! `diffStates` and `KdmState.changesSince` answer the same for the same states.
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -106,7 +106,7 @@ pub struct TextChange {
 /// - `deleted`: objects only `before` has; `fields` is empty, with `at` where a list or tree held
 ///   them before.
 /// - `texts`: the text-like fields of created and changed objects whose text differs, in full; only
-///   a draft's comparison ([`diff_states`]) has them, a receipt ([`crate::Replica::changes_since`])
+///   a draft's comparison ([`diff_states`]) has them, a receipt ([`crate::KdmState::changes_since`])
 ///   leaves the member out.
 /// - `footprint`: a shift of many objects stated once (`[{ parent, field, from, count, shift: {
 ///   field, by } }]`), which agent tools write into the change sets they answer
@@ -592,7 +592,7 @@ impl StateDiff {
     /// `texts`, and the values kept of deleted objects; a changed object left with no field is no
     /// longer changed. The rest is as it was, so a write that also stamps such a field answers
     /// the change set of the write without the stamp. Apply it to the difference as
-    /// [`diff_states`] or [`crate::Replica::changes_since`]'s reads answer it, before
+    /// [`diff_states`] or [`crate::KdmState::changes_since`]'s reads answer it, before
     /// [`StateDiff::with_tool_ids`] puts a held object's fields under its holder; it reads a
     /// path inside a field (a leaf edit, `attrs.stretch`) as that field.
     pub fn without_bookkeeping(mut self, schema: &Schema) -> Self {
@@ -1366,8 +1366,8 @@ pub(crate) fn diff_objects(
     diff
 }
 
-/// The difference `before → after` of two canonical states ([`crate::Replica::state_json`]): a
-/// draft's comparison, with `texts`. It is the reference [`crate::Replica::changes_since`] is
+/// The difference `before → after` of two canonical states ([`crate::KdmState::state_json`]): a
+/// draft's comparison, with `texts`. It is the reference [`crate::KdmState::changes_since`] is
 /// tested against.
 pub fn diff_states(before: &Value, after: &Value) -> StateDiff {
     let (old, new) = (objects(&without_dead_nodes(before)), objects(&without_dead_nodes(after)));

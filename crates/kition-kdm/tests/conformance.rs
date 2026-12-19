@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use kition_kdm::conformance::{SharedTypes, kdm_type_definitions, validate_content};
-use kition_kdm::{ActorId, DocId, NumberLimits, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, NumberLimits, Origin, Schema};
 use serde_json::{Value, json};
 
 const HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
@@ -69,7 +69,7 @@ fn messages(content: &Value) -> Vec<String> {
 }
 
 /// A content whose every value has its declared kind and described shape has no violation; a
-/// field left out or `null` (a replica's state) is not one either.
+/// field left out or `null` (the state a KDM state holds) is not one either.
 #[test]
 fn a_conforming_content_has_no_violations() {
     let content = json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "objects": {
@@ -199,9 +199,9 @@ fn member_paths_describe_nested_values() {
 }
 
 /// The test helper a kit's conformance test calls: the schema describes everything, its types are
-/// defined, and the content a replica writes conforms; and what it reports when not.
+/// defined, and the content a KDM state writes conforms; and what it reports when not.
 #[test]
-fn a_replica_is_checked_by_the_conformance_helper() {
+fn a_kdm_state_is_checked_by_the_conformance_helper() {
     let schema = std::sync::Arc::new(
         Schema::parse(
             &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": {
@@ -214,8 +214,9 @@ fn a_replica_is_checked_by_the_conformance_helper() {
         )
         .unwrap(),
     );
-    let mut replica = Replica::create(schema, DocId::parse("01920000-0000-7000-8000-0000000000cc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
-    replica
+    let mut kdm_state =
+        KdmState::create(schema, DocId::parse("01920000-0000-7000-8000-0000000000cc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+    kdm_state
         .transact(&Origin::person("user:test"), |tx| {
             let mut fields = serde_json::Map::new();
             fields.insert("title".into(), json!("Q3"));
@@ -226,7 +227,7 @@ fn a_replica_is_checked_by_the_conformance_helper() {
             tx.text_mark(&doc, "body", 0, 2, "bold", json!(true))
         })
         .unwrap();
-    let report = kition_kdm::testing::conformance(&replica).unwrap();
+    let report = kition_kdm::testing::conformance(&kdm_state).unwrap();
     assert_eq!(report.undescribed, ["Doc.raw"]);
     assert!(report.unresolved.is_empty());
     let violations: Vec<String> = report.violations.iter().map(|violation| violation.to_string()).collect();

@@ -1,10 +1,10 @@
 //! The suite's performance mode: the per-kit budgets of Kition's `docs/kits.md` section 7.
 //!
-//! - **open**: a new replica from a snapshot of a working document (median of 5);
-//! - **remote**: one replica applying 1,000 remote changes, each its own import;
+//! - **open**: a new KDM state from a snapshot of a working document (median of 5);
+//! - **remote**: one KDM state applying 1,000 remote changes, each its own import;
 //! - **keystroke**: one [`KitAdapter::keystroke`] (an edit and the repaint it causes), median and
 //!   95th percentile;
-//! - **memory**: heap bytes one more replica of the document holds (with [`CountingAlloc`]).
+//! - **memory**: heap bytes one more KDM state of the document holds (with [`CountingAlloc`]).
 //!
 //! Run it in release builds; debug timings mean little.
 
@@ -51,7 +51,7 @@ impl PerfReport {
     pub fn render(&self) -> String {
         let memory = self.memory_bytes.map_or_else(|| "n/a".to_owned(), |bytes| format!("{:.1} MB", bytes as f64 / 1_048_576.0));
         format!(
-            "{}: {} objects, snapshot {:.1} KB; open {:.1} ms; {} remote changes {:.1} ms; keystroke p50 {:.2} ms, p95 {:.2} ms; memory per replica {memory}",
+            "{}: {} objects, snapshot {:.1} KB; open {:.1} ms; {} remote changes {:.1} ms; keystroke p50 {:.2} ms, p95 {:.2} ms; memory per KDM state {memory}",
             self.kit,
             self.objects,
             self.snapshot_bytes as f64 / 1024.0,
@@ -94,23 +94,23 @@ pub fn measure<K: KitAdapter>(kit: &K, options: &PerfOptions) -> Result<PerfRepo
     let mut opens = Vec::new();
     for _ in 0..5 {
         let start = Instant::now();
-        let replica = kit.join(&snapshot, &blobs)?;
+        let kdm_state = kit.join(&snapshot, &blobs)?;
         opens.push(ms(start.elapsed()));
-        drop(replica);
+        drop(kdm_state);
     }
 
     let memory_bytes = match options.allocator {
         Some(allocator) => {
             let before = allocator.live();
-            let replica = kit.join(&snapshot, &blobs)?;
+            let kdm_state = kit.join(&snapshot, &blobs)?;
             let after = allocator.live();
-            drop(replica);
+            drop(kdm_state);
             Some(usize::try_from(after - before).unwrap_or_default())
         }
         None => None,
     };
 
-    // 1,000 remote changes: one replica edits, each edit its own change; another applies them.
+    // 1,000 remote changes: one KDM state edits, each edit its own change; another applies them.
     let mut author = kit.join(&snapshot, &blobs)?;
     let mut changes = Vec::new();
     let mut since = kit.version(&mut author)?;

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use kition_kdm::diff::diff_states;
 use kition_kdm::tool_ids::ToolIds;
-use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema, batch};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema, batch};
 use serde_json::{Map, Value, json};
 
 fn schema(tool: Value) -> Result<Schema, KdmError> {
@@ -39,7 +39,7 @@ fn node(id: u64, kind: &str) -> Map<String, Value> {
 fn a_word_the_object_holds_chooses_its_prefix_in_reads_and_change_sets() {
     let schema = Arc::new(schema(vector()).unwrap());
     let (layer, path) = (ObjectId::from_string("n7"), ObjectId::from_string("n8"));
-    let (mut replica, ()) = Replica::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (mut kdm_state, ()) = KdmState::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let drawing = tx.create("Drawing", Map::new())?;
         tx.create_with_id("Node", &layer, node(7, "layer"))?;
         tx.create_with_id("Node", &path, node(8, "path"))?;
@@ -48,27 +48,30 @@ fn a_word_the_object_holds_chooses_its_prefix_in_reads_and_change_sets() {
         Ok(())
     })
     .unwrap();
-    let ids = ToolIds::of_replica(&replica);
+    let ids = ToolIds::of_kdm_state(&kdm_state);
     assert_eq!((ids.tool_id(&layer), ids.tool_id(&path)), (Some("layer:7"), Some("shape:8")));
-    assert_eq!(ids.resolve("layer:7", |id| replica.exists(id)).ok(), Some(layer.clone()));
-    assert!(ids.resolve("shape:7", |id| replica.exists(id)).is_err(), "a layer is named by its own prefix only");
-    assert!(ids.resolve("layer:8", |id| replica.exists(id)).is_err());
+    assert_eq!(ids.resolve("layer:7", |id| kdm_state.exists(id)).ok(), Some(layer.clone()));
+    assert!(ids.resolve("shape:7", |id| kdm_state.exists(id)).is_err(), "a layer is named by its own prefix only");
+    assert!(ids.resolve("layer:8", |id| kdm_state.exists(id)).is_err());
 
     // Another writer renames the layer: the change set names `layer:7`, the id the agent holds.
-    let before = replica.state_json().unwrap();
+    let before = kdm_state.state_json().unwrap();
     let before_ids = ToolIds::of_state(&schema, &before);
     assert_eq!(before_ids.tool_id(&layer), Some("layer:7"), "the same in a state");
-    replica.transact(&Origin::person("person:other"), |tx| tx.set(&layer, "name", json!("Theirs"))).unwrap();
-    let after = replica.state_json().unwrap();
+    kdm_state.transact(&Origin::person("person:other"), |tx| tx.set(&layer, "name", json!("Theirs"))).unwrap();
+    let after = kdm_state.state_json().unwrap();
     let changes = diff_states(&before, &after).with_tool_ids(&schema, &before_ids, &ToolIds::of_state(&schema, &after)).to_recorded_json(&schema);
     assert_eq!(changes["changed"][0]["id"], "layer:7", "{changes}");
 
     // A layer that stops being one is a `shape:` after.
-    replica.transact(&Origin::person("person:other"), |tx| tx.set(&layer, "data", json!({ "kind": "group" }))).unwrap();
-    assert_eq!(ToolIds::of_replica(&replica).tool_id(&layer), Some("shape:7"));
+    kdm_state.transact(&Origin::person("person:other"), |tx| tx.set(&layer, "data", json!({ "kind": "group" }))).unwrap();
+    assert_eq!(ToolIds::of_kdm_state(&kdm_state).tool_id(&layer), Some("shape:7"));
 
     // The object model's describe tells it.
-    assert_eq!(batch::describe(&replica)["types"]["Node"]["toolId"]["prefixBy"], json!({ "member": "data.kind", "prefixes": { "layer": "layer:" } }));
+    assert_eq!(
+        batch::describe(&kdm_state)["types"]["Node"]["toolId"]["prefixBy"],
+        json!({ "member": "data.kind", "prefixes": { "layer": "layer:" } })
+    );
 }
 
 #[test]

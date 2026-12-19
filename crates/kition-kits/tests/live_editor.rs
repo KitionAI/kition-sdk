@@ -15,13 +15,13 @@
 //!   that does not list it keeps the typed refusal (`tests/call_context.rs`).
 //!
 //! - Receipts: an editor that lists the capability `changes` answers the bridge's `version` and
-//!   `changes {since}` from its replica, so `<prefix>_run` and `<prefix>_batch` in it answer
+//!   `changes {since}` from its KDM state, so `<prefix>_run` and `<prefix>_batch` in it answer
 //!   `changes` and `diagnostics {new, resolved}` exactly as headless (`fixtures/live-receipts.json`,
 //!   whose change set the editor's worker tests compute); one that does not keeps
 //!   `changesUnavailable` (`tests/receipts.rs`).
 //!
 //! - The revision chain and the premise guard: an editor that lists `changes` has a journal here
-//!   (`<file>#editor`). Before every call the server reads the editor's replica version, and
+//!   (`<file>#editor`). Before every call the server reads the editor's KDM state version, and
 //!   what changed since the version it saw last that the agents' own calls did not make is
 //!   someone else's: a journal entry by `person` (the editor reported the change as the person's)
 //!   or `other`, with its change set. `basis`, `others` and `conflict` then work as headless: the
@@ -510,7 +510,7 @@ async fn names_reach_an_editor_that_takes_a_call_context() {
 
 // ---- Receipts ----
 
-/// An editor that lists `changes`: its replica is at `v<n>` after `n - 1` writes; `changes`
+/// An editor that lists `changes`: its KDM state is at `v<n>` after `n - 1` writes; `changes`
 /// answers `found` (the fixture's change set, or no change set and why); `check` answers the
 /// fixture's checks in turn.
 fn receipts_editor(name: &str, found: Value) -> Editor {
@@ -581,7 +581,7 @@ async fn receipts_a_run_and_a_batch_in_the_editor_answer_what_they_changed_as_he
 
 #[tokio::test]
 async fn receipts_an_editor_that_cannot_say_answers_why_never_an_empty_change_set() {
-    let editor = receipts_editor("lvrcno", json!({ "changes": null, "unavailable": "the version is not in this replica's history" }));
+    let editor = receipts_editor("lvrcno", json!({ "changes": null, "unavailable": "the version is not in this KDM state's history" }));
     let answer =
         editor.call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
     assert!(answer["changes"].is_null(), "{answer}");
@@ -659,7 +659,7 @@ async fn live_plan_state_refusal_names_the_failed_prefix_and_the_next_step() {
     editor.close().await;
 }
 
-/// The document in a scripted editor with a replica: shapes `shape:1`, `shape:2`, `shape:3` in
+/// The document in a scripted editor with a KDM state: shapes `shape:1`, `shape:2`, `shape:3` in
 /// the page's list, a version `v<n>` that moves with each change, and each change's change set.
 #[derive(Default)]
 struct Sim {
